@@ -141,6 +141,11 @@ with zero build dependency on the rest of VODKA's engine tree, at the cost of ne
 manual re-copy if VODKA's own registry changes. See that file's own header before relying
 on it being current.
 
+## Contributing
+
+Bug reports, native-call corrections, and small PRs are welcome — see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 GPL-3.0-or-later — see [LICENSE](LICENSE).

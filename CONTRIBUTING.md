@@ -1,0 +1,63 @@
+# Contributing to ViceBench
+
+Thanks for considering it — bug reports, native-call corrections, and small
+PRs are all genuinely useful here.
+
+## Ways to help
+
+- **Bug reports.** Open an issue. Include what you expected, what happened,
+  and the toast/warning text if ViceBench showed one — it's usually specific
+  about what went wrong. If it's about a benchmark run, mention your VODKA
+  and game version; frame-time capture depends on both.
+- **Confirming or correcting a native call.** `vicehook-plugin/README.md`
+  flags which calls are confirmed working in-game versus an educated guess.
+  If you've tested one yourself, a PR (or even just an issue) updating that
+  table is genuinely valuable — nobody has access to every GTA VI build.
+- **Code.** See below.
+- **Docs.** `docs/` and the per-folder READMEs are fair game too; if
+  something was confusing to figure out, it'll confuse the next person.
+
+## Building
+
+**The Rust app** (`cargo build --release`, Rust 1.88+) only builds and runs
+on Windows — it talks to DXGI and other Win32 APIs directly, so there's no
+Linux/macOS target. If you're on another OS and just want a quick sanity
+check that your change compiles before opening a PR, `cargo check --target
+x86_64-pc-windows-gnu` (after `rustup target add x86_64-pc-windows-gnu`)
+type-checks against the real Windows API surface without needing Windows
+itself — it won't catch everything a full build would, but it's close.
+
+**The two companion plugins** (`vicehook-plugin/`, `kerosene-addon/`) are
+separate C++ builds — see each folder's own README. Both need headers from
+an [ACDevkit/kerosene](https://github.com/ACDevkit/kerosene) checkout (set
+`VICEHOOK_SDK` / `KEROSENE_INCLUDE` and run `build.bat`); CI builds them the
+same way on every push, so if your change builds there, it'll build for
+anyone else too. You don't need a C++ toolchain at all just to use the
+plugins — every [release](https://github.com/KelboLive/ViceBench/releases)
+ships prebuilt `.asi` downloads.
+
+There's no automated test suite beyond `cargo check` — this is a Windows
+GUI app that talks to real hardware and a real game process, which doesn't
+lend itself to unit tests. A PR that touches benchmark capture, the input
+macro recorder, or either plugin is easiest to review with a short note on
+how you tested it (even "ran a 30s scene before/after, numbers matched").
+
+## Making a change
+
+1. Fork, branch off `main`, make the change.
+2. Keep it scoped — a PR that fixes one bug or adds one small thing is much
+   easier to review (and merge) than one that also reformats unrelated code.
+3. If you remove something that looks unused, either delete it outright or
+   leave a short comment on why it's kept (`#[allow(dead_code)]` plus a
+   one-line reason) — don't just silence the warning. That's the standard
+   this codebase already tries to hold itself to.
+4. User-facing text (toasts, warnings, labels) should read like a settings
+   panel, not an internals dump — say what happened and what to do about
+   it, not which file or struct was involved.
+5. Open the PR against `main` and describe what changed and why; link an
+   issue if there is one.
+
+## License
+
+ViceBench is GPL-3.0-or-later (see `LICENSE`). By submitting a change, you're
+agreeing it's contributed under the same license.
