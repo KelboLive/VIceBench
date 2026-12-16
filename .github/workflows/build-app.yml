@@ -1,0 +1,43 @@
+name: Build vicebench.exe
+
+# Real Windows build of the app itself (the Rust-target cross-check used
+# day-to-day in dev only type-checks; this actually links and produces the
+# binary on windows-latest, with the GPU/DXGI-touching code included).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/build-app.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/build-app.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out ViceBench
+        uses: actions/checkout@v4
+
+      - name: Ensure a recent stable toolchain
+        shell: pwsh
+        run: rustup update stable
+
+      - name: Build
+        shell: pwsh
+        run: cargo build --release
+
+      - name: Upload vicebench.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: vicebench-windows
+          path: target/release/vicebench.exe
+          if-no-files-found: error
