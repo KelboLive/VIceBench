@@ -155,6 +155,13 @@ fn run_row(ui: &mut Ui, app: &mut App, record: &RunRecord) {
                 let viewing = app.history_detail.as_deref() == Some(record.id.as_str());
                 if ui.selectable_label(viewing, "Graph").clicked() {
                     app.history_detail = if viewing { None } else { Some(record.id.clone()) };
+                    // Only ever one run's raw samples/hitches need to be
+                    // resident at a time (the detail panel below reloads
+                    // whichever one is open from disk on demand) — without
+                    // this, browsing through many runs in one session would
+                    // keep every one of them in memory for good.
+                    app.history_samples_cache.clear();
+                    app.history_hitches_cache.clear();
                 }
                 ui.add_space(8.0);
                 stat_chip(ui, "hitches", &record.stats.hitch_count.to_string(), record.stats.hitch_count > 0);

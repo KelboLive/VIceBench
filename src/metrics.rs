@@ -150,12 +150,14 @@ impl Monitor {
         self.process.exe_path()
     }
 
-    pub fn foreground_target_window(&self) {
-        if let Some(pid) = self.process.pid()
-            && let Some(hwnd) = window_util::find_window_for_pid(pid)
-        {
-            window_util::bring_to_foreground(hwnd);
-        }
+    /// `true` once PresentMon's own CSV header has been read and it turned
+    /// out not to include a usable frame-time column — every row since is
+    /// being silently skipped (see `PresentMonSession::poll`), so a run can
+    /// end with zero samples and no other clue why. Surfaced by
+    /// `App::stop_benchmark` as a specific diagnosis instead of a generic
+    /// "no frame data was captured".
+    pub fn frame_time_column_missing(&self) -> bool {
+        matches!(&self.frame_source, Some(FrameSource::PresentMon(s)) if s.frame_time_column_found() == Some(false))
     }
 
     pub fn frame_source_kind(&self) -> Option<FrameSourceKind> {

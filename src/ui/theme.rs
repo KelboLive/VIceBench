@@ -31,7 +31,7 @@ pub fn panel_card(ui: &Ui) -> egui::Frame {
         .rounding(Rounding::same(CARD_RADIUS))
         .inner_margin(Margin::same(CARD_PAD))
         .fill(visuals.extreme_bg_color.gamma_multiply(if visuals.dark_mode { 1.6 } else { 1.0 }))
-        .stroke(Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color))
+        .stroke(Stroke::new(1.0_f32, visuals.widgets.noninteractive.bg_stroke.color))
 }
 
 /// A quieter, flatter tile for small stat tiles inside a card (so a grid
@@ -46,10 +46,6 @@ pub fn tile_card(ui: &Ui) -> egui::Frame {
 
 pub fn section_title(ui: &mut Ui, text: &str) -> egui::Response {
     ui.label(RichText::new(text).font(FontId::proportional(13.0)).color(COLOR_MUTED_TEXT))
-}
-
-pub fn big_number(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(FontId::proportional(22.0)).strong());
 }
 
 /// A small rounded status/info pill, used for "needs restart", "launch

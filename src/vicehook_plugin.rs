@@ -85,6 +85,12 @@ pub fn clear_wanted_level(plugin_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Not called anywhere yet — `SceneState` only captures a boolean "clear
+/// wanted level" (see `clear_wanted_level` above), not a specific captured
+/// level. Kept because the plugin already supports it and a future
+/// "capture wanted level" button, mirroring position/weapon/vehicle,
+/// would call exactly this.
+#[allow(dead_code)]
 pub fn set_wanted_level(plugin_dir: &Path, level: u32) -> Result<()> {
     send_command(plugin_dir, &json!({"action": "set_wanted_level", "level": level}), DEFAULT_TIMEOUT)?;
     Ok(())

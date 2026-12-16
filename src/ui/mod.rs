@@ -107,7 +107,7 @@ pub fn onboarding_banner(ui: &mut Ui, app: &mut App) {
                 if done {
                     ui.painter().circle_filled(rect.center(), 4.0, color);
                 } else {
-                    ui.painter().circle_stroke(rect.center(), 4.0, egui::Stroke::new(1.3, color));
+                    ui.painter().circle_stroke(rect.center(), 4.0, egui::Stroke::new(1.3_f32, color));
                 }
                 let text = if done { RichText::new(label).color(color).strikethrough() } else { RichText::new(label).color(color) };
                 if ui.add(egui::Label::new(text).sense(egui::Sense::click())).clicked() && !done {
@@ -167,7 +167,7 @@ pub fn sparkline(ui: &mut Ui, values: &[f64], color: egui::Color32, height: f32)
             egui::pos2(x, y)
         })
         .collect();
-    ui.painter().add(egui::Shape::line(points, egui::Stroke::new(1.5, color)));
+    ui.painter().add(egui::Shape::line(points, egui::Stroke::new(1.5_f32, color)));
 }
 
 /// A compact, consistent hardware summary line — used on Dashboard, App

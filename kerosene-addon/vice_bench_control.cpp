@@ -199,7 +199,19 @@ void pollForSpawnCommand() {
     job->z = z;
     job->heading = heading;
     snprintf(job->resultPath, sizeof job->resultPath, "%s", resultPath);
-    g_api->post_job(g_api->context, "vicebench-spawn-vehicle", onSpawnJob, job);
+    // post_job only *schedules* the job -- onSpawnJob (which owns and frees
+    // `job`) runs later, on the worker fiber, only if this returns OK. A
+    // non-OK return (KEROSENE_QUEUE_FULL and the like) means onSpawnJob
+    // never runs, so without this check `job` would leak on every such
+    // failure and vicebench would just sit waiting for a result file that
+    // was never going to come, until its own timeout gave up.
+    const int32_t rc = g_api->post_job(g_api->context, "vicebench-spawn-vehicle", onSpawnJob, job);
+    if (rc != KEROSENE_OK) {
+        delete job;
+        char msg[64];
+        snprintf(msg, sizeof msg, "couldn't queue the spawn (code %d)", rc);
+        writeSpawnResult(resultPath, false, msg);
+    }
 }
 
 void onTick(void*, double dt) {

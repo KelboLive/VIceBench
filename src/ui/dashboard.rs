@@ -315,9 +315,9 @@ fn frame_graph_card(ui: &mut Ui, app: &App, tail: &[crate::metrics::Snapshot]) {
             .allow_zoom(false)
             .allow_drag(false)
             .show(ui, |plot_ui| {
-                plot_ui.line(Line::new(line_points).name("frame time").color(theme::COLOR_ACCENT).width(1.6));
+                plot_ui.line(Line::new(line_points).name("frame time").color(theme::COLOR_ACCENT).width(1.6_f32));
                 if !hitch_points.is_empty() {
-                    plot_ui.points(Points::new(PlotPoints::from(hitch_points)).name("hitches").color(theme::COLOR_BAD).radius(3.5));
+                    plot_ui.points(Points::new(PlotPoints::from(hitch_points)).name("hitches").color(theme::COLOR_BAD).radius(3.5_f32));
                 }
             });
     });

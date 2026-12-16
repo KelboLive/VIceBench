@@ -196,8 +196,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             writeResult(resultPath, false, "couldn't write result file");
             return;
         }
-        fprintf(f, "{"ok":true,"weapon_hash":%u}
-", static_cast<unsigned>(weaponHash));
+        fprintf(f, "{\"ok\":true,\"weapon_hash\":%u}\n", static_cast<unsigned>(weaponHash));
         fclose(f);
         remove(resultPath.c_str());
         rename(tmp.c_str(), resultPath.c_str());

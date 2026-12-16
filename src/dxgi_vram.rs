@@ -20,8 +20,14 @@ use windows::core::Interface;
 pub struct AdapterInfo {
     pub index: u32,
     pub name: String,
+    /// Not read anywhere yet — would let a future version tell an AMD/
+    /// Nvidia/Intel adapter apart without string-matching `name`.
+    #[allow(dead_code)]
     pub vendor_id: u32,
     pub dedicated_vram_mb: f64,
+    /// Not read anywhere yet — would let a run record match an adapter
+    /// across reboots even if its DXGI enumeration index changes.
+    #[allow(dead_code)]
     pub luid: (u32, i32),
 }
 
@@ -61,6 +67,11 @@ pub fn list_adapters() -> Result<Vec<AdapterInfo>> {
 
 pub struct VramMonitor {
     adapter: IDXGIAdapter3,
+    /// Not read back anywhere yet — `hardware::probe` gets the adapter name
+    /// from its own separate `list_adapters()` call instead of this one.
+    /// Kept so a future "which GPU is this actually watching?" confirmation
+    /// doesn't need a second enumeration to answer it.
+    #[allow(dead_code)]
     pub info: AdapterInfo,
 }
 
@@ -115,5 +126,9 @@ impl VramMonitor {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct VramSample {
     pub used_mb: f64,
+    /// Not shown anywhere yet — see `ui::dashboard`'s "reserved for future
+    /// per-card thresholds" note; this is exactly the number such a VRAM
+    /// budget line would need.
+    #[allow(dead_code)]
     pub budget_mb: f64,
 }

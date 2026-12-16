@@ -462,7 +462,14 @@ impl App {
         self.input.stop_playback();
         let Some(run) = self.active_run.take() else { return };
         if !save || run.samples.is_empty() {
-            self.notify("Benchmark stopped (not saved — no frame data was captured).", MessageKind::Warn);
+            let message = if run.samples.is_empty() && self.monitor.frame_time_column_missing() {
+                "Benchmark stopped (not saved) — PresentMon ran, but its output didn't include a frame-time column \
+                 this version understands. Check the PresentMon command template in App settings."
+                    .to_string()
+            } else {
+                "Benchmark stopped (not saved — no frame data was captured).".to_string()
+            };
+            self.notify(message, MessageKind::Warn);
             self.advance_suite_if_active();
             return;
         }

@@ -22,19 +22,13 @@ pub struct ProcessWatch {
     sys: System,
     exe_name: String,
     pid: Option<Pid>,
-    logical_cores: usize,
 }
 
 impl ProcessWatch {
     pub fn new(exe_name: impl Into<String>) -> Self {
         let mut sys = System::new();
         sys.refresh_cpu_all();
-        Self {
-            logical_cores: sys.cpus().len().max(1),
-            sys,
-            exe_name: exe_name.into(),
-            pid: None,
-        }
+        Self { sys, exe_name: exe_name.into(), pid: None }
     }
 
     pub fn set_exe_name(&mut self, exe_name: impl Into<String>) {
@@ -99,10 +93,6 @@ impl ProcessWatch {
         })
     }
 
-    pub fn logical_cores(&self) -> usize {
-        self.logical_cores
-    }
-
     /// The attached process's own executable path, used to fingerprint
     /// exactly which build is running (see `crate::build_identity`).
     pub fn exe_path(&self) -> Option<std::path::PathBuf> {
@@ -116,7 +106,6 @@ impl ProcessWatch {
 pub struct SystemSample {
     pub cpu_percent: f32,
     pub ram_used_mb: f64,
-    pub ram_total_mb: f64,
 }
 
 pub struct SystemWatch {
@@ -137,7 +126,6 @@ impl SystemWatch {
         SystemSample {
             cpu_percent: self.sys.global_cpu_usage(),
             ram_used_mb: self.sys.used_memory() as f64 / (1024.0 * 1024.0),
-            ram_total_mb: self.sys.total_memory() as f64 / (1024.0 * 1024.0),
         }
     }
 }

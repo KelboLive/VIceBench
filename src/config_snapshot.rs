@@ -20,7 +20,13 @@ pub const SETTINGS_SUBDIR: &str = "7952987A";
 
 pub struct LauncherConfig {
     pub data_dir: Option<PathBuf>,
+    /// Parsed but not read anywhere yet — kept because it's a real,
+    /// reverse-engineered field of the launcher's schema that a future
+    /// feature (auto-finding the mods folder, say) would want for free
+    /// rather than re-discovering. Remove the `allow` once something uses it.
+    #[allow(dead_code)]
     pub game_dir: Option<PathBuf>,
+    #[allow(dead_code)]
     pub larp_exe: Option<PathBuf>,
     /// Launch options as the launcher wrote them: resolution, console
     /// preset, DLSS preset, ray tracing mode, and the like. Kept as raw

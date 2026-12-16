@@ -166,8 +166,11 @@ impl RunStore {
         Self { root }
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
+    /// Opens the top-level folder holding every run (not one run's own
+    /// folder — see `open_in_file_explorer` for that), for the "Open
+    /// output folder" button in App settings.
+    pub fn open_root_in_file_explorer(&self) {
+        let _ = std::process::Command::new("explorer").arg(&self.root).spawn();
     }
 
     fn run_dir(&self, id: &str) -> PathBuf {

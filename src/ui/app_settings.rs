@@ -147,6 +147,9 @@ fn paths_card(ui: &mut Ui, app: &mut App) {
                 if ui.add(egui::TextEdit::singleline(&mut text).desired_width(200.0)).changed() {
                     app.config.output_dir = std::path::PathBuf::from(text);
                 }
+                if ui.button("Open folder").clicked() {
+                    app.run_store.open_root_in_file_explorer();
+                }
             },
         );
 
