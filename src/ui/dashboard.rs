@@ -225,26 +225,28 @@ fn stat_cards(ui: &mut Ui, app: &App, tail: &[crate::metrics::Snapshot]) {
         sorted_fps[..n].iter().sum::<f64>() / n as f64
     };
 
+    // All four cards share one accent now (see theme.rs's module doc) —
+    // a different color per metric read as arbitrary rather than
+    // meaningful, since none of these differences (FPS vs. VRAM, say)
+    // map to "good" or "bad".
     let last = tail.last();
     let cols = [
-        ("FPS", last.map(|s| format!("{:.1}", s.fps)).unwrap_or_else(|| "—".into()), fps_vals.clone(), theme::COLOR_ACCENT),
-        ("1% low (session)", format!("{low_1pct:.1}"), fps_vals, theme::COLOR_GOOD),
+        ("FPS", last.map(|s| format!("{:.1}", s.fps)).unwrap_or_else(|| "—".into()), fps_vals.clone()),
+        ("1% low (session)", format!("{low_1pct:.1}"), fps_vals),
         (
             "CPU (proc / sys)",
             last.map(|s| format!("{:.0}% / {:.0}%", s.cpu_process_percent, s.cpu_system_percent)).unwrap_or_else(|| "—".into()),
             cpu_vals,
-            theme::COLOR_WARN.gamma_multiply(1.3),
         ),
         (
             "VRAM / RAM",
             last.map(|s| format!("{:.1} / {:.1} GB", s.vram_used_mb / 1024.0, s.ram_system_used_mb / 1024.0)).unwrap_or_else(|| "—".into()),
             vram_vals,
-            theme::COLOR_ACCENT.gamma_multiply(0.8),
         ),
     ];
 
     ui.columns(4, |columns| {
-        for (col, (label, value, series, color)) in columns.iter_mut().zip(cols) {
+        for (col, (label, value, series)) in columns.iter_mut().zip(cols) {
             theme::tile_card(col).show(col, |ui| {
                 ui.set_min_height(theme::STAT_CARD_MIN_HEIGHT - 2.0 * theme::TILE_PAD_V);
                 let title = theme::section_title(ui, label);
@@ -253,7 +255,7 @@ fn stat_cards(ui: &mut Ui, app: &App, tail: &[crate::metrics::Snapshot]) {
                 }
                 theme::clamped_value(ui, &value, ui.available_width());
                 ui.add_space(4.0);
-                crate::ui::sparkline(ui, &series, color, 22.0);
+                crate::ui::sparkline(ui, &series, theme::COLOR_ACCENT, 22.0);
             });
         }
     });
@@ -311,13 +313,14 @@ fn frame_graph_card(ui: &mut Ui, app: &App, tail: &[crate::metrics::Snapshot]) {
         Plot::new("frame_time_plot")
             .height(180.0)
             .show_axes([true, true])
+            .show_grid(true)
             .allow_scroll(false)
             .allow_zoom(false)
             .allow_drag(false)
             .show(ui, |plot_ui| {
-                plot_ui.line(Line::new(line_points).name("frame time").color(theme::COLOR_ACCENT).width(1.6_f32));
+                plot_ui.line(Line::new(line_points).name("frame time").color(theme::COLOR_ACCENT).width(1.8_f32));
                 if !hitch_points.is_empty() {
-                    plot_ui.points(Points::new(PlotPoints::from(hitch_points)).name("hitches").color(theme::COLOR_BAD).radius(3.5_f32));
+                    plot_ui.points(Points::new(PlotPoints::from(hitch_points)).name("hitches").color(theme::COLOR_ACCENT_2).radius(3.5_f32));
                 }
             });
     });

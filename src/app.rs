@@ -339,7 +339,10 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        crate::ui::theme::install_fonts(&cc.egui_ctx);
+        crate::ui::theme::install_visuals(&cc.egui_ctx);
+
         let config = AppConfig::load();
         let hardware = hardware::probe(config.vram_adapter_index);
         let mut monitor = metrics::Monitor::new(config.target_exe.clone());
