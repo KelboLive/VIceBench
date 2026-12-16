@@ -21,8 +21,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         theme::panel_card(ui).show(ui, |ui| {
             ui.label(
                 RichText::new(
-                    "settings.ini wasn't found yet. Set your VODKA folder (or the file directly) in App settings — \
-                     once the game has run at least once to create it.",
+                    "Game settings weren't found yet. Set your VODKA folder in App settings — once the game has \
+                     run at least once to create them.",
                 )
                 .color(theme::COLOR_WARN),
             );
@@ -65,6 +65,10 @@ fn header_bar(ui: &mut Ui, app: &mut App) {
         ui.horizontal(|ui| {
             ui.label("Filter:");
             ui.add(egui::TextEdit::singleline(&mut app.settings_filter).hint_text("e.g. hdr, frame generation, draw scale").desired_width(220.0));
+            if let Some(path) = &app.settings_path {
+                ui.label(RichText::new("\u{24d8}").color(theme::COLOR_MUTED_TEXT))
+                    .on_hover_text(format!("Reads and writes: {}", path.display()));
+            }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let dirty = app.settings_pending != app.settings_values;
@@ -79,9 +83,6 @@ fn header_bar(ui: &mut Ui, app: &mut App) {
                 }
             });
         });
-        if let Some(path) = &app.settings_path {
-            ui.label(RichText::new(path.display().to_string()).size(11.0).color(theme::COLOR_MUTED_TEXT));
-        }
     });
 }
 
@@ -90,9 +91,9 @@ fn save(app: &mut App) {
     match settings_ini::save(&path, &app.settings_pending) {
         Ok(()) => {
             app.settings_values = app.settings_pending.clone();
-            app.notify("settings.ini saved. Changes marked \u{201c}needs restart\u{201d} apply next time VODKA launches.", MessageKind::Info);
+            app.notify("Saved. Changes marked \u{201c}needs restart\u{201d} apply next time VODKA launches.", MessageKind::Info);
         }
-        Err(e) => app.notify(format!("Couldn't save settings.ini: {e:#}"), MessageKind::Error),
+        Err(e) => app.notify(format!("Couldn't save your game settings: {e:#}"), MessageKind::Error),
     }
 }
 
@@ -165,7 +166,7 @@ fn launch_only_note(ui: &mut Ui) {
         return;
     }
     theme::panel_card(ui).show(ui, |ui| {
-        ui.label(RichText::new("Set at launch, not in settings.ini").strong());
+        ui.label(RichText::new("Set at launch, not here").strong());
         theme::wrapped(
             ui,
             "These are passed as a launch option (by the VODKA launcher, or its environment variable) instead \u{2014} change them there.",
