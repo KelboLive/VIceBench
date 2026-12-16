@@ -102,6 +102,12 @@ important for anything calling an undocumented game native — which calls are c
 working in-game versus an educated guess worth testing once yourself before trusting it
 in a recorded scene.
 
+Don't want a C++ toolchain just for two optional `.asi` files? Every
+[release](https://github.com/KelboLive/ViceBench/releases) has both prebuilt and attached
+as downloads — CI builds them from source on every release (see
+[`.github/workflows/build-plugins.yml`](.github/workflows/build-plugins.yml)), so what you
+download is exactly what's in this repo.
+
 ## Getting started
 
 1. `cargo build --release` (Rust 1.88+). The binary is `vicebench`.

@@ -1,0 +1,73 @@
+name: Build companion plugins
+
+# Builds the two optional companion plugins (vicehook-plugin, kerosene-addon)
+# against the ViceHook SDK / kerosene_addon.h vendored in ACDevkit/kerosene
+# (public, MIT-licensed). Every push/PR gets a short-lived build artifact so a
+# broken plugin build is caught immediately, same as the Rust side. Publishing
+# a GitHub Release additionally attaches the two .asi files to it, so users
+# can just download them instead of building.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "vicehook-plugin/**"
+      - "kerosene-addon/**"
+      - ".github/workflows/build-plugins.yml"
+  pull_request:
+    paths:
+      - "vicehook-plugin/**"
+      - "kerosene-addon/**"
+      - ".github/workflows/build-plugins.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out ViceBench
+        uses: actions/checkout@v4
+
+      - name: Check out Kerosene (vendors the ViceHook SDK + kerosene_addon.h)
+        uses: actions/checkout@v4
+        with:
+          repository: ACDevkit/kerosene
+          path: kerosene-sdk
+
+      - name: Build ViceBenchNatives.asi (ViceHook plugin)
+        shell: cmd
+        working-directory: vicehook-plugin
+        env:
+          VICEHOOK_SDK: ${{ github.workspace }}\kerosene-sdk\sdk\vicehook
+        # "< NUL" keeps build.bat's failure-path `pause` from blocking a
+        # non-interactive runner if the build ever breaks.
+        run: build.bat < NUL
+
+      - name: Build ViceBenchControl.asi (Kerosene addon)
+        shell: cmd
+        working-directory: kerosene-addon
+        env:
+          KEROSENE_INCLUDE: ${{ github.workspace }}\kerosene-sdk\include
+        run: build.bat < NUL
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vicebench-plugins
+          path: |
+            vicehook-plugin/ViceBenchNatives.asi
+            kerosene-addon/ViceBenchControl.asi
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            vicehook-plugin/ViceBenchNatives.asi \
+            kerosene-addon/ViceBenchControl.asi \
+            --clobber

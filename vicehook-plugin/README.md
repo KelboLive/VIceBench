@@ -60,8 +60,12 @@ before putting it in a recorded scene.
 
 ## Building
 
-See `build.bat` — set `VICEHOOK_SDK` to a ViceHook SDK checkout (the
-same one Kerosene's own `build.bat` needs) and run it. Copy the
+Don't want to build it yourself? Every [release](https://github.com/KelboLive/ViceBench/releases)
+has a ready-built `ViceBenchNatives.asi` attached — download that and skip to
+"copy it into `mods`" below.
+
+To build it yourself: see `build.bat` — set `VICEHOOK_SDK` to a ViceHook SDK
+checkout (the same one Kerosene's own `build.bat` needs) and run it. Copy the
 resulting `ViceBenchNatives.asi` into GTA VI's `mods` folder.
 
 ## Why this and not raw memory offsets
