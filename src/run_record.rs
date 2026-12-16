@@ -1,0 +1,374 @@
+//! Record keeping: everything about one benchmark run, written to its own
+//! folder (`<output dir>/<timestamp>-<slug>/`) as:
+//!
+//! - `run.json`      — summary stats, settings snapshot, hardware, scene.
+//! - `samples.csv`   — every [`crate::metrics::Snapshot`] taken, in order.
+//! - `hitches.csv`   — every detected [`crate::metrics::Hitch`].
+//!
+//! `run.json` alone is enough to list and compare runs in History; the
+//! CSVs are loaded only when a run's full frame graph is opened, so
+//! History stays fast even with a long run history.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    build_identity::BuildIdentity,
+    hardware::HardwareInfo,
+    metrics::{FrameSourceKind, Hitch, Snapshot},
+};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Stats {
+    pub sample_count: usize,
+    pub duration_s: f64,
+    pub avg_fps: f64,
+    pub min_fps: f64,
+    pub max_fps: f64,
+    pub low_1pct_fps: f64,
+    pub low_0_1pct_fps: f64,
+    pub frame_ms_p50: f64,
+    pub frame_ms_p95: f64,
+    pub frame_ms_p99: f64,
+    pub avg_cpu_process_percent: f32,
+    pub peak_cpu_process_percent: f32,
+    pub avg_cpu_system_percent: f32,
+    pub avg_vram_mb: f64,
+    pub peak_vram_mb: f64,
+    pub avg_ram_process_mb: f64,
+    pub peak_ram_process_mb: f64,
+    pub hitch_count: usize,
+    pub hitch_total_extra_ms: f64,
+    pub worst_hitch_ms: f64,
+}
+
+impl Stats {
+    pub fn compute(samples: &[Snapshot], hitches: &[Hitch]) -> Self {
+        if samples.is_empty() {
+            return Self {
+                sample_count: 0,
+                duration_s: 0.0,
+                avg_fps: 0.0,
+                min_fps: 0.0,
+                max_fps: 0.0,
+                low_1pct_fps: 0.0,
+                low_0_1pct_fps: 0.0,
+                frame_ms_p50: 0.0,
+                frame_ms_p95: 0.0,
+                frame_ms_p99: 0.0,
+                avg_cpu_process_percent: 0.0,
+                peak_cpu_process_percent: 0.0,
+                avg_cpu_system_percent: 0.0,
+                avg_vram_mb: 0.0,
+                peak_vram_mb: 0.0,
+                avg_ram_process_mb: 0.0,
+                peak_ram_process_mb: 0.0,
+                hitch_count: 0,
+                hitch_total_extra_ms: 0.0,
+                worst_hitch_ms: 0.0,
+            };
+        }
+        let n = samples.len();
+        let mean = |f: fn(&Snapshot) -> f64| samples.iter().map(f).sum::<f64>() / n as f64;
+        let mean32 = |f: fn(&Snapshot) -> f32| samples.iter().map(|s| f(s) as f64).sum::<f64>() / n as f64;
+        let max = |f: fn(&Snapshot) -> f64| samples.iter().map(f).fold(f64::MIN, f64::max);
+        let max32 = |f: fn(&Snapshot) -> f32| samples.iter().map(f).fold(f32::MIN, f32::max);
+
+        let mut fps_sorted: Vec<f64> = samples.iter().map(|s| s.fps).collect();
+        fps_sorted.sort_by(f64::total_cmp);
+        let mut frame_ms_sorted: Vec<f64> = samples.iter().map(|s| s.frame_ms).collect();
+        frame_ms_sorted.sort_by(f64::total_cmp);
+
+        let percentile_low = |sorted: &[f64], fraction: f64| {
+            // The slowest `fraction` of frames, averaged — the standard
+            // "1% low" / "0.1% low" a player actually feels.
+            let count = ((sorted.len() as f64 * fraction).ceil() as usize).max(1);
+            sorted[..count].iter().sum::<f64>() / count as f64
+        };
+        let percentile = |sorted: &[f64], fraction: f64| sorted[((sorted.len() - 1) as f64 * fraction).round() as usize];
+
+        Self {
+            sample_count: n,
+            duration_s: (samples.last().unwrap().t_ms.saturating_sub(samples.first().unwrap().t_ms)) as f64 / 1000.0,
+            avg_fps: mean(|s| s.fps),
+            min_fps: fps_sorted.first().copied().unwrap_or(0.0),
+            max_fps: fps_sorted.last().copied().unwrap_or(0.0),
+            low_1pct_fps: percentile_low(&fps_sorted, 0.01),
+            low_0_1pct_fps: percentile_low(&fps_sorted, 0.001),
+            frame_ms_p50: percentile(&frame_ms_sorted, 0.50),
+            frame_ms_p95: percentile(&frame_ms_sorted, 0.95),
+            frame_ms_p99: percentile(&frame_ms_sorted, 0.99),
+            avg_cpu_process_percent: mean32(|s| s.cpu_process_percent) as f32,
+            peak_cpu_process_percent: max32(|s| s.cpu_process_percent),
+            avg_cpu_system_percent: mean32(|s| s.cpu_system_percent) as f32,
+            avg_vram_mb: mean(|s| s.vram_used_mb),
+            peak_vram_mb: max(|s| s.vram_used_mb),
+            avg_ram_process_mb: mean(|s| s.ram_process_mb),
+            peak_ram_process_mb: max(|s| s.ram_process_mb),
+            hitch_count: hitches.len(),
+            hitch_total_extra_ms: hitches.iter().map(|h| h.over_baseline_ms).sum(),
+            worst_hitch_ms: hitches.iter().map(|h| h.frame_ms).fold(0.0, f64::max),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RunRecord {
+    pub id: String,
+    pub scene_name: String,
+    /// Snapshotted from the scene at record time, so a run (including one
+    /// someone else exported and you imported) is self-documenting about
+    /// what it needs to be a fair comparison, without needing the
+    /// original `.vmacro.json` scene file too.
+    #[serde(default)]
+    pub scene_starting_checkpoint: String,
+    #[serde(default)]
+    pub scene_requires_mods: Vec<String>,
+    /// `Macro::content_hash()` of the scene actually played for this
+    /// run, snapshotted at record time — not just its name. Two runs
+    /// can share a `scene_name` ("Mayhem") while this differs, e.g.
+    /// because one person's recording took a different route; History's
+    /// Compare view warns when that happens instead of silently
+    /// comparing two different recordings as if they were the same
+    /// scene. `#[serde(default)]` so older run.json files (saved before
+    /// this field existed) still load, just without the check.
+    #[serde(default)]
+    pub scene_macro_hash: String,
+    pub started_at: String,
+    pub duration_s: f64,
+    pub frame_source: FrameSourceKind,
+    pub target_exe: String,
+    pub build: BuildIdentity,
+    pub hardware: HardwareInfo,
+    /// Free-text, e.g. "GeForce 581.29" — not auto-detected (reliable,
+    /// vendor-neutral driver version probing needs more than this tool
+    /// wants to depend on), but valuable enough for community hardware
+    /// comparisons that it's worth asking for.
+    pub driver_version: Option<String>,
+    /// The settings.ini overrides in effect for this run (what the editor
+    /// shows, not the whole file's contents).
+    pub settings_snapshot: std::collections::BTreeMap<String, String>,
+    /// A short human-readable line built from the launcher's own launch
+    /// options at the time of the run, when that config file could be
+    /// found (see [`crate::config_snapshot`]). Informational only.
+    pub launch_summary: Option<String>,
+    pub stats: Stats,
+}
+
+pub struct RunStore {
+    root: PathBuf,
+}
+
+impl RunStore {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn run_dir(&self, id: &str) -> PathBuf {
+        self.root.join(id)
+    }
+
+    pub fn save(&self, record: &RunRecord, samples: &[Snapshot], hitches: &[Hitch]) -> Result<PathBuf> {
+        let dir = self.run_dir(&record.id);
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+
+        std::fs::write(dir.join("run.json"), serde_json::to_string_pretty(record)?)?;
+
+        let mut samples_csv = csv::Writer::from_path(dir.join("samples.csv"))?;
+        for s in samples {
+            samples_csv.serialize(s)?;
+        }
+        samples_csv.flush()?;
+
+        let mut hitches_csv = csv::Writer::from_path(dir.join("hitches.csv"))?;
+        for h in hitches {
+            hitches_csv.serialize(h)?;
+        }
+        hitches_csv.flush()?;
+
+        Ok(dir)
+    }
+
+    /// Every run's summary, newest first. Cheap: reads only `run.json`
+    /// per folder, never the sample CSVs.
+    pub fn list(&self) -> Vec<RunRecord> {
+        let Ok(entries) = std::fs::read_dir(&self.root) else { return Vec::new() };
+        let mut records: Vec<RunRecord> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path().join("run.json"))
+            .filter_map(|p| std::fs::read_to_string(p).ok())
+            .filter_map(|text| serde_json::from_str(&text).ok())
+            .collect();
+        records.sort_by(|a: &RunRecord, b: &RunRecord| b.started_at.cmp(&a.started_at));
+        records
+    }
+
+    pub fn load_samples(&self, id: &str) -> Result<Vec<Snapshot>> {
+        let path = self.run_dir(id).join("samples.csv");
+        let mut reader = csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
+        reader.deserialize().collect::<Result<Vec<_>, _>>().context("parsing samples.csv")
+    }
+
+    pub fn load_hitches(&self, id: &str) -> Result<Vec<Hitch>> {
+        let path = self.run_dir(id).join("hitches.csv");
+        let mut reader = csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
+        reader.deserialize().collect::<Result<Vec<_>, _>>().context("parsing hitches.csv")
+    }
+
+    pub fn delete(&self, id: &str) -> Result<()> {
+        std::fs::remove_dir_all(self.run_dir(id)).context("deleting run folder")
+    }
+
+    pub fn open_in_file_explorer(&self, id: &str) {
+        let _ = std::process::Command::new("explorer").arg(self.run_dir(id)).spawn();
+    }
+
+    /// Copies one run's whole folder (`run.json`, `samples.csv`,
+    /// `hitches.csv`) under `dest_dir`, for pooling results with other
+    /// community members — a plain folder, no server or account needed.
+    /// The run keeps its id, so re-exporting is idempotent and two
+    /// people who both export the same run produce identical folders.
+    pub fn export(&self, id: &str, dest_dir: &Path) -> Result<PathBuf> {
+        let src = self.run_dir(id);
+        let dest = dest_dir.join(id);
+        std::fs::create_dir_all(&dest)?;
+        for file in ["run.json", "samples.csv", "hitches.csv"] {
+            let from = src.join(file);
+            if from.is_file() {
+                std::fs::copy(&from, dest.join(file)).with_context(|| format!("copying {file}"))?;
+            }
+        }
+        Ok(dest)
+    }
+
+    /// Imports a run someone else exported: `src_dir` must contain a
+    /// `run.json` (the CSVs are optional — an import without them still
+    /// shows up in the run list and in Compare, just without a frame
+    /// graph or hitch timeline). If a run with the same id already
+    /// exists locally, the import is given a new id instead of
+    /// overwriting it, so re-importing never loses a local run.
+    pub fn import(&self, src_dir: &Path) -> Result<String> {
+        let run_json_path = src_dir.join("run.json");
+        let text = std::fs::read_to_string(&run_json_path).with_context(|| format!("reading {}", run_json_path.display()))?;
+        let mut record: RunRecord = serde_json::from_str(&text).context("parsing run.json")?;
+
+        if self.run_dir(&record.id).exists() {
+            record.id = format!("{}_{}", record.id, &uuid::Uuid::new_v4().to_string()[..8]);
+        }
+        let dest = self.run_dir(&record.id);
+        std::fs::create_dir_all(&dest)?;
+        std::fs::write(dest.join("run.json"), serde_json::to_string_pretty(&record)?)?;
+        for file in ["samples.csv", "hitches.csv"] {
+            let from = src_dir.join(file);
+            if from.is_file() {
+                std::fs::copy(&from, dest.join(file)).with_context(|| format!("copying {file}"))?;
+            }
+        }
+        Ok(record.id)
+    }
+
+    /// Imports every exported run found one level under `parent_dir` —
+    /// for pulling down a whole shared folder (a Discord drop folder, a
+    /// synced community Drive folder) in one click instead of importing
+    /// each run's subfolder by hand. A subfolder with no `run.json` is
+    /// skipped, not an error: `parent_dir` is expected to also contain
+    /// stray non-run folders sometimes. Returns how many imported
+    /// successfully and the (folder name, error) pairs for the rest, so
+    /// the caller can report both without aborting the whole batch over
+    /// one bad folder.
+    pub fn import_many(&self, parent_dir: &Path) -> Result<(usize, Vec<(String, String)>)> {
+        let entries = std::fs::read_dir(parent_dir).with_context(|| format!("reading {}", parent_dir.display()))?;
+        let mut imported = 0usize;
+        let mut failures = Vec::new();
+        for entry in entries.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            if !path.is_dir() || !path.join("run.json").is_file() {
+                continue;
+            }
+            let label = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            match self.import(&path) {
+                Ok(_) => imported += 1,
+                Err(e) => failures.push((label, format!("{e:#}"))),
+            }
+        }
+        Ok((imported, failures))
+    }
+
+    /// Every run in history as one flat CSV — one row per run, covering
+    /// hardware, build, scene and every stat — for people who'd rather
+    /// pivot/chart the community data themselves in a spreadsheet than
+    /// use the in-app Compare view.
+    pub fn export_all_csv(history: &[RunRecord], dest_file: &Path) -> Result<()> {
+        let mut writer = csv::Writer::from_path(dest_file).with_context(|| format!("creating {}", dest_file.display()))?;
+        writer.write_record([
+            "id", "scene_name", "scene_starting_checkpoint", "scene_requires_mods", "scene_macro_hash",
+            "started_at", "duration_s", "build", "build_dirty", "driver_version",
+            "cpu_name", "gpu_name", "gpu_vram_total_mb", "ram_total_mb", "os",
+            "avg_fps", "min_fps", "max_fps", "low_1pct_fps", "low_0_1pct_fps",
+            "frame_ms_p50", "frame_ms_p95", "frame_ms_p99",
+            "avg_cpu_process_percent", "peak_cpu_process_percent", "avg_cpu_system_percent",
+            "avg_vram_mb", "peak_vram_mb", "avg_ram_process_mb", "peak_ram_process_mb",
+            "hitch_count", "worst_hitch_ms",
+        ])?;
+        for r in history {
+            writer.write_record([
+                r.id.clone(),
+                r.scene_name.clone(),
+                r.scene_starting_checkpoint.clone(),
+                r.scene_requires_mods.join("; "),
+                r.scene_macro_hash.clone(),
+                r.started_at.clone(),
+                r.stats.duration_s.to_string(),
+                r.build.short(),
+                r.build.git_dirty.to_string(),
+                r.driver_version.clone().unwrap_or_default(),
+                r.hardware.cpu_name.clone(),
+                r.hardware.gpu_name.clone(),
+                format!("{:.0}", r.hardware.gpu_vram_total_mb),
+                format!("{:.0}", r.hardware.ram_total_mb),
+                r.hardware.os.clone(),
+                format!("{:.2}", r.stats.avg_fps),
+                format!("{:.2}", r.stats.min_fps),
+                format!("{:.2}", r.stats.max_fps),
+                format!("{:.2}", r.stats.low_1pct_fps),
+                format!("{:.2}", r.stats.low_0_1pct_fps),
+                format!("{:.2}", r.stats.frame_ms_p50),
+                format!("{:.2}", r.stats.frame_ms_p95),
+                format!("{:.2}", r.stats.frame_ms_p99),
+                format!("{:.1}", r.stats.avg_cpu_process_percent),
+                format!("{:.1}", r.stats.peak_cpu_process_percent),
+                format!("{:.1}", r.stats.avg_cpu_system_percent),
+                format!("{:.0}", r.stats.avg_vram_mb),
+                format!("{:.0}", r.stats.peak_vram_mb),
+                format!("{:.0}", r.stats.avg_ram_process_mb),
+                format!("{:.0}", r.stats.peak_ram_process_mb),
+                r.stats.hitch_count.to_string(),
+                format!("{:.1}", r.stats.worst_hitch_ms),
+            ])?;
+        }
+        writer.flush()?;
+        Ok(())
+    }
+}
+
+/// A filesystem- and sort-friendly run id: `2026-12-16_193045_night-market-circuit`.
+pub fn make_run_id(scene_name: &str) -> String {
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
+    let slug: String = scene_name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() {
+        format!("{stamp}")
+    } else {
+        format!("{stamp}_{slug}")
+    }
+}

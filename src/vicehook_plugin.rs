@@ -1,0 +1,157 @@
+//! Drives the standalone `vicehook-plugin` companion (`ViceBenchNatives.asi`,
+//! `vicehook-plugin/`) over its file-based command protocol:
+//! write `vicebench-command.json`, wait for `vicebench-result.json`,
+//! read and clean up both. vicebench never touches the game's memory or
+//! process directly -- every effect goes through the plugin's own native
+//! calls, and this module's only job is passing along a small JSON command
+//! and waiting for a small JSON answer.
+//!
+//! The plugin isn't always running (it may not be built yet, not loaded, or
+//! the game may not be up), so every call here times out and returns a
+//! clear error instead of hanging indefinitely.
+
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+
+use crate::input_macro::SceneState;
+
+const COMMAND_FILE: &str = "vicebench-command.json";
+const RESULT_FILE: &str = "vicebench-result.json";
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+// The plugin only checks for a command every ~15 frames (see its own
+// uiMain), so at a stuttery 5 fps that's up to 3s already -- padded here
+// so a heavy scene's low frame rate doesn't read as "plugin not running".
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Writes `command` as `vicebench-command.json` in `plugin_dir`, polls for
+/// `vicebench-result.json` to appear, parses and returns it, then deletes
+/// both files. An error here means either the plugin isn't loaded/running
+/// (most likely: nothing picked up the command within `timeout`) or it
+/// reported `"ok": false` itself (its own `message` field is included).
+fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result<Value> {
+    if !plugin_dir.is_dir() {
+        bail!("the ViceBenchNatives plugin folder doesn't exist: {}", plugin_dir.display());
+    }
+    let command_path = plugin_dir.join(COMMAND_FILE);
+    let result_path = plugin_dir.join(RESULT_FILE);
+    let _ = std::fs::remove_file(&result_path); // a stale result from an earlier, unrelated call
+
+    std::fs::write(&command_path, serde_json::to_vec(command)?).with_context(|| format!("writing {}", command_path.display()))?;
+
+    let started = Instant::now();
+    loop {
+        if result_path.is_file() {
+            // Give the plugin's own atomic rename a brief moment to settle before reading.
+            thread::sleep(Duration::from_millis(20));
+            let text = std::fs::read_to_string(&result_path).with_context(|| format!("reading {}", result_path.display()))?;
+            let _ = std::fs::remove_file(&result_path);
+            let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", result_path.display()))?;
+            if value.get("ok").and_then(Value::as_bool) == Some(false) {
+                let message = value.get("message").and_then(Value::as_str).unwrap_or("the plugin reported failure");
+                bail!("{message}");
+            }
+            return Ok(value);
+        }
+        if started.elapsed() > timeout {
+            let _ = std::fs::remove_file(&command_path);
+            bail!("no response from ViceBenchNatives within {:.1}s — is it built and loaded in GTA VI's mods folder, and is the game running?", timeout.as_secs_f32());
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
+pub fn teleport(plugin_dir: &Path, x: f32, y: f32, z: f32, heading: Option<f32>) -> Result<()> {
+    let mut command = json!({"action": "teleport", "x": x, "y": y, "z": z});
+    if let Some(h) = heading {
+        command["heading"] = json!(h);
+    }
+    send_command(plugin_dir, &command, DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+pub fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
+    send_command(plugin_dir, &json!({"action": "set_weather", "name": weather_id, "frozen": frozen}), DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+pub fn clear_wanted_level(plugin_dir: &Path) -> Result<()> {
+    send_command(plugin_dir, &json!({"action": "clear_wanted_level"}), DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+pub fn set_wanted_level(plugin_dir: &Path, level: u32) -> Result<()> {
+    send_command(plugin_dir, &json!({"action": "set_wanted_level", "level": level}), DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+pub fn set_overlay(plugin_dir: &Path, on: bool) -> Result<()> {
+    send_command(plugin_dir, &json!({"action": "set_overlay", "on": on}), DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+/// Returns (x, y, z, heading) for the player right now. Used by the Scenes
+/// tab's "Capture position" button.
+pub fn get_position(plugin_dir: &Path) -> Result<(f32, f32, f32, f32)> {
+    let value = send_command(plugin_dir, &json!({"action": "get_position"}), DEFAULT_TIMEOUT)?;
+    let field = |name: &str| -> Result<f32> {
+        value.get(name).and_then(Value::as_f64).map(|v| v as f32).with_context(|| format!("result had no numeric \"{name}\""))
+    };
+    Ok((field("x")?, field("y")?, field("z")?, field("heading")?))
+}
+
+/// Returns the hash of whichever weapon is currently equipped (only the
+/// one weapon, not a full loadout or ammo count). Used by the Scenes tab's
+/// "Capture weapon" button; fails if the player is unarmed.
+pub fn get_weapon(plugin_dir: &Path) -> Result<u32> {
+    let value = send_command(plugin_dir, &json!({"action": "get_weapon"}), DEFAULT_TIMEOUT)?;
+    value
+        .get("weapon_hash")
+        .and_then(Value::as_u64)
+        .map(|v| v as u32)
+        .context("result had no numeric "weapon_hash"")
+}
+
+/// Re-equips a weapon by its captured hash (from `get_weapon`, saved in a
+/// scene's `weapon_hash`).
+pub fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
+    send_command(plugin_dir, &json!({"action": "give_weapon", "weapon_hash": weapon_hash}), DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+/// Turns the player's god mode on or off. There's no native or addon call
+/// that reads this back, so unlike position/weather/weapon this can only
+/// ever be *set*, never *captured* -- callers get the desired value from a
+/// plain checkbox the user ticks themselves.
+pub fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
+    send_command(plugin_dir, &json!({"action": "set_invincible", "on": on}), DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+/// Replays a scene's captured starting state: teleport, weather, wanted
+/// level, weapon, god mode, in that order, stopping at the first failure.
+/// Vehicle spawning isn't here -- it goes through the Kerosene addon (see
+/// `kerosene_addon_plugin`), since this bare plugin has no way to turn a
+/// vehicle name or model key into a spawnable entity on its own. A scene
+/// with no `scene_state` (recorded the old way) should never reach this
+/// function -- callers check `Option::is_some` first and fall back to the
+/// manual "in position?" confirmation otherwise.
+pub fn apply_scene_state(plugin_dir: &Path, state: &SceneState) -> Result<()> {
+    teleport(plugin_dir, state.x, state.y, state.z, Some(state.heading)).context("teleport")?;
+    if !state.weather.is_empty() {
+        set_weather(plugin_dir, &state.weather, state.weather_frozen).context("set weather")?;
+    }
+    if state.clear_wanted_level {
+        clear_wanted_level(plugin_dir).context("clear wanted level")?;
+    }
+    if let Some(hash) = state.weapon_hash {
+        give_weapon(plugin_dir, hash).context("give weapon")?;
+    }
+    set_invincible(plugin_dir, state.invincible).context("set invincible")?;
+    Ok(())
+}

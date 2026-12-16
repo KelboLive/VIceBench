@@ -1,0 +1,11 @@
+/target
+*.pdb
+
+# This tool's own runtime output — recorded scenes, run history, config —
+# lives alongside the binary once built; none of it belongs in the repo.
+/output/
+/scenes/
+*.asi
+*.obj
+*.exp
+*.lib

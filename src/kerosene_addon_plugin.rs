@@ -1,0 +1,96 @@
+//! Drives the `kerosene-addon` companion (`ViceBenchControl.asi`, built
+//! from `kerosene-addon/`) for the one thing only a
+//! Kerosene addon can do here: turning a vehicle you picked with Kerosene's
+//! own Vehicle Spawner into something vicebench can capture and later
+//! respawn. The standalone `vicehook-plugin` (see `vicehook_plugin.rs`) has
+//! no way to do either half of that -- it has no visibility into Kerosene's
+//! menu, and no way to turn a vehicle name into the 64-bit model key
+//! spawning needs.
+//!
+//! Protocol mirrors `vicehook_plugin`'s: `vicebench-command.json` /
+//! `vicebench-result.json`, polled and cleaned up the same way, just
+//! rooted at the addon's own data folder (`mods\Kerosene\addons\<id>\`,
+//! a different path than the bare plugin's own folder) instead. Capturing
+//! what was last spawned is simpler still -- the addon writes
+//! `last_spawn.json` on its own the moment it sees a spawn, so capture is
+//! just a read, no command round-trip needed.
+
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+
+const LAST_SPAWN_FILE: &str = "last_spawn.json";
+const COMMAND_FILE: &str = "vicebench-command.json";
+const RESULT_FILE: &str = "vicebench-result.json";
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+// Spawning a vehicle can retry once and waits frames on Kerosene's worker
+// fiber (its own doc comment on spawn_vehicle says so), so this gets more
+// headroom than the bare plugin's simpler, instant native calls.
+const SPAWN_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// Reads back the 64-bit model key of the last vehicle Kerosene spawned
+/// (from its own Vehicle Spawner, or anything else that spawns through it)
+/// since the game was launched. Used by the Scenes tab's "Capture vehicle"
+/// button. Errors if nothing has been spawned yet this session, or the
+/// addon folder/file doesn't exist (addon not built/loaded).
+pub fn capture_vehicle(addon_dir: &Path) -> Result<u64> {
+    let path = addon_dir.join(LAST_SPAWN_FILE);
+    if !path.is_file() {
+        bail!(
+            "no {} yet at {} — is ViceBenchControl built, loaded, and has a vehicle been spawned through Kerosene's Vehicle Spawner this session?",
+            LAST_SPAWN_FILE,
+            addon_dir.display()
+        );
+    }
+    let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    let key = value.get("vehicle_model_key").and_then(Value::as_u64).context("result had no numeric \"vehicle_model_key\"")?;
+    if key == 0 {
+        bail!("no vehicle has been spawned through Kerosene's Vehicle Spawner yet this session");
+    }
+    Ok(key)
+}
+
+/// Spawns a vehicle by its captured model key at (x, y, z, heading) --
+/// used to recreate a scene's staged vehicle automatically before a later
+/// run, the same way `vicehook_plugin::apply_scene_state` recreates
+/// position/weather/weapon/god mode.
+pub fn spawn_vehicle(addon_dir: &Path, model_key: u64, x: f32, y: f32, z: f32, heading: f32) -> Result<()> {
+    if !addon_dir.is_dir() {
+        bail!("the ViceBenchControl addon folder doesn't exist: {}", addon_dir.display());
+    }
+    let command_path = addon_dir.join(COMMAND_FILE);
+    let result_path = addon_dir.join(RESULT_FILE);
+    let _ = std::fs::remove_file(&result_path);
+
+    let command = json!({"model_key": model_key, "x": x, "y": y, "z": z, "heading": heading});
+    std::fs::write(&command_path, serde_json::to_vec(&command)?).with_context(|| format!("writing {}", command_path.display()))?;
+
+    let started = Instant::now();
+    loop {
+        if result_path.is_file() {
+            thread::sleep(Duration::from_millis(20));
+            let text = std::fs::read_to_string(&result_path).with_context(|| format!("reading {}", result_path.display()))?;
+            let _ = std::fs::remove_file(&result_path);
+            let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", result_path.display()))?;
+            if value.get("ok").and_then(Value::as_bool) == Some(false) {
+                let message = value.get("message").and_then(Value::as_str).unwrap_or("the addon reported failure");
+                bail!("{message}");
+            }
+            return Ok(());
+        }
+        if started.elapsed() > SPAWN_TIMEOUT {
+            let _ = std::fs::remove_file(&command_path);
+            bail!(
+                "no response from ViceBenchControl within {:.1}s — is it built and loaded next to Kerosene.asi, and is the game running?",
+                SPAWN_TIMEOUT.as_secs_f32()
+            );
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}

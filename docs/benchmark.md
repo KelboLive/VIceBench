@@ -1,0 +1,460 @@
+# ViceBench
+
+A standalone benchmark companion for VODKA. It never touches the engine or
+the title — it attaches to an already-running game process from the
+outside, the same way a screen-recorder or overlay would, drives a
+scripted input macro so every run repeats the same drive/walk, and
+records CPU, GPU VRAM, system memory, frame time and hitches to a folder
+you can open, compare, or hand to someone else.
+
+Binary: `vicebench`, built from this repo. It is additive —
+building or running it never changes anything about how VODKA itself
+launches or plays.
+
+```
+cargo build --release
+```
+
+The resulting `vicebench.exe` is portable: drop it anywhere and it
+keeps its own config, scenes and run history next to itself (nothing is
+written to the registry or `%APPDATA%`).
+
+## First run: point it at VODKA
+
+Open the **App settings** tab and set:
+
+- **VODKA folder** — wherever `launcher-config.json` lives. From this,
+  ViceBench finds your `settings.ini` and builds a one-line "launch
+  summary" (console preset, resolution, DLSS, ray tracing, vsync) for
+  every run. If you don't use the launcher, leave this blank and set
+  **settings.ini override** directly instead.
+- **Target process name** — defaults to `game_scarlett_master.exe`.
+  Change it if your build names the executable differently.
+- **GPU adapter** — which graphics adapter to read VRAM from, if you
+  have more than one.
+
+Everything else on that tab has its own explanation inline.
+
+## Recording a scene
+
+A "scene" here is a recorded, replayable input macro — the driving loop
+or cityscape walkthrough you want every benchmark run to perform
+identically, so the only thing that changes between runs is the game
+build or settings.
+
+On the **Scenes** tab:
+
+1. Launch VODKA and get the camera/character to wherever the scene
+   should start — the same in-game checkpoint every time.
+2. Click **Start recording**, then drive or walk the route you want
+   benchmarked, keyboard and mouse both captured.
+3. Click **Stop**, give it a name, and save it.
+
+The macro replays by sleeping between the exact relative timestamps it
+recorded and resending the same key/mouse events — not a physics replay,
+just literal input played back, so frame-perfect determinism isn't
+guaranteed, but the *scripted workload* (what's drawn, what's loaded,
+how hard the camera and traffic AI work) is the same every time.
+
+### Making this less fiddly
+
+A few things exist specifically to cut down on recording mistakes:
+
+- **A global hotkey** (App settings — "Recording start/stop hotkey",
+  default `F10`) starts or stops recording from anywhere, without
+  switching focus back to vicebench. You never have to alt-tab out of
+  a drive, or out of a fight in a Mayhem recording, just to hit Stop.
+  The hotkey press itself is swallowed and never ends up in the scene.
+- **Leading idle time is trimmed automatically.** Whatever gap there is
+  between hitting Start (or the hotkey) and your first actual key/mouse
+  input — alt-tabbing back into the game, repositioning the mouse — is
+  cut from the saved recording, so it doesn't pad out every later replay
+  (and every loop iteration, if the scene repeats to fill a longer run).
+- **Built-in templates** for the three reference scenes in
+  `docs/scene-pack.md` show up right on the Scenes tab: pick one before
+  recording and it shows that scene's setup checklist inline, then
+  stamps the right category/requires onto the recording automatically
+  once you stop — no need to retype any of that, or keep this doc open
+  in another window.
+- **Preview** on a just-stopped recording replays it once into the game
+  immediately, before you commit to saving it — catches a bad take
+  (missed a teleport, drove off the road) right away instead of only
+  discovering it was broken the first time someone tries to benchmark
+  with it.
+
+**⚠️ A scene is only a fair comparison if everyone starts from the same
+place.** A macro that works from checkpoint A will drive off the road,
+miss a turn, or idle into a wall if replayed from checkpoint B, and
+mouse-look macros are sensitive to each player's own look-sensitivity
+and FOV settings. Before comparing results with someone else (or with
+your own past runs after changing a sensitivity setting), make sure:
+
+- You both started the macro from the same saved location/checkpoint.
+- Your in-game mouse sensitivity and FOV match, or at least that neither
+  of you has changed them since the scene was recorded.
+- You're both using the **same scene file** — don't re-record "the same
+  route" and assume it plays out identically; share the actual
+  `.vmacro.json`.
+
+If a cross-user comparison's camera clearly goes off-script partway
+through (visible in the frame-time graph as a sudden flatline or a
+drastically different duration), treat its numbers as unreliable rather
+than as a real performance difference.
+
+## Running a benchmark
+
+The Dashboard opens with a readiness strip — Game / Scene selected /
+settings.ini / Frame source — so a failed Start says what's missing all
+at once instead of one warning at a time.
+
+On the **Dashboard** tab: pick a scene, a duration, and optionally a
+build tag and driver version (free text — not auto-detected, since a
+reliable cross-vendor driver-version probe is more than this tool wants
+to depend on, but worth filling in since it affects performance as much
+as the GPU itself does). Click **Start benchmark**. ViceBench brings
+the game window to the foreground, waits out the pre-roll, plays the
+macro, and polls CPU/VRAM/RAM/frame-time several times a second for the
+whole run. Stopping early discards the run unless frame data was already
+captured.
+
+### Frame-time source
+
+Two options, in **App settings → Frame timing**:
+
+- **Window caption (default, zero setup)** — VODKA already appends
+  `fps`/`ms-per-frame` to its own window title several times a second;
+  ViceBench reads that. Coarse (a few updates/second) but needs
+  nothing extra installed.
+- **PresentMon (optional, higher accuracy)** — point ViceBench at
+  Intel's PresentMon executable and it captures true per-present frame
+  times via ETW. The command template is editable because PresentMon's
+  CLI flags differ between its 1.x and 2.x releases — check the version
+  you've installed against its own `--help` if the default template
+  doesn't produce a CSV.
+
+### Hitch detection
+
+A frame counts as a hitch if it's slower than both a fixed floor (default
+≈33 ms, i.e. a frame at or below 30 fps) *and* a multiple (default 2×)
+of the rolling median frame time — so a scene that's naturally heavier
+throughout doesn't get flagged as one long hitch, only a frame that
+spikes relative to what's immediately around it. Both numbers are
+editable in App settings.
+
+## Reading a run
+
+Every run is saved to its own folder under `benchmark-runs/` (configurable):
+`run.json` (summary stats, hardware, build identity, settings snapshot),
+`samples.csv` (every per-tick reading), `hitches.csv` (every detected
+hitch). `run.json` alone is enough for the History list and Compare;
+the CSVs load only when you open a run's graph.
+
+The **History** tab lists every run with its scene, build, hardware and
+hitch count; click **Graph** on a row for its full frame-time plot and
+stats, or check two or more rows to open **Compare**.
+
+### Comparing builds
+
+Compare picks the earliest-started checked run as the baseline (click
+any other column's "baseline" label to change it) and shows every other
+run's metrics as a value plus a percent delta, colored green when it's
+an improvement for that metric and red when it's a regression — frame
+time and hitches improve by going down, fps improves by going up, so the
+coloring accounts for that rather than just the sign of the delta.
+
+If the same scene and build have been run more than once, Compare also
+shows a **repeat spread** (the min–max average-fps across those earlier
+repeats) next to each column, so a one-off faster run isn't mistaken for
+a real improvement when it's within normal run-to-run noise.
+
+**Copy as markdown table** formats the comparison in the same
+`| Metric | build | build | ... |` style already used in this repo's own
+README benchmark tables, ready to paste into release notes, a PR, or a
+community post.
+
+### Sharing runs with other people
+
+Since builds and hardware vary across everyone running VODKA, a run
+folder is meant to be portable:
+
+- **Export…** on any History row copies that run's folder (`run.json` +
+  its CSVs) to a destination folder you pick — no account, server or
+  zip step involved, just files.
+- **Import run…** at the top of History copies someone else's exported
+  run folder into your own history, so it shows up in your run list and
+  can be checked into Compare alongside your own runs.
+
+A run folder carries hardware (CPU/GPU/RAM) and build identity
+(git describe/commit or an exe hash) but nothing else about the machine
+it came from — no file paths, no usernames, no settings beyond the
+settings.ini overrides that were actually in effect for that run. Still,
+remember the scene caveat above: an imported run is only a fair
+comparison if it used the *same scene file*, starting from the *same
+checkpoint*.
+
+## Using a trainer for deterministic checkpoints (e.g. Kerosene)
+
+Open-loop input replay (above) is blind — it has no idea where the car
+actually ends up, so a long scene can drift off the recorded route if
+anything lands even slightly differently than it did when you recorded
+it. A trainer that can teleport you to a saved position fixes this,
+without vicebench needing to touch the game's memory at all.
+
+**Why this needs no new code in vicebench.** A trainer like
+[Kerosene](https://github.com/ACDevkit/Kerosene) is entirely keyboard-
+driven — its menu opens on a hotkey (F7 under VIctory/foxhound, F6 under
+darner) and is navigated with ordinary key presses, with no CLI,
+scripting API, or IPC of its own. vicebench's scene recorder already
+captures and replays *any* keyboard/mouse input identically — it can't
+tell a trainer's menu keystrokes apart from the game's own driving
+controls. So "teleport mid-scene" isn't a new feature to build; it's a
+recording technique:
+
+1. Start recording on the **Scenes** tab as usual.
+2. Open the trainer's menu, teleport to (or load) your first checkpoint,
+   close the menu.
+3. Drive/walk that leg.
+4. Open the menu again, teleport to the next checkpoint (resetting any
+   drift from the leg you just drove), close the menu, drive the next
+   leg. Repeat as many legs as you want.
+5. Stop recording. When saving, fill in:
+   - **Starting checkpoint** — e.g. `Kerosene bookmark: Highway Loop
+     Start`, so anyone else loading this scene (including an imported
+     community run) knows exactly where it must begin.
+   - **Requires** — e.g. `Kerosene`, so it's clear a scene can't just be
+     replayed on a vanilla install.
+
+This also works for Kerosene's other capabilities, the same way — all
+just keyboard input during recording:
+
+- **Freecam/no-clip flythrough** (Kerosene's detached freecam, with its
+  "clean recording mode" that hides its own overlay) gives you a scene
+  with no vehicle physics or AI driving at all — pure camera movement
+  through the world. Useful as a *second, separate scene category* that
+  isolates GPU/rendering cost from CPU-side driving/AI cost; don't mix
+  these runs with normal driving-scene runs in Compare, since they
+  stress different things.
+- **Time-of-day and weather presets**, set once at the start of a
+  recording, remove one more source of run-to-run visual variance.
+- **Traffic/pedestrian density** (Kerosene's NPC spawner/freeze/riot
+  controls) can be set to a fixed state at the start of a recording for
+  a more repeatable CPU-side load, instead of relying on whatever
+  traffic happens to be nearby when you start driving.
+
+**Staging a vehicle, a weapon loadout, or god mode before you start
+recording.** Kerosene already has its own polished menus for all of
+this — a categorized vehicle spawner, a Weapons menu, and the usual
+trainer toggles. There's nothing to build here, and nothing to click
+through from vicebench: do the setup *before* pressing Start, not
+during. The sequence is:
+
+1. On the **Scenes** tab, don't press Start recording yet.
+2. Open Kerosene's menu and set the scene up however you want it —
+   spawn a vehicle, equip a weapon loadout, flip on god mode, whatever
+   this particular benchmark scene calls for.
+3. Close Kerosene's menu once you're happy with it, *then* press Start
+   recording.
+4. Drive, walk, fight — whatever the scene actually benchmarks — and
+   stop recording when you're done.
+
+Because nothing is captured until step 3, none of the menu navigation
+from staging ends up in the macro — the recording is pure benchmark
+content. The tradeoff: staging isn't recorded or replayed, so without
+anything more it's on whoever runs this scene later (you on a repeat
+run, someone else entirely, or the suite runner) to have the same
+vehicle/weapon/god mode already in place first, by hand, every time.
+
+**That's the manual fallback.** If you'd rather not redo staging by
+hand on every run, "Automatic scene setup" below covers capturing
+exactly what you just staged — the vehicle you spawned, the weapon you
+equipped, whether god mode is on — and reapplying it automatically on
+every later run instead, the same way position/weather already auto-
+apply. Either way, write a short recipe into **Starting checkpoint**
+and **Requires** too (e.g. `Kerosene bookmark: Highway Loop Start,
+spawn a Banshee, equip the shotgun, god mode on`), since that's what
+tells a human what this scene expects, whether or not the capture also
+ends up automating it.
+
+**For community consistency**, the single most valuable thing to
+standardize is Kerosene's own `bookmarks.txt` — a plain-text list of
+named coordinates. If everyone in the community drops in the *same*
+`bookmarks.txt`, then a scene that teleports to `"Highway Loop Start"`
+resolves to the identical world coordinate for every contributor,
+regardless of how each person's save file or playthrough got them
+there. Publishing one or two canonical bookmark sets alongside this
+repo's scenes is worth doing before treating cross-user Compare results
+as fully apples-to-apples.
+
+## Automatic scene setup (optional): ViceBenchNatives and ViceBenchControl
+
+Normally, a scene with a starting checkpoint shows a manual "in
+position?" gate before Start — you walk/teleport there, equip
+whatever you staged with Kerosene's menu, set the weather, clear your
+stars, then confirm. Two small companion plugins can capture what you
+set up once and reapply it automatically on every later run, so
+nobody — you on a repeat run, someone else loading your scene, or the
+suite runner doing ten runs back-to-back — has to redo it by hand:
+
+- **ViceBenchNatives** (`vicehook-plugin/`) calls
+  GTA VI's own script natives directly (no memory offsets, no
+  dependency on Kerosene) for position, weather, wanted level, the
+  currently-equipped weapon, and god mode.
+- **ViceBenchControl** (`kerosene-addon/`) is a
+  Kerosene addon, needed only for vehicles: it watches for
+  `KEROSENE_EVENT_ENTITY_SPAWNED` and remembers whatever model you
+  last spawned with Kerosene's own Vehicle Spawner, then can respawn
+  that exact vehicle later. The bare plugin above can't do this on its
+  own — there's no native that turns a vehicle name or an
+  already-spawned vehicle into the 64-bit model key spawning needs.
+
+1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
+   `.asi` into GTA VI's `mods` folder; point App settings' **GTA VI
+   mods folder** at it.
+2. If you also want vehicle capture, build ViceBenchControl
+   (`kerosene-addon/build.bat`) and drop it next to `Kerosene.asi`;
+   point App settings' **Kerosene addon folder** at it. This one's
+   optional — everything else works without it.
+3. While recording a scene: turn on **Show position overlay in-game**
+   (Scenes tab) to see your live coordinates and walk/drive to the
+   spot; if the scene wants a vehicle, spawn it with Kerosene's own
+   Vehicle Spawner first. Then, on the Scenes tab:
+   - **Capture position now** — stand where the scene should start.
+   - **Capture weapon now** — equip what the scene should start with
+     (captures only the one currently-equipped weapon, not a full
+     loadout or ammo count).
+   - **Capture vehicle now** — reads back whatever you just spawned
+     with Kerosene's Vehicle Spawner.
+   - **God mode** — a plain checkbox, not a capture button: there's no
+     native or addon call that reads invincibility back from the game,
+     so this one can only be set, never read, and you tick it
+     yourself if the scene needs it.
+   - Optionally set a weather id and whether to clear your wanted
+     level too.
+4. Save the scene as usual. From then on, that scene's "in position?"
+   gate auto-applies all of the captured state — teleport, weather,
+   wanted level, weapon, god mode, then the vehicle (spawned at the
+   same captured position) — and tells you whether it worked, before
+   you do the final visual check and click Start.
+
+A scene recorded the old way (no capture, or captured before either
+plugin existed) still works exactly as before — this is additive, not
+a requirement, and you can still stage a scene by hand via Kerosene's
+own menu during recording instead (see "Using a trainer for
+deterministic checkpoints" above) if you'd rather not build either
+plugin. See `vicehook-plugin/README.md` and
+`kerosene-addon/README.md` for what's confirmed
+working in-game versus an educated guess worth testing once yourself.
+
+## Getting the reference scenes without recording them yourself
+
+**Install reference scene pack** on the Scenes tab copies any community
+reference scenes bundled with this build straight into your own scene
+list — no recording required — and leaves your own custom scenes
+exactly as they are; the two coexist. See `docs/scene-pack.md` and
+`reference-scenes/README.md` for what's bundled and how that pack gets
+built up over time (someone still has to record each one once, by
+playing — this installs an existing recording, it doesn't create one).
+
+## Running the whole reference suite at once
+
+If all three `docs/scene-pack.md` scenes are saved under their exact
+reference names (Fast Highway Driving, Mayhem, Crowded City
+Walkthrough), **Run full reference suite** on the Dashboard runs them
+back to back as one tracked batch instead of three manual Start/wait
+cycles.
+
+Between scenes — and before the first one — if the scene declares a
+starting checkpoint, the suite pauses on a confirmation ("in position?")
+rather than replaying input from wherever the previous scene left you.
+Get set up (teleport, riot mode, whatever that scene needs) and click
+**Yes, start**; **Cancel suite** aborts the rest of the batch. A scene
+with no checkpoint text starts immediately with no pause.
+
+## Live HUD, trimming pauses, and distribution view
+
+- **HUD** toggle on the Dashboard opens a small always-on-top window
+  with live FPS/frame-time/CPU/VRAM/hitch count, so you don't have to
+  alt-tab back here mid-run to check progress. Closing its window turns
+  it off; re-opening it from the Dashboard is instant.
+- **Trim long mid-recording pauses** (App settings, under the scene
+  recorder) collapses any single gap longer than a threshold you set
+  down to a fixed short gap, so stepping away mid-recording (adjusting
+  a trainer menu, waiting on a load) doesn't bake a long idle stretch
+  into the replayed macro. Off by default (0 s). This is a real
+  tradeoff, not a pure win — a long stretch where you're just holding a
+  key down with no new input looks identical to having walked away, so
+  set it comfortably above your longest *intentional* pause.
+- History's detail view has a **Time series / Distribution** toggle —
+  Distribution renders the same per-frame samples as a histogram, which
+  often reads "how janky was this" more plainly than the raw trace: a
+  tight single hump is smooth, a long tail or second hump is stutter.
+
+## Verifying a comparison is actually fair
+
+Every run now carries a `scene_macro_hash` — a hash of the replayed
+input events, independent of the scene's display name. Compare uses it,
+plus each run's settings snapshot, to catch two silent ways a
+comparison can go wrong:
+
+- **Different recording, same scene name.** If two selected runs both
+  say `scene_name: "Mayhem"` but their macro hashes differ, Compare
+  shows a warning instead of a clean table — they didn't actually
+  replay the same input, so their numbers aren't comparable. Runs saved
+  before this field existed have an empty hash and are silently
+  excluded from this check rather than flagged as mismatched against
+  everything else.
+- **Different settings.** If the selected runs don't agree on
+  resolution, upscaler, or ray tracing, Compare warns which key(s)
+  differ and what the values were — an FPS delta driven by a settings
+  difference isn't a hardware or build difference.
+
+## Bulk import, export, and repeating a run
+
+- **Import folder of runs…** on History imports every subfolder
+  containing a `run.json` in one go (for a shared batch of runs rather
+  than one at a time), reporting how many imported vs. were skipped.
+- **Export all as CSV…** writes every run in your history to one CSV
+  file (one row per run, every stat column plus hardware/build/settings
+  identity) — for spreadsheet analysis or sharing a full dataset rather
+  than one run at a time.
+- **Repeat** on a History row sets that run's scene, duration, build
+  tag and driver label on the Dashboard, ready to confirm and Start —
+  it never starts the run for you, since the game still needs to
+  actually be in the right state first.
+
+## What changed between two builds
+
+When exactly two runs are selected in Compare, both have a known git
+commit, and `vodka_root` (App settings) points at a local git checkout,
+Compare adds a **"What changed"** section: the `git log --oneline`
+between those two commits, straight from the repo's own history — so a
+performance delta between two builds comes with the actual commit list
+that produced it, not just two version labels.
+
+## Verifying a scene is byte-identical across contributors
+
+Every saved scene now has a content hash (of its recorded input events
+only — name, category and notes don't affect it), shown next to the
+scene in the picker. Two contributors can confirm they're running the
+literal same recording — not just a scene with the same name — by
+comparing this hash before treating their results as comparable; it's
+also what Compare's macro-mismatch warning (above) checks automatically
+for saved runs.
+
+## Known limitations
+
+- PresentMon's exact CLI flags are not pinned to a specific version in
+  this guide — the editable command template exists because of that;
+  check your installed PresentMon's own `--help` if it doesn't produce
+  output.
+- VRAM reporting is for the system's local memory segment via DXGI, not
+  strictly per-process — on a machine running other GPU-heavy
+  applications at the same time, treat it as an upper bound rather than
+  an exact figure for VODKA alone.
+- The input macro is a literal input replay, not a deterministic
+  simulation replay — see the scene-recording caveats above.
+- The frame-time histogram and distribution view describe the frames
+  that happened, not a statistically rigorous probability-density
+  estimate — bin edges are linear and fixed-count, fine for "does this
+  run have a stutter problem" at a glance, not for publication-grade
+  analysis.
