@@ -12,8 +12,9 @@
 use anyhow::{Context, Result, bail};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_DESC1, DXGI_ERROR_NOT_FOUND, DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
-    IDXGIAdapter3, IDXGIFactory1,
+    DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIFactory1,
 };
+use windows::core::Interface;
 
 #[derive(Clone, Debug)]
 pub struct AdapterInfo {
@@ -98,7 +99,11 @@ impl VramMonitor {
     /// Current committed usage and the driver's budget for the local
     /// (on-die/dedicated) memory segment, in megabytes.
     pub fn poll(&self) -> Result<VramSample> {
-        let info = unsafe { self.adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL) }
+        // SAFETY: `info` is a plain-old-data struct DXGI fills in; zeroing
+        // it first is the standard, documented way to prepare an
+        // out-parameter like this one before the call.
+        let mut info: DXGI_QUERY_VIDEO_MEMORY_INFO = unsafe { std::mem::zeroed() };
+        unsafe { self.adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }
             .context("QueryVideoMemoryInfo failed")?;
         Ok(VramSample {
             used_mb: info.CurrentUsage as f64 / (1024.0 * 1024.0),

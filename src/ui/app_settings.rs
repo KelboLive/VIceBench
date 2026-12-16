@@ -93,7 +93,9 @@ fn paths_card(ui: &mut Ui, app: &mut App) {
             ui,
             "VODKA folder",
             "Where vodka.exe / vodka-launcher.exe live. Used to auto-find settings.ini (via launcher-config.json's \
-             data folder) and, if it's a git checkout, to tag each run with the commit it was built from.",
+             data folder) and, if it's a git checkout, to tag each run with the commit it was built from. \
+             vicebench looks for it in a few common spots on its own first — only set this if it guessed wrong \
+             or couldn't find it.",
             |ui| path_picker(ui, &mut app.config.vodka_root, true, "", &[]),
         );
 

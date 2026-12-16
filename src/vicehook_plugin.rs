@@ -114,7 +114,7 @@ pub fn get_weapon(plugin_dir: &Path) -> Result<u32> {
         .get("weapon_hash")
         .and_then(Value::as_u64)
         .map(|v| v as u32)
-        .context("result had no numeric "weapon_hash"")
+        .context("result had no numeric \"weapon_hash\"")
 }
 
 /// Re-equips a weapon by its captured hash (from `get_weapon`, saved in a

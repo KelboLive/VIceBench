@@ -6,9 +6,10 @@
 //! finer-grained per-present timeline when PresentMon is available.
 
 use windows::Win32::{
-    Foundation::{BOOL, HWND, LPARAM},
+    Foundation::{HWND, LPARAM},
     UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, SetForegroundWindow},
 };
+use windows::core::BOOL;
 
 struct FindState {
     pid: u32,

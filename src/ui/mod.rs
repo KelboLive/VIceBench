@@ -37,6 +37,96 @@ pub fn tab_bar(ui: &mut Ui, app: &mut App) {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), 4.0, dot);
         ui.label(RichText::new(status).color(theme::COLOR_MUTED_TEXT).size(12.5));
+
+        // A recording runs in the background on a global hotkey, with no
+        // window of its own, so this is the one place (besides the HUD)
+        // that says it's still going — easy to otherwise forget about
+        // once you've alt-tabbed into the game.
+        if app.input.is_recording() {
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+            let elapsed = app.input.recording_elapsed().as_secs() as u32;
+            let blink = (ui.input(|i| i.time) * 2.0).sin() > 0.0;
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+            if blink {
+                ui.painter().circle_filled(rect.center(), 4.0, theme::COLOR_BAD);
+            }
+            ui.label(
+                RichText::new(format!("Recording… {}:{:02}", elapsed / 60, elapsed % 60))
+                    .strong()
+                    .color(theme::COLOR_BAD)
+                    .size(12.5),
+            );
+        }
+    });
+    ui.add_space(6.0);
+}
+
+/// A thin, three-step "getting started" strip: point at VODKA, get a
+/// scene, run a benchmark. Shows only while at least one step is
+/// incomplete, highlights whichever one is next, and disappears for good
+/// once all three are done or the person dismisses it — low floor for a
+/// first run, invisible to everyone past it.
+fn onboarding_steps(app: &App) -> [(&'static str, bool, Tab); 3] {
+    [
+        ("Point vicebench at your VODKA folder", app.config.vodka_root.is_some(), Tab::AppSettings),
+        ("Record or install a scene", !app.scenes.is_empty(), Tab::Scenes),
+        ("Run a benchmark", !app.history.is_empty(), Tab::Dashboard),
+    ]
+}
+
+/// Locks in a permanent dismissal the moment all three steps are done, so
+/// the banner never flickers back on later (e.g. if history were ever
+/// cleared). Call once per frame, before deciding whether to show it.
+pub fn onboarding_tick(app: &mut App) {
+    if !app.config.onboarding_dismissed && onboarding_steps(app).iter().all(|(_, done, _)| *done) {
+        app.config.onboarding_dismissed = true;
+        app.config.save();
+    }
+}
+
+/// Whether `onboarding_banner` has anything to show — call this first so
+/// the caller can skip allocating a panel for it at all once it's done,
+/// rather than showing an empty strip forever after setup.
+pub fn onboarding_visible(app: &App) -> bool {
+    !app.config.onboarding_dismissed
+}
+
+pub fn onboarding_banner(ui: &mut Ui, app: &mut App) {
+    let steps = onboarding_steps(app);
+    let next_tab = steps.iter().find(|(_, done, _)| !done).map(|(_, _, tab)| *tab);
+
+    theme::notice(ui, theme::COLOR_ACCENT, 0.10, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Getting started").strong());
+            ui.add_space(10.0);
+            for (label, done, tab) in steps {
+                let color = if done { theme::COLOR_GOOD } else { theme::COLOR_MUTED_TEXT };
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                if done {
+                    ui.painter().circle_filled(rect.center(), 4.0, color);
+                } else {
+                    ui.painter().circle_stroke(rect.center(), 4.0, egui::Stroke::new(1.3, color));
+                }
+                let text = if done { RichText::new(label).color(color).strikethrough() } else { RichText::new(label).color(color) };
+                if ui.add(egui::Label::new(text).sense(egui::Sense::click())).clicked() && !done {
+                    app.tab = tab;
+                }
+                ui.add_space(12.0);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("✕").on_hover_text("Hide this — won't show again").clicked() {
+                    app.config.onboarding_dismissed = true;
+                    app.config.save();
+                }
+                if let Some(tab) = next_tab {
+                    if ui.button("Next step").clicked() {
+                        app.tab = tab;
+                    }
+                }
+            });
+        });
     });
     ui.add_space(6.0);
 }

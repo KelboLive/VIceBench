@@ -44,6 +44,10 @@ pub struct AppConfig {
     /// VODKA's install folder (where `vodka.exe` / `vodka-launcher.exe`
     /// and `launcher-config.json` live). Used only to auto-fill the
     /// settings below; everything remains editable independently.
+    /// Auto-detected on every launch while this is `None` (see
+    /// `AppConfig::autodetect_vodka_root`) — picking it by hand always
+    /// wins and stops the guessing; clearing it again just means it'll
+    /// be re-guessed next launch rather than staying unset.
     pub vodka_root: Option<PathBuf>,
     /// GTA VI's `mods` folder, where `ViceBenchNatives.asi`
     /// (`vicehook-plugin/`) is loaded from -- vicebench
@@ -92,6 +96,11 @@ pub struct AppConfig {
     /// so this is a real tradeoff, not a pure improvement — see
     /// `input_macro::trim_mid_idle`'s doc comment.
     pub mid_recording_idle_trim_s: f64,
+    /// Set once the person dismisses the first-run setup checklist
+    /// (point at VODKA → get a scene → run a benchmark), or once all
+    /// three are satisfied on their own. Never re-shown after that, even
+    /// if e.g. history is later cleared.
+    pub onboarding_dismissed: bool,
 }
 
 impl Default for AppConfig {
@@ -115,6 +124,7 @@ impl Default for AppConfig {
             reference_scenes_dir: PathBuf::from("reference-scenes"),
             loop_scene_to_fill_duration: true,
             mid_recording_idle_trim_s: 0.0,
+            onboarding_dismissed: false,
         }
     }
 }
@@ -128,10 +138,47 @@ impl AppConfig {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::config_path())
+        let mut config: Self = std::fs::read_to_string(Self::config_path())
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if config.vodka_root.is_none() {
+            config.vodka_root = Self::autodetect_vodka_root();
+        }
+        config
+    }
+
+    /// Looks in a handful of places VODKA is commonly dropped or installed
+    /// before asking the person to browse for it — the only thing this
+    /// needs is `vodka.exe` or `vodka-launcher.exe` existing in the folder.
+    /// Only ever called when `vodka_root` is still unset, so a deliberate
+    /// "none of the above" from the person always wins.
+    fn autodetect_vodka_root() -> Option<PathBuf> {
+        let markers = ["vodka.exe", "vodka-launcher.exe"];
+        let has_marker = |dir: &std::path::Path| markers.iter().any(|m| dir.join(m).is_file());
+
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        // vicebench is very often dropped straight into (or just beside)
+        // the VODKA folder itself.
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.to_path_buf());
+                if let Some(parent) = dir.parent() {
+                    candidates.push(parent.to_path_buf());
+                }
+            }
+        }
+        // A few conventional install spots.
+        for drive in ["C:", "D:", "E:"] {
+            for name in ["VODKA", "Games\\VODKA", "Program Files\\VODKA"] {
+                candidates.push(PathBuf::from(format!("{drive}\\{name}")));
+            }
+        }
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            candidates.push(PathBuf::from(profile).join("Desktop").join("VODKA"));
+        }
+
+        candidates.into_iter().find(|c| has_marker(c))
     }
 
     pub fn save(&self) {
@@ -327,6 +374,7 @@ impl App {
             scenes,
             selected_scene: None,
             recording_name: String::new(),
+            pending_macro: None,
             selected_template: None,
             checkpoint_confirm_pending: false,
             scene_state_auto_apply_result: None,
@@ -334,6 +382,8 @@ impl App {
             suite_active: false,
             hud_enabled: false,
             plugin_overlay_on: false,
+            build_label: String::new(),
+            driver_label: String::new(),
             history,
             history_detail: None,
             history_show_histogram: false,
@@ -638,7 +688,7 @@ impl App {
         match self.scenes.iter().position(|(_, m)| m.name == record.scene_name) {
             Some(i) => self.selected_scene = Some(i),
             None => {
-                self.notify(format!("Can't repeat this run — no saved scene named "{}" anymore.", record.scene_name), MessageKind::Warn);
+                self.notify(format!("Can't repeat this run — no saved scene named \"{}\" anymore.", record.scene_name), MessageKind::Warn);
                 return;
             }
         }
@@ -728,6 +778,13 @@ impl eframe::App for App {
             } else {
                 self.message = None;
             }
+        }
+
+        crate::ui::onboarding_tick(self);
+        if crate::ui::onboarding_visible(self) {
+            egui::TopBottomPanel::top("onboarding").show(ctx, |ui| {
+                crate::ui::onboarding_banner(ui, self);
+            });
         }
 
         egui::CentralPanel::default().show(ctx, |ui| match self.tab {

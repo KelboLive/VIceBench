@@ -38,7 +38,7 @@ pub fn probe(adapter_index: u32) -> HardwareInfo {
     HardwareInfo {
         cpu_name,
         logical_cores: sys.cpus().len(),
-        physical_cores: System::physical_core_count().unwrap_or(sys.cpus().len()),
+        physical_cores: sys.physical_core_count().unwrap_or(sys.cpus().len()),
         ram_total_mb: sys.total_memory() as f64 / (1024.0 * 1024.0),
         os,
         gpu_name,

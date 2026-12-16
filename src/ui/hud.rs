@@ -24,10 +24,18 @@ pub struct HudSnapshot {
     pub cpu_process_percent: f32,
     pub vram_used_mb: f64,
     pub hitch_count: usize,
+    /// Set while a scene is being recorded (separate from `running`, which
+    /// is a benchmark *replay*). This is the only on-screen cue that a
+    /// recording is live once you've alt-tabbed into the game, since the
+    /// recorder itself is a background hotkey with no window of its own.
+    pub recording: bool,
+    pub recording_elapsed_s: f32,
 }
 
 impl HudSnapshot {
     pub fn capture(app: &App) -> Self {
+        let recording = app.input.is_recording();
+        let recording_elapsed_s = recording.then(|| app.input.recording_elapsed().as_secs_f32()).unwrap_or(0.0);
         match &app.active_run {
             Some(run) => {
                 let last = run.samples.last();
@@ -42,6 +50,8 @@ impl HudSnapshot {
                     cpu_process_percent: last.map(|s| s.cpu_process_percent).unwrap_or(0.0),
                     vram_used_mb: last.map(|s| s.vram_used_mb).unwrap_or(0.0),
                     hitch_count: run.hitches.len(),
+                    recording,
+                    recording_elapsed_s,
                 }
             }
             None => Self {
@@ -55,15 +65,43 @@ impl HudSnapshot {
                 cpu_process_percent: 0.0,
                 vram_used_mb: 0.0,
                 hitch_count: 0,
+                recording,
+                recording_elapsed_s,
             },
         }
     }
 }
 
+/// A small blinking dot + "Recording… MM:SS" row, shown in place of (or
+/// above) the HUD's usual content whenever a scene recording is live.
+fn recording_row(ui: &mut Ui, elapsed_s: f32) {
+    let blink = (ui.input(|i| i.time) * 2.0).sin() > 0.0;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 9.0), egui::Sense::hover());
+        if blink {
+            ui.painter().circle_filled(rect.center(), 4.5, crate::ui::theme::COLOR_BAD);
+        }
+        let mins = (elapsed_s / 60.0) as u32;
+        let secs = (elapsed_s as u32) % 60;
+        ui.label(RichText::new(format!("Recording… {mins}:{secs:02}")).strong().color(crate::ui::theme::COLOR_BAD));
+    });
+    ui.add_space(4.0);
+}
+
 pub fn draw(ui: &mut Ui, s: &HudSnapshot) {
+    if s.recording {
+        recording_row(ui, s.recording_elapsed_s);
+    }
+
     if !s.running {
         ui.centered_and_justified(|ui| {
-            ui.label(RichText::new(if s.attached { "Waiting for a benchmark to start…" } else { "Game not attached" }).color(crate::ui::theme::COLOR_MUTED_TEXT));
+            ui.label(RichText::new(if s.recording {
+                "Capturing input — play the scene, then hit the hotkey again to stop."
+            } else if s.attached {
+                "Waiting for a benchmark to start…"
+            } else {
+                "Game not attached"
+            }).color(crate::ui::theme::COLOR_MUTED_TEXT));
         });
         return;
     }
