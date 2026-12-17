@@ -14,8 +14,11 @@
 //
 // Protocol: polls vicebench-command.json next to this .asi for one
 // command, runs it, writes vicebench-result.json, deletes the command
-// file. vicebench owns the file format; this plugin only ever touches
-// those two files plus the natives it calls -- nothing else on disk, no
+// file. Right after consuming a command it also drops vicebench-ack.json
+// (a bare timestamp, no result expected back), so vicebench can tell
+// "never loaded" from "loaded but stuck" when a command times out.
+// vicebench owns the file format; this plugin only ever touches those
+// three files plus the natives it calls -- nothing else on disk, no
 // game files, no other process.
 //
 // Build with build.bat (set VICEHOOK_SDK to your ViceHook SDK checkout
@@ -27,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 
 namespace {
@@ -86,6 +90,21 @@ void writeResult(const std::string& path, bool ok, const std::string& message) {
     FILE* f = fopen(tmp.c_str(), "wb");
     if (!f) return;
     fprintf(f, "{\"ok\":%s,\"message\":\"%s\"}\n", ok ? "true" : "false", message.c_str());
+    fclose(f);
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+
+// Fire-and-forget acknowledgment: written the instant a command file is
+// consumed, before the command itself runs. No result is ever expected
+// back -- vicebench just checks this file exists on a timeout, so an ack
+// means "loaded and saw the command, then got stuck" rather than "never
+// loaded at all". Same atomic tmp+rename pattern as the results.
+void writeAck(const std::string& path) {
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "{\"consumed_at\":%lld}\n", static_cast<long long>(std::time(nullptr)));
     fclose(f);
     remove(path.c_str());
     rename(tmp.c_str(), path.c_str());
@@ -246,6 +265,7 @@ void uiMain() {
     const std::string folder = ownFolder();
     const std::string commandPath = folder + "vicebench-command.json";
     const std::string resultPath = folder + "vicebench-result.json";
+    const std::string ackPath = folder + "vicebench-ack.json";
     int framesSinceCheck = 0;
     for (;;) {
         drawOverlay();
@@ -254,6 +274,7 @@ void uiMain() {
             std::string json;
             if (readFile(commandPath, json)) {
                 remove(commandPath.c_str());
+                writeAck(ackPath);  // consumed -- stamp it before running, so a stuck command still has an ack
                 runCommand(json, resultPath);
             }
         }

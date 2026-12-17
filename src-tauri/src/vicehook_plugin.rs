@@ -8,7 +8,12 @@
 //!
 //! The plugin isn't always running (it may not be built yet, not loaded, or
 //! the game may not be up), so every call here times out and returns a
-//! clear error instead of hanging indefinitely.
+//! clear error instead of hanging indefinitely. The plugin also stamps
+//! `vicebench-ack.json` the moment it consumes a command, so a timeout can
+//! say which failure it is: no ack means the plugin never saw the command
+//! (not built/loaded, or the game isn't running), while an ack means it was
+//! loaded and saw this command but never answered (paused game, or a
+//! stuck/crashed script fiber).
 
 use std::{
     path::Path,
@@ -24,6 +29,10 @@ use crate::input_macro::SceneState;
 
 const COMMAND_FILE: &str = "vicebench-command.json";
 const RESULT_FILE: &str = "vicebench-result.json";
+// Stamped by the plugin the instant it consumes a command ({"consumed_at":
+// unix seconds}), before the command runs. Purely diagnostic: on a timeout
+// it tells "loaded but stuck" (ack present) from "never loaded" (no ack).
+const ACK_FILE: &str = "vicebench-ack.json";
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 // The plugin only checks for a command every ~15 frames (see its own
 // uiMain), so at a stuttery 5 fps that's up to 3s already -- padded here
@@ -39,9 +48,11 @@ static COMMAND_LOCK: Mutex<()> = Mutex::new(());
 
 /// Writes `command` as `vicebench-command.json` in `plugin_dir`, polls for
 /// `vicebench-result.json` to appear, parses and returns it, then deletes
-/// both files. An error here means either the plugin isn't loaded/running
-/// (most likely: nothing picked up the command within `timeout`) or it
-/// reported `"ok": false` itself (its own `message` field is included).
+/// both files. An error here means the plugin reported `"ok": false` itself
+/// (its own `message` field is included), or nothing came back within
+/// `timeout` -- in which case the plugin's `vicebench-ack.json` stamp says
+/// whether it never saw the command (not loaded / game not running) or saw
+/// it but never returned a result (loaded but stuck).
 fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result<Value> {
     // Serialize round-trips (see COMMAND_LOCK). Recover from poisoning so a
     // panic in one call doesn't brick every later call.
@@ -51,7 +62,9 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
     }
     let command_path = plugin_dir.join(COMMAND_FILE);
     let result_path = plugin_dir.join(RESULT_FILE);
+    let ack_path = plugin_dir.join(ACK_FILE);
     let _ = std::fs::remove_file(&result_path); // a stale result from an earlier, unrelated call
+    let _ = std::fs::remove_file(&ack_path);    // a stale ack would masquerade as this command's
 
     std::fs::write(&command_path, serde_json::to_vec(command)?).with_context(|| format!("writing {}", command_path.display()))?;
 
@@ -71,7 +84,31 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
         }
         if started.elapsed() > timeout {
             let _ = std::fs::remove_file(&command_path);
-            bail!("no response from ViceBenchNatives within {:.1}s — is it built and loaded in the game's mods folder, and is the game running?", timeout.as_secs_f32());
+            // An ack means the plugin was loaded and consumed this command
+            // but never got around to writing a result -- a paused game or a
+            // stuck/crashed script fiber, not a missing plugin. Read the ack
+            // before deleting it so the error can quote when it was consumed.
+            if ack_path.is_file() {
+                let consumed_at = std::fs::read_to_string(&ack_path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                    .and_then(|value| value.get("consumed_at").and_then(Value::as_i64))
+                    .map(|secs| {
+                        chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0)
+                            .map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+                            .unwrap_or_else(|| format!("{secs} unix seconds"))
+                    });
+                let _ = std::fs::remove_file(&ack_path);
+                bail!(
+                    "ViceBenchNatives consumed the command{} but never returned a result within {:.1}s — is the game paused, or is the plugin stuck or crashed?",
+                    consumed_at.map(|t| format!(" (ack at {t})")).unwrap_or_default(),
+                    timeout.as_secs_f32()
+                );
+            }
+            bail!(
+                "no response from ViceBenchNatives within {:.1}s — the plugin never received the command: is it built and loaded in the game's mods folder, and is the game running?",
+                timeout.as_secs_f32()
+            );
         }
         thread::sleep(POLL_INTERVAL);
     }

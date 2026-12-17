@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <windows.h>
 
 namespace {
@@ -152,6 +153,24 @@ void writeSpawnResult(const char* resultPath, bool ok, const char* message) {
     rename(tmpPath, resultPath);
 }
 
+// Fire-and-forget acknowledgment: written the moment a spawn command file
+// is consumed, before the job is even queued. No result is ever expected
+// back -- vicebench just checks this file exists on a timeout, so an ack
+// means "loaded and saw the command, then got stuck" rather than "never
+// loaded at all". Same atomic tmp+replace pattern as the results.
+void writeAckFile() {
+    if (g_dataDir[0] == '\0') return;
+    char tmpPath[620], finalPath[620];
+    snprintf(tmpPath, sizeof tmpPath, "%svicebench-ack.json.tmp", g_dataDir);
+    snprintf(finalPath, sizeof finalPath, "%svicebench-ack.json", g_dataDir);
+    FILE* f = fopen(tmpPath, "wb");
+    if (!f) return;
+    fprintf(f, "{\"consumed_at\":%lld}\n", static_cast<long long>(time(nullptr)));
+    fclose(f);
+    remove(finalPath);
+    rename(tmpPath, finalPath);
+}
+
 // Runs on Kerosene's worker fiber via post_job -- spawn_vehicle requires
 // this (KEROSENE_NOT_IN_JOB otherwise) because creating an entity waits
 // frames for it to actually exist.
@@ -169,8 +188,8 @@ void onSpawnJob(void* user) {
     delete job;
 }
 
-// vicebench owns the file format; this addon only ever touches
-// command.json/result.json in its own data folder plus the addon-API calls
+// vicebench owns the file format; this addon only ever touches its
+// command/result/ack files in its own data folder plus the addon-API calls
 // above -- nothing else on disk, no game files, no other process.
 void pollForSpawnCommand() {
     if (g_dataDir[0] == '\0' || !KEROSENE_API_HAS(g_api, spawn_vehicle) || !KEROSENE_API_HAS(g_api, post_job)) return;
@@ -179,6 +198,7 @@ void pollForSpawnCommand() {
     char buf[2048];
     if (!readFileToBuffer(commandPath, buf, sizeof buf)) return;
     remove(commandPath);  // consume it immediately so a stuck job can't be re-run on the next poll
+    writeAckFile();       // consumed -- stamp it before anything else, so a stuck job still has an ack
 
     char resultPath[620];
     snprintf(resultPath, sizeof resultPath, "%svicebench-result.json", g_dataDir);

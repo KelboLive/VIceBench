@@ -40,6 +40,14 @@ a vehicle name (or an already-spawned vehicle's model) into a model key
 spawning needs. That lives in the separate `kerosene-addon/`, which can
 do it because it's built against Kerosene's own addon API instead.
 
+The moment it consumes a command file it also stamps `vicebench-ack.json`
+(a bare `{"consumed_at":<unix seconds>}` timestamp — no result is ever
+expected back). That's purely diagnostic: when a command times out,
+VIceBench can now tell the two cases apart. No ack means the plugin never
+received the command (not built/loaded, or the game isn't running); an ack
+means it was loaded and saw the command but never answered (the game is
+paused, or its script fiber is stuck or crashed).
+
 ## Confidence — test before you trust it
 
 The game's native database grades each native's confidence (see the

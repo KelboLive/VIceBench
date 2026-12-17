@@ -55,6 +55,15 @@ addon API's `spawn_vehicle` inside a `post_job`, per its own
 documented requirement (`KEROSENE_NOT_IN_JOB` otherwise, since
 creating an entity waits frames on Kerosene's worker fiber).
 
+The moment the addon consumes a command it also stamps
+`vicebench-ack.json` (a bare `{"consumed_at":<unix seconds>}` timestamp,
+no result ever expected back) — purely diagnostic. When a spawn command
+times out, VIceBench can tell the two cases apart: no ack means the addon
+never received the command (not built/loaded next to `Kerosene.asi`, or
+the game isn't running); an ack means it was loaded and saw the command
+but never answered (the game is paused, or Kerosene's worker fiber is
+stuck).
+
 There's deliberately no way to capture or set god mode or a weapon
 loadout here: Kerosene's addon API has no invincibility or weapon
 calls at all (nothing in `KeroseneApiV1`, no relevant event either), so
