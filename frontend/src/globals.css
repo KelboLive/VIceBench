@@ -1346,7 +1346,10 @@ kbd {
   flex-wrap: wrap;
 }
 
-.kv .val input,
+/* Fill the value column with text/number inputs and selects — but never a
+   checkbox, which is a small inline control (the global 16px rule below wins
+   once we stop matching it here). */
+.kv .val input:not([type="checkbox"]),
 .kv .val select { width: 100%; min-width: 0; }
 
 .kv .about {
