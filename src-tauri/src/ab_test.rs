@@ -765,4 +765,108 @@ mod tests {
             assert!(crate::run_record::validate_run_id(&id).is_ok(), "id {id:?} should be valid");
         }
     }
+
+    /// Parity guard: the frontend's TypeScript port (`computeVerdict` in
+    /// frontend/src/lib/verdict.ts) asserts the exact same shared vectors under
+    /// vitest (frontend/src/lib/verdict.test.ts). If this test and the frontend
+    /// test ever disagree, one of the two implementations has drifted — that
+    /// disagreement is the whole point of the shared fixture.
+    #[test]
+    fn verdict_matches_shared_frontend_vectors() {
+        use serde::Deserialize;
+
+        #[derive(Deserialize)]
+        struct ExpectedArm {
+            arm_id: String,
+            run_count: usize,
+            avg_fps_median: f64,
+            low_1pct_median: f64,
+            frame_ms_p95_median: f64,
+            hitch_count_median: f64,
+        }
+
+        #[derive(Deserialize)]
+        struct ExpectedDelta {
+            arm_id: String,
+            call: String,
+            avg_fps_delta: f64,
+            avg_fps_delta_pct: f64,
+            low_1pct_delta: f64,
+            frame_ms_p95_delta: f64,
+        }
+
+        #[derive(Deserialize)]
+        struct Expected {
+            arms: Vec<ExpectedArm>,
+            deltas: Vec<ExpectedDelta>,
+            /// Checklist order: [Scene, Settings, Hardware, Driver].
+            fairness_ok: Vec<bool>,
+        }
+
+        #[derive(Deserialize)]
+        struct Case {
+            name: String,
+            input: CaseInput,
+            expected: Expected,
+        }
+
+        #[derive(Deserialize)]
+        struct CaseInput {
+            test: AbTest,
+            runs: Vec<crate::run_record::RunRecord>,
+        }
+
+        #[derive(Deserialize)]
+        struct Vectors {
+            cases: Vec<Case>,
+        }
+
+        fn call_name(call: &super::VerdictCall) -> &'static str {
+            match call {
+                super::VerdictCall::Control => "Control",
+                super::VerdictCall::LikelyReal => "LikelyReal",
+                super::VerdictCall::WithinNoise => "WithinNoise",
+                super::VerdictCall::InsufficientData => "InsufficientData",
+            }
+        }
+
+        /// Small tolerance: both implementations do identical double arithmetic,
+        /// but the fixture round-trips through decimal literals.
+        fn near(a: f64, b: f64) -> bool {
+            (a - b).abs() < 1e-6
+        }
+
+        let raw = include_str!("../../frontend/src/test-vectors/verdict-vectors.json");
+        let vectors: Vectors = serde_json::from_str(raw).expect("shared verdict vectors must parse");
+        assert!(!vectors.cases.is_empty(), "the shared vector file must not be empty");
+
+        for case in &vectors.cases {
+            let verdict = compute_verdict(&case.input.test, &case.input.runs);
+
+            assert_eq!(verdict.arms.len(), case.expected.arms.len(), "case {}: arm count", case.name);
+            for (arm, exp) in verdict.arms.iter().zip(&case.expected.arms) {
+                assert_eq!(arm.arm_id, exp.arm_id, "case {}: arm order", case.name);
+                assert_eq!(arm.run_count, exp.run_count, "case {}: arm {} run_count", case.name, exp.arm_id);
+                assert!(near(arm.avg_fps_median, exp.avg_fps_median), "case {}: arm {} avg_fps_median: {} != {}", case.name, exp.arm_id, arm.avg_fps_median, exp.avg_fps_median);
+                assert!(near(arm.low_1pct_median, exp.low_1pct_median), "case {}: arm {} low_1pct_median: {} != {}", case.name, exp.arm_id, arm.low_1pct_median, exp.low_1pct_median);
+                assert!(near(arm.frame_ms_p95_median, exp.frame_ms_p95_median), "case {}: arm {} frame_ms_p95_median: {} != {}", case.name, exp.arm_id, arm.frame_ms_p95_median, exp.frame_ms_p95_median);
+                assert!(near(arm.hitch_count_median, exp.hitch_count_median), "case {}: arm {} hitch_count_median: {} != {}", case.name, exp.arm_id, arm.hitch_count_median, exp.hitch_count_median);
+            }
+
+            assert_eq!(verdict.deltas.len(), case.expected.deltas.len(), "case {}: delta count", case.name);
+            for (delta, exp) in verdict.deltas.iter().zip(&case.expected.deltas) {
+                assert_eq!(delta.arm_id, exp.arm_id, "case {}: delta order", case.name);
+                assert_eq!(call_name(&delta.call), exp.call, "case {}: arm {} call", case.name, exp.arm_id);
+                assert!(near(delta.avg_fps_delta, exp.avg_fps_delta), "case {}: arm {} avg_fps_delta: {} != {}", case.name, exp.arm_id, delta.avg_fps_delta, exp.avg_fps_delta);
+                assert!(near(delta.avg_fps_delta_pct, exp.avg_fps_delta_pct), "case {}: arm {} avg_fps_delta_pct: {} != {}", case.name, exp.arm_id, delta.avg_fps_delta_pct, exp.avg_fps_delta_pct);
+                assert!(near(delta.low_1pct_delta, exp.low_1pct_delta), "case {}: arm {} low_1pct_delta: {} != {}", case.name, exp.arm_id, delta.low_1pct_delta, exp.low_1pct_delta);
+                assert!(near(delta.frame_ms_p95_delta, exp.frame_ms_p95_delta), "case {}: arm {} frame_ms_p95_delta: {} != {}", case.name, exp.arm_id, delta.frame_ms_p95_delta, exp.frame_ms_p95_delta);
+            }
+
+            assert_eq!(verdict.fairness.len(), case.expected.fairness_ok.len(), "case {}: fairness item count", case.name);
+            for (item, ok) in verdict.fairness.iter().zip(&case.expected.fairness_ok) {
+                assert_eq!(item.ok, *ok, "case {}: fairness '{}' ok", case.name, item.label);
+            }
+        }
+    }
 }
