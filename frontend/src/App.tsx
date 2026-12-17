@@ -6,6 +6,7 @@
  */
 import { StoreProvider, useStore, type TabId } from './state';
 import { OnboardingBanner } from './components/OnboardingBanner';
+import { RunnerPicker } from './components/RunnerPicker';
 import { SetupHint } from './components/SetupHint';
 import { Toasts } from './components/Toasts';
 import { fmtClock } from './lib/format';
@@ -70,6 +71,7 @@ function Topbar() {
           </button>
         ))}
       </nav>
+      <RunnerPicker />
       <div className="status">
         {ready ? (
           attached ? (

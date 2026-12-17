@@ -110,3 +110,16 @@ describe('Dropdown disabled', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 });
+
+describe('Dropdown buttonLabel', () => {
+  it('shows the override label on the trigger while selection stays on the value', () => {
+    render(
+      <Dropdown value="medium" options={OPTIONS} onChange={vi.fn()} buttonLabel="VODKA" />,
+    );
+    expect(screen.getByRole('button')).toHaveTextContent('VODKA');
+    expect(screen.getByRole('option', { name: 'Medium' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+});

@@ -20,6 +20,10 @@ harness and put CI gates behind it.
 - **HUD overlay customization** — choose the screen corner, opacity,
   scale, and which tiles appear (and in what order) from App settings.
 - **A RAM tile in the HUD** — system memory joins the live overlay.
+- **Topbar layer switcher** — a compact picker in the glass top bar switches
+  the compatibility layer (Auto-detect, VODKA, larp-more-better, LARPCity)
+  from any tab, without opening App settings; it stays inert while a
+  benchmark or replay is running.
 
 ### Fixed
 

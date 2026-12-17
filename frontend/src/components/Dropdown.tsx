@@ -12,9 +12,13 @@ export interface DDOption {
  * `.dd-opt` classes from globals.css — no OS-default-styled controls.
  *
  * `value` is the RAW token (never display-formatted); `label` is what gets
- * shown. Mirrors the mockup's `ddify()` behavior: the button toggles the
- * popover, picking an option fires `onChange(value)` and closes, and the
- * popover closes on outside click or Escape.
+ * shown. `buttonLabel` optionally overrides the trigger's text — used when
+ * the trigger should show something other than the selected option's label
+ * (the topbar runner picker shows the layer in effect, not just the pick);
+ * the checkmark and aria-selected still follow `value`. Mirrors the mockup's
+ * `ddify()` behavior: the button toggles the popover, picking an option fires
+ * `onChange(value)` and closes, and the popover closes on outside click or
+ * Escape.
  *
  * Keyboard: the trigger is a real <button> (Enter/Space toggle it); opening
  * focuses the selected option, ArrowUp/ArrowDown move focus between options,
@@ -27,8 +31,10 @@ export function Dropdown(props: {
   disabled?: boolean;
   ariaLabel?: string;
   className?: string;
+  /** Overrides the trigger's label; selection still follows `value`. */
+  buttonLabel?: string;
 }): ReactElement {
-  const { value, options, onChange, disabled = false, ariaLabel, className } = props;
+  const { value, options, onChange, disabled = false, ariaLabel, className, buttonLabel } = props;
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
@@ -114,7 +120,7 @@ export function Dropdown(props: {
         aria-label={ariaLabel}
         onClick={() => setOpen(o => !o)}
       >
-        <span>{selectedLabel}</span>
+        <span>{buttonLabel ?? selectedLabel}</span>
         <span className="dd-caret" aria-hidden="true">▾</span>
       </button>
       <div className="dd-pop" ref={popRef} id={listId} role="listbox">

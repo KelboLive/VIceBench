@@ -12,8 +12,8 @@ actually be compared like for like instead of eyeballed.
 
 Which layer is benchmarked is picked automatically: whichever layer's install
 folder is found first wins (VODKA checked first, so an existing VODKA setup
-keeps working untouched), and a manual pick in **App settings → Runner**
-always wins and is remembered. Everything that differs per layer — where it
+keeps working untouched), and a manual pick — in **App settings → Runner**
+or the top-bar layer picker — always wins and is remembered. Everything that differs per layer — where it
 installs, where its `settings.ini` lives, which process runs the title, what
 its window caption's stats marker looks like — is one place in the code
 (`src-tauri/src/runner.rs`), so the rest of the app never branches on the
