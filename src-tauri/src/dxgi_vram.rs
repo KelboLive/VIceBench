@@ -40,6 +40,15 @@ fn adapter_name(desc: &DXGI_ADAPTER_DESC1) -> String {
     String::from_utf16_lossy(&desc.Description[..len])
 }
 
+/// Sort comparator for [`list_adapters`]: largest dedicated VRAM first.
+/// Uses `total_cmp` — a deterministic total order that never returns
+/// `None` — instead of `partial_cmp().unwrap()`, which would panic on a
+/// NaN VRAM value. Same convention as the percentile sorts in
+/// [`crate::run_record`].
+fn by_vram_desc(a: &AdapterInfo, b: &AdapterInfo) -> std::cmp::Ordering {
+    b.dedicated_vram_mb.total_cmp(&a.dedicated_vram_mb)
+}
+
 /// Every adapter DXGI reports, largest dedicated VRAM first. Software and
 /// remote adapters (the "Microsoft Basic Render Driver" kind) are kept in
 /// the list but sort last, since dedicated VRAM is reported as ~0 for them.
@@ -66,11 +75,7 @@ pub fn list_adapters() -> Result<Vec<AdapterInfo>> {
             luid: (desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart),
         });
     }
-    adapters.sort_by(|a, b| {
-        b.dedicated_vram_mb
-            .partial_cmp(&a.dedicated_vram_mb)
-            .unwrap()
-    });
+    adapters.sort_by(by_vram_desc);
     Ok(adapters)
 }
 
@@ -145,4 +150,44 @@ pub struct VramSample {
     /// need.
     #[allow(dead_code)]
     pub budget_mb: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AdapterInfo, by_vram_desc};
+
+    fn adapter(vram_mb: f64) -> AdapterInfo {
+        AdapterInfo {
+            index: 0,
+            name: "test".to_string(),
+            vendor_id: 0,
+            dedicated_vram_mb: vram_mb,
+            luid: (0, 0),
+        }
+    }
+
+    /// Largest dedicated VRAM first, ties kept in input order (stable
+    /// sort), and — the point of `total_cmp` — a NaN value orders
+    /// deterministically instead of panicking the way
+    /// `partial_cmp().unwrap()` would.
+    #[test]
+    fn adapters_sort_largest_vram_first_nan_safe() {
+        let mut adapters = [
+            adapter(4096.0),
+            adapter(16384.0),
+            adapter(8192.0),
+            adapter(8192.0),
+        ];
+        adapters.sort_by(by_vram_desc);
+        let vram: Vec<f64> = adapters.iter().map(|a| a.dedicated_vram_mb).collect();
+        assert_eq!(vram, vec![16384.0, 8192.0, 8192.0, 4096.0]);
+
+        // NaN must not panic and must land somewhere deterministic.
+        let mut with_nan = [adapter(4096.0), adapter(f64::NAN), adapter(8192.0)];
+        with_nan.sort_by(by_vram_desc);
+        assert_eq!(with_nan.len(), 3);
+        assert!(with_nan[0].dedicated_vram_mb.is_nan());
+        assert_eq!(with_nan[1].dedicated_vram_mb, 8192.0);
+        assert_eq!(with_nan[2].dedicated_vram_mb, 4096.0);
+    }
 }

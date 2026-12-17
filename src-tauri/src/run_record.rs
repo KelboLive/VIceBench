@@ -92,14 +92,15 @@ impl Stats {
             sorted[((sorted.len() - 1) as f64 * fraction).round() as usize]
         };
 
+        // The empty-slice early return above guarantees `samples` is
+        // non-empty here, but don't rely on it: `map_or(0, ...)` keeps this
+        // panic-free even if a future refactor moves or drops the guard.
+        let first_t_ms = samples.first().map_or(0, |s| s.t_ms);
+        let last_t_ms = samples.last().map_or(0, |s| s.t_ms);
+
         Self {
             sample_count: n,
-            duration_s: (samples
-                .last()
-                .unwrap()
-                .t_ms
-                .saturating_sub(samples.first().unwrap().t_ms)) as f64
-                / 1000.0,
+            duration_s: last_t_ms.saturating_sub(first_t_ms) as f64 / 1000.0,
             avg_fps: mean(|s| s.fps),
             min_fps: fps_sorted.first().copied().unwrap_or(0.0),
             max_fps: fps_sorted.last().copied().unwrap_or(0.0),
@@ -484,8 +485,23 @@ mod tests {
     use super::{RunRecord, Stats, make_run_id, validate_run_id};
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
-    use crate::metrics::FrameSourceKind;
+    use crate::metrics::{FrameSourceKind, Snapshot};
     use crate::runner::Runner;
+
+    /// A snapshot with only the fields `Stats::compute` reads set to known
+    /// values, so the arithmetic is easy to check by hand.
+    fn snapshot(t_ms: u64, fps: f64, frame_ms: f64) -> Snapshot {
+        Snapshot {
+            t_ms,
+            fps,
+            frame_ms,
+            cpu_process_percent: 0.0,
+            cpu_system_percent: 0.0,
+            ram_process_mb: 0.0,
+            ram_system_used_mb: 0.0,
+            vram_used_mb: 0.0,
+        }
+    }
 
     /// A representative record exercising every field, including the ones
     /// added after the first run.json format (macro hash, runner).
@@ -659,5 +675,65 @@ mod tests {
                 "id {good:?} should be accepted"
             );
         }
+    }
+
+    /// No samples must produce an all-zero Stats without panicking — this
+    /// pins the early-return path in `Stats::compute` (a run stopped before
+    /// any frame was sampled still has to produce a record).
+    #[test]
+    fn stats_of_no_samples_are_all_zero() {
+        let stats = Stats::compute(&[], &[]);
+        assert_eq!(stats.sample_count, 0);
+        assert_eq!(stats.duration_s, 0.0);
+        assert_eq!(stats.avg_fps, 0.0);
+        assert_eq!(stats.min_fps, 0.0);
+        assert_eq!(stats.max_fps, 0.0);
+        assert_eq!(stats.low_1pct_fps, 0.0);
+        assert_eq!(stats.low_0_1pct_fps, 0.0);
+        assert_eq!(stats.frame_ms_p50, 0.0);
+        assert_eq!(stats.frame_ms_p95, 0.0);
+        assert_eq!(stats.frame_ms_p99, 0.0);
+        assert_eq!(stats.avg_cpu_process_percent, 0.0);
+        assert_eq!(stats.peak_cpu_process_percent, 0.0);
+        assert_eq!(stats.avg_cpu_system_percent, 0.0);
+        assert_eq!(stats.avg_vram_mb, 0.0);
+        assert_eq!(stats.peak_vram_mb, 0.0);
+        assert_eq!(stats.avg_ram_process_mb, 0.0);
+        assert_eq!(stats.peak_ram_process_mb, 0.0);
+        assert_eq!(stats.hitch_count, 0);
+        assert_eq!(stats.hitch_total_extra_ms, 0.0);
+        assert_eq!(stats.worst_hitch_ms, 0.0);
+    }
+
+    /// One sample: duration is zero (first == last timestamp) and every
+    /// stat collapses to that single sample — avg == min == max, and all
+    /// percentiles (1% low, 0.1% low, p50/p95/p99) equal the sample too.
+    #[test]
+    fn stats_of_a_single_sample_collapse_to_that_sample() {
+        let samples = [snapshot(1000, 60.0, 16.6)];
+        let stats = Stats::compute(&samples, &[]);
+        assert_eq!(stats.sample_count, 1);
+        assert_eq!(stats.duration_s, 0.0);
+        assert_eq!(stats.avg_fps, 60.0);
+        assert_eq!(stats.min_fps, 60.0);
+        assert_eq!(stats.max_fps, 60.0);
+        assert_eq!(stats.low_1pct_fps, 60.0);
+        assert_eq!(stats.low_0_1pct_fps, 60.0);
+        assert_eq!(stats.frame_ms_p50, 16.6);
+        assert_eq!(stats.frame_ms_p95, 16.6);
+        assert_eq!(stats.frame_ms_p99, 16.6);
+    }
+
+    /// `duration_s` spans first→last sample timestamps in seconds — pinned
+    /// so the unwrap-free rewrite keeps the exact previous behavior.
+    #[test]
+    fn stats_duration_spans_first_to_last_sample() {
+        let samples = [
+            snapshot(1000, 60.0, 16.6),
+            snapshot(1500, 60.0, 16.6),
+            snapshot(2500, 60.0, 16.6),
+        ];
+        let stats = Stats::compute(&samples, &[]);
+        assert_eq!(stats.duration_s, 1.5);
     }
 }
