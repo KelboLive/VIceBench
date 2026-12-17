@@ -38,6 +38,89 @@ pub struct OnboardingStep {
     pub tab: &'static str,
 }
 
+// ── HUD overlay customization ────────────────────────────────────────────
+
+/// Which screen corner the HUD overlay is anchored to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HudCorner {
+    #[default]
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// A stat tile the HUD overlay can show. Declaration order is the default
+/// arrangement; the persisted [`HudConfig::tiles`] carries the person's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HudTileId {
+    Fps,
+    Frame,
+    Cpu,
+    Vram,
+    Ram,
+    Hitches,
+}
+
+impl HudTileId {
+    /// All tile ids in default order — the arrangement a fresh config gets,
+    /// and the order missing tiles are appended in during `sanitize`.
+    pub const ALL: [Self; 6] = [
+        Self::Fps,
+        Self::Frame,
+        Self::Cpu,
+        Self::Vram,
+        Self::Ram,
+        Self::Hitches,
+    ];
+}
+
+/// One tile in the persisted arrangement: which tile, and whether it shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HudTile {
+    pub id: HudTileId,
+    pub visible: bool,
+}
+
+/// Opacity/scale bounds for the HUD overlay. `sanitize` clamps to these; the
+/// App-settings NumberRows hardcode the same numbers on the frontend.
+pub const HUD_OPACITY_MIN: f64 = 0.2;
+pub const HUD_OPACITY_MAX: f64 = 1.0;
+pub const HUD_SCALE_MIN: f64 = 0.5;
+pub const HUD_SCALE_MAX: f64 = 2.0;
+
+/// Everything configurable about the HUD overlay's appearance. Lives inside
+/// [`AppConfig`]; the overlay window reads it when it opens, and
+/// `save_app_config` re-applies it live — geometry directly, tiles/opacity
+/// via the `"hud-config"` event the HUD frontend listens for.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HudConfig {
+    pub corner: HudCorner,
+    /// 0.2–1.0 — the overlay's opacity. CSS-side: the window itself is
+    /// transparent, the content fades with this.
+    pub opacity: f64,
+    /// 0.5–2.0 — the overlay's scale. The window is resized to
+    /// `base × scale` and the content is CSS-scaled to match.
+    pub scale: f64,
+    /// Tile arrangement + visibility, in display order.
+    pub tiles: Vec<HudTile>,
+}
+
+impl Default for HudConfig {
+    fn default() -> Self {
+        Self {
+            corner: HudCorner::default(),
+            opacity: 1.0,
+            scale: 1.0,
+            tiles: HudTileId::ALL
+                .iter()
+                .map(|&id| HudTile { id, visible: true })
+                .collect(),
+        }
+    }
+}
+
 /// Everything persisted between launches, stored as plain JSON next to
 /// the executable (`vicebench-config.json`) — portable, like the layers
 /// themselves, with nothing written to the registry or `%APPDATA%`.
@@ -114,6 +197,9 @@ pub struct AppConfig {
     /// so this is a real tradeoff, not a pure improvement — see
     /// `input_macro::trim_mid_idle`'s doc comment.
     pub mid_recording_idle_trim_s: f64,
+    /// The HUD overlay's appearance: screen corner, opacity, scale, and
+    /// which stat tiles show (and in what order).
+    pub hud: HudConfig,
     /// Set once the person dismisses the first-run setup checklist
     /// (point at the layer → get a scene → run a benchmark), or once all
     /// three are satisfied on their own. Never re-shown after that, even
@@ -145,6 +231,7 @@ impl Default for AppConfig {
             reference_scenes_dir: PathBuf::from("reference-scenes"),
             loop_scene_to_fill_duration: true,
             mid_recording_idle_trim_s: 0.0,
+            hud: HudConfig::default(),
             onboarding_dismissed: false,
         }
     }
@@ -327,6 +414,29 @@ impl AppConfig {
             self.hitch_multiplier = 2.0;
         } else {
             self.hitch_multiplier = self.hitch_multiplier.clamp(1.0, 10.0);
+        }
+        // HUD overlay: opacity/scale clamped so a hand-edited config can't
+        // make the overlay invisible or enormous (NaN/inf fall back to the
+        // defaults first, since `clamp` passes NaN straight through). The
+        // tile list is deduped and topped up with any tiles missing from it
+        // — a config saved before a tile shipped, or a hand-edited file with
+        // holes — in default order.
+        self.hud.opacity = if self.hud.opacity.is_finite() {
+            self.hud.opacity.clamp(HUD_OPACITY_MIN, HUD_OPACITY_MAX)
+        } else {
+            1.0
+        };
+        self.hud.scale = if self.hud.scale.is_finite() {
+            self.hud.scale.clamp(HUD_SCALE_MIN, HUD_SCALE_MAX)
+        } else {
+            1.0
+        };
+        let mut seen = std::collections::HashSet::new();
+        self.hud.tiles.retain(|t| seen.insert(t.id));
+        for &id in HudTileId::ALL.iter() {
+            if !seen.contains(&id) {
+                self.hud.tiles.push(HudTile { id, visible: true });
+            }
         }
     }
 
@@ -682,7 +792,7 @@ impl App {
             runner: run.runner,
             started_at: chrono::Local::now().to_rfc3339(),
             duration_s: run.elapsed().as_secs_f64(),
-            frame_source: self.monitor.frame_source_kind().unwrap_or(metrics::FrameSourceKind::WindowCaption),
+            frame_source: self.monitor.frame_source_kind(),
             target_exe: self.config.target_exe.clone(),
             build,
             driver_version: (!self.driver_label.trim().is_empty()).then(|| self.driver_label.trim().to_string()),

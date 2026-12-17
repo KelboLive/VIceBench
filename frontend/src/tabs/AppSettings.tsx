@@ -30,6 +30,8 @@ import {
   type AppState,
   type CompanionPluginStatus,
   type FrameSourceKind,
+  type HudCorner,
+  type HudTileId,
   type Runner,
 } from '../lib/api';
 import { useStore } from '../state';
@@ -165,6 +167,17 @@ function TextRow(props: {
     </div>
   );
 }
+
+/** The HUD's stat tiles: labels + blurbs for the settings card. The HUD
+ * itself renders the same labels (see hud.tsx). */
+const HUD_TILE_META: Record<HudTileId, { label: string; about: string }> = {
+  Fps: { label: 'FPS', about: 'Frames per second.' },
+  Frame: { label: 'Frame time', about: 'Average frame time in milliseconds.' },
+  Cpu: { label: 'CPU', about: "The game process's CPU use." },
+  Vram: { label: 'VRAM', about: 'Video memory used by the selected GPU.' },
+  Ram: { label: 'RAM', about: 'Memory used by the game process.' },
+  Hitches: { label: 'Hitches', about: 'Hitches detected so far in the run.' },
+};
 
 /** The two companion plugins, in install order. */
 const PLUGIN_ROWS: { id: 'natives' | 'control'; name: string; blurb: string }[] = [
@@ -351,6 +364,29 @@ export function AppSettings() {
         if (p !== null) set(p);
       })
       .catch(err => console.error('pick_file failed', err));
+  };
+
+  // ── HUD overlay customization helpers (draft-side only; nothing is sent
+  // until "Save App Settings") ─────────────────────────────────────────────
+
+  /** Swap a tile with its neighbour in the arrangement. */
+  const moveTile = (index: number, delta: number) => {
+    const tiles = draft.hud.tiles;
+    const target = index + delta;
+    if (target < 0 || target >= tiles.length) return;
+    const next = tiles.slice();
+    [next[index], next[target]] = [next[target], next[index]];
+    patch({ hud: { ...draft.hud, tiles: next } });
+  };
+
+  /** Toggle one tile's visibility, keeping the rest of the arrangement. */
+  const setTileVisible = (id: HudTileId, visible: boolean) => {
+    patch({
+      hud: {
+        ...draft.hud,
+        tiles: draft.hud.tiles.map(t => (t.id === id ? { ...t, visible } : t)),
+      },
+    });
   };
 
   const onSave = () => {
@@ -719,6 +755,97 @@ export function AppSettings() {
           placeholder="e.g. F10"
           onInput={v => patch({ recording_hotkey: v })}
         />
+      </div>
+
+      {/* ── HUD overlay ──────────────────────────────────────────────── */}
+      <div className="card">
+        <h3>HUD overlay</h3>
+        <p className="desc" style={{ marginBottom: 12 }}>
+          The always-on-top overlay's appearance. Changes apply live when the overlay is open, and
+          stick for the next time it opens.
+        </p>
+        <div className="kv">
+          <span className="key">Screen corner</span>
+          <span className="val">
+            <Dropdown
+              value={draft.hud.corner}
+              options={[
+                { value: 'TopLeft', label: 'Top-left' },
+                { value: 'TopRight', label: 'Top-right' },
+                { value: 'BottomLeft', label: 'Bottom-left' },
+                { value: 'BottomRight', label: 'Bottom-right' },
+              ]}
+              ariaLabel="Screen corner"
+              onChange={v =>
+                patch({ hud: { ...draft.hud, corner: v as HudCorner } })
+              }
+            />
+          </span>
+          <span className="about">Where the overlay sits, keeping a small margin from the edge.</span>
+        </div>
+        <NumberRow
+          label="Opacity"
+          about="How see-through the overlay is — the game shows through it."
+          value={draft.hud.opacity}
+          min={0.2}
+          max={1}
+          step={0.05}
+          suffix="×"
+          onInput={v => patch({ hud: { ...draft.hud, opacity: v } })}
+        />
+        <NumberRow
+          label="Scale"
+          about="How large the overlay is, including its text."
+          value={draft.hud.scale}
+          min={0.5}
+          max={2}
+          step={0.1}
+          suffix="×"
+          onInput={v => patch({ hud: { ...draft.hud, scale: v } })}
+        />
+        <p className="meta-fine" style={{ margin: '10px 0 6px' }}>
+          Stat tiles — shown in this order, top to bottom.
+        </p>
+        {draft.hud.tiles.map((tile, i) => {
+          const meta = HUD_TILE_META[tile.id];
+          return (
+            <div className="kv" key={tile.id}>
+              <span className="key">
+                <Pill tone={tile.visible ? 'good' : 'default'}>{tile.visible ? 'Shown' : 'Hidden'}</Pill>
+                {meta.label}
+              </span>
+              <span className="val">
+                <span className="row">
+                  <input
+                    type="checkbox"
+                    aria-label={`Show the ${meta.label} tile`}
+                    checked={tile.visible}
+                    onChange={e => setTileVisible(tile.id, e.target.checked)}
+                  />
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    disabled={i === 0}
+                    aria-label={`Move ${meta.label} up`}
+                    onClick={() => moveTile(i, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    disabled={i === draft.hud.tiles.length - 1}
+                    aria-label={`Move ${meta.label} down`}
+                    onClick={() => moveTile(i, 1)}
+                  >
+                    ↓
+                  </button>
+                </span>
+              </span>
+              <span className="about">{meta.about}</span>
+            </div>
+          );
+        })}
       </div>
 
       {/* ── Save ─────────────────────────────────────────────────────── */}

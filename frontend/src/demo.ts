@@ -325,6 +325,21 @@ const CONFIG: AppConfig = {
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\ViceBench\\reference-scenes',
   loop_scene_to_fill_duration: true,
   mid_recording_idle_trim_s: 0,
+  // Mirrors `HudConfig::default()` in app.rs — the demo overlay starts with
+  // every tile shown, top-left, full opacity and scale.
+  hud: {
+    corner: 'TopLeft',
+    opacity: 1,
+    scale: 1,
+    tiles: [
+      { id: 'Fps', visible: true },
+      { id: 'Frame', visible: true },
+      { id: 'Cpu', visible: true },
+      { id: 'Vram', visible: true },
+      { id: 'Ram', visible: true },
+      { id: 'Hitches', visible: true },
+    ],
+  },
   // The demo starts with the onboarding banner visible (so it's reachable and
   // dismissable); `dismiss_onboarding` flips this. The real backend persists
   // the dismissal — here it only lives for the session.
@@ -1793,6 +1808,19 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
     case 'set_plugin_overlay':
       demo.pluginOverlayOn = args.on === true;
       return buildState();
+
+    case 'save_app_config': {
+      // The real command persists the whole config and live-applies the HUD
+      // overlay's appearance (geometry on the window, tiles/opacity via the
+      // "hud-config" event). Demo: swap the in-memory config and emit the
+      // same event so a demo HUD window updates live too.
+      if (args.config !== undefined && typeof args.config === 'object') {
+        Object.assign(CONFIG, args.config);
+      }
+      emitToListeners('hud-config', CONFIG.hud);
+      notify('App settings saved.', 'Info');
+      return buildState();
+    }
 
     case 'plugin:event|listen': {
       const eventName = typeof args.event === 'string' ? args.event : 'unknown';

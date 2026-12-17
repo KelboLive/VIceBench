@@ -20,9 +20,10 @@
   box-sizing: border-box;
 }
 
-/* Fill the 220×210 window's viewport (the window itself is sized by Tauri);
-   100% avoids clipping the progress bar if a title bar shrinks the client
-   area, and overflow:hidden guarantees no scrollbars. */
+/* The window is transparent (the configured opacity shows the game through
+   the overlay), so the page itself must stay transparent — the background
+   lives on the fixed-size .hud box, not here. overflow:hidden on the root
+   guarantees no scrollbars when the window is scaled. */
 html,
 body,
 #hud-root {
@@ -31,10 +32,10 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  background: transparent;
 }
 
 body {
-  background: var(--hud-bg);
   color: var(--hud-text);
   font-family: system-ui, "Segoe UI", -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -42,13 +43,13 @@ body {
   user-select: none;
 }
 
-#hud-root {
-  background: var(--hud-bg);
-}
-
+/* Fixed base size (matches the backend's HUD_BASE_* in commands.rs); the
+   window is resized to base × scale and this box is CSS-scaled to match, so
+   the content always fills the window exactly. */
 .hud {
-  width: 100%;
-  height: 100%;
+  width: 220px;
+  height: 228px;
+  background: var(--hud-bg);
   padding: 12px;
   display: flex;
   flex-direction: column;

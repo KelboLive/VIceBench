@@ -94,7 +94,9 @@ export interface RunRecord {
   runner: Runner | null;
   started_at: string;
   duration_s: number;
-  frame_source: FrameSourceKind;
+  /** `null` when no frame-time source was active at stop (mirrors the Rust
+   * `Option<FrameSourceKind>`); the live snapshot uses the same nullable type. */
+  frame_source: FrameSourceKind | null;
   target_exe: string;
   build: BuildIdentity;
   hardware: HardwareInfo;
@@ -102,6 +104,31 @@ export interface RunRecord {
   settings_snapshot: Record<string, string>;
   launch_summary: string | null;
   stats: Stats;
+}
+
+// ── HUD overlay customization (mirror app.rs) ───────────────────────────
+
+/** Which screen corner the HUD overlay is anchored to. */
+export type HudCorner = 'TopLeft' | 'TopRight' | 'BottomLeft' | 'BottomRight';
+
+/** A stat tile the HUD overlay can show. */
+export type HudTileId = 'Fps' | 'Frame' | 'Cpu' | 'Vram' | 'Ram' | 'Hitches';
+
+/** One tile in the persisted arrangement: which tile, and whether it shows. */
+export interface HudTile {
+  id: HudTileId;
+  visible: boolean;
+}
+
+/** Everything configurable about the HUD overlay's appearance. */
+export interface HudConfig {
+  corner: HudCorner;
+  /** 0.2–1.0 — the overlay's opacity (CSS-side; the window is transparent). */
+  opacity: number;
+  /** 0.5–2.0 — the overlay's scale; the window is resized to match. */
+  scale: number;
+  /** Tile arrangement + visibility, in display order. */
+  tiles: HudTile[];
 }
 
 /** `app::AppConfig` — everything persisted between launches. */
@@ -127,6 +154,8 @@ export interface AppConfig {
   reference_scenes_dir: string;
   loop_scene_to_fill_duration: boolean;
   mid_recording_idle_trim_s: number;
+  /** The HUD overlay's appearance: corner, opacity, scale, tiles. */
+  hud: HudConfig;
   onboarding_dismissed: boolean;
 }
 

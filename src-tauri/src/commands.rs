@@ -13,11 +13,11 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::{
-    app::{App, AppConfig, apply_checkpoint, CheckpointApply, MessageKind},
+    app::{App, AppConfig, HudConfig, HudCorner, apply_checkpoint, CheckpointApply, MessageKind},
     dxgi_vram::AdapterInfo,
     hardware::HardwareInfo,
     input_macro::{Macro, SceneState},
@@ -1022,24 +1022,76 @@ pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result
 
 // ── HUD overlay window ──────────────────────────────────────────────────
 
+/// Base (100% scale) inner size of the HUD window, in logical pixels. The
+/// frontend lays its content out at exactly this size and CSS-scales it by
+/// the configured factor, so the window has to match `base × scale`.
+const HUD_BASE_WIDTH: f64 = 220.0;
+const HUD_BASE_HEIGHT: f64 = 228.0;
+/// Gap between the overlay and the screen edge, in logical pixels.
+const HUD_MARGIN: f64 = 16.0;
+
+/// Applies the persisted HUD config's geometry — window size (scale) and
+/// corner position — to the overlay window. Opacity is CSS-side: the window
+/// is transparent and the frontend fades its content with the configured
+/// value.
+fn apply_hud_geometry(win: &tauri::WebviewWindow, hud: &HudConfig) {
+    let scale = hud.scale.clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
+    let _ = win.set_size(tauri::LogicalSize::new(
+        HUD_BASE_WIDTH * scale,
+        HUD_BASE_HEIGHT * scale,
+    ));
+
+    // Corner placement. Monitor metrics are physical pixels, so convert the
+    // margin through the window's scale factor and work in physical space.
+    let Ok(Some(monitor)) = win.primary_monitor() else {
+        return;
+    };
+    let Ok(outer) = win.outer_size() else {
+        return;
+    };
+    let Ok(sf) = win.scale_factor() else {
+        return;
+    };
+    let margin = (HUD_MARGIN * sf).round() as i32;
+    let mpos = monitor.position();
+    let msize = monitor.size();
+    let x = match hud.corner {
+        HudCorner::TopLeft | HudCorner::BottomLeft => mpos.x + margin,
+        HudCorner::TopRight | HudCorner::BottomRight => {
+            mpos.x + msize.width as i32 - outer.width as i32 - margin
+        }
+    };
+    let y = match hud.corner {
+        HudCorner::TopLeft | HudCorner::TopRight => mpos.y + margin,
+        HudCorner::BottomLeft | HudCorner::BottomRight => {
+            mpos.y + msize.height as i32 - outer.height as i32 - margin
+        }
+    };
+    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
 /// Opens or closes the small always-on-top HUD window. Created on demand
 /// (the old egui version showed a second viewport the same way); the HUD
 /// page listens to the same "telemetry" events as the main window.
 #[tauri::command]
 pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
     let app = handle.state::<SharedApp>().inner().clone();
-    let enabled = {
+    let (enabled, hud_cfg) = {
         let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
         // Self-healing: if the window was dismissed through its own ✕ (the
         // OS title bar, which can't run a command), treat the toggle as
         // "open" again instead of desyncing the flag from reality.
         let exists = handle.get_webview_window("hud").is_some();
         guard.hud_enabled = !exists;
-        guard.hud_enabled
+        (guard.hud_enabled, guard.config.hud.clone())
     };
+    let scale = hud_cfg.scale.clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
 
     if enabled {
         if let Some(existing) = handle.get_webview_window("hud") {
+            // Re-apply the persisted geometry on re-open, in case the config
+            // changed while the window was closed.
+            apply_hud_geometry(&existing, &hud_cfg);
             let _ = existing.show();
             let _ = existing.set_focus();
         } else {
@@ -1052,10 +1104,20 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
                 "hud",
                 tauri::WebviewUrl::App("hud.html".into()),
             )
-            .title("ViceBench — live")
-            .inner_size(220.0, 210.0)
+            .title("VIceBench — live")
+            // 228 tall: the stat grid grew a sixth row (RAM) alongside FPS /
+            // Frame / CPU / VRAM / Hitches, and the window is fixed-size with
+            // overflow:hidden, so it needs the extra room to avoid clipping the
+            // progress bar. Scaled by the configured factor (see
+            // `apply_hud_geometry`).
+            .inner_size(HUD_BASE_WIDTH * scale, HUD_BASE_HEIGHT * scale)
             .resizable(false)
-            .always_on_top(true);
+            .always_on_top(true)
+            // Transparent so the configured opacity can show the game through
+            // the overlay; `no_redirection_bitmap` avoids the white flash this
+            // causes on Windows at creation.
+            .transparent(true)
+            .no_redirection_bitmap(true);
             if let Err(e) = builder.build() {
                 // Opening failed: roll the flag back so it matches reality (no
                 // window exists) and tell the user, rather than leaving
@@ -1065,6 +1127,8 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
                 let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
                 guard.hud_enabled = false;
                 guard.notify(format!("Couldn't open the HUD window: {e}"), MessageKind::Error);
+            } else if let Some(win) = handle.get_webview_window("hud") {
+                apply_hud_geometry(&win, &hud_cfg);
             }
         }
     } else if let Some(existing) = handle.get_webview_window("hud") {
@@ -1221,13 +1285,17 @@ pub fn set_runner_pick(app: State<'_, SharedApp>, runner: Option<Runner>) -> Res
 /// Replicates the old `apply_and_save` sequence exactly: re-resolve
 /// everything from the layer in effect, persist, and re-probe.
 #[tauri::command]
-pub fn save_app_config(app: State<'_, SharedApp>, config: AppConfig) -> Result<AppState, String> {
+pub fn save_app_config(
+    handle: AppHandle,
+    app: State<'_, SharedApp>,
+    config: AppConfig,
+) -> Result<AppState, String> {
     // Probe hardware OUTSIDE the lock — `hardware::probe` enumerates every
     // process and the DXGI adapters, which blocks (H1-class). `vram_adapter_index`
     // isn't touched by `sanitize`/`sync_target_exe_to_runner`, so probing the
     // incoming config's index up front is equivalent to probing the saved one.
     let hardware = crate::hardware::probe(config.vram_adapter_index);
-    mutate(&app, |a| {
+    let state = mutate(&app, |a| {
         // Saving re-points the monitor at the (possibly new) target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
@@ -1267,7 +1335,18 @@ pub fn save_app_config(app: State<'_, SharedApp>, config: AppConfig) -> Result<A
         }
         a.hardware = hardware;
         a.notify("App settings saved.", MessageKind::Info);
-    })
+    })?;
+
+    // Live-apply the HUD overlay's appearance: geometry (size + corner) is
+    // set directly on the window; tiles/opacity travel to the HUD page via
+    // the "hud-config" event. Only while the overlay is open — a closed one
+    // reads the persisted config when it next opens.
+    if let Some(win) = handle.get_webview_window("hud") {
+        apply_hud_geometry(&win, &state.config.hud);
+        let _ = handle.emit("hud-config", &state.config.hud);
+    }
+
+    Ok(state)
 }
 
 // ── Companion plugins ────────────────────────────────────────────────────
