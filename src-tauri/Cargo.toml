@@ -1,6 +1,6 @@
 [package]
 name = "vicebench"
-description = "Automated performance benchmark GUI for the GTA VI compatibility layers VODKA and LARPCity: scripted driving/cityscape runs with CPU, GPU VRAM, system memory, frame time and stutter capture, run history, a settings.ini editor, and optional in-game automation via two small companion plugins."
+description = "Automated performance benchmark GUI for the GTA VI compatibility layers VODKA, larp-more-better, and LARPCity: scripted driving/cityscape runs with CPU, GPU VRAM, system memory, frame time and stutter capture, run history, a settings.ini editor, and optional in-game automation via two small companion plugins."
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"

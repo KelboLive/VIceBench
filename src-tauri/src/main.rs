@@ -1,5 +1,6 @@
 //! ViceBench — automated performance benchmark GUI for the GTA VI
-//! compatibility layers VODKA and LARPCity. Tauri v2 host: this binary
+//! compatibility layers VODKA, larp-more-better, and LARPCity. Tauri v2
+//! host: this binary
 //! owns the state machine, the monitor, the input engine and the run
 //! store; the React frontend (in `frontend/`) renders it and drives it
 //! through the commands in [`crate::commands`].

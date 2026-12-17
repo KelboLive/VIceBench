@@ -94,7 +94,7 @@ interface Store {
   retryBootstrap: () => void;
   /** settings.ini found — drives the setup hint + metabar status-hero. */
   detected: boolean;
-  /** The active layer's display name ("VODKA", "LARPCity", "the game"). */
+  /** The active layer's display name ("VODKA", "larp-more-better", "LARPCity", "the game"). */
   layerName: string;
 }
 

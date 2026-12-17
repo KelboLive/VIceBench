@@ -29,7 +29,7 @@ pub enum Runner {
     /// the widest picture-settings surface (HDR grading, ray
     /// reconstruction, and more).
     LarpMoreBetter,
-    /// LARPCity — the second layer, mapped in-process.
+    /// LARPCity — the third layer, mapped in-process.
     LarpCity,
 }
 

@@ -19,7 +19,7 @@ import { Dropdown, type DDOption } from '../components/Dropdown';
 
 /** Hover tips carried over from the egui UI (dashboard.rs / mockup). */
 const RUNNER_TIP =
-  'Active benchmark runner — VODKA runs the title as its own game process; LARPCity maps it in-process into larp.exe. Switch in App settings.';
+  'Active benchmark runner — VODKA runs the title as its own game process; larp-more-better and LARPCity map it in-process into larp.exe. Switch in App settings.';
 const HUD_TIP =
   'Opens a small always-on-top window with live FPS/frame-time/CPU, so you never have to alt-tab here to check progress.';
 const LOW_1PCT_TIP =

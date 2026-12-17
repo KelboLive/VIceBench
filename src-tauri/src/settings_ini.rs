@@ -56,7 +56,7 @@ pub struct Choice {
 }
 
 /// One option, as the editor sees it: the fields it draws, lifted out of
-/// whichever vendored registry the active runner ships. Owned (the two
+/// whichever vendored registry the active runner ships. Owned (the three
 /// registries' own types differ, so there's no single static slice to
 /// hand out) but cheap — a few dozen settings, all `Copy` fields.
 #[derive(Clone, Debug)]
@@ -419,8 +419,8 @@ mod tests {
     // option values are the RAW `Choice.text`; picking one stages that text via
     // `set_setting_pending`, and "Save settings.ini" writes the pending map.
     // These tests mirror that exact flow for every setting × every choice on
-    // both runners, proving the written file carries the raw token (never the
-    // numeric `Choice.value`) and reads back unchanged.
+    // all three runners, proving the written file carries the raw token (never
+    // the numeric `Choice.value`) and reads back unchanged.
 
     /// Every choice of every setting must be dropdown-safe: non-empty, unique
     /// within its setting, and free of characters that would break an ini line.

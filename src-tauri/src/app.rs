@@ -201,8 +201,8 @@ impl AppConfig {
 
     /// The layer in effect: the manual pick if there is one, otherwise
     /// whichever layer's install folder is known or found first — VODKA
-    /// checked first, so a machine with both keeps benchmarking VODKA
-    /// until the person switches. `None` when neither layer is installed
+    /// checked first, so a machine with more than one keeps benchmarking
+    /// VODKA until the person switches. `None` when no layer is installed
     /// (or picked) yet.
     pub fn active_runner(&self) -> Option<Runner> {
         if let Some(runner) = self.runner {
