@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /** Quiet data-chip tones. Callers pass Title Case text (UI text rules). */
-export type PillTone = 'default' | 'good' | 'warn' | 'bad' | 'accent';
+type PillTone = 'default' | 'good' | 'warn' | 'bad' | 'accent';
 
 export function Pill({
   tone = 'default',

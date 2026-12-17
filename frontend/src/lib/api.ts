@@ -390,8 +390,13 @@ export const api = {
   capturePosition: () => invoke<AppState>('capture_position'),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
   captureVehicle: () => invoke<AppState>('capture_vehicle'),
-  /** Resolve a vehicle name to its 64-bit model key (catalog is backend-side). */
-  resolveVehicleName: (name: string) => invoke<number>('resolve_vehicle_name', { name }),
+  /**
+   * Confirm a vehicle name resolves via the backend's catalog. Returns the
+   * 64-bit model key as a decimal string (it exceeds JS safe-integer range);
+   * the caller only needs the success/failure to validate the name — scenes
+   * store the name and the backend re-resolves it at apply time.
+   */
+  resolveVehicleName: (name: string) => invoke<string>('resolve_vehicle_name', { name }),
   clearSceneState: () => invoke<AppState>('clear_scene_state'),
   updateSceneState: (state: SceneState) => invoke<AppState>('update_scene_state', { state }),
   setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),

@@ -43,7 +43,7 @@ export type SparkMode = 'flow' | 'bars' | 'dots';
 /** Rolling-buffer cap — mirrors the backend's `RUN_TAIL_LEN` (600). */
 const GRAPH_WINDOW = 600;
 
-export interface ToastItem {
+interface ToastItem {
   id: number;
   text: string;
   kind: MessageKind;

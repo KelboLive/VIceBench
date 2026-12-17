@@ -319,16 +319,21 @@ export function Scenes() {
   };
 
   /**
-   * Alternative vehicle authoring path: resolve a typed name against the
-   * backend's vehicle catalog, then stamp the key AND the name onto the scene
-   * state so it's self-documenting. Capture Vehicle (manual spawn) stays.
+   * Alternative vehicle authoring path: confirm a typed name against the
+   * backend's vehicle catalog, then stamp just the name onto the scene state.
+   * The backend re-resolves the name to a model key at apply time, so the
+   * 64-bit key never has to round-trip through JavaScript (which can't hold it
+   * exactly). Capture Vehicle (manual spawn) stays the key-carrying path.
    */
   const resolveVehicle = async () => {
     const name = vehicleNameDraft.trim();
     if (name === '') return;
     try {
-      const key = await api.resolveVehicleName(name);
-      commitSceneState({ vehicle_model_key: key, vehicle_name: name });
+      // The call is a validation round-trip: it rejects for unknown/unkeyed
+      // names. The returned key is intentionally not stored — scenes carry the
+      // name and the backend resolves it when the checkpoint is applied.
+      await api.resolveVehicleName(name);
+      commitSceneState({ vehicle_name: name });
     } catch (err) {
       // Command-level `Err` rejects the invoke — point at the manual path.
       pushToast(`Couldn't resolve '${name}' — spawn it in Kerosene and Capture Vehicle instead.`, 'Error');
@@ -672,11 +677,11 @@ export function Scenes() {
                   <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
                     {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
                     {sceneState.weapon_hash !== null && `  •  weapon 0x${sceneState.weapon_hash.toString(16)}`}
-                    {sceneState.vehicle_model_key !== null &&
+                    {(sceneState.vehicle_model_key !== null || sceneState.vehicle_name !== null) &&
                       `  •  vehicle ${
-                        sceneState.vehicle_name !== null
-                          ? `${sceneState.vehicle_name} (0x${sceneState.vehicle_model_key.toString(16)})`
-                          : `0x${sceneState.vehicle_model_key.toString(16)}`
+                        sceneState.vehicle_model_key !== null
+                          ? `${sceneState.vehicle_name !== null ? `${sceneState.vehicle_name} ` : ''}0x${BigInt(sceneState.vehicle_model_key).toString(16)}`
+                          : sceneState.vehicle_name
                       }`}
                   </div>
                   <div className="row" style={{ marginTop: 10, gap: 8 }}>

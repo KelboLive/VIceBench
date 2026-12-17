@@ -19,7 +19,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use rdev::{Button, Event, EventType, Key};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum MacroEventKind {
@@ -35,6 +35,59 @@ pub enum MacroEventKind {
 pub struct TimedEvent {
     pub t_ms: u64,
     pub kind: MacroEventKind,
+}
+
+/// `vehicle_model_key` is a 64-bit hash, but the Tauri wire deserializes
+/// numbers into JavaScript's `number` (an IEEE-754 double), which only
+/// represents integers up to 2^53 exactly. A key like `0x96F79E5E3405B7E9`
+/// would silently lose its low bits crossing that boundary and spawn the
+/// wrong vehicle, so the key crosses the wire — and is written to disk — as a
+/// decimal string. Deserialization still accepts a plain integer, so
+/// `.vmacro.json` scenes recorded before this change keep loading.
+fn serialize_vehicle_model_key<S: Serializer>(key: &Option<u64>, ser: S) -> Result<S::Ok, S::Error> {
+    match key {
+        Some(k) => ser.serialize_str(&k.to_string()),
+        None => ser.serialize_none(),
+    }
+}
+
+/// Accepts either encoding of `vehicle_model_key`: a decimal string (what we
+/// now write, so the 64-bit value survives JavaScript untouched) or a plain
+/// integer (what older `.vmacro.json` scenes and the wire hold).
+struct VehicleKeyVisitor;
+
+impl serde::de::Visitor<'_> for VehicleKeyVisitor {
+    type Value = Option<u64>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a vehicle model key: a decimal string or an integer")
+    }
+
+    // New format: a decimal string, so no precision is lost in JS.
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+        v.trim().parse::<u64>().map(Some).map_err(E::custom)
+    }
+
+    // Old format (and any plain integer): a u64/i64 on disk or the wire.
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(Some(v))
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+        u64::try_from(v).map(Some).map_err(E::custom)
+    }
+
+    fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+}
+
+fn deserialize_vehicle_model_key<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+    deserializer.deserialize_any(VehicleKeyVisitor)
 }
 
 /// What used to be a manual "teleport here, set this weather, clear your
@@ -59,12 +112,17 @@ pub struct SceneState {
     /// before the recorded input plays, captured from Kerosene's own
     /// `KEROSENE_EVENT_ENTITY_SPAWNED` the moment you spawn one with its
     /// Vehicle Spawner -- not a name, since there's no reliable way to turn
-    /// a model key back into one; `None` spawns nothing.
+    /// a model key back into one; `None` spawns nothing. Encoded as a decimal
+    /// string on the wire and on disk (see [`serialize_vehicle_model_key`]) so
+    /// the 64-bit value survives the trip through JavaScript untouched.
+    #[serde(default, serialize_with = "serialize_vehicle_model_key", deserialize_with = "deserialize_vehicle_model_key")]
     pub vehicle_model_key: Option<u64>,
-    /// The vehicle's display name, when the scene author picked one by name
-    /// (resolved to a model key from the verified catalog at apply time).
-    /// Alternative to `vehicle_model_key` for authoring; `None` when the scene
-    /// captured a key directly or has no vehicle.
+    /// The vehicle's display name, when the scene author picked one by name.
+    /// This is the authoring alternative to a captured [`Self::vehicle_model_key`]:
+    /// a name-only scene leaves the key `None` and the backend resolves it
+    /// through the verified catalog at apply time (see `apply_checkpoint`), so
+    /// the raw key never has to cross the wire for a name-authored vehicle.
+    /// `None` when the scene captured a key directly or has no vehicle.
     #[serde(default)]
     pub vehicle_name: Option<String>,
     /// The 32-bit hash of a weapon to re-equip, captured from whichever
@@ -675,7 +733,9 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::Duration;
 
-    use super::{player_loop, sanitize_filename, trim_mid_idle, MacroEventKind, TimedEvent, COLLAPSED_GAP_MS};
+    use super::{
+        player_loop, sanitize_filename, trim_mid_idle, MacroEventKind, SceneState, TimedEvent, COLLAPSED_GAP_MS,
+    };
 
     /// Three events that all map to a real `EventType` (so `from_kind`
     /// yields `Some` and the inject closure actually fires), all at t=0 so
@@ -799,5 +859,37 @@ mod tests {
         assert_eq!(sanitize_filename("..\\..\\evil"), "______evil");
         assert_eq!(sanitize_filename("a/b\\c.d:e"), "a_b_c_d_e");
         assert_eq!(sanitize_filename(""), "");
+    }
+
+    /// The 64-bit `vehicle_model_key` is larger than JavaScript's safe-integer
+    /// range (2^53), so it must cross the wire and the disk as a decimal string
+    /// and come back as the exact same u64 — a bare number would silently drop
+    /// the low bits and spawn the wrong vehicle. Older scenes stored it as a
+    /// plain integer and must still load.
+    #[test]
+    fn vehicle_model_key_round_trips_as_a_string_and_reads_old_integers() {
+        let key: u64 = 0x96F79E5E3405B7E9; // > 2^53: the case that lost precision
+        let state = SceneState {
+            vehicle_model_key: Some(key),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(
+            json.contains(&format!("\"{}\"", key)),
+            "key should be encoded as a decimal string, got {json}"
+        );
+
+        let back: SceneState = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.vehicle_model_key, Some(key));
+
+        // Old format: a plain integer still deserializes to the same key.
+        let old = format!(r#"{{"vehicle_model_key": {key}}}"#);
+        let old_state: SceneState = serde_json::from_str(&old).unwrap();
+        assert_eq!(old_state.vehicle_model_key, Some(key));
+
+        // `None` encodes as null and round-trips back to `None`.
+        let none_json = serde_json::to_string(&SceneState::default()).unwrap();
+        assert!(none_json.contains("\"vehicle_model_key\":null"), "None should be null, got {none_json}");
+        assert_eq!(serde_json::from_str::<SceneState>(&none_json).unwrap().vehicle_model_key, None);
     }
 }

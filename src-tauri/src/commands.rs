@@ -809,10 +809,13 @@ pub fn update_scene_state(app: State<'_, SharedApp>, state: SceneState) -> Resul
 /// Resolves a typed vehicle display name to its 64-bit model key via the
 /// verified catalog, so the frontend's vehicle picker can confirm a name
 /// before saving it into a scene's `vehicle_name`. Errors for unknown names
-/// or names without a verified key.
+/// or names without a verified key. The key comes back as a decimal string:
+/// it's a 64-bit value that JavaScript numbers can't hold exactly, and the
+/// frontend only needs it to confirm the name resolves (the scene stores the
+/// name and the backend re-resolves it at apply time).
 #[tauri::command]
-pub fn resolve_vehicle_name(name: String) -> Result<u64, String> {
-    crate::vehicle_catalog::resolve(&name)
+pub fn resolve_vehicle_name(name: String) -> Result<String, String> {
+    crate::vehicle_catalog::resolve(&name).map(|key| key.to_string())
 }
 
 #[tauri::command]

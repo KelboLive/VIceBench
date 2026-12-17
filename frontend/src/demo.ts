@@ -36,6 +36,7 @@ import type {
   RunDetail,
   RunRecord,
   RunStatus,
+  Runner,
   RunnerInfo,
   SceneRow,
   SettingRow,
@@ -336,7 +337,9 @@ const SCENES: SceneRow[] = [
       weather: 'CLOUDY',
       weather_frozen: true,
       clear_wanted_level: true,
-      vehicle_model_key: 4278252164,
+      // Name-authored vehicle: the key stays null and the backend resolves the
+      // name at apply time, so no 64-bit key crosses the wire here.
+      vehicle_model_key: null,
       vehicle_name: 'Comet S2',
       weapon_hash: 2712847316,
       invincible: true,
@@ -799,6 +802,7 @@ function makeRecord(
   scene: SceneRow,
   startedAt: Date,
   series: Series,
+  runner: Runner,
   driverVersion: string | null,
   launchSummary: string | null,
 ): RunRecord {
@@ -809,7 +813,7 @@ function makeRecord(
     scene_starting_checkpoint: scene.starting_checkpoint,
     scene_requires_mods: scene.requires_mods,
     scene_macro_hash: scene.content_hash,
-    runner: 'vodka',
+    runner,
     started_at: toLocalRfc3339(startedAt),
     duration_s: stats.duration_s,
     frame_source: 'PresentMon',
@@ -825,11 +829,30 @@ function makeRecord(
 
 function buildHistory(): HistoryEntry[] {
   const now = Date.now();
-  const specs: Array<{ sceneIndex: number; hoursAgo: number; spec: SeriesSpec; driver: string | null; launch: string | null }> = [
+  const specs: Array<{
+    sceneIndex: number;
+    hoursAgo: number;
+    spec: SeriesSpec;
+    runner: Runner;
+    driver: string | null;
+    launch: string | null;
+  }> = [
+    {
+      // A repeat of scene 0 on a different runner and driver: this pair is
+      // what makes the Repeated-runs aggregation panel and the Drivers
+      // fairness warning reachable on load (select both scene-0 runs).
+      sceneIndex: 0,
+      hoursAgo: 1,
+      spec: { seed: 505, frameMsCenter: 10.4, spikeChance: 0.009, count: 1200 },
+      runner: 'larpcity',
+      driver: 'GeForce 566.40',
+      launch: 'C:\\Games\\LARPCity\\settings.ini · 14 settings',
+    },
     {
       sceneIndex: 0,
       hoursAgo: 3,
       spec: { seed: 101, frameMsCenter: 10.2, spikeChance: 0.008, count: 1200 },
+      runner: 'vodka',
       driver: 'GeForce 566.36',
       launch: 'vodka-launcher.exe --data-dir C:\\Games\\VODKA\\data',
     },
@@ -837,6 +860,7 @@ function buildHistory(): HistoryEntry[] {
       sceneIndex: 1,
       hoursAgo: 27,
       spec: { seed: 202, frameMsCenter: 11.3, spikeChance: 0.012, count: 1200 },
+      runner: 'vodka',
       driver: 'GeForce 566.36',
       launch: 'vodka-launcher.exe --data-dir C:\\Games\\VODKA\\data',
     },
@@ -844,25 +868,27 @@ function buildHistory(): HistoryEntry[] {
       sceneIndex: 2,
       hoursAgo: 53,
       spec: { seed: 303, frameMsCenter: 13.9, spikeChance: 0.02, count: 1200 },
+      runner: 'larpmorebetter',
       driver: 'GeForce 566.36',
-      launch: null,
+      launch: 'C:\\Games\\larp-more-better\\settings.ini · 18 settings',
     },
     {
       sceneIndex: 3,
       hoursAgo: 98,
       spec: { seed: 404, frameMsCenter: 9.5, spikeChance: 0.006, count: 1200 },
+      runner: 'vodka',
       driver: 'GeForce 566.36',
       launch: 'vodka-launcher.exe --data-dir C:\\Games\\VODKA\\data',
     },
   ];
 
-  // specs are listed newest-first (3 h ago → 98 h ago), matching the run
+  // specs are listed newest-first (1 h ago → 98 h ago), matching the run
   // store's started_at-descending sort, so History reads newest-first.
-  return specs.map(({ sceneIndex, hoursAgo, spec, driver, launch }) => {
+  return specs.map(({ sceneIndex, hoursAgo, spec, runner, driver, launch }) => {
     const series = generateSeries(spec);
     const startedAt = new Date(now - hoursAgo * 3600_000);
     return {
-      record: makeRecord(SCENES[sceneIndex], startedAt, series, driver, launch),
+      record: makeRecord(SCENES[sceneIndex], startedAt, series, runner, driver, launch),
       samples: series.samples,
       hitches: series.hitches,
     };
@@ -1035,7 +1061,14 @@ function runStatusOf(s: Sim | null): RunStatus | null {
 /** Finish the current run: record it, then idle before the next scene. */
 function finishRun(s: Sim): void {
   const scene = SCENES[s.sceneIndex];
-  const record = makeRecord(scene, new Date(), { samples: s.samples, hitches: s.hitches }, 'GeForce 566.36', null);
+  const record = makeRecord(
+    scene,
+    new Date(),
+    { samples: s.samples, hitches: s.hitches },
+    CONFIG.runner ?? 'vodka',
+    'GeForce 566.36',
+    null,
+  );
   history.unshift({ record, samples: s.samples, hitches: s.hitches });
   if (history.length > 8) history.pop();
   s.idleUntil = Date.now() + IDLE_GAP_MS;
@@ -1228,6 +1261,11 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
     case 'plugin:event|emit':
     case 'plugin:event|emit_to':
       return null;
+    case 'resolve_vehicle_name':
+      // The real command returns the 64-bit model key as a decimal string (it
+      // exceeds JS safe-integer range). Demo: every name "resolves" to a fixed
+      // key; the value only confirms the name is valid and is never stored.
+      return '10887769197653048297';
     default:
       // Every other command returns the current AppState, like the real
       // surface does for mutations.
