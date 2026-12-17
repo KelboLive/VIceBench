@@ -9,8 +9,8 @@
 //!
 //! PresentMon's exact command-line flags have changed across its major
 //! versions, so the command is a user-editable template rather than a
-//! hard-coded invocation — see `about text` in `ui::app_settings` for the
-//! current default and where to adjust it per version.
+//! hard-coded invocation — the App settings tab shows the current default
+//! and lets you adjust it per version.
 
 use std::{
     fs::File,

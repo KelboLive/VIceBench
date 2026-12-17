@@ -599,9 +599,10 @@ impl App {
         // VODKA's launcher writes a `launcher-config.json` to fold into the
         // record; larp-more-better and LARPCity have no equivalent — their
         // launch config IS the resolved `settings.ini`, so fall back to
-        // summarizing that file instead (VODKA without a launcher-config
-        // falls back too, though its settings path itself comes from that
-        // config, so it usually stays `None`).
+        // summarizing that file instead. VODKA falls back too when that
+        // config is missing or holds no recognizable launch options (its
+        // settings path itself comes from that config, so it usually stays
+        // `None` then).
         let launcher_config_path = match self.config.active_runner() {
             Some(Runner::Vodka) => self.config.vodka_root.as_ref().map(|r| r.join("launcher-config.json")),
             _ => None,
@@ -609,7 +610,7 @@ impl App {
         let launch_summary = launcher_config_path
             .as_deref()
             .and_then(config_snapshot::read)
-            .map(|c| config_snapshot::summarize_launch_options(&c.launch))
+            .and_then(|c| config_snapshot::summarize_launch_options(&c.launch))
             .or_else(|| {
                 self.config
                     .active_runner()

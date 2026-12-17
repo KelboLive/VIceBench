@@ -8,21 +8,23 @@ name: Build vicebench.exe
 # then `cargo tauri build` bundles the resulting frontend/dist. (Tauri's
 # beforeBuildCommand hook used to do this, but its relative `cd` misresolved
 # in CI, so it was removed from tauri.conf.json.)
+#
+# The path filters cover everything under src-tauri/ — not just src/ — because
+# the build also consumes Cargo.toml/lock, build.rs, tauri.conf.json,
+# capabilities/, icons/, and the embedded data/vehicles.txt (pulled in with
+# include_str!), so a change to any of those must trigger a rebuild. Rust tests
+# run before bundling so a test regression fails the build, not just the link.
 
 on:
   push:
     branches: [main]
     paths:
-      - "src-tauri/src/**"
-      - "src-tauri/Cargo.toml"
-      - "src-tauri/Cargo.lock"
+      - "src-tauri/**"
       - "frontend/**"
       - ".github/workflows/build-app.yml"
   pull_request:
     paths:
-      - "src-tauri/src/**"
-      - "src-tauri/Cargo.toml"
-      - "src-tauri/Cargo.lock"
+      - "src-tauri/**"
       - "frontend/**"
       - ".github/workflows/build-app.yml"
   workflow_dispatch:
@@ -54,6 +56,10 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test
 
       - name: Install tauri-cli
         run: cargo install tauri-cli --version "^2" --locked

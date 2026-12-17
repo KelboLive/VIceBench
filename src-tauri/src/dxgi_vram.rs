@@ -126,9 +126,9 @@ impl VramMonitor {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct VramSample {
     pub used_mb: f64,
-    /// Not shown anywhere yet — see `ui::dashboard`'s "reserved for future
-    /// per-card thresholds" note; this is exactly the number such a VRAM
-    /// budget line would need.
+    /// Not shown anywhere yet — reserved for a future per-card VRAM budget
+    /// line in the dashboard; this is exactly the number such a line would
+    /// need.
     #[allow(dead_code)]
     pub budget_mb: f64,
 }

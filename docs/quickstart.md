@@ -126,7 +126,9 @@ With a plugin dir set, the **Scenes** tab gains capture controls:
 - **Capture Weapon** — equip what the scene should start with (captures the
   one currently-equipped weapon, not a full loadout or ammo count).
 - **Capture Vehicle** — reads back whatever you just spawned with
-  Kerosene's Vehicle Spawner (needs ViceBenchControl).
+  Kerosene's Vehicle Spawner (needs ViceBenchControl). Alternatively, type
+  the vehicle's name into the **Vehicle name** field and it's resolved to
+  its model key from the verified catalog — no manual spawn needed.
 - **God mode** — a checkbox you tick yourself; it can't be read back from
   the game, only set.
 - Optionally set a weather id and clear the wanted level.

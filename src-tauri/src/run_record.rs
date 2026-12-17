@@ -407,7 +407,120 @@ fn validate_run_id(id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{make_run_id, validate_run_id};
+    use super::{make_run_id, validate_run_id, RunRecord, Stats};
+    use crate::build_identity::BuildIdentity;
+    use crate::hardware::HardwareInfo;
+    use crate::metrics::FrameSourceKind;
+    use crate::runner::Runner;
+
+    /// A representative record exercising every field, including the ones
+    /// added after the first run.json format (macro hash, runner).
+    fn sample_record() -> RunRecord {
+        RunRecord {
+            id: "2026-12-16_193045_downtown-drive".to_string(),
+            scene_name: "Downtown Drive".to_string(),
+            scene_starting_checkpoint: "Downtown bookmark".to_string(),
+            scene_requires_mods: vec!["Kerosene".to_string()],
+            scene_macro_hash: "9f2c7ab1d3e54068a1c9de7f0b2a4c6d".to_string(),
+            runner: Some(Runner::Vodka),
+            started_at: "2026-12-16T19:30:45-05:00".to_string(),
+            duration_s: 78.4,
+            frame_source: FrameSourceKind::PresentMon,
+            target_exe: "game_scarlett_master.exe".to_string(),
+            build: BuildIdentity {
+                git_describe: Some("v0.4.2".to_string()),
+                git_commit: Some("8f3a1c9".to_string()),
+                git_dirty: false,
+                exe_blake3: Some("a1b2c3".to_string()),
+                exe_size_bytes: Some(15728640),
+                exe_modified: Some("2026-12-10 18:22:41".to_string()),
+                label: Some("v0.4.2".to_string()),
+            },
+            hardware: HardwareInfo {
+                cpu_name: "Test CPU".to_string(),
+                logical_cores: 16,
+                physical_cores: 8,
+                ram_total_mb: 32768.0,
+                os: "Windows 11".to_string(),
+                gpu_name: "Test GPU".to_string(),
+                gpu_vram_total_mb: 16384.0,
+                tool_version: "1.0".to_string(),
+            },
+            driver_version: Some("GeForce 566.36".to_string()),
+            settings_snapshot: std::collections::BTreeMap::from([(
+                "resolution".to_string(),
+                "1920x1080".to_string(),
+            )]),
+            launch_summary: Some("console · 1920x1080 · dlss quality · rt on".to_string()),
+            stats: Stats {
+                sample_count: 1200,
+                duration_s: 78.4,
+                avg_fps: 98.0,
+                min_fps: 60.0,
+                max_fps: 144.0,
+                low_1pct_fps: 70.0,
+                low_0_1pct_fps: 65.0,
+                frame_ms_p50: 10.2,
+                frame_ms_p95: 14.0,
+                frame_ms_p99: 16.5,
+                avg_cpu_process_percent: 30.0,
+                peak_cpu_process_percent: 55.0,
+                avg_cpu_system_percent: 10.0,
+                avg_vram_mb: 8000.0,
+                peak_vram_mb: 9000.0,
+                avg_ram_process_mb: 4000.0,
+                peak_ram_process_mb: 5000.0,
+                hitch_count: 3,
+                hitch_total_extra_ms: 45.0,
+                worst_hitch_ms: 20.0,
+            },
+        }
+    }
+
+    /// `run.json` is the one artifact users keep on disk and re-import years
+    /// later, so its serialization must round-trip exactly — and the runner
+    /// token must stay the lowercase string the frontend and older files use.
+    #[test]
+    fn run_record_round_trips_through_json() {
+        let record = sample_record();
+        let json = serde_json::to_string(&record).unwrap();
+        assert!(json.contains("\"runner\":\"vodka\""), "runner should be lowercase: {json}");
+
+        let back: RunRecord = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.id, record.id);
+        assert_eq!(back.runner, Some(Runner::Vodka));
+        assert_eq!(back.scene_macro_hash, record.scene_macro_hash);
+        assert_eq!(back.driver_version, record.driver_version);
+        assert_eq!(back.stats.avg_fps, record.stats.avg_fps);
+        assert_eq!(back.settings_snapshot, record.settings_snapshot);
+    }
+
+    /// A run.json saved before `scene_macro_hash` / `runner` existed omits
+    /// those fields; `#[serde(default)]` must fill them in so History still
+    /// lists the old run instead of silently dropping it.
+    #[test]
+    fn run_record_loads_from_old_format_without_newer_fields() {
+        let old = r#"{
+            "id": "2026-12-01_120000_legacy",
+            "scene_name": "Legacy Scene",
+            "started_at": "2026-12-01T12:00:00-05:00",
+            "duration_s": 60.0,
+            "frame_source": "PresentMon",
+            "target_exe": "game_scarlett_master.exe",
+            "build": {"git_describe": null, "git_commit": null, "git_dirty": false, "exe_blake3": null, "exe_size_bytes": null, "exe_modified": null, "label": null},
+            "hardware": {"cpu_name": "x", "logical_cores": 8, "physical_cores": 4, "ram_total_mb": 16384.0, "os": "Windows", "gpu_name": "y", "gpu_vram_total_mb": 8192.0, "tool_version": "1.0"},
+            "driver_version": null,
+            "settings_snapshot": {},
+            "launch_summary": null,
+            "stats": {"sample_count": 0, "duration_s": 0.0, "avg_fps": 0.0, "min_fps": 0.0, "max_fps": 0.0, "low_1pct_fps": 0.0, "low_0_1pct_fps": 0.0, "frame_ms_p50": 0.0, "frame_ms_p95": 0.0, "frame_ms_p99": 0.0, "avg_cpu_process_percent": 0.0, "peak_cpu_process_percent": 0.0, "avg_cpu_system_percent": 0.0, "avg_vram_mb": 0.0, "peak_vram_mb": 0.0, "avg_ram_process_mb": 0.0, "peak_ram_process_mb": 0.0, "hitch_count": 0, "hitch_total_extra_ms": 0.0, "worst_hitch_ms": 0.0}
+        }"#;
+        let record: RunRecord = serde_json::from_str(old).unwrap();
+        assert_eq!(record.id, "2026-12-01_120000_legacy");
+        assert_eq!(record.runner, None);
+        assert_eq!(record.scene_macro_hash, "");
+        assert_eq!(record.scene_starting_checkpoint, "");
+        assert!(record.scene_requires_mods.is_empty());
+    }
 
     /// Every id `make_run_id` produces must pass — the validator can't reject
     /// the app's own ids, or saving a run would break.

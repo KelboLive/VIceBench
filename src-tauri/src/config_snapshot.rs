@@ -23,8 +23,6 @@ pub struct LauncherConfig {
     /// Where the title itself lives — used by `plugin_install` to find the
     /// game folder for one-click companion-plugin installs.
     pub game_dir: Option<PathBuf>,
-    #[allow(dead_code)]
-    pub larp_exe: Option<PathBuf>,
     /// Launch options as the launcher wrote them: resolution, console
     /// preset, DLSS preset, ray tracing mode, and the like. Kept as raw
     /// JSON so a run record can embed whichever fields exist without this
@@ -39,7 +37,6 @@ pub fn read(launcher_config_path: &Path) -> Option<LauncherConfig> {
     Some(LauncherConfig {
         data_dir: path_str("/paths/dataDir"),
         game_dir: path_str("/paths/gameDir"),
-        larp_exe: path_str("/paths/larpExe"),
         launch: value.get("launch").cloned().unwrap_or(Value::Null),
     })
 }
@@ -54,8 +51,18 @@ pub fn settings_ini_path(data_dir: &Path) -> PathBuf {
 /// display and for the run record — e.g. `"series-s · 1920x1080 · dlss
 /// default · rt hardware"`. Falls back gracefully to whatever a handful
 /// of common field names resolve to, since the launcher's own field set
-/// has grown over time.
-pub fn summarize_launch_options(launch: &Value) -> String {
+/// has grown over time. Returns `None` when there's nothing recognizable
+/// to summarize (no `launch` key, or an object holding none of the known
+/// fields), so the caller can fall back to summarizing the resolved
+/// `settings.ini` instead of recording a meaningless
+/// `"default · default · dlss default · rt default"` line.
+pub fn summarize_launch_options(launch: &Value) -> Option<String> {
+    let any_present = ["console", "resolution", "dlssPreset", "rt"]
+        .iter()
+        .any(|&k| launch.get(k).and_then(Value::as_str).is_some());
+    if !any_present {
+        return None;
+    }
     let field = |name: &str| launch.get(name).and_then(Value::as_str).unwrap_or("default");
     let parts = [
         field("console"),
@@ -63,7 +70,7 @@ pub fn summarize_launch_options(launch: &Value) -> String {
         &format!("dlss {}", field("dlssPreset")),
         &format!("rt {}", field("rt")),
     ];
-    parts.join(" \u{00b7} ")
+    Some(parts.join(" \u{00b7} "))
 }
 
 /// A short human-readable line for a layer whose launch config is its
@@ -80,4 +87,30 @@ pub fn summarize_settings_ini(path: &Path) -> Option<String> {
         })
         .count();
     Some(format!("{} · {} settings", path.display(), count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::summarize_launch_options;
+    use serde_json::json;
+
+    /// No `launch` key (Null), an empty object, or an object holding none of
+    /// the known fields must yield `None`, so the caller falls back to the
+    /// settings.ini summary instead of recording a meaningless
+    /// "default · default · dlss default · rt default" line.
+    #[test]
+    fn empty_or_unrecognized_launch_options_are_none() {
+        assert!(summarize_launch_options(&json!(null)).is_none());
+        assert!(summarize_launch_options(&json!({})).is_none());
+        assert!(summarize_launch_options(&json!({"somethingElse": "x"})).is_none());
+    }
+
+    /// Any recognized field produces a summary; the ones that are missing
+    /// still read "default" so the line stays well-formed.
+    #[test]
+    fn recognized_launch_options_summarize() {
+        let s = summarize_launch_options(&json!({"resolution": "1920x1080"})).unwrap();
+        assert!(s.contains("1920x1080"), "summary should carry the resolution: {s}");
+        assert!(s.contains("dlss default"), "missing fields read default: {s}");
+    }
 }

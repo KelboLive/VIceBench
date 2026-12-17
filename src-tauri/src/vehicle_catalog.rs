@@ -26,7 +26,7 @@ const VEHICLES_TXT: &str = include_str!("../data/vehicles.txt");
 ///
 /// `category`/`title` are read only by the future vehicle picker, so the
 /// struct carries `allow(dead_code)` until that lands; `name`/`model_key`
-/// are what [`resolve`]/[`lookup`] use today.
+/// are what [`resolve`] uses today.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub struct VehicleRow {
@@ -38,26 +38,20 @@ pub struct VehicleRow {
 
 static ROWS: LazyLock<Vec<VehicleRow>> = LazyLock::new(parse_catalog);
 
-/// Every catalog row, in file order. For a future vehicle picker; name
-/// resolution goes through [`resolve`]/[`lookup`] instead.
+/// Every catalog row, in file order — the underlying list [`resolve`] scans
+/// and what a future vehicle picker would present.
 pub fn all() -> &'static [VehicleRow] {
     ROWS.as_slice()
 }
 
-/// The verified model key for `name` (trimmed, case-insensitive), if the
-/// catalog has one. `None` for unknown names AND for known names whose row
-/// has no explicit key — see the module docs: only override-keyed rows are
-/// resolvable by name. Names repeat across categories (e.g. `coquette4`
-/// appears under Super, Sports and Police & Service); the first row with an
-/// explicit key wins, which is the one every variant of that name agrees on.
-#[allow(dead_code)] // Public name→key API; wired up by the vehicle-spawn fix.
-pub fn lookup(name: &str) -> Option<u64> {
-    resolve(name).ok()
-}
-
-/// Like [`lookup`], but with a user-facing explanation of why a name can't
-/// be resolved: unknown names say so, and known-but-unkeyed names point at
-/// the capture flow ("spawn it in Kerosene and Capture Vehicle").
+/// The verified model key for `name` (trimmed, case-insensitive), with a
+/// user-facing explanation of why a name can't be resolved: unknown names
+/// say so, and known-but-unkeyed names point at the capture flow ("spawn it
+/// in Kerosene and Capture Vehicle"). Only override-keyed rows carry a
+/// verified key (see the module docs). Names repeat across categories (e.g.
+/// `coquette4` appears under Super, Sports and Police & Service); the first
+/// row with an explicit key wins, which is the one every variant of that
+/// name agrees on.
 pub fn resolve(name: &str) -> Result<u64, String> {
     let query = name.trim().to_lowercase();
     let matches: Vec<&VehicleRow> = if query.is_empty() {
@@ -125,7 +119,7 @@ fn parse_row(line: &str) -> Option<VehicleRow> {
 
 #[cfg(test)]
 mod tests {
-    use super::{all, lookup, resolve};
+    use super::{all, resolve};
 
     /// The embedded file parses to exactly the 361 verified rows — a
     /// truncated or corrupted copy would change this count.
@@ -149,16 +143,15 @@ mod tests {
     }
 
     #[test]
-    fn lookup_is_case_and_whitespace_insensitive() {
-        assert_eq!(lookup("  TEMPESTA "), Some(0xC5DFEB180225A12A));
-        assert_eq!(lookup("Stockade"), Some(0xBD6121AD56729DC4));
-        assert_eq!(lookup("Coquette4"), Some(0x96F79E5E3405B7E9));
+    fn resolve_is_case_and_whitespace_insensitive() {
+        assert_eq!(resolve("  TEMPESTA ").unwrap(), 0xC5DFEB180225A12A);
+        assert_eq!(resolve("Stockade").unwrap(), 0xBD6121AD56729DC4);
+        assert_eq!(resolve("Coquette4").unwrap(), 0x96F79E5E3405B7E9);
     }
 
     #[test]
     fn unknown_names_error() {
         assert!(resolve("not-a-vehicle").is_err());
-        assert!(lookup("not-a-vehicle").is_none());
     }
 
     /// Known-but-unkeyed names must not silently fail: the error has to
@@ -168,6 +161,5 @@ mod tests {
     fn unkeyed_names_point_at_the_capture_flow() {
         let err = resolve("emerus").unwrap_err();
         assert!(err.contains("Capture Vehicle"), "error should mention the capture flow: {err}");
-        assert!(lookup("emerus").is_none());
     }
 }
