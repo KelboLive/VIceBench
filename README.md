@@ -1,7 +1,7 @@
 # ViceBench
 
 A standalone performance-benchmark companion for VODKA, a community Xbox Series
-compatibility layer for running GTA VI's story mode. ViceBench
+compatibility layer. ViceBench
 drives a scripted, repeatable scene — the same driving/walking/fighting input, replayed
 with identical timing every time — while it captures CPU, GPU VRAM, system memory, frame
 time and stutter data, so two runs (different hardware, different builds, different
