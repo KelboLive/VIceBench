@@ -4,9 +4,10 @@ name: Build vicebench.exe
 # day-to-day in dev only type-checks; this actually links and produces the
 # installers on windows-latest, with the GPU/DXGI-touching code included).
 # The Rust backend lives in src-tauri/ and the React/Tailwind frontend in
-# frontend/; `cargo tauri build` runs the frontend build itself via
-# tauri.conf.json's beforeBuildCommand ("cd ../frontend && npm run build"),
-# so the workflow only needs to install frontend dependencies beforehand.
+# frontend/. The frontend is built as an explicit step below (npm run build),
+# then `cargo tauri build` bundles the resulting frontend/dist. (Tauri's
+# beforeBuildCommand hook used to do this, but its relative `cd` misresolved
+# in CI, so it was removed from tauri.conf.json.)
 
 on:
   push:
@@ -50,10 +51,14 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
       - name: Install tauri-cli
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: Build (Tauri app + frontend + bundle)
+      - name: Build (Tauri app + bundle)
         working-directory: src-tauri
         run: cargo tauri build
 

@@ -148,10 +148,10 @@ download is exactly what's in this repo.
 
 ## Getting started
 
-1. Build with `cargo tauri build` from `src-tauri/` (Rust 1.88+, plus the
-   [Tauri CLI](https://v2.tauri.app/start/prerequisites/) and Node/npm for the
-   frontend). The frontend is built automatically as part of the Tauri build; the
-   resulting binary is `vicebench`.
+1. Build the frontend first (`npm ci && npm run build` in `frontend/`), then
+   `cargo tauri build` from `src-tauri/` (Rust 1.88+, plus the
+   [Tauri CLI](https://v2.tauri.app/start/prerequisites/)). The resulting
+   binary is `vicebench`.
 2. Run it once. It auto-detects whichever layer's folder it can find (VODKA first);
    if it guesses wrong or finds nothing, point **App settings → Runner** at the
    layer you use and set its folder (VODKA's or LARPCity's) so it can find

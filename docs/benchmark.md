@@ -13,7 +13,10 @@ running it never changes anything about how either layer itself launches
 or plays.
 
 ```
-cd src-tauri
+cd frontend
+npm ci
+npm run build
+cd ../src-tauri
 cargo tauri build
 ```
 

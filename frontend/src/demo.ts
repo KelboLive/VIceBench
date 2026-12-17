@@ -251,7 +251,7 @@ const HARDWARE: HardwareInfo = {
   os: 'Windows 11 Pro',
   gpu_name: 'NVIDIA GeForce RTX 4080',
   gpu_vram_total_mb: 16384,
-  tool_version: '0.1.0',
+  tool_version: '0.2.0',
 };
 
 const BUILD: BuildIdentity = {

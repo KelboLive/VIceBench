@@ -23,12 +23,12 @@ PRs are all genuinely useful here.
 and runs on Windows — it talks to DXGI and other Win32 APIs directly, so
 there's no Linux/macOS target. There's no root `Cargo.toml`, so every cargo
 command runs from `src-tauri/`. The frontend (`frontend/`, React +
-Tailwind) is built automatically by Tauri's `beforeBuildCommand`
-(`cd ../frontend && npm run build`), so you need Node/npm installed too —
-and note Tauri's build script expects the frontend dist to exist, so if
-`cargo check` complains about a missing `frontend/dist`, run `npm run build`
-in `frontend/` first. For development, `cargo tauri dev` runs the app with
-the Vite dev server. If you're on another OS and just want a quick sanity
+Tailwind) is built separately — run `npm ci && npm run build` in `frontend/`
+before `cargo tauri build`, since Tauri bundles whatever is already in
+`frontend/dist` (CI does this automatically). Node/npm are required; if
+`cargo check` complains about a missing `frontend/dist`, that build is the
+fix. For development, `cargo tauri dev` runs the app with the Vite dev
+server (it starts the dev server for you via `beforeDevCommand`). If you're on another OS and just want a quick sanity
 check that your change compiles before opening a PR, `cargo check --target
 x86_64-pc-windows-gnu` from `src-tauri/` (after `rustup target add
 x86_64-pc-windows-gnu`) type-checks against the real Windows API surface
