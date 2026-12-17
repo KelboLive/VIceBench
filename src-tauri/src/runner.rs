@@ -215,3 +215,255 @@ impl Runner {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    use super::Runner;
+    use crate::config_snapshot;
+
+    /// A fresh, uniquely-named directory under the system temp dir, removed
+    /// on drop so a passing — or panicking — test never leaves litter behind.
+    /// The counter plus the process id keeps concurrent tests (and other
+    /// test binaries) from colliding on the same name.
+    struct TempRoot(PathBuf);
+
+    impl TempRoot {
+        fn new(tag: &str) -> Self {
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "vicebench-runner-test-{}-{}-{}",
+                std::process::id(),
+                tag,
+                COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&dir).expect("could not create the temp dir");
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Creates `dir\bin\larp.exe` (the marker the two larp layers share).
+    fn write_larp_exe(root: &Path) {
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin").join("larp.exe"), b"").unwrap();
+    }
+
+    /// Creates `dir\bin\settings-template.ini` (larp-more-better's marker).
+    fn write_settings_template(root: &Path) {
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("bin").join("settings-template.ini"), b"").unwrap();
+    }
+
+    #[test]
+    fn display_names_are_the_layers_own_names() {
+        assert_eq!(Runner::Vodka.display_name(), "VODKA");
+        assert_eq!(Runner::LarpMoreBetter.display_name(), "larp-more-better");
+        assert_eq!(Runner::LarpCity.display_name(), "LARPCity");
+    }
+
+    /// Each blurb is a real one-liner and the three never share one.
+    #[test]
+    fn blurbs_are_present_and_distinct() {
+        let blurbs = [
+            Runner::Vodka.blurb(),
+            Runner::LarpMoreBetter.blurb(),
+            Runner::LarpCity.blurb(),
+        ];
+        for blurb in blurbs {
+            assert!(!blurb.trim().is_empty(), "blurb must not be empty");
+        }
+        assert_ne!(blurbs[0], blurbs[1]);
+        assert_ne!(blurbs[0], blurbs[2]);
+        assert_ne!(blurbs[1], blurbs[2]);
+    }
+
+    /// VODKA runs the title as its own process; both larp layers map it
+    /// in-process into `larp.exe`, so that's the process to watch.
+    #[test]
+    fn default_target_exe_points_at_the_watched_process() {
+        assert_eq!(Runner::Vodka.default_target_exe(), "game_scarlett_master.exe");
+        assert_eq!(Runner::LarpMoreBetter.default_target_exe(), "larp.exe");
+        assert_eq!(Runner::LarpCity.default_target_exe(), "larp.exe");
+    }
+
+    /// VODKA and larp-more-better share the same `Meter::frame` suffix
+    /// marker; LARPCity's carries a build token between marker and numbers.
+    #[test]
+    fn caption_markers_match_the_layers_stats_suffix() {
+        assert_eq!(Runner::Vodka.caption_marker(), "| larp ");
+        assert_eq!(Runner::LarpMoreBetter.caption_marker(), "| larp ");
+        assert_eq!(Runner::LarpCity.caption_marker(), "| LarpCity ");
+    }
+
+    /// VODKA's marker is either of its executables; nothing else matches.
+    #[test]
+    fn vodka_matches_on_either_executable() {
+        let root = TempRoot::new("vodka");
+        assert!(!Runner::Vodka.has_root_marker(root.path()), "an empty folder is not VODKA");
+        std::fs::write(root.path().join("vodka.exe"), b"").unwrap();
+        assert!(Runner::Vodka.has_root_marker(root.path()), "vodka.exe alone marks VODKA");
+
+        let launcher = TempRoot::new("vodka-launcher");
+        std::fs::write(launcher.path().join("vodka-launcher.exe"), b"").unwrap();
+        assert!(Runner::Vodka.has_root_marker(launcher.path()), "vodka-launcher.exe alone also marks VODKA");
+    }
+
+    /// The two larp layers share `bin\larp.exe`, so the template file is
+    /// what separates them: larp-more-better needs it, LARPCity excludes
+    /// it. A folder with both markers is one layer only, and never the
+    /// other, no matter the detection order.
+    #[test]
+    fn the_two_larp_markers_are_mutually_exclusive() {
+        // larp.exe + template → larp-more-better, NOT LARPCity.
+        let lmb = TempRoot::new("lmb-marker");
+        write_larp_exe(lmb.path());
+        write_settings_template(lmb.path());
+        assert!(Runner::LarpMoreBetter.has_root_marker(lmb.path()), "larp.exe + template marks larp-more-better");
+        assert!(!Runner::LarpCity.has_root_marker(lmb.path()), "the template excludes LARPCity");
+
+        // larp.exe alone → LARPCity, NOT larp-more-better.
+        let lc = TempRoot::new("lc-marker");
+        write_larp_exe(lc.path());
+        assert!(Runner::LarpCity.has_root_marker(lc.path()), "larp.exe alone marks LARPCity");
+        assert!(!Runner::LarpMoreBetter.has_root_marker(lc.path()), "without the template it is not larp-more-better");
+
+        // The template alone (no larp.exe) marks neither.
+        let bare = TempRoot::new("template-only");
+        write_settings_template(bare.path());
+        assert!(!Runner::LarpMoreBetter.has_root_marker(bare.path()));
+        assert!(!Runner::LarpCity.has_root_marker(bare.path()));
+    }
+
+    /// VODKA's settings path comes from its `launcher-config.json`'s own
+    /// `dataDir` (the launcher owns that file), under the title-id subdir.
+    #[test]
+    fn vodka_settings_ini_follows_the_launchers_data_dir() {
+        let root = TempRoot::new("vodka-settings");
+        let data_dir = root.path().join("game").join("data");
+        let config = serde_json::json!({ "paths": { "dataDir": data_dir.to_str().unwrap() } });
+        std::fs::write(root.path().join("launcher-config.json"), serde_json::to_string(&config).unwrap()).unwrap();
+
+        let resolved = Runner::Vodka.resolve_settings_ini(root.path()).expect("a readable config must resolve");
+        assert_eq!(resolved, config_snapshot::settings_ini_path(&data_dir));
+        assert_eq!(resolved, data_dir.join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini"));
+    }
+
+    /// No config (or one without a `dataDir`) resolves to `None` — the
+    /// person sets the override manually in that case.
+    #[test]
+    fn vodka_settings_ini_is_none_without_a_usable_config() {
+        let root = TempRoot::new("vodka-no-config");
+        assert!(Runner::Vodka.resolve_settings_ini(root.path()).is_none(), "no config at all");
+
+        std::fs::write(root.path().join("launcher-config.json"), r#"{"paths": {}}"#).unwrap();
+        assert!(Runner::Vodka.resolve_settings_ini(root.path()).is_none(), "config without a dataDir");
+    }
+
+    /// The 8-hex title dir that already holds a settings.ini wins, even
+    /// when a smaller-sorting one exists without it.
+    #[test]
+    fn larp_more_better_prefers_the_title_dir_holding_settings() {
+        let root = TempRoot::new("lmb-settings-wins");
+        let data = root.path().join("data");
+        std::fs::create_dir_all(data.join("00000000")).unwrap();
+        std::fs::create_dir_all(data.join("1A2B3C4D")).unwrap();
+        std::fs::write(data.join("1A2B3C4D").join("settings.ini"), b"").unwrap();
+
+        let resolved = Runner::LarpMoreBetter.resolve_settings_ini(root.path()).unwrap();
+        assert_eq!(resolved, data.join("1A2B3C4D").join("settings.ini"));
+    }
+
+    /// With no settings.ini anywhere, the smallest 8-hex dir wins — and
+    /// anything that isn't an 8-hex-named DIRECTORY is ignored entirely.
+    #[test]
+    fn larp_more_better_falls_back_to_the_smallest_8_hex_dir() {
+        let root = TempRoot::new("lmb-smallest");
+        let data = root.path().join("data");
+        std::fs::create_dir_all(data.join("1A2B3C4D")).unwrap();
+        std::fs::create_dir_all(data.join("2B3C4D5E")).unwrap();
+        // An 8-hex FILE must not count as a title dir.
+        std::fs::write(data.join("0F1E2D3C"), b"").unwrap();
+        // Wrong-length names must not count either.
+        std::fs::create_dir_all(data.join("deadbee")).unwrap();
+        std::fs::create_dir_all(data.join("deadbeefg")).unwrap();
+
+        let resolved = Runner::LarpMoreBetter.resolve_settings_ini(root.path()).unwrap();
+        assert_eq!(resolved, data.join("1A2B3C4D").join("settings.ini"));
+    }
+
+    /// No title dirs yet (not even a `data` folder): the placeholder id,
+    /// so saving creates the file.
+    #[test]
+    fn larp_more_better_uses_the_placeholder_when_no_title_dir_exists() {
+        let root = TempRoot::new("lmb-placeholder");
+        let resolved = Runner::LarpMoreBetter.resolve_settings_ini(root.path()).unwrap();
+        assert_eq!(resolved, root.path().join("data").join("00000000").join("settings.ini"));
+    }
+
+    /// The bundled `data\<SETTINGS_SUBDIR>\settings.ini` wins whenever it
+    /// exists, whatever `%LOCALAPPDATA%` holds.
+    #[test]
+    fn larp_city_prefers_the_bundled_settings() {
+        let root = TempRoot::new("lc-bundled");
+        let bundled = root.path().join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini");
+        std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+        std::fs::write(&bundled, b"").unwrap();
+
+        let resolved = Runner::LarpCity.resolve_settings_ini(root.path()).unwrap();
+        assert_eq!(resolved, bundled);
+    }
+
+    /// The two tests below both read `LOCALAPPDATA`, which is process-wide:
+    /// the mutex keeps them from racing each other (nothing else in the
+    /// crate reads it, so no other test needs this lock).
+    static LOCALAPPDATA_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Edition 2024 makes the env setters `unsafe` (they can race other
+    /// threads); the lock above is what makes this particular use safe.
+    fn set_localappdata(dir: &Path) {
+        unsafe { std::env::set_var("LOCALAPPDATA", dir) };
+    }
+
+    /// No bundled file: the `%LOCALAPPDATA%\larp\data\...` copy wins when
+    /// it exists.
+    #[test]
+    fn larp_city_falls_back_to_the_local_appdata_copy() {
+        let _guard = LOCALAPPDATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let local = TempRoot::new("lc-local");
+        let local_settings = local.path().join("larp").join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini");
+        std::fs::create_dir_all(local_settings.parent().unwrap()).unwrap();
+        std::fs::write(&local_settings, b"").unwrap();
+        set_localappdata(local.path());
+
+        let root = TempRoot::new("lc-no-bundled");
+        let resolved = Runner::LarpCity.resolve_settings_ini(root.path()).unwrap();
+        assert_eq!(resolved, local_settings);
+    }
+
+    /// Neither copy exists yet: the root-relative bundled path is the
+    /// default, so saving creates it.
+    #[test]
+    fn larp_city_defaults_to_the_bundled_path_when_neither_copy_exists() {
+        let _guard = LOCALAPPDATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // Point LOCALAPPDATA at an empty dir so no stray copy can win.
+        let empty = TempRoot::new("lc-empty-local");
+        set_localappdata(empty.path());
+
+        let root = TempRoot::new("lc-default");
+        let resolved = Runner::LarpCity.resolve_settings_ini(root.path()).unwrap();
+        assert_eq!(resolved, root.path().join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini"));
+    }
+}

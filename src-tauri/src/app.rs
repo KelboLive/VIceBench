@@ -802,36 +802,9 @@ impl App {
         let vicehook_dir = self.config.vicehook_plugin_dir.clone();
         let addon_dir = self.config.kerosene_addon_dir.clone();
 
-        // Resolve the scene's vehicle to a model key. A captured key wins; an
-        // authored name goes through the verified catalog (cheap, under this
-        // lock). A name that can't be resolved is a hard error, recorded so the
-        // confirm row reports it instead of silently spawning nothing.
-        let mut vehicle_unavailable: Option<String> = None;
-        let mut resolved_key = state.vehicle_model_key;
-        if resolved_key.is_none() {
-            if let Some(name) = state.vehicle_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-                match crate::vehicle_catalog::resolve(name) {
-                    Ok(key) => resolved_key = Some(key),
-                    Err(e) => vehicle_unavailable = Some(format!("the scene's vehicle \"{name}\" couldn't be resolved: {e}")),
-                }
-            }
-        }
-
-        // The scene declares a vehicle but the Kerosene addon folder isn't
-        // configured: the spawn can't happen. Make that explicit instead of
-        // silently skipping it — the bare-plugin scene-state step is unaffected.
-        let vehicle = match resolved_key {
-            Some(key) => {
-                if vehicle_unavailable.is_none() && addon_dir.is_none() {
-                    vehicle_unavailable = Some(
-                        "this scene needs a vehicle, but no Kerosene addon folder is configured — set one in App settings, or spawn + Capture Vehicle"
-                            .to_string(),
-                    );
-                }
-                addon_dir.map(|dir| (dir, key, state.x, state.y, state.z, state.heading))
-            }
-            None => None,
-        };
+        // Resolve the scene's vehicle and pair it with the addon folder (see
+        // `resolve_checkpoint_vehicle`); the result feeds the apply below.
+        let (vehicle, vehicle_unavailable) = resolve_checkpoint_vehicle(&state, addon_dir);
 
         // Nothing to attempt at all: no plugin folder, no vehicle, and no
         // vehicle problem to report. (A scene that declares an unspawnable
@@ -966,6 +939,48 @@ impl App {
         self.config.onboarding_dismissed = true;
         self.config.save();
     }
+}
+
+/// Resolves a checkpointed scene's vehicle to a model key and pairs it with
+/// the Kerosene addon folder — the pure half of [`App::checkpoint_prepare`]'s
+/// vehicle handling, kept free of `App` state so it can be unit-tested.
+///
+/// A captured key wins over an authored name; the name goes through the
+/// verified catalog ([`crate::vehicle_catalog::resolve`], cheap enough to run
+/// under the state lock). A name that can't be resolved is a hard error,
+/// recorded so the confirm row reports it instead of silently spawning
+/// nothing. A resolved key with no addon folder configured is reported the
+/// same way — the spawn can't happen, and the bare-plugin scene-state step
+/// is unaffected either way. The two outputs are mutually exclusive: a
+/// spawnable `vehicle` and a `vehicle_unavailable` reason never coexist.
+fn resolve_checkpoint_vehicle(
+    state: &crate::input_macro::SceneState,
+    addon_dir: Option<PathBuf>,
+) -> (Option<(PathBuf, u64, f32, f32, f32, f32)>, Option<String>) {
+    let mut vehicle_unavailable: Option<String> = None;
+    let mut resolved_key = state.vehicle_model_key;
+    if resolved_key.is_none() {
+        if let Some(name) = state.vehicle_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            match crate::vehicle_catalog::resolve(name) {
+                Ok(key) => resolved_key = Some(key),
+                Err(e) => vehicle_unavailable = Some(format!("the scene's vehicle \"{name}\" couldn't be resolved: {e}")),
+            }
+        }
+    }
+
+    let vehicle = match resolved_key {
+        Some(key) => {
+            if vehicle_unavailable.is_none() && addon_dir.is_none() {
+                vehicle_unavailable = Some(
+                    "this scene needs a vehicle, but no Kerosene addon folder is configured — set one in App settings, or spawn + Capture Vehicle"
+                        .to_string(),
+                );
+            }
+            addon_dir.map(|dir| (dir, key, state.x, state.y, state.z, state.heading))
+        }
+        None => None,
+    };
+    (vehicle, vehicle_unavailable)
 }
 
 /// Everything a checkpointed start needs to replay its captured scene state into
@@ -1319,5 +1334,123 @@ mod tests {
         let a = (0.0, 0.0, 0.0, 9.9);
         let b = (3.0, 4.0, 0.0, 0.1);
         assert_eq!(position_distance(&a, &b), 5.0);
+    }
+
+    // ── checkpoint vehicle resolution ───────────────────────────────────
+
+    /// A captured key is taken as-is — the authored name is never consulted,
+    /// so even a garbage name alongside a captured key changes nothing.
+    #[test]
+    fn a_captured_vehicle_key_wins_over_the_authored_name() {
+        let addon_dir = PathBuf::from("kerosene-addons");
+        let mut state = crate::input_macro::SceneState::default();
+        state.vehicle_model_key = Some(0x96F79E5E3405B7E9);
+        state.vehicle_name = Some("definitely not a vehicle".to_string());
+        state.x = 1.0;
+        state.y = 2.0;
+        state.z = 3.0;
+        state.heading = 0.5;
+
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
+        assert_eq!(vehicle, Some((addon_dir, 0x96F79E5E3405B7E9, 1.0, 2.0, 3.0, 0.5)));
+        assert!(unavailable.is_none(), "a captured key never needs a name lookup, so nothing can fail");
+    }
+
+    /// A name-only scene resolves through the verified catalog — trimmed and
+    /// case-insensitive — and the resolved key pairs with the addon folder.
+    #[test]
+    fn an_authored_name_resolves_through_the_verified_catalog() {
+        let addon_dir = PathBuf::from("kerosene-addons");
+        let mut state = crate::input_macro::SceneState::default();
+        state.vehicle_name = Some("  COQUETTE4  ".to_string());
+
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
+        let expected_key = crate::vehicle_catalog::resolve("coquette4").unwrap();
+        assert_eq!(vehicle.map(|v| v.1), Some(expected_key), "the name resolves to the catalog's verified key");
+        assert!(unavailable.is_none());
+    }
+
+    /// A name that isn't in the catalog at all is a hard error, not a silent
+    /// skip: no spawn, and a reason carrying the name.
+    #[test]
+    fn an_unresolvable_vehicle_name_is_reported_not_spawned() {
+        let mut state = crate::input_macro::SceneState::default();
+        state.vehicle_name = Some("not_a_real_vehicle_xyz".to_string());
+
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
+        assert!(vehicle.is_none());
+        let reason = unavailable.expect("an unresolvable name must be reported");
+        assert!(reason.contains("not_a_real_vehicle_xyz"), "the reason carries the name: {reason}");
+    }
+
+    /// A name that IS in the catalog but has no verified key is reported too
+    /// (only explicit-override rows carry verified keys — see the catalog's
+    /// module docs).
+    #[test]
+    fn a_catalog_name_without_a_verified_key_is_reported() {
+        // Self-verifying: the test only makes sense while the catalog really
+        // can't resolve this name.
+        assert!(crate::vehicle_catalog::resolve("emerus").is_err(), "emerus must be a keyless catalog row");
+        let mut state = crate::input_macro::SceneState::default();
+        state.vehicle_name = Some("emerus".to_string());
+
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
+        assert!(vehicle.is_none());
+        assert!(unavailable.is_some(), "a keyless catalog name must be reported, not spawned");
+    }
+
+    /// A resolved key with no addon folder configured can't spawn: reported
+    /// explicitly (the bare-plugin scene-state step is unaffected).
+    #[test]
+    fn a_resolved_key_without_an_addon_folder_is_reported() {
+        let mut state = crate::input_macro::SceneState::default();
+        state.vehicle_model_key = Some(0x96F79E5E3405B7E9);
+
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
+        assert!(vehicle.is_none());
+        let reason = unavailable.expect("a missing addon folder must be reported");
+        assert!(reason.contains("Kerosene addon folder"), "the reason says what's missing: {reason}");
+    }
+
+    /// No vehicle declared at all — including a blank/whitespace-only name,
+    /// which is not a vehicle — spawns nothing and reports nothing, whether
+    /// or not the addon folder is configured.
+    #[test]
+    fn no_declared_vehicle_yields_neither_a_spawn_nor_a_reason() {
+        let mut state = crate::input_macro::SceneState::default();
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
+        assert!(vehicle.is_none());
+        assert!(unavailable.is_none());
+
+        state.vehicle_name = Some("   ".to_string());
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
+        assert!(vehicle.is_none());
+        assert!(unavailable.is_none(), "a blank name is no vehicle at all");
+    }
+
+    /// The two outputs are mutually exclusive in every case: a spawnable
+    /// vehicle and an unavailability reason never coexist.
+    #[test]
+    fn a_spawn_and_an_unavailability_reason_never_coexist() {
+        let addon_dir = Some(PathBuf::from("kerosene-addons"));
+        let cases = [
+            // (captured key, authored name)
+            (Some(0x96F79E5E3405B7E9), None::<&str>),
+            (None, Some("coquette4")),
+            (None, Some("not_a_real_vehicle_xyz")),
+            (None, None),
+        ];
+        for (key, name) in cases {
+            let mut state = crate::input_macro::SceneState::default();
+            state.vehicle_model_key = key;
+            state.vehicle_name = name.map(str::to_string);
+            let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, addon_dir.clone());
+            assert!(vehicle.is_none() || unavailable.is_none(), "a spawn and an unavailability reason must never coexist (key {key:?}, name {name:?})");
+        }
+        // The addon-folder-missing case too: exactly one of the two is set.
+        let mut state = crate::input_macro::SceneState::default();
+        state.vehicle_model_key = Some(0x96F79E5E3405B7E9);
+        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
+        assert!(vehicle.is_none() && unavailable.is_some());
     }
 }
