@@ -1276,7 +1276,10 @@ kbd {
   pointer-events: none;
 }
 
-.search-wrap input { padding-left: 32px; min-width: 260px; width: 100%; }
+/* The [type="text"] selector out-specifies the ≥1500px scale pass's
+   `input[type="text"] { padding: 9px 12px }` shorthand, which otherwise
+   clobbers the icon clearance and puts the magnifier under the text. */
+.search-wrap input[type="text"] { padding-left: 32px; min-width: 260px; width: 100%; }
 
 .group-card { padding: 14px; }
 

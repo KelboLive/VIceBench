@@ -36,6 +36,9 @@ harness and put CI gates behind it.
 - The Scenes tab tells you how to open the trainer's menu when staging a
   scene by hand.
 - The frame-source label no longer mislabels where frame time comes from.
+- The settings search field keeps its icon clearance on wide screens: the
+  ≥1500px scale pass no longer clobbers the input's left padding, so the
+  magnifier stops sitting under the placeholder.
 
 ### Changed
 
