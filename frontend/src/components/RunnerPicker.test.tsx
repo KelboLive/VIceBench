@@ -9,8 +9,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import type { AppState, RunnerOption } from '../lib/api';
+import type { RunnerInfo, RunnerOption } from '../lib/api';
 import { StoreProvider, useStore } from '../state';
+import { makeAppState } from '../test-fixtures';
 import { RunnerPicker } from './RunnerPicker';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
@@ -27,78 +28,10 @@ const LAYERS: RunnerOption[] = [
   { id: 'larpcity', display_name: 'LARPCity', blurb: '' },
 ];
 
-/** Minimal-but-complete AppState; tsc fails if a wire field is missing. */
-function makeState(overrides: Partial<AppState> = {}): AppState {
-  return {
-    config: {
-      runner: null,
-      vodka_root: null,
-      larp_more_better_root: null,
-      larp_root: null,
-      vicehook_plugin_dir: null,
-      kerosene_addon_dir: null,
-      target_exe: '',
-      settings_ini_override: null,
-      presentmon_exe: null,
-      presentmon_template: '',
-      hitch_floor_ms: 2,
-      hitch_multiplier: 2,
-      benchmark_duration_s: 30,
-      pre_roll_s: 2,
-      checkpoint_settle_s: 0,
-      vram_adapter_index: 0,
-      recording_hotkey: null,
-      output_dir: '',
-      scenes_dir: '',
-      reference_scenes_dir: '',
-      loop_scene_to_fill_duration: false,
-      mid_recording_idle_trim_s: 0,
-      hud: { corner: 'BottomRight', opacity: 0.8, scale: 1, tiles: [] },
-      onboarding_dismissed: false,
-    },
-    hardware: {
-      cpu_name: 'Test CPU',
-      logical_cores: 8,
-      physical_cores: 8,
-      ram_total_mb: 32768,
-      os: 'Windows 11',
-      gpu_name: 'Test GPU',
-      gpu_vram_total_mb: 8192,
-      tool_version: '0.3.1',
-    },
-    runner: { pick: null, auto: 'vodka', options: LAYERS },
-    scenes: [],
-    selected_scene: null,
-    recording_name: '',
-    pending: null,
-    selected_template: null,
-    templates: [],
-    history: [],
-    ab_tests: [],
-    active_ab: null,
-    settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [] },
-    onboarding: null,
-    suite: { active: false, remaining: 0, total: 0, current_scene: null },
-    checkpoint_pending: false,
-    auto_apply: null,
-    checkpoint_settle_remaining_s: null,
-    run: null,
-    run_tail: { samples: [], hitches: [] },
-    recording: { active: false, elapsed_s: 0, event_count: 0 },
-    playing: false,
-    attached: false,
-    frame_source: null,
-    frame_time_column_missing: false,
-    hotkey_label: null,
-    listener_error: null,
-    hud_enabled: false,
-    plugin_overlay_on: false,
-    build_label: '',
-    driver_label: '',
-    message: null,
-    ...overrides,
-  };
-}
+/** The shared fixture defaults to nothing detected; the picker's default
+ * screen is Auto-detect resolving to VODKA, so pin that layer wherever the
+ * old local fixture had it baked in as its default. */
+const DETECTED_VODKA: RunnerInfo = { pick: null, auto: 'vodka', options: LAYERS };
 
 function renderPicker() {
   render(
@@ -124,7 +57,7 @@ async function flushBootstrap() {
 
 beforeEach(() => {
   apiMock.getState.mockReset();
-  apiMock.getState.mockResolvedValue(makeState());
+  apiMock.getState.mockResolvedValue(makeAppState({ runner: DETECTED_VODKA }));
   apiMock.setRunnerPick.mockReset();
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
@@ -142,7 +75,7 @@ describe('RunnerPicker rendering', () => {
   });
 
   it('falls back to the joke label when no layer is detected', async () => {
-    apiMock.getState.mockResolvedValue(makeState({ runner: { pick: null, auto: null, options: LAYERS } }));
+    apiMock.getState.mockResolvedValue(makeAppState({ runner: { pick: null, auto: null, options: LAYERS } }));
     renderPicker();
     await flushBootstrap();
     expect(screen.getByRole('button', { name: 'Runner' })).toHaveTextContent("'coming soon'");
@@ -162,7 +95,7 @@ describe('RunnerPicker options', () => {
 
   it('checks the manual pick when one is set', async () => {
     apiMock.getState.mockResolvedValue(
-      makeState({ runner: { pick: 'larpcity', auto: 'larpcity', options: LAYERS } }),
+      makeAppState({ runner: { pick: 'larpcity', auto: 'larpcity', options: LAYERS } }),
     );
     renderPicker();
     await flushBootstrap();
@@ -176,7 +109,7 @@ describe('RunnerPicker options', () => {
 describe('RunnerPicker selection', () => {
   it('calls set_runner_pick with the raw token and applies the returned state', async () => {
     apiMock.setRunnerPick.mockResolvedValue(
-      makeState({ runner: { pick: 'larpmorebetter', auto: 'larpmorebetter', options: LAYERS } }),
+      makeAppState({ runner: { pick: 'larpmorebetter', auto: 'larpmorebetter', options: LAYERS } }),
     );
     renderPicker();
     await flushBootstrap();
@@ -192,7 +125,7 @@ describe('RunnerPicker selection', () => {
   });
 
   it('maps Auto-detect to a null pick', async () => {
-    apiMock.setRunnerPick.mockResolvedValue(makeState());
+    apiMock.setRunnerPick.mockResolvedValue(makeAppState({ runner: DETECTED_VODKA }));
     renderPicker();
     await flushBootstrap();
     await act(async () => {
@@ -219,7 +152,8 @@ describe('RunnerPicker selection', () => {
 describe('RunnerPicker mid-run guard', () => {
   it('is inert while a benchmark is running', async () => {
     apiMock.getState.mockResolvedValue(
-      makeState({
+      makeAppState({
+        runner: DETECTED_VODKA,
         run: {
           scene_name: 'Downtown',
           scene_starting_checkpoint: '',
@@ -238,7 +172,7 @@ describe('RunnerPicker mid-run guard', () => {
   });
 
   it('is inert while a scene preview is playing', async () => {
-    apiMock.getState.mockResolvedValue(makeState({ playing: true }));
+    apiMock.getState.mockResolvedValue(makeAppState({ runner: DETECTED_VODKA, playing: true }));
     renderPicker();
     await flushBootstrap();
     expect(screen.getByRole('button', { name: 'Runner' })).toBeDisabled();

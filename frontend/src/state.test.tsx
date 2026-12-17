@@ -4,14 +4,15 @@
  * backend through two module boundaries (`api.getState` via Tauri invoke and
  * the `telemetry` listen stream); both are stubbed here so the store logic
  * (bootstrap seeding, tab/spark navigation, toast lifecycle) is testable in
- * jsdom without a Tauri runtime. The AppState fixture is typed against the
- * real wire interface, like test-vectors/wire.test.ts.
+ * jsdom without a Tauri runtime. The AppState fixture is the shared one from
+ * test-fixtures.ts, typed against the real wire interface.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import type { AppState, Hitch, Snapshot } from './lib/api';
+import type { Hitch, Snapshot } from './lib/api';
 import { StoreProvider, useStore } from './state';
+import { makeAppState } from './test-fixtures';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
   apiMock: { getState: vi.fn() },
@@ -36,79 +37,6 @@ function makeSnapshot(frame_ms: number): Snapshot {
 
 function makeHitch(t_ms: number, frame_ms: number): Hitch {
   return { t_ms, frame_ms, over_baseline_ms: frame_ms - 16.6 };
-}
-
-/** Minimal-but-complete AppState; tsc fails if a wire field is missing. */
-function makeAppState(overrides: Partial<AppState> = {}): AppState {
-  return {
-    config: {
-      runner: null,
-      vodka_root: null,
-      larp_more_better_root: null,
-      larp_root: null,
-      vicehook_plugin_dir: null,
-      kerosene_addon_dir: null,
-      target_exe: '',
-      settings_ini_override: null,
-      presentmon_exe: null,
-      presentmon_template: '',
-      hitch_floor_ms: 2,
-      hitch_multiplier: 2,
-      benchmark_duration_s: 30,
-      pre_roll_s: 2,
-      checkpoint_settle_s: 0,
-      vram_adapter_index: 0,
-      recording_hotkey: null,
-      output_dir: '',
-      scenes_dir: '',
-      reference_scenes_dir: '',
-      loop_scene_to_fill_duration: false,
-      mid_recording_idle_trim_s: 0,
-      hud: { corner: 'BottomRight', opacity: 0.8, scale: 1, tiles: [] },
-      onboarding_dismissed: false,
-    },
-    hardware: {
-      cpu_name: 'Test CPU',
-      logical_cores: 8,
-      physical_cores: 8,
-      ram_total_mb: 32768,
-      os: 'Windows 11',
-      gpu_name: 'Test GPU',
-      gpu_vram_total_mb: 8192,
-      tool_version: '0.3.1',
-    },
-    runner: { pick: null, auto: null, options: [] },
-    scenes: [],
-    selected_scene: null,
-    recording_name: '',
-    pending: null,
-    selected_template: null,
-    templates: [],
-    history: [],
-    ab_tests: [],
-    active_ab: null,
-    settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [] },
-    onboarding: null,
-    suite: { active: false, remaining: 0, total: 0, current_scene: null },
-    checkpoint_pending: false,
-    auto_apply: null,
-    checkpoint_settle_remaining_s: null,
-    run: null,
-    run_tail: { samples: [], hitches: [] },
-    recording: { active: false, elapsed_s: 0, event_count: 0 },
-    playing: false,
-    attached: false,
-    frame_source: null,
-    frame_time_column_missing: false,
-    hotkey_label: null,
-    listener_error: null,
-    hud_enabled: false,
-    plugin_overlay_on: false,
-    build_label: '',
-    driver_label: '',
-    message: null,
-    ...overrides,
-  };
 }
 
 /** Reads the store and exposes the pieces under test as testids. */

@@ -1,0 +1,84 @@
+/**
+ * Shared AppState fixture for tests that stub `api.getState`.
+ *
+ * WHY this module exists: every test file that boots the store used to carry
+ * its own copy of the full AppState wire-shape literal, so adding or renaming
+ * a wire field meant hunting down and hand-updating each copy. One factory
+ * typed against `AppState` is the single source of truth for the shape — tsc
+ * fails here the moment the wire shape changes — and each test only spells out
+ * the fields it cares about via `overrides`.
+ */
+import type { AppState } from './lib/api';
+
+/** Minimal-but-complete AppState; tsc fails if a wire field is missing. */
+export function makeAppState(overrides?: Partial<AppState>): AppState {
+  return {
+    config: {
+      runner: null,
+      vodka_root: null,
+      larp_more_better_root: null,
+      larp_root: null,
+      vicehook_plugin_dir: null,
+      kerosene_addon_dir: null,
+      target_exe: '',
+      settings_ini_override: null,
+      presentmon_exe: null,
+      presentmon_template: '',
+      hitch_floor_ms: 2,
+      hitch_multiplier: 2,
+      benchmark_duration_s: 30,
+      pre_roll_s: 2,
+      checkpoint_settle_s: 0,
+      vram_adapter_index: 0,
+      recording_hotkey: null,
+      output_dir: '',
+      scenes_dir: '',
+      reference_scenes_dir: '',
+      loop_scene_to_fill_duration: false,
+      mid_recording_idle_trim_s: 0,
+      hud: { corner: 'BottomRight', opacity: 0.8, scale: 1, tiles: [] },
+      onboarding_dismissed: false,
+    },
+    hardware: {
+      cpu_name: 'Test CPU',
+      logical_cores: 8,
+      physical_cores: 8,
+      ram_total_mb: 32768,
+      os: 'Windows 11',
+      gpu_name: 'Test GPU',
+      gpu_vram_total_mb: 8192,
+      tool_version: '0.3.1',
+    },
+    runner: { pick: null, auto: null, options: [] },
+    scenes: [],
+    selected_scene: null,
+    recording_name: '',
+    pending: null,
+    selected_template: null,
+    templates: [],
+    history: [],
+    ab_tests: [],
+    active_ab: null,
+    settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [] },
+    onboarding: null,
+    suite: { active: false, remaining: 0, total: 0, current_scene: null },
+    checkpoint_pending: false,
+    auto_apply: null,
+    checkpoint_settle_remaining_s: null,
+    run: null,
+    run_tail: { samples: [], hitches: [] },
+    recording: { active: false, elapsed_s: 0, event_count: 0 },
+    playing: false,
+    attached: false,
+    frame_source: null,
+    frame_time_column_missing: false,
+    hotkey_label: null,
+    listener_error: null,
+    hud_enabled: false,
+    plugin_overlay_on: false,
+    build_label: '',
+    driver_label: '',
+    message: null,
+    ...overrides,
+  };
+}
