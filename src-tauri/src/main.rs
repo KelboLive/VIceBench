@@ -9,11 +9,14 @@
 
 mod ab_test;
 mod app;
+mod app_config;
 mod build_identity;
+mod checkpoint;
 mod commands;
 mod config_snapshot;
 mod dxgi_vram;
 mod hardware;
+mod hud_config;
 mod input_macro;
 mod kerosene_addon_plugin;
 mod metrics;

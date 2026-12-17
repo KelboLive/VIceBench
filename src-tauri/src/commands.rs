@@ -19,9 +19,12 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     ab_test::{AbArm, AbAxis, AbTest, AbVerdict, ActiveAb},
-    app::{App, AppConfig, CheckpointApply, HudConfig, HudCorner, MessageKind, apply_checkpoint},
+    app::{App, MessageKind},
+    app_config::AppConfig,
+    checkpoint::{CheckpointApply, apply_checkpoint},
     dxgi_vram::AdapterInfo,
     hardware::HardwareInfo,
+    hud_config::{HudConfig, HudCorner},
     input_macro::{Macro, SceneState},
     metrics::{FrameSourceKind, Hitch, Snapshot},
     run_record::RunRecord,
@@ -1159,9 +1162,10 @@ const HUD_MARGIN: f64 = 16.0;
 /// is transparent and the frontend fades its content with the configured
 /// value.
 fn apply_hud_geometry(win: &tauri::WebviewWindow, hud: &HudConfig) {
-    let scale = hud
-        .scale
-        .clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
+    let scale = hud.scale.clamp(
+        crate::hud_config::HUD_SCALE_MIN,
+        crate::hud_config::HUD_SCALE_MAX,
+    );
     let _ = win.set_size(tauri::LogicalSize::new(
         HUD_BASE_WIDTH * scale,
         HUD_BASE_HEIGHT * scale,
@@ -1211,9 +1215,10 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
         guard.hud_enabled = !exists;
         (guard.hud_enabled, guard.config.hud.clone())
     };
-    let scale = hud_cfg
-        .scale
-        .clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
+    let scale = hud_cfg.scale.clamp(
+        crate::hud_config::HUD_SCALE_MIN,
+        crate::hud_config::HUD_SCALE_MAX,
+    );
 
     if enabled {
         if let Some(existing) = handle.get_webview_window("hud") {

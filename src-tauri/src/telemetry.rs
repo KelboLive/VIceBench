@@ -29,7 +29,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::{
-    app::{App, MessageKind, OnboardingStep, apply_checkpoint},
+    app::{App, MessageKind, OnboardingStep},
+    checkpoint::apply_checkpoint,
     metrics::{Hitch, Snapshot},
     scene_templates::SCENE_TEMPLATES,
 };

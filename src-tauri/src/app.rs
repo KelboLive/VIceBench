@@ -5,15 +5,17 @@
 //! telemetry thread and the command surface drive the methods below.
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{
     ab_test::{self, AbAxis, AbTestStore, ActiveAb},
+    app_config::AppConfig,
     build_identity::{self, BuildIdentity},
+    checkpoint::{CheckpointApply, resolve_checkpoint_vehicle},
     config_snapshot, hardware, input_macro, metrics,
     metrics::{Hitch, Snapshot},
     run_record::{self, RunRecord, RunStore, Stats},
@@ -37,477 +39,6 @@ pub struct OnboardingStep {
     pub label: String,
     pub done: bool,
     pub tab: &'static str,
-}
-
-// ── HUD overlay customization ────────────────────────────────────────────
-
-/// Which screen corner the HUD overlay is anchored to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum HudCorner {
-    #[default]
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
-}
-
-/// A stat tile the HUD overlay can show. Declaration order is the default
-/// arrangement; the persisted [`HudConfig::tiles`] carries the person's order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum HudTileId {
-    Fps,
-    Frame,
-    Cpu,
-    Vram,
-    Ram,
-    Hitches,
-}
-
-impl HudTileId {
-    /// All tile ids in default order — the arrangement a fresh config gets,
-    /// and the order missing tiles are appended in during `sanitize`.
-    pub const ALL: [Self; 6] = [
-        Self::Fps,
-        Self::Frame,
-        Self::Cpu,
-        Self::Vram,
-        Self::Ram,
-        Self::Hitches,
-    ];
-}
-
-/// One tile in the persisted arrangement: which tile, and whether it shows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct HudTile {
-    pub id: HudTileId,
-    pub visible: bool,
-}
-
-/// Opacity/scale bounds for the HUD overlay. `sanitize` clamps to these; the
-/// App-settings NumberRows hardcode the same numbers on the frontend.
-pub const HUD_OPACITY_MIN: f64 = 0.2;
-pub const HUD_OPACITY_MAX: f64 = 1.0;
-pub const HUD_SCALE_MIN: f64 = 0.5;
-pub const HUD_SCALE_MAX: f64 = 2.0;
-
-/// Everything configurable about the HUD overlay's appearance. Lives inside
-/// [`AppConfig`]; the overlay window reads it when it opens, and
-/// `save_app_config` re-applies it live — geometry directly, tiles/opacity
-/// via the `"hud-config"` event the HUD frontend listens for.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HudConfig {
-    pub corner: HudCorner,
-    /// 0.2–1.0 — the overlay's opacity. CSS-side: the window itself is
-    /// transparent, the content fades with this.
-    pub opacity: f64,
-    /// 0.5–2.0 — the overlay's scale. The window is resized to
-    /// `base × scale` and the content is CSS-scaled to match.
-    pub scale: f64,
-    /// Tile arrangement + visibility, in display order.
-    pub tiles: Vec<HudTile>,
-}
-
-impl Default for HudConfig {
-    fn default() -> Self {
-        Self {
-            corner: HudCorner::default(),
-            opacity: 1.0,
-            scale: 1.0,
-            tiles: HudTileId::ALL
-                .iter()
-                .map(|&id| HudTile { id, visible: true })
-                .collect(),
-        }
-    }
-}
-
-/// Everything persisted between launches, stored as plain JSON next to
-/// the executable (`vicebench-config.json`) — portable, like the layers
-/// themselves, with nothing written to the registry or `%APPDATA%`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AppConfig {
-    /// Which compatibility layer to benchmark: a manual pick, or `None`
-    /// for auto-detect (whichever layer's install folder is found first
-    /// wins, VODKA checked first). A manual pick always wins and is
-    /// remembered until cleared back to auto-detect.
-    pub runner: Option<Runner>,
-    /// VODKA's install folder (where `vodka.exe` / `vodka-launcher.exe`
-    /// and `launcher-config.json` live). Used only to auto-fill the
-    /// settings below; everything remains editable independently.
-    /// Auto-detected on every launch while this is `None` (see
-    /// [`Runner::autodetect_root`]) — picking it by hand always
-    /// wins and stops the guessing; clearing it again just means it'll
-    /// be re-guessed next launch rather than staying unset.
-    pub vodka_root: Option<PathBuf>,
-    /// larp-more-better's install folder (the folder whose `bin\larp.exe`
-    /// and `bin\settings-template.ini` mark it). Same auto-detect/override
-    /// rules as [`Self::vodka_root`], for the general-purpose in-process
-    /// runtime.
-    pub larp_more_better_root: Option<PathBuf>,
-    /// LARPCity's install folder (the `Larp` folder whose `bin\larp.exe`
-    /// is the runtime). Same auto-detect/override rules as
-    /// [`Self::vodka_root`], for the layer that maps the title
-    /// in-process instead of running it as its own process.
-    pub larp_root: Option<PathBuf>,
-    /// The game's `mods` folder, where `ViceBenchNatives.asi`
-    /// (`vicehook-plugin/`) is loaded from -- vicebench
-    /// writes its command file there and reads the plugin's answer back.
-    /// `None` disables every auto-apply/capture feature; scenes still work
-    /// the old manual way.
-    pub vicehook_plugin_dir: Option<PathBuf>,
-    /// Kerosene's own addon data folder for `ViceBenchControl.asi`
-    /// (`kerosene-addon/`), normally
-    /// `mods\Kerosene\addons\io.github.vicebench.control\`. Separate
-    /// from `vicehook_plugin_dir` on purpose -- it's a different plugin
-    /// with a different protocol, used only for capturing/respawning a
-    /// vehicle picked with Kerosene's own Vehicle Spawner. `None` disables
-    /// vehicle capture/auto-spawn only; everything else still works.
-    pub kerosene_addon_dir: Option<PathBuf>,
-    pub target_exe: String,
-    /// Overrides the path derived from `launcher-config.json`, for a
-    /// setup where that file cannot be found or points somewhere else.
-    pub settings_ini_override: Option<PathBuf>,
-    pub presentmon_exe: Option<PathBuf>,
-    pub presentmon_template: String,
-    pub hitch_floor_ms: f64,
-    pub hitch_multiplier: f64,
-    pub benchmark_duration_s: f64,
-    pub pre_roll_s: f64,
-    /// How long a verified checkpoint's settle window runs before the measured
-    /// run starts on its own (the auto-confirm path). The world streams in
-    /// around the teleport during this window and those samples are never
-    /// scored (no active run exists yet), so post-teleport asset loading can't
-    /// skew the results. `0.0` skips the wait and starts right away.
-    pub checkpoint_settle_s: f64,
-    pub vram_adapter_index: u32,
-    /// Global key that starts/stops a recording without vicebench
-    /// needing focus — `None` to disable. Must be a key name this
-    /// crate's macro format understands (the same names shown when a
-    /// scene's recorded events are inspected), e.g. "F10".
-    pub recording_hotkey: Option<String>,
-    pub output_dir: PathBuf,
-    pub scenes_dir: PathBuf,
-    /// Where bundled reference scenes (see `reference-scenes/README.md`
-    /// at the repo root) are looked for, so "Install reference scene
-    /// pack" has something to copy from. Doesn't need to exist — a
-    /// build with nothing bundled yet just means the button installs
-    /// zero scenes rather than erroring.
-    pub reference_scenes_dir: PathBuf,
-    pub loop_scene_to_fill_duration: bool,
-    /// Collapses any single input-idle gap longer than this many seconds
-    /// *during* a recording (not just the leading idle before it starts,
-    /// which is always trimmed). `0.0` disables it. Off by default: a
-    /// long gap with no new input looks identical whether you stepped
-    /// away or were just holding a key through a quiet stretch of road,
-    /// so this is a real tradeoff, not a pure improvement — see
-    /// `input_macro::trim_mid_idle`'s doc comment.
-    pub mid_recording_idle_trim_s: f64,
-    /// The HUD overlay's appearance: screen corner, opacity, scale, and
-    /// which stat tiles show (and in what order).
-    pub hud: HudConfig,
-    /// Set once the person dismisses the first-run setup checklist
-    /// (point at the layer → get a scene → run a benchmark), or once all
-    /// three are satisfied on their own. Never re-shown after that, even
-    /// if e.g. history is later cleared.
-    pub onboarding_dismissed: bool,
-}
-
-impl Default for AppConfig {
-    fn default() -> Self {
-        Self {
-            runner: None,
-            vodka_root: None,
-            larp_more_better_root: None,
-            larp_root: None,
-            vicehook_plugin_dir: None,
-            kerosene_addon_dir: None,
-            target_exe: "game_scarlett_master.exe".to_string(),
-            settings_ini_override: None,
-            presentmon_exe: None,
-            presentmon_template: metrics::default_presentmon_template(),
-            hitch_floor_ms: 1000.0 / 30.0,
-            hitch_multiplier: 2.0,
-            benchmark_duration_s: 120.0,
-            pre_roll_s: 3.0,
-            checkpoint_settle_s: 5.0,
-            vram_adapter_index: 0,
-            recording_hotkey: Some("F10".to_string()),
-            output_dir: PathBuf::from("benchmark-runs"),
-            scenes_dir: PathBuf::from("scenes"),
-            reference_scenes_dir: PathBuf::from("reference-scenes"),
-            loop_scene_to_fill_duration: true,
-            mid_recording_idle_trim_s: 0.0,
-            hud: HudConfig::default(),
-            onboarding_dismissed: false,
-        }
-    }
-}
-
-/// Finite-and-in-range clamp for a seconds value; NaN/inf fall back to
-/// `fallback`. Keeps stray config values away from `Duration::from_secs_f64`,
-/// which panics on exactly those.
-fn clamp_secs(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
-    if value.is_finite() {
-        value.clamp(min, max)
-    } else {
-        fallback
-    }
-}
-
-/// A `Duration` that can never panic: the input is clamped to a finite,
-/// in-range value first, then built with `try_from_secs_f64`.
-fn duration_or(secs: f64, min: f64, max: f64, fallback: f64) -> Duration {
-    let s = clamp_secs(secs, min, max, fallback);
-    Duration::try_from_secs_f64(s).unwrap_or(Duration::from_secs_f64(fallback))
-}
-
-impl AppConfig {
-    fn config_path() -> PathBuf {
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|p| p.join("vicebench-config.json")))
-            .unwrap_or_else(|| PathBuf::from("vicebench-config.json"))
-    }
-
-    /// Loads the config, returning it plus an optional warning for the case
-    /// where the file EXISTS but couldn't be parsed (a corrupt/hand-edited
-    /// file). A missing file is normal (first launch) and returns no warning;
-    /// a corrupt one silently resetting to defaults would lose the person's
-    /// paths/hotkey/durations without explanation, so we surface it.
-    pub fn load() -> (Self, Option<String>) {
-        let mut corrupt_warning: Option<String> = None;
-        let mut config: Self = match std::fs::read_to_string(Self::config_path()) {
-            // No file yet — first launch; defaults are correct, nothing lost.
-            Err(_) => Self::default(),
-            Ok(text) => match serde_json::from_str(&text) {
-                Ok(cfg) => cfg,
-                Err(e) => {
-                    corrupt_warning = Some(format!(
-                        "vicebench-config.json couldn't be read ({e}) — starting from default settings. \
-                         Your previous settings may still be recoverable from that file."
-                    ));
-                    Self::default()
-                }
-            },
-        };
-        // Each layer's folder is re-guessed while unset, so a deliberate
-        // "none of the above" from the person always wins until the next
-        // launch tries again.
-        if config.vodka_root.is_none() {
-            config.vodka_root = Runner::Vodka.autodetect_root();
-        }
-        if config.larp_more_better_root.is_none() {
-            config.larp_more_better_root = Runner::LarpMoreBetter.autodetect_root();
-        }
-        if config.larp_root.is_none() {
-            config.larp_root = Runner::LarpCity.autodetect_root();
-        }
-        // A hand-edited config file could carry a negative/NaN/huge duration;
-        // clamp before anything downstream feeds it to `Duration::from_secs_f64`.
-        config.sanitize();
-        (config, corrupt_warning)
-    }
-
-    /// The layer in effect: the manual pick if there is one, otherwise
-    /// whichever layer's install folder is known or found first — VODKA
-    /// checked first, so a machine with more than one keeps benchmarking
-    /// VODKA until the person switches. `None` when no layer is installed
-    /// (or picked) yet.
-    pub fn active_runner(&self) -> Option<Runner> {
-        if let Some(runner) = self.runner {
-            return Some(runner);
-        }
-        if self.vodka_root.is_some() {
-            return Some(Runner::Vodka);
-        }
-        if self.larp_more_better_root.is_some() {
-            return Some(Runner::LarpMoreBetter);
-        }
-        if self.larp_root.is_some() {
-            return Some(Runner::LarpCity);
-        }
-        Runner::ALL
-            .into_iter()
-            .find(|runner| runner.autodetect_root().is_some())
-    }
-
-    /// The install folder of the layer in effect, if it's known. `None`
-    /// when no layer is picked/found, or when a manually picked layer's
-    /// folder hasn't been set or found yet.
-    pub fn active_root(&self) -> Option<&std::path::Path> {
-        match self.active_runner()? {
-            Runner::Vodka => self.vodka_root.as_deref(),
-            Runner::LarpMoreBetter => self.larp_more_better_root.as_deref(),
-            Runner::LarpCity => self.larp_root.as_deref(),
-        }
-    }
-
-    /// The install folder slot for a given layer, so the three can be
-    /// read/written through one place (auto-detection on a runner switch,
-    /// say).
-    fn root_slot(&mut self, runner: Runner) -> &mut Option<PathBuf> {
-        match runner {
-            Runner::Vodka => &mut self.vodka_root,
-            Runner::LarpMoreBetter => &mut self.larp_more_better_root,
-            Runner::LarpCity => &mut self.larp_root,
-        }
-    }
-
-    /// Gives the manually picked layer one auto-detect try when its
-    /// folder is still unset — so switching to a layer that's installed
-    /// (but not yet pointed at) just works, instead of demanding a browse.
-    pub fn autodetect_picked_root(&mut self) {
-        if let Some(runner) = self.runner
-            && self.root_slot(runner).is_none()
-        {
-            *self.root_slot(runner) = runner.autodetect_root();
-        }
-    }
-
-    /// Points the watched process at the layer in effect's default, but
-    /// only while it's still on some layer's default — a name the person
-    /// typed by hand is never overwritten by a switch.
-    pub fn sync_target_exe_to_runner(&mut self) {
-        if let Some(runner) = self.active_runner()
-            && Runner::ALL
-                .iter()
-                .any(|r| self.target_exe == r.default_target_exe())
-        {
-            self.target_exe = runner.default_target_exe().to_string();
-        }
-    }
-
-    /// Persists the config to disk. Returns an error if serialization or the
-    /// write fails (e.g. a locked file, a full disk, or a non-finite float
-    /// that `serde_json` can't represent) so callers can tell the user their
-    /// settings didn't actually save — instead of silently pretending they did.
-    pub fn save(&self) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self)
-            .map_err(|e| format!("Couldn't save settings: {e}"))?;
-        std::fs::write(Self::config_path(), text)
-            .map_err(|e| format!("Couldn't write the settings file: {e}"))?;
-        Ok(())
-    }
-
-    /// Clamps every duration to a finite, in-range value. `save_app_config`
-    /// assigns the whole frontend-supplied config and `load` reads a
-    /// hand-editable JSON file, so a stray negative/NaN/huge value would
-    /// otherwise reach `Duration::from_secs_f64` — which panics on exactly
-    /// those — and poison the global state lock, killing the telemetry thread
-    /// and bricking the app until restart.
-    pub fn sanitize(&mut self) {
-        self.benchmark_duration_s = clamp_secs(self.benchmark_duration_s, 1.0, 86400.0, 120.0);
-        self.pre_roll_s = clamp_secs(self.pre_roll_s, 0.0, 300.0, 3.0);
-        // `0.0` means "no settle wait — start right away" and stays 0; NaN/inf
-        // fall back to the default. Capped at a minute: a longer wait is just
-        // dead time before every checkpointed run, and the point of the window
-        // is to cover teleport streaming, not to idle indefinitely.
-        self.checkpoint_settle_s = clamp_secs(self.checkpoint_settle_s, 0.0, 60.0, 5.0);
-        // `0.0` means "off" and must stay 0, so only a NONZERO value is
-        // clamped — and then to at least 0.15 s: below that, `trim_mid_idle`
-        // subtracts `COLLAPSED_GAP_MS` (150 ms) from a gap that can be
-        // smaller than 150, which underflows (panic in debug, wrapping to
-        // ~2⁶⁴ in release). NaN/inf fall back to off; a huge finite value
-        // is harmless downstream (the ms cast saturates), so it's clamped
-        // to a day like the other durations.
-        self.mid_recording_idle_trim_s = if self.mid_recording_idle_trim_s > 0.0 {
-            clamp_secs(self.mid_recording_idle_trim_s, 0.15, 86400.0, 0.15)
-        } else {
-            0.0
-        };
-        // Clamp the hitch thresholds so a hand-edited config can't poison
-        // hitch detection. Floor: 0…10 000 ms (0 disables the floor, 10 s is
-        // absurdly high but harmless). Multiplier: 1…10 (below 1 would mark
-        // every frame a hitch; above 10 is useless). NaN/inf fall back to the
-        // defaults first, since `clamp` passes NaN straight through.
-        if !self.hitch_floor_ms.is_finite() {
-            self.hitch_floor_ms = 1000.0 / 30.0;
-        } else {
-            self.hitch_floor_ms = self.hitch_floor_ms.clamp(0.0, 10_000.0);
-        }
-        if !self.hitch_multiplier.is_finite() {
-            self.hitch_multiplier = 2.0;
-        } else {
-            self.hitch_multiplier = self.hitch_multiplier.clamp(1.0, 10.0);
-        }
-        // HUD overlay: opacity/scale clamped so a hand-edited config can't
-        // make the overlay invisible or enormous (NaN/inf fall back to the
-        // defaults first, since `clamp` passes NaN straight through). The
-        // tile list is deduped and topped up with any tiles missing from it
-        // — a config saved before a tile shipped, or a hand-edited file with
-        // holes — in default order.
-        self.hud.opacity = if self.hud.opacity.is_finite() {
-            self.hud.opacity.clamp(HUD_OPACITY_MIN, HUD_OPACITY_MAX)
-        } else {
-            1.0
-        };
-        self.hud.scale = if self.hud.scale.is_finite() {
-            self.hud.scale.clamp(HUD_SCALE_MIN, HUD_SCALE_MAX)
-        } else {
-            1.0
-        };
-        let mut seen = std::collections::HashSet::new();
-        self.hud.tiles.retain(|t| seen.insert(t.id));
-        for &id in HudTileId::ALL.iter() {
-            if !seen.contains(&id) {
-                self.hud.tiles.push(HudTile { id, visible: true });
-            }
-        }
-    }
-
-    /// Benchmark target as a `Duration` — guaranteed non-panicking even if the
-    /// config somehow holds an invalid value.
-    pub fn benchmark_duration(&self) -> Duration {
-        duration_or(self.benchmark_duration_s, 1.0, 86400.0, 120.0)
-    }
-
-    /// Pre-roll lead-in as a `Duration` — guaranteed non-panicking.
-    pub fn pre_roll(&self) -> Duration {
-        duration_or(self.pre_roll_s, 0.0, 300.0, 3.0)
-    }
-
-    /// A verified checkpoint's settle window as a `Duration` — guaranteed
-    /// non-panicking. `0.0` yields a zero-length window (start right away).
-    pub fn checkpoint_settle(&self) -> Duration {
-        duration_or(self.checkpoint_settle_s, 0.0, 60.0, 5.0)
-    }
-
-    /// Resolves `settings.ini`'s path: the explicit override if set,
-    /// otherwise derived from the layer in effect's install folder (VODKA
-    /// via its `launcher-config.json`'s own `dataDir`; larp-more-better and
-    /// LARPCity via their `data` folder — see [`Runner::resolve_settings_ini`]).
-    pub fn resolve_settings_ini_path(&self) -> Option<PathBuf> {
-        if let Some(p) = &self.settings_ini_override {
-            return Some(p.clone());
-        }
-        let runner = self.active_runner()?;
-        runner.resolve_settings_ini(self.active_root()?)
-    }
-
-    fn abs(&self, p: &std::path::Path) -> PathBuf {
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            std::env::current_exe()
-                .ok()
-                .and_then(|e| e.parent().map(|d| d.join(p)))
-                .unwrap_or_else(|| p.to_path_buf())
-        }
-    }
-
-    pub fn output_dir_abs(&self) -> PathBuf {
-        self.abs(&self.output_dir)
-    }
-
-    pub fn scenes_dir_abs(&self) -> PathBuf {
-        self.abs(&self.scenes_dir)
-    }
-
-    pub fn reference_scenes_dir_abs(&self) -> PathBuf {
-        self.abs(&self.reference_scenes_dir)
-    }
 }
 
 pub struct ActiveRun {
@@ -602,7 +133,7 @@ pub struct App {
     /// Start) during the unlocked plugin round-trip.
     pub checkpoint_gen: u64,
     /// True while a checkpoint's unlocked plugin round-trip
-    /// ([`apply_checkpoint`]) is actively teleporting the player. Both start
+    /// ([`crate::checkpoint::apply_checkpoint`]) is actively teleporting the player. Both start
     /// paths set this just before the round-trip and [`Self::checkpoint_finish`]
     /// clears it when the round-trip returns. [`crate::commands::confirm_checkpoint`]
     /// refuses while it's set: starting the benchmark now would let the
@@ -1171,7 +702,7 @@ impl App {
     /// Arms the "in position?" gate and returns whatever plugin I/O the start
     /// needs, or `None` when there's no captured scene state or no plugin folder
     /// configured (nothing to attempt). Runs under the lock; the caller does the
-    /// blocking round-trip via [`apply_checkpoint`] and then
+    /// blocking round-trip via [`crate::checkpoint::apply_checkpoint`] and then
     /// [`Self::checkpoint_finish`], so the lock is free while the game is set up.
     pub fn checkpoint_prepare(&mut self) -> Option<CheckpointApply> {
         self.checkpoint_confirm_pending = true;
@@ -1393,255 +924,9 @@ impl App {
     }
 }
 
-/// Resolves a checkpointed scene's vehicle to a model key and pairs it with
-/// the Kerosene addon folder — the pure half of [`App::checkpoint_prepare`]'s
-/// vehicle handling, kept free of `App` state so it can be unit-tested.
-///
-/// A captured key wins over an authored name; the name goes through the
-/// verified catalog ([`crate::vehicle_catalog::resolve`], cheap enough to run
-/// under the state lock). A name that can't be resolved is a hard error,
-/// recorded so the confirm row reports it instead of silently spawning
-/// nothing. A resolved key with no addon folder configured is reported the
-/// same way — the spawn can't happen, and the bare-plugin scene-state step
-/// is unaffected either way. The two outputs are mutually exclusive: a
-/// spawnable `vehicle` and a `vehicle_unavailable` reason never coexist.
-/// A resolved vehicle ready to spawn: (addon_dir, model_key, x, y, z, heading).
-type VehicleSpawn = (PathBuf, u64, f32, f32, f32, f32);
-
-fn resolve_checkpoint_vehicle(
-    state: &crate::input_macro::SceneState,
-    addon_dir: Option<PathBuf>,
-) -> (Option<VehicleSpawn>, Option<String>) {
-    let mut vehicle_unavailable: Option<String> = None;
-    let mut resolved_key = state.vehicle_model_key;
-    if resolved_key.is_none()
-        && let Some(name) = state
-            .vehicle_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-    {
-        match crate::vehicle_catalog::resolve(name) {
-            Ok(key) => resolved_key = Some(key),
-            Err(e) => {
-                vehicle_unavailable = Some(format!(
-                    "the scene's vehicle \"{name}\" couldn't be resolved: {e}"
-                ))
-            }
-        }
-    }
-
-    let vehicle = match resolved_key {
-        Some(key) => {
-            if vehicle_unavailable.is_none() && addon_dir.is_none() {
-                vehicle_unavailable = Some(
-                    "this scene needs a vehicle, but no Kerosene addon folder is configured — set one in App settings, or spawn + Capture Vehicle"
-                        .to_string(),
-                );
-            }
-            addon_dir.map(|dir| (dir, key, state.x, state.y, state.z, state.heading))
-        }
-        None => None,
-    };
-    (vehicle, vehicle_unavailable)
-}
-
-/// Everything a checkpointed start needs to replay its captured scene state into
-/// the game, extracted from [`App`] so the blocking plugin round-trip can run
-/// WITHOUT the global state lock (H1). Only built when there's something to
-/// attempt — a plugin folder is configured and the scene has a captured state.
-pub struct CheckpointApply {
-    /// The [`App::checkpoint_gen`] value this attempt was prepared under, so
-    /// [`App::checkpoint_finish`] can tell whether the attempt is still the
-    /// current one after the unlocked round-trip — a Cancel or a newer Start
-    /// bumps the counter past this value, invalidating the attempt.
-    pub epoch: u64,
-    pub vicehook_dir: Option<PathBuf>,
-    pub scene_state: crate::input_macro::SceneState,
-    /// Kerosene respawn of the scene's captured vehicle, if it has one and the
-    /// addon folder is configured: (addon_dir, model_key, x, y, z, heading).
-    pub vehicle: Option<VehicleSpawn>,
-    /// Set when the scene declares a vehicle that can't be spawned this attempt:
-    /// either its authored name didn't resolve to a model key, or the Kerosene
-    /// addon folder isn't configured. Carried so [`apply_checkpoint`] turns the
-    /// otherwise-`Ok` result into a clear `Err` instead of silently skipping the
-    /// vehicle (the bare-plugin scene-state step is unaffected).
-    pub vehicle_unavailable: Option<String>,
-}
-
-/// Replays a checkpointed scene's captured starting state into the game:
-/// position/weather/wanted level/weapon/god mode via the bare ViceBenchNatives
-/// plugin, then — if the scene also captured a vehicle — respawns that exact
-/// vehicle via the Kerosene addon. Stops at the first failure, same as
-/// [`crate::vicehook_plugin::apply_scene_state`]. This is the blocking file-poll
-/// half of a checkpointed start; callers run it with the App lock RELEASED so a
-/// slow/absent plugin can't freeze telemetry and the rest of the command surface.
-///
-/// After the scene-state call succeeds it also verifies the landing actually
-/// took (Gap #5): the plugin reporting success isn't proof the teleport landed,
-/// so the player's position is read back and compared against the captured spot
-/// within tolerance. That verification is NON-FATAL for the vehicle step — a
-/// failed landing is still reported as the apply's `Err`, but the vehicle spawn
-/// (independent of where the player ended up) still runs. A scene that declares
-/// a vehicle that can't be spawned (unresolved name, or no addon folder) is
-/// reported explicitly via [`CheckpointApply::vehicle_unavailable`] instead of
-/// being silently skipped.
-pub fn apply_checkpoint(apply: &CheckpointApply) -> Result<(), String> {
-    let mut result: Result<(), String> = Ok(());
-    // Whether the bare-plugin scene-state call itself failed. It gates the
-    // vehicle step (stop-at-first-failure ordering); a position-verification
-    // failure does NOT gate it, since the spawn is independent of where the
-    // player ended up.
-    let mut scene_state_failed = false;
-    if let Some(dir) = &apply.vicehook_dir {
-        match crate::vicehook_plugin::apply_scene_state(dir, &apply.scene_state) {
-            Ok(()) => result = verify_scene_landed(dir, &apply.scene_state),
-            Err(e) => {
-                scene_state_failed = true;
-                result = Err(format!("{e:#}"));
-            }
-        }
-    }
-    // Vehicle step. Skipped only when the scene-state call itself failed; a
-    // verification failure does not skip it.
-    if !scene_state_failed {
-        // The scene declares a vehicle that can't be spawned this attempt
-        // (unresolved name, or no addon folder configured): report it explicitly
-        // rather than silently skipping the vehicle.
-        if let Some(reason) = &apply.vehicle_unavailable
-            && result.is_ok()
-        {
-            result = Err(reason.clone());
-        }
-        if let Some((addon_dir, key, x, y, z, heading)) = &apply.vehicle {
-            let spawned =
-                crate::kerosene_addon_plugin::spawn_vehicle(addon_dir, *key, *x, *y, *z, *heading)
-                    .map_err(|e| format!("{e:#}"));
-            if result.is_ok() {
-                result = spawned;
-            }
-        }
-    }
-    result
-}
-
-/// Position tolerance for the "did the scene actually land?" check (Gap #5).
-/// The plugin's teleport is instant, so a landed player should be essentially
-/// exactly at the captured spot; 2.0 units of slack absorbs f32 round-trip
-/// noise and a nudge from the game's own physics on the first frame.
-const POSITION_TOLERANCE: f32 = 2.0;
-/// Heading slack in radians (~8.6°): the game's heading can drift slightly
-/// between the teleport and the read-back, and a capture a hair off still reads
-/// as "facing the right way".
-const HEADING_TOLERANCE: f32 = 0.15;
-
-/// 3D distance between two (x, y, z) positions; the heading component of the
-/// tuples is ignored.
-fn position_distance(a: &(f32, f32, f32, f32), b: &(f32, f32, f32, f32)) -> f32 {
-    let dx = a.0 - b.0;
-    let dy = a.1 - b.1;
-    let dz = a.2 - b.2;
-    (dx * dx + dy * dy + dz * dz).sqrt()
-}
-
-/// Smallest absolute angle between two headings, wrapping across ±π so that
-/// e.g. 3.1 and -3.1 read as ~0.2 apart rather than ~6.2.
-fn heading_delta(a: f32, b: f32) -> f32 {
-    let tau = 2.0 * std::f32::consts::PI;
-    let d = (a - b).abs() % tau;
-    if d > std::f32::consts::PI { tau - d } else { d }
-}
-
-/// True when the player's actual (x, y, z, heading) is within tolerance of the
-/// scene's captured (x, y, z, heading): position within [`POSITION_TOLERANCE`]
-/// units AND heading within [`HEADING_TOLERANCE`] radians.
-fn position_landed(expected: &(f32, f32, f32, f32), actual: &(f32, f32, f32, f32)) -> bool {
-    position_distance(expected, actual) <= POSITION_TOLERANCE
-        && heading_delta(expected.3, actual.3) <= HEADING_TOLERANCE
-}
-
-/// Reads the player's position back through the bare plugin and confirms it
-/// matches the scene's captured start (Gap #5). Turns an otherwise-`Ok` scene
-/// apply into a clear `Err` when the player didn't actually land where the scene
-/// says it should.
-fn verify_scene_landed(dir: &Path, scene: &crate::input_macro::SceneState) -> Result<(), String> {
-    let expected = (scene.x, scene.y, scene.z, scene.heading);
-    match crate::vicehook_plugin::get_position(dir) {
-        Ok(actual) => {
-            if position_landed(&expected, &actual) {
-                Ok(())
-            } else {
-                let d = position_distance(&expected, &actual);
-                Err(format!(
-                    "scene setup didn't land — player is {d:.1} units from the captured position; set it up manually"
-                ))
-            }
-        }
-        Err(e) => Err(format!(
-            "scene setup didn't land — couldn't read the player's position back to verify: {e:#}"
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sanitize_clamps_negative_and_non_finite_durations() {
-        let mut config = AppConfig {
-            benchmark_duration_s: -5.0,
-            pre_roll_s: f64::NAN,
-            ..Default::default()
-        };
-        config.sanitize();
-        assert!(config.benchmark_duration_s >= 1.0);
-        assert!(config.pre_roll_s >= 0.0);
-        assert!(config.benchmark_duration_s.is_finite());
-        assert!(config.pre_roll_s.is_finite());
-    }
-
-    #[test]
-    fn sanitize_rejects_infinity() {
-        let mut config = AppConfig {
-            benchmark_duration_s: f64::INFINITY,
-            pre_roll_s: f64::NEG_INFINITY,
-            ..Default::default()
-        };
-        config.sanitize();
-        assert!(config.benchmark_duration_s.is_finite());
-        assert!(config.pre_roll_s.is_finite());
-    }
-
-    #[test]
-    fn sanitize_leaves_valid_values_untouched() {
-        let mut config = AppConfig {
-            benchmark_duration_s: 120.0,
-            pre_roll_s: 3.0,
-            ..Default::default()
-        };
-        config.sanitize();
-        assert_eq!(config.benchmark_duration_s, 120.0);
-        assert_eq!(config.pre_roll_s, 3.0);
-    }
-
-    /// The C1 regression: a stray config value used to reach
-    /// `Duration::from_secs_f64`, which panics on negative/NaN/overflow — and
-    /// the panic poisoned the global lock, killing the telemetry thread. These
-    /// getters must survive any input a hand-edited config or the frontend
-    /// could throw at them.
-    #[test]
-    fn duration_getters_never_panic_on_bad_config() {
-        let mut config = AppConfig::default();
-        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 1e30] {
-            config.benchmark_duration_s = bad;
-            config.pre_roll_s = bad;
-            config.checkpoint_settle_s = bad;
-            let _ = config.benchmark_duration();
-            let _ = config.pre_roll();
-            let _ = config.checkpoint_settle();
-        }
-    }
 
     /// A minimal `App` for exercising the checkpoint epoch counter without
     /// `App::new`'s startup side effects (config load, hardware probe). The
@@ -1841,211 +1126,6 @@ mod tests {
         // Gate stays disarmed and the deadline is untouched (no double-start).
         assert!(!app.checkpoint_confirm_pending);
         assert!(app.checkpoint_settle_until.is_some());
-    }
-
-    /// Gap #5 tolerance check: a player who landed essentially at the captured
-    /// spot (within f32 noise) counts as landed.
-    #[test]
-    fn position_landed_accepts_a_spot_within_tolerance() {
-        let expected = (100.0, 200.0, 30.0, 1.5);
-        // ~0.8 units away and 0.05 rad off — well inside both tolerances.
-        let actual = (100.5, 200.5, 30.4, 1.55);
-        assert!(position_landed(&expected, &actual));
-    }
-
-    /// A player who landed far from the captured position is NOT landed.
-    #[test]
-    fn position_landed_rejects_a_spot_beyond_tolerance() {
-        let expected = (100.0, 200.0, 30.0, 1.5);
-        let actual = (110.0, 200.0, 30.0, 1.5); // 10 units away, heading fine
-        assert!(!position_landed(&expected, &actual));
-    }
-
-    /// Position within tolerance but heading off by more than the slack is NOT
-    /// landed — the scene faces the wrong way.
-    #[test]
-    fn position_landed_rejects_a_heading_beyond_tolerance() {
-        let expected = (100.0, 200.0, 30.0, 1.5);
-        let actual = (100.0, 200.0, 30.0, 2.0); // 0.5 rad off (> 0.15)
-        assert!(!position_landed(&expected, &actual));
-    }
-
-    /// Heading wraps across ±π: 3.0 and -3.0 sit on opposite sides of the
-    /// boundary but point the same way, so the gap is ~0.28 rad, not ~6.0.
-    #[test]
-    fn heading_delta_wraps_across_pi() {
-        let d = heading_delta(3.0, -3.0);
-        assert!(d > 0.2 && d < 0.3, "expected ~0.28, got {d}");
-        // Identical headings are zero apart.
-        assert_eq!(heading_delta(1.0, 1.0), 0.0);
-    }
-
-    /// The distance helper measures the 3D gap and ignores heading.
-    #[test]
-    fn position_distance_is_3d_and_ignores_heading() {
-        let a = (0.0, 0.0, 0.0, 9.9);
-        let b = (3.0, 4.0, 0.0, 0.1);
-        assert_eq!(position_distance(&a, &b), 5.0);
-    }
-
-    // ── checkpoint vehicle resolution ───────────────────────────────────
-
-    /// A captured key is taken as-is — the authored name is never consulted,
-    /// so even a garbage name alongside a captured key changes nothing.
-    #[test]
-    fn a_captured_vehicle_key_wins_over_the_authored_name() {
-        let addon_dir = PathBuf::from("kerosene-addons");
-        let state = crate::input_macro::SceneState {
-            vehicle_model_key: Some(0x96F79E5E3405B7E9),
-            vehicle_name: Some("definitely not a vehicle".to_string()),
-            x: 1.0,
-            y: 2.0,
-            z: 3.0,
-            heading: 0.5,
-            ..Default::default()
-        };
-
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
-        assert_eq!(
-            vehicle,
-            Some((addon_dir, 0x96F79E5E3405B7E9, 1.0, 2.0, 3.0, 0.5))
-        );
-        assert!(
-            unavailable.is_none(),
-            "a captured key never needs a name lookup, so nothing can fail"
-        );
-    }
-
-    /// A name-only scene resolves through the verified catalog — trimmed and
-    /// case-insensitive — and the resolved key pairs with the addon folder.
-    #[test]
-    fn an_authored_name_resolves_through_the_verified_catalog() {
-        let addon_dir = PathBuf::from("kerosene-addons");
-        let state = crate::input_macro::SceneState {
-            vehicle_name: Some("  COQUETTE4  ".to_string()),
-            ..Default::default()
-        };
-
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
-        let expected_key = crate::vehicle_catalog::resolve("coquette4").unwrap();
-        assert_eq!(
-            vehicle.map(|v| v.1),
-            Some(expected_key),
-            "the name resolves to the catalog's verified key"
-        );
-        assert!(unavailable.is_none());
-    }
-
-    /// A name that isn't in the catalog at all is a hard error, not a silent
-    /// skip: no spawn, and a reason carrying the name.
-    #[test]
-    fn an_unresolvable_vehicle_name_is_reported_not_spawned() {
-        let state = crate::input_macro::SceneState {
-            vehicle_name: Some("not_a_real_vehicle_xyz".to_string()),
-            ..Default::default()
-        };
-
-        let (vehicle, unavailable) =
-            resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
-        assert!(vehicle.is_none());
-        let reason = unavailable.expect("an unresolvable name must be reported");
-        assert!(
-            reason.contains("not_a_real_vehicle_xyz"),
-            "the reason carries the name: {reason}"
-        );
-    }
-
-    /// A name that IS in the catalog but has no verified key is reported too
-    /// (only explicit-override rows carry verified keys — see the catalog's
-    /// module docs).
-    #[test]
-    fn a_catalog_name_without_a_verified_key_is_reported() {
-        // Self-verifying: the test only makes sense while the catalog really
-        // can't resolve this name.
-        assert!(
-            crate::vehicle_catalog::resolve("emerus").is_err(),
-            "emerus must be a keyless catalog row"
-        );
-        let state = crate::input_macro::SceneState {
-            vehicle_name: Some("emerus".to_string()),
-            ..Default::default()
-        };
-
-        let (vehicle, unavailable) =
-            resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
-        assert!(vehicle.is_none());
-        assert!(
-            unavailable.is_some(),
-            "a keyless catalog name must be reported, not spawned"
-        );
-    }
-
-    /// A resolved key with no addon folder configured can't spawn: reported
-    /// explicitly (the bare-plugin scene-state step is unaffected).
-    #[test]
-    fn a_resolved_key_without_an_addon_folder_is_reported() {
-        let state = crate::input_macro::SceneState {
-            vehicle_model_key: Some(0x96F79E5E3405B7E9),
-            ..Default::default()
-        };
-
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
-        assert!(vehicle.is_none());
-        let reason = unavailable.expect("a missing addon folder must be reported");
-        assert!(
-            reason.contains("Kerosene addon folder"),
-            "the reason says what's missing: {reason}"
-        );
-    }
-
-    /// No vehicle declared at all — including a blank/whitespace-only name,
-    /// which is not a vehicle — spawns nothing and reports nothing, whether
-    /// or not the addon folder is configured.
-    #[test]
-    fn no_declared_vehicle_yields_neither_a_spawn_nor_a_reason() {
-        let mut state = crate::input_macro::SceneState::default();
-        let (vehicle, unavailable) =
-            resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
-        assert!(vehicle.is_none());
-        assert!(unavailable.is_none());
-
-        state.vehicle_name = Some("   ".to_string());
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
-        assert!(vehicle.is_none());
-        assert!(unavailable.is_none(), "a blank name is no vehicle at all");
-    }
-
-    /// The two outputs are mutually exclusive in every case: a spawnable
-    /// vehicle and an unavailability reason never coexist.
-    #[test]
-    fn a_spawn_and_an_unavailability_reason_never_coexist() {
-        let addon_dir = Some(PathBuf::from("kerosene-addons"));
-        let cases = [
-            // (captured key, authored name)
-            (Some(0x96F79E5E3405B7E9), None::<&str>),
-            (None, Some("coquette4")),
-            (None, Some("not_a_real_vehicle_xyz")),
-            (None, None),
-        ];
-        for (key, name) in cases {
-            let state = crate::input_macro::SceneState {
-                vehicle_model_key: key,
-                vehicle_name: name.map(str::to_string),
-                ..Default::default()
-            };
-            let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, addon_dir.clone());
-            assert!(
-                vehicle.is_none() || unavailable.is_none(),
-                "a spawn and an unavailability reason must never coexist (key {key:?}, name {name:?})"
-            );
-        }
-        // The addon-folder-missing case too: exactly one of the two is set.
-        let state = crate::input_macro::SceneState {
-            vehicle_model_key: Some(0x96F79E5E3405B7E9),
-            ..Default::default()
-        };
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
-        assert!(vehicle.is_none() && unavailable.is_some());
     }
 
     // ── Shared wire-shape vectors ─────────────────────────────────────────
@@ -2595,62 +1675,62 @@ mod tests {
         };
 
         let hud = serde_json::to_value(vec![
-            crate::app::HudConfig {
-                corner: crate::app::HudCorner::TopLeft,
+            crate::hud_config::HudConfig {
+                corner: crate::hud_config::HudCorner::TopLeft,
                 opacity: 1.0,
                 scale: 1.0,
-                tiles: crate::app::HudTileId::ALL
+                tiles: crate::hud_config::HudTileId::ALL
                     .iter()
-                    .map(|&id| crate::app::HudTile { id, visible: true })
+                    .map(|&id| crate::hud_config::HudTile { id, visible: true })
                     .collect(),
             },
-            crate::app::HudConfig {
-                corner: crate::app::HudCorner::TopRight,
+            crate::hud_config::HudConfig {
+                corner: crate::hud_config::HudCorner::TopRight,
                 opacity: 0.8,
                 scale: 1.25,
                 tiles: vec![
-                    crate::app::HudTile {
-                        id: crate::app::HudTileId::Cpu,
+                    crate::hud_config::HudTile {
+                        id: crate::hud_config::HudTileId::Cpu,
                         visible: true,
                     },
-                    crate::app::HudTile {
-                        id: crate::app::HudTileId::Fps,
+                    crate::hud_config::HudTile {
+                        id: crate::hud_config::HudTileId::Fps,
                         visible: true,
                     },
-                    crate::app::HudTile {
-                        id: crate::app::HudTileId::Frame,
+                    crate::hud_config::HudTile {
+                        id: crate::hud_config::HudTileId::Frame,
                         visible: true,
                     },
-                    crate::app::HudTile {
-                        id: crate::app::HudTileId::Vram,
+                    crate::hud_config::HudTile {
+                        id: crate::hud_config::HudTileId::Vram,
                         visible: true,
                     },
-                    crate::app::HudTile {
-                        id: crate::app::HudTileId::Ram,
+                    crate::hud_config::HudTile {
+                        id: crate::hud_config::HudTileId::Ram,
                         visible: true,
                     },
-                    crate::app::HudTile {
-                        id: crate::app::HudTileId::Hitches,
+                    crate::hud_config::HudTile {
+                        id: crate::hud_config::HudTileId::Hitches,
                         visible: false,
                     },
                 ],
             },
-            crate::app::HudConfig {
-                corner: crate::app::HudCorner::BottomLeft,
+            crate::hud_config::HudConfig {
+                corner: crate::hud_config::HudCorner::BottomLeft,
                 opacity: 0.5,
                 scale: 0.5,
-                tiles: crate::app::HudTileId::ALL
+                tiles: crate::hud_config::HudTileId::ALL
                     .iter()
-                    .map(|&id| crate::app::HudTile { id, visible: true })
+                    .map(|&id| crate::hud_config::HudTile { id, visible: true })
                     .collect(),
             },
-            crate::app::HudConfig {
-                corner: crate::app::HudCorner::BottomRight,
+            crate::hud_config::HudConfig {
+                corner: crate::hud_config::HudCorner::BottomRight,
                 opacity: 0.2,
                 scale: 2.0,
-                tiles: crate::app::HudTileId::ALL
+                tiles: crate::hud_config::HudTileId::ALL
                     .iter()
-                    .map(|&id| crate::app::HudTile { id, visible: true })
+                    .map(|&id| crate::hud_config::HudTile { id, visible: true })
                     .collect(),
             },
         ])
