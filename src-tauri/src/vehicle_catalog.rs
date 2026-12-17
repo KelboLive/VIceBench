@@ -57,7 +57,10 @@ pub fn resolve(name: &str) -> Result<u64, String> {
     let matches: Vec<&VehicleRow> = if query.is_empty() {
         Vec::new()
     } else {
-        all().iter().filter(|r| r.name.eq_ignore_ascii_case(&query)).collect()
+        all()
+            .iter()
+            .filter(|r| r.name.eq_ignore_ascii_case(&query))
+            .collect()
     };
     if let Some(key) = matches.iter().filter_map(|r| r.model_key).next() {
         return Ok(key);
@@ -94,14 +97,19 @@ fn parse_row(line: &str) -> Option<VehicleRow> {
         .next()
         .map(str::trim)
         .filter(|k| !k.is_empty())
-        .and_then(|k| k.strip_prefix("0x").and_then(|hex| u64::from_str_radix(hex, 16).ok()));
+        .and_then(|k| {
+            k.strip_prefix("0x")
+                .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+        });
 
     // Fourth column: `;`-separated `k=v` metadata. Plain rows carry
     // `title=`; override variants carry `name=` (their display name).
     let mut title = None;
     let mut display = None;
     for pair in parts.next().unwrap_or_default().split(';') {
-        let Some((key, value)) = pair.split_once('=') else { continue };
+        let Some((key, value)) = pair.split_once('=') else {
+            continue;
+        };
         match key.trim() {
             "title" => title = Some(value.trim().to_string()),
             "name" => display = Some(value.trim().to_string()),
@@ -160,6 +168,9 @@ mod tests {
     #[test]
     fn unkeyed_names_point_at_the_capture_flow() {
         let err = resolve("emerus").unwrap_err();
-        assert!(err.contains("Capture Vehicle"), "error should mention the capture flow: {err}");
+        assert!(
+            err.contains("Capture Vehicle"),
+            "error should mention the capture flow: {err}"
+        );
     }
 }

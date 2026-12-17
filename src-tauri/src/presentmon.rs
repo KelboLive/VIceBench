@@ -29,7 +29,11 @@ pub struct PresentSample {
 
 /// Column names PresentMon has shipped `MsBetweenPresents` under across
 /// versions, tried in order.
-const FRAME_TIME_COLUMNS: &[&str] = &["MsBetweenPresents", "msBetweenPresents", "MsBetweenDisplayChange"];
+const FRAME_TIME_COLUMNS: &[&str] = &[
+    "MsBetweenPresents",
+    "msBetweenPresents",
+    "MsBetweenDisplayChange",
+];
 
 pub struct PresentMonSession {
     child: Child,
@@ -74,7 +78,14 @@ impl PresentMonSession {
             .spawn()
             .context("failed to launch PresentMon — check the command template in App Settings")?;
 
-        Ok(Self { child, reader: None, frame_time_col: None, out_path, header: Vec::new(), child_exited: false })
+        Ok(Self {
+            child,
+            reader: None,
+            frame_time_col: None,
+            out_path,
+            header: Vec::new(),
+            child_exited: false,
+        })
     }
 
     /// Reads whatever new, complete lines have been appended since the
@@ -112,12 +123,16 @@ impl PresentMonSession {
                     let trimmed = line.trim_end();
                     if self.header.is_empty() {
                         self.header = trimmed.split(',').map(str::to_owned).collect();
-                        self.frame_time_col = FRAME_TIME_COLUMNS
-                            .iter()
-                            .find_map(|wanted| self.header.iter().position(|h| h.eq_ignore_ascii_case(wanted)));
+                        self.frame_time_col = FRAME_TIME_COLUMNS.iter().find_map(|wanted| {
+                            self.header
+                                .iter()
+                                .position(|h| h.eq_ignore_ascii_case(wanted))
+                        });
                         continue;
                     }
-                    let Some(col) = self.frame_time_col else { continue };
+                    let Some(col) = self.frame_time_col else {
+                        continue;
+                    };
                     if let Some(value) = trimmed.split(',').nth(col)
                         && let Ok(frame_ms) = value.parse::<f64>()
                         && frame_ms > 0.0
@@ -187,7 +202,18 @@ mod tests {
 
     #[test]
     fn splits_quoted_paths() {
-        let parts = shell_split(r#""C:\Program Files\PresentMon.exe" --process_id 123 --output_file "C:\temp\out.csv""#);
-        assert_eq!(parts, vec![r"C:\Program Files\PresentMon.exe", "--process_id", "123", "--output_file", r"C:\temp\out.csv"]);
+        let parts = shell_split(
+            r#""C:\Program Files\PresentMon.exe" --process_id 123 --output_file "C:\temp\out.csv""#,
+        );
+        assert_eq!(
+            parts,
+            vec![
+                r"C:\Program Files\PresentMon.exe",
+                "--process_id",
+                "123",
+                "--output_file",
+                r"C:\temp\out.csv"
+            ]
+        );
     }
 }

@@ -22,7 +22,11 @@ pub struct HardwareInfo {
 pub fn probe(adapter_index: u32) -> HardwareInfo {
     let mut sys = System::new_all();
     sys.refresh_all();
-    let cpu_name = sys.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_else(|| "unknown CPU".into());
+    let cpu_name = sys
+        .cpus()
+        .first()
+        .map(|c| c.brand().trim().to_string())
+        .unwrap_or_else(|| "unknown CPU".into());
     let os = format!(
         "{} {}",
         System::name().unwrap_or_else(|| "Windows".into()),

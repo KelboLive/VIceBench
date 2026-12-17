@@ -85,18 +85,26 @@ pub fn install_reference_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usi
     if !pack_dir.is_dir() {
         return Ok((0, Vec::new()));
     }
-    std::fs::create_dir_all(scenes_dir).with_context(|| format!("creating {}", scenes_dir.display()))?;
-    let existing_names: std::collections::HashSet<String> = Macro::list(scenes_dir).into_iter().map(|(_, m)| m.name).collect();
+    std::fs::create_dir_all(scenes_dir)
+        .with_context(|| format!("creating {}", scenes_dir.display()))?;
+    let existing_names: std::collections::HashSet<String> = Macro::list(scenes_dir)
+        .into_iter()
+        .map(|(_, m)| m.name)
+        .collect();
 
     let mut installed = 0usize;
     let mut skipped = Vec::new();
-    let entries = std::fs::read_dir(pack_dir).with_context(|| format!("reading {}", pack_dir.display()))?;
+    let entries =
+        std::fs::read_dir(pack_dir).with_context(|| format!("reading {}", pack_dir.display()))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "json") || !path.to_string_lossy().ends_with(".vmacro.json") {
+        if path.extension().is_none_or(|e| e != "json")
+            || !path.to_string_lossy().ends_with(".vmacro.json")
+        {
             continue;
         }
-        let bundled = Macro::load(&path).with_context(|| format!("reading bundled scene {}", path.display()))?;
+        let bundled = Macro::load(&path)
+            .with_context(|| format!("reading bundled scene {}", path.display()))?;
         if existing_names.contains(&bundled.name) {
             skipped.push(bundled.name);
             continue;

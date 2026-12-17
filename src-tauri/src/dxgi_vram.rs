@@ -32,7 +32,11 @@ pub struct AdapterInfo {
 }
 
 fn adapter_name(desc: &DXGI_ADAPTER_DESC1) -> String {
-    let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+    let len = desc
+        .Description
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(desc.Description.len());
     String::from_utf16_lossy(&desc.Description[..len])
 }
 
@@ -43,7 +47,8 @@ pub fn list_adapters() -> Result<Vec<AdapterInfo>> {
     // SAFETY: standard DXGI factory creation; the returned factory is a
     // regular COM interface, released (its ref count dropped) when it
     // goes out of scope like any other `windows`-crate interface.
-    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.context("CreateDXGIFactory1 failed")?;
+    let factory: IDXGIFactory1 =
+        unsafe { CreateDXGIFactory1() }.context("CreateDXGIFactory1 failed")?;
     let mut adapters = Vec::new();
     for index in 0.. {
         let adapter = unsafe { factory.EnumAdapters1(index) };
@@ -61,7 +66,11 @@ pub fn list_adapters() -> Result<Vec<AdapterInfo>> {
             luid: (desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart),
         });
     }
-    adapters.sort_by(|a, b| b.dedicated_vram_mb.partial_cmp(&a.dedicated_vram_mb).unwrap());
+    adapters.sort_by(|a, b| {
+        b.dedicated_vram_mb
+            .partial_cmp(&a.dedicated_vram_mb)
+            .unwrap()
+    });
     Ok(adapters)
 }
 
@@ -79,8 +88,10 @@ impl VramMonitor {
     /// Opens the adapter at this DXGI index (from [`list_adapters`]) for
     /// repeated, cheap memory queries.
     pub fn open(index: u32) -> Result<Self> {
-        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.context("CreateDXGIFactory1 failed")?;
-        let adapter1 = unsafe { factory.EnumAdapters1(index) }.context("adapter index not found")?;
+        let factory: IDXGIFactory1 =
+            unsafe { CreateDXGIFactory1() }.context("CreateDXGIFactory1 failed")?;
+        let adapter1 =
+            unsafe { factory.EnumAdapters1(index) }.context("adapter index not found")?;
         let desc = unsafe { adapter1.GetDesc1() }.context("GetDesc1 failed")?;
         let adapter: IDXGIAdapter3 = adapter1
             .cast()
@@ -114,8 +125,11 @@ impl VramMonitor {
         // it first is the standard, documented way to prepare an
         // out-parameter like this one before the call.
         let mut info: DXGI_QUERY_VIDEO_MEMORY_INFO = unsafe { std::mem::zeroed() };
-        unsafe { self.adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }
-            .context("QueryVideoMemoryInfo failed")?;
+        unsafe {
+            self.adapter
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
+        }
+        .context("QueryVideoMemoryInfo failed")?;
         Ok(VramSample {
             used_mb: info.CurrentUsage as f64 / (1024.0 * 1024.0),
             budget_mb: info.Budget as f64 / (1024.0 * 1024.0),

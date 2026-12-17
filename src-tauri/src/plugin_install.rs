@@ -196,7 +196,10 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
     };
     let outcome = match plugin {
         CompanionPlugin::Natives => InstallOutcome {
-            message: format!("Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.", mods_dir.display()),
+            message: format!(
+                "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
+                mods_dir.display()
+            ),
             vicehook_plugin_dir: Some(mods_dir),
             kerosene_addon_dir: None,
         },
@@ -242,7 +245,10 @@ fn latest_asset_url(asset: &str) -> Result<(String, Option<String>), String> {
                 .body_mut()
                 .read_json()
                 .map_err(|e| format!("Couldn't read the latest release info: {e}"))?;
-            let tag = value.get("tag_name").and_then(Value::as_str).map(str::to_string);
+            let tag = value
+                .get("tag_name")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             match asset_url(&value, asset) {
                 Some(url) => Ok((url, tag)),
                 None => {
@@ -261,7 +267,10 @@ fn latest_asset_url(asset: &str) -> Result<(String, Option<String>), String> {
         )),
         // API unreachable or rate-limited: the redirect endpoint doesn't
         // share the API's rate limit, so fall back to it.
-        Err(_) => Ok((format!("https://github.com/{REPO}/releases/latest/download/{asset}"), None)),
+        Err(_) => Ok((
+            format!("https://github.com/{REPO}/releases/latest/download/{asset}"),
+            None,
+        )),
     }
 }
 
@@ -308,8 +317,14 @@ mod tests {
 
     #[test]
     fn parse_accepts_both_ids_and_rejects_others() {
-        assert_eq!(CompanionPlugin::parse("natives"), Some(CompanionPlugin::Natives));
-        assert_eq!(CompanionPlugin::parse("control"), Some(CompanionPlugin::Control));
+        assert_eq!(
+            CompanionPlugin::parse("natives"),
+            Some(CompanionPlugin::Natives)
+        );
+        assert_eq!(
+            CompanionPlugin::parse("control"),
+            Some(CompanionPlugin::Control)
+        );
         assert_eq!(CompanionPlugin::parse("Natives"), None);
         assert_eq!(CompanionPlugin::parse(""), None);
     }
@@ -334,6 +349,9 @@ mod tests {
             Some("https://example.test/n.asi")
         );
         assert_eq!(asset_url(&release, "Missing.asi"), None);
-        assert_eq!(asset_url(&serde_json::json!({}), "ViceBenchNatives.asi"), None);
+        assert_eq!(
+            asset_url(&serde_json::json!({}), "ViceBenchNatives.asi"),
+            None
+        );
     }
 }

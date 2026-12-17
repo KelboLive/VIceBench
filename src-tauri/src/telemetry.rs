@@ -29,7 +29,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::{
-    app::{App, apply_checkpoint, MessageKind, OnboardingStep},
+    app::{App, MessageKind, OnboardingStep, apply_checkpoint},
     metrics::{Hitch, Snapshot},
     scene_templates::SCENE_TEMPLATES,
 };
@@ -311,7 +311,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                             None
                         } else {
                             last_toast = Some(text.clone());
-                            Some(Toast { text: text.clone(), kind: *kind })
+                            Some(Toast {
+                                text: text.clone(),
+                                kind: *kind,
+                            })
                         }
                     }
                     None => {
@@ -363,8 +366,14 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     finished_run_id,
                     checkpoint_pending: app.checkpoint_confirm_pending,
                     auto_apply: app.scene_state_auto_apply_result.as_ref().map(|r| match r {
-                        Ok(()) => AutoApply { applied: true, error: None },
-                        Err(reason) => AutoApply { applied: false, error: Some(reason.clone()) },
+                        Ok(()) => AutoApply {
+                            applied: true,
+                            error: None,
+                        },
+                        Err(reason) => AutoApply {
+                            applied: false,
+                            error: Some(reason.clone()),
+                        },
                     }),
                     checkpoint_settle_remaining_s: app
                         .checkpoint_confirm_pending
@@ -377,8 +386,13 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         active: app.suite_active,
                         remaining: app.suite_queue.len(),
                         total: SCENE_TEMPLATES.len(),
-                        current_scene: app.suite_active
-                            .then(|| app.selected_scene.and_then(|i| app.scenes.get(i)).map(|(_, m)| m.name.clone()))
+                        current_scene: app
+                            .suite_active
+                            .then(|| {
+                                app.selected_scene
+                                    .and_then(|i| app.scenes.get(i))
+                                    .map(|(_, m)| m.name.clone())
+                            })
                             .flatten(),
                     },
                 };

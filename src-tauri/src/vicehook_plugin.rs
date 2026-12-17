@@ -58,26 +58,35 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
     // panic in one call doesn't brick every later call.
     let _guard = COMMAND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if !plugin_dir.is_dir() {
-        bail!("the ViceBenchNatives plugin folder doesn't exist: {}", plugin_dir.display());
+        bail!(
+            "the ViceBenchNatives plugin folder doesn't exist: {}",
+            plugin_dir.display()
+        );
     }
     let command_path = plugin_dir.join(COMMAND_FILE);
     let result_path = plugin_dir.join(RESULT_FILE);
     let ack_path = plugin_dir.join(ACK_FILE);
     let _ = std::fs::remove_file(&result_path); // a stale result from an earlier, unrelated call
-    let _ = std::fs::remove_file(&ack_path);    // a stale ack would masquerade as this command's
+    let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
 
-    std::fs::write(&command_path, serde_json::to_vec(command)?).with_context(|| format!("writing {}", command_path.display()))?;
+    std::fs::write(&command_path, serde_json::to_vec(command)?)
+        .with_context(|| format!("writing {}", command_path.display()))?;
 
     let started = Instant::now();
     loop {
         if result_path.is_file() {
             // Give the plugin's own atomic rename a brief moment to settle before reading.
             thread::sleep(Duration::from_millis(20));
-            let text = std::fs::read_to_string(&result_path).with_context(|| format!("reading {}", result_path.display()))?;
+            let text = std::fs::read_to_string(&result_path)
+                .with_context(|| format!("reading {}", result_path.display()))?;
             let _ = std::fs::remove_file(&result_path);
-            let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", result_path.display()))?;
+            let value: Value = serde_json::from_str(&text)
+                .with_context(|| format!("parsing {}", result_path.display()))?;
             if value.get("ok").and_then(Value::as_bool) == Some(false) {
-                let message = value.get("message").and_then(Value::as_str).unwrap_or("the plugin reported failure");
+                let message = value
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("the plugin reported failure");
                 bail!("{message}");
             }
             return Ok(value);
@@ -95,13 +104,19 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                     .and_then(|value| value.get("consumed_at").and_then(Value::as_i64))
                     .map(|secs| {
                         chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0)
-                            .map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+                            .map(|dt| {
+                                dt.with_timezone(&chrono::Local)
+                                    .format("%Y-%m-%d %H:%M:%S")
+                                    .to_string()
+                            })
                             .unwrap_or_else(|| format!("{secs} unix seconds"))
                     });
                 let _ = std::fs::remove_file(&ack_path);
                 bail!(
                     "ViceBenchNatives consumed the command{} but never returned a result within {:.1}s — is the game paused, or is the plugin stuck or crashed?",
-                    consumed_at.map(|t| format!(" (ack at {t})")).unwrap_or_default(),
+                    consumed_at
+                        .map(|t| format!(" (ack at {t})"))
+                        .unwrap_or_default(),
                     timeout.as_secs_f32()
                 );
             }
@@ -124,12 +139,20 @@ pub fn teleport(plugin_dir: &Path, x: f32, y: f32, z: f32, heading: Option<f32>)
 }
 
 pub fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
-    send_command(plugin_dir, &json!({"action": "set_weather", "name": weather_id, "frozen": frozen}), DEFAULT_TIMEOUT)?;
+    send_command(
+        plugin_dir,
+        &json!({"action": "set_weather", "name": weather_id, "frozen": frozen}),
+        DEFAULT_TIMEOUT,
+    )?;
     Ok(())
 }
 
 pub fn clear_wanted_level(plugin_dir: &Path) -> Result<()> {
-    send_command(plugin_dir, &json!({"action": "clear_wanted_level"}), DEFAULT_TIMEOUT)?;
+    send_command(
+        plugin_dir,
+        &json!({"action": "clear_wanted_level"}),
+        DEFAULT_TIMEOUT,
+    )?;
     Ok(())
 }
 
@@ -140,21 +163,37 @@ pub fn clear_wanted_level(plugin_dir: &Path) -> Result<()> {
 /// would call exactly this.
 #[allow(dead_code)]
 pub fn set_wanted_level(plugin_dir: &Path, level: u32) -> Result<()> {
-    send_command(plugin_dir, &json!({"action": "set_wanted_level", "level": level}), DEFAULT_TIMEOUT)?;
+    send_command(
+        plugin_dir,
+        &json!({"action": "set_wanted_level", "level": level}),
+        DEFAULT_TIMEOUT,
+    )?;
     Ok(())
 }
 
 pub fn set_overlay(plugin_dir: &Path, on: bool) -> Result<()> {
-    send_command(plugin_dir, &json!({"action": "set_overlay", "on": on}), DEFAULT_TIMEOUT)?;
+    send_command(
+        plugin_dir,
+        &json!({"action": "set_overlay", "on": on}),
+        DEFAULT_TIMEOUT,
+    )?;
     Ok(())
 }
 
 /// Returns (x, y, z, heading) for the player right now. Used by the Scenes
 /// tab's "Capture position" button.
 pub fn get_position(plugin_dir: &Path) -> Result<(f32, f32, f32, f32)> {
-    let value = send_command(plugin_dir, &json!({"action": "get_position"}), DEFAULT_TIMEOUT)?;
+    let value = send_command(
+        plugin_dir,
+        &json!({"action": "get_position"}),
+        DEFAULT_TIMEOUT,
+    )?;
     let field = |name: &str| -> Result<f32> {
-        value.get(name).and_then(Value::as_f64).map(|v| v as f32).with_context(|| format!("result had no numeric \"{name}\""))
+        value
+            .get(name)
+            .and_then(Value::as_f64)
+            .map(|v| v as f32)
+            .with_context(|| format!("result had no numeric \"{name}\""))
     };
     Ok((field("x")?, field("y")?, field("z")?, field("heading")?))
 }
@@ -163,7 +202,11 @@ pub fn get_position(plugin_dir: &Path) -> Result<(f32, f32, f32, f32)> {
 /// one weapon, not a full loadout or ammo count). Used by the Scenes tab's
 /// "Capture weapon" button; fails if the player is unarmed.
 pub fn get_weapon(plugin_dir: &Path) -> Result<u32> {
-    let value = send_command(plugin_dir, &json!({"action": "get_weapon"}), DEFAULT_TIMEOUT)?;
+    let value = send_command(
+        plugin_dir,
+        &json!({"action": "get_weapon"}),
+        DEFAULT_TIMEOUT,
+    )?;
     value
         .get("weapon_hash")
         .and_then(Value::as_u64)
@@ -174,7 +217,11 @@ pub fn get_weapon(plugin_dir: &Path) -> Result<u32> {
 /// Re-equips a weapon by its captured hash (from `get_weapon`, saved in a
 /// scene's `weapon_hash`).
 pub fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
-    send_command(plugin_dir, &json!({"action": "give_weapon", "weapon_hash": weapon_hash}), DEFAULT_TIMEOUT)?;
+    send_command(
+        plugin_dir,
+        &json!({"action": "give_weapon", "weapon_hash": weapon_hash}),
+        DEFAULT_TIMEOUT,
+    )?;
     Ok(())
 }
 
@@ -183,7 +230,11 @@ pub fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
 /// ever be *set*, never *captured* -- callers get the desired value from a
 /// plain checkbox the user ticks themselves.
 pub fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
-    send_command(plugin_dir, &json!({"action": "set_invincible", "on": on}), DEFAULT_TIMEOUT)?;
+    send_command(
+        plugin_dir,
+        &json!({"action": "set_invincible", "on": on}),
+        DEFAULT_TIMEOUT,
+    )?;
     Ok(())
 }
 

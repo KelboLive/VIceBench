@@ -46,7 +46,11 @@ impl BuildIdentity {
         let auto = self
             .git_describe
             .clone()
-            .or_else(|| self.exe_blake3.as_ref().map(|h| format!("exe {}", &h[..h.len().min(10)])))
+            .or_else(|| {
+                self.exe_blake3
+                    .as_ref()
+                    .map(|h| format!("exe {}", &h[..h.len().min(10)]))
+            })
             .unwrap_or_else(|| "unknown build".to_string());
         match &self.label {
             Some(label) if !label.trim().is_empty() => format!("{label} ({auto})"),
@@ -56,7 +60,11 @@ impl BuildIdentity {
 }
 
 fn run_git(repo: &Path, args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("git").current_dir(repo).args(args).output().ok()?;
+    let output = std::process::Command::new("git")
+        .current_dir(repo)
+        .args(args)
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -99,10 +107,17 @@ fn hash_exe(path: &Path) -> Option<(String, u64, String)> {
 /// inside it or its `bin` folder). Every field degrades to `None`
 /// independently — a release install with no git repo still gets a full,
 /// exact exe hash.
-pub fn probe(layer_root: Option<&Path>, exe_path: Option<&Path>, label: Option<String>) -> BuildIdentity {
+pub fn probe(
+    layer_root: Option<&Path>,
+    exe_path: Option<&Path>,
+    label: Option<String>,
+) -> BuildIdentity {
     let (git_describe, git_commit, git_dirty) = match layer_root {
         Some(root) if root.join(".git").exists() => (
-            run_git(root, &["describe", "--tags", "--always", "--long", "--dirty"]),
+            run_git(
+                root,
+                &["describe", "--tags", "--always", "--long", "--dirty"],
+            ),
             run_git(root, &["rev-parse", "HEAD"]),
             run_git(root, &["status", "--porcelain"]).is_some_and(|s| !s.is_empty()),
         ),
@@ -114,5 +129,13 @@ pub fn probe(layer_root: Option<&Path>, exe_path: Option<&Path>, label: Option<S
         None => (None, None, None),
     };
 
-    BuildIdentity { git_describe, git_commit, git_dirty, exe_blake3, exe_size_bytes, exe_modified, label }
+    BuildIdentity {
+        git_describe,
+        git_commit,
+        git_dirty,
+        exe_blake3,
+        exe_size_bytes,
+        exe_modified,
+        label,
+    }
 }

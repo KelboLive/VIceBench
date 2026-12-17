@@ -78,9 +78,19 @@ pub struct SettingView {
 /// a file setting there.
 pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
     match runner {
-        Runner::Vodka => settings_registry::SETTINGS.iter().filter(|s| !s.at_launch()).map(vodka_view).collect(),
-        Runner::LarpMoreBetter => larp_more_better_settings_registry::SETTINGS.iter().map(lmb_view).collect(),
-        Runner::LarpCity => larp_settings_registry::SETTINGS.iter().map(larp_view).collect(),
+        Runner::Vodka => settings_registry::SETTINGS
+            .iter()
+            .filter(|s| !s.at_launch())
+            .map(vodka_view)
+            .collect(),
+        Runner::LarpMoreBetter => larp_more_better_settings_registry::SETTINGS
+            .iter()
+            .map(lmb_view)
+            .collect(),
+        Runner::LarpCity => larp_settings_registry::SETTINGS
+            .iter()
+            .map(larp_view)
+            .collect(),
     }
 }
 
@@ -90,7 +100,11 @@ pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
 /// which have none.
 pub fn launch_only_settings(runner: Runner) -> Vec<SettingView> {
     match runner {
-        Runner::Vodka => settings_registry::SETTINGS.iter().filter(|s| s.at_launch()).map(vodka_view).collect(),
+        Runner::Vodka => settings_registry::SETTINGS
+            .iter()
+            .filter(|s| s.at_launch())
+            .map(vodka_view)
+            .collect(),
         Runner::LarpMoreBetter => Vec::new(),
         Runner::LarpCity => Vec::new(),
     }
@@ -105,7 +119,14 @@ fn vodka_view(s: &settings_registry::Setting) -> SettingView {
             settings_registry::Page::Picture => Page::Picture,
             settings_registry::Page::Untested => Page::Untested,
         },
-        choices: s.choices.iter().map(|c| Choice { text: c.text, value: c.value }).collect(),
+        choices: s
+            .choices
+            .iter()
+            .map(|c| Choice {
+                text: c.text,
+                value: c.value,
+            })
+            .collect(),
         when: match s.when {
             settings_registry::When::Now => When::Now,
             settings_registry::When::Reset => When::Reset,
@@ -124,7 +145,14 @@ fn larp_view(s: &larp_settings_registry::Setting) -> SettingView {
             larp_settings_registry::Page::Picture => Page::Picture,
             larp_settings_registry::Page::Untested => Page::Untested,
         },
-        choices: s.choices.iter().map(|c| Choice { text: c.text, value: c.value }).collect(),
+        choices: s
+            .choices
+            .iter()
+            .map(|c| Choice {
+                text: c.text,
+                value: c.value,
+            })
+            .collect(),
         when: match s.when {
             larp_settings_registry::When::Now => When::Now,
             larp_settings_registry::When::Reset => When::Reset,
@@ -143,7 +171,14 @@ fn lmb_view(s: &larp_more_better_settings_registry::Setting) -> SettingView {
             larp_more_better_settings_registry::Page::Picture => Page::Picture,
             larp_more_better_settings_registry::Page::Untested => Page::Untested,
         },
-        choices: s.choices.iter().map(|c| Choice { text: c.text, value: c.value }).collect(),
+        choices: s
+            .choices
+            .iter()
+            .map(|c| Choice {
+                text: c.text,
+                value: c.value,
+            })
+            .collect(),
         when: match s.when {
             larp_more_better_settings_registry::When::Now => When::Now,
             larp_more_better_settings_registry::When::Reset => When::Reset,
@@ -199,7 +234,9 @@ fn matched_choice(choices: &[Choice], value: &str) -> Option<&'static str> {
         .find(|choice| choice.text.eq_ignore_ascii_case(value))
         .or_else(|| {
             let number: f64 = value.parse().ok()?;
-            choices.iter().find(|choice| (choice.value - number).abs() < 1e-4)
+            choices
+                .iter()
+                .find(|choice| (choice.value - number).abs() < 1e-4)
         })
         .map(|c| c.text)
 }
@@ -218,9 +255,15 @@ pub fn load(runner: Runner, path: &Path) -> Result<Values> {
     };
     let settings = ini_settings(runner);
     let mut values = Values::new();
-    for (key, raw_value) in text.trim_start_matches('\u{feff}').lines().filter_map(parsed_entry) {
+    for (key, raw_value) in text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter_map(parsed_entry)
+    {
         let key = resolved_key(runner, key);
-        let Some(setting) = settings.iter().find(|s| s.key == key) else { continue };
+        let Some(setting) = settings.iter().find(|s| s.key == key) else {
+            continue;
+        };
         if is_default_value(runner, key, raw_value) {
             continue; // Default: no override.
         }
@@ -260,7 +303,10 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
     let renamed_away: std::collections::HashSet<&str> = match runner {
         Runner::Vodka => std::collections::HashSet::new(),
         Runner::LarpMoreBetter => std::collections::HashSet::new(),
-        Runner::LarpCity => larp_settings_registry::RENAMED_KEYS.iter().map(|&(old, _)| old).collect(),
+        Runner::LarpCity => larp_settings_registry::RENAMED_KEYS
+            .iter()
+            .map(|&(old, _)| old)
+            .collect(),
     };
     let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut lines: Vec<String> = Vec::new();
@@ -276,7 +322,9 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
                     lines.push(format!("{key}={new_value}"));
                     written.insert(key.to_string());
                 } else if is_default_value(runner, key, raw_value)
-                    || settings.iter().any(|s| s.key == key && matched_choice(&s.choices, raw_value).is_some())
+                    || settings
+                        .iter()
+                        .any(|s| s.key == key && matched_choice(&s.choices, raw_value).is_some())
                 {
                     // At Default, or a value that names one of the setting's
                     // choices but is absent from `values` — i.e. the user
@@ -296,7 +344,10 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
         }
     }
 
-    let remaining: Vec<_> = values.iter().filter(|(k, _)| !written.contains(k.as_str())).collect();
+    let remaining: Vec<_> = values
+        .iter()
+        .filter(|(k, _)| !written.contains(k.as_str()))
+        .collect();
     if !remaining.is_empty() {
         if !lines.is_empty() && !lines.last().is_some_and(|l| l.trim().is_empty()) {
             lines.push(String::new());
@@ -311,7 +362,8 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("ini.vicebench-tmp");
-    std::fs::write(&tmp, lines.join("\r\n") + "\r\n").with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::write(&tmp, lines.join("\r\n") + "\r\n")
+        .with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
     Ok(())
 }
@@ -324,7 +376,11 @@ mod tests {
     fn vodka_round_trips_through_a_temp_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.ini");
-        std::fs::write(&path, "; a user comment\n[Settings]\nhdr=on\nunknown_future_key=7\n").unwrap();
+        std::fs::write(
+            &path,
+            "; a user comment\n[Settings]\nhdr=on\nunknown_future_key=7\n",
+        )
+        .unwrap();
 
         let mut values = load(Runner::Vodka, &path).unwrap();
         assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
@@ -344,7 +400,11 @@ mod tests {
     fn larp_city_round_trips_through_a_temp_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.ini");
-        std::fs::write(&path, "; a user comment\n[Settings]\nhdr=on\nunknown_future_key=7\n").unwrap();
+        std::fs::write(
+            &path,
+            "; a user comment\n[Settings]\nhdr=on\nunknown_future_key=7\n",
+        )
+        .unwrap();
 
         let mut values = load(Runner::LarpCity, &path).unwrap();
         assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
@@ -369,7 +429,10 @@ mod tests {
         std::fs::write(&path, "lod_scale=0.5\n").unwrap();
 
         let values = load(Runner::LarpCity, &path).unwrap();
-        assert_eq!(values.get("object_detail_distance").map(String::as_str), Some("0.5"));
+        assert_eq!(
+            values.get("object_detail_distance").map(String::as_str),
+            Some("0.5")
+        );
 
         save(Runner::LarpCity, &path, &values).unwrap();
 

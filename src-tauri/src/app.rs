@@ -12,7 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ab_test::{self, AbAxis, ActiveAb, AbTestStore},
+    ab_test::{self, AbAxis, AbTestStore, ActiveAb},
     build_identity::{self, BuildIdentity},
     config_snapshot, hardware, input_macro, metrics,
     metrics::{Hitch, Snapshot},
@@ -328,7 +328,9 @@ impl AppConfig {
         if self.larp_root.is_some() {
             return Some(Runner::LarpCity);
         }
-        Runner::ALL.into_iter().find(|runner| runner.autodetect_root().is_some())
+        Runner::ALL
+            .into_iter()
+            .find(|runner| runner.autodetect_root().is_some())
     }
 
     /// The install folder of the layer in effect, if it's known. `None`
@@ -369,7 +371,9 @@ impl AppConfig {
     /// typed by hand is never overwritten by a switch.
     pub fn sync_target_exe_to_runner(&mut self) {
         if let Some(runner) = self.active_runner()
-            && Runner::ALL.iter().any(|r| self.target_exe == r.default_target_exe())
+            && Runner::ALL
+                .iter()
+                .any(|r| self.target_exe == r.default_target_exe())
         {
             self.target_exe = runner.default_target_exe().to_string();
         }
@@ -527,7 +531,8 @@ impl ActiveRun {
     }
 
     pub fn progress(&self) -> f32 {
-        (self.elapsed().as_secs_f32() / self.target_duration.as_secs_f32().max(0.001)).clamp(0.0, 1.0)
+        (self.elapsed().as_secs_f32() / self.target_duration.as_secs_f32().max(0.001))
+            .clamp(0.0, 1.0)
     }
 
     pub fn is_finished(&self) -> bool {
@@ -651,10 +656,16 @@ impl App {
         let hardware = hardware::probe(config.vram_adapter_index);
         let mut monitor = metrics::Monitor::new(
             config.target_exe.clone(),
-            config.active_runner().map(|r| r.caption_marker()).unwrap_or(Runner::Vodka.caption_marker()),
+            config
+                .active_runner()
+                .map(|r| r.caption_marker())
+                .unwrap_or(Runner::Vodka.caption_marker()),
         );
         monitor.set_vram_adapter(config.vram_adapter_index);
-        monitor.set_presentmon(config.presentmon_exe.clone(), config.presentmon_template.clone());
+        monitor.set_presentmon(
+            config.presentmon_exe.clone(),
+            config.presentmon_template.clone(),
+        );
 
         let input = input_macro::Engine::new();
         input.set_hotkey(config.recording_hotkey.as_deref());
@@ -722,7 +733,12 @@ impl App {
     /// hotkey) produce a `pending_macro`. Everything it sets stays
     /// editable before the scene is actually saved.
     pub fn apply_selected_template(&mut self) {
-        let Some(template) = self.selected_template.and_then(|i| crate::scene_templates::SCENE_TEMPLATES.get(i)) else { return };
+        let Some(template) = self
+            .selected_template
+            .and_then(|i| crate::scene_templates::SCENE_TEMPLATES.get(i))
+        else {
+            return;
+        };
         // Only stamp the name when the user hasn't typed one — a name entered
         // before stopping is the user's, and must not be clobbered by the
         // template's. (Category/requires are still stamped; those aren't
@@ -746,7 +762,10 @@ impl App {
 
     pub fn start_benchmark(&mut self) {
         let Some((_, scene)) = self.selected_scene.and_then(|i| self.scenes.get(i)) else {
-            self.notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", MessageKind::Warn);
+            self.notify(
+                "Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.",
+                MessageKind::Warn,
+            );
             return;
         };
         // Own the scene up front: the A/B fairness block below notifies (which
@@ -755,9 +774,16 @@ impl App {
         // is nothing next to the benchmark itself.
         let scene = scene.clone();
         if !self.monitor.is_attached() {
-            let layer = self.config.active_runner().map(|r| r.display_name()).unwrap_or("the game");
+            let layer = self
+                .config
+                .active_runner()
+                .map(|r| r.display_name())
+                .unwrap_or("the game");
             self.notify(
-                format!("No process named \"{}\" found yet. Launch {} first.", self.config.target_exe, layer),
+                format!(
+                    "No process named \"{}\" found yet. Launch {} first.",
+                    self.config.target_exe, layer
+                ),
                 MessageKind::Warn,
             );
             return;
@@ -804,7 +830,11 @@ impl App {
                     } else {
                         match test.axis {
                             AbAxis::Settings => {
-                                let diff = ab_test::settings_diff(&self.settings_values, &test.settings_snapshot, test.target_setting.as_deref());
+                                let diff = ab_test::settings_diff(
+                                    &self.settings_values,
+                                    &test.settings_snapshot,
+                                    test.target_setting.as_deref(),
+                                );
                                 if !diff.is_empty() {
                                     self.notify(
                                         format!(
@@ -817,7 +847,11 @@ impl App {
                                 }
                             }
                             AbAxis::Build => {
-                                let diff = ab_test::settings_diff(&self.settings_values, &test.settings_snapshot, None);
+                                let diff = ab_test::settings_diff(
+                                    &self.settings_values,
+                                    &test.settings_snapshot,
+                                    None,
+                                );
                                 if !diff.is_empty() {
                                     self.notify(
                                         format!(
@@ -830,10 +864,13 @@ impl App {
                             }
                             AbAxis::Custom => {}
                         }
-                        if self.hardware.cpu_name != test.hardware.cpu_name || self.hardware.gpu_name != test.hardware.gpu_name {
+                        if self.hardware.cpu_name != test.hardware.cpu_name
+                            || self.hardware.gpu_name != test.hardware.gpu_name
+                        {
                             self.notify("A/B session: hardware differs from the machine the session was created on — the verdict flags this run.", MessageKind::Warn);
                         }
-                        let driver = (!self.driver_label.trim().is_empty()).then(|| self.driver_label.trim().to_string());
+                        let driver = (!self.driver_label.trim().is_empty())
+                            .then(|| self.driver_label.trim().to_string());
                         if driver != test.driver_version {
                             self.notify("A/B session: driver version differs from the one the session was created with — the verdict flags this run.", MessageKind::Warn);
                         }
@@ -845,12 +882,21 @@ impl App {
         let pid = self.monitor.pid();
         let hwnd = pid.and_then(crate::window_util::find_window_for_pid);
         let target_duration = self.config.benchmark_duration();
-        let loop_for = self.config.loop_scene_to_fill_duration.then_some(target_duration);
+        let loop_for = self
+            .config
+            .loop_scene_to_fill_duration
+            .then_some(target_duration);
 
-        if let Err(e) = self.input.play(scene.clone(), self.config.pre_roll(), loop_for, hwnd) {
+        if let Err(e) = self
+            .input
+            .play(scene.clone(), self.config.pre_roll(), loop_for, hwnd)
+        {
             // The player thread couldn't be spawned: report it and don't
             // start a run that would never receive any input.
-            self.notify(format!("Could not start playback: {e:#}"), MessageKind::Error);
+            self.notify(
+                format!("Could not start playback: {e:#}"),
+                MessageKind::Error,
+            );
             return;
         }
         self.active_run = Some(ActiveRun {
@@ -863,14 +909,19 @@ impl App {
             target_duration,
             samples: Vec::new(),
             hitches: Vec::new(),
-            hitch_detector: metrics::HitchDetector::new(self.config.hitch_floor_ms, self.config.hitch_multiplier),
+            hitch_detector: metrics::HitchDetector::new(
+                self.config.hitch_floor_ms,
+                self.config.hitch_multiplier,
+            ),
         });
         self.notify("Benchmark started.", MessageKind::Info);
     }
 
     pub fn stop_benchmark(&mut self, save: bool) {
         self.input.stop_playback();
-        let Some(run) = self.active_run.take() else { return };
+        let Some(run) = self.active_run.take() else {
+            return;
+        };
         if !save || run.samples.is_empty() {
             let message = if run.samples.is_empty() && self.monitor.frame_time_column_missing() {
                 "Benchmark stopped (not saved) — PresentMon ran, but its output didn't include a frame-time column \
@@ -893,7 +944,11 @@ impl App {
         // settings path itself comes from that config, so it usually stays
         // `None` then).
         let launcher_config_path = match self.config.active_runner() {
-            Some(Runner::Vodka) => self.config.vodka_root.as_ref().map(|r| r.join("launcher-config.json")),
+            Some(Runner::Vodka) => self
+                .config
+                .vodka_root
+                .as_ref()
+                .map(|r| r.join("launcher-config.json")),
             _ => None,
         };
         let launch_summary = launcher_config_path
@@ -903,7 +958,11 @@ impl App {
             .or_else(|| {
                 self.config
                     .active_runner()
-                    .and_then(|r| self.config.active_root().and_then(|root| r.resolve_settings_ini(&root)))
+                    .and_then(|r| {
+                        self.config
+                            .active_root()
+                            .and_then(|root| r.resolve_settings_ini(&root))
+                    })
                     .and_then(|p| config_snapshot::summarize_settings_ini(&p))
             });
         let build: BuildIdentity = build_identity::probe(
@@ -924,7 +983,8 @@ impl App {
             frame_source: self.monitor.frame_source_kind(),
             target_exe: self.config.target_exe.clone(),
             build,
-            driver_version: (!self.driver_label.trim().is_empty()).then(|| self.driver_label.trim().to_string()),
+            driver_version: (!self.driver_label.trim().is_empty())
+                .then(|| self.driver_label.trim().to_string()),
             hardware: self.hardware.clone(),
             settings_snapshot: self.settings_values.clone(),
             launch_summary,
@@ -959,7 +1019,10 @@ impl App {
             // so the queue survives a refresh_scenes re-sort.
             if !self.scenes.iter().any(|(_, m)| m.name == tpl.name) {
                 self.notify(
-                    format!("Can't start the reference suite — no saved scene named \"{}\" yet.", tpl.name),
+                    format!(
+                        "Can't start the reference suite — no saved scene named \"{}\" yet.",
+                        tpl.name
+                    ),
                     MessageKind::Warn,
                 );
                 return;
@@ -999,19 +1062,28 @@ impl App {
         }
         let Some(name) = self.suite_queue.pop_front() else {
             self.suite_active = false;
-            self.notify("Reference suite complete — all three scenes recorded in History.", MessageKind::Info);
+            self.notify(
+                "Reference suite complete — all three scenes recorded in History.",
+                MessageKind::Info,
+            );
             return;
         };
         // Resolve the name to the current index (the list may have re-sorted
         // since the suite was queued). If the scene was deleted mid-suite,
         // skip it and try the next one.
         let Some(i) = self.scenes.iter().position(|(_, m)| m.name == name) else {
-            self.notify(format!("Scene \"{name}\" was deleted mid-suite — skipping."), MessageKind::Warn);
+            self.notify(
+                format!("Scene \"{name}\" was deleted mid-suite — skipping."),
+                MessageKind::Warn,
+            );
             self.advance_suite_if_active(); // recurse to try the next scene
             return;
         };
         self.selected_scene = Some(i);
-        let needs_checkpoint = self.scenes.get(i).is_some_and(|(_, m)| !m.starting_checkpoint.trim().is_empty());
+        let needs_checkpoint = self
+            .scenes
+            .get(i)
+            .is_some_and(|(_, m)| !m.starting_checkpoint.trim().is_empty());
         if needs_checkpoint {
             // Split path (B-1): arm the gate and stash the plugin I/O as a
             // plan; the telemetry thread applies it with the lock released.
@@ -1045,7 +1117,10 @@ impl App {
         // the repo root pointed to by the layer's folder in App settings.
         // The exe-relative one wins if both happen to exist.
         let exe_relative = self.config.reference_scenes_dir_abs();
-        let repo_relative = self.config.active_root().map(|root| root.join(&self.config.reference_scenes_dir));
+        let repo_relative = self
+            .config
+            .active_root()
+            .map(|root| root.join(&self.config.reference_scenes_dir));
         let pack_dir = if exe_relative.is_dir() {
             exe_relative
         } else if let Some(repo_dir) = repo_relative.filter(|d| d.is_dir()) {
@@ -1053,7 +1128,10 @@ impl App {
         } else {
             exe_relative
         };
-        match crate::scene_templates::install_reference_pack(&pack_dir, &self.config.scenes_dir_abs()) {
+        match crate::scene_templates::install_reference_pack(
+            &pack_dir,
+            &self.config.scenes_dir_abs(),
+        ) {
             Ok((0, skipped)) if skipped.is_empty() => {
                 self.notify(
                     "No reference scenes are bundled with this build yet — see reference-scenes/README.md to add some.",
@@ -1065,11 +1143,17 @@ impl App {
                 let msg = if skipped.is_empty() {
                     format!("Installed {installed} reference scene(s).")
                 } else {
-                    format!("Installed {installed} reference scene(s); kept your own version of: {}.", skipped.join(", "))
+                    format!(
+                        "Installed {installed} reference scene(s); kept your own version of: {}.",
+                        skipped.join(", ")
+                    )
                 };
                 self.notify(msg, MessageKind::Info);
             }
-            Err(e) => self.notify(format!("Couldn't install the reference scene pack: {e:#}"), MessageKind::Error),
+            Err(e) => self.notify(
+                format!("Couldn't install the reference scene pack: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     }
 
@@ -1100,7 +1184,10 @@ impl App {
         // makes a double-Start keep only the latest attempt's outcome: the
         // superseded attempt carries the OLD epoch, which no longer matches.
         self.checkpoint_gen += 1;
-        let state = self.selected_scene.and_then(|i| self.scenes.get(i)).and_then(|(_, m)| m.scene_state.clone())?;
+        let state = self
+            .selected_scene
+            .and_then(|i| self.scenes.get(i))
+            .and_then(|(_, m)| m.scene_state.clone())?;
         let vicehook_dir = self.config.vicehook_plugin_dir.clone();
         let addon_dir = self.config.kerosene_addon_dir.clone();
 
@@ -1160,7 +1247,9 @@ impl App {
     /// window hasn't elapsed yet.
     pub fn checkpoint_settle_due(&self) -> bool {
         self.checkpoint_confirm_pending
-            && self.checkpoint_settle_until.is_some_and(|t| Instant::now() >= t)
+            && self
+                .checkpoint_settle_until
+                .is_some_and(|t| Instant::now() >= t)
     }
 
     /// The auto-confirm half of a checkpointed Start, driven by the telemetry
@@ -1220,11 +1309,17 @@ impl App {
         }
         if let Some(macro_) = self.input.take_hotkey_stop() {
             if macro_.events.is_empty() {
-                self.notify("Recording stopped (hotkey) — no input was captured.", MessageKind::Warn);
+                self.notify(
+                    "Recording stopped (hotkey) — no input was captured.",
+                    MessageKind::Warn,
+                );
             } else {
                 self.pending_macro = Some(macro_);
                 self.apply_selected_template();
-                self.notify("Recording stopped (hotkey) — name and save it on the Scenes tab.", MessageKind::Info);
+                self.notify(
+                    "Recording stopped (hotkey) — name and save it on the Scenes tab.",
+                    MessageKind::Info,
+                );
             }
         }
     }
@@ -1238,7 +1333,11 @@ impl App {
     /// The three steps, each with its done-flag and the tab id a click
     /// should jump to.
     pub fn onboarding_steps(&self) -> Vec<OnboardingStep> {
-        let layer = self.config.active_runner().map(|r| r.display_name()).unwrap_or("the game");
+        let layer = self
+            .config
+            .active_runner()
+            .map(|r| r.display_name())
+            .unwrap_or("the game");
         vec![
             OnboardingStep {
                 label: format!("Point VIceBench at your {layer} folder"),
@@ -1267,7 +1366,10 @@ impl App {
     /// The tab the banner's "Next step" should jump to: the first
     /// unfinished step, if any.
     pub fn onboarding_next_tab(&self) -> Option<&'static str> {
-        self.onboarding_steps().iter().find(|s| !s.done).map(|s| s.tab)
+        self.onboarding_steps()
+            .iter()
+            .find(|s| !s.done)
+            .map(|s| s.tab)
     }
 
     /// Locks in a permanent dismissal the moment all three steps are done,
@@ -1310,10 +1412,19 @@ fn resolve_checkpoint_vehicle(
     let mut vehicle_unavailable: Option<String> = None;
     let mut resolved_key = state.vehicle_model_key;
     if resolved_key.is_none() {
-        if let Some(name) = state.vehicle_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        if let Some(name) = state
+            .vehicle_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
             match crate::vehicle_catalog::resolve(name) {
                 Ok(key) => resolved_key = Some(key),
-                Err(e) => vehicle_unavailable = Some(format!("the scene's vehicle \"{name}\" couldn't be resolved: {e}")),
+                Err(e) => {
+                    vehicle_unavailable = Some(format!(
+                        "the scene's vehicle \"{name}\" couldn't be resolved: {e}"
+                    ))
+                }
             }
         }
     }
@@ -1402,7 +1513,8 @@ pub fn apply_checkpoint(apply: &CheckpointApply) -> Result<(), String> {
         }
         if let Some((addon_dir, key, x, y, z, heading)) = &apply.vehicle {
             let spawned =
-                crate::kerosene_addon_plugin::spawn_vehicle(addon_dir, *key, *x, *y, *z, *heading).map_err(|e| format!("{e:#}"));
+                crate::kerosene_addon_plugin::spawn_vehicle(addon_dir, *key, *x, *y, *z, *heading)
+                    .map_err(|e| format!("{e:#}"));
             if result.is_ok() {
                 result = spawned;
             }
@@ -1435,18 +1547,15 @@ fn position_distance(a: &(f32, f32, f32, f32), b: &(f32, f32, f32, f32)) -> f32 
 fn heading_delta(a: f32, b: f32) -> f32 {
     let tau = 2.0 * std::f32::consts::PI;
     let d = (a - b).abs() % tau;
-    if d > std::f32::consts::PI {
-        tau - d
-    } else {
-        d
-    }
+    if d > std::f32::consts::PI { tau - d } else { d }
 }
 
 /// True when the player's actual (x, y, z, heading) is within tolerance of the
 /// scene's captured (x, y, z, heading): position within [`POSITION_TOLERANCE`]
 /// units AND heading within [`HEADING_TOLERANCE`] radians.
 fn position_landed(expected: &(f32, f32, f32, f32), actual: &(f32, f32, f32, f32)) -> bool {
-    position_distance(expected, actual) <= POSITION_TOLERANCE && heading_delta(expected.3, actual.3) <= HEADING_TOLERANCE
+    position_distance(expected, actual) <= POSITION_TOLERANCE
+        && heading_delta(expected.3, actual.3) <= HEADING_TOLERANCE
 }
 
 /// Reads the player's position back through the bare plugin and confirms it
@@ -1461,10 +1570,14 @@ fn verify_scene_landed(dir: &Path, scene: &crate::input_macro::SceneState) -> Re
                 Ok(())
             } else {
                 let d = position_distance(&expected, &actual);
-                Err(format!("scene setup didn't land — player is {d:.1} units from the captured position; set it up manually"))
+                Err(format!(
+                    "scene setup didn't land — player is {d:.1} units from the captured position; set it up manually"
+                ))
             }
         }
-        Err(e) => Err(format!("scene setup didn't land — couldn't read the player's position back to verify: {e:#}")),
+        Err(e) => Err(format!(
+            "scene setup didn't land — couldn't read the player's position back to verify: {e:#}"
+        )),
     }
 }
 
@@ -1781,8 +1894,14 @@ mod tests {
         state.heading = 0.5;
 
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
-        assert_eq!(vehicle, Some((addon_dir, 0x96F79E5E3405B7E9, 1.0, 2.0, 3.0, 0.5)));
-        assert!(unavailable.is_none(), "a captured key never needs a name lookup, so nothing can fail");
+        assert_eq!(
+            vehicle,
+            Some((addon_dir, 0x96F79E5E3405B7E9, 1.0, 2.0, 3.0, 0.5))
+        );
+        assert!(
+            unavailable.is_none(),
+            "a captured key never needs a name lookup, so nothing can fail"
+        );
     }
 
     /// A name-only scene resolves through the verified catalog — trimmed and
@@ -1795,7 +1914,11 @@ mod tests {
 
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
         let expected_key = crate::vehicle_catalog::resolve("coquette4").unwrap();
-        assert_eq!(vehicle.map(|v| v.1), Some(expected_key), "the name resolves to the catalog's verified key");
+        assert_eq!(
+            vehicle.map(|v| v.1),
+            Some(expected_key),
+            "the name resolves to the catalog's verified key"
+        );
         assert!(unavailable.is_none());
     }
 
@@ -1806,10 +1929,14 @@ mod tests {
         let mut state = crate::input_macro::SceneState::default();
         state.vehicle_name = Some("not_a_real_vehicle_xyz".to_string());
 
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
+        let (vehicle, unavailable) =
+            resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
         assert!(vehicle.is_none());
         let reason = unavailable.expect("an unresolvable name must be reported");
-        assert!(reason.contains("not_a_real_vehicle_xyz"), "the reason carries the name: {reason}");
+        assert!(
+            reason.contains("not_a_real_vehicle_xyz"),
+            "the reason carries the name: {reason}"
+        );
     }
 
     /// A name that IS in the catalog but has no verified key is reported too
@@ -1819,13 +1946,20 @@ mod tests {
     fn a_catalog_name_without_a_verified_key_is_reported() {
         // Self-verifying: the test only makes sense while the catalog really
         // can't resolve this name.
-        assert!(crate::vehicle_catalog::resolve("emerus").is_err(), "emerus must be a keyless catalog row");
+        assert!(
+            crate::vehicle_catalog::resolve("emerus").is_err(),
+            "emerus must be a keyless catalog row"
+        );
         let mut state = crate::input_macro::SceneState::default();
         state.vehicle_name = Some("emerus".to_string());
 
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
+        let (vehicle, unavailable) =
+            resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
         assert!(vehicle.is_none());
-        assert!(unavailable.is_some(), "a keyless catalog name must be reported, not spawned");
+        assert!(
+            unavailable.is_some(),
+            "a keyless catalog name must be reported, not spawned"
+        );
     }
 
     /// A resolved key with no addon folder configured can't spawn: reported
@@ -1838,7 +1972,10 @@ mod tests {
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
         assert!(vehicle.is_none());
         let reason = unavailable.expect("a missing addon folder must be reported");
-        assert!(reason.contains("Kerosene addon folder"), "the reason says what's missing: {reason}");
+        assert!(
+            reason.contains("Kerosene addon folder"),
+            "the reason says what's missing: {reason}"
+        );
     }
 
     /// No vehicle declared at all — including a blank/whitespace-only name,
@@ -1847,7 +1984,8 @@ mod tests {
     #[test]
     fn no_declared_vehicle_yields_neither_a_spawn_nor_a_reason() {
         let mut state = crate::input_macro::SceneState::default();
-        let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
+        let (vehicle, unavailable) =
+            resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
         assert!(vehicle.is_none());
         assert!(unavailable.is_none());
 
@@ -1874,7 +2012,10 @@ mod tests {
             state.vehicle_model_key = key;
             state.vehicle_name = name.map(str::to_string);
             let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, addon_dir.clone());
-            assert!(vehicle.is_none() || unavailable.is_none(), "a spawn and an unavailability reason must never coexist (key {key:?}, name {name:?})");
+            assert!(
+                vehicle.is_none() || unavailable.is_none(),
+                "a spawn and an unavailability reason must never coexist (key {key:?}, name {name:?})"
+            );
         }
         // The addon-folder-missing case too: exactly one of the two is set.
         let mut state = crate::input_macro::SceneState::default();

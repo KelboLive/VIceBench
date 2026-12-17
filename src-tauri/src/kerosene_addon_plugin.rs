@@ -57,9 +57,14 @@ pub fn capture_vehicle(addon_dir: &Path) -> Result<u64> {
             addon_dir.display()
         );
     }
-    let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-    let key = value.get("vehicle_model_key").and_then(Value::as_u64).context("result had no numeric \"vehicle_model_key\"")?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let value: Value =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    let key = value
+        .get("vehicle_model_key")
+        .and_then(Value::as_u64)
+        .context("result had no numeric \"vehicle_model_key\"")?;
     if key == 0 {
         bail!("no vehicle has been spawned through Kerosene's Vehicle Spawner yet this session");
     }
@@ -70,9 +75,19 @@ pub fn capture_vehicle(addon_dir: &Path) -> Result<u64> {
 /// used to recreate a scene's staged vehicle automatically before a later
 /// run, the same way `vicehook_plugin::apply_scene_state` recreates
 /// position/weather/weapon/god mode.
-pub fn spawn_vehicle(addon_dir: &Path, model_key: u64, x: f32, y: f32, z: f32, heading: f32) -> Result<()> {
+pub fn spawn_vehicle(
+    addon_dir: &Path,
+    model_key: u64,
+    x: f32,
+    y: f32,
+    z: f32,
+    heading: f32,
+) -> Result<()> {
     if !addon_dir.is_dir() {
-        bail!("the ViceBenchControl addon folder doesn't exist: {}", addon_dir.display());
+        bail!(
+            "the ViceBenchControl addon folder doesn't exist: {}",
+            addon_dir.display()
+        );
     }
     let command_path = addon_dir.join(COMMAND_FILE);
     let result_path = addon_dir.join(RESULT_FILE);
@@ -81,17 +96,23 @@ pub fn spawn_vehicle(addon_dir: &Path, model_key: u64, x: f32, y: f32, z: f32, h
     let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
 
     let command = json!({"model_key": model_key, "x": x, "y": y, "z": z, "heading": heading});
-    std::fs::write(&command_path, serde_json::to_vec(&command)?).with_context(|| format!("writing {}", command_path.display()))?;
+    std::fs::write(&command_path, serde_json::to_vec(&command)?)
+        .with_context(|| format!("writing {}", command_path.display()))?;
 
     let started = Instant::now();
     loop {
         if result_path.is_file() {
             thread::sleep(Duration::from_millis(20));
-            let text = std::fs::read_to_string(&result_path).with_context(|| format!("reading {}", result_path.display()))?;
+            let text = std::fs::read_to_string(&result_path)
+                .with_context(|| format!("reading {}", result_path.display()))?;
             let _ = std::fs::remove_file(&result_path);
-            let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", result_path.display()))?;
+            let value: Value = serde_json::from_str(&text)
+                .with_context(|| format!("parsing {}", result_path.display()))?;
             if value.get("ok").and_then(Value::as_bool) == Some(false) {
-                let message = value.get("message").and_then(Value::as_str).unwrap_or("the addon reported failure");
+                let message = value
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("the addon reported failure");
                 bail!("{message}");
             }
             return Ok(());
@@ -109,13 +130,19 @@ pub fn spawn_vehicle(addon_dir: &Path, model_key: u64, x: f32, y: f32, z: f32, h
                     .and_then(|value| value.get("consumed_at").and_then(Value::as_i64))
                     .map(|secs| {
                         chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0)
-                            .map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+                            .map(|dt| {
+                                dt.with_timezone(&chrono::Local)
+                                    .format("%Y-%m-%d %H:%M:%S")
+                                    .to_string()
+                            })
                             .unwrap_or_else(|| format!("{secs} unix seconds"))
                     });
                 let _ = std::fs::remove_file(&ack_path);
                 bail!(
                     "ViceBenchControl consumed the command{} but never returned a result within {:.1}s — is the game paused, or is the addon stuck (Kerosene's worker fiber)?",
-                    consumed_at.map(|t| format!(" (ack at {t})")).unwrap_or_default(),
+                    consumed_at
+                        .map(|t| format!(" (ack at {t})"))
+                        .unwrap_or_default(),
                     SPAWN_TIMEOUT.as_secs_f32()
                 );
             }

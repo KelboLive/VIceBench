@@ -28,7 +28,11 @@ impl ProcessWatch {
     pub fn new(exe_name: impl Into<String>) -> Self {
         let mut sys = System::new();
         sys.refresh_cpu_all();
-        Self { sys, exe_name: exe_name.into(), pid: None }
+        Self {
+            sys,
+            exe_name: exe_name.into(),
+            pid: None,
+        }
     }
 
     pub fn set_exe_name(&mut self, exe_name: impl Into<String>) {

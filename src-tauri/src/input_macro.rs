@@ -44,7 +44,10 @@ pub struct TimedEvent {
 /// wrong vehicle, so the key crosses the wire — and is written to disk — as a
 /// decimal string. Deserialization still accepts a plain integer, so
 /// `.vmacro.json` scenes recorded before this change keep loading.
-fn serialize_vehicle_model_key<S: Serializer>(key: &Option<u64>, ser: S) -> Result<S::Ok, S::Error> {
+fn serialize_vehicle_model_key<S: Serializer>(
+    key: &Option<u64>,
+    ser: S,
+) -> Result<S::Ok, S::Error> {
     match key {
         Some(k) => ser.serialize_str(&k.to_string()),
         None => ser.serialize_none(),
@@ -86,7 +89,9 @@ impl serde::de::Visitor<'_> for VehicleKeyVisitor {
     }
 }
 
-fn deserialize_vehicle_model_key<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+fn deserialize_vehicle_model_key<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
     deserializer.deserialize_any(VehicleKeyVisitor)
 }
 
@@ -115,7 +120,11 @@ pub struct SceneState {
     /// a model key back into one; `None` spawns nothing. Encoded as a decimal
     /// string on the wire and on disk (see [`serialize_vehicle_model_key`]) so
     /// the 64-bit value survives the trip through JavaScript untouched.
-    #[serde(default, serialize_with = "serialize_vehicle_model_key", deserialize_with = "deserialize_vehicle_model_key")]
+    #[serde(
+        default,
+        serialize_with = "serialize_vehicle_model_key",
+        deserialize_with = "deserialize_vehicle_model_key"
+    )]
     pub vehicle_model_key: Option<u64>,
     /// The vehicle's display name, when the scene author picked one by name.
     /// This is the authoring alternative to a captured [`Self::vehicle_model_key`]:
@@ -224,17 +233,23 @@ impl Macro {
     }
 
     pub fn load(path: &std::path::Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         Ok(serde_json::from_str(&text)?)
     }
 
     /// Every saved scene in a folder, newest first.
     pub fn list(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Macro)> {
-        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
         let mut found: Vec<_> = entries
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "json") && p.to_string_lossy().ends_with(".vmacro.json"))
+            .filter(|p| {
+                p.extension().is_some_and(|e| e == "json")
+                    && p.to_string_lossy().ends_with(".vmacro.json")
+            })
             .filter_map(|p| Macro::load(&p).ok().map(|m| (p, m)))
             .collect();
         // Sort newest first by REAL time, not by the raw RFC3339 string: two
@@ -278,7 +293,15 @@ fn scene_sort_time(path: &std::path::Path, m: &Macro) -> Option<chrono::DateTime
 /// file name always matches its name) and the rename command (so a rename
 /// validates against the same rules and can't escape the scenes folder).
 pub(crate) fn sanitize_filename(name: &str) -> String {
-    name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn key_name(key: Key) -> String {
@@ -305,8 +328,18 @@ fn key_from_name(name: &str) -> Option<Key> {
         "DownArrow" => DownArrow,
         "End" => End,
         "Escape" => Escape,
-        "F1" => F1, "F2" => F2, "F3" => F3, "F4" => F4, "F5" => F5, "F6" => F6,
-        "F7" => F7, "F8" => F8, "F9" => F9, "F10" => F10, "F11" => F11, "F12" => F12,
+        "F1" => F1,
+        "F2" => F2,
+        "F3" => F3,
+        "F4" => F4,
+        "F5" => F5,
+        "F6" => F6,
+        "F7" => F7,
+        "F8" => F8,
+        "F9" => F9,
+        "F10" => F10,
+        "F11" => F11,
+        "F12" => F12,
         "Home" => Home,
         "LeftArrow" => LeftArrow,
         "MetaLeft" => MetaLeft,
@@ -325,13 +358,41 @@ fn key_from_name(name: &str) -> Option<Key> {
         "Pause" => Pause,
         "NumLock" => NumLock,
         "BackQuote" => BackQuote,
-        "Num0" => Num0, "Num1" => Num1, "Num2" => Num2, "Num3" => Num3, "Num4" => Num4,
-        "Num5" => Num5, "Num6" => Num6, "Num7" => Num7, "Num8" => Num8, "Num9" => Num9,
-        "KeyA" => KeyA, "KeyB" => KeyB, "KeyC" => KeyC, "KeyD" => KeyD, "KeyE" => KeyE,
-        "KeyF" => KeyF, "KeyG" => KeyG, "KeyH" => KeyH, "KeyI" => KeyI, "KeyJ" => KeyJ,
-        "KeyK" => KeyK, "KeyL" => KeyL, "KeyM" => KeyM, "KeyN" => KeyN, "KeyO" => KeyO,
-        "KeyP" => KeyP, "KeyQ" => KeyQ, "KeyR" => KeyR, "KeyS" => KeyS, "KeyT" => KeyT,
-        "KeyU" => KeyU, "KeyV" => KeyV, "KeyW" => KeyW, "KeyX" => KeyX, "KeyY" => KeyY,
+        "Num0" => Num0,
+        "Num1" => Num1,
+        "Num2" => Num2,
+        "Num3" => Num3,
+        "Num4" => Num4,
+        "Num5" => Num5,
+        "Num6" => Num6,
+        "Num7" => Num7,
+        "Num8" => Num8,
+        "Num9" => Num9,
+        "KeyA" => KeyA,
+        "KeyB" => KeyB,
+        "KeyC" => KeyC,
+        "KeyD" => KeyD,
+        "KeyE" => KeyE,
+        "KeyF" => KeyF,
+        "KeyG" => KeyG,
+        "KeyH" => KeyH,
+        "KeyI" => KeyI,
+        "KeyJ" => KeyJ,
+        "KeyK" => KeyK,
+        "KeyL" => KeyL,
+        "KeyM" => KeyM,
+        "KeyN" => KeyN,
+        "KeyO" => KeyO,
+        "KeyP" => KeyP,
+        "KeyQ" => KeyQ,
+        "KeyR" => KeyR,
+        "KeyS" => KeyS,
+        "KeyT" => KeyT,
+        "KeyU" => KeyU,
+        "KeyV" => KeyV,
+        "KeyW" => KeyW,
+        "KeyX" => KeyX,
+        "KeyY" => KeyY,
         "KeyZ" => KeyZ,
         "Minus" => Minus,
         "Equal" => Equal,
@@ -349,8 +410,16 @@ fn key_from_name(name: &str) -> Option<Key> {
         "KpPlus" => KpPlus,
         "KpMultiply" => KpMultiply,
         "KpDivide" => KpDivide,
-        "Kp0" => Kp0, "Kp1" => Kp1, "Kp2" => Kp2, "Kp3" => Kp3, "Kp4" => Kp4,
-        "Kp5" => Kp5, "Kp6" => Kp6, "Kp7" => Kp7, "Kp8" => Kp8, "Kp9" => Kp9,
+        "Kp0" => Kp0,
+        "Kp1" => Kp1,
+        "Kp2" => Kp2,
+        "Kp3" => Kp3,
+        "Kp4" => Kp4,
+        "Kp5" => Kp5,
+        "Kp6" => Kp6,
+        "Kp7" => Kp7,
+        "Kp8" => Kp8,
+        "Kp9" => Kp9,
         "KpDelete" => KpDelete,
         "Function" => Function,
         _ => return None,
@@ -373,7 +442,9 @@ fn button_from_name(name: &str) -> Option<Button> {
 /// every recording, hotkey-triggered or manual, so both paths behave the
 /// same way.
 fn trim_leading_idle(events: Vec<TimedEvent>) -> Vec<TimedEvent> {
-    let Some(offset) = events.first().map(|e| e.t_ms) else { return events };
+    let Some(offset) = events.first().map(|e| e.t_ms) else {
+        return events;
+    };
     if offset == 0 {
         return events;
     }
@@ -381,7 +452,13 @@ fn trim_leading_idle(events: Vec<TimedEvent>) -> Vec<TimedEvent> {
     // chronological so this can't underflow today, but a hand-edited scene
     // with out-of-order `t_ms` values would panic in debug — saturating keeps
     // the same guard style as `trim_mid_idle` and `player_loop`.
-    events.into_iter().map(|mut e| { e.t_ms = e.t_ms.saturating_sub(offset); e }).collect()
+    events
+        .into_iter()
+        .map(|mut e| {
+            e.t_ms = e.t_ms.saturating_sub(offset);
+            e
+        })
+        .collect()
 }
 
 /// Collapses any single gap between consecutive events longer than
@@ -429,7 +506,10 @@ fn to_kind(event_type: &EventType) -> Option<MacroEventKind> {
         EventType::ButtonPress(b) => MacroEventKind::MouseDown(button_name(b)),
         EventType::ButtonRelease(b) => MacroEventKind::MouseUp(button_name(b)),
         EventType::MouseMove { x, y } => MacroEventKind::MouseMove { x, y },
-        EventType::Wheel { delta_x, delta_y } => MacroEventKind::Wheel { dx: delta_x, dy: delta_y },
+        EventType::Wheel { delta_x, delta_y } => MacroEventKind::Wheel {
+            dx: delta_x,
+            dy: delta_y,
+        },
     })
 }
 
@@ -440,7 +520,10 @@ fn from_kind(kind: &MacroEventKind) -> Option<EventType> {
         MacroEventKind::MouseDown(name) => EventType::ButtonPress(button_from_name(name)?),
         MacroEventKind::MouseUp(name) => EventType::ButtonRelease(button_from_name(name)?),
         MacroEventKind::MouseMove { x, y } => EventType::MouseMove { x: *x, y: *y },
-        MacroEventKind::Wheel { dx, dy } => EventType::Wheel { delta_x: *dx, delta_y: *dy },
+        MacroEventKind::Wheel { dx, dy } => EventType::Wheel {
+            delta_x: *dx,
+            delta_y: *dy,
+        },
     })
 }
 
@@ -578,19 +661,28 @@ impl Engine {
     /// (e.g. "F10", "F6") — silently disables the hotkey if the name
     /// doesn't parse, rather than panicking on a bad config value.
     pub fn set_hotkey(&self, key_name_str: Option<&str>) {
-        let resolved = key_name_str.filter(|s| !s.trim().is_empty()).and_then(|s| key_from_name(s.trim())).map(|k| key_name(k));
+        let resolved = key_name_str
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| key_from_name(s.trim()))
+            .map(|k| key_name(k));
         *self.hotkey_name.lock().unwrap_or_else(|e| e.into_inner()) = resolved;
     }
 
     pub fn hotkey_label(&self) -> Option<String> {
-        self.hotkey_name.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Drains a recording that the hotkey (not the Scenes tab's button)
     /// just stopped, if any — the caller treats it exactly like a
     /// manually stopped recording (name it, review it, save or discard).
     pub fn take_hotkey_stop(&self) -> Option<Macro> {
-        self.hotkey_stopped.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.hotkey_stopped
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 
     /// True once, the first time this is called after the hotkey started
@@ -600,7 +692,10 @@ impl Engine {
     }
 
     pub fn listener_error(&self) -> Option<String> {
-        self.listener_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.listener_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Starts a recording, returning `false` if one is already in progress.
@@ -613,7 +708,10 @@ impl Engine {
         if self.recording.load(Ordering::Relaxed) {
             return false;
         }
-        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.buffer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         *self.record_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         self.recording.store(true, Ordering::Relaxed);
         true
@@ -643,7 +741,13 @@ impl Engine {
         let events = trim_leading_idle(events);
         let events = trim_mid_idle(events, self.mid_idle_trim_ms.load(Ordering::Relaxed));
         let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
-        Macro { name, created_at: chrono::Local::now().to_rfc3339(), duration_ms, events, ..Macro::default() }
+        Macro {
+            name,
+            created_at: chrono::Local::now().to_rfc3339(),
+            duration_ms,
+            events,
+            ..Macro::default()
+        }
     }
 
     pub fn is_playing(&self) -> bool {
@@ -665,7 +769,13 @@ impl Engine {
     /// OS-level resource failure); on that path `playback_active` is reset
     /// to `false` before returning, so the UI never shows a playback that
     /// isn't running.
-    pub fn play(&self, macro_: Macro, pre_roll: Duration, loop_for: Option<Duration>, target_hwnd: Option<isize>) -> Result<()> {
+    pub fn play(
+        &self,
+        macro_: Macro,
+        pre_roll: Duration,
+        loop_for: Option<Duration>,
+        target_hwnd: Option<isize>,
+    ) -> Result<()> {
         // Bump the generation BEFORE touching stop/active or spawning: any
         // previous player thread still inside its exit latency sees itself
         // superseded on its next check and stands down without touching shared
@@ -715,11 +825,18 @@ impl Engine {
                 if let Some(hwnd) = target_hwnd {
                     crate::window_util::bring_to_foreground(hwnd);
                 }
-                player_loop(&events, loop_for, &stop, my_gen, &gen_shared, &active, |event_type| {
-                    let _ = rdev::simulate(&event_type);
-                });
-            })
-        {
+                player_loop(
+                    &events,
+                    loop_for,
+                    &stop,
+                    my_gen,
+                    &gen_shared,
+                    &active,
+                    |event_type| {
+                        let _ = rdev::simulate(&event_type);
+                    },
+                );
+            }) {
             Ok(_) => Ok(()),
             Err(e) => {
                 // No thread exists to clear `active` when the replay ends, so
@@ -809,8 +926,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        button_from_name, key_from_name, player_loop, sanitize_filename, sleep_interruptible, trim_leading_idle,
-        trim_mid_idle, Engine, Macro, MacroEventKind, SceneState, TimedEvent, COLLAPSED_GAP_MS,
+        COLLAPSED_GAP_MS, Engine, Macro, MacroEventKind, SceneState, TimedEvent, button_from_name,
+        key_from_name, player_loop, sanitize_filename, sleep_interruptible, trim_leading_idle,
+        trim_mid_idle,
     };
 
     /// Three events that all map to a real `EventType` (so `from_kind`
@@ -818,9 +936,18 @@ mod tests {
     /// no interruptible sleep stretches the test out.
     fn three_events() -> Vec<TimedEvent> {
         vec![
-            TimedEvent { t_ms: 0, kind: MacroEventKind::KeyDown("KeyA".to_string()) },
-            TimedEvent { t_ms: 0, kind: MacroEventKind::KeyDown("KeyA".to_string()) },
-            TimedEvent { t_ms: 0, kind: MacroEventKind::KeyDown("KeyA".to_string()) },
+            TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("KeyA".to_string()),
+            },
+            TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("KeyA".to_string()),
+            },
+            TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("KeyA".to_string()),
+            },
         ]
     }
 
@@ -833,9 +960,17 @@ mod tests {
         let current_gen = AtomicU64::new(2); // a newer play() already bumped it
         let active = AtomicBool::new(true); // the new thread owns it
         let count = Cell::new(0);
-        player_loop(&three_events(), None, &stop, 1, &current_gen, &active, |_| {
-            count.set(count.get() + 1);
-        });
+        player_loop(
+            &three_events(),
+            None,
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {
+                count.set(count.get() + 1);
+            },
+        );
         assert_eq!(count.get(), 0);
         assert!(active.load(Ordering::Relaxed));
     }
@@ -848,9 +983,17 @@ mod tests {
         let current_gen = AtomicU64::new(1);
         let active = AtomicBool::new(true);
         let count = Cell::new(0);
-        player_loop(&three_events(), None, &stop, 1, &current_gen, &active, |_| {
-            count.set(count.get() + 1);
-        });
+        player_loop(
+            &three_events(),
+            None,
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {
+                count.set(count.get() + 1);
+            },
+        );
         assert_eq!(count.get(), 3);
         assert!(!active.load(Ordering::Relaxed));
     }
@@ -863,9 +1006,17 @@ mod tests {
         let current_gen = AtomicU64::new(1);
         let active = AtomicBool::new(true);
         let count = Cell::new(0);
-        player_loop(&three_events(), None, &stop, 1, &current_gen, &active, |_| {
-            count.set(count.get() + 1);
-        });
+        player_loop(
+            &three_events(),
+            None,
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {
+                count.set(count.get() + 1);
+            },
+        );
         assert_eq!(count.get(), 0);
         assert!(!active.load(Ordering::Relaxed));
     }
@@ -879,14 +1030,25 @@ mod tests {
         let current_gen = AtomicU64::new(1);
         let active = AtomicBool::new(true);
         let count = Cell::new(0);
-        player_loop(&three_events(), Some(Duration::from_millis(10)), &stop, 1, &current_gen, &active, |_| {
-            count.set(count.get() + 1);
-        });
+        player_loop(
+            &three_events(),
+            Some(Duration::from_millis(10)),
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {
+                count.set(count.get() + 1);
+            },
+        );
         assert!(!active.load(Ordering::Relaxed));
     }
 
     fn ev(t_ms: u64) -> TimedEvent {
-        TimedEvent { t_ms, kind: MacroEventKind::KeyDown("KeyA".to_string()) }
+        TimedEvent {
+            t_ms,
+            kind: MacroEventKind::KeyDown("KeyA".to_string()),
+        }
     }
 
     /// A threshold below `COLLAPSED_GAP_MS` (a hand-edited config, or a value
@@ -907,7 +1069,10 @@ mod tests {
         let events = vec![ev(0), ev(100), ev(2100)]; // gap 2000 > 500
         let out = trim_mid_idle(events, 500);
         // shift = 2000 - 150 = 1850, so 2100 → 250.
-        assert_eq!(out.iter().map(|e| e.t_ms).collect::<Vec<_>>(), vec![0, 100, 250]);
+        assert_eq!(
+            out.iter().map(|e| e.t_ms).collect::<Vec<_>>(),
+            vec![0, 100, 250]
+        );
     }
 
     /// `max_gap_ms == 0` is the "off" switch: events pass through untouched.
@@ -915,7 +1080,10 @@ mod tests {
     fn trim_mid_idle_zero_threshold_is_a_noop() {
         let events = vec![ev(0), ev(10), ev(5000)];
         let out = trim_mid_idle(events, 0);
-        assert_eq!(out.iter().map(|e| e.t_ms).collect::<Vec<_>>(), vec![0, 10, 5000]);
+        assert_eq!(
+            out.iter().map(|e| e.t_ms).collect::<Vec<_>>(),
+            vec![0, 10, 5000]
+        );
     }
 
     /// Sanity-check the constant the underflow guard revolves around.
@@ -965,8 +1133,16 @@ mod tests {
 
         // `None` encodes as null and round-trips back to `None`.
         let none_json = serde_json::to_string(&SceneState::default()).unwrap();
-        assert!(none_json.contains("\"vehicle_model_key\":null"), "None should be null, got {none_json}");
-        assert_eq!(serde_json::from_str::<SceneState>(&none_json).unwrap().vehicle_model_key, None);
+        assert!(
+            none_json.contains("\"vehicle_model_key\":null"),
+            "None should be null, got {none_json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<SceneState>(&none_json)
+                .unwrap()
+                .vehicle_model_key,
+            None
+        );
     }
 
     /// The name→key/button parse is total: unknown or empty names yield
@@ -1016,7 +1192,15 @@ mod tests {
         assert!(!active.load(Ordering::Relaxed));
         // With `loop_for` set the empty list must not spin forever: the
         // `events.is_empty()` guard breaks out after the first pass.
-        player_loop(&[], Some(Duration::from_secs(3600)), &stop, 1, &current_gen, &active, |_| {});
+        player_loop(
+            &[],
+            Some(Duration::from_secs(3600)),
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {},
+        );
         assert!(!active.load(Ordering::Relaxed));
     }
 
@@ -1029,9 +1213,17 @@ mod tests {
         let current_gen = AtomicU64::new(1);
         let active = AtomicBool::new(true);
         let count = Cell::new(0);
-        player_loop(&three_events(), None, &stop, 1, &current_gen, &active, |_| {
-            count.set(count.get() + 1);
-        });
+        player_loop(
+            &three_events(),
+            None,
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {
+                count.set(count.get() + 1);
+            },
+        );
         assert_eq!(count.get(), 3);
 
         // Descending timestamps: the old `t_ms -= offset` would underflow.

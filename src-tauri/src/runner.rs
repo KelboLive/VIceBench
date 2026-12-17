@@ -56,9 +56,15 @@ impl Runner {
     /// text — enough to make the choice without reading the docs.
     pub fn blurb(self) -> &'static str {
         match self {
-            Runner::Vodka => "Runs the title as its own game process; VIceBench watches that process.",
-            Runner::LarpMoreBetter => "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.",
-            Runner::LarpCity => "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
+            Runner::Vodka => {
+                "Runs the title as its own game process; VIceBench watches that process."
+            }
+            Runner::LarpMoreBetter => {
+                "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface."
+            }
+            Runner::LarpCity => {
+                "Maps the title in-process into larp.exe; VIceBench watches larp.exe."
+            }
         }
     }
 
@@ -74,7 +80,9 @@ impl Runner {
         let larp_exe = dir.join("bin").join("larp.exe").is_file();
         let settings_template = dir.join("bin").join("settings-template.ini").is_file();
         match self {
-            Runner::Vodka => dir.join("vodka.exe").is_file() || dir.join("vodka-launcher.exe").is_file(),
+            Runner::Vodka => {
+                dir.join("vodka.exe").is_file() || dir.join("vodka-launcher.exe").is_file()
+            }
             Runner::LarpMoreBetter => larp_exe && settings_template,
             Runner::LarpCity => larp_exe && !settings_template,
         }
@@ -129,7 +137,11 @@ impl Runner {
             }
         }
         if let Ok(profile) = std::env::var("USERPROFILE") {
-            candidates.push(PathBuf::from(profile).join("Desktop").join(self.display_name()));
+            candidates.push(
+                PathBuf::from(profile)
+                    .join("Desktop")
+                    .join(self.display_name()),
+            );
         }
 
         candidates.into_iter().find(|c| self.has_root_marker(c))
@@ -138,8 +150,19 @@ impl Runner {
     fn install_folder_names(self) -> &'static [&'static str] {
         match self {
             Runner::Vodka => &["VODKA", "Games\\VODKA", "Program Files\\VODKA"],
-            Runner::LarpMoreBetter => &["larp-more-better", "Games\\larp-more-better", "Program Files\\larp-more-better"],
-            Runner::LarpCity => &["LARPCity", "Larp", "Games\\LARPCity", "Games\\Larp", "Program Files\\LARPCity", "Program Files\\Larp"],
+            Runner::LarpMoreBetter => &[
+                "larp-more-better",
+                "Games\\larp-more-better",
+                "Program Files\\larp-more-better",
+            ],
+            Runner::LarpCity => &[
+                "LARPCity",
+                "Larp",
+                "Games\\LARPCity",
+                "Games\\Larp",
+                "Program Files\\LARPCity",
+                "Program Files\\Larp",
+            ],
         }
     }
 
@@ -183,9 +206,9 @@ impl Runner {
                             .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
                             .map(|e| e.path())
                             .filter(|p| {
-                                p.file_name()
-                                    .and_then(|n| n.to_str())
-                                    .is_some_and(|n| n.len() == 8 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+                                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                                    n.len() == 8 && n.bytes().all(|b| b.is_ascii_hexdigit())
+                                })
                             })
                             .collect()
                     })
@@ -200,12 +223,19 @@ impl Runner {
                 Some(title_dir.join("settings.ini"))
             }
             Runner::LarpCity => {
-                let bundled = root.join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini");
+                let bundled = root
+                    .join("data")
+                    .join(config_snapshot::SETTINGS_SUBDIR)
+                    .join("settings.ini");
                 if bundled.is_file() {
                     return Some(bundled);
                 }
                 let local = std::env::var_os("LOCALAPPDATA").map(|p| {
-                    PathBuf::from(p).join("larp").join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini")
+                    PathBuf::from(p)
+                        .join("larp")
+                        .join("data")
+                        .join(config_snapshot::SETTINGS_SUBDIR)
+                        .join("settings.ini")
                 });
                 if local.as_ref().is_some_and(|p| p.is_file()) {
                     return local;
@@ -219,8 +249,8 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::Runner;
     use crate::config_snapshot;
@@ -294,7 +324,10 @@ mod tests {
     /// in-process into `larp.exe`, so that's the process to watch.
     #[test]
     fn default_target_exe_points_at_the_watched_process() {
-        assert_eq!(Runner::Vodka.default_target_exe(), "game_scarlett_master.exe");
+        assert_eq!(
+            Runner::Vodka.default_target_exe(),
+            "game_scarlett_master.exe"
+        );
         assert_eq!(Runner::LarpMoreBetter.default_target_exe(), "larp.exe");
         assert_eq!(Runner::LarpCity.default_target_exe(), "larp.exe");
     }
@@ -312,13 +345,22 @@ mod tests {
     #[test]
     fn vodka_matches_on_either_executable() {
         let root = TempRoot::new("vodka");
-        assert!(!Runner::Vodka.has_root_marker(root.path()), "an empty folder is not VODKA");
+        assert!(
+            !Runner::Vodka.has_root_marker(root.path()),
+            "an empty folder is not VODKA"
+        );
         std::fs::write(root.path().join("vodka.exe"), b"").unwrap();
-        assert!(Runner::Vodka.has_root_marker(root.path()), "vodka.exe alone marks VODKA");
+        assert!(
+            Runner::Vodka.has_root_marker(root.path()),
+            "vodka.exe alone marks VODKA"
+        );
 
         let launcher = TempRoot::new("vodka-launcher");
         std::fs::write(launcher.path().join("vodka-launcher.exe"), b"").unwrap();
-        assert!(Runner::Vodka.has_root_marker(launcher.path()), "vodka-launcher.exe alone also marks VODKA");
+        assert!(
+            Runner::Vodka.has_root_marker(launcher.path()),
+            "vodka-launcher.exe alone also marks VODKA"
+        );
     }
 
     /// The two larp layers share `bin\larp.exe`, so the template file is
@@ -331,14 +373,26 @@ mod tests {
         let lmb = TempRoot::new("lmb-marker");
         write_larp_exe(lmb.path());
         write_settings_template(lmb.path());
-        assert!(Runner::LarpMoreBetter.has_root_marker(lmb.path()), "larp.exe + template marks larp-more-better");
-        assert!(!Runner::LarpCity.has_root_marker(lmb.path()), "the template excludes LARPCity");
+        assert!(
+            Runner::LarpMoreBetter.has_root_marker(lmb.path()),
+            "larp.exe + template marks larp-more-better"
+        );
+        assert!(
+            !Runner::LarpCity.has_root_marker(lmb.path()),
+            "the template excludes LARPCity"
+        );
 
         // larp.exe alone → LARPCity, NOT larp-more-better.
         let lc = TempRoot::new("lc-marker");
         write_larp_exe(lc.path());
-        assert!(Runner::LarpCity.has_root_marker(lc.path()), "larp.exe alone marks LARPCity");
-        assert!(!Runner::LarpMoreBetter.has_root_marker(lc.path()), "without the template it is not larp-more-better");
+        assert!(
+            Runner::LarpCity.has_root_marker(lc.path()),
+            "larp.exe alone marks LARPCity"
+        );
+        assert!(
+            !Runner::LarpMoreBetter.has_root_marker(lc.path()),
+            "without the template it is not larp-more-better"
+        );
 
         // The template alone (no larp.exe) marks neither.
         let bare = TempRoot::new("template-only");
@@ -354,11 +408,22 @@ mod tests {
         let root = TempRoot::new("vodka-settings");
         let data_dir = root.path().join("game").join("data");
         let config = serde_json::json!({ "paths": { "dataDir": data_dir.to_str().unwrap() } });
-        std::fs::write(root.path().join("launcher-config.json"), serde_json::to_string(&config).unwrap()).unwrap();
+        std::fs::write(
+            root.path().join("launcher-config.json"),
+            serde_json::to_string(&config).unwrap(),
+        )
+        .unwrap();
 
-        let resolved = Runner::Vodka.resolve_settings_ini(root.path()).expect("a readable config must resolve");
+        let resolved = Runner::Vodka
+            .resolve_settings_ini(root.path())
+            .expect("a readable config must resolve");
         assert_eq!(resolved, config_snapshot::settings_ini_path(&data_dir));
-        assert_eq!(resolved, data_dir.join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini"));
+        assert_eq!(
+            resolved,
+            data_dir
+                .join(config_snapshot::SETTINGS_SUBDIR)
+                .join("settings.ini")
+        );
     }
 
     /// No config (or one without a `dataDir`) resolves to `None` — the
@@ -366,10 +431,16 @@ mod tests {
     #[test]
     fn vodka_settings_ini_is_none_without_a_usable_config() {
         let root = TempRoot::new("vodka-no-config");
-        assert!(Runner::Vodka.resolve_settings_ini(root.path()).is_none(), "no config at all");
+        assert!(
+            Runner::Vodka.resolve_settings_ini(root.path()).is_none(),
+            "no config at all"
+        );
 
         std::fs::write(root.path().join("launcher-config.json"), r#"{"paths": {}}"#).unwrap();
-        assert!(Runner::Vodka.resolve_settings_ini(root.path()).is_none(), "config without a dataDir");
+        assert!(
+            Runner::Vodka.resolve_settings_ini(root.path()).is_none(),
+            "config without a dataDir"
+        );
     }
 
     /// The 8-hex title dir that already holds a settings.ini wins, even
@@ -382,7 +453,9 @@ mod tests {
         std::fs::create_dir_all(data.join("1A2B3C4D")).unwrap();
         std::fs::write(data.join("1A2B3C4D").join("settings.ini"), b"").unwrap();
 
-        let resolved = Runner::LarpMoreBetter.resolve_settings_ini(root.path()).unwrap();
+        let resolved = Runner::LarpMoreBetter
+            .resolve_settings_ini(root.path())
+            .unwrap();
         assert_eq!(resolved, data.join("1A2B3C4D").join("settings.ini"));
     }
 
@@ -400,7 +473,9 @@ mod tests {
         std::fs::create_dir_all(data.join("deadbee")).unwrap();
         std::fs::create_dir_all(data.join("deadbeefg")).unwrap();
 
-        let resolved = Runner::LarpMoreBetter.resolve_settings_ini(root.path()).unwrap();
+        let resolved = Runner::LarpMoreBetter
+            .resolve_settings_ini(root.path())
+            .unwrap();
         assert_eq!(resolved, data.join("1A2B3C4D").join("settings.ini"));
     }
 
@@ -409,8 +484,16 @@ mod tests {
     #[test]
     fn larp_more_better_uses_the_placeholder_when_no_title_dir_exists() {
         let root = TempRoot::new("lmb-placeholder");
-        let resolved = Runner::LarpMoreBetter.resolve_settings_ini(root.path()).unwrap();
-        assert_eq!(resolved, root.path().join("data").join("00000000").join("settings.ini"));
+        let resolved = Runner::LarpMoreBetter
+            .resolve_settings_ini(root.path())
+            .unwrap();
+        assert_eq!(
+            resolved,
+            root.path()
+                .join("data")
+                .join("00000000")
+                .join("settings.ini")
+        );
     }
 
     /// The bundled `data\<SETTINGS_SUBDIR>\settings.ini` wins whenever it
@@ -418,7 +501,11 @@ mod tests {
     #[test]
     fn larp_city_prefers_the_bundled_settings() {
         let root = TempRoot::new("lc-bundled");
-        let bundled = root.path().join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini");
+        let bundled = root
+            .path()
+            .join("data")
+            .join(config_snapshot::SETTINGS_SUBDIR)
+            .join("settings.ini");
         std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
         std::fs::write(&bundled, b"").unwrap();
 
@@ -443,7 +530,12 @@ mod tests {
     fn larp_city_falls_back_to_the_local_appdata_copy() {
         let _guard = LOCALAPPDATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let local = TempRoot::new("lc-local");
-        let local_settings = local.path().join("larp").join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini");
+        let local_settings = local
+            .path()
+            .join("larp")
+            .join("data")
+            .join(config_snapshot::SETTINGS_SUBDIR)
+            .join("settings.ini");
         std::fs::create_dir_all(local_settings.parent().unwrap()).unwrap();
         std::fs::write(&local_settings, b"").unwrap();
         set_localappdata(local.path());
@@ -464,6 +556,12 @@ mod tests {
 
         let root = TempRoot::new("lc-default");
         let resolved = Runner::LarpCity.resolve_settings_ini(root.path()).unwrap();
-        assert_eq!(resolved, root.path().join("data").join(config_snapshot::SETTINGS_SUBDIR).join("settings.ini"));
+        assert_eq!(
+            resolved,
+            root.path()
+                .join("data")
+                .join(config_snapshot::SETTINGS_SUBDIR)
+                .join("settings.ini")
+        );
     }
 }

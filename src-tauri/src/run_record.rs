@@ -72,7 +72,8 @@ impl Stats {
         }
         let n = samples.len();
         let mean = |f: fn(&Snapshot) -> f64| samples.iter().map(f).sum::<f64>() / n as f64;
-        let mean32 = |f: fn(&Snapshot) -> f32| samples.iter().map(|s| f(s) as f64).sum::<f64>() / n as f64;
+        let mean32 =
+            |f: fn(&Snapshot) -> f32| samples.iter().map(|s| f(s) as f64).sum::<f64>() / n as f64;
         let max = |f: fn(&Snapshot) -> f64| samples.iter().map(f).fold(f64::MIN, f64::max);
         let max32 = |f: fn(&Snapshot) -> f32| samples.iter().map(f).fold(f32::MIN, f32::max);
 
@@ -87,11 +88,18 @@ impl Stats {
             let count = ((sorted.len() as f64 * fraction).ceil() as usize).max(1);
             sorted[..count].iter().sum::<f64>() / count as f64
         };
-        let percentile = |sorted: &[f64], fraction: f64| sorted[((sorted.len() - 1) as f64 * fraction).round() as usize];
+        let percentile = |sorted: &[f64], fraction: f64| {
+            sorted[((sorted.len() - 1) as f64 * fraction).round() as usize]
+        };
 
         Self {
             sample_count: n,
-            duration_s: (samples.last().unwrap().t_ms.saturating_sub(samples.first().unwrap().t_ms)) as f64 / 1000.0,
+            duration_s: (samples
+                .last()
+                .unwrap()
+                .t_ms
+                .saturating_sub(samples.first().unwrap().t_ms)) as f64
+                / 1000.0,
             avg_fps: mean(|s| s.fps),
             min_fps: fps_sorted.first().copied().unwrap_or(0.0),
             max_fps: fps_sorted.last().copied().unwrap_or(0.0),
@@ -197,7 +205,12 @@ impl RunStore {
         Ok(self.root.join(id))
     }
 
-    pub fn save(&self, record: &RunRecord, samples: &[Snapshot], hitches: &[Hitch]) -> Result<PathBuf> {
+    pub fn save(
+        &self,
+        record: &RunRecord,
+        samples: &[Snapshot],
+        hitches: &[Hitch],
+    ) -> Result<PathBuf> {
         let dir = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
@@ -221,7 +234,9 @@ impl RunStore {
     /// Every run's summary, newest first. Cheap: reads only `run.json`
     /// per folder, never the sample CSVs.
     pub fn list(&self) -> Vec<RunRecord> {
-        let Ok(entries) = std::fs::read_dir(&self.root) else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return Vec::new();
+        };
         let mut records: Vec<RunRecord> = entries
             .filter_map(|e| e.ok())
             .map(|e| e.path().join("run.json"))
@@ -234,14 +249,22 @@ impl RunStore {
 
     pub fn load_samples(&self, id: &str) -> Result<Vec<Snapshot>> {
         let path = self.run_dir(id)?.join("samples.csv");
-        let mut reader = csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
-        reader.deserialize().collect::<Result<Vec<_>, _>>().context("parsing samples.csv")
+        let mut reader =
+            csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
+        reader
+            .deserialize()
+            .collect::<Result<Vec<_>, _>>()
+            .context("parsing samples.csv")
     }
 
     pub fn load_hitches(&self, id: &str) -> Result<Vec<Hitch>> {
         let path = self.run_dir(id)?.join("hitches.csv");
-        let mut reader = csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
-        reader.deserialize().collect::<Result<Vec<_>, _>>().context("parsing hitches.csv")
+        let mut reader =
+            csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
+        reader
+            .deserialize()
+            .collect::<Result<Vec<_>, _>>()
+            .context("parsing hitches.csv")
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {
@@ -256,7 +279,8 @@ impl RunStore {
     /// overwriting it, so re-importing never loses a local run.
     pub fn import(&self, src_dir: &Path) -> Result<String> {
         let run_json_path = src_dir.join("run.json");
-        let text = std::fs::read_to_string(&run_json_path).with_context(|| format!("reading {}", run_json_path.display()))?;
+        let text = std::fs::read_to_string(&run_json_path)
+            .with_context(|| format!("reading {}", run_json_path.display()))?;
         let mut record: RunRecord = serde_json::from_str(&text).context("parsing run.json")?;
 
         // The id came from someone else's `run.json`, so it is untrusted: a
@@ -269,7 +293,10 @@ impl RunStore {
         }
         let dest = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dest)?;
-        std::fs::write(dest.join("run.json"), serde_json::to_string_pretty(&record)?)?;
+        std::fs::write(
+            dest.join("run.json"),
+            serde_json::to_string_pretty(&record)?,
+        )?;
         for file in ["samples.csv", "hitches.csv"] {
             let from = src_dir.join(file);
             if from.is_file() {
@@ -289,7 +316,8 @@ impl RunStore {
     /// the caller can report both without aborting the whole batch over
     /// one bad folder.
     pub fn import_many(&self, parent_dir: &Path) -> Result<(usize, Vec<(String, String)>)> {
-        let entries = std::fs::read_dir(parent_dir).with_context(|| format!("reading {}", parent_dir.display()))?;
+        let entries = std::fs::read_dir(parent_dir)
+            .with_context(|| format!("reading {}", parent_dir.display()))?;
         let mut imported = 0usize;
         let mut failures = Vec::new();
         for entry in entries.filter_map(|e| e.ok()) {
@@ -297,7 +325,10 @@ impl RunStore {
             if !path.is_dir() || !path.join("run.json").is_file() {
                 continue;
             }
-            let label = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let label = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
             match self.import(&path) {
                 Ok(_) => imported += 1,
                 Err(e) => failures.push((label, format!("{e:#}"))),
@@ -311,16 +342,43 @@ impl RunStore {
     /// pivot/chart the community data themselves in a spreadsheet than
     /// use the in-app Compare view.
     pub fn export_all_csv(history: &[RunRecord], dest_file: &Path) -> Result<()> {
-        let mut writer = csv::Writer::from_path(dest_file).with_context(|| format!("creating {}", dest_file.display()))?;
+        let mut writer = csv::Writer::from_path(dest_file)
+            .with_context(|| format!("creating {}", dest_file.display()))?;
         writer.write_record([
-            "id", "scene_name", "scene_starting_checkpoint", "scene_requires_mods", "scene_macro_hash",
-            "runner", "started_at", "duration_s", "build", "build_dirty", "driver_version",
-            "cpu_name", "gpu_name", "gpu_vram_total_mb", "ram_total_mb", "os",
-            "avg_fps", "min_fps", "max_fps", "low_1pct_fps", "low_0_1pct_fps",
-            "frame_ms_p50", "frame_ms_p95", "frame_ms_p99",
-            "avg_cpu_process_percent", "peak_cpu_process_percent", "avg_cpu_system_percent",
-            "avg_vram_mb", "peak_vram_mb", "avg_ram_process_mb", "peak_ram_process_mb",
-            "hitch_count", "hitch_total_extra_ms", "worst_hitch_ms",
+            "id",
+            "scene_name",
+            "scene_starting_checkpoint",
+            "scene_requires_mods",
+            "scene_macro_hash",
+            "runner",
+            "started_at",
+            "duration_s",
+            "build",
+            "build_dirty",
+            "driver_version",
+            "cpu_name",
+            "gpu_name",
+            "gpu_vram_total_mb",
+            "ram_total_mb",
+            "os",
+            "avg_fps",
+            "min_fps",
+            "max_fps",
+            "low_1pct_fps",
+            "low_0_1pct_fps",
+            "frame_ms_p50",
+            "frame_ms_p95",
+            "frame_ms_p99",
+            "avg_cpu_process_percent",
+            "peak_cpu_process_percent",
+            "avg_cpu_system_percent",
+            "avg_vram_mb",
+            "peak_vram_mb",
+            "avg_ram_process_mb",
+            "peak_ram_process_mb",
+            "hitch_count",
+            "hitch_total_extra_ms",
+            "worst_hitch_ms",
         ])?;
         for r in history {
             writer.write_record([
@@ -423,7 +481,7 @@ pub(crate) fn validate_run_id(id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{make_run_id, validate_run_id, RunRecord, Stats};
+    use super::{RunRecord, Stats, make_run_id, validate_run_id};
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
     use crate::metrics::FrameSourceKind;
@@ -502,7 +560,10 @@ mod tests {
     fn run_record_round_trips_through_json() {
         let record = sample_record();
         let json = serde_json::to_string(&record).unwrap();
-        assert!(json.contains("\"runner\":\"vodka\""), "runner should be lowercase: {json}");
+        assert!(
+            json.contains("\"runner\":\"vodka\""),
+            "runner should be lowercase: {json}"
+        );
 
         let back: RunRecord = serde_json::from_str(&json).unwrap();
         assert_eq!(back.id, record.id);
@@ -551,7 +612,7 @@ mod tests {
         for name in [
             "Night Market Circuit",
             "Downtown Drive",
-            "!!!",           // slug collapses to empty → timestamp only
+            "!!!", // slug collapses to empty → timestamp only
             "a",
             "Port of Vice City — Night Cruise",
         ] {
@@ -564,20 +625,23 @@ mod tests {
     #[test]
     fn dangerous_ids_are_rejected() {
         for bad in [
-            "",             // empty
-            "..",           // parent dir
-            ".",            // the store root itself
-            "a..b",         // contains ".."
-            "..\\x",        // Windows traversal
-            "../x",         // POSIX traversal
-            "/etc",         // absolute POSIX
-            "C:\\Windows",  // absolute Windows
-            "C:foo",        // drive-relative Windows
-            "a\\b",         // backslash separator
-            "a\nb",         // control char (newline)
-            "a\0b",         // NUL
+            "",            // empty
+            "..",          // parent dir
+            ".",           // the store root itself
+            "a..b",        // contains ".."
+            "..\\x",       // Windows traversal
+            "../x",        // POSIX traversal
+            "/etc",        // absolute POSIX
+            "C:\\Windows", // absolute Windows
+            "C:foo",       // drive-relative Windows
+            "a\\b",        // backslash separator
+            "a\nb",        // control char (newline)
+            "a\0b",        // NUL
         ] {
-            assert!(validate_run_id(bad).is_err(), "id {bad:?} should be rejected");
+            assert!(
+                validate_run_id(bad).is_err(),
+                "id {bad:?} should be rejected"
+            );
         }
     }
 
@@ -590,7 +654,10 @@ mod tests {
             "run_abc123",
             "some-imported_id-deadbeef",
         ] {
-            assert!(validate_run_id(good).is_ok(), "id {good:?} should be accepted");
+            assert!(
+                validate_run_id(good).is_ok(),
+                "id {good:?} should be accepted"
+            );
         }
     }
 }

@@ -138,7 +138,9 @@ impl AbTestStore {
     /// folder without a parseable `ab.json` is skipped, not an error — the
     /// store root may hold stray folders.
     pub fn list(&self) -> Vec<AbTest> {
-        let Ok(entries) = std::fs::read_dir(&self.root) else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return Vec::new();
+        };
         let mut tests: Vec<AbTest> = entries
             .filter_map(|e| e.ok())
             .map(|e| e.path().join("ab.json"))
@@ -256,7 +258,11 @@ fn median(values: &[f64]) -> f64 {
 /// `pub(crate)` so the capture-time fairness check in `App::start_benchmark`
 /// uses the exact same diff rule as the verdict.
 pub(crate) fn settings_diff(a: &Values, b: &Values, ignore: Option<&str>) -> Vec<String> {
-    let keys: BTreeSet<&str> = a.keys().map(String::as_str).chain(b.keys().map(String::as_str)).collect();
+    let keys: BTreeSet<&str> = a
+        .keys()
+        .map(String::as_str)
+        .chain(b.keys().map(String::as_str))
+        .collect();
     keys.into_iter()
         .filter(|k| ignore != Some(*k))
         .filter(|k| a.get(*k) != b.get(*k))
@@ -293,7 +299,12 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                 && r.scene_starting_checkpoint == test.scene_starting_checkpoint
         })
         .filter(|r| match test.axis {
-            AbAxis::Settings => settings_diff(&r.settings_snapshot, &test.settings_snapshot, test.target_setting.as_deref()).is_empty(),
+            AbAxis::Settings => settings_diff(
+                &r.settings_snapshot,
+                &test.settings_snapshot,
+                test.target_setting.as_deref(),
+            )
+            .is_empty(),
             _ => true,
         })
         .collect::<Vec<_>>();
@@ -302,10 +313,26 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
     let mut fairness: Vec<FairnessItem> = Vec::new();
 
     if tagged.is_empty() {
-        fairness.push(FairnessItem { ok: true, label: "Scene".to_string(), detail: "No runs recorded yet.".to_string() });
-        fairness.push(FairnessItem { ok: true, label: "Settings".to_string(), detail: "No runs recorded yet.".to_string() });
-        fairness.push(FairnessItem { ok: true, label: "Hardware".to_string(), detail: "No runs recorded yet.".to_string() });
-        fairness.push(FairnessItem { ok: true, label: "Driver".to_string(), detail: "No runs recorded yet.".to_string() });
+        fairness.push(FairnessItem {
+            ok: true,
+            label: "Scene".to_string(),
+            detail: "No runs recorded yet.".to_string(),
+        });
+        fairness.push(FairnessItem {
+            ok: true,
+            label: "Settings".to_string(),
+            detail: "No runs recorded yet.".to_string(),
+        });
+        fairness.push(FairnessItem {
+            ok: true,
+            label: "Hardware".to_string(),
+            detail: "No runs recorded yet.".to_string(),
+        });
+        fairness.push(FairnessItem {
+            ok: true,
+            label: "Driver".to_string(),
+            detail: "No runs recorded yet.".to_string(),
+        });
     } else {
         // Scene: name + macro hash + starting checkpoint must all match.
         let scene_bad: Vec<String> = tagged
@@ -323,7 +350,11 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             detail: if scene_bad.is_empty() {
                 format!("All {} run(s) replay the pinned scene.", tagged.len())
             } else {
-                format!("{} run(s) replay a different scene or checkpoint and are excluded: {}.", scene_bad.len(), scene_bad.join(", "))
+                format!(
+                    "{} run(s) replay a different scene or checkpoint and are excluded: {}.",
+                    scene_bad.len(),
+                    scene_bad.join(", ")
+                )
             },
         });
 
@@ -334,7 +365,11 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             AbAxis::Settings => {
                 let mut details: Vec<String> = Vec::new();
                 for r in &tagged {
-                    let diff = settings_diff(&r.settings_snapshot, &test.settings_snapshot, test.target_setting.as_deref());
+                    let diff = settings_diff(
+                        &r.settings_snapshot,
+                        &test.settings_snapshot,
+                        test.target_setting.as_deref(),
+                    );
                     if !diff.is_empty() {
                         details.push(format!("{} ({})", r.id, diff.join(", ")));
                     }
@@ -343,9 +378,18 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                     ok: details.is_empty(),
                     label: "Settings".to_string(),
                     detail: if details.is_empty() {
-                        format!("All runs match the pinned settings{}.", test.target_setting.as_deref().map(|t| format!(" except the target \"{t}\"")).unwrap_or_default())
+                        format!(
+                            "All runs match the pinned settings{}.",
+                            test.target_setting
+                                .as_deref()
+                                .map(|t| format!(" except the target \"{t}\""))
+                                .unwrap_or_default()
+                        )
                     } else {
-                        format!("Run(s) differ outside the target setting and are excluded: {}.", details.join("; "))
+                        format!(
+                            "Run(s) differ outside the target setting and are excluded: {}.",
+                            details.join("; ")
+                        )
                     },
                 });
             }
@@ -363,7 +407,10 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                     detail: if details.is_empty() {
                         "All runs match the pinned settings.".to_string()
                     } else {
-                        format!("Run(s) carry settings drift (warn-level on a Build axis): {}.", details.join("; "))
+                        format!(
+                            "Run(s) carry settings drift (warn-level on a Build axis): {}.",
+                            details.join("; ")
+                        )
                     },
                 });
             }
@@ -372,7 +419,10 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
         // Hardware: CPU/GPU name drift is warn-level.
         let hw_bad: Vec<String> = tagged
             .iter()
-            .filter(|r| r.hardware.cpu_name != test.hardware.cpu_name || r.hardware.gpu_name != test.hardware.gpu_name)
+            .filter(|r| {
+                r.hardware.cpu_name != test.hardware.cpu_name
+                    || r.hardware.gpu_name != test.hardware.gpu_name
+            })
             .map(|r| r.id.clone())
             .collect();
         fairness.push(FairnessItem {
@@ -381,7 +431,10 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             detail: if hw_bad.is_empty() {
                 "All runs were taken on the pinned machine.".to_string()
             } else {
-                format!("Run(s) {} were taken on different hardware (warn-level).", hw_bad.join(", "))
+                format!(
+                    "Run(s) {} were taken on different hardware (warn-level).",
+                    hw_bad.join(", ")
+                )
             },
         });
 
@@ -397,14 +450,20 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             detail: if drv_bad.is_empty() {
                 "All runs report the pinned driver version.".to_string()
             } else {
-                format!("Run(s) {} report a different driver version (warn-level).", drv_bad.join(", "))
+                format!(
+                    "Run(s) {} report a different driver version (warn-level).",
+                    drv_bad.join(", ")
+                )
             },
         });
     }
 
     // ── Per-arm aggregation ──────────────────────────────────────────────
     let arm_summary = |arm: &AbArm| -> ArmSummary {
-        let mine = eligible.iter().filter(|r| r.arm_id.as_deref() == Some(arm.arm_id.as_str())).collect::<Vec<_>>();
+        let mine = eligible
+            .iter()
+            .filter(|r| r.arm_id.as_deref() == Some(arm.arm_id.as_str()))
+            .collect::<Vec<_>>();
         let avg: Vec<f64> = mine.iter().map(|r| r.stats.avg_fps).collect();
         let low: Vec<f64> = mine.iter().map(|r| r.stats.low_1pct_fps).collect();
         let p95: Vec<f64> = mine.iter().map(|r| r.stats.frame_ms_p95).collect();
@@ -415,8 +474,16 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             is_control: arm.arm_id == test.control_arm_id,
             run_count: mine.len(),
             avg_fps_median: median(&avg),
-            avg_fps_min: if avg.is_empty() { 0.0 } else { avg.iter().cloned().fold(f64::INFINITY, f64::min) },
-            avg_fps_max: if avg.is_empty() { 0.0 } else { avg.iter().cloned().fold(f64::NEG_INFINITY, f64::max) },
+            avg_fps_min: if avg.is_empty() {
+                0.0
+            } else {
+                avg.iter().cloned().fold(f64::INFINITY, f64::min)
+            },
+            avg_fps_max: if avg.is_empty() {
+                0.0
+            } else {
+                avg.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+            },
             low_1pct_median: median(&low),
             frame_ms_p95_median: median(&p95),
             hitch_count_median: median(&hitches),
@@ -446,31 +513,62 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
         let (call, avg_delta, pct, low_delta, p95_delta, summary) = match (control, arm.run_count) {
             (Some(c), n) if c.run_count == 0 || n == 0 => (
                 VerdictCall::InsufficientData,
-                0.0, 0.0, 0.0, 0.0,
-                if n == 0 { "No runs recorded for this arm yet.".to_string() } else { "The control arm has no runs yet — nothing to compare against.".to_string() },
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                if n == 0 {
+                    "No runs recorded for this arm yet.".to_string()
+                } else {
+                    "The control arm has no runs yet — nothing to compare against.".to_string()
+                },
             ),
             (Some(c), _) => {
                 let delta = arm.avg_fps_median - c.avg_fps_median;
-                let pct = if c.avg_fps_median > 0.0 { delta / c.avg_fps_median * 100.0 } else { 0.0 };
+                let pct = if c.avg_fps_median > 0.0 {
+                    delta / c.avg_fps_median * 100.0
+                } else {
+                    0.0
+                };
                 let low = arm.low_1pct_median - c.low_1pct_median;
                 let p95 = arm.frame_ms_p95_median - c.frame_ms_p95_median;
-                if spreads_overlap(arm.avg_fps_min, arm.avg_fps_max, c.avg_fps_min, c.avg_fps_max) {
+                if spreads_overlap(
+                    arm.avg_fps_min,
+                    arm.avg_fps_max,
+                    c.avg_fps_min,
+                    c.avg_fps_max,
+                ) {
                     (
                         VerdictCall::WithinNoise,
-                        delta, pct, low, p95,
-                        format!("{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (spreads overlap).", arm.label, c.label, delta, pct),
+                        delta,
+                        pct,
+                        low,
+                        p95,
+                        format!(
+                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (spreads overlap).",
+                            arm.label, c.label, delta, pct
+                        ),
                     )
                 } else {
                     (
                         VerdictCall::LikelyReal,
-                        delta, pct, low, p95,
-                        format!("{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (spreads don't overlap).", arm.label, c.label, delta, pct),
+                        delta,
+                        pct,
+                        low,
+                        p95,
+                        format!(
+                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (spreads don't overlap).",
+                            arm.label, c.label, delta, pct
+                        ),
                     )
                 }
             }
             (None, _) => (
                 VerdictCall::InsufficientData,
-                0.0, 0.0, 0.0, 0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
                 "No control arm in this session — add one to get deltas.".to_string(),
             ),
         };
@@ -513,12 +611,14 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_verdict, make_ab_id, median, settings_diff, AbArm, AbAxis, AbTest, AbTestStore};
+    use super::{
+        AbArm, AbAxis, AbTest, AbTestStore, compute_verdict, make_ab_id, median, settings_diff,
+    };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
     use crate::metrics::FrameSourceKind;
-    use crate::runner::Runner;
     use crate::run_record::Stats;
+    use crate::runner::Runner;
 
     fn hardware() -> HardwareInfo {
         HardwareInfo {
@@ -535,7 +635,13 @@ mod tests {
 
     /// A run tagged with the session and arm, with the given avg-FPS and
     /// spread endpoints (min/max are the same value here unless overridden).
-    fn tagged_run(test: &AbTest, arm_id: &str, avg_fps: f64, min_fps: f64, max_fps: f64) -> crate::run_record::RunRecord {
+    fn tagged_run(
+        test: &AbTest,
+        arm_id: &str,
+        avg_fps: f64,
+        min_fps: f64,
+        max_fps: f64,
+    ) -> crate::run_record::RunRecord {
         crate::run_record::RunRecord {
             id: format!("2026-12-17_120000_{arm_id}"),
             scene_name: test.scene_name.clone(),
@@ -601,8 +707,14 @@ mod tests {
             hardware: hardware(),
             driver_version: Some("GeForce 566.36".to_string()),
             arms: vec![
-                AbArm { arm_id: "a".to_string(), label: "Build A".to_string() },
-                AbArm { arm_id: "b".to_string(), label: "Build B".to_string() },
+                AbArm {
+                    arm_id: "a".to_string(),
+                    label: "Build A".to_string(),
+                },
+                AbArm {
+                    arm_id: "b".to_string(),
+                    label: "Build B".to_string(),
+                },
             ],
             control_arm_id: "a".to_string(),
             repetitions: 2,
@@ -697,7 +809,11 @@ mod tests {
             stray,
         ];
         let verdict = compute_verdict(&test, &runs);
-        let scene = verdict.fairness.iter().find(|f| f.label == "Scene").unwrap();
+        let scene = verdict
+            .fairness
+            .iter()
+            .find(|f| f.label == "Scene")
+            .unwrap();
         assert!(!scene.ok);
         assert!(scene.detail.contains("excluded"));
         // The stray run is excluded from arm B's aggregation.
@@ -711,25 +827,56 @@ mod tests {
         test.target_setting = Some("shadow_quality".to_string());
         // Arm B ran with the target setting changed — that's the experiment.
         let mut b_run = tagged_run(&test, "b", 70.0, 68.0, 72.0);
-        b_run.settings_snapshot.insert("shadow_quality".to_string(), "ultra".to_string());
+        b_run
+            .settings_snapshot
+            .insert("shadow_quality".to_string(), "ultra".to_string());
         let runs = vec![
             tagged_run(&test, "a", 60.0, 58.0, 62.0),
             tagged_run(&test, "a", 61.0, 59.0, 63.0),
             b_run,
         ];
         let verdict = compute_verdict(&test, &runs);
-        let settings = verdict.fairness.iter().find(|f| f.label == "Settings").unwrap();
-        assert!(settings.ok, "target-setting change must be allowed: {}", settings.detail);
-        assert_eq!(verdict.arms.iter().find(|a| a.arm_id == "b").unwrap().run_count, 1);
+        let settings = verdict
+            .fairness
+            .iter()
+            .find(|f| f.label == "Settings")
+            .unwrap();
+        assert!(
+            settings.ok,
+            "target-setting change must be allowed: {}",
+            settings.detail
+        );
+        assert_eq!(
+            verdict
+                .arms
+                .iter()
+                .find(|a| a.arm_id == "b")
+                .unwrap()
+                .run_count,
+            1
+        );
 
         // A run that also drifted a NON-target setting is excluded and flagged.
         let mut bad = tagged_run(&test, "b", 75.0, 73.0, 77.0);
-        bad.settings_snapshot.insert("resolution".to_string(), "2560x1440".to_string());
+        bad.settings_snapshot
+            .insert("resolution".to_string(), "2560x1440".to_string());
         let runs2 = vec![tagged_run(&test, "a", 60.0, 58.0, 62.0), bad];
         let verdict2 = compute_verdict(&test, &runs2);
-        let settings2 = verdict2.fairness.iter().find(|f| f.label == "Settings").unwrap();
+        let settings2 = verdict2
+            .fairness
+            .iter()
+            .find(|f| f.label == "Settings")
+            .unwrap();
         assert!(!settings2.ok);
-        assert_eq!(verdict2.arms.iter().find(|a| a.arm_id == "b").unwrap().run_count, 0);
+        assert_eq!(
+            verdict2
+                .arms
+                .iter()
+                .find(|a| a.arm_id == "b")
+                .unwrap()
+                .run_count,
+            0
+        );
     }
 
     #[test]
@@ -762,7 +909,10 @@ mod tests {
     fn make_ab_id_output_is_always_valid() {
         for name in ["Build Compare", "RT off", "!!!", "a"] {
             let id = make_ab_id(name);
-            assert!(crate::run_record::validate_run_id(&id).is_ok(), "id {id:?} should be valid");
+            assert!(
+                crate::run_record::validate_run_id(&id).is_ok(),
+                "id {id:?} should be valid"
+            );
         }
     }
 
@@ -837,35 +987,124 @@ mod tests {
         }
 
         let raw = include_str!("../../frontend/src/test-vectors/verdict-vectors.json");
-        let vectors: Vectors = serde_json::from_str(raw).expect("shared verdict vectors must parse");
-        assert!(!vectors.cases.is_empty(), "the shared vector file must not be empty");
+        let vectors: Vectors =
+            serde_json::from_str(raw).expect("shared verdict vectors must parse");
+        assert!(
+            !vectors.cases.is_empty(),
+            "the shared vector file must not be empty"
+        );
 
         for case in &vectors.cases {
             let verdict = compute_verdict(&case.input.test, &case.input.runs);
 
-            assert_eq!(verdict.arms.len(), case.expected.arms.len(), "case {}: arm count", case.name);
+            assert_eq!(
+                verdict.arms.len(),
+                case.expected.arms.len(),
+                "case {}: arm count",
+                case.name
+            );
             for (arm, exp) in verdict.arms.iter().zip(&case.expected.arms) {
                 assert_eq!(arm.arm_id, exp.arm_id, "case {}: arm order", case.name);
-                assert_eq!(arm.run_count, exp.run_count, "case {}: arm {} run_count", case.name, exp.arm_id);
-                assert!(near(arm.avg_fps_median, exp.avg_fps_median), "case {}: arm {} avg_fps_median: {} != {}", case.name, exp.arm_id, arm.avg_fps_median, exp.avg_fps_median);
-                assert!(near(arm.low_1pct_median, exp.low_1pct_median), "case {}: arm {} low_1pct_median: {} != {}", case.name, exp.arm_id, arm.low_1pct_median, exp.low_1pct_median);
-                assert!(near(arm.frame_ms_p95_median, exp.frame_ms_p95_median), "case {}: arm {} frame_ms_p95_median: {} != {}", case.name, exp.arm_id, arm.frame_ms_p95_median, exp.frame_ms_p95_median);
-                assert!(near(arm.hitch_count_median, exp.hitch_count_median), "case {}: arm {} hitch_count_median: {} != {}", case.name, exp.arm_id, arm.hitch_count_median, exp.hitch_count_median);
+                assert_eq!(
+                    arm.run_count, exp.run_count,
+                    "case {}: arm {} run_count",
+                    case.name, exp.arm_id
+                );
+                assert!(
+                    near(arm.avg_fps_median, exp.avg_fps_median),
+                    "case {}: arm {} avg_fps_median: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    arm.avg_fps_median,
+                    exp.avg_fps_median
+                );
+                assert!(
+                    near(arm.low_1pct_median, exp.low_1pct_median),
+                    "case {}: arm {} low_1pct_median: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    arm.low_1pct_median,
+                    exp.low_1pct_median
+                );
+                assert!(
+                    near(arm.frame_ms_p95_median, exp.frame_ms_p95_median),
+                    "case {}: arm {} frame_ms_p95_median: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    arm.frame_ms_p95_median,
+                    exp.frame_ms_p95_median
+                );
+                assert!(
+                    near(arm.hitch_count_median, exp.hitch_count_median),
+                    "case {}: arm {} hitch_count_median: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    arm.hitch_count_median,
+                    exp.hitch_count_median
+                );
             }
 
-            assert_eq!(verdict.deltas.len(), case.expected.deltas.len(), "case {}: delta count", case.name);
+            assert_eq!(
+                verdict.deltas.len(),
+                case.expected.deltas.len(),
+                "case {}: delta count",
+                case.name
+            );
             for (delta, exp) in verdict.deltas.iter().zip(&case.expected.deltas) {
                 assert_eq!(delta.arm_id, exp.arm_id, "case {}: delta order", case.name);
-                assert_eq!(call_name(&delta.call), exp.call, "case {}: arm {} call", case.name, exp.arm_id);
-                assert!(near(delta.avg_fps_delta, exp.avg_fps_delta), "case {}: arm {} avg_fps_delta: {} != {}", case.name, exp.arm_id, delta.avg_fps_delta, exp.avg_fps_delta);
-                assert!(near(delta.avg_fps_delta_pct, exp.avg_fps_delta_pct), "case {}: arm {} avg_fps_delta_pct: {} != {}", case.name, exp.arm_id, delta.avg_fps_delta_pct, exp.avg_fps_delta_pct);
-                assert!(near(delta.low_1pct_delta, exp.low_1pct_delta), "case {}: arm {} low_1pct_delta: {} != {}", case.name, exp.arm_id, delta.low_1pct_delta, exp.low_1pct_delta);
-                assert!(near(delta.frame_ms_p95_delta, exp.frame_ms_p95_delta), "case {}: arm {} frame_ms_p95_delta: {} != {}", case.name, exp.arm_id, delta.frame_ms_p95_delta, exp.frame_ms_p95_delta);
+                assert_eq!(
+                    call_name(&delta.call),
+                    exp.call,
+                    "case {}: arm {} call",
+                    case.name,
+                    exp.arm_id
+                );
+                assert!(
+                    near(delta.avg_fps_delta, exp.avg_fps_delta),
+                    "case {}: arm {} avg_fps_delta: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    delta.avg_fps_delta,
+                    exp.avg_fps_delta
+                );
+                assert!(
+                    near(delta.avg_fps_delta_pct, exp.avg_fps_delta_pct),
+                    "case {}: arm {} avg_fps_delta_pct: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    delta.avg_fps_delta_pct,
+                    exp.avg_fps_delta_pct
+                );
+                assert!(
+                    near(delta.low_1pct_delta, exp.low_1pct_delta),
+                    "case {}: arm {} low_1pct_delta: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    delta.low_1pct_delta,
+                    exp.low_1pct_delta
+                );
+                assert!(
+                    near(delta.frame_ms_p95_delta, exp.frame_ms_p95_delta),
+                    "case {}: arm {} frame_ms_p95_delta: {} != {}",
+                    case.name,
+                    exp.arm_id,
+                    delta.frame_ms_p95_delta,
+                    exp.frame_ms_p95_delta
+                );
             }
 
-            assert_eq!(verdict.fairness.len(), case.expected.fairness_ok.len(), "case {}: fairness item count", case.name);
+            assert_eq!(
+                verdict.fairness.len(),
+                case.expected.fairness_ok.len(),
+                "case {}: fairness item count",
+                case.name
+            );
             for (item, ok) in verdict.fairness.iter().zip(&case.expected.fairness_ok) {
-                assert_eq!(item.ok, *ok, "case {}: fairness '{}' ok", case.name, item.label);
+                assert_eq!(
+                    item.ok, *ok,
+                    "case {}: fairness '{}' ok",
+                    case.name, item.label
+                );
             }
         }
     }

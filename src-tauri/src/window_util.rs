@@ -9,7 +9,9 @@
 
 use windows::Win32::{
     Foundation::{HWND, LPARAM},
-    UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, SetForegroundWindow},
+    UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, SetForegroundWindow,
+    },
 };
 use windows::core::BOOL;
 
@@ -41,7 +43,10 @@ pub fn find_window_for_pid(pid: u32) -> Option<isize> {
     // pointer we pass as `lparam`, and does so only while this call is on
     // the stack.
     unsafe {
-        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut state as *mut FindState as isize));
+        let _ = EnumWindows(
+            Some(enum_proc),
+            LPARAM(&mut state as *mut FindState as isize),
+        );
     }
     state.found
 }
@@ -101,7 +106,11 @@ mod tests {
 
     #[test]
     fn parses_the_vodka_caption_suffix() {
-        let (fps, ms) = parse_caption_stats("VODKA | larp 87.2 fps 11.4 ms/frame 412 draws/frame", "| larp ").unwrap();
+        let (fps, ms) = parse_caption_stats(
+            "VODKA | larp 87.2 fps 11.4 ms/frame 412 draws/frame",
+            "| larp ",
+        )
+        .unwrap();
         assert!((fps - 87.2).abs() < 1e-9);
         assert!((ms - 11.4).abs() < 1e-9);
     }
@@ -119,7 +128,11 @@ mod tests {
 
     #[test]
     fn the_dev_build_token_is_skipped_too() {
-        let (fps, _) = parse_caption_stats("Game | LarpCity dev 60 fps 16.6 ms/frame 300 draws/frame", "| LarpCity ").unwrap();
+        let (fps, _) = parse_caption_stats(
+            "Game | LarpCity dev 60 fps 16.6 ms/frame 300 draws/frame",
+            "| LarpCity ",
+        )
+        .unwrap();
         assert!((fps - 60.0).abs() < 1e-9);
     }
 

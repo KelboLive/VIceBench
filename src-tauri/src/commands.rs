@@ -19,7 +19,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     ab_test::{AbArm, AbAxis, AbTest, AbVerdict, ActiveAb},
-    app::{App, AppConfig, HudConfig, HudCorner, apply_checkpoint, CheckpointApply, MessageKind},
+    app::{App, AppConfig, CheckpointApply, HudConfig, HudCorner, MessageKind, apply_checkpoint},
     dxgi_vram::AdapterInfo,
     hardware::HardwareInfo,
     input_macro::{Macro, SceneState},
@@ -28,7 +28,9 @@ use crate::{
     runner::Runner,
     scene_templates::SCENE_TEMPLATES,
     settings_ini::{self, SettingView, Values, When},
-    telemetry::{AutoApply, OnboardingState, PendingSummary, RecordingStatus, RunStatus, SuiteStatus, Toast},
+    telemetry::{
+        AutoApply, OnboardingState, PendingSummary, RecordingStatus, RunStatus, SuiteStatus, Toast,
+    },
 };
 
 /// The shared application state, behind a mutex: every command locks it,
@@ -341,8 +343,14 @@ fn snapshot(app: &App) -> AppState {
         suite: suite_status(app),
         checkpoint_pending: app.checkpoint_confirm_pending,
         auto_apply: app.scene_state_auto_apply_result.as_ref().map(|r| match r {
-            Ok(()) => AutoApply { applied: true, error: None },
-            Err(reason) => AutoApply { applied: false, error: Some(reason.clone()) },
+            Ok(()) => AutoApply {
+                applied: true,
+                error: None,
+            },
+            Err(reason) => AutoApply {
+                applied: false,
+                error: Some(reason.clone()),
+            },
         }),
         checkpoint_settle_remaining_s: checkpoint_settle_remaining(app),
         run: app.active_run.as_ref().map(run_status),
@@ -362,10 +370,10 @@ fn snapshot(app: &App) -> AppState {
         plugin_overlay_on: app.plugin_overlay_on,
         build_label: app.build_label.clone(),
         driver_label: app.driver_label.clone(),
-        message: app
-            .message
-            .as_ref()
-            .map(|(text, kind, _)| Toast { text: text.clone(), kind: *kind }),
+        message: app.message.as_ref().map(|(text, kind, _)| Toast {
+            text: text.clone(),
+            kind: *kind,
+        }),
     }
 }
 
@@ -381,12 +389,24 @@ fn setting_row(s: &SettingView) -> SettingRow {
         choices: s
             .choices
             .iter()
-            .map(|c| ChoiceRow { text: c.text, value: c.value })
+            .map(|c| ChoiceRow {
+                text: c.text,
+                value: c.value,
+            })
             .collect(),
         when: match s.when {
-            When::Now => WhenRow { kind: "now", reason: None },
-            When::Reset => WhenRow { kind: "reset", reason: None },
-            When::Start(reason) => WhenRow { kind: "start", reason: Some(reason.to_string()) },
+            When::Now => WhenRow {
+                kind: "now",
+                reason: None,
+            },
+            When::Reset => WhenRow {
+                kind: "reset",
+                reason: None,
+            },
+            When::Start(reason) => WhenRow {
+                kind: "start",
+                reason: Some(reason.to_string()),
+            },
         },
         env: s.env.map(str::to_string),
     }
@@ -423,7 +443,11 @@ fn suite_status(app: &App) -> SuiteStatus {
         total: SCENE_TEMPLATES.len(),
         current_scene: app
             .suite_active
-            .then(|| app.selected_scene.and_then(|i| app.scenes.get(i)).map(|(_, m)| m.name.clone()))
+            .then(|| {
+                app.selected_scene
+                    .and_then(|i| app.scenes.get(i))
+                    .map(|(_, m)| m.name.clone())
+            })
             .flatten(),
     }
 }
@@ -524,7 +548,11 @@ pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState,
 /// (Tauri maps camelCase → snake_case); refusals come back as `Err` so the
 /// Scenes tab's `commit` helper surfaces them as an error toast.
 #[tauri::command]
-pub fn rename_scene(app: State<'_, SharedApp>, old_name: String, new_name: String) -> Result<AppState, String> {
+pub fn rename_scene(
+    app: State<'_, SharedApp>,
+    old_name: String,
+    new_name: String,
+) -> Result<AppState, String> {
     let new_name = new_name.trim().to_string();
     if new_name.is_empty() {
         return Err("Name it before renaming.".to_string());
@@ -534,7 +562,9 @@ pub fn rename_scene(app: State<'_, SharedApp>, old_name: String, new_name: Strin
     // while a benchmark, replay or recording is driving the game (same busy
     // gate as the preview/start guards above).
     if guard.active_run.is_some() || guard.input.is_playing() || guard.input.is_recording() {
-        return Err("A benchmark, replay or recording is in progress — let it finish first.".to_string());
+        return Err(
+            "A benchmark, replay or recording is in progress — let it finish first.".to_string(),
+        );
     }
     // Locate the scene by its current name; the frontend sends the name it
     // rendered, so a stale snapshot (scene deleted elsewhere) lands here as
@@ -549,7 +579,10 @@ pub fn rename_scene(app: State<'_, SharedApp>, old_name: String, new_name: Strin
     // Same sanitizing rules `Macro::save` uses, so the new file name can't
     // escape the scenes folder or carry path-unsafe characters.
     let new_stem = crate::input_macro::sanitize_filename(&new_name);
-    let new_path = guard.config.scenes_dir_abs().join(format!("{new_stem}.vmacro.json"));
+    let new_path = guard
+        .config
+        .scenes_dir_abs()
+        .join(format!("{new_stem}.vmacro.json"));
     if new_path.exists() {
         return Err(format!("A scene named {new_name} already exists."));
     }
@@ -571,7 +604,10 @@ pub fn rename_scene(app: State<'_, SharedApp>, old_name: String, new_name: Strin
 }
 
 #[tauri::command]
-pub fn select_template(app: State<'_, SharedApp>, index: Option<usize>) -> Result<AppState, String> {
+pub fn select_template(
+    app: State<'_, SharedApp>,
+    index: Option<usize>,
+) -> Result<AppState, String> {
     mutate(&app, |a| {
         a.selected_template = index;
     })
@@ -595,7 +631,10 @@ pub fn save_pending_scene(app: State<'_, SharedApp>, name: String) -> Result<App
                 a.refresh_scenes();
                 a.notify("Scene saved.", MessageKind::Info);
             }
-            Err(e) => a.notify(format!("Couldn't save the scene: {e:#}"), MessageKind::Error),
+            Err(e) => a.notify(
+                format!("Couldn't save the scene: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     })
 }
@@ -635,7 +674,10 @@ pub fn set_pending_checkpoint(app: State<'_, SharedApp>, name: String) -> Result
 /// Stage the pending scene's required third-party tools (the frontend splits
 /// the comma-joined field and drops empties; e.g. ["Kerosene"]).
 #[tauri::command]
-pub fn set_pending_requires(app: State<'_, SharedApp>, mods: Vec<String>) -> Result<AppState, String> {
+pub fn set_pending_requires(
+    app: State<'_, SharedApp>,
+    mods: Vec<String>,
+) -> Result<AppState, String> {
     mutate(&app, |a| {
         if let Some(pending) = &mut a.pending_macro {
             pending.requires_mods = mods;
@@ -665,7 +707,10 @@ pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
         // instead of clobbering the running recording (same busy-gate style
         // as the benchmark/replay guards above).
         if !a.input.start_recording() {
-            a.notify("A recording is already in progress — stop it first.", MessageKind::Warn);
+            a.notify(
+                "A recording is already in progress — stop it first.",
+                MessageKind::Warn,
+            );
         }
     })
 }
@@ -683,7 +728,10 @@ pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
         }
         a.pending_macro = Some(macro_);
         a.apply_selected_template();
-        a.notify("Recording stopped — name and save it here.", MessageKind::Info);
+        a.notify(
+            "Recording stopped — name and save it here.",
+            MessageKind::Info,
+        );
     })
 }
 
@@ -697,13 +745,22 @@ pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
         // by a benchmark or another preview — two player threads would inject
         // the same keys at once.
         if a.active_run.is_some() || a.input.is_playing() {
-            a.notify("A benchmark or replay is already running — let it finish first.", MessageKind::Warn);
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
             return;
         }
         if a.monitor.is_attached() {
-            let hwnd = a.monitor.pid().and_then(crate::window_util::find_window_for_pid);
+            let hwnd = a
+                .monitor
+                .pid()
+                .and_then(crate::window_util::find_window_for_pid);
             if let Err(e) = a.input.play(pending, a.config.pre_roll(), None, hwnd) {
-                a.notify(format!("Could not start the preview replay: {e:#}"), MessageKind::Error);
+                a.notify(
+                    format!("Could not start the preview replay: {e:#}"),
+                    MessageKind::Error,
+                );
                 return;
             }
             a.notify(
@@ -751,20 +808,21 @@ pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
     };
     // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
     let captured = crate::vicehook_plugin::get_position(&dir);
-    mutate(&app, |a| {
-        match captured {
-            Ok((x, y, z, heading)) => {
-                if let Some(pending) = &mut a.pending_macro {
-                    let state = pending.scene_state.get_or_insert_with(Default::default);
-                    state.x = x;
-                    state.y = y;
-                    state.z = z;
-                    state.heading = heading;
-                }
-                a.notify("Position captured.", MessageKind::Info);
+    mutate(&app, |a| match captured {
+        Ok((x, y, z, heading)) => {
+            if let Some(pending) = &mut a.pending_macro {
+                let state = pending.scene_state.get_or_insert_with(Default::default);
+                state.x = x;
+                state.y = y;
+                state.z = z;
+                state.heading = heading;
             }
-            Err(e) => a.notify(format!("Couldn't capture position: {e:#}"), MessageKind::Error),
+            a.notify("Position captured.", MessageKind::Info);
         }
+        Err(e) => a.notify(
+            format!("Couldn't capture position: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 
@@ -781,16 +839,20 @@ pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
         });
     };
     let captured = crate::vicehook_plugin::get_weapon(&dir);
-    mutate(&app, |a| {
-        match captured {
-            Ok(hash) => {
-                if let Some(pending) = &mut a.pending_macro {
-                    pending.scene_state.get_or_insert_with(Default::default).weapon_hash = Some(hash);
-                }
-                a.notify("Weapon captured.", MessageKind::Info);
+    mutate(&app, |a| match captured {
+        Ok(hash) => {
+            if let Some(pending) = &mut a.pending_macro {
+                pending
+                    .scene_state
+                    .get_or_insert_with(Default::default)
+                    .weapon_hash = Some(hash);
             }
-            Err(e) => a.notify(format!("Couldn't capture weapon: {e:#}"), MessageKind::Error),
+            a.notify("Weapon captured.", MessageKind::Info);
         }
+        Err(e) => a.notify(
+            format!("Couldn't capture weapon: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 
@@ -807,11 +869,17 @@ pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
         match crate::kerosene_addon_plugin::capture_vehicle(&dir) {
             Ok(key) => {
                 if let Some(pending) = &mut a.pending_macro {
-                    pending.scene_state.get_or_insert_with(Default::default).vehicle_model_key = Some(key);
+                    pending
+                        .scene_state
+                        .get_or_insert_with(Default::default)
+                        .vehicle_model_key = Some(key);
                 }
                 a.notify("Vehicle captured.", MessageKind::Info);
             }
-            Err(e) => a.notify(format!("Couldn't capture vehicle: {e:#}"), MessageKind::Error),
+            Err(e) => a.notify(
+                format!("Couldn't capture vehicle: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     })
 }
@@ -829,15 +897,16 @@ pub fn clear_scene_state(app: State<'_, SharedApp>) -> Result<AppState, String> 
 /// frozen weather, clear wanted level, god mode) — everything "Capture"
 /// can't read back from the game.
 #[tauri::command]
-pub fn update_scene_state(app: State<'_, SharedApp>, state: SceneState) -> Result<AppState, String> {
-    mutate(&app, |a| {
-        match &mut a.pending_macro {
-            Some(pending) => pending.scene_state = Some(state),
-            None => a.notify(
-                "Nothing to edit — start a recording first, then set its starting state.",
-                MessageKind::Warn,
-            ),
-        }
+pub fn update_scene_state(
+    app: State<'_, SharedApp>,
+    state: SceneState,
+) -> Result<AppState, String> {
+    mutate(&app, |a| match &mut a.pending_macro {
+        Some(pending) => pending.scene_state = Some(state),
+        None => a.notify(
+            "Nothing to edit — start a recording first, then set its starting state.",
+            MessageKind::Warn,
+        ),
     })
 }
 
@@ -863,7 +932,12 @@ pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppStat
     };
     if let Some(dir) = dir {
         if let Err(e) = crate::vicehook_plugin::set_overlay(&dir, on) {
-            let _ = mutate(&app, |a| a.notify(format!("Couldn't reach ViceBenchNatives: {e:#}"), MessageKind::Error));
+            let _ = mutate(&app, |a| {
+                a.notify(
+                    format!("Couldn't reach ViceBenchNatives: {e:#}"),
+                    MessageKind::Error,
+                )
+            });
         }
     }
     snapshot_only(&app)
@@ -898,7 +972,10 @@ pub fn request_start_benchmark(app: State<'_, SharedApp>) -> Result<AppState, St
     let plan = {
         let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
         if guard.active_run.is_some() || guard.input.is_playing() {
-            guard.notify("A benchmark or replay is already running — let it finish first.", MessageKind::Warn);
+            guard.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
             Plan::Busy
         } else {
             let checkpoint = guard
@@ -944,7 +1021,10 @@ pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String>
         // the time a person clicks it, the previous scene's player thread has
         // exited, so the suite's checkpointed path still passes the gate.
         if a.active_run.is_some() || a.input.is_playing() {
-            a.notify("A benchmark or replay is already running — let it finish first.", MessageKind::Warn);
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
             return;
         }
         // Only meaningful while the "in position?" gate is actually armed — a
@@ -956,7 +1036,10 @@ pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String>
         // plugin round-trip). Starting now would let that teleport land mid-run
         // and corrupt the recording — wait for it to finish first.
         if a.checkpoint_apply_in_flight {
-            a.notify("Still setting up the scene — give it a moment, then confirm.", MessageKind::Warn);
+            a.notify(
+                "Still setting up the scene — give it a moment, then confirm.",
+                MessageKind::Warn,
+            );
             return;
         }
         a.checkpoint_confirm_pending = false;
@@ -1047,7 +1130,11 @@ pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result
         // Clamp both bounds and reject non-finite values — `seconds.max(1.0)`
         // alone lets infinity through, and a huge value would overflow
         // `Duration::from_secs_f64`.
-        a.config.benchmark_duration_s = if seconds.is_finite() { seconds.clamp(1.0, 86400.0) } else { 120.0 };
+        a.config.benchmark_duration_s = if seconds.is_finite() {
+            seconds.clamp(1.0, 86400.0)
+        } else {
+            120.0
+        };
         if let Err(e) = a.config.save() {
             a.notify(e, MessageKind::Error);
         }
@@ -1069,7 +1156,9 @@ const HUD_MARGIN: f64 = 16.0;
 /// is transparent and the frontend fades its content with the configured
 /// value.
 fn apply_hud_geometry(win: &tauri::WebviewWindow, hud: &HudConfig) {
-    let scale = hud.scale.clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
+    let scale = hud
+        .scale
+        .clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
     let _ = win.set_size(tauri::LogicalSize::new(
         HUD_BASE_WIDTH * scale,
         HUD_BASE_HEIGHT * scale,
@@ -1119,7 +1208,9 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
         guard.hud_enabled = !exists;
         (guard.hud_enabled, guard.config.hud.clone())
     };
-    let scale = hud_cfg.scale.clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
+    let scale = hud_cfg
+        .scale
+        .clamp(crate::app::HUD_SCALE_MIN, crate::app::HUD_SCALE_MAX);
 
     if enabled {
         if let Some(existing) = handle.get_webview_window("hud") {
@@ -1160,7 +1251,10 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
                 // the next toggle then retries from a clean "off" state.
                 let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
                 guard.hud_enabled = false;
-                guard.notify(format!("Couldn't open the HUD window: {e}"), MessageKind::Error);
+                guard.notify(
+                    format!("Couldn't open the HUD window: {e}"),
+                    MessageKind::Error,
+                );
             } else if let Some(win) = handle.get_webview_window("hud") {
                 apply_hud_geometry(&win, &hud_cfg);
             }
@@ -1186,15 +1280,16 @@ pub fn hud_closed(app: State<'_, SharedApp>) -> Result<AppState, String> {
 
 #[tauri::command]
 pub fn delete_run(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
-    mutate(&app, |a| {
-        match a.run_store.delete(&id) {
-            Ok(()) => {
-                a.refresh_history();
-                a.notify(format!("Deleted run {id}."), MessageKind::Info);
-            }
-            Err(e) => {
-                a.notify(format!("Couldn't delete the run: {e:#}"), MessageKind::Error);
-            }
+    mutate(&app, |a| match a.run_store.delete(&id) {
+        Ok(()) => {
+            a.refresh_history();
+            a.notify(format!("Deleted run {id}."), MessageKind::Info);
+        }
+        Err(e) => {
+            a.notify(
+                format!("Couldn't delete the run: {e:#}"),
+                MessageKind::Error,
+            );
         }
     })
 }
@@ -1205,7 +1300,10 @@ pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail
     // PathBuf), then release — parsing a long run's samples.csv under the
     // lock would freeze telemetry and every other command (B-3).
     let (record, store) = extract(&app, |a| {
-        (a.history.iter().find(|r| r.id == id).cloned(), a.run_store.clone())
+        (
+            a.history.iter().find(|r| r.id == id).cloned(),
+            a.run_store.clone(),
+        )
     })?;
     let Some(record) = record else {
         return Err("That run is no longer in History.".to_string());
@@ -1213,7 +1311,11 @@ pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail
     // Phase 2 (UNLOCKED): CSV parsing.
     let samples = store.load_samples(&id).map_err(|e| format!("{e:#}"))?;
     let hitches = store.load_hitches(&id).map_err(|e| format!("{e:#}"))?;
-    Ok(RunDetail { record, samples, hitches })
+    Ok(RunDetail {
+        record,
+        samples,
+        hitches,
+    })
 }
 
 // ── Game settings ───────────────────────────────────────────────────────
@@ -1246,7 +1348,10 @@ pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
                     MessageKind::Info,
                 );
             }
-            Err(e) => a.notify(format!("Couldn't save your game settings: {e:#}"), MessageKind::Error),
+            Err(e) => a.notify(
+                format!("Couldn't save your game settings: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     })
 }
@@ -1257,7 +1362,11 @@ pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// for it on save. The token is the raw ini token (`Choice.text`), never the
 /// numeric `Choice.value`.
 #[tauri::command]
-pub fn set_setting_pending(app: State<'_, SharedApp>, key: String, token: String) -> Result<AppState, String> {
+pub fn set_setting_pending(
+    app: State<'_, SharedApp>,
+    key: String,
+    token: String,
+) -> Result<AppState, String> {
     mutate(&app, |a| {
         if token.is_empty() {
             a.settings_pending.remove(&key);
@@ -1279,13 +1388,19 @@ pub fn clear_settings_pending(app: State<'_, SharedApp>) -> Result<AppState, Str
 // ── App settings ────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn set_runner_pick(app: State<'_, SharedApp>, runner: Option<Runner>) -> Result<AppState, String> {
+pub fn set_runner_pick(
+    app: State<'_, SharedApp>,
+    runner: Option<Runner>,
+) -> Result<AppState, String> {
     mutate(&app, |a| {
         // Switching the runner re-points the monitor at a new target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
         if a.active_run.is_some() || a.input.is_playing() {
-            a.notify("A benchmark or replay is running — change the runner once it finishes.", MessageKind::Warn);
+            a.notify(
+                "A benchmark or replay is running — change the runner once it finishes.",
+                MessageKind::Warn,
+            );
             return;
         }
         a.config.runner = runner;
@@ -1334,7 +1449,10 @@ pub fn save_app_config(
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
         if a.active_run.is_some() || a.input.is_playing() {
-            a.notify("A benchmark or replay is running — save app settings once it finishes.", MessageKind::Warn);
+            a.notify(
+                "A benchmark or replay is running — save app settings once it finishes.",
+                MessageKind::Warn,
+            );
             return;
         }
         a.config = config;
@@ -1349,10 +1467,14 @@ pub fn save_app_config(
             a.notify(e, MessageKind::Error);
         }
         a.input.set_hotkey(a.config.recording_hotkey.as_deref());
-        a.input.set_mid_idle_trim_ms((a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
+        a.input
+            .set_mid_idle_trim_ms((a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
         a.monitor.set_exe_name(a.config.target_exe.clone());
         a.monitor.set_vram_adapter(a.config.vram_adapter_index);
-        a.monitor.set_presentmon(a.config.presentmon_exe.clone(), a.config.presentmon_template.clone());
+        a.monitor.set_presentmon(
+            a.config.presentmon_exe.clone(),
+            a.config.presentmon_template.clone(),
+        );
         a.run_store = crate::run_record::RunStore::new(a.config.output_dir_abs());
         a.refresh_history();
         a.refresh_scenes();
@@ -1389,7 +1511,9 @@ pub fn save_app_config(
 /// the game folder was found, and whether each plugin's `.asi` is in place.
 /// No network, so it's safe to call on every tab mount.
 #[tauri::command]
-pub fn plugin_status(app: State<'_, SharedApp>) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
+pub fn plugin_status(
+    app: State<'_, SharedApp>,
+) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
     extract(&app, crate::plugin_install::status)
 }
 
@@ -1398,7 +1522,10 @@ pub fn plugin_status(app: State<'_, SharedApp>) -> Result<crate::plugin_install:
 /// field. The network + file work runs off the main thread (`spawn_blocking`)
 /// so the UI keeps streaming telemetry while it's in flight.
 #[tauri::command]
-pub async fn install_companion_plugin(app: State<'_, SharedApp>, plugin: String) -> Result<AppState, String> {
+pub async fn install_companion_plugin(
+    app: State<'_, SharedApp>,
+    plugin: String,
+) -> Result<AppState, String> {
     let plugin = crate::plugin_install::CompanionPlugin::parse(&plugin)
         .ok_or_else(|| format!("unknown companion plugin '{plugin}'"))?;
 
@@ -1410,7 +1537,10 @@ pub async fn install_companion_plugin(app: State<'_, SharedApp>, plugin: String)
         )
     })?;
     if busy {
-        return Err("A benchmark or replay is running — install companion plugins once it finishes.".to_string());
+        return Err(
+            "A benchmark or replay is running — install companion plugins once it finishes."
+                .to_string(),
+        );
     }
     let Some(game_dir) = game_dir else {
         return Err(
@@ -1420,9 +1550,11 @@ pub async fn install_companion_plugin(app: State<'_, SharedApp>, plugin: String)
     };
 
     // Network + file I/O off the main thread — the UI keeps responding.
-    let outcome = tauri::async_runtime::spawn_blocking(move || crate::plugin_install::install(plugin, &game_dir))
-        .await
-        .map_err(|_| "the install task failed to start".to_string())?;
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        crate::plugin_install::install(plugin, &game_dir)
+    })
+    .await
+    .map_err(|_| "the install task failed to start".to_string())?;
     let outcome = outcome?;
 
     // Apply the config fill-in under the lock, persist, notify, and hand the
@@ -1456,7 +1588,11 @@ pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
 pub async fn pick_file(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog().file().pick_file(move |path| {
-        let _ = tx.send(path.map(|p| p.into_path().ok()).flatten().map(|pb| pb.display().to_string()));
+        let _ = tx.send(
+            path.map(|p| p.into_path().ok())
+                .flatten()
+                .map(|pb| pb.display().to_string()),
+        );
     });
     tauri::async_runtime::spawn_blocking(move || rx.recv())
         .await
@@ -1471,7 +1607,9 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_file(app).await?;
     let Some(path) = picked else {
-        let guard = state.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     };
     mutate(&state, |a| {
@@ -1480,13 +1618,19 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
             Ok(scene) => {
                 let name = scene.name.clone();
                 if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
-                    a.notify(format!("Couldn't import the scene: {e:#}"), MessageKind::Error);
+                    a.notify(
+                        format!("Couldn't import the scene: {e:#}"),
+                        MessageKind::Error,
+                    );
                     return;
                 }
                 a.refresh_scenes();
                 a.notify(format!("Imported scene \"{name}\"."), MessageKind::Info);
             }
-            Err(e) => a.notify(format!("Couldn't read the scene file: {e:#}"), MessageKind::Error),
+            Err(e) => a.notify(
+                format!("Couldn't read the scene file: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     })
 }
@@ -1498,7 +1642,9 @@ pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_folder_inner(app).await?;
     let Some(dir) = picked else {
-        let guard = state.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     };
     mutate(&state, |a| {
@@ -1507,7 +1653,10 @@ pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
                 a.refresh_history();
                 a.notify(format!("Imported run {id}."), MessageKind::Info);
             }
-            Err(e) => a.notify(format!("Couldn't import the run: {e:#}"), MessageKind::Error),
+            Err(e) => a.notify(
+                format!("Couldn't import the run: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     })
 }
@@ -1517,7 +1666,9 @@ pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, Strin
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_folder_inner(app).await?;
     let Some(dir) = picked else {
-        let guard = state.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     };
     mutate(&state, |a| {
@@ -1534,7 +1685,10 @@ pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, Strin
                     );
                 }
             }
-            Err(e) => a.notify(format!("Couldn't import the runs: {e:#}"), MessageKind::Error),
+            Err(e) => a.notify(
+                format!("Couldn't import the runs: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     })
 }
@@ -1544,15 +1698,24 @@ pub async fn export_all_csv_dialog(app: AppHandle) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_save_file_inner(app).await?;
     let Some(file) = picked else {
-        let guard = state.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     };
-    mutate(&state, |a| {
-        match crate::run_record::RunStore::export_all_csv(&a.history, std::path::Path::new(&file)) {
+    mutate(
+        &state,
+        |a| match crate::run_record::RunStore::export_all_csv(
+            &a.history,
+            std::path::Path::new(&file),
+        ) {
             Ok(()) => a.notify(format!("Every run exported to {file}"), MessageKind::Info),
-            Err(e) => a.notify(format!("Couldn't export the CSV: {e:#}"), MessageKind::Error),
-        }
-    })
+            Err(e) => a.notify(
+                format!("Couldn't export the CSV: {e:#}"),
+                MessageKind::Error,
+            ),
+        },
+    )
 }
 
 // ── A/B testing ──────────────────────────────────────────────────────────
@@ -1584,7 +1747,9 @@ pub fn create_ab_test(
     let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
 
     let Some((_, scene)) = guard.scenes.get(scene_index) else {
-        return Err("Pick a scene to pin first — the session replays exactly this recording.".to_string());
+        return Err(
+            "Pick a scene to pin first — the session replays exactly this recording.".to_string(),
+        );
     };
     if arms.is_empty() {
         return Err("An A/B session needs at least one arm.".to_string());
@@ -1615,7 +1780,8 @@ pub fn create_ab_test(
         scene_starting_checkpoint: scene.starting_checkpoint.clone(),
         settings_snapshot: guard.settings_values.clone(),
         hardware: guard.hardware.clone(),
-        driver_version: (!guard.driver_label.trim().is_empty()).then(|| guard.driver_label.trim().to_string()),
+        driver_version: (!guard.driver_label.trim().is_empty())
+            .then(|| guard.driver_label.trim().to_string()),
         arms: arms
             .iter()
             .map(|a| AbArm {
@@ -1635,7 +1801,9 @@ pub fn create_ab_test(
         created_at: chrono::Local::now().to_rfc3339(),
         // Only the Settings axis has a target setting; anything else gets None.
         target_setting: match axis {
-            AbAxis::Settings => target_setting.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            AbAxis::Settings => target_setting
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             _ => None,
         },
     };
@@ -1653,7 +1821,10 @@ pub fn create_ab_test(
                 arm_id: test.control_arm_id.clone(),
             });
         }
-        Err(e) => guard.notify(format!("Couldn't save the A/B session: {e:#}"), MessageKind::Error),
+        Err(e) => guard.notify(
+            format!("Couldn't save the A/B session: {e:#}"),
+            MessageKind::Error,
+        ),
     }
     Ok(snapshot(&guard))
 }
@@ -1670,7 +1841,10 @@ pub fn delete_ab_test(app: State<'_, SharedApp>, id: String) -> Result<AppState,
                 }
                 a.notify(format!("Deleted A/B session {id}."), MessageKind::Info);
             }
-            Err(e) => a.notify(format!("Couldn't delete the A/B session: {e:#}"), MessageKind::Error),
+            Err(e) => a.notify(
+                format!("Couldn't delete the A/B session: {e:#}"),
+                MessageKind::Error,
+            ),
         }
     })
 }
@@ -1679,18 +1853,31 @@ pub fn delete_ab_test(app: State<'_, SharedApp>, id: String) -> Result<AppState,
 /// runs until cleared or the session is deleted — repetitions of the same
 /// arm accumulate without re-picking.
 #[tauri::command]
-pub fn set_active_ab(app: State<'_, SharedApp>, test_id: String, arm_id: String) -> Result<AppState, String> {
+pub fn set_active_ab(
+    app: State<'_, SharedApp>,
+    test_id: String,
+    arm_id: String,
+) -> Result<AppState, String> {
     mutate(&app, |a| {
         let Some(test) = a.ab_store.load(&test_id) else {
-            a.notify(format!("A/B session {test_id} doesn't exist."), MessageKind::Error);
+            a.notify(
+                format!("A/B session {test_id} doesn't exist."),
+                MessageKind::Error,
+            );
             return;
         };
         if !test.arms.iter().any(|arm| arm.arm_id == arm_id) {
-            a.notify(format!("Arm \"{arm_id}\" isn't part of that session."), MessageKind::Error);
+            a.notify(
+                format!("Arm \"{arm_id}\" isn't part of that session."),
+                MessageKind::Error,
+            );
             return;
         }
         a.active_ab = Some(ActiveAb { test_id, arm_id });
-        a.notify("Runs from now on are tagged with this A/B session.", MessageKind::Info);
+        a.notify(
+            "Runs from now on are tagged with this A/B session.",
+            MessageKind::Info,
+        );
     })
 }
 
@@ -1698,7 +1885,10 @@ pub fn set_active_ab(app: State<'_, SharedApp>, test_id: String, arm_id: String)
 pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
     mutate(&app, |a| {
         a.active_ab = None;
-        a.notify("A/B tag cleared — runs won't be attributed.", MessageKind::Info);
+        a.notify(
+            "A/B tag cleared — runs won't be attributed.",
+            MessageKind::Info,
+        );
     })
 }
 
@@ -1717,7 +1907,11 @@ pub fn ab_verdict(app: State<'_, SharedApp>, test_id: String) -> Result<AbVerdic
 async fn pick_folder_inner(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog().file().pick_folder(move |path| {
-        let _ = tx.send(path.map(|p| p.into_path().ok()).flatten().map(|pb| pb.display().to_string()));
+        let _ = tx.send(
+            path.map(|p| p.into_path().ok())
+                .flatten()
+                .map(|pb| pb.display().to_string()),
+        );
     });
     tauri::async_runtime::spawn_blocking(move || rx.recv())
         .await
@@ -1728,7 +1922,11 @@ async fn pick_folder_inner(app: AppHandle) -> Result<Option<String>, String> {
 async fn pick_save_file_inner(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog().file().save_file(move |path| {
-        let _ = tx.send(path.map(|p| p.into_path().ok()).flatten().map(|pb| pb.display().to_string()));
+        let _ = tx.send(
+            path.map(|p| p.into_path().ok())
+                .flatten()
+                .map(|pb| pb.display().to_string()),
+        );
     });
     tauri::async_runtime::spawn_blocking(move || rx.recv())
         .await

@@ -6,6 +6,11 @@
 // here but kept for upstream parity. Silencing dead-code for the whole
 // vendor tree keeps `cargo check` output reserved for real warnings.
 #![allow(dead_code)]
+// Verbatim upstream copies contain minified data tables (some lines are
+// thousands of characters long); rustfmt would churn them, so skip it.
+#[rustfmt::skip]
 pub mod larp_more_better_settings_registry;
+#[rustfmt::skip]
 pub mod larp_settings_registry;
+#[rustfmt::skip]
 pub mod settings_registry;

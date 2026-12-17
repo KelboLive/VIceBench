@@ -61,7 +61,12 @@ pub struct HitchDetector {
 
 impl HitchDetector {
     pub fn new(floor_ms: f64, multiplier: f64) -> Self {
-        Self { window: std::collections::VecDeque::with_capacity(128), window_len: 120, floor_ms, multiplier }
+        Self {
+            window: std::collections::VecDeque::with_capacity(128),
+            window_len: 120,
+            floor_ms,
+            multiplier,
+        }
     }
 
     fn rolling_median(&self) -> Option<f64> {
@@ -77,8 +82,14 @@ impl HitchDetector {
     /// The frame itself is still added to the rolling window either way,
     /// so one hitch does not permanently bias the baseline upward.
     pub fn observe(&mut self, t_ms: u64, frame_ms: f64) -> Option<Hitch> {
-        let threshold = self.rolling_median().map(|m| (m * self.multiplier).max(self.floor_ms));
-        let hitch = threshold.filter(|&t| frame_ms > t).map(|t| Hitch { t_ms, frame_ms, over_baseline_ms: frame_ms - t });
+        let threshold = self
+            .rolling_median()
+            .map(|m| (m * self.multiplier).max(self.floor_ms));
+        let hitch = threshold.filter(|&t| frame_ms > t).map(|t| Hitch {
+            t_ms,
+            frame_ms,
+            over_baseline_ms: frame_ms - t,
+        });
         self.window.push_back(frame_ms);
         if self.window.len() > self.window_len {
             self.window.pop_front();
@@ -201,9 +212,12 @@ impl Monitor {
         if self.frame_source.is_some() {
             return;
         }
-        let Some(pid) = self.process.pid() else { return };
+        let Some(pid) = self.process.pid() else {
+            return;
+        };
         if let Some(exe) = &self.presentmon_exe
-            && let Ok(session) = PresentMonSession::start(exe, &self.presentmon_command_template, pid)
+            && let Ok(session) =
+                PresentMonSession::start(exe, &self.presentmon_command_template, pid)
         {
             self.frame_source = Some(FrameSource::PresentMon(session));
             return;
@@ -229,7 +243,12 @@ impl Monitor {
         };
         self.ensure_frame_source();
         let system_sample = self.system.poll();
-        let vram_mb = self.vram.as_ref().and_then(|v| v.poll().ok()).map(|v| v.used_mb).unwrap_or(0.0);
+        let vram_mb = self
+            .vram
+            .as_ref()
+            .and_then(|v| v.poll().ok())
+            .map(|v| v.used_mb)
+            .unwrap_or(0.0);
         let t_ms = self.start.elapsed().as_millis() as u64;
 
         let mut rows = Vec::new();
@@ -259,7 +278,8 @@ impl Monitor {
                 // paused, alt-tabbed, layer stopped updating) must NOT
                 // re-emit old numbers as brand-new samples.
                 if let Some(title) = window_util::window_title(*hwnd)
-                    && let Some((fps, frame_ms)) = window_util::parse_caption_stats(&title, &self.caption_marker)
+                    && let Some((fps, frame_ms)) =
+                        window_util::parse_caption_stats(&title, &self.caption_marker)
                 {
                     rows.push(Snapshot {
                         t_ms,
@@ -294,7 +314,10 @@ mod tests {
     fn an_empty_window_has_no_median_and_no_hitch() {
         let mut detector = HitchDetector::new(50.0, 2.0);
         assert_eq!(detector.rolling_median(), None);
-        assert!(detector.observe(0, 10.0).is_none(), "the first frame has no baseline to exceed");
+        assert!(
+            detector.observe(0, 10.0).is_none(),
+            "the first frame has no baseline to exceed"
+        );
     }
 
     /// The median is the upper-middle element of the sorted window (the
@@ -324,8 +347,13 @@ mod tests {
         detector.observe(0, 10.0);
         detector.observe(1, 10.0);
         // Median 10 → 10 * 2 = 20, but the 50 ms floor is larger.
-        assert!(detector.observe(2, 49.0).is_none(), "49 ms is under the 50 ms floor");
-        let hitch = detector.observe(3, 60.0).expect("60 ms exceeds the 50 ms floor");
+        assert!(
+            detector.observe(2, 49.0).is_none(),
+            "49 ms is under the 50 ms floor"
+        );
+        let hitch = detector
+            .observe(3, 60.0)
+            .expect("60 ms exceeds the 50 ms floor");
         assert_eq!(hitch.over_baseline_ms, 10.0);
     }
 
@@ -337,8 +365,13 @@ mod tests {
         detector.observe(0, 10.0);
         detector.observe(1, 10.0);
         // Median 10 → threshold 20 (the 1 ms floor is far below).
-        assert!(detector.observe(2, 19.0).is_none(), "19 ms is under the 20 ms baseline");
-        let hitch = detector.observe(3, 25.0).expect("25 ms exceeds the 20 ms baseline");
+        assert!(
+            detector.observe(2, 19.0).is_none(),
+            "19 ms is under the 20 ms baseline"
+        );
+        let hitch = detector
+            .observe(3, 25.0)
+            .expect("25 ms exceeds the 20 ms baseline");
         assert_eq!(hitch.over_baseline_ms, 5.0);
     }
 
@@ -350,7 +383,10 @@ mod tests {
         detector.observe(0, 10.0);
         detector.observe(1, 10.0);
         // Threshold is max(10 * 2, 50) = 50.
-        assert!(detector.observe(2, 50.0).is_none(), "equal to the threshold is not over it");
+        assert!(
+            detector.observe(2, 50.0).is_none(),
+            "equal to the threshold is not over it"
+        );
     }
 
     /// The window is capped at `window_len` (120): once full, each new
@@ -379,7 +415,9 @@ mod tests {
     fn a_hitch_frame_still_enters_the_window() {
         let mut detector = HitchDetector::new(50.0, 2.0);
         detector.observe(0, 10.0);
-        let hitch = detector.observe(1, 1000.0).expect("a 1 s frame is far over the 50 ms floor");
+        let hitch = detector
+            .observe(1, 1000.0)
+            .expect("a 1 s frame is far over the 50 ms floor");
         assert_eq!(hitch.over_baseline_ms, 950.0);
         // The hitch frame itself is in the window — median now reflects it.
         assert_eq!(detector.window.len(), 2);

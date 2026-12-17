@@ -26,8 +26,8 @@ mod scene_templates;
 mod settings_ini;
 mod telemetry;
 mod vehicle_catalog;
-mod vicehook_plugin;
 mod vendor;
+mod vicehook_plugin;
 mod window_util;
 
 fn main() {

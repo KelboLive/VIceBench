@@ -33,7 +33,12 @@ pub struct LauncherConfig {
 pub fn read(launcher_config_path: &Path) -> Option<LauncherConfig> {
     let text = std::fs::read_to_string(launcher_config_path).ok()?;
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
-    let path_str = |pointer: &str| value.pointer(pointer).and_then(Value::as_str).map(PathBuf::from);
+    let path_str = |pointer: &str| {
+        value
+            .pointer(pointer)
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+    };
     Some(LauncherConfig {
         data_dir: path_str("/paths/dataDir"),
         game_dir: path_str("/paths/gameDir"),
@@ -63,7 +68,12 @@ pub fn summarize_launch_options(launch: &Value) -> Option<String> {
     if !any_present {
         return None;
     }
-    let field = |name: &str| launch.get(name).and_then(Value::as_str).unwrap_or("default");
+    let field = |name: &str| {
+        launch
+            .get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("default")
+    };
     let parts = [
         field("console"),
         field("resolution"),
@@ -110,7 +120,13 @@ mod tests {
     #[test]
     fn recognized_launch_options_summarize() {
         let s = summarize_launch_options(&json!({"resolution": "1920x1080"})).unwrap();
-        assert!(s.contains("1920x1080"), "summary should carry the resolution: {s}");
-        assert!(s.contains("dlss default"), "missing fields read default: {s}");
+        assert!(
+            s.contains("1920x1080"),
+            "summary should carry the resolution: {s}"
+        );
+        assert!(
+            s.contains("dlss default"),
+            "missing fields read default: {s}"
+        );
     }
 }
