@@ -1,0 +1,10 @@
+{
+  "name": "vicebench-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Screenshot and social-card capture tooling that regenerates the committed assets",
+  "type": "module",
+  "dependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}
