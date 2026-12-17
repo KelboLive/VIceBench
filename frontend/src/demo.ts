@@ -6,6 +6,9 @@
  * `installDemo()` replaces `window.__TAURI_INTERNALS__` with a mock that
  * answers every command from coherent synthetic data, and pumps a
  * `telemetry` event every 150 ms so the frame graph animates on its own.
+ * Mutation commands actually mutate the sim — the checkpoint gate, the
+ * reference-suite queue, recording → pending macro, onboarding — so every
+ * tab and panel is explorable, not just screenshot-able.
  *
  * Everything is generated from a seeded RNG, so the data is reproducible
  * across reloads — the same screenshot is always reproducible.
@@ -27,11 +30,15 @@ import type {
   AdapterRow,
   AppConfig,
   AppState,
+  AutoApply,
   BuildIdentity,
   ChoiceRow,
   HardwareInfo,
   Hitch,
   LaunchOnlyRow,
+  MessageKind,
+  OnboardingState,
+  PendingSummary,
   RecordingStatus,
   RunDetail,
   RunRecord,
@@ -39,6 +46,7 @@ import type {
   Runner,
   RunnerInfo,
   SceneRow,
+  SceneState,
   SettingRow,
   SettingsState,
   Snapshot,
@@ -46,6 +54,7 @@ import type {
   SuiteStatus,
   Telemetry,
   TemplateRow,
+  Toast,
 } from './lib/api';
 
 // ── Simulation constants ────────────────────────────────────────────────
@@ -112,6 +121,34 @@ function toLocalRfc3339(at: Date): string {
     `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}` +
     `T${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}${offset}`
   );
+}
+
+/** A deterministic stand-in for a scene file's content hash. */
+function demoContentHash(name: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1000193;
+  for (let i = 0; i < name.length; i++) {
+    h1 = Math.imul(h1 ^ name.charCodeAt(i), 0x01000193) >>> 0;
+    h2 = Math.imul(h2 + name.charCodeAt(i), 0x85ebca6b) >>> 0;
+  }
+  return (h1.toString(16) + h2.toString(16)).padStart(8, '0').slice(0, 32);
+}
+
+/** The zeroed `SceneState` the backend's `get_or_insert_with(Default)` yields. */
+function defaultSceneState(): SceneState {
+  return {
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    weather: '',
+    weather_frozen: false,
+    clear_wanted_level: false,
+    vehicle_model_key: null,
+    vehicle_name: null,
+    weapon_hash: null,
+    invincible: false,
+  };
 }
 
 // ── Sample generation ───────────────────────────────────────────────────
@@ -288,7 +325,10 @@ const CONFIG: AppConfig = {
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\ViceBench\\reference-scenes',
   loop_scene_to_fill_duration: true,
   mid_recording_idle_trim_s: 0,
-  onboarding_dismissed: true,
+  // The demo starts with the onboarding banner visible (so it's reachable and
+  // dismissable); `dismiss_onboarding` flips this. The real backend persists
+  // the dismissal — here it only lives for the session.
+  onboarding_dismissed: false,
 };
 
 const RUNNER_INFO: RunnerInfo = {
@@ -917,8 +957,6 @@ interface Sim {
   vramPhase: number;
   spikeCooldown: number;
   recentFrames: number[];
-  /** The run id of the batch that just finished, if any. */
-  finishedRunId: string | null;
 }
 
 let sim: Sim | null = null;
@@ -928,6 +966,10 @@ let firstBatchTimer: number | null = null;
 let firstBatchDone = false;
 /** t_ms of the last hitch already emitted, so batches never re-emit one. */
 let lastHitchT = -1;
+/** A run finished by a command (Stop), emitted once as `finished_run_id`. */
+let pendingFinishedRunId: string | null = null;
+/** The message-slot text already emitted as a one-shot toast (dedup). */
+let lastToastText: string | null = null;
 
 /** Start (or continue) a run on the given scene, `elapsedS` seconds in. */
 function startRun(sceneIndex: number, elapsedS: number, seed: number): void {
@@ -993,7 +1035,6 @@ function startRun(sceneIndex: number, elapsedS: number, seed: number): void {
     vramPhase,
     spikeCooldown,
     recentFrames: recent,
-    finishedRunId: null,
   };
 }
 
@@ -1058,25 +1099,193 @@ function runStatusOf(s: Sim | null): RunStatus | null {
   };
 }
 
-/** Finish the current run: record it, then idle before the next scene. */
-function finishRun(s: Sim): void {
-  const scene = SCENES[s.sceneIndex];
-  const record = makeRecord(
-    scene,
-    new Date(),
-    { samples: s.samples, hitches: s.hitches },
-    CONFIG.runner ?? 'vodka',
-    'GeForce 566.36',
-    null,
-  );
-  history.unshift({ record, samples: s.samples, hitches: s.hitches });
-  if (history.length > 8) history.pop();
+/**
+ * Finish the current run: record it (when `save` and there are samples), then
+ * idle before the next scene. Mirrors `App::stop_benchmark`'s save path — the
+ * record lands in History and `pendingFinishedRunId` fires once (History refresh).
+ */
+function finishRun(s: Sim, save: boolean): void {
+  if (save && s.samples.length > 0) {
+    const scene = SCENES[s.sceneIndex];
+    const record = makeRecord(
+      scene,
+      new Date(),
+      { samples: s.samples, hitches: s.hitches },
+      CONFIG.runner ?? 'vodka',
+      'GeForce 566.36',
+      null,
+    );
+    history.unshift({ record, samples: s.samples, hitches: s.hitches });
+    if (history.length > 8) history.pop();
+    notify(`Run saved to ${CONFIG.output_dir}\\${record.id}`, 'Info');
+    pendingFinishedRunId = record.id;
+  } else {
+    // The backend's `stop_benchmark(false)` path (suite cancel) — the run
+    // ends without a record and says so.
+    notify('Benchmark stopped (not saved — no frame data was captured).', 'Warn');
+  }
   s.idleUntil = Date.now() + IDLE_GAP_MS;
-  s.finishedRunId = record.id;
 }
 
-const SUITE: SuiteStatus = { active: false, remaining: 0, total: 3, current_scene: null };
-const RECORDING: RecordingStatus = { active: false, elapsed_s: 0, event_count: 0 };
+// ── Mutable demo state ──────────────────────────────────────────────────
+// The real backend keeps all of this on `App`; the demo mirrors it so the
+// mutation commands below actually change what the UI renders (and what the
+// telemetry pump reports), instead of being silent no-ops. `selectedScene` is
+// user state — the idle auto-cycle advances the RUN's scene (`sim.sceneIndex`)
+// but never clobbers this, so a manual pick survives the cycle.
+
+interface DemoState {
+  /** Onboarding banner visibility (the inverse of `config.onboarding_dismissed`). */
+  onboardingDismissed: boolean;
+  selectedScene: number | null;
+  selectedTemplate: number | null;
+  /** The "in position?" confirm gate. */
+  checkpointPending: boolean;
+  autoApply: AutoApply | null;
+  /** Reference-suite state: the queue of scene indices still to run. */
+  suiteActive: boolean;
+  suiteQueue: number[];
+  suiteTotal: number;
+  /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
+  recordingActive: boolean;
+  recordingStartedAt: number;
+  /** The pending (unsaved) recorded scene. */
+  pending: PendingSummary | null;
+  recordingName: string;
+  /** Sticky message slot (the toast source), with its 6 s expiry. */
+  message: Toast | null;
+  messageExpiresAt: number;
+  hudEnabled: boolean;
+  pluginOverlayOn: boolean;
+  buildLabel: string;
+  driverLabel: string;
+  playing: boolean;
+}
+
+const demo: DemoState = {
+  onboardingDismissed: false,
+  selectedScene: 0,
+  selectedTemplate: null,
+  checkpointPending: false,
+  autoApply: null,
+  suiteActive: false,
+  suiteQueue: [],
+  suiteTotal: TEMPLATES.length,
+  recordingActive: false,
+  recordingStartedAt: 0,
+  pending: null,
+  recordingName: '',
+  message: null,
+  messageExpiresAt: 0,
+  hudEnabled: true,
+  pluginOverlayOn: false,
+  buildLabel: 'v0.4.2',
+  driverLabel: 'NVIDIA 566.36',
+  playing: false,
+};
+
+/** `App::notify` — set the sticky message slot; it expires after 6 s. */
+function notify(text: string, kind: MessageKind): void {
+  demo.message = { text, kind };
+  demo.messageExpiresAt = Date.now() + 6000;
+}
+
+/** The live message slot, clearing it once its 6 s window has passed. */
+function liveMessage(): Toast | null {
+  if (demo.message !== null && Date.now() >= demo.messageExpiresAt) {
+    demo.message = null;
+    demo.messageExpiresAt = 0;
+  }
+  return demo.message;
+}
+
+/** The install folder of the layer in effect (for onboarding step 1). */
+function activeRoot(): string | null {
+  switch (CONFIG.runner) {
+    case 'vodka':
+      return CONFIG.vodka_root;
+    case 'larpmorebetter':
+      return CONFIG.larp_more_better_root;
+    case 'larpcity':
+      return CONFIG.larp_root;
+    default:
+      return null;
+  }
+}
+
+function suiteStatus(): SuiteStatus {
+  return {
+    active: demo.suiteActive,
+    remaining: demo.suiteQueue.length,
+    total: demo.suiteTotal,
+    current_scene:
+      demo.suiteActive && demo.selectedScene !== null
+        ? SCENES[demo.selectedScene]?.name ?? null
+        : null,
+  };
+}
+
+function recordingStatus(): RecordingStatus {
+  if (!demo.recordingActive) return { active: false, elapsed_s: 0, event_count: 0 };
+  const elapsedS = (Date.now() - demo.recordingStartedAt) / 1000;
+  // One captured event per second — enough to see the counter move without
+  // pretending to be a real input stream. Stopping within the first second
+  // yields zero events, which is the "No input was captured" path.
+  return { active: true, elapsed_s: round2(elapsedS), event_count: Math.floor(elapsedS) };
+}
+
+function onboardingState(): OnboardingState | null {
+  if (demo.onboardingDismissed) return null;
+  const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
+  const steps = [
+    { label: `Point ViceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
+    { label: 'Record or install a scene', done: SCENES.length > 0, tab: 'scenes' },
+    { label: 'Run a benchmark', done: history.length > 0, tab: 'dashboard' },
+  ];
+  const next = steps.find((s) => !s.done);
+  return { steps, next_tab: next ? next.tab : null };
+}
+
+/** Whether a benchmark or replay is driving input right now. */
+function runActive(): boolean {
+  return sim !== null && sim.idleUntil === 0;
+}
+
+/**
+ * Arm the "in position?" gate for the selected scene — the checkpointed Start
+ * path. Every demo scene declares a starting checkpoint, so every Start pauses
+ * here; a scene carrying a captured state reports it as auto-applied (the real
+ * backend's plugin round-trip result, resolved instantly in the demo).
+ */
+function armCheckpointGate(): void {
+  demo.checkpointPending = true;
+  const scene = demo.selectedScene !== null ? SCENES[demo.selectedScene] : undefined;
+  demo.autoApply = scene?.scene_state ? { applied: true, error: null } : null;
+}
+
+/**
+ * Advance the reference suite to its next queued scene — mirrors
+ * `App::advance_suite_if_active`: pop the queue, select the scene, and arm the
+ * confirm gate when it declares a checkpoint (every demo scene does, so every
+ * hop pauses for positioning between scenes). An empty queue ends the suite.
+ */
+function advanceSuite(): void {
+  if (!demo.suiteActive) return;
+  const next = demo.suiteQueue.shift();
+  if (next === undefined) {
+    demo.suiteActive = false;
+    notify('Reference suite complete — all three scenes recorded in History.', 'Info');
+    return;
+  }
+  demo.selectedScene = next;
+  const scene = SCENES[next];
+  if (scene !== undefined && scene.starting_checkpoint.trim() !== '') {
+    armCheckpointGate();
+    return;
+  }
+  startRun(next, 0, 5000 + next);
+  notify('Benchmark started.', 'Info');
+}
 
 function buildState(): AppState {
   const s = sim;
@@ -1087,31 +1296,31 @@ function buildState(): AppState {
     hardware: HARDWARE,
     runner: RUNNER_INFO,
     scenes: SCENES,
-    selected_scene: s ? s.sceneIndex : 0,
-    recording_name: '',
-    pending: null,
-    selected_template: null,
+    selected_scene: demo.selectedScene,
+    recording_name: demo.recordingName,
+    pending: demo.pending,
+    selected_template: demo.selectedTemplate,
     templates: TEMPLATES,
     history: history.map((e) => e.record),
     settings: SETTINGS_STATE,
-    onboarding: null,
-    suite: SUITE,
-    checkpoint_pending: false,
-    auto_apply: null,
+    onboarding: onboardingState(),
+    suite: suiteStatus(),
+    checkpoint_pending: demo.checkpointPending,
+    auto_apply: demo.autoApply,
     run: runStatusOf(s),
     run_tail: { samples: tailSamples, hitches: tailHitches },
-    recording: RECORDING,
-    playing: false,
+    recording: recordingStatus(),
+    playing: demo.playing,
     attached: true,
     frame_source: 'PresentMon',
     frame_time_column_missing: false,
     hotkey_label: 'F10',
     listener_error: null,
-    hud_enabled: true,
-    plugin_overlay_on: false,
-    build_label: 'v0.4.2',
-    driver_label: 'NVIDIA 566.36',
-    message: null,
+    hud_enabled: demo.hudEnabled,
+    plugin_overlay_on: demo.pluginOverlayOn,
+    build_label: demo.buildLabel,
+    driver_label: demo.driverLabel,
+    message: liveMessage(),
   };
 }
 
@@ -1132,19 +1341,27 @@ function emitBatch(): void {
   const now = Date.now();
   let newSamples: Snapshot[] = [];
   let newHitches: Hitch[] = [];
-  let finishedRunId: string | null = null;
 
   if (s.idleUntil !== 0) {
-    if (now >= s.idleUntil) {
-      startRun((s.sceneIndex + 1) % SCENES.length, 0, 5000 + s.sceneIndex);
-      finishedRunId = null;
+    // While the "in position?" gate is armed, nothing starts on its own — a
+    // scene must not begin on top of the confirm prompt. Once it clears, an
+    // active suite drives the next scene from its queue; otherwise the idle
+    // auto-cycle keeps the demo alive.
+    if (now >= s.idleUntil && !demo.checkpointPending) {
+      if (demo.suiteActive) {
+        advanceSuite();
+      } else {
+        startRun((s.sceneIndex + 1) % SCENES.length, 0, 5000 + s.sceneIndex);
+      }
     }
   } else {
     const elapsedS = (now - s.runStartedAt) / 1000;
     if (elapsedS >= CONFIG.benchmark_duration_s) {
-      finishRun(s);
-      finishedRunId = s.finishedRunId;
-      s.finishedRunId = null;
+      // The real backend ends a run on duration via `stop_benchmark(true)`,
+      // which advances an active suite immediately — mirror that instead of
+      // waiting out the idle gap between scenes.
+      finishRun(s, true);
+      if (demo.suiteActive) advanceSuite();
     } else {
       newSamples = advanceSamples(s, now);
       // Hitches produced since the previous batch: those newer than the
@@ -1154,21 +1371,39 @@ function emitBatch(): void {
     }
   }
 
+  // A finished run — natural duration end or an early Stop — refreshes
+  // History exactly once.
+  const finishedRunId = pendingFinishedRunId;
+  pendingFinishedRunId = null;
+
+  // The message slot is sticky (~6 s); emit a one-shot toast only when its
+  // text changes (the telemetry.rs dedup), re-arming once the slot empties.
+  const msg = liveMessage();
+  let toast: Toast | null = null;
+  if (msg !== null) {
+    if (msg.text !== lastToastText) {
+      toast = msg;
+      lastToastText = msg.text;
+    }
+  } else {
+    lastToastText = null;
+  }
+
   const batch: Telemetry = {
     attached: true,
     run: runStatusOf(sim),
     latest: sim && sim.samples.length > 0 ? sim.samples[sim.samples.length - 1] : null,
     new_samples: newSamples,
     new_hitches: newHitches,
-    recording: RECORDING,
-    playing: false,
-    pending: null,
-    toast: null,
-    onboarding: null,
+    recording: recordingStatus(),
+    playing: demo.playing,
+    pending: demo.pending,
+    toast,
+    onboarding: onboardingState(),
     finished_run_id: finishedRunId,
-    checkpoint_pending: false,
-    auto_apply: null,
-    suite: SUITE,
+    checkpoint_pending: demo.checkpointPending,
+    auto_apply: demo.autoApply,
+    suite: suiteStatus(),
   };
   emitToListeners('telemetry', batch);
 }
@@ -1207,7 +1442,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
     case 'plugin_status':
       // Demo: one plugin installed, one not — exercises both pill states.
       // `install_companion_plugin` falls through to the default branch (an
-      // inert mutation returning the current AppState, like the rest).
+      // inert mutation).
       return {
         game_dir: 'C:\\Games\\Grand Theft Auto VI',
         game_dir_source: 'running process',
@@ -1231,6 +1466,334 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       };
       return detail;
     }
+
+    // ── Onboarding ─────────────────────────────────────────────────────
+    case 'dismiss_onboarding':
+      // The banner's ✕ — hidden for good (the real backend persists it;
+      // here it only lives for the session).
+      demo.onboardingDismissed = true;
+      return buildState();
+
+    // ── Scenes: selection, rename, delete, templates ───────────────────
+    case 'select_scene': {
+      const index = typeof args.index === 'number' ? args.index : null;
+      demo.selectedScene = index !== null && index >= 0 && index < SCENES.length ? index : null;
+      return buildState();
+    }
+    case 'delete_scene': {
+      const index = typeof args.index === 'number' ? args.index : -1;
+      if (index >= 0 && index < SCENES.length) SCENES.splice(index, 1);
+      // Keep the selection valid after the list shrinks.
+      if (demo.selectedScene !== null && demo.selectedScene >= SCENES.length) {
+        demo.selectedScene = SCENES.length > 0 ? 0 : null;
+      }
+      return buildState();
+    }
+    case 'rename_scene': {
+      const oldName = typeof args.oldName === 'string' ? args.oldName : '';
+      const newName = typeof args.newName === 'string' ? args.newName.trim() : '';
+      const scene = SCENES.find((s) => s.name === oldName);
+      if (scene !== undefined && newName !== '') scene.name = newName;
+      return buildState();
+    }
+    case 'select_template': {
+      const index = typeof args.index === 'number' ? args.index : null;
+      demo.selectedTemplate = index !== null && index >= 0 && index < TEMPLATES.length ? index : null;
+      return buildState();
+    }
+
+    // ── Recording → pending macro ──────────────────────────────────────
+    case 'start_recording':
+      // A pending scene waiting on a name/save would be silently overwritten
+      // by stop_recording, and a live recording would be thrown away — refuse
+      // both, like the real backend.
+      if (demo.pending !== null) {
+        notify('Finish or discard the pending scene before starting a new recording.', 'Warn');
+      } else if (demo.recordingActive) {
+        notify('A recording is already in progress — stop it first.', 'Warn');
+      } else {
+        demo.recordingActive = true;
+        demo.recordingStartedAt = Date.now();
+      }
+      return buildState();
+    case 'stop_recording': {
+      if (!demo.recordingActive) return buildState();
+      const status = recordingStatus();
+      demo.recordingActive = false;
+      if (status.event_count === 0) {
+        notify('No input was captured — make sure the game (or any window) had focus while recording.', 'Warn');
+        return buildState();
+      }
+      demo.pending = {
+        duration_s: status.elapsed_s,
+        event_count: status.event_count,
+        category: '',
+        requires_mods: [],
+        starting_checkpoint: '',
+        scene_state: null,
+      };
+      // `apply_selected_template` stamps the selected template's name onto
+      // the pending card's name field (and its category/requires).
+      const tpl = demo.selectedTemplate !== null ? TEMPLATES[demo.selectedTemplate] : undefined;
+      if (tpl !== undefined) {
+        demo.recordingName = tpl.name;
+        demo.pending.category = tpl.category;
+        demo.pending.requires_mods = [...tpl.requires];
+      }
+      notify('Recording stopped — name and save it here.', 'Info');
+      return buildState();
+    }
+    case 'save_pending_scene': {
+      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      if (name === '') throw new Error('Name it before saving.');
+      if (demo.pending === null) return buildState();
+      SCENES.unshift({
+        name,
+        category: demo.pending.category,
+        requires_mods: [...demo.pending.requires_mods],
+        starting_checkpoint: demo.pending.starting_checkpoint,
+        duration_s: round1(demo.pending.duration_s),
+        event_count: demo.pending.event_count,
+        recorded_at: toLocalRfc3339(new Date()),
+        content_hash: demoContentHash(name),
+        scene_state: demo.pending.scene_state,
+      });
+      demo.pending = null;
+      demo.recordingName = '';
+      notify('Scene saved.', 'Info');
+      return buildState();
+    }
+    case 'discard_pending':
+      demo.pending = null;
+      return buildState();
+
+    // ── Pending-scene metadata staging ─────────────────────────────────
+    case 'set_pending_category':
+      if (demo.pending !== null) {
+        demo.pending.category = typeof args.name === 'string' ? args.name : '';
+      }
+      return buildState();
+    case 'set_pending_checkpoint':
+      if (demo.pending !== null) {
+        demo.pending.starting_checkpoint = typeof args.name === 'string' ? args.name : '';
+      }
+      return buildState();
+    case 'set_pending_requires':
+      if (demo.pending !== null && Array.isArray(args.mods)) {
+        demo.pending.requires_mods = (args.mods as unknown[]).filter(
+          (m): m is string => typeof m === 'string',
+        );
+      }
+      return buildState();
+
+    // ── Scene-state capture (plugin round-trips, resolved instantly) ───
+    case 'capture_position': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        const state = demo.pending.scene_state;
+        state.x = 1234.5;
+        state.y = -2345.6;
+        state.z = 12.3;
+        state.heading = 1.57;
+      }
+      notify('Position captured.', 'Info');
+      return buildState();
+    }
+    case 'capture_weapon': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        demo.pending.scene_state.weapon_hash = 2712847316;
+      }
+      notify('Weapon captured.', 'Info');
+      return buildState();
+    }
+    case 'capture_vehicle': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        // A captured vehicle carries the key only — the name stays null.
+        demo.pending.scene_state.vehicle_model_key = '10887769197653048297';
+        demo.pending.scene_state.vehicle_name = null;
+      }
+      notify('Vehicle captured.', 'Info');
+      return buildState();
+    }
+    case 'clear_scene_state':
+      if (demo.pending !== null) demo.pending.scene_state = null;
+      return buildState();
+    case 'update_scene_state':
+      if (demo.pending !== null && typeof args.state === 'object' && args.state !== null) {
+        demo.pending.scene_state = args.state as SceneState;
+      }
+      return buildState();
+
+    // ── Preview playback ───────────────────────────────────────────────
+    case 'preview_pending': {
+      if (demo.pending === null) return buildState();
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      demo.playing = true;
+      notify('Replaying the recording once — watch it, then come back here to save or discard.', 'Info');
+      return buildState();
+    }
+    case 'stop_preview':
+      demo.playing = false;
+      return buildState();
+
+    // ── Benchmark control ──────────────────────────────────────────────
+    case 'request_start_benchmark': {
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      const idx = demo.selectedScene;
+      if (idx === null || idx < 0 || idx >= SCENES.length) {
+        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
+        return buildState();
+      }
+      if (SCENES[idx].starting_checkpoint.trim() === '') {
+        startRun(idx, 0, 5000 + idx);
+        notify('Benchmark started.', 'Info');
+      } else {
+        // Every demo scene declares a checkpoint — arm the "in position?"
+        // gate instead of starting blind.
+        armCheckpointGate();
+      }
+      return buildState();
+    }
+    case 'confirm_checkpoint': {
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      // Only meaningful while the gate is actually armed — a stale or double
+      // click must not start a benchmark on its own.
+      if (!demo.checkpointPending) return buildState();
+      demo.checkpointPending = false;
+      const idx = demo.selectedScene;
+      if (idx === null || idx < 0 || idx >= SCENES.length) {
+        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
+        return buildState();
+      }
+      startRun(idx, 0, 5000 + idx);
+      notify('Benchmark started.', 'Info');
+      return buildState();
+    }
+    case 'cancel_checkpoint': {
+      if (demo.suiteActive) {
+        // Cancelling mid-suite aborts the whole suite, not just the gate.
+        demo.suiteActive = false;
+        demo.suiteQueue = [];
+        demo.checkpointPending = false;
+        demo.autoApply = null;
+        if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
+        notify('Reference suite cancelled.', 'Info');
+      } else {
+        demo.checkpointPending = false;
+        demo.autoApply = null;
+      }
+      return buildState();
+    }
+    case 'stop_benchmark': {
+      if (sim === null || sim.idleUntil !== 0) return buildState();
+      // Early Stop: save what was captured, then the suite (if any) advances.
+      finishRun(sim, true);
+      if (demo.suiteActive) advanceSuite();
+      return buildState();
+    }
+    case 'queue_reference_suite': {
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      // The real backend matches template names exactly and would refuse here
+      // ("Fast Highway Driving" and "Mayhem" match no saved scene). The demo
+      // queues the three scenes that stand in for them — Downtown Drive
+      // (highway), Mayhem — Riot Downtown (mayhem), Crowded City Walkthrough
+      // (crowd) — so the suite is explorable end to end.
+      demo.suiteQueue = [0, 2, 3];
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.suiteActive = true;
+      advanceSuite();
+      return buildState();
+    }
+    case 'cancel_suite': {
+      demo.suiteActive = false;
+      demo.suiteQueue = [];
+      demo.checkpointPending = false;
+      demo.autoApply = null;
+      if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
+      notify('Reference suite cancelled.', 'Info');
+      return buildState();
+    }
+    case 'set_build_label':
+      demo.buildLabel = typeof args.label === 'string' ? args.label : '';
+      return buildState();
+    case 'set_driver_label':
+      demo.driverLabel = typeof args.label === 'string' ? args.label : '';
+      return buildState();
+    case 'set_benchmark_duration': {
+      const seconds = typeof args.seconds === 'number' ? args.seconds : 120;
+      CONFIG.benchmark_duration_s = Number.isFinite(seconds) ? clamp(seconds, 1, 86400) : 120;
+      return buildState();
+    }
+
+    // ── HUD overlay ────────────────────────────────────────────────────
+    case 'toggle_hud':
+      demo.hudEnabled = !demo.hudEnabled;
+      return buildState();
+    case 'hud_closed':
+      demo.hudEnabled = false;
+      return buildState();
+
+    // ── History ────────────────────────────────────────────────────────
+    case 'delete_run': {
+      const id = typeof args.id === 'string' ? args.id : '';
+      history = history.filter((e) => e.record.id !== id);
+      return buildState();
+    }
+
+    // ── Game settings ──────────────────────────────────────────────────
+    case 'set_setting_pending': {
+      const key = typeof args.key === 'string' ? args.key : '';
+      const token = typeof args.token === 'string' ? args.token : '';
+      if (key !== '') {
+        // An empty token means "Default" — the key leaves the pending map.
+        if (token === '') delete SETTINGS_STATE.pending[key];
+        else SETTINGS_STATE.pending[key] = token;
+      }
+      return buildState();
+    }
+    case 'clear_settings_pending':
+      SETTINGS_STATE.pending = {};
+      return buildState();
+    case 'save_settings': {
+      SETTINGS_STATE.values = { ...SETTINGS_STATE.values, ...SETTINGS_STATE.pending };
+      SETTINGS_STATE.pending = {};
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
+      notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
+      return buildState();
+    }
+
+    // ── App settings ───────────────────────────────────────────────────
+    case 'set_runner_pick': {
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is running — change the runner once it finishes.', 'Warn');
+        return buildState();
+      }
+      const runner =
+        args.runner === 'vodka' || args.runner === 'larpmorebetter' || args.runner === 'larpcity'
+          ? (args.runner as Runner)
+          : null;
+      CONFIG.runner = runner;
+      RUNNER_INFO.pick = runner ?? 'vodka';
+      RUNNER_INFO.auto = runner ?? 'vodka';
+      return buildState();
+    }
+    case 'set_plugin_overlay':
+      demo.pluginOverlayOn = args.on === true;
+      return buildState();
+
     case 'plugin:event|listen': {
       const eventName = typeof args.event === 'string' ? args.event : 'unknown';
       const handler = typeof args.handler === 'number' ? args.handler : -1;
