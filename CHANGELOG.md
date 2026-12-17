@@ -52,6 +52,9 @@ harness and put CI gates behind it.
   keeps getting 'next year'" replace "the game" across UI strings, error
   toasts, the settings registry, README, social card, and repo description
   — alluding to the forever-delayed blockbuster without naming it.
+- The Game settings restart banner names the process plainly — a **Runner**
+  restart — so the joke stand-in doesn't read like "a restart that's
+  coming soon".
 
 ## [0.3.1] - 2026-12-17
 

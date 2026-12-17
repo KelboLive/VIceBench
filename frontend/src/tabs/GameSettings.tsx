@@ -316,7 +316,7 @@ export function GameSettings() {
             <b>
               {restartDirty} change{restartDirty === 1 ? '' : 's'} need{restartDirty === 1 ? 's' : ''}
             </b>{' '}
-            a 'coming soon' restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
+            a Runner restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
             effect on the next launch.
           </span>
         </div>
