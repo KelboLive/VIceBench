@@ -145,7 +145,11 @@ pub struct RunRecord {
     pub runner: Option<crate::runner::Runner>,
     pub started_at: String,
     pub duration_s: f64,
-    pub frame_source: FrameSourceKind,
+    /// Where the frame-time numbers came from. `None` when no frame-time
+    /// source was active at stop (e.g. the target process detached
+    /// mid-run), so such a run isn't mislabeled as WindowCaption.
+    #[serde(default)]
+    pub frame_source: Option<FrameSourceKind>,
     pub target_exe: String,
     pub build: BuildIdentity,
     pub hardware: HardwareInfo,
@@ -426,7 +430,7 @@ mod tests {
             runner: Some(Runner::Vodka),
             started_at: "2026-12-16T19:30:45-05:00".to_string(),
             duration_s: 78.4,
-            frame_source: FrameSourceKind::PresentMon,
+            frame_source: Some(FrameSourceKind::PresentMon),
             target_exe: "game_scarlett_master.exe".to_string(),
             build: BuildIdentity {
                 git_describe: Some("v0.4.2".to_string()),

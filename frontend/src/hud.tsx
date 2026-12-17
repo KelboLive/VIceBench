@@ -4,19 +4,80 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api } from './lib/api'
 import { fmtClock } from './lib/format'
-import type { RecordingStatus, RunStatus, Snapshot, Telemetry } from './lib/api'
+import type {
+  HudConfig,
+  HudTileId,
+  RecordingStatus,
+  RunStatus,
+  Snapshot,
+  Telemetry,
+} from './lib/api'
 import './hud.css'
+
+/** Base layout size (logical px) — must match the backend's HUD_BASE_* in
+ * commands.rs; the window is resized to `base × scale` and this content is
+ * CSS-scaled to match, so the two stay in lockstep. */
+const HUD_BASE_WIDTH = 220
+const HUD_BASE_HEIGHT = 228
+
+/** Fallback appearance used until the first config lands (a fresh config or
+ * a `hud-config` event). Mirrors `HudConfig::default()` in app.rs. */
+const DEFAULT_HUD: HudConfig = {
+  corner: 'TopLeft',
+  opacity: 1,
+  scale: 1,
+  tiles: [
+    { id: 'Fps', visible: true },
+    { id: 'Frame', visible: true },
+    { id: 'Cpu', visible: true },
+    { id: 'Vram', visible: true },
+    { id: 'Ram', visible: true },
+    { id: 'Hitches', visible: true },
+  ],
+}
+
+/** How each tile is rendered from the latest snapshot / run status. The
+ * labels mirror the App-settings tile metadata (HUD_TILE_META). */
+function tileRender(id: HudTileId, latest: Snapshot | null, run: RunStatus | null): {
+  label: string
+  value: string
+  tone?: 'good' | 'warn'
+} {
+  switch (id) {
+    case 'Fps':
+      return { label: 'FPS', value: (latest?.fps ?? 0).toFixed(1) }
+    case 'Frame':
+      return { label: 'Frame', value: `${(latest?.frame_ms ?? 0).toFixed(1)} ms` }
+    case 'Cpu':
+      return { label: 'CPU', value: `${Math.round(latest?.cpu_process_percent ?? 0)}%` }
+    case 'Vram':
+      return { label: 'VRAM', value: `${Math.round(latest?.vram_used_mb ?? 0)} MB` }
+    case 'Ram':
+      return { label: 'RAM', value: `${Math.round(latest?.ram_process_mb ?? 0)} MB` }
+    case 'Hitches':
+      return {
+        label: 'Hitches',
+        value: String(run?.hitch_count ?? 0),
+        tone: (run?.hitch_count ?? 0) === 0 ? 'good' : 'warn',
+      }
+  }
+}
 
 function Hud() {
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null)
   // Seed for the attached flag before the first telemetry batch lands (the
   // pump emits every 100 ms, so this only covers the first ~100 ms of life).
   const [seededAttached, setSeededAttached] = useState(false)
+  // The overlay's appearance (corner/opacity/scale/tiles). Seeded from the
+  // persisted config on mount and updated live by the "hud-config" event the
+  // backend emits when app settings are saved while this window is open.
+  const [hud, setHud] = useState<HudConfig>(DEFAULT_HUD)
 
   useEffect(() => {
     let cancelled = false
     let unlisten: (() => void) | undefined
     let unlistenClose: (() => void) | undefined
+    let unlistenHudConfig: (() => void) | undefined
 
     listen<Telemetry>('telemetry', (event) => {
       if (!cancelled) setTelemetry(event.payload)
@@ -34,6 +95,21 @@ function Hud() {
       console.error('ViceBench HUD: telemetry listen failed', err)
     })
 
+    // Live appearance updates: the backend emits "hud-config" whenever app
+    // settings are saved while this window is open (geometry is applied to
+    // the window itself; tiles/opacity arrive through here).
+    listen<HudConfig>('hud-config', (event) => {
+      if (!cancelled) setHud(event.payload)
+    }).then((fn) => {
+      if (cancelled) {
+        fn()
+      } else {
+        unlistenHudConfig = fn
+      }
+    }).catch((err) => {
+      console.error('ViceBench HUD: hud-config listen failed', err)
+    })
+
     // Tell the backend when the window is dismissed through its own ✕ (the OS
     // title bar can't run a command otherwise), so `hud_enabled` never goes
     // stale. Fire-and-forget: the window is going away with this handler.
@@ -49,14 +125,17 @@ function Hud() {
         }
       })
 
-    // Seed the attached flag from the app state so the HUD doesn't flash
-    // "Game not attached" during the first ~100 ms before telemetry lands.
-    // Non-blocking: if the fetch fails, or resolves after the first batch,
-    // telemetry overrides the seed.
+    // Seed the attached flag AND the appearance from the app state so the HUD
+    // doesn't flash "Game not attached" (or the default tiles) during the
+    // first ~100 ms before telemetry lands. Non-blocking: if the fetch fails,
+    // or resolves after the first batch, telemetry / hud-config overrides it.
     api
       .getState()
       .then((next) => {
-        if (!cancelled) setSeededAttached(next.attached)
+        if (!cancelled) {
+          setSeededAttached(next.attached)
+          setHud(next.config.hud)
+        }
       })
       .catch(() => {})
 
@@ -64,6 +143,7 @@ function Hud() {
       cancelled = true
       if (unlisten) unlisten()
       if (unlistenClose) unlistenClose()
+      if (unlistenHudConfig) unlistenHudConfig()
     }
   }, [])
 
@@ -78,8 +158,25 @@ function Hud() {
       ? Math.min(100, Math.max(0, (run.elapsed_s / run.target_s) * 100))
       : 0
 
+  // Scale/opacity are CSS-side: the window is resized by the backend to
+  // `base × scale`, so the content is scaled to fill it. The origin is the
+  // top-left corner — the window's anchor — so scaling never shifts content
+  // out from under the corner placement.
+  const scale = Math.min(2, Math.max(0.5, hud.scale))
+  const opacity = Math.min(1, Math.max(0.2, hud.opacity))
+  const visibleTiles = hud.tiles.filter((t) => t.visible)
+
   return (
-    <div className="hud">
+    <div
+      className="hud"
+      style={{
+        width: HUD_BASE_WIDTH,
+        height: HUD_BASE_HEIGHT,
+        transform: `scale(${scale})`,
+        transformOrigin: 'top left',
+        opacity,
+      }}
+    >
       {isRecording && recording && (
         <div className="hud-recording">
           <span className="hud-rec-dot" aria-hidden="true" />
@@ -100,22 +197,18 @@ function Hud() {
           <div className="hud-scene">{run.scene_name}</div>
 
           <div className="hud-grid">
-            <span className="hud-label">FPS</span>
-            <span className="hud-value">{(latest?.fps ?? 0).toFixed(1)}</span>
-
-            <span className="hud-label">Frame</span>
-            <span className="hud-value">{(latest?.frame_ms ?? 0).toFixed(1)} ms</span>
-
-            <span className="hud-label">CPU</span>
-            <span className="hud-value">{Math.round(latest?.cpu_process_percent ?? 0)}%</span>
-
-            <span className="hud-label">VRAM</span>
-            <span className="hud-value">{Math.round(latest?.vram_used_mb ?? 0)} MB</span>
-
-            <span className="hud-label">Hitches</span>
-            <span className={`hud-value ${run.hitch_count === 0 ? 'hud-good' : 'hud-warn'}`}>
-              {run.hitch_count}
-            </span>
+            {visibleTiles.flatMap((tile) => {
+              const t = tileRender(tile.id, latest, run)
+              return [
+                <span key={`${tile.id}-label`} className="hud-label">{t.label}</span>,
+                <span
+                  key={`${tile.id}-value`}
+                  className={`hud-value ${t.tone === 'good' ? 'hud-good' : t.tone === 'warn' ? 'hud-warn' : ''}`}
+                >
+                  {t.value}
+                </span>,
+              ]
+            })}
           </div>
 
           <div className="hud-progress">
