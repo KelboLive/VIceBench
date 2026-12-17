@@ -1,4 +1,4 @@
-# Proposal: deterministic Kerosene control for vicebench
+# Proposal: deterministic Kerosene control for VIceBench
 
 **Status:** design/RFC, not implemented. Written after reading Kerosene's actual source
 (`ACDevkit/Kerosene`, commit `04aca3f`), not just its README, to replace an earlier,
@@ -25,7 +25,7 @@ built, but because the existing, documented ABI 1.2 already had what it took.
 
 ## What this replaces
 
-Today, vicebench "drives" Kerosene by recording whatever keyboard/mouse input a person
+Today, VIceBench "drives" Kerosene by recording whatever keyboard/mouse input a person
 uses to open Kerosene's menu and click teleport/riot-mode/etc., then blindly replaying
 those same clicks later. That only works if the replaying person's Kerosene menu happens
 to be in the same state the clicks were recorded against — fragile by construction.
@@ -113,28 +113,28 @@ Each would need `KEROSENE_API_HAS(api, teleport_to)`-style guards so older addon
 older Kerosenes keep working, exactly like every other 1.1/1.2 addition already does.
 
 **This part is only a proposal** — it changes Kerosene's own source and ABI, which
-vicebench only reads. It would need to go to ACDevkit as an actual pull request (the
+VIceBench only reads. It would need to go to ACDevkit as an actual pull request (the
 project clearly already takes outside PRs — #30, #102, #15, #106 are all credited to
 other contributors), or you'd need to fork and maintain it yourselves.
 
-## The vicebench side: a small companion addon
+## The VIceBench side: a small companion addon
 
 **Slice 1 of this now actually exists**, built against today's API — no ABI 1.3 needed:
 `../kerosene-addon/vice_bench_control.cpp` (plus its `build.bat` and `README.md`). It
 writes the player's live position/heading to `position.json` in its own Kerosene data
 folder a few times a second, read-only, no `SendInput`/`GetDC`/`StretchBlt`/`PrintWindow`
 anywhere in it — just the same addon API calls the example and chaos addons already use.
-vicebench doesn't read that file — landing verification ships through the bare
+VIceBench doesn't read that file — landing verification ships through the bare
 ViceBenchNatives plugin instead: after the teleport, `get_position` reads the player
 back and compares against the scene's captured x/y/z/heading within tolerance
 (`verify_scene_landed` in `../src-tauri/src/app.rs`). So both halves are done —
-"can vicebench see where the player actually is" and "did the scene actually land"
+"can VIceBench see where the player actually is" and "did the scene actually land"
 — just via the plugin, not via `position.json`.
 
 Once (if) the ABI 1.3 teleport/weather proposal above lands, that same addon would grow
 the other half:
 
-1. Each tick, also check for a `command.json` file vicebench writes to that same data
+1. Each tick, also check for a `command.json` file VIceBench writes to that same data
    folder (the scenes folder is already where `.vmacro.json` and `bookmarks.txt` live, so
    this fits the existing "plain files, no server" design). If one exists: read it,
    `post_job` the matching `teleport_to` / `set_weather` / `set_weather_frozen` call,
@@ -143,7 +143,7 @@ the other half:
 2. Nothing this adds needs `SendInput`, `GetDC`, `StretchBlt` or `PrintWindow` either — it
    only calls the addon API, same as the example and chaos addons already do.
 
-vicebench's side of that half would be a new, small `kerosene_ipc.rs` module: write
+VIceBench's side of that half would be a new, small `kerosene_ipc.rs` module: write
 `command.json`, poll for `result.json` with a timeout, surface a clear error if Kerosene/
 the addon isn't running rather than hanging. This slots into the existing
 checkpoint-confirm flow: instead of (or in addition to) the "in position?" manual gate, a
@@ -164,7 +164,7 @@ runs set up this way start from the same place, same weather, same time, with ev
 else still naturally varying run to run, same as it does for a human doing manual setup.
 That's a real, permanent gap between this and an emulator-style save state, not something
 either this proposal or a "yes, read/write memory" decision closes outright — closing it
-fully would mean vicebench or its companion addon reimplementing a meaningful slice of
+fully would mean VIceBench or its companion addon reimplementing a meaningful slice of
 what a emulator savestate does (full guest-memory snapshot/restore), which is an order of
 magnitude bigger than scripting a few of Kerosene's own already-built features.
 
@@ -173,7 +173,7 @@ magnitude bigger than scripting a few of Kerosene's own already-built features.
 Pick one, independently of the others:
 
 1. **Open the ABI 1.3 proposal as a PR/discussion against `ACDevkit/Kerosene`.** The repo
-   is read-only from vicebench's side, so opening a PR needs someone with push access to
+   is read-only from VIceBench's side, so opening a PR needs someone with push access to
    a fork.
 2. **Build the companion addon against today's API only**, deferring teleport/weather
    automation — done: see `../kerosene-addon/`. The scene-format half has since been

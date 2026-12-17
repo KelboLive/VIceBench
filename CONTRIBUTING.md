@@ -1,4 +1,4 @@
-# Contributing to ViceBench
+# Contributing to VIceBench
 
 Thanks for considering it — bug reports, native-call corrections, and small
 PRs are all genuinely useful here.
@@ -6,7 +6,7 @@ PRs are all genuinely useful here.
 ## Ways to help
 
 - **Bug reports.** Open an issue. Include what you expected, what happened,
-  and the toast/warning text if ViceBench showed one — it's usually specific
+  and the toast/warning text if VIceBench showed one — it's usually specific
   about what went wrong. If it's about a benchmark run, mention your runner
   (VODKA, larp-more-better, or LARPCity) and game version; frame-time capture
   depends on both.
@@ -72,5 +72,5 @@ matched").
 
 ## License
 
-ViceBench is GPL-3.0-or-later (see `LICENSE`). By submitting a change, you're
+VIceBench is GPL-3.0-or-later (see `LICENSE`). By submitting a change, you're
 agreeing it's contributed under the same license.

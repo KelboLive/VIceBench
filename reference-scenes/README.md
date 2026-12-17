@@ -1,11 +1,11 @@
 # Reference scene pack
 
-This folder is where vicebench looks for bundled community reference
+This folder is where VIceBench looks for bundled community reference
 scenes — the three described in `docs/scene-pack.md` (Fast Highway
 Driving, Mayhem, Crowded City Walkthrough), or any others the community
 agrees are worth shipping. Drop the recorded `.vmacro.json` file for
 each one straight in here (flat, no subfolders) and commit it; anyone
-running vicebench then gets it with one click via **Install Reference
+running VIceBench then gets it with one click via **Install Reference
 Scene Pack** on the Scenes tab, instead of everyone re-recording the
 same scenes by hand.
 

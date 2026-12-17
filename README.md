@@ -1,10 +1,10 @@
-# ViceBench
+# VIceBench
 
-<img src="assets/hero.gif" alt="ViceBench - neon city skyline and highway" width="640" height="360">
+<img src="assets/hero.gif" alt="VIceBench - neon city skyline and highway" width="640" height="360">
 
 A standalone performance-benchmark companion for the community Xbox Series
 compatibility layers that run the game's story mode — **VODKA**,
-**larp-more-better**, and **LARPCity**. ViceBench drives a scripted, repeatable scene — the same
+**larp-more-better**, and **LARPCity**. VIceBench drives a scripted, repeatable scene — the same
 driving/walking/fighting input, replayed with identical timing every time —
 while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
 so two runs (different hardware, different builds, different settings) can
@@ -57,7 +57,7 @@ without launching the game.
 Frame time and stutter are extremely sensitive to exactly what's on screen — how much
 traffic, which direction the camera's facing, whether a cutscene just loaded. Two runs
 that aren't driving the same route, at the same speed, past the same NPCs, aren't
-comparable no matter how carefully the hardware is held constant. ViceBench records real
+comparable no matter how carefully the hardware is held constant. VIceBench records real
 keyboard/mouse input once, by hand, then replays it frame-for-frame on every later run —
 so the *content* stays fixed and only the thing you're actually trying to measure (CPU,
 GPU, driver, settings) varies.
@@ -93,7 +93,7 @@ GPU, driver, settings) varies.
 - CPU, GPU VRAM, system memory, frame time and stutter capture via system/DXGI
   probes, with optional PresentMon for per-present frame time. CPU and RAM come from
   sysinfo, VRAM from DXGI, and frame time from the game's own window caption by
-  default — point ViceBench at Intel's PresentMon if you want true per-present times.
+  default — point VIceBench at Intel's PresentMon if you want true per-present times.
 - Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
 - A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
   don't have to alt-tab out of the game to check progress.
@@ -129,11 +129,11 @@ GPU, driver, settings) varies.
 
 ## Companion plugins (optional)
 
-ViceBench works fully without either of these — they only add the automatic
+VIceBench works fully without either of these — they only add the automatic
 "capture starting state, reapply it on every later run" feature described above. Both
-talk to ViceBench over a small JSON file-based protocol; neither is a Cargo dependency of
+talk to VIceBench over a small JSON file-based protocol; neither is a Cargo dependency of
 the Rust app, and both are built completely separately (they compile into the game
-process, ViceBench doesn't).
+process, VIceBench doesn't).
 
 - **[`vicehook-plugin/`](vicehook-plugin/)** — `ViceBenchNatives`, a standalone
   [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. Calls the game's own script
@@ -144,7 +144,7 @@ process, ViceBench doesn't).
   [Kerosene](https://github.com/ACDevkit/Kerosene) addon (built against its public,
   documented addon API only). Handles the one thing that genuinely needs Kerosene rather
   than a bare native call: turning a vehicle you spawned with Kerosene's own Vehicle
-  Spawner into something ViceBench can capture and later respawn by itself.
+  Spawner into something VIceBench can capture and later respawn by itself.
 
 See each folder's own README for exactly what's implemented, build instructions, and —
 important for anything calling an undocumented game native — which calls are confirmed

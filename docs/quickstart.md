@@ -8,19 +8,19 @@ suite runs, bulk import/export — see [benchmark.md](benchmark.md).
 ## 1. Install
 
 Grab the latest [release](https://github.com/KelboLive/VIceBench/releases)
-and run the Windows installer (`.msi` or `-setup.exe`). ViceBench is
+and run the Windows installer (`.msi` or `-setup.exe`). VIceBench is
 portable: it keeps its config, scenes and run history next to the exe —
 nothing is written to the registry or `%APPDATA%`.
 
 ## 2. Point it at your layer
 
-Launch ViceBench and open the **App settings** tab:
+Launch VIceBench and open the **App settings** tab:
 
 - **Runner** — auto-detected on first run (VODKA is checked first, so an
   existing VODKA setup keeps working untouched); a manual pick always wins
   and is remembered.
 - **VODKA folder** / **larp-more-better folder** / **LARPCity folder**
-  (under Paths) — wherever that layer's install lives. ViceBench finds your
+  (under Paths) — wherever that layer's install lives. VIceBench finds your
   `settings.ini` from it. If you don't use VODKA's launcher, leave the folder
   blank and set **settings.ini override** instead.
 - **Target exe** — defaults per runner (`game_scarlett_master.exe` under
@@ -52,7 +52,7 @@ keep mouse sensitivity/FOV unchanged.
 
 On the **Dashboard** tab: pick a scene, set a duration, optionally fill in a
 build tag and driver version (free text — worth filling in, since both
-affect performance), and click **Start benchmark**. ViceBench brings the
+affect performance), and click **Start benchmark**. VIceBench brings the
 game window to the foreground, waits out the pre-roll, plays the macro, and
 samples CPU/VRAM/RAM/frame time several times a second for the whole run.
 
@@ -80,13 +80,13 @@ build, date, driver and key stats (Avg FPS, 1% low, hitch count):
 
 Two small `.asi` files add **automatic scene setup**: capture a scene's
 starting state once — position, weather, wanted level, weapon, god mode,
-and a spawned vehicle — and have ViceBench reapply it automatically on
+and a spawned vehicle — and have VIceBench reapply it automatically on
 every later run, instead of you (or anyone loading the scene) redoing it by
 hand. The app works fully without them; scenes without captured state just
 show a manual "in position?" gate before Start.
 
 They are **not part of the app**: they load into the *game* process, and
-ViceBench talks to them over small JSON files in their folders. Both are
+VIceBench talks to them over small JSON files in their folders. Both are
 attached to every release as ready-built downloads (CI builds them from
 source), so no C++ toolchain is needed.
 

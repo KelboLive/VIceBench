@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to ViceBench are documented here, newest first. The
+All notable changes to VIceBench are documented here, newest first. The
 format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
@@ -90,7 +90,7 @@ scripted scenes, history — wired to the new UI.
 - **New interface** — five tabs (Dashboard, Scenes, History, Game settings,
   App settings) plus a separate always-on-top HUD window with live stats
   during a run, in a neon-dark Vice City look.
-- **LARPCity support** — ViceBench now runs against both compatibility layers
+- **LARPCity support** — VIceBench now runs against both compatibility layers
   (VODKA and LARPCity). Auto-detect picks whichever folder it finds (VODKA
   checked first); you can pin either one in App settings.
 - **Frame-time analysis** — live frame-time graph with a hitch timeline,

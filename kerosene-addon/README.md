@@ -1,7 +1,7 @@
 # ViceBench Control (Kerosene addon)
 
 A small, standalone [Kerosene](https://github.com/ACDevkit/Kerosene) addon.
-It is **not** part of the vicebench Rust build — it's a separate C++
+It is **not** part of the VIceBench Rust build — it's a separate C++
 `.asi` that loads into Kerosene itself, built against Kerosene's own
 public, documented addon API (`include/kerosene_addon.h`, ABI 1.2) and
 nothing else. It reads no game memory directly, and writes to no game
@@ -27,7 +27,7 @@ page) is on:
 
 `valid:false` means there's no player ped right now (a loading screen,
 or between sessions) — `x`/`y`/`z`/`heading` are omitted rather than
-left stale in that case. vicebench doesn't read this file yet — see
+left stale in that case. VIceBench doesn't read this file yet — see
 `../docs/kerosene-integration-proposal.md` for the open proposal to
 use it to verify a scene is actually in position before a run starts.
 
@@ -40,7 +40,7 @@ it to `last_spawn.json`:
 {"vehicle_model_key":1234567890123456789}
 ```
 
-vicebench's "Capture vehicle" button just reads this file — no
+VIceBench's "Capture vehicle" button just reads this file — no
 round trip needed. Respawning the same vehicle later is a command,
 same file protocol the bare `vicehook-plugin` uses for its own
 actions, but rooted in this addon's own data folder:

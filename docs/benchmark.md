@@ -1,4 +1,4 @@
-# ViceBench
+# VIceBench
 
 A standalone benchmark companion for the compatibility layers
 VODKA, larp-more-better, and LARPCity. It never touches the engine or the title — it
@@ -32,7 +32,7 @@ Open the **App settings** tab and set:
   found first (VODKA checked first, so an existing VODKA setup keeps
   working untouched); a manual pick always wins and is remembered.
 - **VODKA folder** / **larp-more-better folder** / **LARPCity folder** —
-  wherever that layer's install lives. From this, ViceBench finds your
+  wherever that layer's install lives. From this, VIceBench finds your
   `settings.ini` (VODKA via its `launcher-config.json`'s data folder;
   larp-more-better and LARPCity via their `data` folder) and builds a
   one-line "launch summary" for every run — VODKA's from its
@@ -79,7 +79,7 @@ A few things exist specifically to cut down on recording mistakes:
 
 - **A global hotkey** (App settings — "Recording hotkey", default `F10`)
   starts or stops recording from anywhere, without
-  switching focus back to vicebench. You never have to alt-tab out of
+  switching focus back to VIceBench. You never have to alt-tab out of
   a drive, or out of a fight in a Mayhem recording, just to hit Stop.
   The hotkey press itself is swallowed and never ends up in the scene.
 - **Leading idle time is trimmed automatically.** Whatever gap there is
@@ -130,7 +130,7 @@ On the **Dashboard** tab: pick a scene, a duration, and optionally a
 build tag and driver version (free text — not auto-detected, since a
 reliable cross-vendor driver-version probe is more than this tool wants
 to depend on, but worth filling in since it affects performance as much
-as the GPU itself does). Click **Start benchmark**. ViceBench brings
+as the GPU itself does). Click **Start benchmark**. VIceBench brings
 the game window to the foreground, waits out the pre-roll, plays the
 macro, and polls CPU/VRAM/RAM/frame-time several times a second for the
 whole run. Stopping early discards the run unless frame data was already
@@ -143,9 +143,9 @@ PresentMon exe and command template themselves live under Paths):
 
 - **Window caption (default, zero setup)** — the layer already appends
   `fps`/`ms-per-frame` to its own window title several times a second;
-  ViceBench reads that. Coarse (a few updates/second) but needs
+  VIceBench reads that. Coarse (a few updates/second) but needs
   nothing extra installed.
-- **PresentMon (optional, higher accuracy)** — point ViceBench at
+- **PresentMon (optional, higher accuracy)** — point VIceBench at
   Intel's PresentMon executable and it captures true per-present frame
   times via ETW. The command template is editable because PresentMon's
   CLI flags differ between its 1.x and 2.x releases — check the version
@@ -222,13 +222,13 @@ Open-loop input replay (above) is blind — it has no idea where the car
 actually ends up, so a long scene can drift off the recorded route if
 anything lands even slightly differently than it did when you recorded
 it. A trainer that can teleport you to a saved position fixes this,
-without vicebench needing to touch the game's memory at all.
+without VIceBench needing to touch the game's memory at all.
 
-**Why this needs no new code in vicebench.** A trainer like
+**Why this needs no new code in VIceBench.** A trainer like
 [Kerosene](https://github.com/ACDevkit/Kerosene) is entirely keyboard-
 driven — its menu opens on a hotkey (F7 under VIctory/foxhound, F6 under
 darner) and is navigated with ordinary key presses, with no CLI,
-scripting API, or IPC of its own. vicebench's scene recorder already
+scripting API, or IPC of its own. VIceBench's scene recorder already
 captures and replays *any* keyboard/mouse input identically — it can't
 tell a trainer's menu keystrokes apart from the game's own driving
 controls. So "teleport mid-scene" isn't a new feature to build; it's a
@@ -269,7 +269,7 @@ just keyboard input during recording:
 recording.** Kerosene already has its own polished menus for all of
 this — a categorized vehicle spawner, a Weapons menu, and the usual
 trainer toggles. There's nothing to build here, and nothing to click
-through from vicebench: do the setup *before* pressing Start, not
+through from VIceBench: do the setup *before* pressing Start, not
 during. The sequence is:
 
 1. On the **Scenes** tab, don't press Start recording yet.
@@ -330,12 +330,12 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   that exact vehicle later. The bare plugin above can't do this on its
   own — there's no native that turns a vehicle name or an
   already-spawned vehicle into the 64-bit model key spawning needs.
-  ViceBench also ships a name→model-key catalog (from Kerosene's own
+  VIceBench also ships a name→model-key catalog (from Kerosene's own
   vehicle list), but only the 25 entries with a verified model key resolve
   automatically — the other 336 names have to be spawned by hand and
   captured. Either way the respawn goes through the addon, so a scene with
   a vehicle needs the Kerosene addon folder configured; if it isn't,
-  ViceBench tells you the vehicle was skipped rather than failing silently.
+  VIceBench tells you the vehicle was skipped rather than failing silently.
 
 Prefer prebuilt files? **App settings → Companion plugins** auto-detects
 the game folder, shows whether each plugin is already in place, and its

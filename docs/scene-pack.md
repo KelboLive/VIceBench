@@ -111,14 +111,14 @@ reflexes and judgment that a screenshot-and-click loop genuinely can't
 match; attempting it that way would produce a rough, crash-prone first
 pass rather than something worth treating as the community's canonical
 reference. These are meant to be recorded by a person playing normally,
-once each, with vicebench's recorder running in the background.
+once each, with VIceBench's recorder running in the background.
 
 ## Shipping a recorded scene to everyone else
 
 Once one of these three (or any other candidate) is actually recorded,
 drop its saved `<Name>.vmacro.json` into `reference-scenes/` at the
 repo root and commit it (see `reference-scenes/README.md`). Anyone
-running vicebench can then pull it in with **Install Reference Scene
+running VIceBench can then pull it in with **Install Reference Scene
 Pack** on the Scenes tab — it adds the bundled scenes to whatever
 they've already recorded themselves, rather than replacing them, so
 custom and reference scenes live side by side.
