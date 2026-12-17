@@ -365,8 +365,11 @@ export function Scenes() {
           )}
         </div>
         <p className="desc" style={{ marginTop: 8 }}>
-          Stage the scene first — spawn a vehicle, equip weapons, flip on god mode.
-          Then press <b style={{ color: 'var(--accent2)' }}>Start Recording</b>: every key
+          Stage the scene first —{' '}
+          {hasKerosene
+            ? "open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn a vehicle, equip weapons, flip on god mode, then close the menu so none of that navigation is captured."
+            : "spawn a vehicle, equip weapons, flip on god mode via your trainer's own menu, then close the menu so none of that navigation is captured."}
+          {' '}Press <b style={{ color: 'var(--accent2)' }}>Start Recording</b>: every key
           press, mouse move and click from that point on is captured with its timing and
           replayed exactly the same way on every benchmark run, so repeated runs compare
           like for like.
@@ -650,7 +653,7 @@ export function Scenes() {
                   disabled={busy || !hasKerosene}
                   title={
                     hasKerosene
-                      ? "Spawn the vehicle this scene should start in, with Kerosene's own Vehicle Spawner, then click this."
+                      ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
                       : 'Set a Kerosene addon folder in App settings first.'
                   }
                   onClick={() => {
