@@ -61,6 +61,7 @@ fn main() {
             commands::resolve_vehicle_name,
             commands::set_plugin_overlay,
             commands::install_reference_pack,
+            commands::import_scene_dialog,
             commands::request_start_benchmark,
             commands::confirm_checkpoint,
             commands::cancel_checkpoint,

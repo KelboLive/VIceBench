@@ -401,6 +401,7 @@ export const api = {
   updateSceneState: (state: SceneState) => invoke<AppState>('update_scene_state', { state }),
   setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),
   installReferencePack: () => invoke<AppState>('install_reference_pack'),
+  importSceneDialog: () => invoke<AppState>('import_scene_dialog'),
 
   requestStartBenchmark: () => invoke<AppState>('request_start_benchmark'),
   confirmCheckpoint: () => invoke<AppState>('confirm_checkpoint'),

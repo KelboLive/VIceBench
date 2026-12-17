@@ -1829,6 +1829,24 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       // exceeds JS safe-integer range). Demo: every name "resolves" to a fixed
       // key; the value only confirms the name is valid and is never stored.
       return '10887769197653048297';
+    case 'import_scene_dialog':
+      // Demo: simulate importing a scene by adding a new one to the list.
+      // The real backend would pick a file and copy it into scenes/.
+      if (SCENES.length < 6) {
+        SCENES.push({
+          name: `Imported Scene ${SCENES.length + 1}`,
+          category: 'Imported',
+          requires_mods: [],
+          starting_checkpoint: 'Demo bookmark',
+          duration_s: 75,
+          event_count: 15,
+          recorded_at: '2026-12-15',
+          content_hash: 'a'.repeat(64),
+          scene_state: null,
+        });
+        notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
+      }
+      return buildState();
     default:
       // Every other command returns the current AppState, like the real
       // surface does for mutations.

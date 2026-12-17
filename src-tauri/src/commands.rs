@@ -1332,6 +1332,33 @@ pub async fn pick_file(app: AppHandle) -> Result<Option<String>, String> {
         .map_err(|e| e.to_string())
 }
 
+// ── Scene dialogs (combined: pick + act + notify) ───────────────────────
+
+#[tauri::command]
+pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_file(app).await?;
+    let Some(path) = picked else {
+        let guard = state.lock().map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    };
+    mutate(&state, |a| {
+        let path = std::path::Path::new(&path);
+        match Macro::load(path) {
+            Ok(scene) => {
+                let name = scene.name.clone();
+                if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
+                    a.notify(format!("Couldn't import the scene: {e:#}"), MessageKind::Error);
+                    return;
+                }
+                a.refresh_scenes();
+                a.notify(format!("Imported scene \"{name}\"."), MessageKind::Info);
+            }
+            Err(e) => a.notify(format!("Couldn't read the scene file: {e:#}"), MessageKind::Error),
+        }
+    })
+}
+
 // ── History dialogs (combined: pick + act + notify) ─────────────────────
 
 #[tauri::command]

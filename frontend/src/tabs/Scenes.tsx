@@ -835,6 +835,17 @@ export function Scenes() {
           type="button"
           className="btn small ghost"
           disabled={busy}
+          title="Import a scene file someone shared with you — drop it in and it's ready to replay."
+          onClick={() => {
+            void run(() => api.importSceneDialog());
+          }}
+        >
+          Import Scene…
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy}
           title="Adds the bundled community reference scenes (if this build ships any) to the list below, alongside anything you've recorded yourself."
           onClick={() => {
             void run(() => api.installReferencePack());
