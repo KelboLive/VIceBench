@@ -12,6 +12,7 @@
 
 use std::{
     path::Path,
+    sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
@@ -29,12 +30,22 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 // so a heavy scene's low frame rate doesn't read as "plugin not running".
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Serializes command round-trips. The plugin protocol uses fixed filenames
+/// (`vicebench-command.json` / `vicebench-result.json`), so two concurrent
+/// calls (e.g. a weapon capture racing a checkpoint teleport) would interleave
+/// their command/result files and produce wrong results or spurious timeouts.
+/// This lock makes them run one at a time.
+static COMMAND_LOCK: Mutex<()> = Mutex::new(());
+
 /// Writes `command` as `vicebench-command.json` in `plugin_dir`, polls for
 /// `vicebench-result.json` to appear, parses and returns it, then deletes
 /// both files. An error here means either the plugin isn't loaded/running
 /// (most likely: nothing picked up the command within `timeout`) or it
 /// reported `"ok": false` itself (its own `message` field is included).
 fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result<Value> {
+    // Serialize round-trips (see COMMAND_LOCK). Recover from poisoning so a
+    // panic in one call doesn't brick every later call.
+    let _guard = COMMAND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if !plugin_dir.is_dir() {
         bail!("the ViceBenchNatives plugin folder doesn't exist: {}", plugin_dir.display());
     }

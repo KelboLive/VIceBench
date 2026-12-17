@@ -1,7 +1,7 @@
 {
     "$schema": "https://schema.json.tauri.app/schema.json",
     "productName": "ViceBench",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "identifier": "com.vicebench.app",
     "build": {
         "frontendDist": "../frontend/dist",

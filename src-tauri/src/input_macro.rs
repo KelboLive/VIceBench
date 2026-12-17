@@ -237,9 +237,40 @@ impl Macro {
             .filter(|p| p.extension().is_some_and(|e| e == "json") && p.to_string_lossy().ends_with(".vmacro.json"))
             .filter_map(|p| Macro::load(&p).ok().map(|m| (p, m)))
             .collect();
-        found.sort_by(|a, b| b.1.created_at.cmp(&a.1.created_at));
+        // Sort newest first by REAL time, not by the raw RFC3339 string: two
+        // scenes saved in different UTC offsets (e.g. a scene imported from
+        // another person's machine) would otherwise sort by their offset text
+        // instead of when they actually happened. Older scenes have an empty
+        // `created_at` and fall back to the file's mtime; anything with no
+        // usable timestamp sorts last.
+        found.sort_by(|a, b| {
+            let ta = scene_sort_time(&a.0, &a.1);
+            let tb = scene_sort_time(&b.0, &b.1);
+            use std::cmp::Ordering;
+            match (ta, tb) {
+                (Some(x), Some(y)) => y.cmp(&x),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        });
         found
     }
+}
+
+/// The moment a scene was recorded, for [`Macro::list`]'s ordering: the
+/// parsed `created_at` when present (so a different UTC offset still compares
+/// by real time), else the file's mtime, else `None` (sorts last).
+fn scene_sort_time(path: &std::path::Path, m: &Macro) -> Option<chrono::DateTime<chrono::Local>> {
+    if !m.created_at.is_empty() {
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&m.created_at) {
+            return Some(dt.with_timezone(&chrono::Local));
+        }
+    }
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .map(|t| chrono::DateTime::<chrono::Local>::from(t))
 }
 
 /// The file-name form of a scene name: anything that isn't alphanumeric,

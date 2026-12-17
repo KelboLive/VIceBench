@@ -231,7 +231,7 @@ export function GameSettings() {
   // ── Filter + grouping (egui: label lowercased contains, or key contains) ──
   const q = filter.trim().toLowerCase();
   const keep = (row: SettingRow): boolean =>
-    q === '' || row.label.toLowerCase().includes(q) || row.key.includes(q);
+    q === '' || row.label.toLowerCase().includes(q) || row.key.toLowerCase().includes(q);
   const visible = settings.registry.filter(keep);
 
   const groups = GROUPS.map(def => ({
@@ -249,15 +249,21 @@ export function GameSettings() {
 
   const copyIni = () => {
     if (!navigator.clipboard) return;
-    void navigator.clipboard.writeText(iniText).catch(() => {});
-    setCopied(true);
-    // One timer at a time: a second click re-arms the full 1.5 s instead of
-    // letting the first timer reset `copied` mid-feedback.
-    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-    copiedTimer.current = window.setTimeout(() => {
-      setCopied(false);
-      copiedTimer.current = null;
-    }, 1500);
+    // Only show "Copied" on success — don't lie to the user if the clipboard
+    // write fails (e.g. permission denied, insecure context).
+    navigator.clipboard.writeText(iniText).then(() => {
+      setCopied(true);
+      // One timer at a time: a second click re-arms the full 1.5 s instead of
+      // letting the first timer reset `copied` mid-feedback.
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimer.current = null;
+      }, 1500);
+    }).catch(() => {
+      // Clipboard write failed — the user will see no feedback, which is
+      // honest. (A toast would be better, but this is a minor action.)
+    });
   };
 
   // ── Reset to Defaults: clear every staged edit back to Default ──────────

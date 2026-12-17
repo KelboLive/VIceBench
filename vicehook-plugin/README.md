@@ -78,5 +78,5 @@ of natives pre-documented (by `ScriptHook VI`/modpapi, bundled right in
 Kerosene's own SDK). That's strictly better: native hashes survive game
 patches far better than raw struct offsets do, so there was no reason
 to go hunting for the harder, more fragile thing when the easier,
-sturdier one was already sitting in a header file this session could
-just read.
+sturdier one was already sitting in a header file anyone could just
+read.

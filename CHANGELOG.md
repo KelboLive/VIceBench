@@ -5,6 +5,42 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/ViceBench/releases).
 
+## [0.3.1] - 2026-12-17
+
+A polish release: **Import Scene**, plus a full audit pass over the backend,
+frontend, and docs — everything tightened up, no new engines.
+
+### Added
+
+- **Import Scene…** on the Scenes tab: drop in a `.vmacro.json` someone shared
+  and it's validated and ready to replay — no recording needed.
+
+### Fixed
+
+- A suite run tracks its scenes by name, so refreshing the scene list mid-suite
+  can't re-sort the queue and run the wrong scene; a scene deleted mid-suite is
+  skipped with a notice instead of stalling the batch.
+- Plugin commands are serialized: a weapon capture racing a checkpoint teleport
+  used to interleave their command files; they now run one at a time.
+- Saving app settings reports failures instead of silently dropping them, and a
+  corrupt config file is flagged on load instead of silently resetting to
+  defaults.
+- Deleting a run asks for confirmation and reports when it's done.
+- The Scenes tab's capture buttons (position/weapon/vehicle) and state saves
+  report failures instead of failing silently.
+- Copy in History actually copies to the clipboard and says so.
+- Editing a setting and clicking away no longer loses the edit.
+- Game settings search is case-insensitive.
+- CSV exports include the extra hitch total.
+- Recorded macro timestamps sort chronologically.
+
+### Changed
+
+- Docs corrected to match what ships: the run-folder privacy note names the one
+  path it can carry; the vehicle catalog is described as 25 verified model keys
+  out of 361 names (not "no manual spawn needed"); the Kerosene proposal
+  reflects that scene landing verification ships through ViceBenchNatives.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
@@ -15,6 +51,10 @@ every release is tagged `vX.Y.Z` and published on
   larp-more-better's marker is the stricter of the two (it also requires
   `bin\settings-template.ini`, which LARPCity never ships), so an
   larp-more-better folder is never mistaken for LARPCity's.
+- **Built-in demo mode** — open the frontend dev server with `?demo=1` and the
+  whole UI runs against a self-contained fake backend (no game, no Rust
+  process, seeded reproducible data), so you can preview it, take screenshots,
+  or UI-test it without launching GTA VI.
 
 ### Fixed
 

@@ -40,6 +40,9 @@ between runs is the game build or settings.
 3. Click **Stop**, give it a name, and save. **Preview** replays the take
    once into the game before you commit to saving it.
 
+Already have a scene file someone shared? **Import Scene…** on the Scenes tab
+drops it straight into your list, ready to replay — no recording needed.
+
 Leading idle time (alt-tabbing back into the game, repositioning the mouse)
 is trimmed automatically. The macro replays literal input, not physics — so
 for a fair comparison, always start the replay from the same checkpoint and
@@ -127,8 +130,9 @@ With a plugin dir set, the **Scenes** tab gains capture controls:
   one currently-equipped weapon, not a full loadout or ammo count).
 - **Capture Vehicle** — reads back whatever you just spawned with
   Kerosene's Vehicle Spawner (needs ViceBenchControl). Alternatively, type
-  the vehicle's name into the **Vehicle name** field and it's resolved to
-  its model key from the verified catalog — no manual spawn needed.
+  the vehicle's name into the **Vehicle name** field — but only the 25
+  catalog entries with a verified model key resolve automatically; the
+  other 336 names need a manual spawn and capture first.
 - **God mode** — a checkbox you tick yourself; it can't be read back from
   the game, only set.
 - Optionally set a weather id and clear the wanted level.

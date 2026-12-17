@@ -308,7 +308,7 @@ impl RunStore {
             "frame_ms_p50", "frame_ms_p95", "frame_ms_p99",
             "avg_cpu_process_percent", "peak_cpu_process_percent", "avg_cpu_system_percent",
             "avg_vram_mb", "peak_vram_mb", "avg_ram_process_mb", "peak_ram_process_mb",
-            "hitch_count", "worst_hitch_ms",
+            "hitch_count", "hitch_total_extra_ms", "worst_hitch_ms",
         ])?;
         for r in history {
             writer.write_record([
@@ -353,6 +353,7 @@ impl RunStore {
                 format!("{:.0}", r.stats.avg_ram_process_mb),
                 format!("{:.0}", r.stats.peak_ram_process_mb),
                 r.stats.hitch_count.to_string(),
+                format!("{:.1}", r.stats.hitch_total_extra_ms),
                 format!("{:.1}", r.stats.worst_hitch_ms),
             ])?;
         }

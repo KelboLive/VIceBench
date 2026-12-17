@@ -16,7 +16,7 @@ function asTabId(tab: string): TabId | null {
  * a step (or "Next step") jumps to its tab, and ✕ dismisses for good.
  */
 export function OnboardingBanner() {
-  const { live, setTab, applyState } = useStore();
+  const { live, setTab, applyState, pushToast } = useStore();
   const onboarding = live?.onboarding;
   if (!onboarding) return null;
 
@@ -53,7 +53,10 @@ export function OnboardingBanner() {
           api
             .dismissOnboarding()
             .then(next => applyState(next))
-            .catch(console.error);
+            .catch(err => {
+              console.error('dismissOnboarding failed', err);
+              pushToast('Could not dismiss the getting-started banner.', 'Error');
+            });
         }}
       >
         ✕

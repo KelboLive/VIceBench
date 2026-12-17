@@ -76,6 +76,8 @@ GPU, driver, settings) varies.
   produce a long, statistically useful run.
 - Byte-identical scene verification via a content hash, so a scene shared by one
   contributor plays back identically for everyone else.
+- **Import Scene…** drops in a scene file someone shared (`.vmacro.json`) — it's validated
+  and ready to replay, no recording needed.
 
 **Capturing starting state automatically (optional, see Companion plugins below)**
 - Capture position, the currently-equipped weapon, and a vehicle spawned through
@@ -95,7 +97,7 @@ GPU, driver, settings) varies.
 - Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
 - A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
   don't have to alt-tab out of the game to check progress.
-- Run the whole bundled reference suite — every reference scene, back to back — in one
+- Run the whole reference suite — every reference scene, back to back — in one
   click.
 
 **Run history and comparison**
@@ -119,9 +121,11 @@ GPU, driver, settings) varies.
   dependency on any layer's repo.
 
 **Scene packs**
-- Ship premade, reference benchmark scenes with a build so people can run a standard
-  comparison without recording anything themselves — installed alongside your own custom
-  scenes, never overwriting them.
+- A shared, standard set of reference benchmark scenes for a like-for-like comparison,
+  installed alongside your own custom scenes and never overwriting them. The repo's
+  `reference-scenes/` folder ships empty: each scene has to be recorded once by playing
+  (a scene is a literal recording of real input, so it can't be generated), then it can be
+  committed and installed by everyone else via **Install Reference Scene Pack**.
 
 ## Companion plugins (optional)
 
@@ -170,8 +174,8 @@ plugins. Building from source:
    if it guesses wrong or finds nothing, point **App settings → Runner** at the
    layer you use and set its folder (VODKA's, larp-more-better's, or LARPCity's) so it
    can find `settings.ini` automatically.
-3. Record a scene on the **Scenes** tab, or install the bundled reference pack if this
-   build ships one.
+3. Record a scene on the **Scenes** tab, import one someone shared with you, or install
+   the reference pack if this build ships one.
 4. Set a benchmark duration and hit Start on the **Dashboard** tab.
 5. Compare runs on the **History** tab.
 

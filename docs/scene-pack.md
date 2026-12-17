@@ -12,7 +12,7 @@ for everyone. Record each with a fixed, documented weather/time preset
 so lighting doesn't add its own variance.
 
 Capability notes below come straight from Kerosene's own feature list —
-I checked rather than assumed, since a wrong assumption here would
+checked rather than assumed, since a wrong assumption here would
 produce a scene nobody else can reproduce.
 
 ---

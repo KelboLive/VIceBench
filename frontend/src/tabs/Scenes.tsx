@@ -870,6 +870,7 @@ export function Scenes() {
               void run(() => api.selectScene(i));
             }}
             onDelete={() => {
+              if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;
               void run(() => api.deleteScene(i));
             }}
             onStartRename={() => startRename(i)}

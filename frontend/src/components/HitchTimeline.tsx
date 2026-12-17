@@ -82,6 +82,10 @@ export function HitchTimeline({
   }
 
   const severity = (h: Hitch): 'bad' | 'warn' | '' => {
+    // With no valid median (medianMs <= 0, e.g. a run that hasn't sampled
+    // yet), there's no baseline to judge against — comparing frame_ms > 0
+    // would flag every hitch severe. Leave them unclassified instead.
+    if (medianMs <= 0) return '';
     if (h.frame_ms > medianMs * multiplier * 1.5) return 'bad';
     if (h.frame_ms > medianMs * multiplier) return 'warn';
     return '';
@@ -117,8 +121,15 @@ export function HitchTimeline({
               key={i}
               className={cls}
               style={{ left: `${p}%` }}
+              tabIndex={0}
+              role="img"
+              aria-label={`Hitch at ${fmtClock(h.t_ms / 1000)}: ${h.frame_ms.toFixed(1)} milliseconds${
+                severity(h) === 'bad' ? ', severe' : severity(h) === 'warn' ? ', minor' : ''
+              }`}
               onMouseEnter={() => setHovered(i)}
               onMouseLeave={() => setHovered(null)}
+              onFocus={() => setHovered(i)}
+              onBlur={() => setHovered(null)}
             >
               <div className="stem" />
               <div className="cap" />

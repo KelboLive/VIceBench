@@ -744,6 +744,7 @@ input:focus {
 
 .delta.up   { color: var(--accent); background: rgba(79, 232, 211, 0.10); }
 .delta.down { color: var(--warn);   background: rgba(255, 176, 32, 0.10); }
+.delta.flat { color: var(--muted);  background: rgba(138, 130, 150, 0.10); }
 
 /* ---------- sparkline styles ---------- */
 .sparktoggle {

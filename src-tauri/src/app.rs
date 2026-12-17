@@ -176,11 +176,27 @@ impl AppConfig {
             .unwrap_or_else(|| PathBuf::from("vicebench-config.json"))
     }
 
-    pub fn load() -> Self {
-        let mut config: Self = std::fs::read_to_string(Self::config_path())
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+    /// Loads the config, returning it plus an optional warning for the case
+    /// where the file EXISTS but couldn't be parsed (a corrupt/hand-edited
+    /// file). A missing file is normal (first launch) and returns no warning;
+    /// a corrupt one silently resetting to defaults would lose the person's
+    /// paths/hotkey/durations without explanation, so we surface it.
+    pub fn load() -> (Self, Option<String>) {
+        let mut corrupt_warning: Option<String> = None;
+        let mut config: Self = match std::fs::read_to_string(Self::config_path()) {
+            // No file yet — first launch; defaults are correct, nothing lost.
+            Err(_) => Self::default(),
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(cfg) => cfg,
+                Err(e) => {
+                    corrupt_warning = Some(format!(
+                        "vicebench-config.json couldn't be read ({e}) — starting from default settings. \
+                         Your previous settings may still be recoverable from that file."
+                    ));
+                    Self::default()
+                }
+            },
+        };
         // Each layer's folder is re-guessed while unset, so a deliberate
         // "none of the above" from the person always wins until the next
         // launch tries again.
@@ -196,7 +212,7 @@ impl AppConfig {
         // A hand-edited config file could carry a negative/NaN/huge duration;
         // clamp before anything downstream feeds it to `Duration::from_secs_f64`.
         config.sanitize();
-        config
+        (config, corrupt_warning)
     }
 
     /// The layer in effect: the manual pick if there is one, otherwise
@@ -264,10 +280,16 @@ impl AppConfig {
         }
     }
 
-    pub fn save(&self) {
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(Self::config_path(), text);
-        }
+    /// Persists the config to disk. Returns an error if serialization or the
+    /// write fails (e.g. a locked file, a full disk, or a non-finite float
+    /// that `serde_json` can't represent) so callers can tell the user their
+    /// settings didn't actually save — instead of silently pretending they did.
+    pub fn save(&self) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(self)
+            .map_err(|e| format!("Couldn't save settings: {e}"))?;
+        std::fs::write(Self::config_path(), text)
+            .map_err(|e| format!("Couldn't write the settings file: {e}"))?;
+        Ok(())
     }
 
     /// Clamps every duration to a finite, in-range value. `save_app_config`
@@ -291,6 +313,21 @@ impl AppConfig {
         } else {
             0.0
         };
+        // Clamp the hitch thresholds so a hand-edited config can't poison
+        // hitch detection. Floor: 0…10 000 ms (0 disables the floor, 10 s is
+        // absurdly high but harmless). Multiplier: 1…10 (below 1 would mark
+        // every frame a hitch; above 10 is useless). NaN/inf fall back to the
+        // defaults first, since `clamp` passes NaN straight through.
+        if !self.hitch_floor_ms.is_finite() {
+            self.hitch_floor_ms = 1000.0 / 30.0;
+        } else {
+            self.hitch_floor_ms = self.hitch_floor_ms.clamp(0.0, 10_000.0);
+        }
+        if !self.hitch_multiplier.is_finite() {
+            self.hitch_multiplier = 2.0;
+        } else {
+            self.hitch_multiplier = self.hitch_multiplier.clamp(1.0, 10.0);
+        }
     }
 
     /// Benchmark target as a `Duration` — guaranteed non-panicking even if the
@@ -429,10 +466,11 @@ pub struct App {
     /// refuses while it's set: starting the benchmark now would let the
     /// in-flight teleport land mid-run and corrupt the recording.
     pub checkpoint_apply_in_flight: bool,
-    /// Scene indices (into `scenes`) still to run, when "Run full
-    /// reference suite" is driving the Dashboard rather than a single
-    /// manual Start. Empty when no suite is in progress.
-    pub suite_queue: std::collections::VecDeque<usize>,
+    /// Scene names still to run, when "Run full reference suite" is driving
+    /// the Dashboard rather than a single manual Start. Names (not indices)
+    /// because `refresh_scenes` re-sorts by `created_at`, which would shift
+    /// indices and run the wrong scenes. Empty when no suite is in progress.
+    pub suite_queue: std::collections::VecDeque<String>,
     /// True for the whole suite, from the first scene through the last
     /// — distinct from `suite_queue` being momentarily empty between
     /// queuing and the first scene actually starting.
@@ -464,7 +502,7 @@ pub struct App {
 
 impl App {
     pub fn new() -> Self {
-        let config = AppConfig::load();
+        let (config, config_warning) = AppConfig::load();
         let hardware = hardware::probe(config.vram_adapter_index);
         let mut monitor = metrics::Monitor::new(
             config.target_exe.clone(),
@@ -487,7 +525,7 @@ impl App {
             _ => settings_ini::Values::new(),
         };
 
-        Self {
+        let mut app = Self {
             config,
             monitor,
             input,
@@ -516,7 +554,13 @@ impl App {
             settings_pending: settings_values,
             settings_path,
             message: None,
+        };
+        // A corrupt config file reset everything to defaults — tell the person
+        // instead of letting them wonder where their settings went.
+        if let Some(warning) = config_warning {
+            app.notify(warning, MessageKind::Warn);
         }
+        app
     }
 
     pub fn notify(&mut self, text: impl Into<String>, kind: MessageKind) {
@@ -530,7 +574,13 @@ impl App {
     /// editable before the scene is actually saved.
     pub fn apply_selected_template(&mut self) {
         let Some(template) = self.selected_template.and_then(|i| crate::scene_templates::SCENE_TEMPLATES.get(i)) else { return };
-        self.recording_name = template.name.to_string();
+        // Only stamp the name when the user hasn't typed one — a name entered
+        // before stopping is the user's, and must not be clobbered by the
+        // template's. (Category/requires are still stamped; those aren't
+        // user-typed fields.)
+        if self.recording_name.trim().is_empty() {
+            self.recording_name = template.name.to_string();
+        }
         if let Some(pending) = &mut self.pending_macro {
             pending.category = template.category.to_string();
             pending.requires_mods = template.requires.iter().map(|s| s.to_string()).collect();
@@ -664,16 +714,16 @@ impl App {
     pub fn queue_reference_suite(&mut self) {
         let mut queue = std::collections::VecDeque::new();
         for tpl in crate::scene_templates::SCENE_TEMPLATES {
-            match self.scenes.iter().position(|(_, m)| m.name == tpl.name) {
-                Some(i) => queue.push_back(i),
-                None => {
-                    self.notify(
-                        format!("Can't start the reference suite — no saved scene named \"{}\" yet.", tpl.name),
-                        MessageKind::Warn,
-                    );
-                    return;
-                }
+            // Check that the scene exists, but queue the name (not the index)
+            // so the queue survives a refresh_scenes re-sort.
+            if !self.scenes.iter().any(|(_, m)| m.name == tpl.name) {
+                self.notify(
+                    format!("Can't start the reference suite — no saved scene named \"{}\" yet.", tpl.name),
+                    MessageKind::Warn,
+                );
+                return;
             }
+            queue.push_back(tpl.name.to_string());
         }
         self.suite_queue = queue;
         self.suite_active = true;
@@ -705,9 +755,17 @@ impl App {
         if !self.suite_active {
             return;
         }
-        let Some(i) = self.suite_queue.pop_front() else {
+        let Some(name) = self.suite_queue.pop_front() else {
             self.suite_active = false;
             self.notify("Reference suite complete — all three scenes recorded in History.", MessageKind::Info);
+            return;
+        };
+        // Resolve the name to the current index (the list may have re-sorted
+        // since the suite was queued). If the scene was deleted mid-suite,
+        // skip it and try the next one.
+        let Some(i) = self.scenes.iter().position(|(_, m)| m.name == name) else {
+            self.notify(format!("Scene \"{name}\" was deleted mid-suite — skipping."), MessageKind::Warn);
+            self.advance_suite_if_active(); // recurse to try the next scene
             return;
         };
         self.selected_scene = Some(i);
@@ -930,14 +988,18 @@ impl App {
     pub fn onboarding_tick(&mut self) {
         if !self.config.onboarding_dismissed && self.onboarding_steps().iter().all(|s| s.done) {
             self.config.onboarding_dismissed = true;
-            self.config.save();
+            if let Err(e) = self.config.save() {
+                self.notify(e, MessageKind::Error);
+            }
         }
     }
 
     /// The banner's ✕: hide it for good.
     pub fn dismiss_onboarding(&mut self) {
         self.config.onboarding_dismissed = true;
-        self.config.save();
+        if let Err(e) = self.config.save() {
+            self.notify(e, MessageKind::Error);
+        }
     }
 }
 

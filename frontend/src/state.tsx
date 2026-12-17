@@ -198,8 +198,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       applyState(next);
     } catch (err) {
       console.error('ViceBench: refresh failed', err);
+      // Surface it — a silent no-op leaves the user staring at stale data
+      // with no clue why Refresh "did nothing".
+      pushToast('Could not refresh — the app did not respond.', 'Error');
     }
-  }, [applyState]);
+  }, [applyState, pushToast]);
 
   // Bootstrap: one snapshot; the run tail seeds the buffers.
   useEffect(() => {
@@ -280,8 +283,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const prev = prevRun.current;
       prevRun.current = t.run;
       const freshRun = prev === null && t.run !== null;
+      // A restart clears the buffers. Detect it by sample_count decreasing,
+      // but ALSO by elapsed_s regressing — a restart that lands between
+      // telemetry batches at equal counts (0→0) would otherwise let old
+      // samples bleed into the new run's graph.
       const restarted =
-        prev !== null && t.run !== null && t.run.sample_count < prev.sample_count;
+        prev !== null &&
+        t.run !== null &&
+        (t.run.sample_count < prev.sample_count || t.run.elapsed_s < prev.elapsed_s);
       if (freshRun || restarted) {
         setSamples([]);
         setHitches([]);
@@ -327,6 +336,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // browser); the packaged app always resolves it. Log rather than leave
       // an unhandled rejection so a dev session stays quiet.
       console.error('ViceBench: telemetry listen failed', err);
+      // Without the event bridge the whole live UI (run clock, stat tiles,
+      // graph, recording status) freezes — say so instead of going silent.
+      pushToast('Live updates stopped — the app could not attach to telemetry.', 'Error');
     });
     return () => {
       cancelled = true;

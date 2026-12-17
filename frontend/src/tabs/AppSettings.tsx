@@ -108,7 +108,12 @@ function NumberRow(props: {
     }
     const clamped = Math.min(props.max, Math.max(props.min, n));
     setDraft(String(clamped));
-    props.onInput(clamped);
+    // Only commit when the value actually changed — prevents silent rewrites
+    // when the user focuses and blurs without editing (e.g. a rounded minute
+    // display like "2" for 90 s would commit 120 s).
+    if (clamped !== props.value) {
+      props.onInput(clamped);
+    }
   };
 
   return (
@@ -370,7 +375,10 @@ export function AppSettings() {
         setDraft(fresh.config);
         dirty.current = false;
       })
-      .catch(err => console.error('save_app_config failed', err))
+      .catch(err => {
+        console.error('save_app_config failed', err);
+        pushToast(err.message ?? 'Could not save app settings.', 'Error');
+      })
       .finally(() => {
         busyRef.current = false;
         setBusy(false);

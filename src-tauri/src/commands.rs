@@ -482,17 +482,9 @@ pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState,
                 }
             }
             // A queued reference suite holds scene INDICES too, so it goes
-            // stale the same way: an entry that WAS the deleted scene must be
-            // dropped, and entries after it shift down by one. Without this the
-            // suite would replay the wrong scene (or one past the end) after
-            // this delete. The queue is only ever non-empty while a suite is
-            // active, so repairing it here can't disturb an idle queue.
-            a.suite_queue.retain(|&queued| queued != index);
-            for queued in a.suite_queue.iter_mut() {
-                if *queued > index {
-                    *queued -= 1;
-                }
-            }
+            // The suite queue stores scene names (not indices), so it survives
+            // the re-sort from refresh_scenes. If the deleted scene was in the
+            // queue, advance_suite_if_active will skip it and notify the user.
             a.refresh_scenes();
         }
     })
@@ -751,7 +743,13 @@ pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
 pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
     let dir = extract(&app, |a| a.config.vicehook_plugin_dir.clone())?;
     let Some(dir) = dir else {
-        return snapshot_only(&app);
+        // Notify and return the snapshot in one lock acquisition.
+        return mutate(&app, |a| {
+            a.notify(
+                "Can't capture weapon — no ViceHook plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
     };
     let captured = crate::vicehook_plugin::get_weapon(&dir);
     mutate(&app, |a| {
@@ -771,6 +769,10 @@ pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
 pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
     mutate(&app, |a| {
         let Some(dir) = a.config.kerosene_addon_dir.clone() else {
+            a.notify(
+                "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
             return;
         };
         match crate::kerosene_addon_plugin::capture_vehicle(&dir) {
@@ -800,8 +802,12 @@ pub fn clear_scene_state(app: State<'_, SharedApp>) -> Result<AppState, String> 
 #[tauri::command]
 pub fn update_scene_state(app: State<'_, SharedApp>, state: SceneState) -> Result<AppState, String> {
     mutate(&app, |a| {
-        if let Some(pending) = &mut a.pending_macro {
-            pending.scene_state = Some(state);
+        match &mut a.pending_macro {
+            Some(pending) => pending.scene_state = Some(state),
+            None => a.notify(
+                "Nothing to edit — start a recording first, then set its starting state.",
+                MessageKind::Warn,
+            ),
         }
     })
 }
@@ -1008,7 +1014,9 @@ pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result
         // alone lets infinity through, and a huge value would overflow
         // `Duration::from_secs_f64`.
         a.config.benchmark_duration_s = if seconds.is_finite() { seconds.clamp(1.0, 86400.0) } else { 120.0 };
-        a.config.save();
+        if let Err(e) = a.config.save() {
+            a.notify(e, MessageKind::Error);
+        }
     })
 }
 
@@ -1081,8 +1089,14 @@ pub fn hud_closed(app: State<'_, SharedApp>) -> Result<AppState, String> {
 #[tauri::command]
 pub fn delete_run(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
     mutate(&app, |a| {
-        if a.run_store.delete(&id).is_ok() {
-            a.refresh_history();
+        match a.run_store.delete(&id) {
+            Ok(()) => {
+                a.refresh_history();
+                a.notify(format!("Deleted run {id}."), MessageKind::Info);
+            }
+            Err(e) => {
+                a.notify(format!("Couldn't delete the run: {e:#}"), MessageKind::Error);
+            }
         }
     })
 }
@@ -1110,9 +1124,17 @@ pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail
 pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
     mutate(&app, |a| {
         let Some(path) = a.settings_path.clone() else {
+            a.notify(
+                "Can't save game settings — no settings.ini found. Point ViceBench at your layer folder first.",
+                MessageKind::Warn,
+            );
             return;
         };
         let Some(runner) = a.config.active_runner() else {
+            a.notify(
+                "Can't save game settings — pick a runner in App settings first.",
+                MessageKind::Warn,
+            );
             return;
         };
         match settings_ini::save(runner, &path, &a.settings_pending) {
@@ -1221,7 +1243,9 @@ pub fn save_app_config(app: State<'_, SharedApp>, config: AppConfig) -> Result<A
         if let Some(runner) = a.config.active_runner() {
             a.monitor.set_caption_marker(runner.caption_marker());
         }
-        a.config.save();
+        if let Err(e) = a.config.save() {
+            a.notify(e, MessageKind::Error);
+        }
         a.input.set_hotkey(a.config.recording_hotkey.as_deref());
         a.input.set_mid_idle_trim_ms((a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
         a.monitor.set_exe_name(a.config.target_exe.clone());
@@ -1297,7 +1321,9 @@ pub async fn install_companion_plugin(app: State<'_, SharedApp>, plugin: String)
         if let Some(dir) = outcome.kerosene_addon_dir {
             a.config.kerosene_addon_dir = Some(dir);
         }
-        a.config.save();
+        if let Err(e) = a.config.save() {
+            a.notify(e, MessageKind::Error);
+        }
         a.notify(outcome.message, MessageKind::Info);
     })
 }
@@ -1309,14 +1335,7 @@ pub async fn install_companion_plugin(app: State<'_, SharedApp>, plugin: String)
 /// a channel filled by the plugin's callback instead of blocking.
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.dialog().file().pick_folder(move |path| {
-        let _ = tx.send(path.map(|p| p.into_path().ok()).flatten().map(|pb| pb.display().to_string()));
-    });
-    tauri::async_runtime::spawn_blocking(move || rx.recv())
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    pick_folder_inner(app).await
 }
 
 /// Picks a file; same channel pattern as [`pick_folder`].

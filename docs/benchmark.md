@@ -206,13 +206,15 @@ run folder is meant to be portable:
   zip step involved, just files — so it shows up in your run list and can
   be checked into Compare alongside your own runs.
 
-A run folder carries hardware (CPU/GPU/RAM) and build identity
-(git describe/commit or an exe hash) but nothing else about the machine
-it came from — no file paths, no usernames, no settings beyond the
-settings.ini overrides that were actually in effect for that run. Still,
-remember the scene caveat above: an imported run is only a fair
-comparison if it used the *same scene file*, starting from the *same
-checkpoint*.
+A run folder carries hardware (CPU/GPU/RAM), build identity (git
+describe/commit or an exe hash), and the settings.ini overrides that were
+actually in effect for that run — nothing else about the machine it came
+from. One caveat: for layers with no launcher-config.json, the launch
+summary records the path to the resolved settings.ini, and that path can
+include your Windows username — trim that line before posting a run folder
+somewhere public. Still, remember the scene caveat above: an imported run
+is only a fair comparison if it used the *same scene file*, starting from
+the *same checkpoint*.
 
 ## Using a trainer for deterministic checkpoints (e.g. Kerosene)
 
@@ -328,12 +330,12 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   that exact vehicle later. The bare plugin above can't do this on its
   own — there's no native that turns a vehicle name or an
   already-spawned vehicle into the 64-bit model key spawning needs.
-  ViceBench also ships a verified name→model-key catalog (from
-  Kerosene's own vehicle list), so a scene can name a vehicle it should
-  start in and have that resolved to its key automatically — but the
-  respawn still goes through the addon, so a scene with a vehicle needs
-  the Kerosene addon folder configured; if it isn't, ViceBench tells you
-  the vehicle was skipped rather than failing silently.
+  ViceBench also ships a name→model-key catalog (from Kerosene's own
+  vehicle list), but only the 25 entries with a verified model key resolve
+  automatically — the other 336 names have to be spawned by hand and
+  captured. Either way the respawn goes through the addon, so a scene with
+  a vehicle needs the Kerosene addon folder configured; if it isn't,
+  ViceBench tells you the vehicle was skipped rather than failing silently.
 
 Prefer prebuilt files? **App settings → Companion plugins** auto-detects
 GTA VI's game folder, shows whether each plugin is already in place, and its
@@ -359,8 +361,9 @@ instead:
    - **Capture Vehicle** — reads back whatever you just spawned
      with Kerosene's Vehicle Spawner. Alternatively, type the vehicle's
      name into the **Vehicle name** field and it's resolved to its model
-     key from the verified catalog (no manual spawn needed) — the respawn
-     still uses the Kerosene addon.
+     key from the verified catalog — but only the 25 entries with a verified
+     key resolve automatically; the other 336 names need a manual spawn and
+     capture first. Either way, the respawn still uses the Kerosene addon.
    - **God mode** — a plain checkbox, not a capture button: there's no
      native or addon call that reads invincibility back from the game,
      so this one can only be set, never read, and you tick it

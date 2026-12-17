@@ -164,12 +164,14 @@ export function History(): ReactElement | null {
         if (!cancelled) {
           setDetailId(null);
           setDetail(null);
+          // Don't close the panel silently — say why the graph didn't open.
+          pushToast(err instanceof Error ? err.message : 'Could not load the run details.', 'Error');
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [detailId]);
+  }, [detailId, pushToast]);
 
   // If the open run vanished from history (deleted elsewhere), close the panel
   // and drop its compare selection — ids that no longer exist in the loaded
@@ -224,6 +226,7 @@ export function History(): ReactElement | null {
   };
 
   const deleteRun = (id: string) => {
+    if (!window.confirm('Delete this run? This cannot be undone.')) return;
     setSelected(prev => {
       if (!prev.has(id)) return prev;
       const next = new Set(prev);
@@ -236,21 +239,28 @@ export function History(): ReactElement | null {
 
   /** Plain-text run summary for a quick share (mockup shape, history.rs spirit). */
   const copySummary = (record: RunRecord) => {
+    if (!navigator.clipboard) return;
     const s = record.stats;
     const text =
       `${record.scene_name} — ${buildLabel(record)} · ${runnerName(record)}\n` +
       `${fmtRunDate(record.started_at)} · Driver ${record.driver_version ?? '—'}\n` +
       `Avg ${s.avg_fps.toFixed(1)} FPS · 1% low ${s.low_1pct_fps.toFixed(1)} FPS\n` +
       `Hitches ${s.hitch_count} · Duration ${fmtMmSs(s.duration_s)}`;
-    void navigator.clipboard.writeText(text).catch(() => {});
-    setCopied(true);
-    // One timer at a time: a second click re-arms the full 1.5 s instead of
-    // letting the first timer reset `copied` mid-feedback.
-    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-    copiedTimer.current = window.setTimeout(() => {
-      setCopied(false);
-      copiedTimer.current = null;
-    }, 1500);
+    // Only show "Copied" on success — don't lie to the user if the clipboard
+    // write fails (e.g. permission denied, insecure context).
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      // One timer at a time: a second click re-arms the full 1.5 s instead of
+      // letting the first timer reset `copied` mid-feedback.
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimer.current = null;
+      }, 1500);
+    }).catch(() => {
+      // Clipboard write failed — the user will see no feedback, which is
+      // honest. (A toast would be better, but this is a minor action.)
+    });
   };
 
   // ── Compare selection (frontend-only, over the current history) ─────────

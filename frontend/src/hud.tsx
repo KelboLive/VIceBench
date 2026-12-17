@@ -3,16 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api } from './lib/api'
+import { fmtClock } from './lib/format'
 import type { RecordingStatus, RunStatus, Snapshot, Telemetry } from './lib/api'
 import './hud.css'
-
-/** Format seconds as M:SS (seconds zero-padded), matching the egui HUD. */
-function formatClock(elapsedS: number): string {
-  const total = Math.max(0, Math.floor(elapsedS))
-  const mins = Math.floor(total / 60)
-  const secs = total % 60
-  return `${mins}:${String(secs).padStart(2, '0')}`
-}
 
 function Hud() {
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null)
@@ -90,7 +83,7 @@ function Hud() {
       {isRecording && recording && (
         <div className="hud-recording">
           <span className="hud-rec-dot" aria-hidden="true" />
-          <span className="hud-rec-text">Recording… {formatClock(recording.elapsed_s)}</span>
+          <span className="hud-rec-text">Recording… {fmtClock(recording.elapsed_s)}</span>
         </div>
       )}
 

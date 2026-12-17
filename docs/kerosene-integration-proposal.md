@@ -112,10 +112,10 @@ int32_t (KEROSENE_CALL* set_weather_frozen)(void* ctx, int32_t on);
 Each would need `KEROSENE_API_HAS(api, teleport_to)`-style guards so older addons and
 older Kerosenes keep working, exactly like every other 1.1/1.2 addition already does.
 
-**This part is only a proposal** — it changes Kerosene's own source and ABI, which this
-session has read-only access to. It would need to go to ACDevkit as an actual pull
-request (the project clearly already takes outside PRs — #30, #102, #15, #106 are all
-credited to other contributors), or you'd need to fork and maintain it yourselves.
+**This part is only a proposal** — it changes Kerosene's own source and ABI, which
+vicebench only reads. It would need to go to ACDevkit as an actual pull request (the
+project clearly already takes outside PRs — #30, #102, #15, #106 are all credited to
+other contributors), or you'd need to fork and maintain it yourselves.
 
 ## The vicebench side: a small companion addon
 
@@ -124,10 +124,12 @@ credited to other contributors), or you'd need to fork and maintain it yourselve
 writes the player's live position/heading to `position.json` in its own Kerosene data
 folder a few times a second, read-only, no `SendInput`/`GetDC`/`StretchBlt`/`PrintWindow`
 anywhere in it — just the same addon API calls the example and chaos addons already use.
-vicebench doesn't read that file yet (the scene-format prerequisite has since been
-resolved — scenes now record expected x/y/z/heading — but verification against
-`position.json` is still open, see "Suggested next step" below) but the addon side
-of "can vicebench see where the player actually is" is done.
+vicebench doesn't read that file — landing verification ships through the bare
+ViceBenchNatives plugin instead: after the teleport, `get_position` reads the player
+back and compares against the scene's captured x/y/z/heading within tolerance
+(`verify_scene_landed` in `../src-tauri/src/app.rs`). So both halves are done —
+"can vicebench see where the player actually is" and "did the scene actually land"
+— just via the plugin, not via `position.json`.
 
 Once (if) the ABI 1.3 teleport/weather proposal above lands, that same addon would grow
 the other half:
@@ -170,16 +172,17 @@ magnitude bigger than scripting a few of Kerosene's own already-built features.
 
 Pick one, independently of the others:
 
-1. **Open the ABI 1.3 proposal as a PR/discussion against `ACDevkit/Kerosene`.** I have
-   read-only access to that repo from here; opening a PR needs either you doing it or this
-   session being given push access to a fork.
+1. **Open the ABI 1.3 proposal as a PR/discussion against `ACDevkit/Kerosene`.** The repo
+   is read-only from vicebench's side, so opening a PR needs someone with push access to
+   a fork.
 2. **Build the companion addon against today's API only**, deferring teleport/weather
    automation — done: see `../kerosene-addon/`. The scene-format half has since been
    resolved: scenes now record actual x/y/z/heading (the `SceneState` struct in
    `../src-tauri/src/input_macro.rs`, captured via the Scenes tab's **Capture
-   Position** and auto-reapplied via teleport through the companion plugin). Still
-   open from here: vicebench doesn't read the addon's `position.json` to verify the
-   player actually reached the scene's expected coordinate — and, separately, using
-   `add_location` to register bookmarks into Kerosene's own Teleport menu.
+   Position** and auto-reapplied via teleport through the bare ViceBenchNatives
+   plugin). Verification has since shipped too: `verify_scene_landed` reads the
+   player's position back through the same plugin and fails the apply if the scene
+   didn't land within tolerance. Still open: using `add_location` to register
+   bookmarks into Kerosene's own Teleport menu.
 3. **Do nothing yet** and keep the current manual-checkpoint-confirmation design — it's
    weaker automation but zero new moving parts, and already ships.

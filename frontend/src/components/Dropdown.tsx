@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 
 export interface DDOption {
@@ -33,22 +33,28 @@ export function Dropdown(props: {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  // Unique id for the listbox so the trigger's aria-controls points at THIS
+  // popover even when several dropdowns sit on one screen.
+  const listId = useId();
 
-  // Close and hand focus back to the trigger — the popover is display:none,
-  // so a focused option would otherwise drop focus to <body>.
-  const close = useCallback(() => {
+  // Close the popover. `refocus` hands focus back to the trigger, which is
+  // what we want for Escape / option-select / disable (the focused option is
+  // about to be display:none'd and would otherwise drop focus to <body>).
+  // An OUTSIDE click must NOT refocus — the person deliberately clicked
+  // somewhere else, and yanking focus back to the trigger would steal it.
+  const close = useCallback((refocus = true) => {
     setOpen(false);
-    btnRef.current?.focus();
+    if (refocus) btnRef.current?.focus();
   }, []);
 
   // Outside click + Escape close the popover while it is open.
   useEffect(() => {
     if (!open) return;
     const onDocClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) close();
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) close(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key === 'Escape') close(true);
     };
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onKeyDown);
@@ -104,13 +110,14 @@ export function Dropdown(props: {
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={listId}
         aria-label={ariaLabel}
         onClick={() => setOpen(o => !o)}
       >
         <span>{selectedLabel}</span>
         <span className="dd-caret" aria-hidden="true">▾</span>
       </button>
-      <div className="dd-pop" ref={popRef} role="listbox">
+      <div className="dd-pop" ref={popRef} id={listId} role="listbox">
         {options.map(opt => (
           <button
             key={opt.value}
