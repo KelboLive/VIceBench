@@ -14,10 +14,12 @@ export default defineConfig({
       },
     },
   },
-  // Unit tests (pure logic only — no DOM). The verdict parity suite in
-  // src/lib/verdict.test.ts asserts the same shared vectors the Rust side
-  // asserts in src-tauri/src/ab_test.rs.
+  // Unit tests. The verdict parity suite in src/lib/verdict.test.ts asserts
+  // the same shared vectors the Rust side asserts in src-tauri/src/ab_test.rs.
+  // The global environment stays `node` (pure-logic tests); component tests
+  // opt into jsdom per file via a `@vitest-environment jsdom` docblock.
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    setupFiles: ['./src/test-setup.ts'],
   },
 })
