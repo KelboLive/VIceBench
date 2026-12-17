@@ -54,6 +54,9 @@ harness and put CI gates behind it.
 - Production code can no longer `unwrap()`: a crate-level lint turns any
   future unwrap outside a test module into a compile error, so a panic
   can't reach users.
+- Demo mode can't drift from the backend: the runner options, settings
+  registries, and command guards the fake backend serves are pinned to the
+  real ones by shared vectors.
 - The A/B testing tab speaks plain language: **Options**, **Baseline**,
   and **Runs each** replace the experimental-design jargon (arms, control
   arm, axis, repetitions) across the form, tables, and error messages.

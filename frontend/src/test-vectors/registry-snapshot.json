@@ -1,0 +1,1880 @@
+{
+  "$comment": "Generated from the Rust registries — regenerate via the temporary test documented in frontend/src/demo-parity.test.ts. Do not hand-edit.",
+  "registries": {
+    "larp_city": {
+      "ini": [
+        {
+          "about": "Display language for the menu, performance overlay and advisor. Takes effect immediately.",
+          "key": "language",
+          "label": "Language"
+        },
+        {
+          "about": "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+          "key": "resolution",
+          "label": "Resolution"
+        },
+        {
+          "about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+          "key": "frame_rate",
+          "label": "Frame-rate cap"
+        },
+        {
+          "about": "What upscales the picture: NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1) or DittoSR (its folder dittosr beside larp.exe, or LARP_DITTOSR_PATH), in place of the title's own (off), which renders at two thirds of the output size unless the render scale is set.",
+          "key": "upscaler",
+          "label": "Upscaler"
+        },
+        {
+          "about": "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone, the output size), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, these to the nearest multiple of 16 pixels.",
+          "key": "upscaler_mode",
+          "label": "Upscaler mode"
+        },
+        {
+          "about": "Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. DittoSR sharpens by its own dittosr.ini (sharpness). The title's own sharpening never runs with an upscaler.",
+          "key": "upscaler_sharpening",
+          "label": "Upscaler sharpening"
+        },
+        {
+          "about": "Denoises ray-traced lighting with NVIDIA DLSS Ray Reconstruction while upscaling. Needs an RTX card, DLSS as the upscaler, and the Ray Reconstruction runtime (nvngx_dlssd.dll); otherwise the normal upscaler is used.",
+          "key": "ray_reconstruction",
+          "label": "Ray reconstruction"
+        },
+        {
+          "about": "Experimental radar placement on native ultrawide output.",
+          "key": "hud_placement",
+          "label": "HUD placement"
+        },
+        {
+          "about": "Experimental radar size, anchored at the bottom left.",
+          "key": "hud_scale",
+          "label": "HUD scale"
+        },
+        {
+          "about": "Live brightness offset in EV for the finished picture (-2.0 to +2.0 EV). Works immediately without restarting.",
+          "key": "exposure",
+          "label": "Exposure (EV)"
+        },
+        {
+          "about": "The picture as HDR10 on a display Windows has in HDR mode; the title then makes its own HDR picture. Off is the SDR picture.",
+          "key": "hdr",
+          "label": "HDR10 output"
+        },
+        {
+          "about": "How bright the SDR parts (the HUD and the menus) are on an HDR10 output. Works immediately without restarting.",
+          "key": "hdr_paper_white",
+          "label": "HDR paper white (nits)"
+        },
+        {
+          "about": "The display's peak brightness as the title is told it, which its HDR tone mapping aims at. Default is what the display reports.",
+          "key": "hdr_peak_nits",
+          "label": "HDR peak brightness (nits)"
+        },
+        {
+          "about": "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). Needs DLSS, FSR or DittoSR upscaling.",
+          "key": "frame_generation",
+          "label": "Frame generation"
+        },
+        {
+          "about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.",
+          "key": "frame_generator",
+          "label": "Frame generator"
+        },
+        {
+          "about": "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
+          "key": "reflex",
+          "label": "NVIDIA Reflex"
+        },
+        {
+          "about": "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. AMD cards. Off by itself while frame generation runs.",
+          "key": "antilag2",
+          "label": "AMD Anti-Lag 2"
+        },
+        {
+          "about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
+          "key": "texture_detail",
+          "label": "Texture detail"
+        },
+        {
+          "about": "Scales object and grass detail distances together. Below 100%, small-object culling becomes more aggressive; above 100%, object and grass detail remain visible farther away. Raw settings explicitly set below take precedence. Default leaves the title's values unchanged.",
+          "key": "draw_scale",
+          "label": "Draw distance scale"
+        },
+        {
+          "about": "Opt-in NVIDIA NVAPI CPU-visible VRAM for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50). Off by default; takes effect on next start.",
+          "key": "nvapi_cvv",
+          "label": "NVAPI CPU-Visible VRAM (CVV)"
+        },
+        {
+          "about": "The view from the character's eyes, on foot and driving. F7 and the title's camera prompt switch it too. Game build 1.0.2.1 only.",
+          "key": "first_person",
+          "label": "First-person view"
+        },
+        {
+          "about": "Width of the view behind the character on foot, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only. The number is exact for the title's normal view; where its camera is wider or tighter, so is yours.",
+          "key": "fov_third_on_foot",
+          "label": "FOV: third person, on foot"
+        },
+        {
+          "about": "Width of the view behind a vehicle you are in, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only. The number is exact for the title's normal view; where its camera is wider or tighter, so is yours.",
+          "key": "fov_third_vehicle",
+          "label": "FOV: third person, vehicle"
+        },
+        {
+          "about": "Width of the first-person view on foot, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only. The number is exact for the title's normal view; where its camera is wider or tighter, so is yours.",
+          "key": "fov_first_on_foot",
+          "label": "FOV: first person, on foot"
+        },
+        {
+          "about": "Width of the first-person view in a vehicle, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only. The number is exact for the title's normal view; where its camera is wider or tighter, so is yours.",
+          "key": "fov_first_vehicle",
+          "label": "FOV: first person, vehicle"
+        },
+        {
+          "about": "The darkened corners and edges of the picture, also when aiming or moving fast. Off removes them. Game build 1.0.2.1 only.",
+          "key": "vignette",
+          "label": "Vignette"
+        },
+        {
+          "about": "Experimental: the noise the title lays over the picture. Off removes it. Not yet confirmed in game. Game build 1.0.2.1 only.",
+          "key": "film_grain",
+          "label": "Film grain"
+        },
+        {
+          "about": "Experimental: the flares bright lights and the sun leave on the lens. Off removes them. Not yet confirmed in game. Game build 1.0.2.1 only.",
+          "key": "lens_flares",
+          "label": "Lens flares"
+        },
+        {
+          "about": "Experimental: puts right the title's stuck weather: expired weather holds, weather locks that scripts leave behind, and the season of the story chapter reached. Weather still changes slowly, by the title's own schedule. Game build 1.0.2.1 only.",
+          "key": "weather_fix",
+          "label": "Weather fix"
+        },
+        {
+          "about": "The title's own upscaler's render size (upscaler off) as a part of the output size, 1/1 the whole output. Console default renders at 2/3: on Series S the upscaler takes it to the full output, on Series X it upscales only to 2/3 and the rest is stretched, so picking 2/3 is sharper there. While DLSS or FSR upscales its size is used instead.",
+          "key": "scaling_mode",
+          "label": "Render scale (title's)"
+        },
+        {
+          "about": "The title's temporal anti-aliasing: 0 turns it off, above 0 on. Under DLSS, FSR and DittoSR the title already runs its FidelityFX path instead of its own TAA2 pass, so leave it at default (the title's own value).",
+          "key": "taa",
+          "label": "Temporal anti-aliasing"
+        },
+        {
+          "about": "The title's motion blur.",
+          "key": "motion_blur",
+          "label": "Motion blur"
+        },
+        {
+          "about": "Longest blur, the limit of the motion blur's length (the title's default is 16).",
+          "key": "motion_blur_limit",
+          "label": "Motion blur limit"
+        },
+        {
+          "about": "Strength of the motion blur, a factor on its length (the title's default is 1).",
+          "key": "motion_blur_scale",
+          "label": "Motion blur scale"
+        },
+        {
+          "about": "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).",
+          "key": "gamma",
+          "label": "Gamma"
+        },
+        {
+          "about": "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
+          "key": "sync_interval",
+          "label": "Sync interval"
+        },
+        {
+          "about": "A frame rate the title keeps beside the cap; no reader of it was found.",
+          "key": "desired_fps",
+          "label": "Desired frame rate"
+        },
+        {
+          "about": "Quality of the sun's shadows.",
+          "key": "directional_shadow_quality",
+          "label": "Sun shadow quality"
+        },
+        {
+          "about": "Quality of the global illumination.",
+          "key": "global_illumination_quality",
+          "label": "Global illumination quality"
+        },
+        {
+          "about": "The title's graphics preset number; no reader of it was found.",
+          "key": "graphics_quality_preset",
+          "label": "Graphics quality preset"
+        },
+        {
+          "about": "Quality of the lighting.",
+          "key": "lighting_quality",
+          "label": "Lighting quality"
+        },
+        {
+          "about": "Quality of the shadows of local lights.",
+          "key": "local_shadow_quality",
+          "label": "Local shadow quality"
+        },
+        {
+          "about": "Quality of mirror reflections.",
+          "key": "mirror_quality",
+          "label": "Mirror quality"
+        },
+        {
+          "about": "Quality of particles.",
+          "key": "particle_quality",
+          "label": "Particle quality"
+        },
+        {
+          "about": "Quality of reflections.",
+          "key": "reflection_quality",
+          "label": "Reflection quality"
+        },
+        {
+          "about": "Quality of subsurface scattering (skin and the like).",
+          "key": "subsurface_scatter_quality",
+          "label": "Subsurface scattering"
+        },
+        {
+          "about": "Tessellation level.",
+          "key": "tessellation",
+          "label": "Tessellation"
+        },
+        {
+          "about": "Texture quality; no reader of it was found.",
+          "key": "texture_quality",
+          "label": "Texture quality"
+        },
+        {
+          "about": "Quality of volumetric effects (fog, light shafts).",
+          "key": "volumetrics_quality",
+          "label": "Volumetrics quality"
+        },
+        {
+          "about": "Quality of water.",
+          "key": "water_quality",
+          "label": "Water quality"
+        },
+        {
+          "about": "Lets the title run work on its asynchronous compute queue.",
+          "key": "async_compute_enabled",
+          "label": "Asynchronous compute"
+        },
+        {
+          "about": "Quality of light through thin surfaces (leaves, cloth).",
+          "key": "alpha_transmission",
+          "label": "Light through thin surfaces"
+        },
+        {
+          "about": "Quality of the ray-tracing structures.",
+          "key": "bvh_quality",
+          "label": "Ray-tracing structure quality"
+        },
+        {
+          "about": "Damage models of vehicles and objects.",
+          "key": "damage_models_enabled",
+          "label": "Damage models"
+        },
+        {
+          "about": "Quality of decals.",
+          "key": "decal_quality",
+          "label": "Decal quality"
+        },
+        {
+          "about": "Resolution of decoration textures, as a power-of-two shift down.",
+          "key": "decoration_texture_shift",
+          "label": "Decoration texture shift"
+        },
+        {
+          "about": "Quality of deep surfaces (snow, mud, sand that deforms).",
+          "key": "deepsurface_quality",
+          "label": "Deep surface quality"
+        },
+        {
+          "about": "Quality of the sun's screen-space shadows.",
+          "key": "directional_screen_space_shadow_quality",
+          "label": "Sun screen-space shadows"
+        },
+        {
+          "about": "Quality of fur.",
+          "key": "fur_display_quality",
+          "label": "Fur display quality"
+        },
+        {
+          "about": "Distance scale of grass detail.",
+          "key": "grass_lod",
+          "label": "Grass detail distance"
+        },
+        {
+          "about": "Memory budget of hair on the card.",
+          "key": "hair_gpu_memory_budget",
+          "label": "Hair memory budget"
+        },
+        {
+          "about": "Quality of the hair simulation.",
+          "key": "hair_simulation_quality",
+          "label": "Hair simulation quality"
+        },
+        {
+          "about": "Distance scale of object detail.",
+          "key": "object_detail_distance",
+          "label": "Object detail distance"
+        },
+        {
+          "about": "Texture detail distance scale, all textures.",
+          "key": "texture_distance_all",
+          "label": "Texture distance, all"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail materials.",
+          "key": "texture_distance_high_mat",
+          "label": "Texture distance, high mat."
+        },
+        {
+          "about": "Texture detail distance scale, medium-detail materials.",
+          "key": "texture_distance_medium_mat",
+          "label": "Texture distance, medium mat."
+        },
+        {
+          "about": "Texture detail distance scale, low-detail materials.",
+          "key": "texture_distance_low_mat",
+          "label": "Texture distance, low mat."
+        },
+        {
+          "about": "Texture detail distance scale, buildings.",
+          "key": "texture_distance_buildings",
+          "label": "Texture distance, buildings"
+        },
+        {
+          "about": "Texture detail distance scale, objects.",
+          "key": "texture_distance_objects",
+          "label": "Texture distance, objects"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail models.",
+          "key": "texture_distance_hd_models",
+          "label": "Texture distance, HD models"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail models without a parent.",
+          "key": "texture_distance_lone_hd",
+          "label": "Texture distance, lone HD"
+        },
+        {
+          "about": "Texture detail distance scale, distant models.",
+          "key": "texture_distance_distant",
+          "label": "Texture distance, distant"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 1.",
+          "key": "texture_distance_far_1",
+          "label": "Texture distance, far 1"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 2.",
+          "key": "texture_distance_far_2",
+          "label": "Texture distance, far 2"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 3.",
+          "key": "texture_distance_far_3",
+          "label": "Texture distance, far 3"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 4.",
+          "key": "texture_distance_far_4",
+          "label": "Texture distance, far 4"
+        },
+        {
+          "about": "Size under which small objects are not drawn.",
+          "key": "small_cull_threshold",
+          "label": "Small object cull size"
+        },
+        {
+          "about": "How many streamed texture detail levels the title upgrades each frame. Higher lets the streamer work through detail sooner and uses more card memory and GPU time; lower uses less.",
+          "key": "texture_upgrades_a_frame",
+          "label": "Texture upgrades a frame"
+        },
+        {
+          "about": "Quality of texture streaming.",
+          "key": "texture_streaming_quality",
+          "label": "Texture streaming quality"
+        },
+        {
+          "about": "Resolution of lens flares, as a power-of-two division of the screen.",
+          "key": "lens_flares_screen_res_div_exponent",
+          "label": "Lens flare resolution shift"
+        },
+        {
+          "about": "Highest texture quality of people.",
+          "key": "people_texture_limit",
+          "label": "People texture limit"
+        },
+        {
+          "about": "Highest texture quality of people's props.",
+          "key": "people_props_texture_limit",
+          "label": "People props texture limit"
+        },
+        {
+          "about": "Quality of parallax occlusion mapping.",
+          "key": "pom_quality",
+          "label": "Parallax occlusion quality"
+        },
+        {
+          "about": "Ray-traced shadows of the sun.",
+          "key": "rt_directional_shadows",
+          "label": "Ray-traced sun shadows"
+        },
+        {
+          "about": "Ray-traced shadows of local lights.",
+          "key": "rt_local_shadows",
+          "label": "Ray-traced local shadows"
+        },
+        {
+          "about": "Ray-traced shadows of distant lights.",
+          "key": "rt_lod_light_shadows",
+          "label": "Ray-traced distant lights"
+        },
+        {
+          "about": "Ray-traced shadows of moving objects.",
+          "key": "rt_dynamic_shadows",
+          "label": "Ray-traced moving shadows"
+        },
+        {
+          "about": "Quality of shadows of see-through surfaces.",
+          "key": "shadow_alpha_shadow_quality",
+          "label": "See-through shadow quality"
+        },
+        {
+          "about": "Tinted shadows of see-through surfaces.",
+          "key": "shadow_alpha_tinted_shadows",
+          "label": "Tinted see-through shadows"
+        },
+        {
+          "about": "Quality of grass shadows.",
+          "key": "shadow_grass_shadows",
+          "label": "Grass shadows"
+        },
+        {
+          "about": "Long shadows.",
+          "key": "shadow_long_shadows",
+          "label": "Long shadows"
+        },
+        {
+          "about": "Shadows of particles.",
+          "key": "shadow_particle_shadows",
+          "label": "Particle shadows"
+        },
+        {
+          "about": "Soft shadows.",
+          "key": "shadow_soft_shadows",
+          "label": "Soft shadows"
+        },
+        {
+          "about": "A second sharpening strength, of the advanced part; no reader of it was found.",
+          "key": "sharpen_intensity",
+          "label": "Sharpening strength (adv.)"
+        },
+        {
+          "about": "Samples of the screen-space reflection and occlusion.",
+          "key": "ssro_sample_count",
+          "label": "Screen-space samples"
+        },
+        {
+          "about": "Lets the title use its transfer queues.",
+          "key": "transfer_queues_enabled",
+          "label": "Transfer queues"
+        },
+        {
+          "about": "Quality of trees.",
+          "key": "tree_quality",
+          "label": "Tree quality"
+        },
+        {
+          "about": "Tessellation of trees.",
+          "key": "tree_tessellation_enabled",
+          "label": "Tree tessellation"
+        },
+        {
+          "about": "Quality of imposters (flat stand-ins for distant objects).",
+          "key": "imposter_quality",
+          "label": "Imposter quality"
+        },
+        {
+          "about": "Detail bias of vehicles.",
+          "key": "vehicle_lod_bias",
+          "label": "Vehicle detail bias"
+        },
+        {
+          "about": "Highest texture quality of vehicles.",
+          "key": "vehicle_texture_limit",
+          "label": "Vehicle texture limit"
+        },
+        {
+          "about": "Vehicles in high detail at once.",
+          "key": "vehicle_hd_count",
+          "label": "High-detail vehicles"
+        },
+        {
+          "about": "Quality of the lighting of volumetric effects.",
+          "key": "volumetrics_lighting_quality",
+          "label": "Volumetric lighting quality"
+        },
+        {
+          "about": "Ray marching of volumetric effects at an unclamped resolution.",
+          "key": "volumetrics_raymarch_resolution_unclamped",
+          "label": "Volumetric full resolution"
+        },
+        {
+          "about": "Quality of the lighting of water.",
+          "key": "water_lighting_quality",
+          "label": "Water lighting quality"
+        },
+        {
+          "about": "Width of the water reflection.",
+          "key": "water_reflection_res_x",
+          "label": "Water reflection width"
+        },
+        {
+          "about": "Height of the water reflection.",
+          "key": "water_reflection_res_y",
+          "label": "Water reflection height"
+        },
+        {
+          "about": "Screen-space reflections on water.",
+          "key": "water_reflection_ssr",
+          "label": "Water screen-space reflection"
+        },
+        {
+          "about": "Quality of the water simulation.",
+          "key": "water_simulation_quality",
+          "label": "Water simulation quality"
+        },
+        {
+          "about": "Quality of the water surface wave simulation.",
+          "key": "water_surface_wave_sim_quality",
+          "label": "Water wave simulation"
+        },
+        {
+          "about": "Tessellation of water.",
+          "key": "water_tessellation_quality",
+          "label": "Water tessellation"
+        },
+        {
+          "about": "Highest texture quality of weapons.",
+          "key": "weapon_texture_limit",
+          "label": "Weapon texture limit"
+        },
+        {
+          "about": "Quality of the world height-map shadows.",
+          "key": "world_height_shadow_quality",
+          "label": "Height-map shadow quality"
+        },
+        {
+          "about": "Multisampling of the map.",
+          "key": "map_msaa",
+          "label": "Map multisampling"
+        },
+        {
+          "about": "Variable-rate shading.",
+          "key": "vrs_enabled",
+          "label": "Variable-rate shading"
+        },
+        {
+          "about": "Quality of the time-of-day effects.",
+          "key": "timecycle_quality",
+          "label": "Time-of-day quality"
+        },
+        {
+          "about": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).",
+          "key": "texture_level_bias",
+          "label": "Texture level bias"
+        }
+      ],
+      "launch_only": []
+    },
+    "larp_more_better": {
+      "ini": [
+        {
+          "about": "Display language for the menu, performance overlay and advisor. Takes effect immediately.",
+          "key": "language",
+          "label": "Language"
+        },
+        {
+          "about": "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+          "key": "resolution",
+          "label": "Resolution"
+        },
+        {
+          "about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+          "key": "frame_rate",
+          "label": "Frame-rate cap"
+        },
+        {
+          "about": "What upscales the picture: NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), DittoSR (its folder dittosr beside larp.exe, or LARP_DITTOSR_PATH), or Intel XeSS (xess\\libxess.dll beside larp.exe, or LARP_XESS_PATH), in place of the title's own, which renders at two thirds of the output size (off).",
+          "key": "upscaler",
+          "label": "Upscaler"
+        },
+        {
+          "about": "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
+          "key": "upscaler_mode",
+          "label": "Upscaler mode"
+        },
+        {
+          "about": "Render scale used when DLSS Ray Reconstruction is active (default follows upscaler_mode).",
+          "key": "rr_mode",
+          "label": "Ray Reconstruction mode"
+        },
+        {
+          "about": "DLSS Ray Reconstruction transformer model preset (D, E, F or the NVIDIA default).",
+          "key": "rr_preset",
+          "label": "Ray Reconstruction preset"
+        },
+        {
+          "about": "Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. DittoSR sharpens by its own dittosr.ini (sharpness). The title's own sharpening never runs with an upscaler.",
+          "key": "upscaler_sharpening",
+          "label": "Upscaler sharpening"
+        },
+        {
+          "about": "Experimental radar placement on native ultrawide output.",
+          "key": "hud_placement",
+          "label": "HUD placement"
+        },
+        {
+          "about": "Experimental radar size, anchored at the bottom left.",
+          "key": "hud_scale",
+          "label": "HUD scale"
+        },
+        {
+          "about": "Live brightness offset in EV for the finished picture (-2.0 to +2.0 EV). Works immediately without restarting.",
+          "key": "exposure",
+          "label": "Exposure (EV)"
+        },
+        {
+          "about": "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). Needs DLSS, FSR or DittoSR upscaling.",
+          "key": "frame_generation",
+          "label": "Frame generation"
+        },
+        {
+          "about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), DittoSR's (its ini's frame_gen=1), or Skodar (NVIDIA Streamline swap chain; takes effect on next start). Each works with each upscaler.",
+          "key": "frame_generator",
+          "label": "Frame generator"
+        },
+        {
+          "about": "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
+          "key": "reflex",
+          "label": "NVIDIA Reflex"
+        },
+        {
+          "about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
+          "key": "texture_detail",
+          "label": "Texture detail"
+        },
+        {
+          "about": "Holds the layer to a share of the card's own memory (50% to 90%): kept textures and pools stay under it.",
+          "key": "vram_limit",
+          "label": "Video memory limit"
+        },
+        {
+          "about": "Upscaler mip LOD bias offset (auto adjusts by render scale to keep textures sharp without moire; 0 uses raw title bias).",
+          "key": "texture_bias",
+          "label": "Texture sharpness bias"
+        },
+        {
+          "about": "Opt-in NVIDIA NVAPI CPU-visible VRAM for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50). Off by default; takes effect on next start.",
+          "key": "nvapi_cvv",
+          "label": "NVAPI CPU-Visible VRAM (CVV)"
+        },
+        {
+          "about": "Tone mapping and grading before the HUD in HDR (native RenoDX-style HDR). RenoDRT is the reference; RenoDX: clshortfuse's own RenoDRT and grading (its shader library, with the four RenoDX rows below); Game keeps 'coming soon's own curve with the grading below; Off leaves 'coming soon's picture untouched. Taken now; whether it runs at all is decided at the start (HDR on).",
+          "key": "hdr_tonemap",
+          "label": "HDR tone mapper"
+        },
+        {
+          "about": "The brightest the tone mapper lets highlights go, in nits; display: what Windows reports for the monitor (run Windows HDR Calibration for it to be right), or the launcher's HDR peak.",
+          "key": "hdr_peak_nits",
+          "label": "HDR peak brightness"
+        },
+        {
+          "about": "How bright the scene's white is in HDR, in nits (203 the reference; 150 to 300 to taste). The HUD's own brightness is the launcher's.",
+          "key": "hdr_game_nits",
+          "label": "HDR scene paper white"
+        },
+        {
+          "about": "Controls HDR vignette strength for the current picture. 1 keeps 'coming soon's strength and 0 removes it.",
+          "key": "hdr_vignette",
+          "label": "HDR vignette"
+        },
+        {
+          "about": "Lowers raised blacks toward true black without crushing shadows (OLEDs: 0.05 to 0.2).",
+          "key": "hdr_black_floor",
+          "label": "HDR black floor"
+        },
+        {
+          "about": "A linear exposure multiplier before tone mapping (1 neutral).",
+          "key": "hdr_exposure",
+          "label": "HDR exposure"
+        },
+        {
+          "about": "Highlight gain (1 neutral).",
+          "key": "hdr_highlights",
+          "label": "HDR highlights"
+        },
+        {
+          "about": "Shadow lift or depth (1 neutral).",
+          "key": "hdr_shadows",
+          "label": "HDR shadows"
+        },
+        {
+          "about": "Contrast around mid grey (1 neutral).",
+          "key": "hdr_contrast",
+          "label": "HDR contrast"
+        },
+        {
+          "about": "Global saturation (1 neutral).",
+          "key": "hdr_saturation",
+          "label": "HDR saturation"
+        },
+        {
+          "about": "Chroma in highlights (1 neutral).",
+          "key": "hdr_highlight_saturation",
+          "label": "HDR highlight saturation"
+        },
+        {
+          "about": "Desaturates the brightest highlights toward white (0 off).",
+          "key": "hdr_blowout",
+          "label": "HDR blowout"
+        },
+        {
+          "about": "Keeps hues as 'coming soon' graded them through the curve (1 the default: 'coming soon's; 0.5 reference).",
+          "key": "hdr_hue_correction",
+          "label": "HDR hue correction"
+        },
+        {
+          "about": "How much of 'coming soon's own colour grade (LUT) is kept (1 all).",
+          "key": "hdr_grade_strength",
+          "label": "HDR colour grade"
+        },
+        {
+          "about": "With the RenoDX tone mapper: where RenoDRT's curve reaches white, in scene units (100 RenoDX's default; lower: highlights reach the peak sooner).",
+          "key": "hdr_white_clip",
+          "label": "HDR white clip (RenoDX)"
+        },
+        {
+          "about": "With the RenoDX tone mapper: 'coming soon' was graded on sRGB screens that show gamma 2.2; 2.2 deepens the shadows as such a screen showed them (RenoDX's default for its games), none leaves them as computed.",
+          "key": "hdr_gamma_correction",
+          "label": "HDR gamma correction (RenoDX)"
+        },
+        {
+          "about": "With the RenoDX tone mapper: the colour space its hue correction works in (OKLab RenoDX's default; ICtCp; darktable UCS).",
+          "key": "hdr_hue_processor",
+          "label": "HDR hue processor (RenoDX)"
+        },
+        {
+          "about": "With the RenoDX tone mapper: each colour channel tone mapped on its own (bright colours drift toward white, as film does) instead of by luminance.",
+          "key": "hdr_per_channel",
+          "label": "HDR per-channel tone mapping (RenoDX)"
+        },
+        {
+          "about": "With the RenoDX tone mapper: how much colour it brings back into highlights 'coming soon's grade blew out to white (0 by default, neutral; RenoDX's own 0.2).",
+          "key": "hdr_blowout_restoration",
+          "label": "HDR blowout restoration (RenoDX)"
+        },
+        {
+          "about": "With the RenoDX tone mapper: how much of the graded picture's saturation it keeps against the untonemapped one (1 by default).",
+          "key": "hdr_saturation_correction",
+          "label": "HDR saturation correction (RenoDX)"
+        },
+        {
+          "about": "With the RenoDX tone mapper: how far hues are pulled back toward the untonemapped picture's (0 by default, neutral; RenoDX's own 0.2).",
+          "key": "hdr_grade_hue_correction",
+          "label": "HDR grade hue correction (RenoDX)"
+        },
+        {
+          "about": "With the RenoDX tone mappers: 'coming soon's SDR grade carried into HDR by RenoDX's UpgradeToneMap (on), or the older path (off).",
+          "key": "hdr_renodx_upgrade",
+          "label": "HDR grade upgrade (RenoDX)"
+        },
+        {
+          "about": "Fine noise in the HDR picture against banding in smooth gradients (the sky, fog, dark scenes), in 10-bit steps, 0.01 at a time: 1 the default, 0 none, higher if steps still show.",
+          "key": "hdr_dither",
+          "label": "HDR dither"
+        },
+        {
+          "about": "The view from the character's eyes, on foot and driving (the title has it, no control of its reaches it). F7 switches it too. Game build 1.0.2.1 only.",
+          "key": "first_person",
+          "label": "First-person view"
+        },
+        {
+          "about": "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.",
+          "key": "scaling_mode",
+          "label": "Render scale (title's)"
+        },
+        {
+          "about": "The title's temporal anti-aliasing: 0 turns it off, above 0 on. Under DLSS, FSR and DittoSR the title already runs its FidelityFX path instead of its own TAA2 pass, so leave it at default (the title's own value).",
+          "key": "taa",
+          "label": "Temporal anti-aliasing"
+        },
+        {
+          "about": "The title's motion blur.",
+          "key": "motion_blur",
+          "label": "Motion blur"
+        },
+        {
+          "about": "Longest blur, the limit of the motion blur's length (the title's default is 16).",
+          "key": "motion_blur_limit",
+          "label": "Motion blur limit"
+        },
+        {
+          "about": "Strength of the motion blur, a factor on its length (the title's default is 1).",
+          "key": "motion_blur_scale",
+          "label": "Motion blur scale"
+        },
+        {
+          "about": "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).",
+          "key": "gamma",
+          "label": "Gamma"
+        },
+        {
+          "about": "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
+          "key": "sync_interval",
+          "label": "Sync interval"
+        },
+        {
+          "about": "A frame rate the title keeps beside the cap; no reader of it was found.",
+          "key": "desired_fps",
+          "label": "Desired frame rate"
+        },
+        {
+          "about": "Quality of the sun's shadows.",
+          "key": "directional_shadow_quality",
+          "label": "Sun shadow quality"
+        },
+        {
+          "about": "Quality of the global illumination.",
+          "key": "global_illumination_quality",
+          "label": "Global illumination quality"
+        },
+        {
+          "about": "The title's graphics preset number; no reader of it was found.",
+          "key": "graphics_quality_preset",
+          "label": "Graphics quality preset"
+        },
+        {
+          "about": "Quality of the lighting.",
+          "key": "lighting_quality",
+          "label": "Lighting quality"
+        },
+        {
+          "about": "Quality of the shadows of local lights.",
+          "key": "local_shadow_quality",
+          "label": "Local shadow quality"
+        },
+        {
+          "about": "Quality of mirror reflections.",
+          "key": "mirror_quality",
+          "label": "Mirror quality"
+        },
+        {
+          "about": "Quality of particles.",
+          "key": "particle_quality",
+          "label": "Particle quality"
+        },
+        {
+          "about": "Quality of reflections.",
+          "key": "reflection_quality",
+          "label": "Reflection quality"
+        },
+        {
+          "about": "Quality of subsurface scattering (skin and the like).",
+          "key": "subsurface_scatter_quality",
+          "label": "Subsurface scattering"
+        },
+        {
+          "about": "Tessellation level.",
+          "key": "tessellation",
+          "label": "Tessellation"
+        },
+        {
+          "about": "Texture quality; no reader of it was found.",
+          "key": "texture_quality",
+          "label": "Texture quality"
+        },
+        {
+          "about": "Quality of volumetric effects (fog, light shafts).",
+          "key": "volumetrics_quality",
+          "label": "Volumetrics quality"
+        },
+        {
+          "about": "Quality of water.",
+          "key": "water_quality",
+          "label": "Water quality"
+        },
+        {
+          "about": "Lets the title run work on its asynchronous compute queue.",
+          "key": "async_compute_enabled",
+          "label": "Asynchronous compute"
+        },
+        {
+          "about": "Quality of light through thin surfaces (leaves, cloth).",
+          "key": "alpha_transmission",
+          "label": "Light through thin surfaces"
+        },
+        {
+          "about": "Quality of the ray-tracing structures (ultra+ uses full-detail BVH geometry).",
+          "key": "bvh_quality",
+          "label": "Ray-tracing structure quality"
+        },
+        {
+          "about": "Damage models of vehicles and objects.",
+          "key": "damage_models_enabled",
+          "label": "Damage models"
+        },
+        {
+          "about": "Quality of decals.",
+          "key": "decal_quality",
+          "label": "Decal quality"
+        },
+        {
+          "about": "Resolution of decoration textures, as a power-of-two shift down.",
+          "key": "decoration_resolution_shift",
+          "label": "Decoration texture shift"
+        },
+        {
+          "about": "Quality of deep surfaces (snow, mud, sand that deforms).",
+          "key": "deepsurface_quality",
+          "label": "Deep surface quality"
+        },
+        {
+          "about": "Quality of the sun's screen-space shadows.",
+          "key": "directional_screen_space_shadow_quality",
+          "label": "Sun screen-space shadows"
+        },
+        {
+          "about": "Quality of fur.",
+          "key": "fur_display_quality",
+          "label": "Fur display quality"
+        },
+        {
+          "about": "Distance scale of grass detail.",
+          "key": "grass_lod",
+          "label": "Grass detail distance"
+        },
+        {
+          "about": "Memory budget of hair on the card.",
+          "key": "hair_gpu_memory_budget",
+          "label": "Hair memory budget"
+        },
+        {
+          "about": "Quality of the hair simulation.",
+          "key": "hair_simulation_quality",
+          "label": "Hair simulation quality"
+        },
+        {
+          "about": "Distance scale of object detail.",
+          "key": "lod_scale",
+          "label": "Object detail distance"
+        },
+        {
+          "about": "Texture detail distance scale, all textures.",
+          "key": "tex_lod_scale_global",
+          "label": "Texture distance, all"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail materials.",
+          "key": "tex_lod_scale_mat_high",
+          "label": "Texture distance, high mat."
+        },
+        {
+          "about": "Texture detail distance scale, medium-detail materials.",
+          "key": "tex_lod_scale_mat_med",
+          "label": "Texture distance, medium mat."
+        },
+        {
+          "about": "Texture detail distance scale, low-detail materials.",
+          "key": "tex_lod_scale_mat_low",
+          "label": "Texture distance, low mat."
+        },
+        {
+          "about": "Texture detail distance scale, buildings.",
+          "key": "tex_lod_scale_buildings",
+          "label": "Texture distance, buildings"
+        },
+        {
+          "about": "Texture detail distance scale, objects.",
+          "key": "tex_lod_scale_objects",
+          "label": "Texture distance, objects"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail models.",
+          "key": "tex_lod_scale_hd",
+          "label": "Texture distance, HD models"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail models without a parent.",
+          "key": "tex_lod_scale_orphan_hd",
+          "label": "Texture distance, lone HD"
+        },
+        {
+          "about": "Texture detail distance scale, distant models.",
+          "key": "tex_lod_scale_lod",
+          "label": "Texture distance, distant"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 1.",
+          "key": "tex_lod_scale_slod1",
+          "label": "Texture distance, far 1"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 2.",
+          "key": "tex_lod_scale_slod2",
+          "label": "Texture distance, far 2"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 3.",
+          "key": "tex_lod_scale_slod3",
+          "label": "Texture distance, far 3"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 4.",
+          "key": "tex_lod_scale_slod4",
+          "label": "Texture distance, far 4"
+        },
+        {
+          "about": "Size under which small objects are not drawn.",
+          "key": "small_cull_threshold",
+          "label": "Small object cull size"
+        },
+        {
+          "about": "Texture detail upgrades the streamer makes a frame at most.",
+          "key": "max_tex_upgrades_per_frame",
+          "label": "Texture upgrades a frame"
+        },
+        {
+          "about": "Quality of texture streaming.",
+          "key": "texture_streaming_quality",
+          "label": "Texture streaming quality"
+        },
+        {
+          "about": "Resolution of lens flares, as a power-of-two division of the screen.",
+          "key": "lens_flares_screen_res_div_exponent",
+          "label": "Lens flare resolution shift"
+        },
+        {
+          "about": "Highest texture quality of people.",
+          "key": "ped_max_texture_quality",
+          "label": "People texture limit"
+        },
+        {
+          "about": "Highest texture quality of people's props.",
+          "key": "ped_prop_max_texture_quality",
+          "label": "People props texture limit"
+        },
+        {
+          "about": "Quality of parallax occlusion mapping.",
+          "key": "pom_quality",
+          "label": "Parallax occlusion quality"
+        },
+        {
+          "about": "Ray-traced shadows of the sun.",
+          "key": "rt_directional_shadows",
+          "label": "Ray-traced sun shadows"
+        },
+        {
+          "about": "Ray-traced shadows of local lights.",
+          "key": "rt_local_shadows",
+          "label": "Ray-traced local shadows"
+        },
+        {
+          "about": "Ray-traced shadows of distant lights.",
+          "key": "rt_lod_light_shadows",
+          "label": "Ray-traced distant lights"
+        },
+        {
+          "about": "Ray-traced shadows of moving objects.",
+          "key": "rt_dynamic_shadows",
+          "label": "Ray-traced moving shadows"
+        },
+        {
+          "about": "Quality of shadows of see-through surfaces.",
+          "key": "shadow_alpha_shadow_quality",
+          "label": "See-through shadow quality"
+        },
+        {
+          "about": "Tinted shadows of see-through surfaces.",
+          "key": "shadow_alpha_tinted_shadows",
+          "label": "Tinted see-through shadows"
+        },
+        {
+          "about": "Quality of grass shadows.",
+          "key": "shadow_grass_shadows",
+          "label": "Grass shadows"
+        },
+        {
+          "about": "Long shadows.",
+          "key": "shadow_long_shadows",
+          "label": "Long shadows"
+        },
+        {
+          "about": "Shadows of particles.",
+          "key": "shadow_particle_shadows",
+          "label": "Particle shadows"
+        },
+        {
+          "about": "Soft shadows.",
+          "key": "shadow_soft_shadows",
+          "label": "Soft shadows"
+        },
+        {
+          "about": "A second sharpening strength, of the advanced part; no reader of it was found.",
+          "key": "sharpen_intensity",
+          "label": "Sharpening strength (adv.)"
+        },
+        {
+          "about": "Samples of the screen-space reflection and occlusion.",
+          "key": "ssro_sample_count",
+          "label": "Screen-space samples"
+        },
+        {
+          "about": "Lets the title use its transfer queues.",
+          "key": "transfer_queues_enabled",
+          "label": "Transfer queues"
+        },
+        {
+          "about": "Quality of trees.",
+          "key": "tree_quality",
+          "label": "Tree quality"
+        },
+        {
+          "about": "Tessellation of trees is off by default. Enabling it can cause flickering trees and high GPU load. Restart required.",
+          "key": "tree_tessellation_enabled",
+          "label": "Tree tessellation"
+        },
+        {
+          "about": "Quality of imposters (flat stand-ins for distant objects).",
+          "key": "imposter_quality",
+          "label": "Imposter quality"
+        },
+        {
+          "about": "Detail bias of vehicles.",
+          "key": "vehicle_lod_bias",
+          "label": "Vehicle detail bias"
+        },
+        {
+          "about": "Highest texture quality of vehicles.",
+          "key": "vehicle_max_texture_quality",
+          "label": "Vehicle texture limit"
+        },
+        {
+          "about": "Vehicles in high detail at once.",
+          "key": "vehicle_hd_count",
+          "label": "High-detail vehicles"
+        },
+        {
+          "about": "Quality of the lighting of volumetric effects.",
+          "key": "volumetrics_lighting_quality",
+          "label": "Volumetric lighting quality"
+        },
+        {
+          "about": "Ray marching of volumetric effects at an unclamped resolution.",
+          "key": "volumetrics_raymarch_resolution_unclamped",
+          "label": "Volumetric full resolution"
+        },
+        {
+          "about": "Quality of the lighting of water.",
+          "key": "water_lighting_quality",
+          "label": "Water lighting quality"
+        },
+        {
+          "about": "Width of the water reflection.",
+          "key": "water_reflection_res_x",
+          "label": "Water reflection width"
+        },
+        {
+          "about": "Height of the water reflection.",
+          "key": "water_reflection_res_y",
+          "label": "Water reflection height"
+        },
+        {
+          "about": "Screen-space reflections on water.",
+          "key": "water_reflection_ssr",
+          "label": "Water screen-space reflection"
+        },
+        {
+          "about": "Quality of the water simulation.",
+          "key": "water_simulation_quality",
+          "label": "Water simulation quality"
+        },
+        {
+          "about": "Quality of the water surface wave simulation.",
+          "key": "water_surface_wave_sim_quality",
+          "label": "Water wave simulation"
+        },
+        {
+          "about": "Tessellation of water.",
+          "key": "water_tessellation_quality",
+          "label": "Water tessellation"
+        },
+        {
+          "about": "Highest texture quality of weapons.",
+          "key": "weapon_max_texture_quality",
+          "label": "Weapon texture limit"
+        },
+        {
+          "about": "Quality of the world height-map shadows.",
+          "key": "world_height_shadow_quality",
+          "label": "Height-map shadow quality"
+        },
+        {
+          "about": "Multisampling of the map.",
+          "key": "map_msaa",
+          "label": "Map multisampling"
+        },
+        {
+          "about": "Variable-rate shading.",
+          "key": "vrs_enabled",
+          "label": "Variable-rate shading"
+        },
+        {
+          "about": "Quality of the time-of-day effects.",
+          "key": "timecycle_quality",
+          "label": "Time-of-day quality"
+        },
+        {
+          "about": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).",
+          "key": "manual_mip_bias",
+          "label": "Texture level bias"
+        }
+      ],
+      "launch_only": []
+    },
+    "vodka": {
+      "ini": [
+        {
+          "about": "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+          "key": "display_mode",
+          "label": "Window mode"
+        },
+        {
+          "about": "HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.",
+          "key": "hdr",
+          "label": "HDR10"
+        },
+        {
+          "about": "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. 'coming soon's default is 1000.",
+          "key": "hdr_peak_brightness",
+          "label": "HDR peak brightness"
+        },
+        {
+          "about": "How dark the shadows get in HDR. Lower gives deeper blacks. 'coming soon's default is 50.",
+          "key": "hdr_black_level",
+          "label": "HDR black level"
+        },
+        {
+          "about": "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. 'coming soon's default is 50.",
+          "key": "hdr_brightness",
+          "label": "HDR brightness"
+        },
+        {
+          "about": "Brightness of the HUD, 'coming soon's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+          "key": "hdr_paper_white",
+          "label": "HDR HUD brightness"
+        },
+        {
+          "about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+          "key": "frame_rate",
+          "label": "Frame-rate cap"
+        },
+        {
+          "about": "Game Default (TAAU) uses 'coming soon's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
+          "key": "upscaler",
+          "label": "Upscaler"
+        },
+        {
+          "about": "Series S defaults to Quality (1280x720 at 1920x1080), Series X to Performance. Native DLAA on Series S is experimental up to 2560x1440.",
+          "key": "upscaler_mode",
+          "label": "Upscaler mode"
+        },
+        {
+          "about": "Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.",
+          "key": "upscaler_sharpening",
+          "label": "Upscaler sharpening"
+        },
+        {
+          "about": "Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.",
+          "key": "upscaler_sharpener",
+          "label": "DLSS sharpener"
+        },
+        {
+          "about": "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
+          "key": "ray_reconstruction",
+          "label": "Ray reconstruction"
+        },
+        {
+          "about": "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
+          "key": "neural_rendering",
+          "label": "Neural rendering (DLSS 5)"
+        },
+        {
+          "about": "Sets the model resolution. Lower settings reduce GPU work and fine detail. The display resolution stays the same.",
+          "key": "neural_rendering_scale",
+          "label": "Neural rendering resolution"
+        },
+        {
+          "about": "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
+          "key": "frame_generation",
+          "label": "Frame generation"
+        },
+        {
+          "about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
+          "key": "frame_generator",
+          "label": "Frame generator"
+        },
+        {
+          "about": "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
+          "key": "reflex",
+          "label": "NVIDIA Reflex"
+        },
+        {
+          "about": "Experimental. Warps the 3D view to your aim. RTX, nvngx_latewarp.dll and an upscaler. Alone or with DLSS FG, not FSR/XeSS FG. Off by default.",
+          "key": "frame_warp",
+          "label": "Reflex 2 frame warp"
+        },
+        {
+          "about": "Degrees Frame Warp may turn a frame (less in 3rd person, vehicles, low FPS). Above 1.9 leaves NGX's cleanest kernel: more edge smear.",
+          "key": "frame_warp_reach",
+          "label": "Frame warp reach"
+        },
+        {
+          "about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
+          "key": "texture_detail",
+          "label": "Texture detail"
+        },
+        {
+          "about": "Experimental. Off: no depth-of-field blur, everything stays in focus.",
+          "key": "depth_of_field",
+          "label": "Depth of field"
+        },
+        {
+          "about": "Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.",
+          "key": "first_person",
+          "label": "First-person view"
+        },
+        {
+          "about": "Base horizontal field of view at 16:9. Zoom still works.",
+          "key": "first_person_fov",
+          "label": "First-person FOV"
+        },
+        {
+          "about": "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).",
+          "key": "vignette",
+          "label": "Vignette"
+        },
+        {
+          "about": "Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.",
+          "key": "aim_vignette",
+          "label": "Aim and speed vignette"
+        },
+        {
+          "about": "Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.",
+          "key": "dark_edges",
+          "label": "Dark screen edges"
+        },
+        {
+          "about": "Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.",
+          "key": "heat_haze",
+          "label": "Heat haze"
+        },
+        {
+          "about": "Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.",
+          "key": "draw_scale",
+          "label": "Draw distance scale"
+        },
+        {
+          "about": "Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).",
+          "key": "crowd_density",
+          "label": "Crowd density"
+        },
+        {
+          "about": "Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).",
+          "key": "traffic_density",
+          "label": "Traffic density"
+        },
+        {
+          "about": "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.",
+          "key": "scaling_mode",
+          "label": "Render scale (title's)"
+        },
+        {
+          "about": "The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).",
+          "key": "taa",
+          "label": "Temporal anti-aliasing"
+        },
+        {
+          "about": "The title's motion blur.",
+          "key": "motion_blur",
+          "label": "Motion blur"
+        },
+        {
+          "about": "Longest blur, the limit of the motion blur's length (the title's default is 16).",
+          "key": "motion_blur_limit",
+          "label": "Motion blur limit"
+        },
+        {
+          "about": "Strength of the motion blur, a factor on its length (the title's default is 1).",
+          "key": "motion_blur_scale",
+          "label": "Motion blur scale"
+        },
+        {
+          "about": "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).",
+          "key": "gamma",
+          "label": "Gamma"
+        },
+        {
+          "about": "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
+          "key": "sync_interval",
+          "label": "Sync interval"
+        },
+        {
+          "about": "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.",
+          "key": "rain_fix",
+          "label": "Rain fix override (F10)"
+        },
+        {
+          "about": "Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.",
+          "key": "panel_scale",
+          "label": "Performance overlay size"
+        },
+        {
+          "about": "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
+          "key": "perf_alerts",
+          "label": "Perf alerts"
+        },
+        {
+          "about": "A frame rate the title keeps beside the cap; no reader of it was found.",
+          "key": "desired_fps",
+          "label": "Desired frame rate"
+        },
+        {
+          "about": "Quality of the sun's shadows.",
+          "key": "directional_shadow_quality",
+          "label": "Sun shadow quality"
+        },
+        {
+          "about": "Quality of the global illumination.",
+          "key": "global_illumination_quality",
+          "label": "Global illumination quality"
+        },
+        {
+          "about": "The title's graphics preset number; no reader of it was found.",
+          "key": "graphics_quality_preset",
+          "label": "Graphics quality preset"
+        },
+        {
+          "about": "Quality of the lighting.",
+          "key": "lighting_quality",
+          "label": "Lighting quality"
+        },
+        {
+          "about": "Quality of the shadows of local lights.",
+          "key": "local_shadow_quality",
+          "label": "Local shadow quality"
+        },
+        {
+          "about": "Quality of mirror reflections.",
+          "key": "mirror_quality",
+          "label": "Mirror quality"
+        },
+        {
+          "about": "Quality of particles.",
+          "key": "particle_quality",
+          "label": "Particle quality"
+        },
+        {
+          "about": "Quality of reflections.",
+          "key": "reflection_quality",
+          "label": "Reflection quality"
+        },
+        {
+          "about": "Quality of subsurface scattering (skin and the like).",
+          "key": "subsurface_scatter_quality",
+          "label": "Subsurface scattering"
+        },
+        {
+          "about": "Tessellation level.",
+          "key": "tessellation",
+          "label": "Tessellation"
+        },
+        {
+          "about": "Texture quality; no reader of it was found.",
+          "key": "texture_quality",
+          "label": "Texture quality"
+        },
+        {
+          "about": "Quality of volumetric effects (fog, light shafts).",
+          "key": "volumetrics_quality",
+          "label": "Volumetrics quality"
+        },
+        {
+          "about": "Quality of water.",
+          "key": "water_quality",
+          "label": "Water quality"
+        },
+        {
+          "about": "Lets the title run work on its asynchronous compute queue.",
+          "key": "async_compute_enabled",
+          "label": "Asynchronous compute"
+        },
+        {
+          "about": "Quality of light through thin surfaces (leaves, cloth).",
+          "key": "alpha_transmission",
+          "label": "Light through thin surfaces"
+        },
+        {
+          "about": "Quality of the ray-tracing structures.",
+          "key": "bvh_quality",
+          "label": "Ray-tracing structure quality"
+        },
+        {
+          "about": "Damage models of vehicles and objects.",
+          "key": "damage_models_enabled",
+          "label": "Damage models"
+        },
+        {
+          "about": "Quality of decals.",
+          "key": "decal_quality",
+          "label": "Decal quality"
+        },
+        {
+          "about": "Resolution of decoration textures, as a power-of-two shift down.",
+          "key": "decoration_resolution_shift",
+          "label": "Decoration texture shift"
+        },
+        {
+          "about": "Quality of deep surfaces (snow, mud, sand that deforms).",
+          "key": "deepsurface_quality",
+          "label": "Deep surface quality"
+        },
+        {
+          "about": "Quality of the sun's screen-space shadows.",
+          "key": "directional_screen_space_shadow_quality",
+          "label": "Sun screen-space shadows"
+        },
+        {
+          "about": "Quality of fur.",
+          "key": "fur_display_quality",
+          "label": "Fur display quality"
+        },
+        {
+          "about": "Distance scale of grass detail.",
+          "key": "grass_lod",
+          "label": "Grass detail distance"
+        },
+        {
+          "about": "Memory budget of hair on the card.",
+          "key": "hair_gpu_memory_budget",
+          "label": "Hair memory budget"
+        },
+        {
+          "about": "Quality of the hair simulation.",
+          "key": "hair_simulation_quality",
+          "label": "Hair simulation quality"
+        },
+        {
+          "about": "Distance scale of object detail.",
+          "key": "lod_scale",
+          "label": "Object detail distance"
+        },
+        {
+          "about": "Texture detail distance scale, all textures.",
+          "key": "tex_lod_scale_global",
+          "label": "Texture distance, all"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail materials.",
+          "key": "tex_lod_scale_mat_high",
+          "label": "Texture distance, high mat."
+        },
+        {
+          "about": "Texture detail distance scale, medium-detail materials.",
+          "key": "tex_lod_scale_mat_med",
+          "label": "Texture distance, medium mat."
+        },
+        {
+          "about": "Texture detail distance scale, low-detail materials.",
+          "key": "tex_lod_scale_mat_low",
+          "label": "Texture distance, low mat."
+        },
+        {
+          "about": "Texture detail distance scale, buildings.",
+          "key": "tex_lod_scale_buildings",
+          "label": "Texture distance, buildings"
+        },
+        {
+          "about": "Texture detail distance scale, objects.",
+          "key": "tex_lod_scale_objects",
+          "label": "Texture distance, objects"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail models.",
+          "key": "tex_lod_scale_hd",
+          "label": "Texture distance, HD models"
+        },
+        {
+          "about": "Texture detail distance scale, high-detail models without a parent.",
+          "key": "tex_lod_scale_orphan_hd",
+          "label": "Texture distance, lone HD"
+        },
+        {
+          "about": "Texture detail distance scale, distant models.",
+          "key": "tex_lod_scale_lod",
+          "label": "Texture distance, distant"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 1.",
+          "key": "tex_lod_scale_slod1",
+          "label": "Texture distance, far 1"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 2.",
+          "key": "tex_lod_scale_slod2",
+          "label": "Texture distance, far 2"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 3.",
+          "key": "tex_lod_scale_slod3",
+          "label": "Texture distance, far 3"
+        },
+        {
+          "about": "Texture detail distance scale, far models, level 4.",
+          "key": "tex_lod_scale_slod4",
+          "label": "Texture distance, far 4"
+        },
+        {
+          "about": "Size under which small objects are not drawn.",
+          "key": "small_cull_threshold",
+          "label": "Small object cull size"
+        },
+        {
+          "about": "Texture detail upgrades the streamer makes a frame at most.",
+          "key": "max_tex_upgrades_per_frame",
+          "label": "Texture upgrades a frame"
+        },
+        {
+          "about": "Quality of texture streaming.",
+          "key": "texture_streaming_quality",
+          "label": "Texture streaming quality"
+        },
+        {
+          "about": "Resolution of lens flares, as a power-of-two division of the screen.",
+          "key": "lens_flares_screen_res_div_exponent",
+          "label": "Lens flare resolution shift"
+        },
+        {
+          "about": "Highest texture quality of people.",
+          "key": "ped_max_texture_quality",
+          "label": "People texture limit"
+        },
+        {
+          "about": "Highest texture quality of people's props.",
+          "key": "ped_prop_max_texture_quality",
+          "label": "People props texture limit"
+        },
+        {
+          "about": "Quality of parallax occlusion mapping.",
+          "key": "pom_quality",
+          "label": "Parallax occlusion quality"
+        },
+        {
+          "about": "Ray-traced shadows of the sun.",
+          "key": "rt_directional_shadows",
+          "label": "Ray-traced sun shadows"
+        },
+        {
+          "about": "Ray-traced shadows of local lights.",
+          "key": "rt_local_shadows",
+          "label": "Ray-traced local shadows"
+        },
+        {
+          "about": "Ray-traced shadows of distant lights.",
+          "key": "rt_lod_light_shadows",
+          "label": "Ray-traced distant lights"
+        },
+        {
+          "about": "Ray-traced shadows of moving objects.",
+          "key": "rt_dynamic_shadows",
+          "label": "Ray-traced moving shadows"
+        },
+        {
+          "about": "Quality of shadows of see-through surfaces.",
+          "key": "shadow_alpha_shadow_quality",
+          "label": "See-through shadow quality"
+        },
+        {
+          "about": "Tinted shadows of see-through surfaces.",
+          "key": "shadow_alpha_tinted_shadows",
+          "label": "Tinted see-through shadows"
+        },
+        {
+          "about": "Quality of grass shadows.",
+          "key": "shadow_grass_shadows",
+          "label": "Grass shadows"
+        },
+        {
+          "about": "Long shadows.",
+          "key": "shadow_long_shadows",
+          "label": "Long shadows"
+        },
+        {
+          "about": "Shadows of particles.",
+          "key": "shadow_particle_shadows",
+          "label": "Particle shadows"
+        },
+        {
+          "about": "Soft shadows.",
+          "key": "shadow_soft_shadows",
+          "label": "Soft shadows"
+        },
+        {
+          "about": "A second sharpening strength, of the advanced part; no reader of it was found.",
+          "key": "sharpen_intensity",
+          "label": "Sharpening strength (adv.)"
+        },
+        {
+          "about": "Samples of the screen-space reflection and occlusion.",
+          "key": "ssro_sample_count",
+          "label": "Screen-space samples"
+        },
+        {
+          "about": "Lets the title use its transfer queues.",
+          "key": "transfer_queues_enabled",
+          "label": "Transfer queues"
+        },
+        {
+          "about": "Quality of trees.",
+          "key": "tree_quality",
+          "label": "Tree quality"
+        },
+        {
+          "about": "Tessellation of trees.",
+          "key": "tree_tessellation_enabled",
+          "label": "Tree tessellation"
+        },
+        {
+          "about": "Quality of imposters (flat stand-ins for distant objects).",
+          "key": "imposter_quality",
+          "label": "Imposter quality"
+        },
+        {
+          "about": "Detail bias of vehicles.",
+          "key": "vehicle_lod_bias",
+          "label": "Vehicle detail bias"
+        },
+        {
+          "about": "Highest texture quality of vehicles.",
+          "key": "vehicle_max_texture_quality",
+          "label": "Vehicle texture limit"
+        },
+        {
+          "about": "Vehicles in high detail at once.",
+          "key": "vehicle_hd_count",
+          "label": "High-detail vehicles"
+        },
+        {
+          "about": "Quality of the lighting of volumetric effects.",
+          "key": "volumetrics_lighting_quality",
+          "label": "Volumetric lighting quality"
+        },
+        {
+          "about": "Ray marching of volumetric effects at an unclamped resolution.",
+          "key": "volumetrics_raymarch_resolution_unclamped",
+          "label": "Volumetric full resolution"
+        },
+        {
+          "about": "Quality of the lighting of water.",
+          "key": "water_lighting_quality",
+          "label": "Water lighting quality"
+        },
+        {
+          "about": "Width of the water reflection.",
+          "key": "water_reflection_res_x",
+          "label": "Water reflection width"
+        },
+        {
+          "about": "Height of the water reflection.",
+          "key": "water_reflection_res_y",
+          "label": "Water reflection height"
+        },
+        {
+          "about": "Screen-space reflections on water.",
+          "key": "water_reflection_ssr",
+          "label": "Water screen-space reflection"
+        },
+        {
+          "about": "Quality of the water simulation.",
+          "key": "water_simulation_quality",
+          "label": "Water simulation quality"
+        },
+        {
+          "about": "Quality of the water surface wave simulation.",
+          "key": "water_surface_wave_sim_quality",
+          "label": "Water wave simulation"
+        },
+        {
+          "about": "Tessellation of water.",
+          "key": "water_tessellation_quality",
+          "label": "Water tessellation"
+        },
+        {
+          "about": "Highest texture quality of weapons.",
+          "key": "weapon_max_texture_quality",
+          "label": "Weapon texture limit"
+        },
+        {
+          "about": "Quality of the world height-map shadows.",
+          "key": "world_height_shadow_quality",
+          "label": "Height-map shadow quality"
+        },
+        {
+          "about": "Multisampling of the map.",
+          "key": "map_msaa",
+          "label": "Map multisampling"
+        },
+        {
+          "about": "Variable-rate shading.",
+          "key": "vrs_enabled",
+          "label": "Variable-rate shading"
+        },
+        {
+          "about": "Quality of the time-of-day effects.",
+          "key": "timecycle_quality",
+          "label": "Time-of-day quality"
+        },
+        {
+          "about": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).",
+          "key": "manual_mip_bias",
+          "label": "Texture level bias"
+        }
+      ],
+      "launch_only": [
+        {
+          "about": "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+          "key": "resolution",
+          "label": "Resolution"
+        }
+      ]
+    }
+  },
+  "runner_options": [
+    {
+      "display_name": "VODKA",
+      "id": "vodka"
+    },
+    {
+      "display_name": "larp-more-better",
+      "id": "larpmorebetter"
+    },
+    {
+      "display_name": "LARPCity",
+      "id": "larpcity"
+    }
+  ]
+}
