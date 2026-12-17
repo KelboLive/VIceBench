@@ -13,7 +13,7 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Eight actions today:
+Nine actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}

@@ -1,13 +1,49 @@
 # ViceBench
 
-A standalone performance-benchmark companion for VODKA, a community Xbox Series
-compatibility layer. ViceBench
-drives a scripted, repeatable scene — the same driving/walking/fighting input, replayed
-with identical timing every time — while it captures CPU, GPU VRAM, system memory, frame
-time and stutter data, so two runs (different hardware, different builds, different
-settings) can actually be compared like for like instead of eyeballed.
+![ViceBench — neon Vice City VI skyline and highway](assets/hero.gif)
 
-It's a plain native GUI (no browser/webview), written in Rust with [egui](https://github.com/emilk/egui).
+A standalone performance-benchmark companion for the community Xbox Series
+compatibility layers that run GTA VI's story mode — **VODKA** and
+**LARPCity**. ViceBench drives a scripted, repeatable scene — the same
+driving/walking/fighting input, replayed with identical timing every time —
+while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
+so two runs (different hardware, different builds, different settings) can
+actually be compared like for like instead of eyeballed.
+
+Which layer is benchmarked is picked automatically: whichever layer's install
+folder is found first wins (VODKA checked first, so an existing VODKA setup
+keeps working untouched), and a manual pick in **App settings → Runner**
+always wins and is remembered. Everything that differs per layer — where it
+installs, where its `settings.ini` lives, which process runs the title, what
+its window caption's stats marker looks like — is one place in the code
+(`src-tauri/src/runner.rs`), so the rest of the app never branches on the
+layer by name.
+
+It's a [Tauri v2](https://v2.tauri.app/) app: the benchmark engine and all
+capture logic are Rust (`src-tauri/`, Tauri 2.13), and the UI is React 19.3 +
+Tailwind 4.3 (built with Vite 8.4, in `frontend/`) rendered in the system
+webview. One resizable window (1180×760, minimum 900×600), five tabs —
+Dashboard, Scenes, History, Game settings, App settings. No egui anywhere.
+
+## Screenshots
+
+![Dashboard](assets/screenshots/dashboard.png)
+*Dashboard — scene picker, run controls, live stat tiles, and the detection/runner metabar.*
+
+![Scenes](assets/screenshots/scenes.png)
+*Scenes — record a lap by hand, preview it, and capture starting state (position, weapon, vehicle, weather).*
+
+![History](assets/screenshots/history.png)
+*History — every run newest-first, with a per-run graph and side-by-side Compare.*
+
+![Game settings](assets/screenshots/game-settings.png)
+*Game settings — every option the layer in effect understands, with real descriptions.*
+
+![App settings](assets/screenshots/app-settings.png)
+*App settings — runner pick, folders, frame timing and hitch detection.*
+
+![HUD](assets/screenshots/hud.png)
+*The live HUD — always-on-top, so you never alt-tab out of the game mid-run.*
 
 ## Why a scripted replay instead of "just play and watch the numbers"
 
@@ -45,33 +81,35 @@ GPU, driver, settings) varies.
   during recording instead, and it's just more recorded input.
 
 **Benchmarking**
-- CPU, GPU VRAM, system memory, frame time and stutter capture via PresentMon.
-- Configurable hitch detection (a floor in ms, and a multiplier over the recent average).
+- CPU, GPU VRAM, system memory, frame time and stutter capture via system/DXGI
+  probes, with optional PresentMon for per-present frame time. CPU and RAM come from
+  sysinfo, VRAM from DXGI, and frame time from the game's own window caption by
+  default — point ViceBench at Intel's PresentMon if you want true per-present times.
+- Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
 - A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
   don't have to alt-tab out of the game to check progress.
 - Run the whole bundled reference suite — every reference scene, back to back — in one
   click.
 
 **Run history and comparison**
-- Every run is saved with its build identity (a content hash of the engine binary, so you
-  always know exactly which build a result came from, plus a `git shortlog` of what
-  changed between two builds), driver version, scene, and full sample data.
-- Compare any two runs side by side, with time-series and frame-time-distribution
-  (histogram) views.
-- A settings-parity warning flags when the two runs being compared had different
-  settings.ini values, so an unfair comparison doesn't get mistaken for a fair one.
-- A scene-macro-hash mismatch warning flags when the two runs weren't actually driving the
-  same recorded input.
-- Repeat a past run (same scene, duration, build/driver tags) in one click.
-- Bulk import/export of run history as CSV, for sharing results or analyzing them
-  elsewhere.
+- Every run is saved with its build identity (a content hash of the engine binary, plus
+  git describe/commit when the layer folder is a source checkout, so you always know
+  exactly which build a result came from), driver version, scene, and full sample data.
+- Compare any two runs side by side — Avg FPS, 1% low, hitches, duration and driver
+  version, each shown against a baseline (green/red deltas on the numeric metrics).
+- Open any run's graph for a time-series frame-time plot and a frame-time-distribution
+  (histogram) view — per-run detail toggles, so you can see how janky one run was before
+  comparing it to another.
+- Copy a run's plain-text summary, delete runs you don't want, import a run folder from
+  someone else, or bulk import/export the whole history as CSV, for sharing results or
+  analyzing them elsewhere.
 
 **Settings.ini editor**
-- Every option VODKA's engine actually understands, grouped, with its real description, a
-  dropdown of only the values it accepts, and a badge when a change needs a restart —
-  nothing here is guessed or hand-documented twice; see
+- Every option the layer in effect actually understands, grouped, with its real
+  description, a dropdown of only the values it accepts, and a badge when a change
+  needs a restart — nothing here is guessed or hand-documented twice; see
   [Vendored code](#vendored-code) below for how this stays accurate without a live
-  dependency on the main VODKA repo.
+  dependency on either layer's repo.
 
 **Scene packs**
 - Ship premade, reference benchmark scenes with a build so people can run a standard
@@ -110,9 +148,14 @@ download is exactly what's in this repo.
 
 ## Getting started
 
-1. `cargo build --release` (Rust 1.88+). The binary is `vicebench`.
-2. Run it once; point **App settings → VODKA folder** at your VODKA install so it can
-   find `launcher-config.json` and `settings.ini` automatically.
+1. Build with `cargo tauri build` from `src-tauri/` (Rust 1.88+, plus the
+   [Tauri CLI](https://v2.tauri.app/start/prerequisites/) and Node/npm for the
+   frontend). The frontend is built automatically as part of the Tauri build; the
+   resulting binary is `vicebench`.
+2. Run it once. It auto-detects whichever layer's folder it can find (VODKA first);
+   if it guesses wrong or finds nothing, point **App settings → Runner** at the
+   layer you use and set its folder (VODKA's or LARPCity's) so it can find
+   `settings.ini` automatically.
 3. Record a scene on the **Scenes** tab, or install the bundled reference pack if this
    build ships one.
 4. Set a benchmark duration and hit Start on the **Dashboard** tab.
@@ -133,13 +176,14 @@ Building either companion plugin is a separate, later step — see their own REA
 
 ## Vendored code
 
-`src/vendor/settings_registry.rs` is a manually-synced, point-in-time copy of VODKA's own
-`crates/larp-game/src/settings.rs` — the registry of every settings.ini option the engine
-understands, including internal detail about exactly where each setting lives in the
-game's own settings memory block. It's included so the settings.ini editor keeps working
-with zero build dependency on the rest of VODKA's engine tree, at the cost of needing a
-manual re-copy if VODKA's own registry changes. See that file's own header before relying
-on it being current.
+`src-tauri/src/vendor/settings_registry.rs` and `src-tauri/src/vendor/larp_settings_registry.rs` are
+manually-synced, point-in-time copies of VODKA's and LARPCity's own
+`crates/larp-game/src/settings.rs` — the registry of every settings.ini option each
+layer understands, including internal detail about exactly where each setting lives in
+the game's own settings memory block. They're included so the settings.ini editor keeps
+working with zero build dependency on either layer's engine tree, at the cost of needing
+a manual re-copy if that layer's own registry changes. See each file's own header before
+relying on it being current.
 
 ## Contributing
 

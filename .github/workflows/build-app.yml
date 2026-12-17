@@ -1,43 +1,67 @@
 name: Build vicebench.exe
 
-# Real Windows build of the app itself (the Rust-target cross-check used
+# Real Windows build of the Tauri app itself (the Rust-target cross-check used
 # day-to-day in dev only type-checks; this actually links and produces the
-# binary on windows-latest, with the GPU/DXGI-touching code included).
+# installers on windows-latest, with the GPU/DXGI-touching code included).
+# The Rust backend lives in src-tauri/ and the React/Tailwind frontend in
+# frontend/; `cargo tauri build` runs the frontend build itself via
+# tauri.conf.json's beforeBuildCommand ("cd ../frontend && npm run build"),
+# so the workflow only needs to install frontend dependencies beforehand.
 
 on:
   push:
     branches: [main]
     paths:
-      - "src/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
+      - "src-tauri/src/**"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - "frontend/**"
       - ".github/workflows/build-app.yml"
   pull_request:
     paths:
-      - "src/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
+      - "src-tauri/src/**"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - "frontend/**"
       - ".github/workflows/build-app.yml"
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - name: Check out ViceBench
         uses: actions/checkout@v4
 
       - name: Ensure a recent stable toolchain
-        shell: pwsh
         run: rustup update stable
 
-      - name: Build
-        shell: pwsh
-        run: cargo build --release
+      - name: Set up Node (frontend toolchain)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
-      - name: Upload vicebench.exe
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install tauri-cli
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build (Tauri app + frontend + bundle)
+        working-directory: src-tauri
+        run: cargo tauri build
+
+      - name: Upload ViceBench installers
         uses: actions/upload-artifact@v4
         with:
           name: vicebench-windows
-          path: target/release/vicebench.exe
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error

@@ -1,0 +1,408 @@
+/**
+ * The Tauri command surface + wire types, mirroring `src-tauri/src/commands.rs`
+ * and `src-tauri/src/telemetry.rs` one-for-one. Every mutation returns a
+ * fresh `AppState`; the telemetry stream carries the live bits in between.
+ *
+ * Field names match the Rust structs exactly. serde renders `PathBuf` as a
+ * string, `f32`/`f64`/`u32`/`u64`/`usize` as numbers, and `Option<T>` as
+ * `T | null`. Enums without `#[serde(rename_all)]` keep their variant names
+ * verbatim (`MessageKind` → "Info"/"Warn"/"Error", `FrameSourceKind` →
+ * "WindowCaption"/"PresentMon"); `Runner` is lowercase.
+ */
+import { invoke } from '@tauri-apps/api/core';
+import type { FrameSourceKind, MessageKind, Runner, SceneState } from './types';
+
+export type { FrameSourceKind, MessageKind, Runner, SceneState };
+
+// ── Wire types (mirror the Rust structs) ───────────────────────────────
+
+/** `metrics::Snapshot` — one instant of the live readout. */
+export interface Snapshot {
+  t_ms: number;
+  fps: number;
+  frame_ms: number;
+  cpu_process_percent: number;
+  cpu_system_percent: number;
+  ram_process_mb: number;
+  ram_system_used_mb: number;
+  vram_used_mb: number;
+}
+
+/** `metrics::Hitch` — one detected stutter. */
+export interface Hitch {
+  t_ms: number;
+  frame_ms: number;
+  /** How far over the rolling baseline this frame was, in ms. */
+  over_baseline_ms: number;
+}
+
+/** `build_identity::BuildIdentity` — what the run actually ran on. */
+export interface BuildIdentity {
+  git_describe: string | null;
+  git_commit: string | null;
+  git_dirty: boolean;
+  exe_blake3: string | null;
+  exe_size_bytes: number | null;
+  exe_modified: string | null;
+  /** User-supplied label, purely for readability in History/Compare. */
+  label: string | null;
+}
+
+/** `hardware::HardwareInfo` — the machine snapshot stamped onto every run. */
+export interface HardwareInfo {
+  cpu_name: string;
+  logical_cores: number;
+  physical_cores: number;
+  ram_total_mb: number;
+  os: string;
+  gpu_name: string;
+  gpu_vram_total_mb: number;
+  tool_version: string;
+}
+
+/** `run_record::Stats` — the summary numbers for one finished run. */
+export interface Stats {
+  sample_count: number;
+  duration_s: number;
+  avg_fps: number;
+  min_fps: number;
+  max_fps: number;
+  low_1pct_fps: number;
+  low_0_1pct_fps: number;
+  frame_ms_p50: number;
+  frame_ms_p95: number;
+  frame_ms_p99: number;
+  avg_cpu_process_percent: number;
+  peak_cpu_process_percent: number;
+  avg_cpu_system_percent: number;
+  avg_vram_mb: number;
+  peak_vram_mb: number;
+  avg_ram_process_mb: number;
+  peak_ram_process_mb: number;
+  hitch_count: number;
+  hitch_total_extra_ms: number;
+  worst_hitch_ms: number;
+}
+
+/** `run_record::RunRecord` — one row of History. */
+export interface RunRecord {
+  id: string;
+  scene_name: string;
+  scene_starting_checkpoint: string;
+  scene_requires_mods: string[];
+  scene_macro_hash: string;
+  started_at: string;
+  duration_s: number;
+  frame_source: FrameSourceKind;
+  target_exe: string;
+  build: BuildIdentity;
+  hardware: HardwareInfo;
+  driver_version: string | null;
+  settings_snapshot: Record<string, string>;
+  launch_summary: string | null;
+  stats: Stats;
+}
+
+/** `app::AppConfig` — everything persisted between launches. */
+export interface AppConfig {
+  runner: Runner | null;
+  vodka_root: string | null;
+  larp_root: string | null;
+  vicehook_plugin_dir: string | null;
+  kerosene_addon_dir: string | null;
+  target_exe: string;
+  settings_ini_override: string | null;
+  presentmon_exe: string | null;
+  presentmon_template: string;
+  hitch_floor_ms: number;
+  hitch_multiplier: number;
+  benchmark_duration_s: number;
+  pre_roll_s: number;
+  vram_adapter_index: number;
+  recording_hotkey: string | null;
+  output_dir: string;
+  scenes_dir: string;
+  reference_scenes_dir: string;
+  loop_scene_to_fill_duration: boolean;
+  mid_recording_idle_trim_s: number;
+  onboarding_dismissed: boolean;
+}
+
+// ── Command wire payloads (mirror commands.rs) ─────────────────────────
+
+export interface RunnerOption {
+  id: Runner;
+  display_name: string;
+  blurb: string;
+}
+
+export interface RunnerInfo {
+  /** The manual pick, if any. */
+  pick: Runner | null;
+  /** The layer in effect right now (pick, or auto-detect). */
+  auto: Runner | null;
+  options: RunnerOption[];
+}
+
+export interface SceneRow {
+  name: string;
+  category: string;
+  requires_mods: string[];
+  starting_checkpoint: string;
+  duration_s: number;
+  event_count: number;
+  /** When the scene was recorded (RFC3339 or a plain date); null if unknown. */
+  recorded_at: string | null;
+  content_hash: string;
+  scene_state: SceneState | null;
+}
+
+export interface TemplateRow {
+  name: string;
+  category: string;
+  requires: string[];
+  targets: string;
+  checklist: string[];
+}
+
+export interface ChoiceRow {
+  text: string;
+  value: number;
+}
+
+export interface WhenRow {
+  /** "now", "reset" or "start". */
+  kind: 'now' | 'reset' | 'start';
+  /** The reason a "start" change needs a restart, when there is one. */
+  reason: string | null;
+}
+
+export interface SettingRow {
+  key: string;
+  label: string;
+  about: string;
+  /** "picture" or "untested" — the frontend splits "picture" into the
+   * Picture / HDR tuning groups by key prefix, like the old UI did. */
+  page: 'picture' | 'untested';
+  choices: ChoiceRow[];
+  when: WhenRow;
+  env: string | null;
+}
+
+export interface LaunchOnlyRow {
+  label: string;
+  about: string;
+  env: string | null;
+}
+
+export interface SettingsState {
+  path: string | null;
+  /** What's actually in the file right now. */
+  values: Record<string, string>;
+  /** What the editor would write if saved. */
+  pending: Record<string, string>;
+  /** The active runner's full registry surface, grouped by the frontend. */
+  registry: SettingRow[];
+  /** Settings the layer passes at launch instead of writing to the file. */
+  launch_only: LaunchOnlyRow[];
+}
+
+export interface RunTail {
+  samples: Snapshot[];
+  hitches: Hitch[];
+}
+
+export interface RunDetail {
+  record: RunRecord;
+  samples: Snapshot[];
+  hitches: Hitch[];
+}
+
+export interface AdapterRow {
+  index: number;
+  name: string;
+  dedicated_vram_mb: number;
+}
+
+/** Everything the frontend needs to render all five tabs from scratch. */
+export interface AppState {
+  config: AppConfig;
+  hardware: HardwareInfo;
+  runner: RunnerInfo;
+  scenes: SceneRow[];
+  selected_scene: number | null;
+  recording_name: string;
+  pending: PendingSummary | null;
+  selected_template: number | null;
+  templates: TemplateRow[];
+  history: RunRecord[];
+  settings: SettingsState;
+  onboarding: OnboardingState | null;
+  suite: SuiteStatus;
+  checkpoint_pending: boolean;
+  auto_apply: AutoApply | null;
+  run: RunStatus | null;
+  run_tail: RunTail;
+  recording: RecordingStatus;
+  /** Whether a scene-preview playback is currently running. */
+  playing: boolean;
+  attached: boolean;
+  frame_source: FrameSourceKind | null;
+  frame_time_column_missing: boolean;
+  hotkey_label: string | null;
+  listener_error: string | null;
+  hud_enabled: boolean;
+  plugin_overlay_on: boolean;
+  build_label: string;
+  driver_label: string;
+  /** The current message slot, so a toast already on screen survives a reload. */
+  message: Toast | null;
+}
+
+// ── Telemetry wire payloads (mirror telemetry.rs) ──────────────────────
+
+export interface RunStatus {
+  scene_name: string;
+  scene_starting_checkpoint: string;
+  scene_requires_mods: string[];
+  elapsed_s: number;
+  target_s: number;
+  progress: number;
+  sample_count: number;
+  hitch_count: number;
+}
+
+export interface RecordingStatus {
+  active: boolean;
+  elapsed_s: number;
+  event_count: number;
+}
+
+export interface PendingSummary {
+  duration_s: number;
+  event_count: number;
+  category: string;
+  requires_mods: string[];
+  starting_checkpoint: string;
+  scene_state: SceneState | null;
+}
+
+export interface Toast {
+  text: string;
+  kind: MessageKind;
+}
+
+export interface OnboardingStep {
+  label: string;
+  done: boolean;
+  tab: string;
+}
+
+export interface OnboardingState {
+  steps: OnboardingStep[];
+  /** The tab the banner's "Next step" jumps to: the first unfinished step. */
+  next_tab: string | null;
+}
+
+export interface AutoApply {
+  applied: boolean;
+  error: string | null;
+}
+
+export interface SuiteStatus {
+  active: boolean;
+  /** Scenes still queued (0 once the last scene has started). */
+  remaining: number;
+  total: number;
+  /** The scene the suite is on right now, when active. */
+  current_scene: string | null;
+}
+
+/** One batch of everything the frontend needs to redraw. */
+export interface Telemetry {
+  attached: boolean;
+  run: RunStatus | null;
+  /** The most recent sample ever polled this session — sticky. */
+  latest: Snapshot | null;
+  /** Samples produced since the previous batch (empty when idle). */
+  new_samples: Snapshot[];
+  /** Hitches detected since the previous batch (empty when idle). */
+  new_hitches: Hitch[];
+  recording: RecordingStatus;
+  /** Whether a scene-preview playback is currently running. */
+  playing: boolean;
+  pending: PendingSummary | null;
+  /** A one-shot toast, only when the app's message slot changed. */
+  toast: Toast | null;
+  onboarding: OnboardingState | null;
+  /** Set once when a benchmark run was saved, so History refreshes once. */
+  finished_run_id: string | null;
+  checkpoint_pending: boolean;
+  auto_apply: AutoApply | null;
+  suite: SuiteStatus;
+}
+
+// ── Command wrappers ───────────────────────────────────────────────────
+
+export const api = {
+  getState: () => invoke<AppState>('get_state'),
+  refreshHardware: () => invoke<AppState>('refresh_hardware'),
+  dismissOnboarding: () => invoke<AppState>('dismiss_onboarding'),
+  listAdapters: () => invoke<AdapterRow[]>('list_adapters'),
+
+  selectScene: (index: number | null) => invoke<AppState>('select_scene', { index }),
+  deleteScene: (index: number) => invoke<AppState>('delete_scene', { index }),
+  /** Rename a saved scene's file and update references; names are raw. */
+  renameScene: (oldName: string, newName: string) => invoke<AppState>('rename_scene', { oldName, newName }),
+  selectTemplate: (index: number | null) => invoke<AppState>('select_template', { index }),
+  savePendingScene: (name: string) => invoke<AppState>('save_pending_scene', { name }),
+  discardPending: () => invoke<AppState>('discard_pending'),
+  /** Stage the pending scene's category label (free text). */
+  setPendingCategory: (name: string) => invoke<AppState>('set_pending_category', { name }),
+  /** Stage the pending scene's starting checkpoint (free text). */
+  setPendingCheckpoint: (name: string) => invoke<AppState>('set_pending_checkpoint', { name }),
+  /** Stage the pending scene's required third-party tools. */
+  setPendingRequires: (mods: string[]) => invoke<AppState>('set_pending_requires', { mods }),
+  startRecording: () => invoke<AppState>('start_recording'),
+  stopRecording: () => invoke<AppState>('stop_recording'),
+  previewPending: () => invoke<AppState>('preview_pending'),
+  stopPreview: () => invoke<AppState>('stop_preview'),
+  capturePosition: () => invoke<AppState>('capture_position'),
+  captureWeapon: () => invoke<AppState>('capture_weapon'),
+  captureVehicle: () => invoke<AppState>('capture_vehicle'),
+  clearSceneState: () => invoke<AppState>('clear_scene_state'),
+  updateSceneState: (state: SceneState) => invoke<AppState>('update_scene_state', { state }),
+  setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),
+  installReferencePack: () => invoke<AppState>('install_reference_pack'),
+
+  requestStartBenchmark: () => invoke<AppState>('request_start_benchmark'),
+  confirmCheckpoint: () => invoke<AppState>('confirm_checkpoint'),
+  cancelCheckpoint: () => invoke<AppState>('cancel_checkpoint'),
+  stopBenchmark: () => invoke<AppState>('stop_benchmark'),
+  queueReferenceSuite: () => invoke<AppState>('queue_reference_suite'),
+  cancelSuite: () => invoke<AppState>('cancel_suite'),
+  setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),
+  setDriverLabel: (label: string) => invoke<AppState>('set_driver_label', { label }),
+  setBenchmarkDuration: (seconds: number) => invoke<AppState>('set_benchmark_duration', { seconds }),
+
+  toggleHud: () => invoke<AppState>('toggle_hud'),
+  hudClosed: () => invoke<AppState>('hud_closed'),
+
+  deleteRun: (id: string) => invoke<AppState>('delete_run', { id }),
+  getRunDetail: (id: string) => invoke<RunDetail>('get_run_detail', { id }),
+  importRunDialog: () => invoke<AppState>('import_run_dialog'),
+  importRunsFolderDialog: () => invoke<AppState>('import_runs_folder_dialog'),
+  exportAllCsvDialog: () => invoke<AppState>('export_all_csv_dialog'),
+
+  saveSettings: () => invoke<AppState>('save_settings'),
+  /** Stage one setting edit; empty token = Default (key removed). */
+  setSettingPending: (key: string, token: string) => invoke<AppState>('set_setting_pending', { key, token }),
+  /** "Reset to Defaults": drop every staged edit. */
+  clearSettingsPending: () => invoke<AppState>('clear_settings_pending'),
+
+  setRunnerPick: (runner: Runner | null) => invoke<AppState>('set_runner_pick', { runner }),
+  saveAppConfig: (config: AppConfig) => invoke<AppState>('save_app_config', { config }),
+
+  pickFolder: () => invoke<string | null>('pick_folder'),
+  pickFile: () => invoke<string | null>('pick_file'),
+};

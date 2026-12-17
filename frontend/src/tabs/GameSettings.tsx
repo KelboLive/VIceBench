@@ -1,0 +1,425 @@
+/**
+ * Game settings — the React port of the egui `ui/game_settings.rs` tab.
+ *
+ * The settings.ini editor: every option the active layer's registry knows
+ * about, grouped Picture / HDR tuning / Experimental exactly like the old UI
+ * (Picture keys starting with "hdr" split off into HDR tuning), each row with
+ * its real label, description, a themed dropdown of only the values the
+ * setting accepts, a compact restart badge when the change only lands on the
+ * next launch, and the env var that overrides it. Below the groups: the
+ * launch-only settings (passed as a launch option instead of written to the
+ * file) and a raw settings.ini preview of what the editor would write.
+ *
+ * Persistence: the backend's `settings_pending` map is the single source of
+ * truth. Each dropdown change calls `set_setting_pending(key, token)` with the
+ * RAW ini token (`Choice.text`, never the numeric `Choice.value`); choosing
+ * "Default" sends an empty token, which removes the key. `save_settings` then
+ * writes that map to settings.ini, and `clear_settings_pending` backs the
+ * "Reset to Defaults" button. There is no frontend-local overlay — what you
+ * see is exactly what the backend would write.
+ *
+ * Uses existing globals.css classes (`.subbar`, `.search-wrap`,
+ * `.banner.warn`, `.card`, `.group-card`, `.group-head`, `.kv`, `.pill`,
+ * `.env-line`, `.ini-head`, `pre.ini`, `.btn`) plus the ported `.badge-restart`
+ * chip — no native `<select>`, no jarring motion.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
+import { api, type AppState, type SettingRow } from '../lib/api';
+import { useStore } from '../state';
+import { Dropdown, type DDOption } from '../components/Dropdown';
+import { Pill } from '../components/Pill';
+import { EmptyNote, SearchIcon } from '../components/EmptyNote';
+import { dispVal } from '../lib/format';
+
+// ── Group definitions (egui render order: Picture, HDR tuning, Experimental) ─
+
+interface GroupDef {
+  id: string;
+  title: string;
+  subtitle: string;
+}
+
+const GROUPS: GroupDef[] = [
+  { id: 'picture', title: 'Picture', subtitle: 'tested on this layer' },
+  { id: 'hdr', title: 'HDR tuning', subtitle: 'only matters with HDR10 on' },
+  {
+    id: 'experimental',
+    title: 'Experimental',
+    subtitle: 'effect on this host not fully confirmed — change one at a time',
+  },
+];
+
+/** The old UI's grouping: Picture keys starting with "hdr" are HDR tuning. */
+function groupOf(row: SettingRow): string {
+  if (row.page === 'untested') return 'experimental';
+  return row.key.startsWith('hdr') ? 'hdr' : 'picture';
+}
+
+// ── Row primitives ───────────────────────────────────────────────────────────
+
+/** One registry setting: label + restart pill, value control, about + env. */
+function SettingRowCard(props: {
+  row: SettingRow;
+  /** The backend's pending token for this key; '' means Default. */
+  value: string;
+  /** True while a command is in flight — disables the control. */
+  disabled: boolean;
+  onSet: (token: string) => void;
+}): ReactElement {
+  const { row } = props;
+  const restart = row.when.kind === 'start';
+  // Option value is the RAW token (Choice.text); the label is display-formatted.
+  const options: DDOption[] = [
+    { value: '', label: 'Default' },
+    ...row.choices.map(c => ({ value: c.text, label: dispVal(c.text) })),
+  ];
+
+  return (
+    <div className={restart ? 'kv restart' : 'kv'}>
+      <span className="key">
+        {row.label}
+        {restart && (
+          <span className="badge-restart" title={row.when.reason ?? undefined}>
+            restart
+          </span>
+        )}
+      </span>
+      <span className="val">
+        <Dropdown
+          value={props.value}
+          options={options}
+          onChange={props.onSet}
+          disabled={props.disabled}
+          ariaLabel={row.label}
+        />
+      </span>
+      <span className="about">
+        {row.about}
+        {row.env !== null && (
+          <span className="env-line">
+            Overridable via <span className="env-name">{row.env}</span>
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** A collapsible group card with the "{n} settings, {subtitle}" header. */
+function GroupCard(props: {
+  title: string;
+  subtitle: string;
+  rows: SettingRow[];
+  collapsed: boolean;
+  onToggle: () => void;
+  renderRow: (row: SettingRow) => ReactElement;
+}): ReactElement {
+  return (
+    <div className={props.collapsed ? 'card group-card collapsed' : 'card group-card'}>
+      <div
+        className="group-head clickable"
+        role="button"
+        tabIndex={0}
+        aria-expanded={props.collapsed ? 'false' : 'true'}
+        onClick={props.onToggle}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            props.onToggle();
+          }
+        }}
+      >
+        <span className="caret" aria-hidden="true">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </span>
+        <h3>{props.title}</h3>
+        <span className="muted group-sub">
+          {props.rows.length} settings, {props.subtitle}
+        </span>
+      </div>
+      <div className="group-body">{props.rows.map(props.renderRow)}</div>
+    </div>
+  );
+}
+
+// ── The tab ──────────────────────────────────────────────────────────────────
+
+export function GameSettings() {
+  const { state, applyState, layerName, pushToast } = useStore();
+
+  const [filter, setFilter] = useState('');
+  /** Collapse state per group; frontend-only, groups start open. */
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  /** Brief "Copied" feedback on the Copy button (mirrors History). */
+  const [copied, setCopied] = useState(false);
+  /** Pending "Copied" reset timer — tracked so repeat clicks don't stack
+   *  timers (which would reset `copied` early) and unmount clears it. */
+  const copiedTimer = useRef<number | null>(null);
+
+  // Clear the pending "Copied" reset on unmount so the timer can't fire
+  // against a torn-down component.
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    };
+  }, []);
+
+  const runnerAuto = state?.runner.auto ?? null;
+  const settingsPath = state?.settings.path ?? null;
+
+  /** Run one mutation command, then apply the fresh AppState it returns. */
+  const run = useCallback(
+    async (fn: () => Promise<AppState>) => {
+      // Synchronous re-entry guard: the `busy` state lags a click by a render,
+      // so a second click in the same frame would slip past it. The ref flips on
+      // immediately, so only the first click proceeds.
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        applyState(await fn());
+      } catch (err) {
+        // Command-level `Err` rejects `invoke` and never reaches the telemetry
+        // toast slot, so surface it here — otherwise the failure is silent.
+        console.error('game settings command failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [applyState, pushToast],
+  );
+
+  if (state === null) return null;
+
+  const settings = state.settings;
+
+  // The backend's pending map is the source of truth. A key absent from it is
+  // at Default (nothing written for it on save).
+  const pending = settings.pending;
+  const values = settings.values;
+
+  // Whole-map dirty check, mirroring egui's `settings_pending != settings_values`.
+  const pendingKeys = Object.keys(pending);
+  const dirty =
+    pendingKeys.length !== Object.keys(values).length ||
+    pendingKeys.some(k => pending[k] !== values[k]);
+
+  /** Per-row dirty: this key's pending differs from what's in the file. */
+  const isDirty = (key: string): boolean => pending[key] !== values[key];
+
+  /** Stage one edit: empty token = Default (key removed). Token is raw Choice.text. */
+  const setKey = (key: string, token: string) => {
+    void run(() => api.setSettingPending(key, token));
+  };
+
+  // ── Filter + grouping (egui: label lowercased contains, or key contains) ──
+  const q = filter.trim().toLowerCase();
+  const keep = (row: SettingRow): boolean =>
+    q === '' || row.label.toLowerCase().includes(q) || row.key.includes(q);
+  const visible = settings.registry.filter(keep);
+
+  const groups = GROUPS.map(def => ({
+    def,
+    rows: visible.filter(row => groupOf(row) === def.id),
+  }));
+
+  // Restart banner: visible "start" settings whose pending differs from file.
+  const restartDirty = visible.filter(row => row.when.kind === 'start' && isDirty(row.key)).length;
+
+  // ── Raw ini preview: the pending map as raw tokens, never display-formatted ──
+  const pendingMap: Array<[string, string]> = Object.entries(pending);
+  const iniText =
+    '[ViceBench]\n' + pendingMap.map(([key, value]) => `${key}=${value}`).join('\n');
+
+  const copyIni = () => {
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(iniText).catch(() => {});
+    setCopied(true);
+    // One timer at a time: a second click re-arms the full 1.5 s instead of
+    // letting the first timer reset `copied` mid-feedback.
+    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => {
+      setCopied(false);
+      copiedTimer.current = null;
+    }, 1500);
+  };
+
+  // ── Reset to Defaults: clear every staged edit back to Default ──────────
+  const onReset = () => {
+    void run(() => api.clearSettingsPending());
+  };
+
+  // Save needs a path, a runner, no command in flight, and something changed.
+  const canSave = settingsPath !== null && runnerAuto !== null && !busy && dirty;
+
+  return (
+    <>
+      {/* ── Search + save/reset subbar ─────────────────────────────────── */}
+      <div className="subbar">
+        <span className="search-wrap">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <line x1="16.5" y1="16.5" x2="21" y2="21" />
+          </svg>
+          <input
+            type="text"
+            aria-label="Search settings"
+            placeholder="Search settings… e.g. hdr, frame generation, draw scale"
+            value={filter}
+            onChange={e => setFilter(e.target.value)}
+          />
+        </span>
+        <span className="spacer" />
+        <button type="button" className="btn ghost" disabled={busy} onClick={onReset}>
+          Reset to Defaults
+        </button>
+        <button type="button" className="btn teal" disabled={!canSave} onClick={() => void run(() => api.saveSettings())}>
+          Save settings.ini
+        </button>
+      </div>
+
+      {/* ── Restart banner ─────────────────────────────────────────────── */}
+      {restartDirty > 0 && (
+        <div className="banner warn">
+          ◆&nbsp;
+          <span>
+            <b>
+              {restartDirty} change{restartDirty === 1 ? '' : 's'} need{restartDirty === 1 ? 's' : ''}
+            </b>{' '}
+            a game restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
+            effect on the next launch.
+          </span>
+        </div>
+      )}
+
+      {/* ── No runner / no file yet: the two early-return cards ────────── */}
+      {runnerAuto === null ? (
+        <div className="card">
+          <p className="desc">
+            No compatibility layer picked yet. Choose one in App settings — once the game has run at
+            least once, its settings.ini is found automatically.
+          </p>
+        </div>
+      ) : settingsPath === null ? (
+        <div className="card">
+          <p className="desc">
+            {layerName}&apos;s settings.ini wasn&apos;t found yet. Set its folder in App settings —
+            once the game has run at least once to create the file.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* ── Setting groups ─────────────────────────────────────────── */}
+          {groups.map(({ def, rows }) =>
+            rows.length === 0 ? null : (
+              <GroupCard
+                key={def.id}
+                title={def.title}
+                subtitle={def.subtitle}
+                rows={rows}
+                collapsed={collapsed[def.id] ?? false}
+                onToggle={() =>
+                  setCollapsed(prev => ({ ...prev, [def.id]: !(prev[def.id] ?? false) }))
+                }
+                renderRow={row => (
+                  <SettingRowCard
+                    key={row.key}
+                    row={row}
+                    value={pending[row.key] ?? ''}
+                    disabled={busy}
+                    onSet={token => setKey(row.key, token)}
+                  />
+                )}
+              />
+            ),
+          )}
+
+          {visible.length === 0 && (
+            <EmptyNote icon={<SearchIcon />}>No settings match — try a shorter search.</EmptyNote>
+          )}
+
+          {/* ── Launch-only settings ───────────────────────────────────── */}
+          {settings.launch_only.length > 0 && (
+            <div className="card">
+              <div className="ini-head">
+                <h3>Set at launch, not here</h3>
+                <span className="spacer" />
+                <Pill>
+                  {settings.launch_only.length} Key{settings.launch_only.length === 1 ? '' : 's'}
+                </Pill>
+              </div>
+              {settings.launch_only.map(item => (
+                <div className="kv" key={item.label}>
+                  <span className="key">{item.label}</span>
+                  <span className="val">
+                    <span className="muted" style={{ fontSize: 12.5 }}>
+                      These are passed as a launch option (by the {layerName} launcher, or its
+                      environment variable) instead — change them there.
+                    </span>
+                  </span>
+                  <span className="about">
+                    {item.about}
+                    {item.env !== null && (
+                      <span className="env-line">
+                        Overridable via <span className="env-name">{item.env}</span>
+                      </span>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ── Raw settings.ini preview ───────────────────────────────── */}
+          <div className="card">
+            <div className="ini-head">
+              <h3>Raw settings.ini preview</h3>
+              <span className="spacer" />
+              <button type="button" className="btn small ghost" onClick={copyIni}>
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <pre className="ini">
+              <span className="sec">[ViceBench]</span>
+              {'\n'}
+              {pendingMap.length === 0 ? (
+                <span className="muted">; every setting is at Default — nothing to write</span>
+              ) : (
+                pendingMap.map(([key, value]) => (
+                  <span key={key}>
+                    {'\n'}
+                    <span className="k">{key}</span>=<span className="v">{value}</span>
+                  </span>
+                ))
+              )}
+            </pre>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

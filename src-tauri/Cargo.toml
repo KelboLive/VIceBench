@@ -1,0 +1,48 @@
+[package]
+name = "vicebench"
+description = "Automated performance benchmark GUI for the GTA VI compatibility layers VODKA and LARPCity: scripted driving/cityscape runs with CPU, GPU VRAM, system memory, frame time and stutter capture, run history, a settings.ini editor, and optional in-game automation via two small companion plugins."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[[bin]]
+name = "vicebench"
+path = "src/main.rs"
+
+[dependencies]
+# GUI: a native window hosting a React/Tailwind frontend (Tauri v2).
+tauri = { version = "2.13", features = [] }
+# Native "choose a folder / file" dialogs for a friendlier first-run setup.
+tauri-plugin-dialog = "2.9"
+
+anyhow = "1.0.104"
+# Fingerprints exactly which build a run was taken against (see
+# src/build_identity.rs).
+blake3 = "1.8.7"
+
+# System + GPU telemetry.
+sysinfo = "0.33"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Input macro recording/playback (keyboard, mouse) for the scripted scene.
+rdev = "0.5"
+
+# Record keeping.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+csv = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,193 @@
+import { useId } from 'react';
+import type { ReactElement } from 'react';
+import type { SparkMode } from '../state';
+
+/**
+ * SVG sparkline for frame times / fps — the React port of the mockup's
+ * `sparkSVG()`. Three modes:
+ * - flow: gradient-filled area, accent polyline, a traveling dash pulse
+ *   (`.sp-travel`) and a pulsing head dot (`.sp-head`).
+ * - bars: one rounded-top bar per sample (`.sp-bar` rise animation) over a
+ *   baseline, with a glowing marker on the newest sample.
+ * - dots: a faint connector line plus one circle per sample, sized and
+ *   brightened by where the value sits in the min–max range.
+ *
+ * Geometry mirrors the mockup: 3px padding, min/max normalization, 132×40
+ * default box. Empty/short data renders an empty (or degenerate-but-valid)
+ * SVG instead of throwing.
+ */
+
+/** Inner padding used by every mode (mockup: `pad = 3`). */
+const PAD = 3;
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** Min/max-normalize `data` into padded box coordinates (mockup `pt()`). */
+function toPoints(data: number[], width: number, height: number): Point[] {
+  const lo = Math.min(...data);
+  const hi = Math.max(...data);
+  const sx = (width - 2 * PAD) / Math.max(1, data.length - 1);
+  const sy = (height - 2 * PAD) / (hi - lo || 1);
+  return data.map((v, i) => ({
+    x: PAD + i * sx,
+    y: height - PAD - (v - lo) * sy,
+  }));
+}
+
+/** Mockup `linePath()`: M/L polyline through the points. */
+function linePath(pts: Point[]): string {
+  return pts
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(' ');
+}
+
+/** Mockup `areaPath()`: the line closed down to the baseline. */
+function areaPath(pts: Point[], width: number, height: number): string {
+  return `${linePath(pts)} L${(width - PAD).toFixed(1)},${height - PAD} L${PAD},${height - PAD} Z`;
+}
+
+/** Mockup `barPath()`: rounded-top, square-bottom bar. */
+function barPath(x: number, y: number, bw: number, bh: number): string {
+  const r = Math.min(bw / 2, 3, bh);
+  const f = (n: number) => n.toFixed(1);
+  return [
+    `M${f(x)},${f(y + bh)}`,
+    `L${f(x)},${f(y + r)}`,
+    `Q${f(x)},${f(y)} ${f(x + r)},${f(y)}`,
+    `L${f(x + bw - r)},${f(y)}`,
+    `Q${f(x + bw)},${f(y)} ${f(x + bw)},${f(y + r)}`,
+    `L${f(x + bw)},${f(y + bh)}`,
+    'Z',
+  ].join(' ');
+}
+
+export function Sparkline({
+  data,
+  mode,
+  width = 132,
+  height = 40,
+}: {
+  data: number[];
+  mode: SparkMode;
+  width?: number;
+  height?: number;
+}): ReactElement {
+  // Unique gradient ids per instance so several sparklines can coexist.
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const svgProps = {
+    width,
+    height,
+    viewBox: `0 0 ${width} ${height}`,
+    'aria-hidden': true,
+  };
+
+  if (data.length === 0) {
+    return <svg {...svgProps} />;
+  }
+
+  const pts = toPoints(data, width, height);
+  const n = data.length;
+
+  if (mode === 'bars') {
+    const slot = (width - 2 * PAD) / n;
+    const bw = Math.max(2.2, slot - 1.1);
+    const last = pts[n - 1];
+    const headX = PAD + (n - 1) * slot + slot / 2;
+    return (
+      <svg {...svgProps}>
+        <defs>
+          <linearGradient id={`bg${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#9ff8ec" />
+            <stop offset="0.55" style={{ stopColor: 'var(--accent)' }} />
+            <stop offset="1" style={{ stopColor: 'var(--accent)' }} stopOpacity={0.3} />
+          </linearGradient>
+        </defs>
+        <line
+          x1={PAD}
+          y1={height - PAD}
+          x2={width - PAD}
+          y2={height - PAD}
+          stroke="rgba(255,255,255,0.14)"
+          strokeWidth={1}
+        />
+        {pts.map((p, i) => (
+          <path
+            key={i}
+            className="sp-bar"
+            style={{ animationDelay: `${i * 10}ms` }}
+            d={barPath(PAD + i * slot + slot / 2 - bw / 2, p.y, bw, Math.max(2, height - PAD - p.y))}
+            fill={`url(#bg${uid})`}
+          />
+        ))}
+        <circle cx={headX} cy={last.y - 1} r={5} style={{ fill: 'var(--accent)' }} opacity={0.2} />
+        <circle cx={headX} cy={last.y - 1} r={2.4} style={{ fill: 'var(--accent)' }} />
+      </svg>
+    );
+  }
+
+  if (mode === 'dots') {
+    const lo = Math.min(...data);
+    const hi = Math.max(...data);
+    const range = hi - lo || 1;
+    return (
+      <svg {...svgProps}>
+        <path
+          d={linePath(pts)}
+          fill="none"
+          style={{ stroke: 'var(--accent)' }}
+          strokeWidth={1}
+          opacity={0.22}
+        />
+        {pts.map((p, i) => {
+          const t = (data[i] - lo) / range;
+          return (
+            <circle
+              key={i}
+              cx={p.x}
+              cy={p.y}
+              r={1.1 + t * 2.3}
+              style={{ fill: 'var(--accent)' }}
+              opacity={0.3 + 0.7 * t}
+            />
+          );
+        })}
+      </svg>
+    );
+  }
+
+  // flow
+  const head = pts[n - 1];
+  return (
+    <svg {...svgProps}>
+      <defs>
+        <linearGradient id={`sg${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" style={{ stopColor: 'var(--accent)' }} stopOpacity={0.35} />
+          <stop offset="1" style={{ stopColor: 'var(--accent)' }} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <path d={areaPath(pts, width, height)} fill={`url(#sg${uid})`} />
+      <path
+        d={linePath(pts)}
+        fill="none"
+        style={{ stroke: 'var(--accent)' }}
+        strokeWidth={1.5}
+        opacity={0.35}
+        strokeLinejoin="round"
+      />
+      <path
+        d={linePath(pts)}
+        fill="none"
+        style={{ stroke: 'var(--accent)' }}
+        strokeWidth={2}
+        strokeLinecap="round"
+        pathLength={100}
+        className="sp-travel"
+      />
+      <circle cx={head.x} cy={head.y} r={6} style={{ fill: 'var(--accent)' }} opacity={0.18} />
+      <circle className="sp-head" cx={head.x} cy={head.y} r={3.4} style={{ fill: 'var(--accent)' }} />
+    </svg>
+  );
+}

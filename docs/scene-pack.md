@@ -97,8 +97,9 @@ seconds, favoring paths that keep many pedestrians on screen rather
 than open plazas.
 
 **Metadata when saving:** Category `Crowd (GPU-heavy)`; Starting
-checkpoint = the bookmark name; Requires = `Kerosene` (optional — this
-one doesn't strictly need it beyond the shared bookmark).
+checkpoint = the bookmark name; Requires — leave empty, matching the
+built-in template, which ships this scene with no required mods (it
+doesn't strictly need Kerosene beyond the shared bookmark).
 
 ---
 
@@ -117,7 +118,7 @@ once each, with vicebench's recorder running in the background.
 Once one of these three (or any other candidate) is actually recorded,
 drop its saved `<Name>.vmacro.json` into `reference-scenes/` at the
 repo root and commit it (see `reference-scenes/README.md`). Anyone
-running vicebench can then pull it in with **Install reference scene
-pack** on the Scenes tab — it adds the bundled scenes to whatever
+running vicebench can then pull it in with **Install Reference Scene
+Pack** on the Scenes tab — it adds the bundled scenes to whatever
 they've already recorded themselves, rather than replacing them, so
 custom and reference scenes live side by side.

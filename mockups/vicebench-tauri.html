@@ -1,0 +1,2005 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ViceBench — Tauri UI mockup (sleek v2)</title>
+<style>
+  /* Palette mirrored from src/ui/theme.rs */
+  :root {
+    color-scheme: dark;
+    --bg:      #0A0712;
+    --card:    #140D1C;
+    --border:  #2A1F38;
+    --tile:    #181022;
+    --text:    #F4EEFF;
+    --muted:   #8A8296;
+    --accent:  #4FE8D3;
+    --accent2: #E35FC0;
+    --good:    #39D988;
+    --warn:    #FFB020;
+    --bad:     #FF4D6D;
+    --glass-border: rgba(255,255,255,.08);
+    --radius: 14px;
+    --radius-sm: 9px;
+    --font-display: "Rajdhani", "Bahnschrift", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+    --font-body: "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 14px;
+    overflow: hidden;
+    display: flex; flex-direction: column; height: 100vh;
+  }
+  /* ambient radial glows behind everything */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(700px 420px at 12% -10%, rgba(79,232,211,.10), transparent 60%),
+      radial-gradient(800px 500px at 95% 0%, rgba(227,95,192,.08), transparent 60%),
+      radial-gradient(900px 600px at 50% 115%, rgba(79,232,211,.05), transparent 60%);
+  }
+  .topbar, main { position: relative; z-index: 1; }
+
+  /* ---------- glass top bar ---------- */
+  .topbar {
+    display: flex; align-items: center; gap: 16px;
+    padding: 10px 18px;
+    position: sticky; top: 0;
+    background: rgba(16,10,24,.72);
+    backdrop-filter: blur(16px) saturate(1.3);
+    -webkit-backdrop-filter: blur(16px) saturate(1.3);
+    border-bottom: 1px solid var(--glass-border);
+    box-shadow: 0 1px 0 rgba(79,232,211,.05), 0 12px 32px rgba(0,0,0,.38);
+  }
+  .logo {
+    width: 26px; height: 26px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    box-shadow: 0 0 14px rgba(79,232,211,.4);
+    flex: none;
+  }
+  .brand {
+    font-family: var(--font-display); font-weight: 700; font-size: 18px;
+    letter-spacing: .5px; white-space: nowrap;
+  }
+  .tabs {
+    display: flex; gap: 2px; padding: 4px;
+    background: rgba(255,255,255,.04);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+  }
+  .tab {
+    font-family: var(--font-display); font-weight: 600; font-size: 13.5px;
+    padding: 6px 14px; border-radius: 9px; cursor: pointer;
+    white-space: nowrap;
+    color: var(--muted); border: none; background: transparent;
+    transition: color .18s, background .18s, box-shadow .18s;
+  }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,.05); }
+  .tab.active {
+    color: #06251f; background: var(--accent);
+    box-shadow: 0 0 14px rgba(79,232,211,.35);
+  }
+  .status {
+    margin-left: auto; display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: 9px;
+    border: 1px solid var(--glass-border); background: rgba(255,255,255,.03);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+    color: var(--muted); font-size: 12px; font-family: var(--font-mono);
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--good); box-shadow: 0 0 8px var(--good); animation: pulse 2s ease-in-out infinite; }
+  .dot.rec { background: var(--bad); box-shadow: 0 0 8px var(--bad); animation: blink 1s steps(2) infinite; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  @keyframes blink { 50% { opacity: .25; } }
+  .rec-label { color: var(--bad); font-weight: 700; display: none; }
+  .rec-label.on { display: inline; }
+
+  /* ---------- layout ---------- */
+  main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 48px; }
+  .view { display: none; max-width: 1240px; margin: 0 auto; animation: fadein .25s ease-out; }
+  .view.active { display: block; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
+
+  /* ---------- glass cards ---------- */
+  .card {
+    position: relative;
+    background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0) 42%), var(--card);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 12px;
+    box-shadow: 0 14px 34px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .card h3 { font-family: var(--font-display); font-size: 15px; font-weight: 700; letter-spacing: .4px; margin-bottom: 8px; }
+  .section-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 8px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--font-mono); }
+  .desc { color: var(--muted); font-size: 12.5px; line-height: 1.55; max-width: 760px; }
+
+  /* ---------- pills ---------- */
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--font-mono); font-size: 11px;
+    padding: 3px 10px; border-radius: 7px;
+    border: 1px solid var(--glass-border); color: var(--muted);
+  }
+  .pill.good   { color: var(--good);   border-color: rgba(57,217,136,.25);  background: rgba(57,217,136,.08); }
+  .pill.warn   { color: var(--warn);   border-color: rgba(255,176,32,.25);  background: rgba(255,176,32,.08); }
+  .pill.bad    { color: var(--bad);    border-color: rgba(255,77,109,.25);  background: rgba(255,77,109,.08); }
+  .pill.accent { color: var(--accent); border-color: rgba(79,232,211,.25);  background: rgba(79,232,211,.08); }
+
+  /* ---------- sub bar ---------- */
+  .subbar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px; margin-bottom: 12px;
+    background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)), rgba(255,255,255,.02);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 8px 22px rgba(0,0,0,.28);
+  }
+
+  /* ---------- metabar: dashboard status strip ---------- */
+  .metabar { padding: 7px 12px; gap: 10px; }
+  .status-hero { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--good); }
+  .dot.sm { width: 7px; height: 7px; }
+  .dot.hollow { width: 7px; height: 7px; background: transparent; border: 1.5px solid currentColor; box-shadow: none; animation: none; }
+  .meta-div { width: 1px; height: 16px; background: rgba(255,255,255,.12); flex: none; }
+  .runner-spec { cursor: help; }
+  .runner-spec .runner-val { color: var(--accent); font-weight: 600; }
+  .meta-fine { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+  .spec { display: inline-flex; align-items: baseline; gap: 8px; font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+  .spec-k { font-size: 9.5px; letter-spacing: .9px; text-transform: uppercase; color: var(--muted); }
+  .scene-chip { display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); border: 1px dashed rgba(255,255,255,.20); padding: 4px 11px; border-radius: 7px; transition: color .15s, border-color .15s, background .15s; }
+  .scene-chip.sel { color: var(--accent); border-style: solid; border-color: rgba(79,232,211,.40); background: rgba(79,232,211,.08); }
+  .scene-chip.sel .dot.hollow { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 8px rgba(79,232,211,.6); }
+
+  /* ---------- banner ---------- */
+  .banner {
+    border-radius: 12px; padding: 9px 14px; margin-bottom: 12px;
+    font-size: 12.5px; display: flex; align-items: center; gap: 10px;
+    border: 1px solid rgba(79,232,211,.35); background: rgba(79,232,211,.07);
+    color: var(--accent);
+  }
+  .banner.error { border-color: rgba(255,77,109,.35); background: rgba(255,77,109,.07); color: var(--bad); }
+  .banner.warn { border-color: rgba(255,176,32,.35); background: rgba(255,176,32,.07); color: var(--warn); }
+
+  /* ---------- setup hint (VODKA folder not configured) ---------- */
+  .setup-hint {
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 12px 16px 12px 18px;
+    border-radius: var(--radius);
+    border: 1px solid rgba(79,232,211,.20);
+    background: linear-gradient(180deg, rgba(79,232,211,.05), rgba(79,232,211,.015)), var(--card);
+    box-shadow: 0 10px 26px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+  }
+  .setup-hint::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: linear-gradient(180deg, var(--accent), rgba(79,232,211,.10));
+    box-shadow: 0 0 14px rgba(79,232,211,.55);
+  }
+  .setup-hint .hint-icon {
+    flex: none; width: 38px; height: 38px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; color: var(--accent);
+    background: radial-gradient(120% 120% at 30% 20%, rgba(79,232,211,.16), rgba(79,232,211,.05));
+    border: 1px solid rgba(79,232,211,.28);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 16px rgba(79,232,211,.12);
+  }
+  .setup-hint .hint-icon svg { width: 19px; height: 19px; }
+  .setup-hint .hint-text { flex: 1 1 220px; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--text); }
+  .setup-hint .hint-text b { color: var(--accent); font-weight: 700; }
+  .setup-hint .hint-cta {
+    flex: none; display: flex; align-items: center; gap: 7px;
+    font-family: var(--font-display); font-weight: 700; font-size: 12.5px; letter-spacing: .4px;
+    padding: 8px 14px; border-radius: var(--radius-sm);
+    background: rgba(79,232,211,.08); border: 1px solid rgba(79,232,211,.30);
+    color: var(--accent); cursor: pointer; transition: background .15s, border-color .15s, box-shadow .15s, transform .15s;
+  }
+  .setup-hint .hint-cta:hover {
+    background: rgba(79,232,211,.15); border-color: rgba(79,232,211,.55);
+    box-shadow: 0 0 16px rgba(79,232,211,.22); transform: translateY(-1px);
+  }
+  .setup-hint .hint-cta svg { width: 13px; height: 13px; }
+  /* when the CTA can't sit inline (narrow windows), let it stack full-width so it reads as a deliberate action */
+  @media (max-width: 540px) {
+    .setup-hint .hint-cta { width: 100%; justify-content: center; }
+  }
+
+  /* ---------- controls ---------- */
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  label.field { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--muted); }
+  select, input[type=text], input[type=number] {
+    background: rgba(255,255,255,.045); color: var(--text);
+    border: 1px solid var(--glass-border); border-radius: var(--radius-sm);
+    padding: 8px 11px; font-size: 13px; font-family: var(--font-body);
+    outline: none; min-width: 150px; transition: border-color .15s, box-shadow .15s;
+  }
+  select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(79,232,211,.15); }
+
+  /* ---------- custom dropdown (replaces native select popup) ---------- */
+  .dd { position: relative; }
+  .kv .val .dd { width: 100%; }
+  .dd-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+    background: rgba(255,255,255,.045); color: var(--text);
+    border: 1px solid var(--glass-border); border-radius: var(--radius-sm);
+    padding: 8px 11px; font-size: 13px; font-family: var(--font-body);
+    cursor: pointer; transition: border-color .15s, box-shadow .15s; text-align: left;
+  }
+  .dd-btn:hover { border-color: rgba(255,255,255,.2); }
+  .dd.open .dd-btn { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(79,232,211,.15); }
+  .dd-caret { color: var(--muted); font-size: 11px; transition: transform .15s; flex: none; }
+  .dd.open .dd-caret { transform: rotate(180deg); color: var(--accent); }
+  .dd-pop {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 40;
+    min-width: 100%; width: max-content;
+    background: rgba(16,10,24,.96); backdrop-filter: blur(14px) saturate(1.3);
+    border: 1px solid var(--glass-border); border-radius: 12px; padding: 5px;
+    box-shadow: 0 18px 44px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05);
+    display: none; max-height: 264px; overflow-y: auto;
+    animation: ddin .14s ease-out;
+  }
+  .dd.open .dd-pop { display: block; }
+  @keyframes ddin { from { opacity: 0; transform: translateY(-4px); } }
+  .dd-opt {
+    display: flex; align-items: center; width: 100%; text-align: left;
+    padding: 7px 10px; border: none; background: transparent; border-radius: 8px;
+    color: var(--muted); font-size: 13px; font-family: var(--font-body); cursor: pointer;
+    transition: background .12s, color .12s; white-space: nowrap;
+  }
+  .dd-opt:hover { background: rgba(79,232,211,.10); color: var(--text); }
+  .dd-opt.sel { color: var(--accent); background: rgba(79,232,211,.14); }
+  .dd-opt.sel::before { content: "✓"; margin-right: 8px; font-size: 11px; }
+  .btn {
+    font-family: var(--font-display); font-weight: 700; font-size: 13.5px;
+    letter-spacing: .4px; padding: 9px 18px; border-radius: var(--radius-sm);
+    border: 1px solid var(--glass-border); background: rgba(255,255,255,.05); color: var(--text);
+    cursor: pointer; transition: transform .15s, border-color .15s, background .15s;
+  }
+  .btn:hover { transform: translateY(-1px); border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.08); }
+  .btn:active { transform: translateY(0) scale(.985); }
+  .btn.primary {
+    background: linear-gradient(135deg, #f06ecb, var(--accent2)); color: #2a0a20; border-color: transparent;
+    box-shadow: 0 6px 20px rgba(227,95,192,.35);
+  }
+  .btn.primary:hover { box-shadow: 0 8px 26px rgba(227,95,192,.48); }
+  .btn.teal { background: var(--accent); color: #06251f; border-color: transparent; box-shadow: 0 6px 18px rgba(79,232,211,.3); }
+  .btn.teal:hover { box-shadow: 0 8px 24px rgba(79,232,211,.42); }
+  .btn.danger { background: var(--bad); color: #fff; border-color: transparent; }
+  .btn.small { padding: 5px 12px; font-size: 12px; }
+  .btn.ghost { background: transparent; }
+  .btn.ghost:hover { background: rgba(255,255,255,.06); }
+  .spacer { flex: 1; }
+
+  /* ---------- stat cards ---------- */
+  .statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .tile {
+    position: relative; overflow: hidden;
+    background: linear-gradient(180deg, rgba(255,255,255,.03), rgba(255,255,255,0) 50%), var(--tile);
+    border: 1px solid var(--glass-border); border-radius: var(--radius);
+    padding: 12px 14px;
+    box-shadow: 0 10px 26px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+    transition: transform .15s, border-color .15s;
+  }
+  .tile:hover { transform: translateY(-2px); border-color: rgba(79,232,211,.3); }
+  .tile .label { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+  .tile .value { font-family: var(--font-display); font-weight: 700; font-size: 26px; color: var(--text); margin-top: 4px; }
+  .tile .value small { font-size: 12px; color: var(--muted); font-weight: 600; margin-left: 3px; }
+  .delta {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+    padding: 3px 8px; border-radius: 6px;
+  }
+  .delta.up   { color: var(--accent); background: rgba(79,232,211,.10); }
+  .delta.down { color: var(--warn);   background: rgba(255,176,32,.10); }
+  /* ---------- sparkline styles ---------- */
+  .sparktoggle { display: flex; gap: 2px; padding: 3px; background: rgba(0,0,0,.32); border: 1px solid var(--glass-border); border-radius: 10px; box-shadow: inset 0 1px 3px rgba(0,0,0,.35); }
+  .sparktoggle button { border: none; background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 11px; padding: 4px 12px; border-radius: 7px; cursor: pointer; transition: color .15s, background .15s; }
+  .sparktoggle button:hover { color: var(--text); }
+  .sparktoggle button.on { background: linear-gradient(180deg, rgba(79,232,211,.24), rgba(79,232,211,.10)); color: var(--accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 0 12px rgba(79,232,211,.16); }
+  @keyframes travel { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+  .sp-travel { stroke-dasharray: 16 84; animation: travel 2.8s linear infinite; }
+  @keyframes headpulse { 0%,100% { r: 3.4; opacity: 1; } 50% { r: 4.6; opacity: .7; } }
+  .sp-head { animation: headpulse 1.6s ease-in-out infinite; }
+  @keyframes rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+  .sp-bar { transform-box: fill-box; transform-origin: bottom; animation: rise .45s cubic-bezier(.2,.8,.2,1) backwards; transition: filter .15s; }
+  .sp-bar:hover { filter: brightness(1.35); }
+  .sp-bar.live { animation: none; }
+  @keyframes pop { from { transform: scaleY(.55); } to { transform: scaleY(1); } }
+  .sp-bar.pop { transform-box: fill-box; transform-origin: bottom; animation: pop .12s ease-out; }
+
+  /* ---------- charts ---------- */
+  .chart-wrap { position: relative; }
+  /* y-axis tick labels live in HTML (not SVG text) so they never stretch with the viewBox */
+  .axis-y { position: absolute; left: 0; top: 0; width: 26px; pointer-events: none; }
+  .axis-y span {
+    position: absolute; left: 0; width: 100%; text-align: right; transform: translateY(-50%);
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--muted); opacity: .75;
+  }
+  .axis-x { position: relative; height: 15px; margin-top: 3px; }
+  .axis-x span {
+    position: absolute; top: 0; transform: translateX(-50%);
+    font-family: var(--font-mono); font-size: 9.5px; color: var(--muted); opacity: .75;
+  }
+  .empty-note {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 20px 16px; border: 1px dashed rgba(255,255,255,.14); border-radius: 10px;
+    background: rgba(255,255,255,.015);
+    color: var(--muted); font-size: 12.5px;
+  }
+  .empty-note svg { width: 16px; height: 16px; flex: none; opacity: .7; }
+  .chart-tip {
+    position: absolute; pointer-events: none; display: none;
+    background: rgba(10,7,18,.9); border: 1px solid var(--glass-border);
+    border-radius: 8px; padding: 4px 10px; font-family: var(--font-mono);
+    font-size: 12px; color: var(--accent); white-space: nowrap; z-index: 5;
+  }
+  .legend { display: flex; gap: 16px; font-size: 11.5px; color: var(--muted); margin-top: 6px; font-family: var(--font-mono); }
+  .legend .sw { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+
+  /* ---------- hitch timeline ---------- */
+  .hitch-track { position: relative; height: 46px; margin-top: 6px; }
+  .hitch-track .blocks {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 14px;
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 10px, transparent 10px 20px);
+    border-radius: 4px;
+  }
+  .hitch { position: absolute; bottom: 0; width: 2px; border-radius: 2px; cursor: pointer; }
+  .hitch .stem { position: absolute; bottom: 0; left: 0; width: 2px; height: 26px; background: inherit; opacity: .8; }
+  .hitch .cap { position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: inherit; box-shadow: 0 0 8px currentColor; }
+  .hitch .tag {
+    position: absolute; top: -22px; left: 8px; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  }
+  .hitch.warn { color: var(--warn); background: var(--warn); }
+  .hitch.bad  { color: var(--bad);  background: var(--bad); }
+  .hitch:hover .tag { text-shadow: 0 0 10px currentColor; }
+  .hitch::after { content: ''; position: absolute; left: -6px; width: 14px; top: -28px; bottom: 0; }
+  .hitch.worst .cap { width: 10px; height: 10px; left: -4px; top: -5px; }
+  .hitch.worst .tag { font-size: 11.5px; }
+  .hitch-tip {
+    position: absolute; bottom: 18px; pointer-events: none; display: none;
+    background: rgba(10,7,18,.94); border: 1px solid var(--glass-border);
+    border-radius: 8px; padding: 4px 10px; font-family: var(--font-mono);
+    font-size: 11.5px; color: var(--text); white-space: nowrap; z-index: 6;
+    box-shadow: 0 8px 20px rgba(0,0,0,.5);
+  }
+  .hitch-tip b { color: var(--accent); }
+  .hitch-axis { position: relative; height: 16px; margin-top: 2px; }
+  .hitch-axis span {
+    position: absolute; top: 7px; transform: translateX(-50%);
+    font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  }
+  .hitch-axis span::before {
+    content: ''; position: absolute; top: -7px; left: 50%;
+    width: 1px; height: 5px; background: rgba(255,255,255,.18);
+  }
+  .hitch-axis span.edge-l { transform: none; }
+  .hitch-axis span.edge-l::before { left: 0; }
+  .hitch-axis span.edge-r { transform: translateX(-100%); }
+  .hitch-axis span.edge-r::before { left: 100%; }
+
+  /* ---------- tables / lists ---------- */
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; padding: 8px 10px; border-bottom: 1px solid var(--glass-border); }
+  td { padding: 9px 10px; border-bottom: 1px solid rgba(42,31,56,.5); }
+  tbody tr { transition: background .12s; }
+  tbody tr:hover td { background: rgba(79,232,211,.05); }
+  /* narrow windows: tables scroll inside their card instead of clipping columns */
+  .table-scroll { overflow-x: auto; scrollbar-width: thin; }
+  .table-scroll table { min-width: 620px; }
+  #compareGrid { overflow-x: auto; scrollbar-width: thin; }
+  #compareGrid table { min-width: 520px; }
+  td.num { font-family: var(--font-mono); color: var(--accent); }
+  /* themed checkbox: no OS-default white square */
+  input[type=checkbox] {
+    appearance: none; -webkit-appearance: none;
+    width: 16px; height: 16px; cursor: pointer; flex: none; vertical-align: middle;
+    border: 1px solid rgba(255,255,255,.28); border-radius: 5px;
+    background: rgba(255,255,255,.04);
+    transition: border-color .15s, background .15s, box-shadow .15s;
+  }
+  input[type=checkbox]:hover { border-color: rgba(79,232,211,.5); background: rgba(79,232,211,.08); }
+  input[type=checkbox]:checked {
+    border-color: transparent;
+    background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.6l3 3 6-7.2' fill='none' stroke='%2306251f' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+    box-shadow: 0 0 10px rgba(79,232,211,.35);
+  }
+  .scene-item { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border: 1px solid var(--glass-border); border-radius: 12px; margin-bottom: 8px; background: rgba(255,255,255,.03); transition: border-color .15s, background .15s, box-shadow .15s; }
+  .scene-item:hover { border-color: rgba(79,232,211,.3); background: rgba(255,255,255,.05); }
+  .scene-item.selected { border-color: rgba(79,232,211,.55); box-shadow: 0 0 14px rgba(79,232,211,.12); }
+  .scene-item .name { font-family: var(--font-display); font-weight: 700; font-size: 14px; }
+  .scene-item .meta { color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); }
+  .chip {
+    font-family: var(--font-display); font-weight: 700; font-size: 12px;
+    letter-spacing: .4px; padding: 6px 12px; border-radius: 8px;
+    background: var(--accent); color: #06251f;
+    box-shadow: 0 0 12px rgba(79,232,211,.3);
+    display: inline-flex; align-items: center;
+  }
+
+  /* ---------- scenes ---------- */
+  kbd {
+    font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 6px;
+    background: rgba(255,255,255,.07); border: 1px solid var(--glass-border);
+    border-bottom-width: 2px; color: var(--text); white-space: nowrap;
+  }
+  .hotkey-line { margin-top: 10px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .cap-strip {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px;
+    padding: 8px 12px; border: 1px solid var(--glass-border); border-radius: 10px;
+    background: rgba(255,255,255,.025);
+  }
+  .cap-chip {
+    font-family: var(--font-mono); font-size: 11px; color: var(--accent);
+    padding: 3px 9px; border-radius: 7px;
+    background: rgba(79,232,211,.08); border: 1px solid rgba(79,232,211,.22);
+  }
+  .cap-strip .meta-fine { margin-left: auto; }
+  .rec-hero { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--good); }
+  .rec-hero .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); box-shadow: 0 0 8px var(--good); }
+  .rec-hero.recording { color: var(--accent2); }
+  .rec-hero.recording .dot { background: var(--accent2); box-shadow: 0 0 8px var(--accent2); animation: pulse 1.2s infinite; }
+
+  .scene-item .dens { display: flex; align-items: flex-end; gap: 2px; height: 22px; flex: none; padding: 0 2px; }
+  .scene-item .dens i {
+    width: 3px; border-radius: 2px 2px 0 0;
+    background: linear-gradient(180deg, rgba(79,232,211,.5), rgba(79,232,211,.1));
+  }
+  .scene-item .dens i.peak {
+    background: linear-gradient(180deg, var(--accent), rgba(79,232,211,.25));
+    box-shadow: 0 0 6px rgba(79,232,211,.45);
+  }
+  .scene-item.selected .dens i { background: linear-gradient(180deg, rgba(79,232,211,.65), rgba(79,232,211,.14)); }
+  .scene-item.selected .dens i.peak { background: linear-gradient(180deg, var(--accent), rgba(79,232,211,.3)); }
+  /* very narrow windows: drop the decorative density sparkline so badge + actions stay on one line */
+  @media (max-width: 520px) {
+    .scene-item .dens { display: none; }
+  }
+  .dur-badge {
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--text); flex: none;
+    padding: 4px 9px; border: 1px solid var(--glass-border); border-radius: 7px;
+    background: rgba(0,0,0,.25);
+  }
+  .btn.quiet { opacity: .55; }
+  .btn.quiet:hover { opacity: 1; }
+  .btn.quiet.danger-quiet:hover { color: var(--bad); border-color: rgba(255,77,109,.45); }
+
+  /* ---------- settings ---------- */
+  .search-wrap { position: relative; display: inline-flex; align-items: center; flex: 1 1 260px; max-width: 640px; }
+  .search-wrap svg { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+  .search-wrap input { padding-left: 32px; min-width: 260px; width: 100%; }
+  .group-card { padding: 14px; }
+  .group-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .group-head.clickable { cursor: pointer; user-select: none; }
+  .group-head .caret {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; flex: none;
+    color: var(--muted); background: rgba(255,255,255,.05);
+    border: 1px solid var(--glass-border); border-radius: 6px;
+    transition: transform .15s, color .15s, border-color .15s;
+  }
+  .group-head.clickable:hover .caret { color: var(--accent); border-color: rgba(79,232,211,.45); }
+  .group-card.collapsed .group-head .caret { transform: rotate(-90deg); }
+  .group-card.collapsed .group-body { display: none; }
+  .group-card.collapsed .group-head { margin-bottom: 0; }
+  .group-head h3 { margin: 0; font-size: 14.5px; }
+  .group-sub { font-size: 12px; }
+  .kv .about .env-line { display: block; margin-top: 5px; font-size: 11px; color: var(--muted); }
+  .kv .about .env-name { font-family: var(--font-mono); font-size: 10.5px; color: var(--text); opacity: .72; }
+  .kv { position: relative; display: grid; grid-template-columns: 235px 1fr 1.15fr; gap: 14px; align-items: center; padding: 10px 13px; border: 1px solid var(--glass-border); border-radius: 10px; background: rgba(255,255,255,.025); margin-bottom: 6px; transition: border-color .15s, background .15s; }
+  @media (max-width: 900px) {
+    .kv { grid-template-columns: 1fr; gap: 8px; align-items: start; padding: 12px 13px; }
+    .search-wrap input { min-width: 0; width: 100%; }
+    /* topbar wraps: status drops to its own line, tabs scroll instead of overflowing */
+    .topbar { flex-wrap: wrap; row-gap: 8px; }
+    .tabs { overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .status { margin-left: 0; width: 100%; }
+    /* scene rows wrap: name gets its own line, actions flow below instead of clipping */
+    .scene-item { flex-wrap: wrap; row-gap: 9px; }
+    .scene-item > div:first-child { flex: 1 1 100%; }
+    .scene-item .spacer { display: none; }
+  }
+  .kv:hover { border-color: rgba(255,255,255,.14); background: rgba(255,255,255,.045); }
+  .kv .key { font-family: var(--font-mono); font-size: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .kv .val input, .kv .val select { width: 100%; min-width: 0; }
+  .kv .about { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .kv.restart { border-color: rgba(255,176,32,.32); background: rgba(255,176,32,.045); }
+  .kv.restart:hover { border-color: rgba(255,176,32,.5); background: rgba(255,176,32,.07); }
+  .kv.restart::before { content: ""; position: absolute; left: -1px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--warn); box-shadow: 0 0 10px rgba(255,176,32,.55); }
+  .badge-restart { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .7px; color: var(--warn); border: 1px solid rgba(255,176,32,.30); background: rgba(255,176,32,.10); padding: 2px 7px; border-radius: 6px; }
+  .ini-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .ini-head h3 { margin: 0; }
+  pre.ini { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; color: var(--text); background: rgba(0,0,0,.35); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); padding: 12px 16px; margin: 0; overflow-x: auto; }
+  pre.ini .sec { color: var(--accent); font-weight: 700; }
+  pre.ini .k { color: var(--text); }
+  pre.ini .v { color: var(--accent2); }
+
+  /* ---------- path inputs + folder picker ---------- */
+  .path-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .path-wrap input { flex: 1; min-width: 0; }
+  .overlay { position: fixed; inset: 0; background: rgba(5,3,10,.6); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; z-index: 60; }
+  .overlay[hidden] { display: none; }
+  .picker { width: 480px; max-width: 92vw; padding: 16px; }
+  .picker h3 { margin: 0 0 10px; }
+  .picker-crumb { font-family: var(--font-mono); font-size: 12px; color: var(--muted); margin-bottom: 8px; word-break: break-all; }
+  .picker-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); background: rgba(0,0,0,.25); padding: 4px; }
+  .picker-item { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 7px; font-size: 13px; }
+  .picker-item svg { color: var(--muted); flex: none; }
+  .picker-item.dir { cursor: pointer; }
+  .picker-item.dir:hover { background: rgba(79,232,211,.09); color: var(--accent); }
+  .picker-item.dir:hover svg { color: var(--accent); }
+  .picker-item.file { color: var(--muted); cursor: default; }
+
+  /* ---------- toasts ---------- */
+  #toasts { position: fixed; bottom: 18px; right: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+  .toast {
+    padding: 10px 16px; border-radius: 10px; font-size: 12.5px;
+    border: 1px solid var(--glass-border); background: rgba(20,13,28,.92);
+    backdrop-filter: blur(10px);
+    animation: slidein .2s ease-out; max-width: 380px;
+    cursor: pointer; transition: opacity .15s;
+  }
+  .toast:hover { opacity: .8; }
+  .toast.info  { border-color: rgba(79,232,211,.5);  color: var(--accent); }
+  .toast.warn  { border-color: rgba(255,176,32,.5);  color: var(--warn); }
+  .toast.error { border-color: rgba(255,77,109,.5);  color: var(--bad); }
+  .toast.out { animation: slideout .18s ease-in forwards; }
+  @keyframes slidein { from { transform: translateX(30px); opacity: 0; } }
+  @keyframes slideout { to { transform: translateX(30px); opacity: 0; } }
+
+  ::-webkit-scrollbar { width: 10px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(79,232,211,.35); }
+  html { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+
+  /* themed selection + focus rings: no OS-default blue anywhere */
+  ::selection { background: rgba(79,232,211,.30); color: #eafffb; }
+  .btn:focus-visible, .dd-btn:focus-visible, .sparktoggle button:focus-visible,
+  .group-head.clickable:focus-visible, .dd-opt:focus-visible, input[type=checkbox]:focus-visible,
+  .tab:focus-visible, .picker-item.dir:focus-visible, .hitch:focus-visible {
+    outline: 1px solid rgba(79,232,211,.55); outline-offset: 2px;
+  }
+  /* number spinners clash with the dark theme — hide them, typing still works */
+  input[type=number]::-webkit-inner-spin-button,
+  input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+
+  #settingsEmpty { margin-top: 12px; }
+
+  /* ---------- reduced motion: kill looping pulses and transitions ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
+  }
+
+  /* ---------- wide-viewport scale pass (≥1500px): wider column, bigger type ---------- */
+  @media (min-width: 1500px) {
+    .view { max-width: 1520px; }
+    main { padding: 18px 26px 56px; }
+    body { font-size: 15px; }
+    .brand { font-size: 20px; }
+    .tab { font-size: 14.5px; padding: 7px 16px; }
+    .status { font-size: 13.5px; }
+    .card { padding: 18px; margin-bottom: 14px; }
+    .card h3 { font-size: 16.5px; }
+    .section-title { font-size: 12.5px; }
+    .desc { font-size: 13.5px; max-width: 880px; }
+    .pill { font-size: 12px; padding: 4px 11px; }
+    .subbar { padding: 10px 14px; margin-bottom: 14px; }
+    .metabar { padding: 9px 14px; gap: 12px; }
+    .status-hero { font-size: 12.5px; }
+    .meta-fine { font-size: 12px; }
+    .spec { font-size: 13px; }
+    .spec-k { font-size: 10.5px; }
+    .scene-chip { font-size: 12px; padding: 5px 13px; }
+    .banner { font-size: 13.5px; padding: 11px 16px; }
+    label.field { font-size: 12.5px; }
+    select, input[type=text], input[type=number] { font-size: 14px; padding: 9px 12px; }
+    .dd-btn { font-size: 14px; padding: 9px 12px; }
+    .dd-opt { font-size: 14px; padding: 8px 11px; }
+    .dd-caret { font-size: 12px; }
+    .btn { font-size: 14.5px; padding: 10px 20px; }
+    .btn.small { font-size: 13px; padding: 6px 14px; }
+    .statgrid { gap: 14px; margin-bottom: 14px; }
+    .tile { padding: 15px 16px; }
+    .tile .label { font-size: 12px; }
+    .tile .value { font-size: 30px; }
+    .tile .value small { font-size: 13px; }
+    .delta { font-size: 11.5px; padding: 3px 9px; }
+    .sparktoggle button { font-size: 12px; padding: 5px 14px; }
+    .chart-tip { font-size: 13px; }
+    .legend { font-size: 12.5px; }
+    .hitch .tag { font-size: 12px; }
+    .hitch.worst .tag { font-size: 12.5px; }
+    .hitch-tip { font-size: 12.5px; }
+    .hitch-axis span { font-size: 11px; }
+    table { font-size: 13.5px; }
+    th { font-size: 12px; }
+    td { padding: 10px 12px; }
+    .scene-item { padding: 13px 15px; margin-bottom: 10px; }
+    .scene-item .name { font-size: 15px; }
+    .scene-item .meta { font-size: 12.5px; }
+    .chip { font-size: 13px; padding: 7px 14px; }
+    kbd { font-size: 11.5px; padding: 3px 8px; }
+    .hotkey-line { font-size: 13px; }
+    .cap-chip { font-size: 12px; padding: 4px 10px; }
+    .rec-hero { font-size: 12.5px; }
+    .dur-badge { font-size: 12.5px; padding: 5px 10px; }
+    .group-card { padding: 16px; }
+    .group-head h3 { font-size: 15.5px; }
+    .group-sub { font-size: 13px; }
+    .kv .key { font-size: 13px; }
+    .kv .about { font-size: 12.5px; }
+    .kv .about .env-line { font-size: 12px; }
+    .kv .about .env-name { font-size: 11.5px; }
+    .badge-restart { font-size: 10.5px; }
+    pre.ini { font-size: 13.5px; }
+    .toast { font-size: 13.5px; }
+    .picker-item { font-size: 14px; }
+    .picker-crumb { font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo"></div>
+  <div class="brand">ViceBench</div>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
+    <button class="tab active" id="tab-dashboard" role="tab" aria-selected="true" data-view="dashboard">Dashboard</button>
+    <button class="tab" id="tab-scenes" role="tab" aria-selected="false" data-view="scenes">Scenes</button>
+    <button class="tab" id="tab-history" role="tab" aria-selected="false" data-view="history">History</button>
+    <button class="tab" id="tab-game" role="tab" aria-selected="false" data-view="game">Game settings</button>
+    <button class="tab" id="tab-app" role="tab" aria-selected="false" data-view="app">App settings</button>
+  </nav>
+  <div class="status">
+    <span class="dot" id="attachDot"></span>
+    <span id="attachText" aria-live="polite">Monitor Attached — Window Found</span>
+    <span class="rec-label" id="recLabel">● Recording… 0:00</span>
+  </div>
+</div>
+
+<main>
+
+<!-- ============================ DASHBOARD ============================ -->
+<section class="view active" id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
+  <div class="subbar metabar">
+    <span class="status-hero" id="detectHero"><span class="dot sm" id="detectDot"></span><span id="detectText">settings.ini detected</span></span>
+    <span class="meta-div"></span>
+    <span class="spec runner-spec" id="runnerPill" title="Active benchmark runner — VODKA runs the title as its own game process; LARPCity maps it in-process into larp.exe. Switch in App settings."><span class="spec-k">Runner</span><b class="runner-val">VODKA</b></span>
+    <span class="meta-fine">Build v0.4.0</span>
+    <span class="meta-div"></span>
+    <span class="meta-fine">Driver 581.29</span>
+    <span class="spacer"></span>
+    <div class="sparktoggle" id="sparkToggle" title="Mockup-only: preview chart styles">
+      <button data-spark="flow">Flow</button>
+      <button class="on" data-spark="bars">Bars</button>
+      <button data-spark="dots">Dots</button>
+    </div>
+    <span class="scene-chip sel" id="scenePill"><span class="dot hollow"></span>Scene: Downtown Cruise</span>
+  </div>
+
+  <div class="setup-hint">
+    <span class="hint-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.4.6L12 7h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    </span>
+    <span class="hint-text">Point ViceBench at your <b>VODKA</b> folder in App settings to auto-detect settings.ini and build info.</span>
+    <button class="hint-cta" id="hintOpenApp">Open App settings
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </button>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label class="field">Scene to replay
+        <select id="sceneSelect">
+          <option value="">None (Free Drive)</option>
+          <option selected>Downtown Cruise</option>
+          <option>Beach Walk</option>
+          <option>Airport Approach</option>
+          <option>Night Traffic</option>
+        </select>
+      </label>
+      <label class="field">Duration
+        <span style="display:flex;align-items:center;gap:6px"><input type="number" id="durationIn" value="5" min="1" max="60" style="width:90px;min-width:0"><span class="muted">min</span></span>
+      </label>
+      <label class="field">Build tag
+        <input type="text" placeholder="optional, e.g. v0.4.0" style="width:170px;min-width:0">
+      </label>
+      <label class="field">Driver
+        <input type="text" placeholder="optional, e.g. GeForce 581.29" style="width:190px;min-width:0">
+      </label>
+      <span class="spacer"></span>
+      <span class="mono muted" id="runClock" style="display:none">00:00 / 05:00</span>
+      <button class="btn primary" id="startBtn">▶ Start Benchmark</button>
+      <button class="btn danger" id="stopBtn" style="display:none">■ Stop</button>
+      <button class="btn ghost" id="hudBtn">⧉ HUD Overlay</button>
+    </div>
+  </div>
+
+  <div class="subbar metabar">
+    <span class="spec"><span class="spec-k">CPU</span>Ryzen 7 7800X3D</span>
+    <span class="meta-div"></span>
+    <span class="spec"><span class="spec-k">GPU</span>RTX 4080 · 16 GB</span>
+    <span class="meta-div"></span>
+    <span class="spec"><span class="spec-k">RAM</span>32 GB</span>
+    <span class="spacer"></span>
+    <span class="status-hero"><span class="dot sm"></span>PresentMon ready</span>
+  </div>
+
+  <div class="statgrid" id="statCards"></div>
+
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <h3 style="margin:0">Frame Time</h3>
+      <span class="muted mono" style="font-size:11.5px" id="ftWindow">last 300 samples · ms</span>
+    </div>
+    <div class="chart-wrap" id="frameGraph"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <h3 style="margin:0">Hitches</h3>
+      <span class="pill" id="hitchCount">0 Flagged This Run</span>
+      <span class="pill warn" id="hitchMinor" style="display:none">0 Minor</span>
+      <span class="pill bad" id="hitchSevere" style="display:none">0 Severe</span>
+      <span class="spacer"></span>
+      <span class="meta-fine" id="hitchWorst"></span>
+    </div>
+    <div class="hitch-track" id="hitchTrack"><div class="blocks"></div><div class="hitch-tip" id="hitchTip"></div></div>
+    <div class="hitch-axis" id="hitchAxis"></div>
+    <div class="row" style="margin-top:6px">
+      <div class="legend" style="margin-top:0">
+        <span id="legendMinor"><span class="sw" style="background:var(--warn)"></span>Minor · &gt;2× Median</span>
+        <span id="legendSevere"><span class="sw" style="background:var(--bad)"></span>Severe · &gt;3× Median</span>
+      </div>
+      <span class="spacer"></span>
+      <span class="meta-fine" id="hitchThreshold"></span>
+    </div>
+  </div>
+</section>
+
+<!-- ============================= SCENES ============================== -->
+<section class="view" id="view-scenes" role="tabpanel" aria-labelledby="tab-scenes">
+  <div class="card">
+    <div class="row">
+      <h3 style="margin:0">Record a new scene</h3>
+      <span class="spacer"></span>
+      <span class="rec-hero" id="recState"><span class="dot"></span>Ready to record</span>
+    </div>
+    <p class="desc" style="margin-top:8px">Stage the scene first — spawn a vehicle, equip weapons, flip on god mode.
+      Then press <b style="color:var(--accent2)">Start Recording</b>: every key press, mouse move and click
+      from that point on is captured with its timing and replayed exactly the same way on every
+      benchmark run, so repeated runs compare like for like.</p>
+    <div class="cap-strip">
+      <span class="cap-chip">Key Presses</span>
+      <span class="cap-chip">Mouse Movement</span>
+      <span class="cap-chip">Click Timing</span>
+      <span class="meta-fine">captured with millisecond timing · replayed identically on every run</span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="field">Start from template:
+        <select>
+          <option>Blank — record from scratch</option>
+          <option>Fast Highway Driving</option>
+          <option>Mayhem</option>
+          <option>Crowded City Walkthrough</option>
+        </select>
+      </label>
+      <span class="spacer"></span>
+      <button class="btn primary" id="recBtn">● Start Recording</button>
+      <button class="btn danger" id="recStopBtn" style="display:none">■ Stop &amp; Save</button>
+    </div>
+    <div class="hotkey-line">
+      Hotkey <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd>
+      <span>start/stop from anywhere — no need to switch back to this window.</span>
+    </div>
+  </div>
+
+  <div class="subbar">
+    <span class="meta-fine" id="sceneCount">3 saved scenes</span>
+    <span class="spacer"></span>
+    <button class="btn small ghost">Install Reference Scene Pack</button>
+  </div>
+
+  <div id="sceneList">
+    <div class="scene-item selected">
+      <div><div class="name">Downtown Cruise <span class="pill" style="margin-left:8px">Driving</span></div>
+        <div class="meta">412 events · recorded 2026-12-10</div></div>
+      <span class="spacer"></span>
+      <div class="dens" data-seed="downtown-cruise" title="event density over 3:00"></div>
+      <span class="dur-badge">3:00</span>
+      <span class="chip">Selected</span>
+      <button class="btn small ghost">Rename</button>
+      <button class="btn small ghost quiet danger-quiet">Delete</button>
+    </div>
+    <div class="scene-item">
+      <div><div class="name">Beach Walk <span class="pill" style="margin-left:8px">On Foot</span></div>
+        <div class="meta">1,204 events · recorded 2026-12-08</div></div>
+      <span class="spacer"></span>
+      <div class="dens" data-seed="beach-walk" title="event density over 2:15"></div>
+      <span class="dur-badge">2:15</span>
+      <button class="btn small ghost">Select</button>
+      <button class="btn small ghost quiet">Rename</button>
+      <button class="btn small ghost quiet danger-quiet">Delete</button>
+    </div>
+    <div class="scene-item">
+      <div><div class="name">Airport Approach <span class="pill" style="margin-left:8px">Driving</span></div>
+        <div class="meta">388 events · recorded 2026-12-02</div></div>
+      <span class="spacer"></span>
+      <div class="dens" data-seed="airport-approach" title="event density over 1:45"></div>
+      <span class="dur-badge">1:45</span>
+      <button class="btn small ghost">Select</button>
+      <button class="btn small ghost quiet">Rename</button>
+      <button class="btn small ghost quiet danger-quiet">Delete</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============================= HISTORY ============================= -->
+<section class="view" id="view-history" role="tabpanel" aria-labelledby="tab-history">
+  <div class="row" style="margin-bottom:8px">
+    <div class="section-title" style="margin:0" id="runCount">4 runs recorded</div>
+    <span class="spacer"></span>
+    <button class="btn small ghost">Refresh</button>
+    <button class="btn small ghost">Import Run…</button>
+    <button class="btn small ghost">Import Folder of Runs…</button>
+    <button class="btn small ghost">Export All as CSV…</button>
+  </div>
+  <p class="desc" style="margin-bottom:12px">Check two or more runs to compare builds side by side. Open <b>Graph</b> on any run for its frame-time time series or distribution.</p>
+
+  <div class="card" style="padding:6px 6px 2px">
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th style="width:30px"></th><th>Scene / Build</th><th>Date</th><th>Driver</th>
+          <th>Avg FPS</th><th>1% low</th><th>Hitches</th><th></th>
+        </tr></thead>
+        <tbody id="runRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" id="detailPanel" style="display:none">
+    <div class="row" style="margin-bottom:8px">
+      <h3 style="margin:0" id="detailTitle">Run detail</h3>
+      <span class="spacer"></span>
+      <div class="sparktoggle" id="detailToggle">
+        <button class="on" data-mode="series">Time series</button>
+        <button data-mode="hist">Distribution</button>
+      </div>
+      <button class="btn small ghost" id="copySummary">Copy Summary</button>
+      <button class="btn small ghost quiet" id="detailClose" aria-label="Close run detail">✕</button>
+    </div>
+    <div class="chart-wrap" id="detailGraph"></div>
+    <div class="legend" id="detailLegend"></div>
+  </div>
+
+  <div class="card" id="comparePanel">
+    <h3>Compare builds</h3>
+    <div class="empty-note" id="compareHint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M7 20v-8M12 20V6M17 20v-5"/></svg>
+      <span>Check two or more runs above to compare builds side by side.</span>
+    </div>
+    <div id="compareGrid" style="display:none"></div>
+  </div>
+</section>
+
+<!-- ========================= GAME SETTINGS =========================== -->
+<section class="view" id="view-game" role="tabpanel" aria-labelledby="tab-game">
+  <div class="subbar">
+    <span class="search-wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+      <input type="text" id="settingsSearch" aria-label="Search settings" placeholder="Search settings… e.g. hdr, frame generation, draw scale">
+    </span>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="settingsReset">Reset to Defaults</button>
+    <button class="btn teal" id="settingsSave">Save settings.ini</button>
+  </div>
+
+  <div class="banner warn" id="restartBanner" style="display:none"></div>
+
+  <div id="settingsGroups"></div>
+  <div class="empty-note" id="settingsEmpty" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+    <span>No settings match — try a shorter search.</span>
+  </div>
+
+  <div class="card">
+    <div class="ini-head">
+      <h3>Set at launch, not here</h3>
+      <span class="spacer"></span>
+      <span class="pill">1 Key</span>
+    </div>
+    <div class="kv" title="the title makes its window and back buffers at this size once, at start">
+      <span class="key">Resolution</span>
+      <span class="val"><span class="muted" style="font-size:12.5px">Passed as a launch option — change it where the game is launched</span></span>
+      <span class="about">Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).<span class="env-line">Overridable via <span class="env-name">LARP_RESOLUTION</span></span></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ini-head">
+      <h3>Raw settings.ini preview</h3>
+      <span class="spacer"></span>
+      <button class="btn small ghost" id="copyIni">Copy</button>
+    </div>
+    <pre class="ini" id="iniPreview"></pre>
+  </div>
+</section>
+
+<!-- ========================= APP SETTINGS ============================ -->
+<section class="view" id="view-app" role="tabpanel" aria-labelledby="tab-app">
+  <div class="card">
+    <div class="row"><h3 style="margin:0">Your hardware</h3><span class="spacer"></span><button class="btn small ghost">Refresh</button></div>
+    <p class="desc" style="margin-top:6px">Recorded with every benchmark run so results stay comparable across machines.</p>
+    <div class="statgrid" style="margin-top:12px; margin-bottom:0">
+      <div class="tile"><div class="label">CPU</div><div class="value" style="font-size:16px">Ryzen 7 7800X3D</div></div>
+      <div class="tile"><div class="label">GPU</div><div class="value" style="font-size:16px">RTX 4080 · 16 GB</div></div>
+      <div class="tile"><div class="label">RAM</div><div class="value" style="font-size:16px">32 GB DDR5</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Runner</h3>
+    <p class="desc" style="margin-bottom:10px">Which compatibility layer to benchmark. Auto-detect picks VODKA or LARPCity from the folder you point at.</p>
+    <div class="kv">
+      <span class="key">Runner</span>
+      <span class="val"><select id="runnerSelect"><option selected>Auto-detect</option><option>VODKA</option><option>LARPCity</option></select></span>
+      <span class="about">Detected: VODKA (settings.ini present).</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Paths</h3>
+    <div class="kv">
+      <span class="key">VODKA folder</span>
+      <span class="val"><span class="path-wrap"><input type="text" id="vodkaDir" value="D:\Games\VODKA"><button class="btn small ghost" data-browse="vodkaDir">Browse…</button></span></span>
+      <span class="about">Auto-detects settings.ini and build info.</span>
+    </div>
+    <div class="kv">
+      <span class="key">ViceBenchNatives plugin dir</span>
+      <span class="val"><span class="path-wrap"><input type="text" id="nativesDir" value="D:\Games\VODKA\scripts"><button class="btn small ghost" data-browse="nativesDir">Browse…</button></span></span>
+      <span class="about">Optional — enables the in-game position overlay.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Frame timing &amp; hitches</h3>
+    <div class="kv">
+      <span class="key">Frame source</span>
+      <span class="val"><select><option selected>PresentMon (per-present)</option><option>Window caption (coarse)</option></select></span>
+      <span class="about">How frame times are captured.</span>
+    </div>
+    <div class="kv">
+      <span class="key">Hitch multiplier</span>
+      <span class="val"><input type="number" id="hitchMult" value="2.0" min="1" max="10" step="0.1" style="width:90px;min-width:0"> × Median</span>
+      <span class="about">A frame this slow counts as a hitch.</span>
+    </div>
+  </div>
+
+  <div class="subbar">
+    <span class="meta-fine">Stored in your ViceBench config — the next benchmark run picks changes up.</span>
+    <span class="spacer"></span>
+    <button class="btn teal" id="appSave">Save App Settings</button>
+  </div>
+</section>
+
+</main>
+
+<div class="overlay" id="pickerOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+  <div class="picker card">
+    <h3 id="pickerTitle">Select folder</h3>
+    <div class="picker-crumb" id="pickerCrumb"></div>
+    <div class="picker-list" id="pickerList"></div>
+    <div class="row" style="margin-top:12px">
+      <span class="spacer"></span>
+      <button class="btn small ghost" id="pickerCancel">Cancel</button>
+      <button class="btn teal small" id="pickerOpen">Open</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<script>
+const C = { accent:'#4FE8D3', accent2:'#E35FC0', muted:'#8A8296', warn:'#FFB020', bad:'#FF4D6D', text:'#F4EEFF', border:'#2A1F38' };
+
+/* ---------------- tabs ---------------- */
+const tabBtns = [...document.querySelectorAll('.tab')];
+function activateTab(btn) {
+  tabBtns.forEach(t => {
+    const on = t === btn;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + btn.dataset.view));
+}
+document.getElementById('tabs').addEventListener('click', e => {
+  const btn = e.target.closest('.tab'); if (!btn) return;
+  activateTab(btn);
+});
+/* arrow keys walk the tablist, Home/End jump to the ends */
+document.getElementById('tabs').addEventListener('keydown', e => {
+  const i = tabBtns.indexOf(document.activeElement);
+  if (i < 0) return;
+  let j = null;
+  if (e.key === 'ArrowRight') j = (i + 1) % tabBtns.length;
+  else if (e.key === 'ArrowLeft') j = (i - 1 + tabBtns.length) % tabBtns.length;
+  else if (e.key === 'Home') j = 0;
+  else if (e.key === 'End') j = tabBtns.length - 1;
+  if (j === null) return;
+  e.preventDefault();
+  tabBtns[j].focus();
+  activateTab(tabBtns[j]);
+});
+
+/* ---------------- toasts ---------------- */
+function toast(msg, kind = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  el.title = 'Click to dismiss';
+  const dismiss = () => {
+    if (el.dataset.out) return;
+    el.dataset.out = '1';
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 200);
+  };
+  el.addEventListener('click', dismiss);
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(dismiss, 3300);
+}
+
+/* ---------------- data helpers ---------------- */
+function series(n, base, vol, seed) {
+  let s = seed, v = base; const out = [];
+  const rnd = () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  for (let i = 0; i < n; i++) {
+    v += (rnd() - 0.5) * vol;
+    v = Math.max(base * 0.45, Math.min(base * 1.7, v));
+    out.push(v);
+  }
+  return out;
+}
+function linePath(vals, w, h, pad, lo, hi) {
+  lo = lo ?? Math.min(...vals); hi = hi ?? Math.max(...vals);
+  const sx = (w - 2 * pad) / Math.max(1, vals.length - 1);
+  const sy = (h - 2 * pad) / (hi - lo || 1);
+  return vals.map((v, i) => `${i ? 'L' : 'M'}${(pad + i * sx).toFixed(1)},${(h - pad - (v - lo) * sy).toFixed(1)}`).join(' ');
+}
+function areaPath(vals, w, h, pad, lo, hi) {
+  return linePath(vals, w, h, pad, lo, hi) + ` L${(w - pad).toFixed(1)},${h - pad} L${pad},${h - pad} Z`;
+}
+function barPath(x, y, bw, bh) {
+  const r = Math.min(bw / 2, 3, bh);
+  const f = n => n.toFixed(1);
+  return `M${f(x)},${f(y + bh)} L${f(x)},${f(y + r)} Q${f(x)},${f(y)} ${f(x + r)},${f(y)} L${f(x + bw - r)},${f(y)} Q${f(x + bw)},${f(y)} ${f(x + bw)},${f(y + r)} L${f(x + bw)},${f(y + bh)} Z`;
+}
+
+/* ---------------- sparklines (flow / bars / dots) ---------------- */
+let sparkStyle = 'bars';
+function sparkSVG(vals, w, h, uid, live = false) {
+  const pad = 3, lo = Math.min(...vals), hi = Math.max(...vals), n = vals.length;
+  const sx = (w - 2 * pad) / (n - 1), sy = (h - 2 * pad) / (hi - lo || 1);
+  const pt = (v, i) => [pad + i * sx, h - pad - (v - lo) * sy];
+  if (sparkStyle === 'bars') {
+    const slot = (w - 2 * pad) / n, bw = Math.max(2.2, slot - 1.1);
+    const lx = pad + (n - 1) * slot + slot / 2, ly = pt(vals[n - 1], n - 1)[1];
+    let out = `<line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${h - pad}" stroke="rgba(255,255,255,.14)" stroke-width="1"/>`;
+    vals.forEach((v, i) => {
+      const cx = pad + i * slot + slot / 2, y = pt(v, i)[1], bh = Math.max(2, h - pad - y);
+      out += `<path class="sp-bar${live ? ' live' : ''}" style="animation-delay:${live ? 0 : i * 10}ms" d="${barPath(cx - bw / 2, y, bw, bh)}" fill="url(#bg${uid})"/>`;
+    });
+    out += `<circle cx="${lx.toFixed(1)}" cy="${(ly - 1).toFixed(1)}" r="5" fill="${C.accent}" opacity=".2"/>
+      <circle cx="${lx.toFixed(1)}" cy="${(ly - 1).toFixed(1)}" r="2.4" fill="${C.accent}"/>`;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+      <defs><linearGradient id="bg${uid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#9ff8ec"/><stop offset=".55" stop-color="${C.accent}"/><stop offset="1" stop-color="${C.accent}" stop-opacity=".3"/>
+      </linearGradient></defs>${out}</svg>`;
+  }
+  if (sparkStyle === 'dots') {
+    let out = `<path d="${linePath(vals, w, h, pad)}" fill="none" stroke="${C.accent}" stroke-width="1" opacity=".22"/>`;
+    vals.forEach((v, i) => { const [x, y] = pt(v, i); const t = (v - lo) / (hi - lo || 1);
+      out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(1.1 + t * 2.3).toFixed(2)}" fill="${C.accent}" opacity="${(0.3 + 0.7 * t).toFixed(2)}"/>`; });
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${out}</svg>`;
+  }
+  const [hx, hy] = pt(vals[n - 1], n - 1);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <defs><linearGradient id="sg${uid}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${C.accent}" stop-opacity=".35"/><stop offset="1" stop-color="${C.accent}" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${areaPath(vals, w, h, pad)}" fill="url(#sg${uid})"/>
+    <path d="${linePath(vals, w, h, pad)}" fill="none" stroke="${C.accent}" stroke-width="1.5" opacity=".35" stroke-linejoin="round"/>
+    <path d="${linePath(vals, w, h, pad)}" fill="none" stroke="${C.accent}" stroke-width="2" stroke-linecap="round" pathLength="100" class="sp-travel"/>
+    <circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="6" fill="${C.accent}" opacity=".18"/>
+    <circle class="sp-head" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="3.4" fill="${C.accent}"/>
+  </svg>`;
+}
+
+/* ---------------- stat cards ---------------- */
+const stats = [
+  { label: 'FPS',            value: '118.4', unit: '',    delta: '▲ +13.1%', up: true,  base: 118, vol: 14, seed: 11 },
+  { label: 'Frame time',     value: '8.4',   unit: 'ms',  delta: '▼ −1.2 ms', up: true, base: 8.4, vol: 1.6, seed: 21 },
+  { label: 'CPU (process)',  value: '34',    unit: '%',   delta: '▲ +4%',    up: false, base: 34,  vol: 6,  seed: 31 },
+  { label: 'VRAM',           value: '9.2',   unit: 'GB',  delta: '▲ +0.3 GB', up: false, base: 9.2, vol: 0.5, seed: 41 },
+];
+function renderStatCards(live = false) {
+  document.getElementById('statCards').innerHTML = stats.map((s, i) => {
+    const vals = series(40, s.base, s.vol, s.seed), w = 132, h = 40;
+    return `<div class="tile">
+      <div class="row" style="justify-content:space-between">
+        <div class="label">${s.label}</div>
+        <span class="delta ${s.up ? 'up' : 'down'}">${s.delta}</span>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:6px;align-items:flex-end">
+        <div><span class="value" style="margin:0">${s.value}</span>${s.unit ? ` <span class="muted" style="font-size:12px">${s.unit}</span>` : ''}</div>
+        ${sparkSVG(vals, w, h, i, live)}
+      </div>
+    </div>`;
+  }).join('');
+}
+renderStatCards();
+document.getElementById('sparkToggle').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  sparkStyle = b.dataset.spark;
+  document.querySelectorAll('#sparkToggle button').forEach(x => x.classList.toggle('on', x === b));
+  renderStatCards(!!timer);
+  // restyle the big frame-time chart too (keep live samples if a run is in progress)
+  renderDashChart(!!timer);
+});
+
+/* ---------------- frame-time bar chart with crosshair ---------------- */
+function frameGraph(el, seed, base, vol, w, h, interactive, gid, count, live = false, realVals = null) {
+  // realVals overrides the synthetic series — the dashboard passes live samples
+  const vals = realVals || series(count, base, vol, seed);
+  // snap the y-range to 2 ms steps so the chart doesn't rescale (and jump) on every tick
+  const lo = Math.floor(Math.min(...vals) * 0.9 / 2) * 2, hi = Math.ceil(Math.max(...vals) * 1.1 / 2) * 2;
+  const pad = 10, padL = 34, n = vals.length;
+  const slot = (w - padL - pad) / n;
+  const sy = (h - 2 * pad) / (hi - lo);
+  const yOf = v => h - pad - (v - lo) * sy;
+  const xOf = i => padL + i * slot + slot / 2;
+  const f = v => v.toFixed(1);
+  // gridlines sit on round ms values so the y-axis labels read as a real scale
+  const step = (hi - lo) > 12 ? 4 : 2;
+  let grid = '', ticks = '';
+  for (let v = lo + step; v < hi; v += step) {
+    const y = yOf(v);
+    grid += `<line x1="${padL}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="rgba(255,255,255,.05)" stroke-width="1"/>`;
+    ticks += `<span style="top:${(y / h * 100).toFixed(2)}%">${v}</span>`;
+  }
+
+  let defs = '', data = '';
+  if (sparkStyle === 'dots') {
+    let line = '';
+    vals.forEach((v, i) => { line += `${i ? 'L' : 'M'}${f(xOf(i))},${f(yOf(v))} `; });
+    data += `<path d="${line.trim()}" fill="none" stroke="${C.accent}" stroke-width="1" opacity=".20"/>`;
+    vals.forEach((v, i) => {
+      const t = (v - lo) / (hi - lo || 1);
+      data += `<circle cx="${f(xOf(i))}" cy="${f(yOf(v))}" r="${(1.2 + t * 2.4).toFixed(2)}" fill="${C.accent}" opacity="${(0.30 + 0.65 * t).toFixed(2)}"/>`;
+    });
+  } else if (sparkStyle === 'flow') {
+    let line = '';
+    vals.forEach((v, i) => { line += `${i ? 'L' : 'M'}${f(xOf(i))},${f(yOf(v))} `; });
+    line = line.trim();
+    defs = `<linearGradient id="${gid}area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${C.accent}" stop-opacity=".30"/><stop offset="1" stop-color="${C.accent}" stop-opacity="0"/>
+    </linearGradient>`;
+    data += `<path d="${line} L${f(xOf(n - 1))},${f(h - pad)} L${f(xOf(0))},${f(h - pad)} Z" fill="url(#${gid}area)"/>`;
+    data += `<path d="${line}" fill="none" stroke="${C.accent}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  } else {
+    const bw = Math.max(1.5, slot - 0.8);
+    const stagger = interactive ? 1.4 : 6;
+    vals.forEach((v, i) => {
+      if (live && i === n - 1) return; // newest bar drawn separately with the pop animation
+      const cx = xOf(i), y = yOf(v), bh = Math.max(2, h - pad - y);
+      const cls = live ? 'sp-bar live' : 'sp-bar';
+      const delay = live ? 0 : Math.min(i * stagger, 700);
+      data += `<path class="${cls}" style="animation-delay:${delay}ms" d="${barPath(cx - bw / 2, y, bw, bh)}" fill="url(#${gid})"/>`;
+    });
+    // the newest bar gets a quick pop so streaming reads as motion without the whole chart re-animating
+    if (live && n) {
+      const li = n - 1, cx = xOf(li), y = yOf(vals[li]), bh = Math.max(2, h - pad - y);
+      data += `<path class="sp-bar pop" d="${barPath(cx - bw / 2, y, bw, bh)}" fill="url(#${gid})"/>`;
+    }
+    defs = `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9ff8ec"/><stop offset=".55" stop-color="${C.accent}"/><stop offset="1" stop-color="${C.accent}" stop-opacity=".28"/>
+    </linearGradient>`;
+  }
+  // x-axis time labels: samples arrive at 10 Hz, so the window spans (n-1)/10 s
+  const span = (n - 1) * 0.1;
+  let xticks = '';
+  if (n >= 2) {
+    // adapt the tick format so short windows don't collapse onto duplicate "-0s" labels
+    const useSecs = span < 10;
+    [0, 1 / 3, 2 / 3, 1].forEach(fr => {
+      const idx = Math.round(fr * (n - 1));
+      const back = span * (1 - fr);
+      const label = fr === 1 || back < 0.05 ? 'now'
+        : useSecs ? `-${back.toFixed(1)}s` : `-${Math.round(back)}s`;
+      xticks += `<span style="left:${(xOf(idx) / w * 100).toFixed(2)}%">${label}</span>`;
+    });
+  }
+  // latest-point marker, shared by every style
+  const lx = xOf(n - 1), ly = yOf(vals[n - 1]);
+  data += `<circle cx="${f(lx)}" cy="${f(ly - 2)}" r="6" fill="${C.accent}" opacity=".2"/>
+    <circle cx="${f(lx)}" cy="${f(ly - 2)}" r="2.6" fill="${C.accent}"/>`;
+
+  el.style.position = 'relative';
+  el.innerHTML = `<svg id="fg${gid}" width="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px;display:block">
+    <defs>${defs}</defs>
+    ${grid}
+    <line x1="${padL}" y1="${h - pad}" x2="${w - pad}" y2="${h - pad}" stroke="rgba(255,255,255,.14)" stroke-width="1"/>
+    ${data}
+    ${interactive ? `<g id="cross${gid}" style="display:none">
+      <line id="cxLine${gid}" y1="${pad}" y2="${h - pad}" stroke="${C.accent}" stroke-width="1" stroke-dasharray="3 3" opacity=".6"/>
+      <circle id="cxDot${gid}" r="4" fill="${C.accent}" stroke="#0A0712" stroke-width="2"/>
+    </g>` : ''}
+  </svg>${interactive ? `<div id="fgTip${gid}" class="chart-tip"></div>` : ''}<div class="axis-y" style="height:${h}px">${ticks}</div><div class="axis-x">${xticks}</div>`;
+  if (!interactive) return { vals };
+  const svg = el.querySelector('#fg' + gid), cross = el.querySelector('#cross' + gid),
+        cxl = el.querySelector('#cxLine' + gid), cxd = el.querySelector('#cxDot' + gid), tip = el.querySelector('#fgTip' + gid);
+  svg.addEventListener('mousemove', ev => {
+    const r = svg.getBoundingClientRect();
+    const xv = (ev.clientX - r.left) / r.width * w;
+    let i = Math.round((xv - padL - slot / 2) / slot); i = Math.max(0, Math.min(n - 1, i));
+    const x = xOf(i), y = yOf(vals[i]);
+    cross.style.display = ''; cxl.setAttribute('x1', x); cxl.setAttribute('x2', x);
+    cxd.setAttribute('cx', x); cxd.setAttribute('cy', y);
+    tip.style.display = ''; tip.textContent = `t ${(i * 0.1).toFixed(1)}s · ${vals[i].toFixed(2)} ms`;
+    tip.style.left = Math.min(x / w * r.width + 10, r.width - 150) + 'px';
+    tip.style.top = '6px';
+  });
+  svg.addEventListener('mouseleave', () => { cross.style.display = 'none'; tip.style.display = 'none'; });
+  return { vals };
+}
+/* ---------------- dashboard frame-time chart ----------------
+   One render path shared by init, the style toggle and the streaming tick:
+   real samples while a run is in progress, synthetic demo window otherwise. */
+function renderDashChart(live = false) {
+  const n = live && samples.length ? Math.min(samples.length, 300) : 300;
+  document.getElementById('ftWindow').textContent = `last ${n} samples · ms`;
+  frameGraph(document.getElementById('frameGraph'), 21 + (live ? samples.length : 0), 8.4, 3.2, 1120, 200,
+    true, 'fgDash', n, live, live && samples.length ? samples.slice(-n) : null);
+}
+
+/* ---------------- hitch timeline ---------------- */
+function fmtClock(sec) {
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+function drawHitches(hitches, spanSec, median, mult = 2) {
+  const track = document.getElementById('hitchTrack');
+  const tip = document.getElementById('hitchTip');
+  track.querySelectorAll('.hitch').forEach(h => h.remove());
+  const minor = hitches.filter(h => !h.sev).length;
+  const severe = hitches.length - minor;
+  document.getElementById('hitchCount').textContent = `${hitches.length} Flagged This Run`;
+  const minorPill = document.getElementById('hitchMinor');
+  const severePill = document.getElementById('hitchSevere');
+  minorPill.textContent = `${minor} Minor`;
+  minorPill.style.display = minor ? '' : 'none';
+  severePill.textContent = `${severe} Severe`;
+  severePill.style.display = severe ? '' : 'none';
+  const worst = hitches.reduce((a, b) => (!a || b.ms > a.ms) ? b : a, null);
+  document.getElementById('hitchWorst').textContent =
+    worst ? `Worst ${worst.ms.toFixed(1)} ms @ ${fmtClock(worst.sec)}` : '';
+  document.getElementById('hitchThreshold').textContent =
+    median ? `Flag above ${(median * mult).toFixed(1)} ms · ${mult}× Median ${median.toFixed(1)} ms` : '';
+  // time axis — adapt the tick format so a run only a few seconds old doesn't
+  // collapse onto duplicate m:ss labels (0:00 0:00 0:01 0:01); short spans get seconds
+  const axis = document.getElementById('hitchAxis');
+  axis.innerHTML = '';
+  const useSecs = spanSec < 10;
+  for (let i = 0; i <= 4; i++) {
+    const f = i / 4;
+    const t = spanSec * f;
+    const s = document.createElement('span');
+    s.textContent = useSecs ? `${t.toFixed(1)}s` : fmtClock(t);
+    s.style.left = (f * 100) + '%';
+    if (i === 0) s.className = 'edge-l';
+    if (i === 4) s.className = 'edge-r';
+    axis.appendChild(s);
+  }
+  hitches.forEach(h => {
+    const el = document.createElement('div');
+    el.className = 'hitch ' + (h.sev ? 'bad' : 'warn') + (worst && h === worst ? ' worst' : '');
+    el.style.left = (h.at * 100) + '%';
+    el.innerHTML = `<div class="stem"></div><div class="cap"></div><div class="tag">${h.ms.toFixed(1)}ms</div>`;
+    el.addEventListener('mouseenter', () => {
+      tip.innerHTML = `<b>${fmtClock(h.sec)}</b> · ${h.ms.toFixed(1)} ms · ${h.sev ? 'Severe' : 'Minor'}`;
+      tip.style.display = 'block';
+      tip.style.left = (h.at * 100) + '%';
+      let tx = '-50%';
+      if (h.at < 0.06) tx = '0%';
+      else if (h.at > 0.94) tx = '-100%';
+      tip.style.transform = `translateX(${tx})`;
+    });
+    el.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    track.appendChild(el);
+  });
+}
+drawHitches([
+  { at: 0.22, sec: 66, ms: 14.2, sev: false },
+  { at: 0.51, sec: 153, ms: 22.8, sev: true },
+  { at: 0.78, sec: 234, ms: 16.1, sev: false },
+], 300, 7.0);
+
+/* ---------------- benchmark simulation ---------------- */
+let samples = [], timer = null, elapsed = 0;
+const startBtn = document.getElementById('startBtn'), stopBtn = document.getElementById('stopBtn');
+startBtn.addEventListener('click', () => {
+  if (timer) return;
+  samples = []; elapsed = 0;
+  startBtn.style.display = 'none'; stopBtn.style.display = '';
+  document.getElementById('runClock').style.display = '';
+  toast('Benchmark started' + (document.getElementById('sceneSelect').value ? ` — scene: ${document.getElementById('sceneSelect').value}` : ' (Free Drive)'), 'info');
+  timer = setInterval(() => {
+    elapsed += 0.1;
+    let v = 8.4 + Math.sin(elapsed / 7) * 0.6 + (Math.random() - 0.5) * 1.4;
+    if (Math.random() < 0.006) v += 8 + Math.random() * 14;
+    samples.push(Math.max(3, v));
+    if (samples.length > 600) samples.shift();
+    const dur = (+document.getElementById('durationIn').value || 5) * 60;
+    const m = Math.floor(elapsed / 60), s = Math.floor(elapsed % 60);
+    document.getElementById('runClock').textContent =
+      `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')} / ${String(Math.floor(dur / 60)).padStart(2, '0')}:${String(dur % 60).padStart(2, '0')}`;
+    renderDashChart(true);
+    // live stats
+    const sorted = [...samples].sort((a, b) => a - b);
+    const avgFps = 1000 / (samples.reduce((a, b) => a + b, 0) / samples.length);
+    stats[0].value = avgFps.toFixed(1);
+    stats[1].value = samples[samples.length - 1].toFixed(1);
+    renderStatCards(true);
+    // hitches — thresholds follow the Hitch multiplier in App settings
+    const median = sorted[sorted.length >> 1];
+    const mult = hitchMult();
+    const hitches = samples.map((v, i) => ({ at: i / samples.length, sec: i * 0.1, ms: v, sev: v > median * mult * 1.5 })).filter(h => h.ms > median * mult);
+    drawHitches(hitches, elapsed, median, mult);
+    if (elapsed >= dur) stopRun(true);
+  }, 100);
+});
+function stopRun(done) {
+  clearInterval(timer); timer = null;
+  startBtn.style.display = ''; stopBtn.style.display = 'none';
+  document.getElementById('runClock').style.display = 'none';
+  toast(done ? 'Benchmark complete — run saved to History.' : 'Benchmark stopped.', done ? 'info' : 'warn');
+  if (done) addRunRow();
+}
+stopBtn.addEventListener('click', () => stopRun(false));
+
+/* ---------------- hitch threshold (App settings → Hitch multiplier) ---------------- */
+function hitchMult() { return Math.max(1, +document.getElementById('hitchMult').value || 2); }
+document.getElementById('hitchMult').addEventListener('change', () => {
+  const m = hitchMult();
+  document.getElementById('legendMinor').innerHTML =
+    `<span class="sw" style="background:var(--warn)"></span>Minor · &gt;${m}× Median`;
+  document.getElementById('legendSevere').innerHTML =
+    `<span class="sw" style="background:var(--bad)"></span>Severe · &gt;${(m * 1.5).toFixed(1)}× Median`;
+});
+
+/* ---------------- scene select ---------------- */
+document.getElementById('sceneSelect').addEventListener('change', e => {
+  const pill = document.getElementById('scenePill');
+  if (e.target.value) { pill.innerHTML = '<span class="dot hollow"></span>Scene: ' + e.target.value; pill.className = 'scene-chip sel'; }
+  else { pill.innerHTML = '<span class="dot hollow"></span>Scene: Not Selected'; pill.className = 'scene-chip'; }
+});
+
+/* ---------------- HUD overlay button ---------------- */
+document.getElementById('hudBtn').addEventListener('click', () => toast('HUD overlay would open as a second always-on-top Tauri window (decision pending).', 'info'));
+
+/* ---------------- runner detection state ----------------
+   Mirrors the real app: the setup hint is shown only while the VODKA folder
+   isn't configured. Once settings.ini is detected the hint hides and the
+   metabar status-hero flips to green. Driven by the App settings folder field. */
+let detected = true; // mockup starts configured: folder set, settings.ini found
+
+function applyRunnerState() {
+  const hero = document.getElementById('detectHero');
+  const dot = document.getElementById('detectDot');
+  const text = document.getElementById('detectText');
+  const hint = document.querySelector('.setup-hint');
+  if (detected) {
+    hero.style.color = 'var(--good)';
+    dot.style.background = 'var(--good)';
+    dot.style.boxShadow = '0 0 8px var(--good)';
+    text.textContent = 'settings.ini detected';
+    hint.style.display = 'none';
+  } else {
+    hero.style.color = 'var(--warn)';
+    dot.style.background = 'var(--warn)';
+    dot.style.boxShadow = '0 0 8px var(--warn)';
+    text.textContent = 'No VODKA folder';
+    hint.style.display = '';
+  }
+}
+
+function reevalDetect() {
+  detected = document.getElementById('vodkaDir').value.trim().length > 0;
+  applyRunnerState();
+}
+
+/* ---------------- app settings save ---------------- */
+document.getElementById('appSave').addEventListener('click', () => {
+  reevalDetect();
+  toast(detected ? 'App settings saved — settings.ini detected.' : 'App settings saved — no VODKA folder configured.', detected ? 'info' : 'warn');
+});
+document.getElementById('vodkaDir').addEventListener('input', reevalDetect);
+
+/* ---------------- setup hint CTA → jump to App settings ---------------- */
+document.getElementById('hintOpenApp').addEventListener('click', () => {
+  document.querySelector('.tab[data-view="app"]').click();
+});
+
+applyRunnerState(); // set initial state on load
+
+/* ---------------- recording simulation ---------------- */
+/* ---------------- scene event-density strips (deterministic per scene) ---------------- */
+function fillDens(el) {
+  const seed = [...el.dataset.seed].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  let s = seed || 1;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const n = 26, vals = [];
+  let peak = 0;
+  for (let i = 0; i < n; i++) { vals.push(0.15 + rnd() * 0.85); if (vals[i] > vals[peak]) peak = i; }
+  el.innerHTML = vals.map((v, i) => `<i class="${i === peak ? 'peak' : ''}" style="height:${Math.round(4 + v * 18)}px"></i>`).join('');
+}
+document.querySelectorAll('.dens').forEach(fillDens);
+
+const recBtn = document.getElementById('recBtn'), recStop = document.getElementById('recStopBtn');
+const recLabel = document.getElementById('recLabel');
+const recState = document.getElementById('recState');
+let recTimer = null, recSec = 0;
+recBtn.addEventListener('click', () => {
+  recSec = 0;
+  recBtn.style.display = 'none'; recStop.style.display = '';
+  recLabel.classList.add('on');
+  recState.classList.add('recording');
+  recState.innerHTML = '<span class="dot"></span>Recording… 0:00';
+  toast('Recording started — Ctrl+Shift+R stops from anywhere.', 'info');
+  recTimer = setInterval(() => {
+    recSec++;
+    recLabel.textContent = `● Recording… ${fmtClock(recSec)}`;
+    recState.innerHTML = `<span class="dot"></span>Recording… ${fmtClock(recSec)}`;
+  }, 1000);
+});
+recStop.addEventListener('click', () => {
+  clearInterval(recTimer); recTimer = null;
+  recBtn.style.display = ''; recStop.style.display = 'none';
+  recLabel.classList.remove('on');
+  recState.classList.remove('recording');
+  recState.innerHTML = '<span class="dot"></span>Ready to record';
+  toast('Scene saved — "Untitled scene" added to the list.', 'info');
+  const list = document.getElementById('sceneList');
+  const item = document.createElement('div');
+  item.className = 'scene-item';
+  item.innerHTML = `<div><div class="name">Untitled scene <span class="pill" style="margin-left:8px">Custom</span></div><div class="meta">${recSec * 12} events · just now</div></div><span class="spacer"></span><div class="dens" data-seed="untitled-${recSec}" title="event density over ${fmtClock(recSec)}"></div><span class="dur-badge">${fmtClock(recSec)}</span><button class="btn small ghost">Select</button><button class="btn small ghost quiet">Rename</button><button class="btn small ghost quiet danger-quiet">Delete</button>`;
+  list.prepend(item);
+  fillDens(item.querySelector('.dens'));
+  document.getElementById('sceneCount').textContent = `${list.children.length} saved scenes`;
+});
+
+/* ---------------- scene row interactions ---------------- */
+document.getElementById('sceneList').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const label = btn.textContent.trim();
+  const list = document.getElementById('sceneList');
+  if (/^select$/i.test(label)) {
+    [...list.children].forEach(it => {
+      it.classList.remove('selected');
+      it.querySelector('.chip')?.remove();
+      const hasSel = [...it.querySelectorAll('button')].some(b => /^select$/i.test(b.textContent.trim()));
+      if (!hasSel) {
+        const sel = document.createElement('button');
+        sel.className = 'btn small ghost'; sel.textContent = 'Select';
+        it.insertBefore(sel, it.querySelector('.dens'));
+      }
+    });
+    const item = btn.closest('.scene-item');
+    item.classList.add('selected');
+    const chip = document.createElement('span');
+    chip.className = 'chip'; chip.textContent = 'Selected';
+    btn.replaceWith(chip);
+    toast(`Scene selected — "${item.querySelector('.name').childNodes[0].textContent.trim()}" will be replayed on the next run.`, 'info');
+  } else if (/^delete$/i.test(label)) {
+    const item = btn.closest('.scene-item');
+    const name = item.querySelector('.name').childNodes[0].textContent.trim();
+    item.remove();
+    document.getElementById('sceneCount').textContent = `${list.children.length} saved scenes`;
+    toast(`Scene "${name}" deleted.`, 'warn');
+  } else if (/^rename$/i.test(label)) {
+    toast('Rename would open an inline editor in the real app.', 'info');
+  }
+});
+
+/* ---------------- history ---------------- */
+const RUNS = [
+  { date: '2026-12-15 21:04', scene: 'Downtown Cruise',  build: 'v0.4.0', driver: '581.29', avg: 118.2, low: 92.4, hitches: 3, sev: 1 },
+  { date: '2026-12-14 19:47', scene: 'Downtown Cruise',  build: 'v0.3.9', driver: '581.29', avg: 112.7, low: 85.1, hitches: 6, sev: 2 },
+  { date: '2026-12-12 22:15', scene: 'Beach Walk',       build: 'v0.3.9', driver: '581.02', avg: 141.5, low: 110.2, hitches: 1, sev: 0 },
+  { date: '2026-12-10 20:33', scene: 'Airport Approach', build: 'v0.3.8', driver: '581.02', avg: 126.9, low: 98.8, hitches: 4, sev: 0 },
+];
+function addRunRow() {
+  const now = new Date();
+  RUNS.unshift({ date: now.toISOString().slice(0, 16).replace('T', ' '), scene: document.getElementById('sceneSelect').value || '(Free Drive)', build: '(Untagged)', driver: '581.29', avg: 118.4, low: 92.4, hitches: document.querySelectorAll('.hitch').length, sev: document.querySelectorAll('.hitch.bad').length });
+  renderRuns();
+}
+function renderRuns() {
+  document.getElementById('runCount').textContent = `${RUNS.length} runs recorded`;
+  document.getElementById('runRows').innerHTML = RUNS.map((r, i) => `
+    <tr>
+      <td><input type="checkbox" class="cmp" data-i="${i}"></td>
+      <td><b>${r.scene}</b> <span class="pill accent" style="margin-left:6px">${r.build}</span></td>
+      <td class="mono muted">${r.date}</td>
+      <td class="mono muted">${r.driver}</td>
+      <td class="num">${r.avg.toFixed(1)}</td>
+      <td class="num">${r.low.toFixed(1)}</td>
+      <td>${r.hitches
+        ? `<span class="pill ${r.sev ? 'bad' : 'warn'}" title="${r.hitches} Flagged · ${r.sev} Severe">${r.hitches}</span>`
+        : '<span class="pill good">0</span>'}</td>
+      <td><button class="btn small ghost" data-graph="${i}">Graph</button> <button class="btn small ghost">Delete</button></td>
+    </tr>`).join('');
+}
+renderRuns();
+
+/* detail panel: time series / distribution histogram (bars) */
+let detailMode = 'series', detailRun = null;
+document.getElementById('runRows').addEventListener('click', e => {
+  const b = e.target.closest('[data-graph]'); if (!b) return;
+  const r = RUNS[+b.dataset.graph];
+  detailRun = r;
+  document.getElementById('detailPanel').style.display = '';
+  document.getElementById('detailTitle').textContent = `${r.scene} — ${r.build}`;
+  renderDetail();
+  document.getElementById('detailPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+document.getElementById('detailClose').addEventListener('click', () => {
+  document.getElementById('detailPanel').style.display = 'none';
+});
+document.getElementById('copySummary').addEventListener('click', () => {
+  if (!detailRun) return;
+  const r = detailRun;
+  const text = `${r.scene} — ${r.build}\n${r.date} · Driver ${r.driver}\nAvg ${r.avg.toFixed(1)} FPS · 1% low ${r.low.toFixed(1)} FPS\nHitches ${r.hitches} (${r.sev} severe)`;
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  toast('Run summary copied to clipboard.', 'info');
+});
+document.getElementById('detailToggle').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  detailMode = b.dataset.mode;
+  document.querySelectorAll('#detailToggle button').forEach(x => x.classList.toggle('on', x === b));
+  renderDetail();
+});
+function renderDetail() {
+  const el = document.getElementById('detailGraph'), legend = document.getElementById('detailLegend');
+  if (detailMode === 'hist') {
+    // 28-bin histogram of frame times, same bar treatment
+    const vals = series(400, 8.4, 2.6, 77);
+    const BINS = 28;
+    const min = Math.min(...vals), max = Math.max(...vals), span = Math.max(0.5, max - min);
+    const counts = new Array(BINS).fill(0);
+    vals.forEach(v => counts[Math.min(BINS - 1, Math.floor((v - min) / span * BINS))]++);
+    const w = 1120, h = 160, pad = 10;
+    const slot = (w - 2 * pad) / BINS, bw = slot * 0.85;
+    const maxC = Math.max(...counts);
+    let bars = '';
+    counts.forEach((c, i) => {
+      const bh = Math.max(2, (h - 2 * pad) * c / maxC);
+      const x = pad + i * slot + (slot - bw) / 2, y = h - pad - bh;
+      bars += `<path class="sp-bar" style="animation-delay:${i * 8}ms" d="${barPath(x, y, bw, bh)}" fill="url(#fgHist)"/>`;
+    });
+    el.style.position = 'relative';
+    el.innerHTML = `<svg width="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px;display:block">
+      <defs><linearGradient id="fgHist" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#9ff8ec"/><stop offset=".55" stop-color="${C.accent}"/><stop offset="1" stop-color="${C.accent}" stop-opacity=".28"/>
+      </linearGradient></defs>
+      <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${h - pad}" stroke="rgba(255,255,255,.14)" stroke-width="1"/>
+      ${bars}</svg>`;
+    legend.innerHTML = `<span><span class="sw" style="background:${C.accent}"></span>Frame time distribution (${BINS} bins)</span><span class="muted">tight hump = smooth · long tail = stutter</span>`;
+  } else {
+    frameGraph(el, 55, 8.4, 2.4, 1120, 160, false, 'fgDetail', 300);
+    legend.innerHTML = `<span><span class="sw" style="background:${C.accent}"></span>Frame time (ms)</span>`;
+  }
+}
+
+/* compare panel: numeric grid with baseline deltas (matches current app) */
+document.getElementById('runRows').addEventListener('change', () => {
+  const sel = [...document.querySelectorAll('.cmp:checked')].map(c => RUNS[+c.dataset.i]);
+  const hint = document.getElementById('compareHint'), grid = document.getElementById('compareGrid');
+  if (sel.length < 2) { hint.style.display = ''; hint.querySelector('span').textContent = 'Check two or more runs above to compare builds side by side.'; grid.style.display = 'none'; return; }
+  hint.style.display = 'none'; grid.style.display = '';
+  const base = sel[0];
+  const metrics = [['Avg FPS', r => r.avg, true, 1], ['1% low', r => r.low, true, 1], ['Hitches', r => r.hitches, false, 0]];
+  grid.innerHTML = `<table><thead><tr><th></th>${sel.map(r => `<th>${r.build}${r === base ? ' <span class="pill accent" style="text-transform:none">Baseline</span>' : ''}<br><span class="muted" style="font-weight:400;text-transform:none">${r.scene}</span></th>`).join('')}</tr></thead><tbody>
+    ${metrics.map(([label, get, higher, dec]) => `<tr><td class="muted">${label}</td>${sel.map(r => {
+      const v = get(r);
+      let delta = '';
+      if (r !== base) {
+        const b = get(base);
+        if (Math.abs(b) > 1e-9) {
+          const pct = (v - b) / b * 100;
+          const improved = higher ? pct > 0 : pct < 0;
+          const col = Math.abs(pct) < 1 ? C.muted : improved ? C.accent : C.warn;
+          delta = ` <span style="color:${col};font-family:var(--font-mono);font-size:11px">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span>`;
+        }
+      }
+      return `<td class="num">${v.toFixed(dec)}${delta}</td>`;
+    }).join('')}</tr>`).join('')}
+  </tbody></table>`;
+});
+
+/* ---------------- themed dropdowns (replace native select popups) ---------------- */
+function ddify(select) {
+  if (!select || select.dataset.dd) return;
+  select.dataset.dd = '1';
+  const wrap = document.createElement('div');
+  wrap.className = 'dd';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'dd-btn';
+  btn.innerHTML = '<span class="dd-val"></span><span class="dd-caret">▾</span>';
+  const pop = document.createElement('div');
+  pop.className = 'dd-pop';
+  const opts = [...select.options].map((o, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dd-opt';
+    b.textContent = o.textContent;
+    b.addEventListener('click', () => {
+      select.selectedIndex = i;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      sync();
+      wrap.classList.remove('open');
+    });
+    pop.appendChild(b);
+    return b;
+  });
+  const sync = () => {
+    btn.querySelector('.dd-val').textContent = select.options[select.selectedIndex]?.textContent ?? '';
+    opts.forEach((b, i) => b.classList.toggle('sel', i === select.selectedIndex));
+  };
+  btn.addEventListener('click', e => { e.stopPropagation(); wrap.classList.toggle('open'); });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) wrap.classList.remove('open'); });
+  select.style.display = 'none';
+  wrap.appendChild(btn);
+  wrap.appendChild(pop);
+  select.after(wrap);
+  sync();
+}
+document.querySelectorAll('select').forEach(ddify);
+
+/* ---------------- game settings: rendered from the real registry ---------------- */
+/* Generated from src/vendor/settings_registry.rs — do not edit by hand.
+   p=page, k=key, l=label, e=env override, w=when (now|reset|start), r=start reason, c=choices, a=about */
+const GAME_SETTINGS = [
+{ p:'picture', k:'display_mode', l:'Window mode', e:'LARP_DISPLAY_MODE', w:'now', r:'', c:['borderless','windowed'], a:'Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.' },
+{ p:'picture', k:'hdr', l:'HDR10', e:'LARP_HDR', w:'start', r:'the title queries HDR capability once at startup', c:['off','on'], a:'HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.' },
+{ p:'picture', k:'hdr_peak_brightness', l:'HDR peak brightness', e:null, w:'now', r:'', c:['400','500','600','700','800','900','1000','1100','1200','1300','1400','1500','1600','1700','1800','1900','2000','2500','3000','4000'], a:'Brightest highlights in HDR, in nits. Set it to your display\'s peak brightness. The game\'s default is 1000.' },
+{ p:'picture', k:'hdr_black_level', l:'HDR black level', e:null, w:'now', r:'', c:['0','5','10','15','20','25','30','35','40','45','50','55','60','65','70','75','80','85','90','95','100'], a:'How dark the shadows get in HDR. Lower gives deeper blacks. The game\'s default is 50.' },
+{ p:'picture', k:'hdr_brightness', l:'HDR brightness', e:null, w:'now', r:'', c:['0','5','10','15','20','25','30','35','40','45','50','55','60','65','70','75','80','85','90','95','100'], a:'Overall brightness of the picture in HDR. Highlights stay under the peak brightness. The game\'s default is 50.' },
+{ p:'picture', k:'hdr_paper_white', l:'HDR HUD brightness', e:'LARP_HDR_PAPER_WHITE', w:'now', r:'', c:['80','100','120','150','180','203','250','300','400','500'], a:'Brightness of the HUD, the game\'s menus and the F9 and F10 overlays in HDR, in nits. The default is 150.' },
+{ p:'picture', k:'frame_rate', l:'Frame-rate cap', e:'LARP_FRAME_RATE', w:'now', r:'', c:['20','30','40','60'], a:'Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.' },
+{ p:'picture', k:'upscaler', l:'Upscaler', e:'LARP_UPSCALER', w:'reset', r:'', c:['off','dlss','fsr','xess'], a:'Game Default (TAAU) uses the game\'s upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.' },
+{ p:'picture', k:'upscaler_mode', l:'Upscaler mode', e:'LARP_UPSCALER_SCALE', w:'reset', r:'', c:['native','ultra quality','quality','balanced','performance','ultra performance'], a:'Series S defaults to Quality (1280x720 at 1920x1080), Series X to Performance. Native DLAA on Series S is experimental up to 2560x1440.' },
+{ p:'picture', k:'upscaler_sharpening', l:'Upscaler sharpening', e:'LARP_SHARPENING', w:'now', r:'', c:['off','0.1','0.2','0.3','0.4','0.5','0.6','0.7','0.8','0.9','1'], a:'Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR\'s own RCAS under FSR, none with the title\'s own upscaler.' },
+{ p:'picture', k:'upscaler_sharpener', l:'DLSS sharpener', e:'LARP_SHARPENER', w:'now', r:'', c:['rcas','cas'], a:'Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.' },
+{ p:'picture', k:'ray_reconstruction', l:'Ray reconstruction', e:'LARP_RR', w:'now', r:'', c:['off','on'], a:'Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title\'s spatial filters are configured at startup.' },
+{ p:'picture', k:'neural_rendering', l:'Neural rendering (DLSS 5)', e:null, w:'now', r:'', c:['off','on'], a:'Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.' },
+{ p:'picture', k:'neural_rendering_scale', l:'Neural rendering resolution', e:null, w:'now', r:'', c:['100%','75%','50%','25%'], a:'Sets the model resolution. Lower settings reduce GPU work and fine detail. The display resolution stays the same.' },
+{ p:'picture', k:'frame_generation', l:'Frame generation', e:'LARP_FRAME_GENERATION', w:'now', r:'', c:['off','2x','3x','4x'], a:'Pictures generated between the title\'s frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.' },
+{ p:'picture', k:'frame_generator', l:'Frame generator', e:'LARP_FRAME_GENERATOR', w:'now', r:'', c:['dlss','fsr','xess'], a:'What generates the pictures between the title\'s frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\\\ beside vodka.exe; takes effect on restart).' },
+{ p:'picture', k:'reflex', l:'NVIDIA Reflex', e:'LARP_REFLEX', w:'now', r:'', c:['off','on','boost'], a:'The driver starts each frame\'s game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.' },
+{ p:'picture', k:'frame_warp', l:'Reflex 2 frame warp', e:null, w:'now', r:'', c:['off','on'], a:'Experimental. Warps the 3D view to your aim. RTX, nvngx_latewarp.dll and an upscaler. Alone or with DLSS FG, not FSR/XeSS FG. Off by default.' },
+{ p:'picture', k:'frame_warp_reach', l:'Frame warp reach', e:'LARP_FRAME_WARP_MAX_DEG', w:'now', r:'', c:['1.0','1.5','1.9','2.5','3.0','4.0'], a:'Degrees Frame Warp may turn a frame (less in 3rd person, vehicles, low FPS). Above 1.9 leaves NGX\'s cleanest kernel: more edge smear.' },
+{ p:'picture', k:'texture_detail', l:'Texture detail', e:'LARP_TEXTURE_DETAIL', w:'now', r:'', c:['full','1 level down','2 levels down'], a:'Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures\' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).' },
+{ p:'picture', k:'depth_of_field', l:'Depth of field', e:'LARP_DEPTH_OF_FIELD', w:'start', r:'the title\'s shaders are translated with it once, at start', c:['off','on'], a:'Experimental. Off: no depth-of-field blur, everything stays in focus.' },
+{ p:'picture', k:'first_person', l:'First-person view', e:'LARP_FIRST_PERSON', w:'now', r:'', c:['off','on'], a:'Switches to the character\'s view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.' },
+{ p:'picture', k:'first_person_fov', l:'First-person FOV', e:null, w:'now', r:'', c:['70','71','72','73','74','75','76','77','78','79','80','81','82','83','84','85','86','87','88','89','90','91','92','93','94','95','96','97','98','99','100','101','102','103','104','105','106','107','108','109','110','111','112','113','114','115','116','117','118','119','120'], a:'Base horizontal field of view at 16:9. Zoom still works.' },
+{ p:'picture', k:'vignette', l:'Vignette', e:'LARP_VIGNETTE', w:'start', r:'the title\'s shaders are translated with it once, at start', c:['off','on'], a:'Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).' },
+{ p:'picture', k:'aim_vignette', l:'Aim and speed vignette', e:'LARP_AIM_VIGNETTE', w:'start', r:'the title\'s code is patched for it once, before it runs', c:['off','on'], a:'Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.' },
+{ p:'picture', k:'dark_edges', l:'Dark screen edges', e:'LARP_DARK_EDGES', w:'start', r:'the title\'s shaders are translated with it once, at start', c:['off','on'], a:'Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.' },
+{ p:'picture', k:'heat_haze', l:'Heat haze', e:'LARP_HEAT_HAZE', w:'start', r:'the title\'s shaders are translated with it once, at start', c:['off','on'], a:'Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.' },
+{ p:'picture', k:'draw_scale', l:'Draw distance scale', e:'LARP_DRAW_SCALE', w:'now', r:'', c:['20%','30%','40%','50%','60%','70%','80%','90%','100%','125%','150%'], a:'Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.' },
+{ p:'picture', k:'crowd_density', l:'Crowd density', e:'LARP_CROWD_DENSITY', w:'now', r:'', c:['0%','10%','25%','40%','50%','65%','75%','85%','100%','125%','150%'], a:'Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).' },
+{ p:'picture', k:'traffic_density', l:'Traffic density', e:'LARP_TRAFFIC_DENSITY', w:'now', r:'', c:['0%','10%','25%','40%','50%','65%','75%','85%','100%','125%','150%'], a:'Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).' },
+{ p:'picture', k:'scaling_mode', l:'Render scale (title\'s)', e:null, w:'reset', r:'', c:['1/1','1/2','2/3','3/4','4/5','5/6','7/8','9/10','11/12','14/15','29/30'], a:'The title\'s own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.' },
+{ p:'picture', k:'taa', l:'Temporal anti-aliasing', e:null, w:'reset', r:'', c:['0','1','2'], a:'The title\'s temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title\'s default).' },
+{ p:'picture', k:'motion_blur', l:'Motion blur', e:null, w:'reset', r:'', c:['off','on'], a:'The title\'s motion blur.' },
+{ p:'picture', k:'motion_blur_limit', l:'Motion blur limit', e:null, w:'now', r:'', c:['4','8','12','16','24','32'], a:'Longest blur, the limit of the motion blur\'s length (the title\'s default is 16).' },
+{ p:'picture', k:'motion_blur_scale', l:'Motion blur scale', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2'], a:'Strength of the motion blur, a factor on its length (the title\'s default is 1).' },
+{ p:'picture', k:'gamma', l:'Gamma', e:null, w:'now', r:'', c:['0','1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16','17','18','19','20','21','22','23','24','25','26','27','28','29','30'], a:'The picture\'s gamma, 2.4 at the title\'s default of 15 (gamma x 0.0533 + 1.6).' },
+{ p:'picture', k:'sync_interval', l:'Sync interval', e:null, w:'reset', r:'', c:['1','2','3','4'], a:'Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.' },
+{ p:'picture', k:'rain_fix', l:'Rain fix override (F10)', e:null, w:'now', r:'', c:['off','on'], a:'Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.' },
+{ p:'picture', k:'panel_scale', l:'Performance overlay size', e:'LARP_PANEL_SCALE', w:'now', r:'', c:['75%','100%','125%','150%','200%'], a:'Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.' },
+{ p:'picture', k:'perf_alerts', l:'Perf alerts', e:null, w:'now', r:'', c:['auto','always','off'], a:'Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.' },
+{ p:'untested', k:'desired_fps', l:'Desired frame rate', e:null, w:'now', r:'', c:['30','40','60'], a:'A frame rate the title keeps beside the cap; no reader of it was found.' },
+{ p:'untested', k:'directional_shadow_quality', l:'Sun shadow quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of the sun\'s shadows.' },
+{ p:'untested', k:'global_illumination_quality', l:'Global illumination quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of the global illumination.' },
+{ p:'untested', k:'graphics_quality_preset', l:'Graphics quality preset', e:null, w:'now', r:'', c:['0','1','2','3'], a:'The title\'s graphics preset number; no reader of it was found.' },
+{ p:'untested', k:'lighting_quality', l:'Lighting quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of the lighting.' },
+{ p:'untested', k:'local_shadow_quality', l:'Local shadow quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of the shadows of local lights.' },
+{ p:'untested', k:'mirror_quality', l:'Mirror quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of mirror reflections.' },
+{ p:'untested', k:'particle_quality', l:'Particle quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of particles.' },
+{ p:'untested', k:'reflection_quality', l:'Reflection quality', e:null, w:'start', r:'a crash was reported after changing reflections during play', c:['low','medium','high','ultra'], a:'Quality of reflections.' },
+{ p:'untested', k:'subsurface_scatter_quality', l:'Subsurface scattering', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of subsurface scattering (skin and the like).' },
+{ p:'untested', k:'tessellation', l:'Tessellation', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Tessellation level.' },
+{ p:'untested', k:'texture_quality', l:'Texture quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Texture quality; no reader of it was found.' },
+{ p:'untested', k:'volumetrics_quality', l:'Volumetrics quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of volumetric effects (fog, light shafts).' },
+{ p:'untested', k:'water_quality', l:'Water quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of water.' },
+{ p:'untested', k:'async_compute_enabled', l:'Asynchronous compute', e:null, w:'now', r:'', c:['off','on'], a:'Lets the title run work on its asynchronous compute queue.' },
+{ p:'untested', k:'alpha_transmission', l:'Light through thin surfaces', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of light through thin surfaces (leaves, cloth).' },
+{ p:'untested', k:'bvh_quality', l:'Ray-tracing structure quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of the ray-tracing structures.' },
+{ p:'untested', k:'damage_models_enabled', l:'Damage models', e:null, w:'now', r:'', c:['off','on'], a:'Damage models of vehicles and objects.' },
+{ p:'untested', k:'decal_quality', l:'Decal quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of decals.' },
+{ p:'untested', k:'decoration_resolution_shift', l:'Decoration texture shift', e:null, w:'reset', r:'', c:['0','1','2','3'], a:'Resolution of decoration textures, as a power-of-two shift down.' },
+{ p:'untested', k:'deepsurface_quality', l:'Deep surface quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of deep surfaces (snow, mud, sand that deforms).' },
+{ p:'untested', k:'directional_screen_space_shadow_quality', l:'Sun screen-space shadows', e:null, w:'now', r:'', c:['0','1','2','3'], a:'Quality of the sun\'s screen-space shadows.' },
+{ p:'untested', k:'fur_display_quality', l:'Fur display quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of fur.' },
+{ p:'untested', k:'grass_lod', l:'Grass detail distance', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Distance scale of grass detail.' },
+{ p:'untested', k:'hair_gpu_memory_budget', l:'Hair memory budget', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Memory budget of hair on the card.' },
+{ p:'untested', k:'hair_simulation_quality', l:'Hair simulation quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of the hair simulation.' },
+{ p:'untested', k:'lod_scale', l:'Object detail distance', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Distance scale of object detail.' },
+{ p:'untested', k:'tex_lod_scale_global', l:'Texture distance, all', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Texture detail distance scale, all textures.' },
+{ p:'untested', k:'tex_lod_scale_mat_high', l:'Texture distance, high mat.', e:null, w:'now', r:'', c:['0.0625','0.125','0.1875','0.25','0.375','0.5','1'], a:'Texture detail distance scale, high-detail materials.' },
+{ p:'untested', k:'tex_lod_scale_mat_med', l:'Texture distance, medium mat.', e:null, w:'now', r:'', c:['0.125','0.25','0.375','0.5','0.75','1','2'], a:'Texture detail distance scale, medium-detail materials.' },
+{ p:'untested', k:'tex_lod_scale_mat_low', l:'Texture distance, low mat.', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Texture detail distance scale, low-detail materials.' },
+{ p:'untested', k:'tex_lod_scale_buildings', l:'Texture distance, buildings', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Texture detail distance scale, buildings.' },
+{ p:'untested', k:'tex_lod_scale_objects', l:'Texture distance, objects', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Texture detail distance scale, objects.' },
+{ p:'untested', k:'tex_lod_scale_hd', l:'Texture distance, HD models', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Texture detail distance scale, high-detail models.' },
+{ p:'untested', k:'tex_lod_scale_orphan_hd', l:'Texture distance, lone HD', e:null, w:'now', r:'', c:['0.25','0.5','0.75','1','1.5','2','4'], a:'Texture detail distance scale, high-detail models without a parent.' },
+{ p:'untested', k:'tex_lod_scale_lod', l:'Texture distance, distant', e:null, w:'now', r:'', c:['0.5','1','1.5','2','3','4','8'], a:'Texture detail distance scale, distant models.' },
+{ p:'untested', k:'tex_lod_scale_slod1', l:'Texture distance, far 1', e:null, w:'now', r:'', c:['1','2','3','4','6','8','16'], a:'Texture detail distance scale, far models, level 1.' },
+{ p:'untested', k:'tex_lod_scale_slod2', l:'Texture distance, far 2', e:null, w:'now', r:'', c:['2','4','6','8','12','16','32'], a:'Texture detail distance scale, far models, level 2.' },
+{ p:'untested', k:'tex_lod_scale_slod3', l:'Texture distance, far 3', e:null, w:'now', r:'', c:['4','8','12','16','24','32','64'], a:'Texture detail distance scale, far models, level 3.' },
+{ p:'untested', k:'tex_lod_scale_slod4', l:'Texture distance, far 4', e:null, w:'now', r:'', c:['8','16','24','32','48','64','128'], a:'Texture detail distance scale, far models, level 4.' },
+{ p:'untested', k:'small_cull_threshold', l:'Small object cull size', e:null, w:'now', r:'', c:['0','0.5','1','2','4'], a:'Size under which small objects are not drawn.' },
+{ p:'untested', k:'max_tex_upgrades_per_frame', l:'Texture upgrades a frame', e:null, w:'now', r:'', c:['1','2','5','10','20','40'], a:'Texture detail upgrades the streamer makes a frame at most.' },
+{ p:'untested', k:'texture_streaming_quality', l:'Texture streaming quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of texture streaming.' },
+{ p:'untested', k:'lens_flares_screen_res_div_exponent', l:'Lens flare resolution shift', e:null, w:'now', r:'', c:['0','1','2','3','4'], a:'Resolution of lens flares, as a power-of-two division of the screen.' },
+{ p:'untested', k:'ped_max_texture_quality', l:'People texture limit', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Highest texture quality of people.' },
+{ p:'untested', k:'ped_prop_max_texture_quality', l:'People props texture limit', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Highest texture quality of people\'s props.' },
+{ p:'untested', k:'pom_quality', l:'Parallax occlusion quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of parallax occlusion mapping.' },
+{ p:'untested', k:'rt_directional_shadows', l:'Ray-traced sun shadows', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Ray-traced shadows of the sun.' },
+{ p:'untested', k:'rt_local_shadows', l:'Ray-traced local shadows', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Ray-traced shadows of local lights.' },
+{ p:'untested', k:'rt_lod_light_shadows', l:'Ray-traced distant lights', e:null, w:'now', r:'', c:['off','on'], a:'Ray-traced shadows of distant lights.' },
+{ p:'untested', k:'rt_dynamic_shadows', l:'Ray-traced moving shadows', e:null, w:'now', r:'', c:['off','on'], a:'Ray-traced shadows of moving objects.' },
+{ p:'untested', k:'shadow_alpha_shadow_quality', l:'See-through shadow quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of shadows of see-through surfaces.' },
+{ p:'untested', k:'shadow_alpha_tinted_shadows', l:'Tinted see-through shadows', e:null, w:'now', r:'', c:['off','on'], a:'Tinted shadows of see-through surfaces.' },
+{ p:'untested', k:'shadow_grass_shadows', l:'Grass shadows', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of grass shadows.' },
+{ p:'untested', k:'shadow_long_shadows', l:'Long shadows', e:null, w:'now', r:'', c:['off','on'], a:'Long shadows.' },
+{ p:'untested', k:'shadow_particle_shadows', l:'Particle shadows', e:null, w:'now', r:'', c:['off','on'], a:'Shadows of particles.' },
+{ p:'untested', k:'shadow_soft_shadows', l:'Soft shadows', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Soft shadows.' },
+{ p:'untested', k:'sharpen_intensity', l:'Sharpening strength (adv.)', e:null, w:'now', r:'', c:['0','0.25','0.5','0.75','1','1.25','1.5','2'], a:'A second sharpening strength, of the advanced part; no reader of it was found.' },
+{ p:'untested', k:'ssro_sample_count', l:'Screen-space samples', e:null, w:'now', r:'', c:['1','2','4','8'], a:'Samples of the screen-space reflection and occlusion.' },
+{ p:'untested', k:'transfer_queues_enabled', l:'Transfer queues', e:null, w:'now', r:'', c:['off','on'], a:'Lets the title use its transfer queues.' },
+{ p:'untested', k:'tree_quality', l:'Tree quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of trees.' },
+{ p:'untested', k:'tree_tessellation_enabled', l:'Tree tessellation', e:null, w:'now', r:'', c:['off','on'], a:'Tessellation of trees.' },
+{ p:'untested', k:'imposter_quality', l:'Imposter quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of imposters (flat stand-ins for distant objects).' },
+{ p:'untested', k:'vehicle_lod_bias', l:'Vehicle detail bias', e:null, w:'now', r:'', c:['-1','-0.5','0','0.5','1'], a:'Detail bias of vehicles.' },
+{ p:'untested', k:'vehicle_max_texture_quality', l:'Vehicle texture limit', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Highest texture quality of vehicles.' },
+{ p:'untested', k:'vehicle_hd_count', l:'High-detail vehicles', e:null, w:'now', r:'', c:['0','1','2','3','4','6','8'], a:'Vehicles in high detail at once.' },
+{ p:'untested', k:'volumetrics_lighting_quality', l:'Volumetric lighting quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of the lighting of volumetric effects.' },
+{ p:'untested', k:'volumetrics_raymarch_resolution_unclamped', l:'Volumetric full resolution', e:null, w:'reset', r:'', c:['off','on'], a:'Ray marching of volumetric effects at an unclamped resolution.' },
+{ p:'untested', k:'water_lighting_quality', l:'Water lighting quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of the lighting of water.' },
+{ p:'untested', k:'water_reflection_res_x', l:'Water reflection width', e:null, w:'now', r:'', c:['256','512','1024','2048'], a:'Width of the water reflection.' },
+{ p:'untested', k:'water_reflection_res_y', l:'Water reflection height', e:null, w:'now', r:'', c:['128','256','512','1024'], a:'Height of the water reflection.' },
+{ p:'untested', k:'water_reflection_ssr', l:'Water screen-space reflection', e:null, w:'now', r:'', c:['off','on'], a:'Screen-space reflections on water.' },
+{ p:'untested', k:'water_simulation_quality', l:'Water simulation quality', e:null, w:'reset', r:'', c:['low','medium','high','ultra'], a:'Quality of the water simulation.' },
+{ p:'untested', k:'water_surface_wave_sim_quality', l:'Water wave simulation', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of the water surface wave simulation.' },
+{ p:'untested', k:'water_tessellation_quality', l:'Water tessellation', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Tessellation of water.' },
+{ p:'untested', k:'weapon_max_texture_quality', l:'Weapon texture limit', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Highest texture quality of weapons.' },
+{ p:'untested', k:'world_height_shadow_quality', l:'Height-map shadow quality', e:null, w:'now', r:'', c:['0','1','2','3'], a:'Quality of the world height-map shadows.' },
+{ p:'untested', k:'map_msaa', l:'Map multisampling', e:null, w:'now', r:'', c:['off','on'], a:'Multisampling of the map.' },
+{ p:'untested', k:'vrs_enabled', l:'Variable-rate shading', e:null, w:'now', r:'', c:['off','on'], a:'Variable-rate shading.' },
+{ p:'untested', k:'timecycle_quality', l:'Time-of-day quality', e:null, w:'now', r:'', c:['low','medium','high','ultra'], a:'Quality of the time-of-day effects.' },
+{ p:'untested', k:'manual_mip_bias', l:'Texture level bias', e:null, w:'now', r:'', c:['-2','-1','-0.5','0','0.5','1'], a:'Texture level bias added by hand (below 0 sharper, above 0 blurrier).' },
+];
+const LAUNCH_ONLY = [
+{ p:'untested', k:'resolution', l:'Resolution', e:'LARP_RESOLUTION', w:'start', r:'the title makes its window and back buffers at this size once, at start', c:['3840x2400','3840x2160','3440x1440','2560x1600','2560x1440','1920x1200','1920x1080','1680x1050','1664x936','1280x800','1280x720'], a:'Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).' },
+];
+
+/* Same grouping the real editor uses: Picture, HDR tuning (Picture keys
+   starting with "hdr"), Experimental (the Untested page). */
+const SETTINGS_GROUPS = [
+  { id: 'picture', title: 'Picture', sub: 'tested on this layer', open: true },
+  { id: 'hdr', title: 'HDR tuning', sub: 'only matters with HDR10 on', open: true },
+  { id: 'experimental', title: 'Experimental', sub: 'effect on this host not fully confirmed — change one at a time', open: false },
+];
+const groupOf = s => s.p === 'untested' ? 'experimental' : (s.k.startsWith('hdr') ? 'hdr' : 'picture');
+const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/* Display formatting for choice values: sentence case, with known acronyms
+   kept uppercase. The raw ini token lives in the option's value attribute,
+   so what gets written to settings.ini is untouched. */
+const ACRONYMS = { off: 'Off', on: 'On', dlss: 'DLSS', fsr: 'FSR', xess: 'XeSS', cas: 'CAS', rcas: 'RCAS' };
+const dispVal = t => ACRONYMS[t] || (t ? t[0].toUpperCase() + t.slice(1) : t);
+
+/* key -> chosen value; absent means Default (no line written to the file) */
+const pending = Object.create(null);
+
+function settingRow(s) {
+  const kv = document.createElement('div');
+  kv.className = 'kv' + (s.w === 'start' ? ' restart' : '');
+  kv.dataset.key = s.k;
+  if (s.r) kv.title = s.r;
+  kv.innerHTML =
+    `<span class="key">${esc(s.l)}${s.w === 'start' ? ' <span class="badge-restart">restart</span>' : ''}</span>` +
+    `<span class="val"></span><span class="about">${esc(s.a)}${s.e ? `<span class="env-line">Overridable via <span class="env-name">${s.e}</span></span>` : ''}</span>`;
+  const sel = document.createElement('select');
+  sel.innerHTML = '<option value="">Default</option>' + s.c.map(t => `<option value="${esc(t)}">${esc(dispVal(t))}</option>`).join('');
+  sel.addEventListener('change', () => {
+    if (sel.selectedIndex > 0) pending[s.k] = sel.options[sel.selectedIndex].value;
+    else delete pending[s.k];
+    refreshSettings();
+  });
+  kv.querySelector('.val').appendChild(sel);
+  ddify(sel);
+  return kv;
+}
+
+function renderGroups() {
+  const host = document.getElementById('settingsGroups');
+  host.innerHTML = '';
+  for (const g of SETTINGS_GROUPS) {
+    const rows = GAME_SETTINGS.filter(s => groupOf(s) === g.id);
+    if (!rows.length) continue;
+    const card = document.createElement('div');
+    card.className = 'card group-card' + (g.open ? '' : ' collapsed');
+    const head = document.createElement('div');
+    head.className = 'group-head clickable';
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-expanded', g.open ? 'true' : 'false');
+    head.innerHTML = `<span class="caret"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span><h3>${g.title}</h3><span class="muted group-sub">${g.sub}</span><span class="spacer"></span><span class="pill">${rows.length} Settings</span>`;
+    const toggleGroup = () => {
+      const collapsed = card.classList.toggle('collapsed');
+      head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    };
+    head.addEventListener('click', toggleGroup);
+    head.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleGroup(); }
+    });
+    const body = document.createElement('div');
+    body.className = 'group-body';
+    for (const s of rows) body.appendChild(settingRow(s));
+    card.appendChild(head);
+    card.appendChild(body);
+    host.appendChild(card);
+  }
+}
+
+function refreshSettings() {
+  const restarts = GAME_SETTINGS.filter(s => s.w === 'start' && pending[s.k] !== undefined);
+  const banner = document.getElementById('restartBanner');
+  if (restarts.length) {
+    banner.style.display = '';
+    banner.innerHTML = restarts.length === 1
+      ? `◆ &nbsp;<b>1 change needs</b> a game restart — it takes effect on the next launch.`
+      : `◆ &nbsp;<b>${restarts.length} changes need</b> a game restart — they take effect on the next launch.`;
+  } else {
+    banner.style.display = 'none';
+  }
+  const keys = Object.keys(pending);
+  let html = '<span class="sec">[ViceBench]</span>\n';
+  if (!keys.length) {
+    html += '<span class="muted">; every setting is at Default — nothing to write</span>';
+  } else {
+    html += '\n' + GAME_SETTINGS.filter(s => pending[s.k] !== undefined)
+      .map(s => `<span class="k">${s.k}</span>=<span class="v">${esc(pending[s.k])}</span>`).join('\n');
+  }
+  document.getElementById('iniPreview').innerHTML = html;
+}
+
+renderGroups();
+refreshSettings();
+
+const settingsSearch = document.getElementById('settingsSearch');
+settingsSearch.addEventListener('input', () => {
+  const q = settingsSearch.value.trim().toLowerCase();
+  document.querySelectorAll('#settingsGroups .kv').forEach(kv => {
+    const s = GAME_SETTINGS.find(x => x.k === kv.dataset.key);
+    const hit = !q || s.l.toLowerCase().includes(q) || s.k.includes(q) || s.a.toLowerCase().includes(q);
+    kv.style.display = hit ? '' : 'none';
+  });
+  document.querySelectorAll('#settingsGroups .group-card').forEach(card => {
+    const any = [...card.querySelectorAll('.kv')].some(kv => kv.style.display !== 'none');
+    card.style.display = any ? '' : 'none';
+  });
+  // empty-state slot when nothing matches
+  const anyGroup = [...document.querySelectorAll('#settingsGroups .group-card')].some(c => c.style.display !== 'none');
+  document.getElementById('settingsEmpty').hidden = anyGroup;
+});
+
+document.getElementById('settingsReset').addEventListener('click', () => {
+  for (const k of Object.keys(pending)) delete pending[k];
+  settingsSearch.value = '';
+  settingsSearch.dispatchEvent(new Event('input'));
+  renderGroups();
+  refreshSettings();
+  toast('All settings set back to Default — save to write the file.', 'info');
+});
+
+document.getElementById('settingsSave').addEventListener('click', () => {
+  const n = Object.keys(pending).length;
+  toast(n
+    ? `Saved ${n} override${n === 1 ? '' : 's'} to settings.ini. Changes marked "needs restart" apply next time VODKA launches.`
+    : 'Nothing to save — every setting is at Default.', 'info');
+});
+
+document.getElementById('copyIni').addEventListener('click', () => {
+  const text = document.getElementById('iniPreview').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  toast('settings.ini preview copied to clipboard.', 'info');
+});
+
+/* ---------------- folder picker (simulates the native dialog) ---------------- */
+const FS = {
+  'D:\\': [{ name: 'Games', dir: true }, { name: 'Tools', dir: true }, { name: 'Projects', dir: true }],
+  'D:\\Games': [{ name: 'VODKA', dir: true }, { name: 'LARPCity', dir: true }, { name: 'Steam', dir: true }],
+  'D:\\Games\\VODKA': [{ name: 'settings.ini', dir: false }, { name: 'vodka.exe', dir: false }, { name: 'scripts', dir: true }],
+  'D:\\Games\\VODKA\\scripts': [{ name: 'ViceBenchNatives.asi', dir: false }, { name: 'd3d9.log', dir: false }],
+  'D:\\Games\\LARPCity': [{ name: 'settings.ini', dir: false }, { name: 'Larpcity.exe', dir: false }],
+  'D:\\Tools': [{ name: 'PresentMon', dir: true }],
+  'D:\\Projects': [{ name: 'ViceBench', dir: true }],
+};
+const FOLDER_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const FILE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+
+const pickerOverlay = document.getElementById('pickerOverlay');
+let pickerTarget = null, pickerPath = 'D:\\';
+
+function renderPicker() {
+  document.getElementById('pickerCrumb').textContent = pickerPath;
+  const list = document.getElementById('pickerList');
+  list.innerHTML = '';
+  const entries = FS[pickerPath] || [];
+  if (!entries.length) list.innerHTML = '<div class="picker-item file">Empty folder</div>';
+  entries.forEach(e => {
+    const row = document.createElement('div');
+    row.className = 'picker-item ' + (e.dir ? 'dir' : 'file');
+    row.innerHTML = (e.dir ? FOLDER_SVG : FILE_SVG) + '<span>' + e.name + '</span>';
+    if (e.dir) {
+      row.addEventListener('click', () => { pickerPath = (pickerPath + '\\' + e.name).replace(/\\\\+/g, '\\'); renderPicker(); });
+      row.addEventListener('dblclick', () => confirmPicker());
+    }
+    list.appendChild(row);
+  });
+}
+function confirmPicker() {
+  if (pickerTarget) {
+    pickerTarget.value = pickerPath;
+    toast('Folder set to ' + pickerPath, 'info');
+  }
+  pickerOverlay.hidden = true;
+}
+document.querySelectorAll('[data-browse]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    pickerTarget = document.getElementById(btn.dataset.browse);
+    const v = pickerTarget.value.trim();
+    const parent = v.replace(/[\\/][^\\/]*$/, '');
+    pickerPath = FS[parent] ? parent : 'D:\\';
+    renderPicker();
+    pickerOverlay.hidden = false;
+  });
+});
+document.getElementById('pickerCancel').addEventListener('click', () => { pickerOverlay.hidden = true; });
+document.getElementById('pickerOpen').addEventListener('click', confirmPicker);
+pickerOverlay.addEventListener('click', e => { if (e.target === pickerOverlay) pickerOverlay.hidden = true; });
+
+/* initial demo state */
+renderDashChart(false);
+</script>
+</body>
+</html>

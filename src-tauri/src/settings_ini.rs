@@ -1,0 +1,585 @@
+//! Reads and writes the real `settings.ini` the game layer reads, using
+//! the registry of options the layer itself ships — so this editor can
+//! never write a key or value the layer wouldn't recognize.
+//!
+//! There are two registries, one per runner ([`Runner`]): VODKA's and
+//! LARPCity's, each a vendored, manually-synced snapshot of that repo's
+//! `crates/larp-game/src/settings.rs` (see [`crate::vendor`]). They have
+//! the same shape but different types and different option sets, so this
+//! module presents one runner-agnostic surface — [`SettingView`],
+//! [`ini_settings`], [`launch_only_settings`], [`load`], [`save`] — that
+//! dispatches to whichever registry the active runner ships. The UI only
+//! ever sees the view types.
+//!
+//! The file format: `key=value` lines, `;` or `#` start a comment (to end
+//! of line), `[section]` lines are ignored (cosmetic only), and a key
+//! that is absent simply means "use the layer's own default" — which is
+//! why saving never writes a line for a setting left at Default, and
+//! instead removes any existing line for it.
+//!
+//! LARPCity additionally renames some keys (its [`renamed_key`]): a file
+//! still carrying an old key loads under the current key, and saving
+//! drops the old line — the same thing the layer itself does.
+
+use std::{collections::BTreeMap, path::Path};
+
+use anyhow::{Context, Result};
+
+use crate::{
+    runner::Runner,
+    vendor::{larp_settings_registry, settings_registry},
+};
+
+/// The menu page a setting is grouped under — the common surface of the
+/// two vendored registries' own `Page` enums.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Picture,
+    Untested,
+}
+
+/// When a changed value reaches the picture — the common surface of the
+/// two vendored registries' own `When` enums.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    Now,
+    Reset,
+    Start(&'static str),
+}
+
+/// One value offered: its text in the file and the menu, and the number
+/// stored. Mirrors the registries' own `Choice`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Choice {
+    pub text: &'static str,
+    pub value: f64,
+}
+
+/// One option, as the editor sees it: the fields it draws, lifted out of
+/// whichever vendored registry the active runner ships. Owned (the two
+/// registries' own types differ, so there's no single static slice to
+/// hand out) but cheap — a few dozen settings, all `Copy` fields.
+#[derive(Clone, Debug)]
+pub struct SettingView {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub about: &'static str,
+    pub page: Page,
+    pub choices: Vec<Choice>,
+    pub when: When,
+    pub env: Option<&'static str>,
+}
+
+/// Only the settings that live in `settings.ini` at all. VODKA excludes
+/// the handful that are launch-time-only (Resolution, passed through
+/// `LARP_RESOLUTION` instead of written into the file); LARPCity's
+/// registry has no such exclusion — its own docs have people edit
+/// `resolution` in `settings.ini` directly, so every option it ships is
+/// a file setting there.
+pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
+    match runner {
+        Runner::Vodka => settings_registry::SETTINGS.iter().filter(|s| !s.at_launch()).map(vodka_view).collect(),
+        Runner::LarpCity => larp_settings_registry::SETTINGS.iter().map(larp_view).collect(),
+    }
+}
+
+/// Settings the layer passes at launch instead of writing to the file
+/// (VODKA's Resolution). Shown read-only in the editor with a note
+/// pointing at the launcher; empty for LARPCity, which has none.
+pub fn launch_only_settings(runner: Runner) -> Vec<SettingView> {
+    match runner {
+        Runner::Vodka => settings_registry::SETTINGS.iter().filter(|s| s.at_launch()).map(vodka_view).collect(),
+        Runner::LarpCity => Vec::new(),
+    }
+}
+
+fn vodka_view(s: &settings_registry::Setting) -> SettingView {
+    SettingView {
+        key: s.key,
+        label: s.label,
+        about: s.about,
+        page: match s.page {
+            settings_registry::Page::Picture => Page::Picture,
+            settings_registry::Page::Untested => Page::Untested,
+        },
+        choices: s.choices.iter().map(|c| Choice { text: c.text, value: c.value }).collect(),
+        when: match s.when {
+            settings_registry::When::Now => When::Now,
+            settings_registry::When::Reset => When::Reset,
+            settings_registry::When::Start(reason) => When::Start(reason),
+        },
+        env: s.env,
+    }
+}
+
+fn larp_view(s: &larp_settings_registry::Setting) -> SettingView {
+    SettingView {
+        key: s.key,
+        label: s.label,
+        about: s.about,
+        page: match s.page {
+            larp_settings_registry::Page::Picture => Page::Picture,
+            larp_settings_registry::Page::Untested => Page::Untested,
+        },
+        choices: s.choices.iter().map(|c| Choice { text: c.text, value: c.value }).collect(),
+        when: match s.when {
+            larp_settings_registry::When::Now => When::Now,
+            larp_settings_registry::When::Reset => When::Reset,
+            larp_settings_registry::When::Start(reason) => When::Start(reason),
+        },
+        env: s.env,
+    }
+}
+
+pub type Values = BTreeMap<String, String>;
+
+fn parsed_entry(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with([';', '#', '[']) {
+        return None;
+    }
+    let (key, value) = line.split_once('=')?;
+    let value = value.split([';', '#']).next()?.trim();
+    Some((key.trim(), value))
+}
+
+/// Whether a value means "no override" (the layer's own default). VODKA's
+/// registry carries this rule itself (its launcher writes `auto` for the
+/// profile-dependent upscaler default); LARPCity's is just `default`.
+fn is_default_value(runner: Runner, key: &str, value: &str) -> bool {
+    match runner {
+        Runner::Vodka => settings_registry::SETTINGS
+            .iter()
+            .find(|s| s.key == key)
+            .is_some_and(|s| s.is_default_value(value)),
+        Runner::LarpCity => value.eq_ignore_ascii_case("default"),
+    }
+}
+
+/// The current key a file's key resolves to: LARPCity renames some keys
+/// (an old key still loads, under the current one); every other key — and
+/// all of VODKA's — resolves to itself.
+fn resolved_key(runner: Runner, key: &str) -> &str {
+    match runner {
+        Runner::Vodka => key,
+        Runner::LarpCity => larp_settings_registry::renamed_key(key).unwrap_or(key),
+    }
+}
+
+/// The text of the choice `value` names, if it names one (case-insensitively
+/// by text, or numerically within a hair), or `None` when it names none.
+fn matched_choice(choices: &[Choice], value: &str) -> Option<&'static str> {
+    choices
+        .iter()
+        .find(|choice| choice.text.eq_ignore_ascii_case(value))
+        .or_else(|| {
+            let number: f64 = value.parse().ok()?;
+            choices.iter().find(|choice| (choice.value - number).abs() < 1e-4)
+        })
+        .map(|c| c.text)
+}
+
+/// Reads whatever lines in the file match a known, non-launch-only
+/// setting key with a value that setting actually offers. Unknown keys,
+/// malformed lines, and launch-only keys are silently skipped — they are
+/// either foreign/future content or none of this editor's business. A
+/// LARPCity file still carrying a renamed (old) key loads under the
+/// current key.
+pub fn load(runner: Runner, path: &Path) -> Result<Values> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Values::new()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let settings = ini_settings(runner);
+    let mut values = Values::new();
+    for (key, raw_value) in text.trim_start_matches('\u{feff}').lines().filter_map(parsed_entry) {
+        let key = resolved_key(runner, key);
+        let Some(setting) = settings.iter().find(|s| s.key == key) else { continue };
+        if is_default_value(runner, key, raw_value) {
+            continue; // Default: no override.
+        }
+        if let Some(resolved) = matched_choice(&setting.choices, raw_value) {
+            values.insert(key.to_string(), resolved.to_string());
+        }
+    }
+    Ok(values)
+}
+
+/// Writes `values` back into the file at `path`, touching only the lines
+/// for settings this editor manages. Every other line (foreign keys,
+/// section headers, comments, blank lines) is preserved byte-for-byte and
+/// in its original position. A setting present in `values` gets its line
+/// updated in place if one already exists, or appended under a generated
+/// `[ViceBench]` section if not. A managed setting absent from `values`
+/// has its existing line removed when that line is at Default or names one
+/// of the setting's choices (the user removed it — Reset to Default),
+/// matching the engine's own rule that a missing key means "use the
+/// default". A managed setting absent from `values` whose line names no
+/// choice — an unrecognized/custom value the dropdowns can't represent —
+/// is preserved byte-for-byte rather than destroyed (see [`load`], which
+/// skips such values, so they never reach `values`).
+///
+/// For LARPCity, a line carrying a renamed (old) key is always dropped:
+/// its value has been folded into the current key's line (see [`load`]),
+/// which is exactly what the layer itself does when it re-saves.
+pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+
+    let settings = ini_settings(runner);
+    let managed_keys: std::collections::HashSet<&str> = settings.iter().map(|s| s.key).collect();
+    let renamed_away: std::collections::HashSet<&str> = match runner {
+        Runner::Vodka => std::collections::HashSet::new(),
+        Runner::LarpCity => larp_settings_registry::RENAMED_KEYS.iter().map(|&(old, _)| old).collect(),
+    };
+    let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut lines: Vec<String> = Vec::new();
+
+    for line in existing.trim_start_matches('\u{feff}').lines() {
+        match parsed_entry(line) {
+            Some((key, _)) if renamed_away.contains(key) => {
+                // A renamed-away key: dropped, its value lives under the
+                // current key (handled below / appended if needed).
+            }
+            Some((key, raw_value)) if managed_keys.contains(key) => {
+                if let Some(new_value) = values.get(key) {
+                    lines.push(format!("{key}={new_value}"));
+                    written.insert(key.to_string());
+                } else if is_default_value(runner, key, raw_value)
+                    || settings.iter().any(|s| s.key == key && matched_choice(&s.choices, raw_value).is_some())
+                {
+                    // At Default, or a value that names one of the setting's
+                    // choices but is absent from `values` — i.e. the user
+                    // removed it (Reset to Default). Drop the line; the engine
+                    // treats a missing key as "use the default".
+                } else {
+                    // Not Default and names no choice: an unrecognized/custom
+                    // value (a mod's setting, a future value) this editor's
+                    // dropdowns can't represent. `load` skipped it, so it never
+                    // reached `values` — dropping it here would silently destroy
+                    // data the user never asked to change. Preserve it
+                    // byte-for-byte instead.
+                    lines.push(line.to_string());
+                }
+            }
+            _ => lines.push(line.to_string()),
+        }
+    }
+
+    let remaining: Vec<_> = values.iter().filter(|(k, _)| !written.contains(k.as_str())).collect();
+    if !remaining.is_empty() {
+        if !lines.is_empty() && !lines.last().is_some_and(|l| l.trim().is_empty()) {
+            lines.push(String::new());
+        }
+        lines.push("[ViceBench]".to_string());
+        for (key, value) in remaining {
+            lines.push(format!("{key}={value}"));
+        }
+    }
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("ini.vicebench-tmp");
+    std::fs::write(&tmp, lines.join("\r\n") + "\r\n").with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vodka_round_trips_through_a_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(&path, "; a user comment\n[Settings]\nhdr=on\nunknown_future_key=7\n").unwrap();
+
+        let mut values = load(Runner::Vodka, &path).unwrap();
+        assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
+
+        values.insert("display_mode".into(), "windowed".into());
+        values.remove("hdr");
+        save(Runner::Vodka, &path, &values).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("; a user comment"));
+        assert!(text.contains("unknown_future_key=7"));
+        assert!(!text.contains("hdr="));
+        assert!(text.contains("display_mode=windowed"));
+    }
+
+    #[test]
+    fn larp_city_round_trips_through_a_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(&path, "; a user comment\n[Settings]\nhdr=on\nunknown_future_key=7\n").unwrap();
+
+        let mut values = load(Runner::LarpCity, &path).unwrap();
+        assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
+
+        values.insert("frame_rate".into(), "30".into());
+        values.remove("hdr");
+        save(Runner::LarpCity, &path, &values).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("; a user comment"));
+        assert!(text.contains("unknown_future_key=7"));
+        assert!(!text.contains("hdr="));
+        assert!(text.contains("frame_rate=30"));
+    }
+
+    #[test]
+    fn larp_city_renamed_keys_load_under_the_current_key_and_save_drops_the_old_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        // `lod_scale` is a renamed-away key; its current key is
+        // `object_detail_distance`.
+        std::fs::write(&path, "lod_scale=0.5\n").unwrap();
+
+        let values = load(Runner::LarpCity, &path).unwrap();
+        assert_eq!(values.get("object_detail_distance").map(String::as_str), Some("0.5"));
+
+        save(Runner::LarpCity, &path, &values).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("lod_scale="));
+        assert!(text.contains("object_detail_distance=0.5"));
+    }
+
+    #[test]
+    fn a_value_that_names_no_choice_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(&path, "hdr=on\nnot_a_real_choice=banana\n").unwrap();
+
+        let values = load(Runner::Vodka, &path).unwrap();
+        assert_eq!(values.len(), 1);
+        assert!(values.contains_key("hdr"));
+    }
+
+    #[test]
+    fn an_unrecognized_value_on_a_managed_key_survives_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        // `hdr` is a managed setting whose choices are only "off"/"on";
+        // "banana" names neither, so `load` skips it and it never reaches
+        // `values` — exactly the custom/mod value M4 is about.
+        std::fs::write(&path, "hdr=banana\n").unwrap();
+
+        let values = load(Runner::Vodka, &path).unwrap();
+        assert!(values.is_empty(), "an unrecognized value must not load");
+
+        // Saving without touching `hdr` must preserve the custom value: the
+        // editor can't represent it in its dropdowns, so dropping it would
+        // silently destroy data the user never asked to change.
+        save(Runner::Vodka, &path, &values).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.lines().any(|l| l.trim() == "hdr=banana"),
+            "unrecognized value must be preserved, got {text:?}"
+        );
+    }
+
+    // ── Dropdown → settings.ini end-to-end verification ──────────────────
+    //
+    // The Game-settings tab renders one themed dropdown per setting whose
+    // option values are the RAW `Choice.text`; picking one stages that text via
+    // `set_setting_pending`, and "Save settings.ini" writes the pending map.
+    // These tests mirror that exact flow for every setting × every choice on
+    // both runners, proving the written file carries the raw token (never the
+    // numeric `Choice.value`) and reads back unchanged.
+
+    /// Every choice of every setting must be dropdown-safe: non-empty, unique
+    /// within its setting, and free of characters that would break an ini line.
+    fn assert_registry_is_dropdown_safe(runner: Runner) {
+        for s in ini_settings(runner) {
+            assert!(!s.choices.is_empty(), "{} ships no choices", s.key);
+            let mut seen = std::collections::HashSet::new();
+            for c in &s.choices {
+                assert!(!c.text.is_empty(), "{} has an empty choice text", s.key);
+                assert!(
+                    seen.insert(c.text),
+                    "{} has duplicate choice text {:?}",
+                    s.key,
+                    c.text
+                );
+                assert!(
+                    !c.text.contains(['=', ';', '#', '\n', '\r']),
+                    "{} choice {:?} would corrupt the ini line",
+                    s.key,
+                    c.text
+                );
+            }
+        }
+    }
+
+    /// Stage one choice's raw text (exactly what the dropdown sends), save, and
+    /// assert the file carries `key=text` — and, when the numeric value renders
+    /// differently, does NOT carry the value. Then `load` must read it back.
+    fn assert_choice_writes_raw_text(runner: Runner, path: &Path, key: &str, choice: &Choice) {
+        std::fs::write(path, "").unwrap();
+        let mut pending = Values::new();
+        pending.insert(key.to_string(), choice.text.to_string());
+        save(runner, path, &pending).unwrap();
+
+        let text = std::fs::read_to_string(path).unwrap();
+        // Compare whole trimmed lines, not substrings: a value like `1` is a
+        // prefix of `100%`, so a substring check would false-alarm.
+        let has_line = |want: &str| text.lines().any(|l| l.trim() == want);
+        let text_line = format!("{key}={}", choice.text);
+        assert!(
+            has_line(&text_line),
+            "{}: expected exact line `{text_line}` in file, got {text:?}",
+            runner.display_name()
+        );
+
+        // Guard the text-vs-value bug: if the numeric value renders as a
+        // different string, the file must not carry that value as its own line.
+        let value_line = format!("{key}={}", choice.value);
+        if value_line != text_line {
+            assert!(
+                !has_line(&value_line),
+                "{}: wrote numeric value `{value_line}` instead of raw text `{text_line}`",
+                runner.display_name()
+            );
+        }
+
+        // Round-trip: the app must read the same raw token back.
+        let loaded = load(runner, path).unwrap();
+        assert_eq!(
+            loaded.get(key).map(String::as_str),
+            Some(choice.text),
+            "{}: load returned {:?}, expected {:?}",
+            runner.display_name(),
+            loaded.get(key),
+            choice.text
+        );
+    }
+
+    #[test]
+    fn every_dropdown_choice_writes_its_raw_text_to_the_file() {
+        for runner in [Runner::Vodka, Runner::LarpCity] {
+            assert_registry_is_dropdown_safe(runner);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.ini");
+            for s in ini_settings(runner) {
+                for c in &s.choices {
+                    assert_choice_writes_raw_text(runner, &path, s.key, c);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn choosing_default_writes_no_line_for_that_setting() {
+        for runner in [Runner::Vodka, Runner::LarpCity] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.ini");
+            for s in ini_settings(runner) {
+                // An empty token removes the key from the pending map, so save
+                // must leave no line for it (the engine reads a missing key as
+                // "use the default").
+                std::fs::write(&path, "").unwrap();
+                save(runner, &path, &Values::new()).unwrap();
+                let text = std::fs::read_to_string(&path).unwrap();
+                assert!(
+                    !text.contains(&format!("{}=", s.key)),
+                    "{}: Default wrote a line for {}, got {text:?}",
+                    runner.display_name(),
+                    s.key
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn editing_one_dropdown_preserves_the_rest_of_the_initial_file() {
+        // The "initial file" scenario: a settings.ini the game already wrote,
+        // with comments, a foreign key, and two existing settings. Change one
+        // dropdown and save; the change lands, the others and the foreign
+        // content survive byte-for-byte.
+        for runner in [Runner::Vodka, Runner::LarpCity] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.ini");
+            let settings = ini_settings(runner);
+
+            // A choice the engine does NOT treat as Default, so `load` keeps it.
+            let non_default = |s: &SettingView| -> Option<&'static str> {
+                s.choices
+                    .iter()
+                    .find(|c| !is_default_value(runner, s.key, c.text))
+                    .map(|c| c.text)
+            };
+            // `a` needs two choices so a real change is possible; `b` just needs
+            // a non-default choice to sit untouched in the file.
+            let a = settings
+                .iter()
+                .find(|s| non_default(s).is_some() && s.choices.len() >= 2)
+                .expect("need a setting with a non-default choice and 2+ options");
+            let b = settings
+                .iter()
+                .find(|s| s.key != a.key && non_default(s).is_some())
+                .expect("need two such settings");
+            let a_text = non_default(a).unwrap();
+            let b_text = non_default(b).unwrap();
+
+            std::fs::write(
+                &path,
+                format!(
+                    "; user comment\r\n[Settings]\r\n{}={}\r\n{}={}\r\nsome_future_key=42\r\n",
+                    a.key, a_text, b.key, b_text
+                ),
+            )
+            .unwrap();
+
+            // Load the initial file (what the app does on open), then stage a
+            // change to `a` only — exactly one dropdown picking a new option.
+            let mut pending = load(runner, &path).unwrap();
+            assert_eq!(pending.get(a.key).map(String::as_str), Some(a_text));
+            assert_eq!(pending.get(b.key).map(String::as_str), Some(b_text));
+            let new_a = a
+                .choices
+                .iter()
+                .find(|c| c.text != a_text)
+                .map(|c| c.text)
+                .expect("`a` has 2+ choices, so a different one exists");
+            pending.insert(a.key.to_string(), new_a.to_string());
+            save(runner, &path, &pending).unwrap();
+
+            let text = std::fs::read_to_string(&path).unwrap();
+            // Whole trimmed lines, not substrings (a value can be a prefix of
+            // another, e.g. `1` inside `100%`).
+            let has_line = |want: &str| text.lines().any(|l| l.trim() == want);
+            assert!(
+                has_line(&format!("{}={}", a.key, new_a)),
+                "{}: changed {} not applied, got {text:?}",
+                runner.display_name(),
+                a.key
+            );
+            assert!(
+                has_line(&format!("{}={}", b.key, b_text)),
+                "{}: untouched {} lost, got {text:?}",
+                runner.display_name(),
+                b.key
+            );
+            assert!(
+                has_line("; user comment") && has_line("some_future_key=42"),
+                "{}: foreign content lost, got {text:?}",
+                runner.display_name()
+            );
+            assert!(
+                !has_line(&format!("{}={}", a.key, a_text)),
+                "{}: stale {} value survived, got {text:?}",
+                runner.display_name(),
+                a.key
+            );
+        }
+    }
+}

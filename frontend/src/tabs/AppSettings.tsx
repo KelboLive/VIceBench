@@ -1,0 +1,562 @@
+/**
+ * App settings — the React port of the egui `ui/app_settings.rs` tab.
+ *
+ * Cards: hardware snapshot, runner pick, configurable paths, frame timing &
+ * hitches / run defaults, then a save subbar. Everything except the runner
+ * pick is edited in a LOCAL copy of `AppConfig` (Browse dialogs and inputs
+ * mutate the copy); "Save App Settings" sends the whole copy in one
+ * `save_app_config` call, which replicates the old `apply_and_save`
+ * sequence on the backend (re-resolve the layer, persist, re-probe, reload
+ * settings.ini, notify). The runner pick is the one field applied
+ * immediately via `set_runner_pick`.
+ *
+ * Uses only existing globals.css classes (`.card`, `.kv`, `.path-wrap`,
+ * `.statgrid`, `.tile`, `.btn`, `.subbar`, `.meta-fine`, `.dd` via the
+ * themed Dropdown) — no new CSS, no native `<select>`, no jarring motion.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
+import {
+  api,
+  type AdapterRow,
+  type AppConfig,
+  type AppState,
+  type FrameSourceKind,
+  type Runner,
+} from '../lib/api';
+import { useStore } from '../state';
+import { Dropdown, type DDOption } from '../components/Dropdown';
+import { mbToGb } from '../lib/format';
+
+// ── Row primitives (existing `.kv` grid: key / val / about) ──────────────
+
+/** A path field: text input + a "Browse…" button inside `.path-wrap`. */
+function PathRow(props: {
+  label: string;
+  about: string;
+  value: string;
+  placeholder?: string;
+  onInput: (value: string) => void;
+  onBrowse: () => void;
+}): ReactElement {
+  return (
+    <div className="kv">
+      <span className="key">{props.label}</span>
+      <span className="val">
+        <span className="path-wrap">
+          <input
+            type="text"
+            value={props.value}
+            placeholder={props.placeholder}
+            onChange={e => props.onInput(e.target.value)}
+          />
+          <button type="button" className="btn small ghost" onClick={props.onBrowse}>
+            Browse…
+          </button>
+        </span>
+      </span>
+      <span className="about">{props.about}</span>
+    </div>
+  );
+}
+
+/**
+ * A numeric field with a unit suffix (`.meta-fine`), clamped to its range.
+ *
+ * The raw text lives in local state so typing is never clamped mid-keystroke
+ * (e.g. "0.5" in a min-1 field, or clearing the field to retype). The parsed +
+ * clamped number is committed on blur or Enter; an empty/invalid draft reverts
+ * to the last committed value. Re-syncs from the prop when the committed value
+ * changes from outside (a config refresh) — safe because AppSettings only
+ * re-seeds `draft` when there are no unsaved edits (`dirty` ref).
+ */
+function NumberRow(props: {
+  label: string;
+  about: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  suffix: string;
+  onInput: (value: number) => void;
+}): ReactElement {
+  const [draft, setDraft] = useState(() => String(props.value));
+  // Re-sync the text when the committed value changes externally.
+  useEffect(() => {
+    setDraft(String(props.value));
+  }, [props.value]);
+
+  const commit = () => {
+    const text = draft.trim();
+    if (text === '') {
+      setDraft(String(props.value)); // empty → revert to last committed value
+      return;
+    }
+    const n = Number(text);
+    if (!Number.isFinite(n)) {
+      setDraft(String(props.value)); // invalid → revert
+      return;
+    }
+    const clamped = Math.min(props.max, Math.max(props.min, n));
+    setDraft(String(clamped));
+    props.onInput(clamped);
+  };
+
+  return (
+    <div className="kv">
+      <span className="key">{props.label}</span>
+      <span className="val">
+        <span className="path-wrap">
+          <input
+            type="number"
+            value={draft}
+            min={props.min}
+            max={props.max}
+            step={props.step}
+            style={{ maxWidth: 150 }}
+            onChange={e => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={e => {
+              if (e.key === 'Enter') commit();
+            }}
+          />
+          <span className="meta-fine">{props.suffix}</span>
+        </span>
+      </span>
+      <span className="about">{props.about}</span>
+    </div>
+  );
+}
+
+/** A plain text field (no browse) — used for the PresentMon command and hotkey. */
+function TextRow(props: {
+  label: string;
+  about: string;
+  value: string;
+  placeholder?: string;
+  onInput: (value: string) => void;
+}): ReactElement {
+  return (
+    <div className="kv">
+      <span className="key">{props.label}</span>
+      <span className="val">
+        <input
+          type="text"
+          value={props.value}
+          placeholder={props.placeholder}
+          onChange={e => props.onInput(e.target.value)}
+        />
+      </span>
+      <span className="about">{props.about}</span>
+    </div>
+  );
+}
+
+export function AppSettings() {
+  const { state, applyState, pushToast } = useStore();
+
+  // Local editable copy of the config. Seeded from `state.config`; re-synced
+  // when the backend config changes — unless the user has unsaved edits, in
+  // which case the copy wins so Browse/input work isn't clobbered.
+  const [draft, setDraft] = useState<AppConfig | null>(() => state?.config ?? null);
+  const [adapters, setAdapters] = useState<AdapterRow[]>([]);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const dirty = useRef(false);
+
+  // GPU adapter list for the VRAM adapter picker (loaded once).
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listAdapters()
+      .then(adapters => {
+        if (!cancelled) setAdapters(adapters);
+      })
+      .catch(err => {
+        // Command-level `Err` never reaches the telemetry toast slot, so
+        // surface it here or the picker silently stays empty.
+        console.error('list_adapters failed', err);
+        if (!cancelled) pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pushToast]);
+
+  // Re-sync the editable copy when the backend config changes.
+  const config = state?.config ?? null;
+  useEffect(() => {
+    if (config === null) return;
+    setDraft(prev => (prev === null || !dirty.current ? config : prev));
+  }, [config]);
+
+  const patch = useCallback((partial: Partial<AppConfig>) => {
+    dirty.current = true;
+    setDraft(prev => (prev ? { ...prev, ...partial } : prev));
+  }, []);
+
+  /** Run one mutation command, then apply the fresh AppState it returns. */
+  const run = useCallback(
+    async (fn: () => Promise<AppState>): Promise<boolean> => {
+      // Synchronous re-entry guard: the `busy` state lags a click by a render,
+      // so a second click in the same frame would slip past it. The ref flips on
+      // immediately, so only the first click proceeds.
+      if (busyRef.current) return false;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        applyState(await fn());
+        return true;
+      } catch (err) {
+        // Command-level `Err` rejects `invoke` and never reaches the telemetry
+        // toast slot, so surface it here — otherwise the failure is silent.
+        console.error('App settings command failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+        return false;
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [applyState, pushToast],
+  );
+
+  if (state === null || draft === null) return null;
+
+  const hw = state.hardware;
+  const autoName =
+    state.runner.auto !== null
+      ? state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? null
+      : null;
+
+  const runnerOptions: DDOption[] = [
+    { value: '', label: 'Auto-detect' },
+    ...state.runner.options.map(o => ({ value: o.id, label: o.display_name })),
+  ];
+
+  const adapterOptions: DDOption[] =
+    adapters.length > 0
+      ? adapters.map(a => ({ value: String(a.index), label: `${a.name} (${a.dedicated_vram_mb} MB)` }))
+      : [{ value: String(draft.vram_adapter_index), label: 'Default adapter' }];
+
+  // The frame source has no setter command — the backend derives it from
+  // whether the PresentMon exe is set (metrics.rs `ensure_frame_source`).
+  // The dropdown reflects the DRAFT config so clearing the exe shows up
+  // immediately: choosing "Window caption" clears the exe, and choosing
+  // "PresentMon" with no exe set is a no-op (the about text points at the
+  // Paths card).
+  const frameSource: FrameSourceKind =
+    draft.presentmon_exe !== null && draft.presentmon_exe.trim() !== '' ? 'PresentMon' : 'WindowCaption';
+
+  const pickFolderInto = (set: (value: string) => void) => {
+    void api
+      .pickFolder()
+      .then(p => {
+        if (p !== null) set(p);
+      })
+      .catch(err => console.error('pick_folder failed', err));
+  };
+
+  const pickFileInto = (set: (value: string) => void) => {
+    void api
+      .pickFile()
+      .then(p => {
+        if (p !== null) set(p);
+      })
+      .catch(err => console.error('pick_file failed', err));
+  };
+
+  const onSave = () => {
+    // Synchronous re-entry guard (same rationale as `run`): a double-click on
+    // Save must not fire `save_app_config` twice before `busy` re-renders.
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    const hotkey = draft.recording_hotkey;
+    const next: AppConfig = {
+      ...draft,
+      // The runner pick is applied immediately by `set_runner_pick`, so the
+      // store is the source of truth for it (the draft copy may lag).
+      runner: state.runner.pick,
+      // Empty hotkey text disables it (egui: `then_some`).
+      recording_hotkey: hotkey !== null && hotkey.trim() !== '' ? hotkey : null,
+    };
+    api
+      .saveAppConfig(next)
+      .then(fresh => {
+        applyState(fresh);
+        setDraft(fresh.config);
+        dirty.current = false;
+      })
+      .catch(err => console.error('save_app_config failed', err))
+      .finally(() => {
+        busyRef.current = false;
+        setBusy(false);
+      });
+  };
+
+  return (
+    <>
+      {/* ── Hardware ─────────────────────────────────────────────────── */}
+      <div className="card">
+        <div className="row">
+          <h3 style={{ margin: 0 }}>Your hardware</h3>
+          <span className="spacer" />
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy}
+            onClick={() => void run(() => api.refreshHardware())}
+          >
+            Refresh
+          </button>
+        </div>
+        <p className="desc" style={{ marginTop: 6 }}>
+          Recorded with every benchmark run so results stay comparable across machines.
+        </p>
+        <div className="statgrid" style={{ marginTop: 12, marginBottom: 0 }}>
+          <div className="tile">
+            <div className="label">CPU</div>
+            <div className="value" style={{ fontSize: 16 }}>{hw.cpu_name}</div>
+          </div>
+          <div className="tile">
+            <div className="label">GPU</div>
+            <div className="value" style={{ fontSize: 16 }}>
+              {hw.gpu_name} · {Math.round(mbToGb(hw.gpu_vram_total_mb))} GB
+            </div>
+          </div>
+          <div className="tile">
+            <div className="label">RAM</div>
+            <div className="value" style={{ fontSize: 16 }}>{Math.round(mbToGb(hw.ram_total_mb))} GB</div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Runner ───────────────────────────────────────────────────── */}
+      <div className="card">
+        <h3>Runner</h3>
+        <p className="desc" style={{ marginBottom: 10 }}>
+          Which compatibility layer to benchmark. Auto-detect picks VODKA or LARPCity from the folder you point at.
+        </p>
+        <div className="kv">
+          <span className="key">Runner</span>
+          <span className="val">
+            <Dropdown
+              value={state.runner.pick ?? ''}
+              options={runnerOptions}
+              disabled={busy}
+              ariaLabel="Runner"
+              onChange={v => void run(() => api.setRunnerPick(v === '' ? null : (v as Runner)))}
+            />
+          </span>
+          <span className="about">
+            {autoName !== null ? `Detected: ${autoName}` : 'No layer detected yet — point ViceBench at a folder in Paths.'}
+          </span>
+        </div>
+      </div>
+
+      {/* ── Paths ────────────────────────────────────────────────────── */}
+      <div className="card">
+        <h3>Paths</h3>
+        <PathRow
+          label="VODKA folder"
+          about="Where vodka.exe lives. Used to auto-find settings.ini and, on a git checkout, tag each run with its commit."
+          value={draft.vodka_root ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ vodka_root: v === '' ? null : v })}
+          onBrowse={() => pickFolderInto(v => patch({ vodka_root: v }))}
+        />
+        <PathRow
+          label="LARPCity folder"
+          about="The Larp folder whose bin\\larp.exe is the runtime. Used to auto-find settings.ini and tag runs with its commit."
+          value={draft.larp_root ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ larp_root: v === '' ? null : v })}
+          onBrowse={() => pickFolderInto(v => patch({ larp_root: v }))}
+        />
+        <PathRow
+          label="ViceBenchNatives plugin dir"
+          about="Optional — where ViceBenchNatives.asi loads from, letting scenes auto-apply their starting position/weather/wanted level."
+          value={draft.vicehook_plugin_dir ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ vicehook_plugin_dir: v === '' ? null : v })}
+          onBrowse={() => pickFolderInto(v => patch({ vicehook_plugin_dir: v }))}
+        />
+        <PathRow
+          label="Kerosene addon dir"
+          about="Optional — where ViceBenchControl.asi writes from, for capturing and respawning a Kerosene-spawned vehicle."
+          value={draft.kerosene_addon_dir ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ kerosene_addon_dir: v === '' ? null : v })}
+          onBrowse={() => pickFolderInto(v => patch({ kerosene_addon_dir: v }))}
+        />
+        <PathRow
+          label="Target exe"
+          about="The process name ViceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
+          value={draft.target_exe}
+          onInput={v => patch({ target_exe: v })}
+          onBrowse={() => pickFileInto(v => patch({ target_exe: v.split(/[/\\]/).pop() ?? v }))}
+        />
+        <PathRow
+          label="settings.ini override"
+          about="Leave unset to use the active layer's folder. Set this only if settings.ini lives somewhere the layer doesn't look."
+          value={draft.settings_ini_override ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ settings_ini_override: v === '' ? null : v })}
+          onBrowse={() => pickFileInto(v => patch({ settings_ini_override: v }))}
+        />
+        <PathRow
+          label="PresentMon exe"
+          about="Optional — Intel's PresentMon for a fine-grained per-present frame timeline. Left unset, the window caption is used."
+          value={draft.presentmon_exe ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ presentmon_exe: v === '' ? null : v })}
+          onBrowse={() => pickFileInto(v => patch({ presentmon_exe: v }))}
+        />
+        <TextRow
+          label="PresentMon template"
+          about="How PresentMon is launched; {exe}, {pid} and {out} are filled in automatically."
+          value={draft.presentmon_template}
+          onInput={v => patch({ presentmon_template: v })}
+        />
+        <PathRow
+          label="Output dir"
+          about="Where each run's run.json, samples.csv and hitches.csv are saved. Relative paths resolve next to the tool."
+          value={draft.output_dir}
+          onInput={v => patch({ output_dir: v })}
+          onBrowse={() => pickFolderInto(v => patch({ output_dir: v }))}
+        />
+        <PathRow
+          label="Scenes dir"
+          about="Where recorded input macros (Scenes tab) are saved. Relative paths resolve next to the tool."
+          value={draft.scenes_dir}
+          onInput={v => patch({ scenes_dir: v })}
+          onBrowse={() => pickFolderInto(v => patch({ scenes_dir: v }))}
+        />
+        <PathRow
+          label="Reference scenes dir"
+          about="Where bundled reference scenes are looked for when installing the reference scene pack."
+          value={draft.reference_scenes_dir}
+          onInput={v => patch({ reference_scenes_dir: v })}
+          onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
+        />
+      </div>
+
+      {/* ── Frame timing & hitches / run defaults ────────────────────── */}
+      <div className="card">
+        <h3>Frame timing &amp; hitches</h3>
+        <div className="kv">
+          <span className="key">Frame source</span>
+          <span className="val">
+            <Dropdown
+              value={frameSource}
+              options={[
+                { value: 'PresentMon', label: 'PresentMon (per-present)' },
+                { value: 'WindowCaption', label: 'Window caption (coarse)' },
+              ]}
+              ariaLabel="Frame source"
+              onChange={v => {
+                if (v === 'WindowCaption') patch({ presentmon_exe: null });
+              }}
+            />
+          </span>
+          <span className="about">
+            How frame times are captured. PresentMon needs its executable set in Paths; without it, the window caption is used.
+          </span>
+        </div>
+        <NumberRow
+          label="Hitch multiplier"
+          about="A frame this many times the rolling median frame time counts as a hitch."
+          value={draft.hitch_multiplier}
+          min={1.1}
+          max={10}
+          step={0.1}
+          suffix="× Median"
+          onInput={v => patch({ hitch_multiplier: v })}
+        />
+        <NumberRow
+          label="Hitch floor"
+          about="A frame is never called a hitch if it's faster than this, however it compares to recent frames."
+          value={draft.hitch_floor_ms}
+          min={1}
+          max={200}
+          step={0.5}
+          suffix="ms"
+          onInput={v => patch({ hitch_floor_ms: v })}
+        />
+        <NumberRow
+          label="Benchmark duration"
+          about="How long a run lasts by default (also editable per run on the Dashboard)."
+          value={Math.min(60, Math.max(1, Math.round(draft.benchmark_duration_s / 60)))}
+          min={1}
+          max={60}
+          step={1}
+          suffix="min"
+          onInput={v => patch({ benchmark_duration_s: v * 60 })}
+        />
+        <NumberRow
+          label="Pre-roll"
+          about="Pause after Start benchmark, before the recorded scene begins replaying — time to let the game load."
+          value={draft.pre_roll_s}
+          min={0}
+          max={30}
+          step={0.5}
+          suffix="s"
+          onInput={v => patch({ pre_roll_s: v })}
+        />
+        <NumberRow
+          label="Mid-recording idle trim"
+          about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
+          value={draft.mid_recording_idle_trim_s}
+          min={0}
+          max={30}
+          step={0.5}
+          suffix="s"
+          onInput={v => patch({ mid_recording_idle_trim_s: v })}
+        />
+        <div className="kv">
+          <span className="key">Loop the scene to fill the duration</span>
+          <span className="val">
+            <input
+              type="checkbox"
+              aria-label="Loop the scene to fill the duration"
+              checked={draft.loop_scene_to_fill_duration}
+              onChange={e => patch({ loop_scene_to_fill_duration: e.target.checked })}
+            />
+          </span>
+          <span className="about">
+            If the recorded scene is shorter than the duration, repeat it from the start until the duration is reached.
+          </span>
+        </div>
+        <div className="kv">
+          <span className="key">GPU for VRAM readings</span>
+          <span className="val">
+            <Dropdown
+              value={String(draft.vram_adapter_index)}
+              options={adapterOptions}
+              ariaLabel="GPU for VRAM readings"
+              onChange={v => patch({ vram_adapter_index: Number(v) })}
+            />
+          </span>
+          <span className="about">Which graphics adapter's memory use is shown and recorded. Matters on a multi-GPU machine.</span>
+        </div>
+        <TextRow
+          label="Recording hotkey"
+          about="Starts or stops a Scenes recording from anywhere, without switching focus. Clear the box to disable it."
+          value={draft.recording_hotkey ?? ''}
+          placeholder="e.g. F10"
+          onInput={v => patch({ recording_hotkey: v })}
+        />
+      </div>
+
+      {/* ── Save ─────────────────────────────────────────────────────── */}
+      <div className="subbar">
+        <span className="meta-fine">Stored in your ViceBench config — the next benchmark run picks changes up.</span>
+        <span className="spacer" />
+        <button type="button" className="btn teal" disabled={busy} onClick={onSave}>
+          Save App Settings
+        </button>
+      </div>
+    </>
+ );
+}

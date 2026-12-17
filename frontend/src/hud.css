@@ -1,0 +1,185 @@
+/* ViceBench HUD overlay — fully self-contained.
+   Deliberately does NOT import globals.css; the palette below is hardcoded
+   from the :root tokens so this small window stands on its own. */
+
+:root {
+  --hud-bg: #0a0712;       /* near-black violet background */
+  --hud-card: #140d1c;
+  --hud-border: #2a1f38;
+  --hud-tile: #181022;
+  --hud-text: #f4eeff;
+  --hud-muted: #8a8296;
+  --hud-accent: #4fe8d3;   /* teal */
+  --hud-accent2: #e35fc0;  /* magenta */
+  --hud-good: #39d988;
+  --hud-warn: #ffb020;
+  --hud-bad: #ff4d6d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Fill the 220×210 window's viewport (the window itself is sized by Tauri);
+   100% avoids clipping the progress bar if a title bar shrinks the client
+   area, and overflow:hidden guarantees no scrollbars. */
+html,
+body,
+#hud-root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--hud-bg);
+  color: var(--hud-text);
+  font-family: system-ui, "Segoe UI", -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+#hud-root {
+  background: var(--hud-bg);
+}
+
+.hud {
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- Recording row ---------- */
+/* The whole row (dot + text together) blinks at 2 Hz — a 0.5 s period quiet
+   opacity pulse, per the HUD spec. The dot keeps its glow but no animation
+   of its own; the row-level animation carries both. */
+.hud-recording {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  animation: hud-blink 0.5s ease-in-out infinite;
+}
+
+.hud-rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--hud-bad);
+  box-shadow: 0 0 6px var(--hud-bad);
+}
+
+@keyframes hud-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.28;
+  }
+}
+
+.hud-rec-text {
+  color: var(--hud-bad);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+/* ---------- Not-running (idle) state ---------- */
+.hud-idle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 6px;
+  color: var(--hud-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ---------- Running state ---------- */
+.hud-run {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hud-scene {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--hud-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  row-gap: 3px;
+  align-items: baseline;
+}
+
+.hud-label {
+  color: var(--hud-muted);
+  font-size: 11px;
+}
+
+.hud-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hud-text);
+  text-align: right;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.hud-value.hud-good {
+  color: var(--hud-good);
+}
+
+.hud-value.hud-warn {
+  color: var(--hud-warn);
+}
+
+/* ---------- Progress bar ---------- */
+.hud-progress {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-progress-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--hud-tile);
+  border: 1px solid var(--hud-border);
+  overflow: hidden;
+}
+
+.hud-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hud-accent);
+  box-shadow: 0 0 8px rgba(79, 232, 211, 0.55);
+  transition: width 0.1s linear;
+}
+
+.hud-progress-label {
+  font-size: 11px;
+  color: var(--hud-muted);
+  text-align: center;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}

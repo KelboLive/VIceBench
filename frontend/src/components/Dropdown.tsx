@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
+
+export interface DDOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Themed custom dropdown that replaces the native <select> popup.
+ * Renders only the existing `.dd` / `.dd-btn` / `.dd-caret` / `.dd-pop` /
+ * `.dd-opt` classes from globals.css — no OS-default-styled controls.
+ *
+ * `value` is the RAW token (never display-formatted); `label` is what gets
+ * shown. Mirrors the mockup's `ddify()` behavior: the button toggles the
+ * popover, picking an option fires `onChange(value)` and closes, and the
+ * popover closes on outside click or Escape.
+ *
+ * Keyboard: the trigger is a real <button> (Enter/Space toggle it); opening
+ * focuses the selected option, ArrowUp/ArrowDown move focus between options,
+ * Enter/Space select, and closing hands focus back to the trigger.
+ */
+export function Dropdown(props: {
+  value: string;
+  options: DDOption[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}): ReactElement {
+  const { value, options, onChange, disabled = false, ariaLabel, className } = props;
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  // Close and hand focus back to the trigger — the popover is display:none,
+  // so a focused option would otherwise drop focus to <body>.
+  const close = useCallback(() => {
+    setOpen(false);
+    btnRef.current?.focus();
+  }, []);
+
+  // Outside click + Escape close the popover while it is open.
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) close();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, close]);
+
+  // Arrow-key model while open: opening focuses the selected (or first)
+  // option, then ArrowUp/ArrowDown move focus between options (wrapping).
+  // Enter/Space select via the native button behavior. Re-arms only on the
+  // open transition; the handler re-queries the DOM so it stays current.
+  useEffect(() => {
+    if (!open) return;
+    const opts = () =>
+      Array.from(popRef.current?.querySelectorAll<HTMLButtonElement>('.dd-opt') ?? []);
+    const sel = options.findIndex(o => o.value === value);
+    opts()[sel >= 0 ? sel : 0]?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const cur = opts();
+      if (cur.length === 0) return;
+      e.preventDefault();
+      const at = cur.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        e.key === 'ArrowDown'
+          ? at < 0 ? 0 : (at + 1) % cur.length
+          : at < 0 ? cur.length - 1 : (at - 1 + cur.length) % cur.length;
+      cur[next]?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+    // options/value are read only at the open transition; re-arm on open only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // If the control becomes disabled while open, force it shut.
+  useEffect(() => {
+    if (disabled) close();
+  }, [disabled, close]);
+
+  const selected = options.find(o => o.value === value);
+  const selectedLabel = selected?.label ?? value;
+  const wrapperCls = ['dd', open ? 'open' : '', className ?? ''].filter(Boolean).join(' ');
+
+  return (
+    <div className={wrapperCls} ref={rootRef}>
+      <button
+        type="button"
+        ref={btnRef}
+        className="dd-btn"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        onClick={() => setOpen(o => !o)}
+      >
+        <span>{selectedLabel}</span>
+        <span className="dd-caret" aria-hidden="true">▾</span>
+      </button>
+      <div className="dd-pop" ref={popRef} role="listbox">
+        {options.map(opt => (
+          <button
+            key={opt.value}
+            type="button"
+            role="option"
+            aria-selected={opt.value === value}
+            className={opt.value === value ? 'dd-opt sel' : 'dd-opt'}
+            onClick={() => {
+              onChange(opt.value);
+              close();
+            }}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

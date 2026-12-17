@@ -1,0 +1,68 @@
+import { api } from '../lib/api';
+import { useStore, type TabId } from '../state';
+
+// The tab ids the shell can actually render. The backend hands step/next tabs
+// over as plain strings; if one ever arrives outside this set, casting it
+// straight to `TabId` would set a tab `<main>` doesn't know and blank the
+// screen. Validate before navigating so a bad value is a harmless no-op.
+const TAB_IDS: readonly TabId[] = ['dashboard', 'scenes', 'history', 'game', 'app'];
+function asTabId(tab: string): TabId | null {
+  return TAB_IDS.includes(tab as TabId) ? (tab as TabId) : null;
+}
+
+/**
+ * The three-step "getting started" strip: point at the layer, get a scene,
+ * run a benchmark. Steps come from the backend (`OnboardingState`); clicking
+ * a step (or "Next step") jumps to its tab, and ✕ dismisses for good.
+ */
+export function OnboardingBanner() {
+  const { live, setTab, applyState } = useStore();
+  const onboarding = live?.onboarding;
+  if (!onboarding) return null;
+
+  const { steps, next_tab } = onboarding;
+  // Only offer "Next step" when it points at a tab we can render.
+  const nextTab = next_tab ? asTabId(next_tab) : null;
+  return (
+    <div className="banner">
+      <b>Getting started</b>
+      {steps.map(step => (
+        <button
+          key={step.label}
+          type="button"
+          className="btn small ghost"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: step.done ? 0.6 : 1 }}
+          onClick={() => {
+            if (!step.done) {
+              const t = asTabId(step.tab);
+              if (t) setTab(t);
+            }
+          }}
+        >
+          <span className={`dot sm${step.done ? '' : ' hollow'}`} />
+          <span style={step.done ? { textDecoration: 'line-through' } : undefined}>{step.label}</span>
+        </button>
+      ))}
+      <span className="spacer" />
+      <button
+        type="button"
+        className="btn small ghost"
+        title="Hide this — won't show again"
+        aria-label="Dismiss getting started"
+        onClick={() => {
+          api
+            .dismissOnboarding()
+            .then(next => applyState(next))
+            .catch(console.error);
+        }}
+      >
+        ✕
+      </button>
+      {nextTab && (
+        <button type="button" className="btn small" onClick={() => setTab(nextTab)}>
+          Next step
+        </button>
+      )}
+    </div>
+  );
+}

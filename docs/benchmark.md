@@ -1,37 +1,46 @@
 # ViceBench
 
-A standalone benchmark companion for VODKA. It never touches the engine or
-the title — it attaches to an already-running game process from the
-outside, the same way a screen-recorder or overlay would, drives a
-scripted input macro so every run repeats the same drive/walk, and
-records CPU, GPU VRAM, system memory, frame time and hitches to a folder
-you can open, compare, or hand to someone else.
+A standalone benchmark companion for the GTA VI compatibility layers
+VODKA and LARPCity. It never touches the engine or the title — it
+attaches to an already-running game process from the outside, the same way
+a screen-recorder or overlay would, drives a scripted input macro so every
+run repeats the same drive/walk, and records CPU, GPU VRAM, system memory,
+frame time and hitches to a folder you can open, compare, or hand to
+someone else.
 
-Binary: `vicebench`, built from this repo. It is additive —
-building or running it never changes anything about how VODKA itself
-launches or plays.
+Binary: `vicebench`, built from this repo. It is additive — building or
+running it never changes anything about how either layer itself launches
+or plays.
 
 ```
-cargo build --release
+cd src-tauri
+cargo tauri build
 ```
 
 The resulting `vicebench.exe` is portable: drop it anywhere and it
 keeps its own config, scenes and run history next to itself (nothing is
 written to the registry or `%APPDATA%`).
 
-## First run: point it at VODKA
+## First run: point it at your layer
 
 Open the **App settings** tab and set:
 
-- **VODKA folder** — wherever `launcher-config.json` lives. From this,
-  ViceBench finds your `settings.ini` and builds a one-line "launch
-  summary" (console preset, resolution, DLSS, ray tracing, vsync) for
-  every run. If you don't use the launcher, leave this blank and set
-  **settings.ini override** directly instead.
-- **Target process name** — defaults to `game_scarlett_master.exe`.
-  Change it if your build names the executable differently.
-- **GPU adapter** — which graphics adapter to read VRAM from, if you
-  have more than one.
+- **Runner** — auto-detect picks whichever layer's folder is
+  found first (VODKA checked first, so an existing VODKA setup keeps
+  working untouched); a manual pick always wins and is remembered.
+- **VODKA folder** / **LARPCity folder** — wherever that layer's install
+  lives. From this, ViceBench finds your `settings.ini` (VODKA via its
+  `launcher-config.json`'s data folder, LARPCity via its `data` folder)
+  and, for VODKA, builds a one-line "launch summary" (console preset,
+  resolution, DLSS, ray tracing, vsync) for every run. If you don't use
+  the launcher, leave the folder blank and set **settings.ini override**
+  directly instead.
+- **Target exe** — defaults to `game_scarlett_master.exe` under
+  VODKA (the title runs as its own process) and `larp.exe` under LARPCity
+  (it maps the title in-process, so there is no separate title process to
+  watch). Change it if your build names the executable differently.
+- **GPU for VRAM readings** — which graphics adapter to read VRAM from,
+  if you have more than one.
 
 Everything else on that tab has its own explanation inline.
 
@@ -44,7 +53,7 @@ build or settings.
 
 On the **Scenes** tab:
 
-1. Launch VODKA and get the camera/character to wherever the scene
+1. Launch your layer and get the camera/character to wherever the scene
    should start — the same in-game checkpoint every time.
 2. Click **Start recording**, then drive or walk the route you want
    benchmarked, keyboard and mouse both captured.
@@ -60,8 +69,8 @@ how hard the camera and traffic AI work) is the same every time.
 
 A few things exist specifically to cut down on recording mistakes:
 
-- **A global hotkey** (App settings — "Recording start/stop hotkey",
-  default `F10`) starts or stops recording from anywhere, without
+- **A global hotkey** (App settings — "Recording hotkey", default `F10`)
+  starts or stops recording from anywhere, without
   switching focus back to vicebench. You never have to alt-tab out of
   a drive, or out of a fight in a Mayhem recording, just to hit Stop.
   The hotkey press itself is swallowed and never ends up in the scene.
@@ -103,9 +112,11 @@ than as a real performance difference.
 
 ## Running a benchmark
 
-The Dashboard opens with a readiness strip — Game / Scene selected /
-settings.ini / Frame source — so a failed Start says what's missing all
-at once instead of one warning at a time.
+The Dashboard opens with a detection metabar — settings.ini detected (or
+the missing layer folder), the active Runner, the build tag, the driver
+label and the selected scene — so a failed Start says what's missing all
+at once instead of one warning at a time. The frame source shows up in the
+hardware metabar below it, next to the live CPU/GPU/RAM readings.
 
 On the **Dashboard** tab: pick a scene, a duration, and optionally a
 build tag and driver version (free text — not auto-detected, since a
@@ -119,9 +130,10 @@ captured.
 
 ### Frame-time source
 
-Two options, in **App settings → Frame timing**:
+Two options, selected in **App settings → Frame timing & hitches** (the
+PresentMon exe and command template themselves live under Paths):
 
-- **Window caption (default, zero setup)** — VODKA already appends
+- **Window caption (default, zero setup)** — the layer already appends
   `fps`/`ms-per-frame` to its own window title several times a second;
   ViceBench reads that. Coarse (a few updates/second) but needs
   nothing extra installed.
@@ -149,40 +161,36 @@ Every run is saved to its own folder under `benchmark-runs/` (configurable):
 hitch). `run.json` alone is enough for the History list and Compare;
 the CSVs load only when you open a run's graph.
 
-The **History** tab lists every run with its scene, build, hardware and
-hitch count; click **Graph** on a row for its full frame-time plot and
-stats, or check two or more rows to open **Compare**.
+The **History** tab lists every run newest-first with its scene, build,
+date, driver and key stats (Avg FPS, 1% low, hitch count); each row's
+only actions are **Graph** and **Delete** — click **Graph** for its full
+frame-time plot and stats, or check two or more rows to open **Compare**.
 
 ### Comparing builds
 
-Compare picks the earliest-started checked run as the baseline (click
-any other column's "baseline" label to change it) and shows every other
-run's metrics as a value plus a percent delta, colored green when it's
-an improvement for that metric and red when it's a regression — frame
-time and hitches improve by going down, fps improves by going up, so the
-coloring accounts for that rather than just the sign of the delta.
+The first checked run in the list — which is sorted newest-first, so
+that's the most recently started checked run — is the baseline; the
+**Baseline** pill on its column is informational only, there's no
+click-to-change. Every other run's numeric metrics (Avg FPS, 1% low,
+hitches, duration) show as a value plus a percent delta, colored green
+when it's an improvement for that metric and red when it's a regression —
+hitches and duration improve by going down, fps improves by going up, so
+the coloring accounts for that rather than just the sign of the delta;
+the driver version is shown per column for reference, with no delta.
 
-If the same scene and build have been run more than once, Compare also
-shows a **repeat spread** (the min–max average-fps across those earlier
-repeats) next to each column, so a one-off faster run isn't mistaken for
-a real improvement when it's within normal run-to-run noise.
-
-**Copy as markdown table** formats the comparison in the same
-`| Metric | build | build | ... |` style already used in this repo's own
-README benchmark tables, ready to paste into release notes, a PR, or a
-community post.
+Each run's detail view also has a plain-text **Copy Summary** — scene,
+date, driver, Avg FPS, 1% low, hitches and duration in a few lines, ready
+to paste into release notes, a PR, or a community post.
 
 ### Sharing runs with other people
 
-Since builds and hardware vary across everyone running VODKA, a run
-folder is meant to be portable:
+Since builds and hardware vary across everyone running either layer, a
+run folder is meant to be portable:
 
-- **Export…** on any History row copies that run's folder (`run.json` +
-  its CSVs) to a destination folder you pick — no account, server or
-  zip step involved, just files.
-- **Import run…** at the top of History copies someone else's exported
-  run folder into your own history, so it shows up in your run list and
-  can be checked into Compare alongside your own runs.
+- **Import run…** at the top of History copies someone else's run folder
+  (`run.json` + its CSVs) into your own history — no account, server or
+  zip step involved, just files — so it shows up in your run list and can
+  be checked into Compare alongside your own runs.
 
 A run folder carries hardware (CPU/GPU/RAM) and build identity
 (git describe/commit or an exe hash) but nothing else about the machine
@@ -308,21 +316,21 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   already-spawned vehicle into the 64-bit model key spawning needs.
 
 1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
-   `.asi` into GTA VI's `mods` folder; point App settings' **GTA VI
-   mods folder** at it.
+   `.asi` into GTA VI's `mods` folder; point App settings' **ViceBenchNatives
+   plugin dir** (under Paths) at it.
 2. If you also want vehicle capture, build ViceBenchControl
    (`kerosene-addon/build.bat`) and drop it next to `Kerosene.asi`;
-   point App settings' **Kerosene addon folder** at it. This one's
+   point App settings' **Kerosene addon dir** at it. This one's
    optional — everything else works without it.
 3. While recording a scene: turn on **Show position overlay in-game**
    (Scenes tab) to see your live coordinates and walk/drive to the
    spot; if the scene wants a vehicle, spawn it with Kerosene's own
    Vehicle Spawner first. Then, on the Scenes tab:
-   - **Capture position now** — stand where the scene should start.
-   - **Capture weapon now** — equip what the scene should start with
+   - **Capture Position** — stand where the scene should start.
+   - **Capture Weapon** — equip what the scene should start with
      (captures only the one currently-equipped weapon, not a full
      loadout or ammo count).
-   - **Capture vehicle now** — reads back whatever you just spawned
+   - **Capture Vehicle** — reads back whatever you just spawned
      with Kerosene's Vehicle Spawner.
    - **God mode** — a plain checkbox, not a capture button: there's no
      native or addon call that reads invincibility back from the game,
@@ -347,7 +355,7 @@ working in-game versus an educated guess worth testing once yourself.
 
 ## Getting the reference scenes without recording them yourself
 
-**Install reference scene pack** on the Scenes tab copies any community
+**Install Reference Scene Pack** on the Scenes tab copies any community
 reference scenes bundled with this build straight into your own scene
 list — no recording required — and leaves your own custom scenes
 exactly as they are; the two coexist. See `docs/scene-pack.md` and
@@ -376,14 +384,15 @@ with no checkpoint text starts immediately with no pause.
   with live FPS/frame-time/CPU/VRAM/hitch count, so you don't have to
   alt-tab back here mid-run to check progress. Closing its window turns
   it off; re-opening it from the Dashboard is instant.
-- **Trim long mid-recording pauses** (App settings, under the scene
-  recorder) collapses any single gap longer than a threshold you set
-  down to a fixed short gap, so stepping away mid-recording (adjusting
-  a trainer menu, waiting on a load) doesn't bake a long idle stretch
-  into the replayed macro. Off by default (0 s). This is a real
-  tradeoff, not a pure win — a long stretch where you're just holding a
-  key down with no new input looks identical to having walked away, so
-  set it comfortably above your longest *intentional* pause.
+- **Trim long mid-recording pauses** (App settings → Frame timing &
+  hitches, "Mid-recording idle trim") collapses any single gap longer
+  than a threshold you set down to a fixed short gap, so stepping away
+  mid-recording (adjusting a trainer menu, waiting on a load) doesn't
+  bake a long idle stretch into the replayed macro. Off by default (0 s).
+  This is a real tradeoff, not a pure win — a long stretch where you're
+  just holding a key down with no new input looks identical to having
+  walked away, so set it comfortably above your longest *intentional*
+  pause.
 - History's detail view has a **Time series / Distribution** toggle —
   Distribution renders the same per-frame samples as a histogram, which
   often reads "how janky was this" more plainly than the raw trace: a
@@ -391,24 +400,25 @@ with no checkpoint text starts immediately with no pause.
 
 ## Verifying a comparison is actually fair
 
-Every run now carries a `scene_macro_hash` — a hash of the replayed
-input events, independent of the scene's display name. Compare uses it,
-plus each run's settings snapshot, to catch two silent ways a
-comparison can go wrong:
+Every run carries a `scene_macro_hash` — a hash of the replayed input
+events, independent of the scene's display name — plus a settings
+snapshot, so two silent ways a comparison can go wrong can in principle
+be checked:
 
-- **Different recording, same scene name.** If two selected runs both
-  say `scene_name: "Mayhem"` but their macro hashes differ, Compare
-  shows a warning instead of a clean table — they didn't actually
-  replay the same input, so their numbers aren't comparable. Runs saved
-  before this field existed have an empty hash and are silently
-  excluded from this check rather than flagged as mismatched against
-  everything else.
-- **Different settings.** If the selected runs don't agree on
-  resolution, upscaler, or ray tracing, Compare warns which key(s)
-  differ and what the values were — an FPS delta driven by a settings
-  difference isn't a hardware or build difference.
+- **Different recording, same scene name.** Two runs can both say
+  `scene_name: "Mayhem"` while their macro hashes differ — they didn't
+  actually replay the same input, so their numbers aren't comparable.
+- **Different settings.** If two runs don't agree on resolution,
+  upscaler, or ray tracing, an FPS delta between them is driven by a
+  settings difference, not a hardware or build difference.
 
-## Bulk import, export, and repeating a run
+Both pieces of data are recorded in every run's `run.json`, but the
+current Compare panel doesn't surface either as a warning — the table is
+just clean numbers. Until that check is ported to the UI, compare the
+hashes and settings snapshots yourself before trusting a delta between
+runs recorded under different conditions.
+
+## Bulk import and export
 
 - **Import folder of runs…** on History imports every subfolder
   containing a `run.json` in one go (for a shared batch of runs rather
@@ -417,29 +427,17 @@ comparison can go wrong:
   file (one row per run, every stat column plus hardware/build/settings
   identity) — for spreadsheet analysis or sharing a full dataset rather
   than one run at a time.
-- **Repeat** on a History row sets that run's scene, duration, build
-  tag and driver label on the Dashboard, ready to confirm and Start —
-  it never starts the run for you, since the game still needs to
-  actually be in the right state first.
-
-## What changed between two builds
-
-When exactly two runs are selected in Compare, both have a known git
-commit, and `vodka_root` (App settings) points at a local git checkout,
-Compare adds a **"What changed"** section: the `git log --oneline`
-between those two commits, straight from the repo's own history — so a
-performance delta between two builds comes with the actual commit list
-that produced it, not just two version labels.
 
 ## Verifying a scene is byte-identical across contributors
 
-Every saved scene now has a content hash (of its recorded input events
-only — name, category and notes don't affect it), shown next to the
-scene in the picker. Two contributors can confirm they're running the
-literal same recording — not just a scene with the same name — by
-comparing this hash before treating their results as comparable; it's
-also what Compare's macro-mismatch warning (above) checks automatically
-for saved runs.
+Every saved scene has a content hash (of its recorded input events only —
+name, category and notes don't affect it), and every run records the hash
+of the scene it actually replayed. Two contributors can confirm they're
+running the literal same recording — not just a scene with the same name —
+by comparing this hash before treating their results as comparable. The
+hash is computed backend-side and carried in each run's `run.json`, but no
+tab currently displays it — check the run folders themselves if you need
+to verify one.
 
 ## Known limitations
 
@@ -450,7 +448,7 @@ for saved runs.
 - VRAM reporting is for the system's local memory segment via DXGI, not
   strictly per-process — on a machine running other GPU-heavy
   applications at the same time, treat it as an upper bound rather than
-  an exact figure for VODKA alone.
+  an exact figure for the benchmarked process alone.
 - The input macro is a literal input replay, not a deterministic
   simulation replay — see the scene-recording caveats above.
 - The frame-time histogram and distribution view describe the frames

@@ -1,0 +1,9 @@
+{
+    "identifier": "default",
+    "description": "Default capability for the main window and the HUD overlay window.",
+    "windows": ["main", "hud"],
+    "permissions": [
+        "core:default",
+        "dialog:default"
+    ]
+}

@@ -1,0 +1,90 @@
+//! ViceBench — automated performance benchmark GUI for the GTA VI
+//! compatibility layers VODKA and LARPCity. Tauri v2 host: this binary
+//! owns the state machine, the monitor, the input engine and the run
+//! store; the React frontend (in `frontend/`) renders it and drives it
+//! through the commands in [`crate::commands`].
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod build_identity;
+mod commands;
+mod config_snapshot;
+mod dxgi_vram;
+mod hardware;
+mod input_macro;
+mod kerosene_addon_plugin;
+mod metrics;
+mod presentmon;
+mod process_util;
+mod run_record;
+mod runner;
+mod scene_templates;
+mod settings_ini;
+mod telemetry;
+mod vicehook_plugin;
+mod vendor;
+mod window_util;
+
+fn main() {
+    let state = std::sync::Arc::new(std::sync::Mutex::new(app::App::new()));
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(state.clone())
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::refresh_hardware,
+            commands::dismiss_onboarding,
+            commands::list_adapters,
+            commands::select_scene,
+            commands::delete_scene,
+            commands::rename_scene,
+            commands::select_template,
+            commands::save_pending_scene,
+            commands::discard_pending,
+            commands::set_pending_category,
+            commands::set_pending_checkpoint,
+            commands::set_pending_requires,
+            commands::start_recording,
+            commands::stop_recording,
+            commands::preview_pending,
+            commands::stop_preview,
+            commands::capture_position,
+            commands::capture_weapon,
+            commands::capture_vehicle,
+            commands::clear_scene_state,
+            commands::update_scene_state,
+            commands::set_plugin_overlay,
+            commands::install_reference_pack,
+            commands::request_start_benchmark,
+            commands::confirm_checkpoint,
+            commands::cancel_checkpoint,
+            commands::stop_benchmark,
+            commands::queue_reference_suite,
+            commands::cancel_suite,
+            commands::set_build_label,
+            commands::set_driver_label,
+            commands::set_benchmark_duration,
+            commands::toggle_hud,
+            commands::hud_closed,
+            commands::delete_run,
+            commands::get_run_detail,
+            commands::import_run_dialog,
+            commands::import_runs_folder_dialog,
+            commands::export_all_csv_dialog,
+            commands::save_settings,
+            commands::set_setting_pending,
+            commands::clear_settings_pending,
+            commands::set_runner_pick,
+            commands::save_app_config,
+            commands::pick_folder,
+            commands::pick_file,
+        ])
+        .setup(move |app| {
+            telemetry::spawn(app.handle().clone(), state);
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running ViceBench");
+}

@@ -1,0 +1,487 @@
+/**
+ * The Dashboard tab: the live benchmark surface. Ports the egui
+ * `ui/dashboard.rs` behavior onto the mockup's markup — detection/runner
+ * metabar, scene + run controls with the checkpoint-confirm and reference-
+ * suite rows, the hardware metabar, four stat tiles with sparklines, the
+ * frame-time graph, and the hitch timeline. Only existing globals.css
+ * classes; no native <select>.
+ */
+import { useCallback, useRef, useState, type ReactElement } from 'react';
+import { api, type AppState } from '../lib/api';
+import { fmtMmSs } from '../lib/format';
+import { useStore } from '../state';
+import { SparkToggle } from '../components/SparkToggle';
+import { StatTile } from '../components/StatTile';
+import { FrameGraph } from '../components/FrameGraph';
+import { HitchTimeline } from '../components/HitchTimeline';
+import { Pill } from '../components/Pill';
+import { Dropdown, type DDOption } from '../components/Dropdown';
+
+/** Hover tips carried over from the egui UI (dashboard.rs / mockup). */
+const RUNNER_TIP =
+  'Active benchmark runner — VODKA runs the title as its own game process; LARPCity maps it in-process into larp.exe. Switch in App settings.';
+const HUD_TIP =
+  'Opens a small always-on-top window with live FPS/frame-time/CPU, so you never have to alt-tab here to check progress.';
+const LOW_1PCT_TIP =
+  'The average frame rate of the slowest 1% of the most recent frames — a better stutter indicator than average FPS, since a high average can hide frequent dips. The whole-run figure lands in History once the run is saved.';
+const CPU_TIP = 'Left: just the benchmarked process. Right: the whole system, all processes.';
+const VRAM_TIP =
+  'VRAM is system-wide for the local memory segment (not strictly per-process) — treat it as an upper bound if anything else is using the GPU. RAM (right) is total system memory used.';
+
+/** A `.status-hero` with its dot toned good / warn / hollow-bad. */
+function StatusHero({ label, tone }: { label: string; tone: 'good' | 'warn' | 'bad' }): ReactElement {
+  const heroStyle = tone === 'good' ? undefined : { color: tone === 'warn' ? 'var(--warn)' : 'var(--bad)' };
+  const dotStyle =
+    tone === 'warn'
+      ? { background: 'var(--warn)', boxShadow: '0 0 8px var(--warn)' }
+      : tone === 'bad'
+        ? { color: 'var(--bad)' }
+        : undefined;
+  return (
+    <span className="status-hero" style={heroStyle}>
+      <span className={tone === 'bad' ? 'dot sm hollow' : 'dot sm'} style={dotStyle} />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+export function Dashboard(): ReactElement | null {
+  const { state, live, samples, hitches, sparkMode, detected, layerName, applyState, pushToast } = useStore();
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  // Local edits for the run-card fields; `null` = not edited, so the server
+  // value shows through. Committed on blur (duration clamps to 1..=60 min).
+  const [durationMin, setDurationMin] = useState<number | null>(null);
+  const [buildLabel, setBuildLabel] = useState<string | null>(null);
+  const [driverLabel, setDriverLabel] = useState<string | null>(null);
+
+  /** Run one mutation command, then apply the fresh AppState it returns. */
+  const run = useCallback(
+    async (fn: () => Promise<AppState>) => {
+      // Synchronous re-entry guard: the `busy` state lags a click by a render,
+      // so a second click in the same frame would slip past it. The ref flips on
+      // immediately, so only the first click proceeds.
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        applyState(await fn());
+      } catch (err) {
+        // Command-level `Err` rejects `invoke` and never reaches the telemetry
+        // toast slot, so surface it here — otherwise the failure is silent.
+        console.error('Dashboard command failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [applyState, pushToast],
+  );
+
+  if (state === null) return null;
+
+  const runStatus = live?.run ?? state.run;
+  const checkpointPending = live?.checkpoint_pending ?? state.checkpoint_pending;
+  const autoApply = live?.auto_apply ?? state.auto_apply;
+  const suite = live?.suite ?? state.suite;
+  const latest = live?.latest ?? null;
+
+  const selectedScene = state.selected_scene === null ? null : state.scenes[state.selected_scene] ?? null;
+
+  // ── Stat-tile series (from the rolling buffer) ─────────────────────────
+  const fpsSeries = samples.map(s => s.fps);
+  const cpuSeries = samples.map(s => s.cpu_process_percent);
+  const vramSeries = samples.map(s => s.vram_used_mb);
+
+  // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
+  // Computed over the rolling ≤600-sample buffer (the live tile's data source),
+  // so this is the RECENT window, not the whole run — the whole-run figure is
+  // only available at run-end (Stats::compute → History). Hence the "(recent)"
+  // label rather than "(session)".
+  let low1pct = 0;
+  if (fpsSeries.length > 0) {
+    const sorted = [...fpsSeries].sort((a, b) => a - b);
+    const n = Math.max(1, Math.ceil(sorted.length * 0.01));
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += sorted[i];
+    low1pct = sum / n;
+  }
+
+  // Median frame time — the hitch severity baseline (0 when no samples).
+  let median = 0;
+  if (samples.length > 0) {
+    const sorted = samples.map(s => s.frame_ms).sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  // Severity split must match HitchTimeline: severe > 1.5×mult×median,
+  // minor > mult×median (mult = the configured hitch multiplier).
+  const mult = state.config.hitch_multiplier;
+  let minorCount = 0;
+  let severeCount = 0;
+  let worstMs = 0;
+  for (const h of hitches) {
+    if (h.frame_ms > median * mult * 1.5) severeCount++;
+    else if (h.frame_ms > median * mult) minorCount++;
+    if (h.frame_ms > worstMs) worstMs = h.frame_ms;
+  }
+
+  // ── Metabar values ─────────────────────────────────────────────────────
+  const runnerValue =
+    state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? '—';
+  const sceneName = selectedScene?.name ?? null;
+
+  const sceneOptions: DDOption[] = [
+    { value: '', label: 'None (Free Drive)' },
+    ...state.scenes.map((s, i) => ({ value: String(i), label: s.name })),
+  ];
+  const sceneValue = state.selected_scene === null ? '' : String(state.selected_scene);
+
+  const effDuration = durationMin ?? Math.round(state.config.benchmark_duration_s / 60);
+  const effBuild = buildLabel ?? state.build_label;
+  const effDriver = driverLabel ?? state.driver_label;
+
+  const hw = state.hardware;
+  const frameSource = state.frame_source;
+
+  return (
+    <>
+      {/* ── Detection / runner metabar ─────────────────────────────────── */}
+      <div className="subbar metabar">
+        <StatusHero
+          label={detected ? 'settings.ini detected' : `No ${layerName} folder`}
+          tone={detected ? 'good' : 'warn'}
+        />
+        <span className="meta-div" />
+        <span className="spec runner-spec" title={RUNNER_TIP}>
+          <span className="spec-k">Runner</span>
+          <b className="runner-val">{runnerValue}</b>
+        </span>
+        {state.build_label !== '' && <span className="meta-fine">Build {state.build_label}</span>}
+        {state.build_label !== '' && state.driver_label !== '' && <span className="meta-div" />}
+        {state.driver_label !== '' && <span className="meta-fine">Driver {state.driver_label}</span>}
+        <span className="spacer" />
+        <SparkToggle />
+        <span className={sceneName === null ? 'scene-chip' : 'scene-chip sel'}>
+          <span className="dot hollow" />
+          Scene: {sceneName ?? 'Not Selected'}
+        </span>
+      </div>
+
+      {/* ── Scene / run controls ───────────────────────────────────────── */}
+      <div className="card">
+        <div className="row">
+          <label className="field">
+            Scene to replay
+            <Dropdown
+              value={sceneValue}
+              options={sceneOptions}
+              ariaLabel="Scene to replay"
+              onChange={v => {
+                const index = v === '' ? null : Number(v);
+                void run(() => api.selectScene(index));
+              }}
+            />
+          </label>
+          <label className="field">
+            Duration
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input
+                type="number"
+                min={1}
+                max={60}
+                step={1}
+                value={effDuration}
+                style={{ width: 90, minWidth: 0 }}
+                onChange={e => {
+                  const raw = e.target.value.trim();
+                  // An empty field means "no edit yet", not 0: `Number("")` is
+                  // 0, which would snap the field to "0" and, on blur, commit
+                  // 1 minute. Treat blank as "unset" and fall back to config.
+                  const n = raw === '' ? null : Number(raw);
+                  setDurationMin(n !== null && Number.isFinite(n) ? n : null);
+                }}
+                onBlur={() => {
+                  // Only commit when the user actually typed something. Focusing
+                  // and blurring without editing must not rewrite a duration that
+                  // isn't a whole number of minutes — e.g. a 90 s config would
+                  // round to 2 min here and silently commit 120 s.
+                  if (durationMin === null) return;
+                  const clamped = Math.min(60, Math.max(1, Math.round(durationMin)));
+                  if (clamped * 60 !== state.config.benchmark_duration_s) {
+                    void run(() => api.setBenchmarkDuration(clamped * 60));
+                  }
+                }}
+              />
+              <span className="muted">min</span>
+            </span>
+          </label>
+          <label className="field">
+            Build tag
+            <input
+              type="text"
+              placeholder="optional, e.g. v0.4.0"
+              value={effBuild}
+              style={{ width: 170, minWidth: 0 }}
+              onChange={e => setBuildLabel(e.target.value)}
+              onBlur={() => {
+                if (effBuild !== state.build_label) void run(() => api.setBuildLabel(effBuild));
+              }}
+            />
+          </label>
+          <label className="field">
+            Driver
+            <input
+              type="text"
+              placeholder="optional, e.g. GeForce 581.29"
+              value={effDriver}
+              style={{ width: 190, minWidth: 0 }}
+              onChange={e => setDriverLabel(e.target.value)}
+              onBlur={() => {
+                if (effDriver !== state.driver_label) void run(() => api.setDriverLabel(effDriver));
+              }}
+            />
+          </label>
+          <span className="spacer" />
+          {runStatus !== null && (
+            <span className="mono muted">
+              {fmtMmSs(runStatus.elapsed_s)} / {fmtMmSs(runStatus.target_s)}
+            </span>
+          )}
+          {runStatus === null && !checkpointPending && (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              onClick={() => {
+                // The backend decides start-vs-arm-checkpoint from the scene.
+                void run(() => api.requestStartBenchmark());
+              }}
+            >
+              ▶ Start Benchmark
+            </button>
+          )}
+          {runStatus !== null && (
+            <button
+              type="button"
+              className="btn danger"
+              disabled={busy}
+              onClick={() => {
+                void run(() => api.stopBenchmark());
+              }}
+            >
+              ■ Stop
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn ghost"
+            title={HUD_TIP}
+            disabled={busy}
+            onClick={() => {
+              void run(() => api.toggleHud());
+            }}
+          >
+            ⧉ HUD Overlay
+          </button>
+        </div>
+
+        {/* ── Checkpoint confirm (per egui checkpoint_confirm_row) ──────── */}
+        {checkpointPending && (
+          <div className="banner warn" style={{ marginTop: 12 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {autoApply !== null && (
+                <div style={{ marginBottom: 6, color: autoApply.applied ? 'var(--good)' : undefined }}>
+                  {autoApply.applied
+                    ? 'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.'
+                    : `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — set it up manually.`}
+                </div>
+              )}
+              <div className="row">
+                <span>
+                  {suite.active
+                    ? `Reference suite, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
+                    : ''}
+                  This scene expects you to start at: {selectedScene?.starting_checkpoint ?? ''} — in position?
+                </span>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => {
+                    void run(() => api.confirmCheckpoint());
+                  }}
+                >
+                  Yes, Start
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => {
+                    void run(() => (suite.active ? api.cancelSuite() : api.cancelCheckpoint()));
+                  }}
+                >
+                  {suite.active ? 'Cancel Suite' : 'Cancel'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Reference suite row ───────────────────────────────────────── */}
+        {!checkpointPending && suite.active && (
+          <div className="row" style={{ marginTop: 12 }}>
+            <strong>
+              {`Reference suite: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
+            </strong>
+            <button
+              type="button"
+              className="btn danger"
+              disabled={busy}
+              onClick={() => {
+                void run(() => api.cancelSuite());
+              }}
+            >
+              Cancel Suite
+            </button>
+          </div>
+        )}
+        {!checkpointPending && !suite.active && runStatus === null && (
+          <div className="row" style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                void run(() => api.queueReferenceSuite());
+              }}
+            >
+              Run Full Reference Suite ({suite.total} scenes)
+            </button>
+            <span className="meta-fine">
+              Runs the three reference scenes (Fast Highway Driving → Mayhem → Crowded City Walkthrough)
+              back to back; needs all three recorded under exactly those names.
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* ── Hardware metabar ────────────────────────────────────────────── */}
+      <div className="subbar metabar">
+        <span className="spec">
+          <span className="spec-k">CPU</span>
+          {hw.cpu_name}
+        </span>
+        <span className="meta-div" />
+        <span className="spec">
+          <span className="spec-k">GPU</span>
+          {hw.gpu_name} · {Math.round(hw.gpu_vram_total_mb / 1024)} GB
+        </span>
+        <span className="meta-div" />
+        <span className="spec">
+          <span className="spec-k">RAM</span>
+          {Math.round(hw.ram_total_mb / 1024)} GB
+        </span>
+        <span className="spacer" />
+        <StatusHero
+          label={
+            frameSource === 'PresentMon'
+              ? 'PresentMon ready'
+              : frameSource === 'WindowCaption'
+                ? 'Window caption (coarse)'
+                : 'Not attached'
+          }
+          tone={
+            frameSource === 'PresentMon' ? 'good' : frameSource === 'WindowCaption' ? 'warn' : 'bad'
+          }
+        />
+      </div>
+
+      {/* ── Stat tiles ──────────────────────────────────────────────────── */}
+      <div className="statgrid">
+        <StatTile
+          label="FPS"
+          value={latest === null ? '—' : latest.fps.toFixed(1)}
+          data={fpsSeries}
+          mode={sparkMode}
+        />
+        <StatTile
+          label="1% low (recent)"
+          value={low1pct.toFixed(1)}
+          data={fpsSeries}
+          mode={sparkMode}
+          title={LOW_1PCT_TIP}
+        />
+        <StatTile
+          label="CPU (proc / sys)"
+          value={
+            latest === null
+              ? '—'
+              : `${latest.cpu_process_percent.toFixed(0)}% / ${latest.cpu_system_percent.toFixed(0)}%`
+          }
+          data={cpuSeries}
+          mode={sparkMode}
+          title={CPU_TIP}
+        />
+        <StatTile
+          label="VRAM / RAM"
+          value={
+            latest === null
+              ? '—'
+              : `${(latest.vram_used_mb / 1024).toFixed(1)} / ${(latest.ram_system_used_mb / 1024).toFixed(1)} GB`
+          }
+          data={vramSeries}
+          mode={sparkMode}
+          title={VRAM_TIP}
+        />
+      </div>
+
+      {/* ── Frame Time card ─────────────────────────────────────────────── */}
+      <div className="card">
+        <div className="row" style={{ marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>Frame Time</h3>
+          <span className="muted mono" style={{ fontSize: '11.5px' }}>
+            last {samples.length} samples · ms
+          </span>
+        </div>
+        <FrameGraph samples={samples} mode={sparkMode} />
+      </div>
+
+      {/* ── Hitches card ────────────────────────────────────────────────── */}
+      <div className="card">
+        <div className="row">
+          <h3 style={{ margin: 0 }}>Hitches</h3>
+          <Pill tone={hitches.length === 0 ? 'good' : 'default'}>{hitches.length} Flagged This Run</Pill>
+          {minorCount > 0 && <Pill tone="warn">{minorCount} Minor</Pill>}
+          {severeCount > 0 && <Pill tone="bad">{severeCount} Severe</Pill>}
+          <span className="spacer" />
+          {hitches.length > 0 && <span className="meta-fine">worst {worstMs.toFixed(1)} ms</span>}
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <HitchTimeline hitches={hitches} medianMs={median} multiplier={mult} />
+        </div>
+        <div className="row" style={{ marginTop: 6 }}>
+          <div className="legend" style={{ marginTop: 0 }}>
+            <span>
+              <span className="sw" style={{ background: 'var(--warn)' }} />
+              Minor · &gt;{mult}× Median
+            </span>
+            <span>
+              <span className="sw" style={{ background: 'var(--bad)' }} />
+              Severe · &gt;{(mult * 1.5).toFixed(1)}× Median
+            </span>
+          </div>
+          <span className="spacer" />
+          <span className="meta-fine">
+            {median > 0
+              ? `Flag above ${(median * mult).toFixed(1)} ms · ${mult}× Median ${median.toFixed(1)} ms`
+              : ''}
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}

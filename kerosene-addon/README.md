@@ -27,8 +27,9 @@ page) is on:
 
 `valid:false` means there's no player ped right now (a loading screen,
 or between sessions) — `x`/`y`/`z`/`heading` are omitted rather than
-left stale in that case. vicebench reads this to confirm a scene is
-actually in position before a run starts.
+left stale in that case. vicebench doesn't read this file yet — see
+`../docs/kerosene-integration-proposal.md` for the open proposal to
+use it to verify a scene is actually in position before a run starts.
 
 **2. Captures and respawns a chosen vehicle.** Subscribes to Kerosene's
 own `KEROSENE_EVENT_ENTITY_SPAWNED` and remembers the 64-bit model key

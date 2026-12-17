@@ -1,0 +1,366 @@
+/**
+ * The global store: one snapshot of the command surface (`AppState`), the
+ * live telemetry slice, the rolling frame-time buffer, the toast queue, and
+ * frontend-owned tab navigation. Everything else reads from here.
+ *
+ * Lifecycle rules:
+ * - The buffer is seeded once from `run_tail` on mount, then fed by the
+ *   `"telemetry"` stream. A fresh run (or a restarted one) clears it; a
+ *   finished run keeps its data on screen until the next run starts, so the
+ *   graph and stat tiles never blank while idle.
+ * - Toasts are one-shot from the backend (it dedups by message text); the
+ *   frontend auto-dismisses after 3300 ms and on click.
+ * - A finished run refreshes History exactly once (`finished_run_id`).
+ */
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import {
+  api,
+  type AppState,
+  type AutoApply,
+  type Hitch,
+  type MessageKind,
+  type OnboardingState,
+  type PendingSummary,
+  type RecordingStatus,
+  type RunStatus,
+  type Snapshot,
+  type SuiteStatus,
+  type Telemetry,
+} from './lib/api';
+
+export type TabId = 'dashboard' | 'scenes' | 'history' | 'game' | 'app';
+export type SparkMode = 'flow' | 'bars' | 'dots';
+
+/** Rolling-buffer cap — mirrors the backend's `RUN_TAIL_LEN` (600). */
+const GRAPH_WINDOW = 600;
+
+export interface ToastItem {
+  id: number;
+  text: string;
+  kind: MessageKind;
+  /** True while the slide-out animation plays. */
+  out: boolean;
+}
+
+/** Live fields that both telemetry batches and command returns carry. */
+interface LiveSlice {
+  attached: boolean;
+  run: RunStatus | null;
+  latest: Snapshot | null;
+  recording: RecordingStatus;
+  playing: boolean;
+  pending: PendingSummary | null;
+  onboarding: OnboardingState | null;
+  checkpoint_pending: boolean;
+  auto_apply: AutoApply | null;
+  suite: SuiteStatus;
+}
+
+interface Store {
+  /** The latest full snapshot from the command surface. */
+  state: AppState | null;
+  /** The live slice — telemetry merged with command returns. */
+  live: LiveSlice | null;
+  /** Rolling frame-time buffer for the current/last run (≤ 600 samples). */
+  samples: Snapshot[];
+  /** Hitches of the current/last run (≤ 600). */
+  hitches: Hitch[];
+  toasts: ToastItem[];
+  tab: TabId;
+  sparkMode: SparkMode;
+  setTab: (tab: TabId) => void;
+  setSparkMode: (mode: SparkMode) => void;
+  /** Re-fetch the full snapshot (after a command, or on a finished run). */
+  refresh: () => Promise<void>;
+  /** Apply a command's returned `AppState` (keeps live fields in step). */
+  applyState: (next: AppState) => void;
+  /** Push a toast directly — used to surface command-level `Err` returns. */
+  pushToast: (text: string, kind: MessageKind) => void;
+  dismissToast: (id: number) => void;
+  /** True once the first snapshot has loaded — gates load-time flicker. */
+  ready: boolean;
+  /** Bootstrap failure message (null while loading or after success). */
+  bootstrapError: string | null;
+  /** Re-run the bootstrap fetch (clears the error, re-triggers the effect). */
+  retryBootstrap: () => void;
+  /** settings.ini found — drives the setup hint + metabar status-hero. */
+  detected: boolean;
+  /** The active layer's display name ("VODKA", "LARPCity", "the game"). */
+  layerName: string;
+}
+
+const StoreContext = createContext<Store | null>(null);
+
+export function useStore(): Store {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error('useStore must be used inside <StoreProvider>');
+  return store;
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AppState | null>(null);
+  const [live, setLive] = useState<LiveSlice | null>(null);
+  const [samples, setSamples] = useState<Snapshot[]>([]);
+  const [hitches, setHitches] = useState<Hitch[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [tab, setTab] = useState<TabId>('dashboard');
+  const [sparkMode, setSparkMode] = useState<SparkMode>('bars');
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  /** Bumped by retryBootstrap so the bootstrap effect re-runs on demand. */
+  const [bootstrapNonce, setBootstrapNonce] = useState(0);
+
+  const toastSeq = useRef(0);
+  const prevRun = useRef<RunStatus | null>(null);
+  const handledFinishedRun = useRef<string | null>(null);
+  const pendingSeen = useRef(false);
+  /** In-flight toast timers: toast id → pending timeout handles. */
+  const toastTimers = useRef<Map<number, number[]>>(new Map());
+
+  const pushToast = useCallback((text: string, kind: MessageKind) => {
+    const id = ++toastSeq.current;
+    setToasts(prev => [...prev, { id, text, kind, out: false }]);
+    const handles: number[] = [];
+    const autoDismiss = window.setTimeout(() => {
+      setToasts(prev => prev.map(t => (t.id === id ? { ...t, out: true } : t)));
+      const remove = window.setTimeout(() => {
+        setToasts(prev => prev.filter(t => t.id !== id));
+        // The toast's lifecycle is over: drop the Map entry so it can't
+        // linger (the auto-dismiss path never passes through dismissToast,
+        // which is the only other place entries are removed).
+        toastTimers.current.delete(id);
+      }, 200);
+      handles.push(remove);
+    }, 3300);
+    handles.push(autoDismiss);
+    toastTimers.current.set(id, handles);
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts(prev => {
+      const target = prev.find(t => t.id === id);
+      if (!target || target.out) return prev;
+      return prev.map(t => (t.id === id ? { ...t, out: true } : t));
+    });
+    // Cancel any pending auto-dismiss timers so the 3300 ms path can't later
+    // re-fire on an already-dismissed toast.
+    const pending = toastTimers.current.get(id);
+    if (pending) {
+      pending.forEach(h => window.clearTimeout(h));
+      toastTimers.current.delete(id);
+    }
+    const remove = window.setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+      // Last handle for this toast has fired — release the entry.
+      toastTimers.current.delete(id);
+    }, 200);
+    toastTimers.current.set(id, [remove]);
+  }, []);
+
+  // Unmount: clear every pending toast timer so none can fire on an
+  // unmounted provider (setState-after-unmount) and no handles leak.
+  useEffect(() => {
+    const timers = toastTimers.current;
+    return () => {
+      timers.forEach(handles => handles.forEach(h => window.clearTimeout(h)));
+      timers.clear();
+    };
+  }, []);
+
+  /** A command's returned snapshot: update the snapshot and the live slice. */
+  const applyState = useCallback((next: AppState) => {
+    setState(next);
+    setLive(prev => ({
+      attached: next.attached,
+      run: next.run,
+      latest: prev?.latest ?? null,
+      recording: next.recording,
+      playing: next.playing,
+      pending: next.pending,
+      onboarding: next.onboarding,
+      checkpoint_pending: next.checkpoint_pending,
+      auto_apply: next.auto_apply,
+      suite: next.suite,
+    }));
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await api.getState();
+      applyState(next);
+    } catch (err) {
+      console.error('ViceBench: refresh failed', err);
+    }
+  }, [applyState]);
+
+  // Bootstrap: one snapshot; the run tail seeds the buffers.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getState()
+      .then(next => {
+        if (cancelled) return;
+        setBootstrapError(null);
+        setState(next);
+        // Cap the seed like every telemetry append does — the backend's
+        // RUN_TAIL_LEN mirrors GRAPH_WINDOW, but enforce it here too so the
+        // buffer invariant never depends on the backend staying in step.
+        const tail = next.run_tail.samples;
+        setSamples(tail.length > GRAPH_WINDOW ? tail.slice(tail.length - GRAPH_WINDOW) : tail);
+        const tailHitches = next.run_tail.hitches;
+        setHitches(
+          tailHitches.length > GRAPH_WINDOW
+            ? tailHitches.slice(tailHitches.length - GRAPH_WINDOW)
+            : tailHitches,
+        );
+        prevRun.current = next.run;
+        setLive(prev => ({
+          attached: next.attached,
+          run: next.run,
+          latest: prev?.latest ?? null,
+          recording: next.recording,
+          playing: next.playing,
+          pending: next.pending,
+          onboarding: next.onboarding,
+          checkpoint_pending: next.checkpoint_pending,
+          auto_apply: next.auto_apply,
+          suite: next.suite,
+        }));
+        // The message slot is sticky, so a toast already on screen before a
+        // window reload survives it — surface it once here. Telemetry stays
+        // the live toast source; applyState deliberately does not re-push.
+        if (next.message) pushToast(next.message.text, next.message.kind);
+      })
+      .catch(err => {
+        // Never leave a silent blank: a failed first fetch must be visible.
+        console.error('ViceBench: bootstrap get_state failed', err);
+        if (!cancelled) {
+          setBootstrapError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pushToast, bootstrapNonce]);
+
+  const retryBootstrap = useCallback(() => {
+    setBootstrapError(null);
+    setBootstrapNonce(n => n + 1);
+  }, []);
+
+  // Telemetry stream: 10 Hz batches of everything live.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: UnlistenFn | null = null;
+    listen<Telemetry>('telemetry', ev => {
+      const t = ev.payload;
+      setLive(prev => ({
+        attached: t.attached,
+        run: t.run,
+        latest: t.latest ?? prev?.latest ?? null,
+        recording: t.recording,
+        playing: t.playing,
+        pending: t.pending,
+        onboarding: t.onboarding,
+        checkpoint_pending: t.checkpoint_pending,
+        auto_apply: t.auto_apply,
+        suite: t.suite,
+      }));
+
+      // Buffer lifecycle: a fresh run (or a restarted one) clears the
+      // buffers; a finished run keeps its data until the next run starts.
+      const prev = prevRun.current;
+      prevRun.current = t.run;
+      const freshRun = prev === null && t.run !== null;
+      const restarted =
+        prev !== null && t.run !== null && t.run.sample_count < prev.sample_count;
+      if (freshRun || restarted) {
+        setSamples([]);
+        setHitches([]);
+      }
+      if (t.new_samples.length > 0) {
+        setSamples(prevSamples => {
+          const next = prevSamples.concat(t.new_samples);
+          return next.length > GRAPH_WINDOW
+            ? next.slice(next.length - GRAPH_WINDOW)
+            : next;
+        });
+      }
+      if (t.new_hitches.length > 0) {
+        setHitches(prevHitches => {
+          const next = prevHitches.concat(t.new_hitches);
+          return next.length > GRAPH_WINDOW
+            ? next.slice(next.length - GRAPH_WINDOW)
+            : next;
+        });
+      }
+      if (t.toast) pushToast(t.toast.text, t.toast.kind);
+      // A pending scene created by the GLOBAL HOTKEY never round-trips a
+      // command (poll_hotkey runs inside the telemetry thread), so the command
+      // snapshot (`state`) goes stale and the Scenes tab would silently miss it
+      // — and its Start-Recording button would stay visible, letting a new
+      // recording overwrite the pending one. Refresh the snapshot the moment
+      // telemetry first reports a pending, so the pending card (and its name
+      // pre-fill) appear. Only the null→some direction is out-of-band; the
+      // some→null direction always comes back through a command.
+      const hasPending = t.pending !== null;
+      if (hasPending && !pendingSeen.current) void refresh();
+      pendingSeen.current = hasPending;
+      // A finished run refreshes History exactly once.
+      if (t.finished_run_id && t.finished_run_id !== handledFinishedRun.current) {
+        handledFinishedRun.current = t.finished_run_id;
+        void refresh();
+      }
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    }).catch(err => {
+      // `listen()` only rejects when there's no Tauri event bridge (a bare
+      // browser); the packaged app always resolves it. Log rather than leave
+      // an unhandled rejection so a dev session stays quiet.
+      console.error('ViceBench: telemetry listen failed', err);
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [pushToast, refresh]);
+
+  const ready = state !== null;
+  const detected = state !== null && state.settings.path !== null;
+  const layerName =
+    state?.runner.auto
+      ? state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? 'the game'
+      : 'the game';
+
+  const store: Store = {
+    state,
+    live,
+    samples,
+    hitches,
+    toasts,
+    tab,
+    sparkMode,
+    setTab,
+    setSparkMode,
+    refresh,
+    applyState,
+    pushToast,
+    dismissToast,
+    ready,
+    bootstrapError,
+    retryBootstrap,
+    detected,
+    layerName,
+  };
+
+  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+}

@@ -124,8 +124,9 @@ credited to other contributors), or you'd need to fork and maintain it yourselve
 writes the player's live position/heading to `position.json` in its own Kerosene data
 folder a few times a second, read-only, no `SendInput`/`GetDC`/`StretchBlt`/`PrintWindow`
 anywhere in it — just the same addon API calls the example and chaos addons already use.
-vicebench doesn't read that file yet (needs scenes to record an *expected* coordinate
-to compare against first, a scene-format decision, not an addon one) but the addon side
+vicebench doesn't read that file yet (the scene-format prerequisite has since been
+resolved — scenes now record expected x/y/z/heading — but verification against
+`position.json` is still open, see "Suggested next step" below) but the addon side
 of "can vicebench see where the player actually is" is done.
 
 Once (if) the ABI 1.3 teleport/weather proposal above lands, that same addon would grow
@@ -173,10 +174,12 @@ Pick one, independently of the others:
    read-only access to that repo from here; opening a PR needs either you doing it or this
    session being given push access to a fork.
 2. **Build the companion addon against today's API only**, deferring teleport/weather
-   automation — done: see `../kerosene-addon/`. Still open from here: wire vicebench's
-   own side to actually read `position.json` and compare it against a scene's expected
-   starting coordinate, which needs a small scene-format addition first (scenes currently
-   only record a free-text `starting_checkpoint`, not actual x/y/z) — and, separately,
-   using `add_location` to register bookmarks into Kerosene's own Teleport menu.
+   automation — done: see `../kerosene-addon/`. The scene-format half has since been
+   resolved: scenes now record actual x/y/z/heading (the `SceneState` struct in
+   `../src-tauri/src/input_macro.rs`, captured via the Scenes tab's **Capture
+   Position** and auto-reapplied via teleport through the companion plugin). Still
+   open from here: vicebench doesn't read the addon's `position.json` to verify the
+   player actually reached the scene's expected coordinate — and, separately, using
+   `add_location` to register bookmarks into Kerosene's own Teleport menu.
 3. **Do nothing yet** and keep the current manual-checkpoint-confirmation design — it's
    weaker automation but zero new moving parts, and already ships.

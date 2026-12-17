@@ -7,8 +7,8 @@ PRs are all genuinely useful here.
 
 - **Bug reports.** Open an issue. Include what you expected, what happened,
   and the toast/warning text if ViceBench showed one — it's usually specific
-  about what went wrong. If it's about a benchmark run, mention your VODKA
-  and game version; frame-time capture depends on both.
+  about what went wrong. If it's about a benchmark run, mention your runner
+  (VODKA or LARPCity) and game version; frame-time capture depends on both.
 - **Confirming or correcting a native call.** `vicehook-plugin/README.md`
   flags which calls are confirmed working in-game versus an educated guess.
   If you've tested one yourself, a PR (or even just an issue) updating that
@@ -19,13 +19,21 @@ PRs are all genuinely useful here.
 
 ## Building
 
-**The Rust app** (`cargo build --release`, Rust 1.88+) only builds and runs
-on Windows — it talks to DXGI and other Win32 APIs directly, so there's no
-Linux/macOS target. If you're on another OS and just want a quick sanity
+**The app** (`cargo tauri build` from `src-tauri/`, Rust 1.88+) only builds
+and runs on Windows — it talks to DXGI and other Win32 APIs directly, so
+there's no Linux/macOS target. There's no root `Cargo.toml`, so every cargo
+command runs from `src-tauri/`. The frontend (`frontend/`, React +
+Tailwind) is built automatically by Tauri's `beforeBuildCommand`
+(`cd ../frontend && npm run build`), so you need Node/npm installed too —
+and note Tauri's build script expects the frontend dist to exist, so if
+`cargo check` complains about a missing `frontend/dist`, run `npm run build`
+in `frontend/` first. For development, `cargo tauri dev` runs the app with
+the Vite dev server. If you're on another OS and just want a quick sanity
 check that your change compiles before opening a PR, `cargo check --target
-x86_64-pc-windows-gnu` (after `rustup target add x86_64-pc-windows-gnu`)
-type-checks against the real Windows API surface without needing Windows
-itself — it won't catch everything a full build would, but it's close.
+x86_64-pc-windows-gnu` from `src-tauri/` (after `rustup target add
+x86_64-pc-windows-gnu`) type-checks against the real Windows API surface
+without needing Windows itself — it won't catch everything a full build
+would, but it's close.
 
 **The two companion plugins** (`vicehook-plugin/`, `kerosene-addon/`) are
 separate C++ builds — see each folder's own README. Both need headers from
@@ -36,11 +44,15 @@ anyone else too. You don't need a C++ toolchain at all just to use the
 plugins — every [release](https://github.com/KelboLive/ViceBench/releases)
 ships prebuilt `.asi` downloads.
 
-There's no automated test suite beyond `cargo check` — this is a Windows
-GUI app that talks to real hardware and a real game process, which doesn't
-lend itself to unit tests. A PR that touches benchmark capture, the input
-macro recorder, or either plugin is easiest to review with a short note on
-how you tested it (even "ran a 30s scene before/after, numbers matched").
+There are `#[cfg(test)]` unit tests in the Rust backend — window_util,
+settings_ini, presentmon, app, input_macro, run_record and the vendored
+settings registries — and `cargo test` from `src-tauri/` runs them
+(currently 53 tests). What they can't cover is the hardware-in-the-loop side: this is a
+Windows app that talks to real hardware and a real game process, which
+doesn't lend itself to unit tests. A PR that touches benchmark capture, the
+input macro recorder, or either plugin is easiest to review with a short
+note on how you tested it (even "ran a 30s scene before/after, numbers
+matched").
 
 ## Making a change
 

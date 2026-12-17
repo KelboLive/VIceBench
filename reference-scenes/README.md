@@ -5,8 +5,8 @@ scenes — the three described in `docs/scene-pack.md` (Fast Highway
 Driving, Mayhem, Crowded City Walkthrough), or any others the community
 agrees are worth shipping. Drop the recorded `.vmacro.json` file for
 each one straight in here (flat, no subfolders) and commit it; anyone
-running vicebench then gets it with one click via **Install reference
-scene pack** on the Scenes tab, instead of everyone re-recording the
+running vicebench then gets it with one click via **Install Reference
+Scene Pack** on the Scenes tab, instead of everyone re-recording the
 same scenes by hand.
 
 This folder is currently empty. That's expected until someone actually
@@ -28,7 +28,7 @@ keyboard/mouse input and its timing.
    this folder and commit it — that's the whole packaging step, no
    conversion or extra metadata needed.
 4. Sanity-check it: on a second machine (or after clearing your own
-   `scenes/` folder), hit **Install reference scene pack** and confirm
+   `scenes/` folder), hit **Install Reference Scene Pack** and confirm
    it shows up and replays cleanly.
 
 ## A note on starting state
