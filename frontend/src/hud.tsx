@@ -38,7 +38,7 @@ const DEFAULT_HUD: HudConfig = {
 
 /** How each tile is rendered from the latest snapshot / run status. The
  * labels mirror the App-settings tile metadata (HUD_TILE_META). */
-function tileRender(id: HudTileId, latest: Snapshot | null, run: RunStatus | null): {
+export function tileRender(id: HudTileId, latest: Snapshot | null, run: RunStatus | null): {
   label: string
   value: string
   tone?: 'good' | 'warn'
@@ -237,12 +237,17 @@ function render() {
 // (see demo.ts) so this HUD can be previewed and screenshotted with no game
 // and no Tauri runtime; its telemetry pump drives the live-run state below.
 // Dynamic-imported behind the check, so the production HUD bundle never
-// pulls demo.ts in.
-if (new URLSearchParams(window.location.search).get('demo') === '1') {
+// pulls demo.ts in. The `typeof window` guard keeps this module importable
+// outside a browser (vitest's node environment has no `window`); in the
+// browser `window` is always defined, so the demo behavior is unchanged.
+if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1') {
   void import('./demo').then(({ installDemo }) => {
     installDemo()
     render()
   })
-} else {
+} else if (typeof document !== 'undefined') {
+  // The `typeof document` guard keeps this module importable outside a
+  // browser (vitest's node environment has no `document`); in the browser
+  // `document` is always defined, so mounting is unchanged.
   render()
 }

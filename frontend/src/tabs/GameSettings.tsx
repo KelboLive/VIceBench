@@ -51,7 +51,7 @@ const GROUPS: GroupDef[] = [
 ];
 
 /** The old UI's grouping: Picture keys starting with "hdr" are HDR tuning. */
-function groupOf(row: SettingRow): string {
+export function groupOf(row: SettingRow): string {
   if (row.page === 'untested') return 'experimental';
   return row.key.startsWith('hdr') ? 'hdr' : 'picture';
 }

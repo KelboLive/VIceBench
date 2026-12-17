@@ -37,7 +37,7 @@ const AXIS_ABOUT: Record<AbAxis, string> = {
 };
 
 /** Noise-band call → pill tone. */
-function callTone(call: VerdictCall): 'default' | 'good' | 'warn' | 'bad' | 'accent' {
+export function callTone(call: VerdictCall): 'default' | 'good' | 'warn' | 'bad' | 'accent' {
   switch (call) {
     case 'LikelyReal':
       return 'accent';

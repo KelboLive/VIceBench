@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { api, type AppState, type RunDetail, type RunRecord, type Stats } from '../lib/api';
 import { useStore } from '../state';
 import { fmtRunDate, fmtMmSs } from '../lib/format';
+import { median } from '../lib/verdict';
 import { FrameGraph } from '../components/FrameGraph';
 import { Pill } from '../components/Pill';
 import { EmptyNote, CompareIcon } from '../components/EmptyNote';
@@ -21,25 +22,18 @@ const ACCENT = '#4FE8D3';
 const HIST_BINS = 40;
 
 /** Build label for display: user label, else git describe, else em dash. */
-function buildLabel(record: RunRecord): string {
+export function buildLabel(record: RunRecord): string {
   return record.build.label ?? record.build.git_describe ?? '—';
 }
 
 /** True when two settings snapshots disagree on any key or value (the
  *  backend's BTreeMap compare, done key-by-key over the union). */
-function settingsDiffer(a: Record<string, string>, b: Record<string, string>): boolean {
+export function settingsDiffer(a: Record<string, string>, b: Record<string, string>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) {
     if (a[k] !== b[k]) return true;
   }
   return false;
-}
-
-/** Median of a numeric list (plain TS, no deps). */
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
 }
 
 /**

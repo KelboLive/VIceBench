@@ -21,7 +21,7 @@ const DENS_BARS = 26;
  * across renders, different per scene. Heights are percentages of the 22px
  * `.dens` container.
  */
-function densBars(seed: string): number[] {
+export function densBars(seed: string): number[] {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) {
     h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
