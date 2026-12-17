@@ -196,10 +196,17 @@ body::before {
 
 .brand {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 500;
   font-size: 18px;
   letter-spacing: 0.5px;
   white-space: nowrap;
+}
+
+/* The "VI" of the wordmark — accent teal and the heavier weight, so the
+   cheeky capitalisation reads as a deliberate mark, not a typo. */
+.brand-vi {
+  font-weight: 700;
+  color: var(--accent);
 }
 
 .tabs {

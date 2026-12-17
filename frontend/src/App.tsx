@@ -32,7 +32,7 @@ function Topbar() {
   return (
     <header className="topbar">
       <img className="logo" src="/logo.png" alt="" />
-      <div className="brand">ViceBench</div>
+      <div className="brand"><span className="brand-vi">VI</span>ceBench</div>
       <nav
         className="tabs"
         role="tablist"

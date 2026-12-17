@@ -1,6 +1,6 @@
 {
     "$schema": "https://schema.json.tauri.app/schema.json",
-    "productName": "ViceBench",
+    "productName": "VIceBench",
     "version": "0.3.1",
     "identifier": "com.vicebench.app",
     "build": {
@@ -12,7 +12,7 @@
         "windows": [
             {
                 "label": "main",
-                "title": "ViceBench",
+                "title": "VIceBench",
                 "width": 1180,
                 "height": 760,
                 "minWidth": 900,
