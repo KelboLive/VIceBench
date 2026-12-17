@@ -45,6 +45,13 @@ Dashboard, Scenes, History, Game settings, App settings. No egui anywhere.
 ![HUD](assets/screenshots/hud.png)
 *The live HUD — always-on-top, so you never alt-tab out of the game mid-run.*
 
+Every screenshot above was captured with the app's built-in demo mode: run
+the frontend dev server (`npm run dev` in `frontend/`) and open
+`http://localhost:5173/?demo=1` — the whole UI then runs against a
+self-contained fake backend (no game, no Rust process, reproducible seeded
+data), so you can preview it, take your own screenshots, or UI-test it
+without launching GTA VI.
+
 ## Why a scripted replay instead of "just play and watch the numbers"
 
 Frame time and stutter are extremely sensitive to exactly what's on screen — how much

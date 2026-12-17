@@ -34,10 +34,14 @@ Open the **App settings** tab and set:
 - **VODKA folder** / **larp-more-better folder** / **LARPCity folder** —
   wherever that layer's install lives. From this, ViceBench finds your
   `settings.ini` (VODKA via its `launcher-config.json`'s data folder;
-  larp-more-better and LARPCity via their `data` folder) and, for VODKA,
-  builds a one-line "launch summary" (console preset, resolution, DLSS, ray
-  tracing, vsync) for every run. If you don't use the launcher, leave the
-  folder blank and set **settings.ini override** directly instead.
+  larp-more-better and LARPCity via their `data` folder) and builds a
+  one-line "launch summary" for every run — VODKA's from its
+  `launcher-config.json` (console preset, resolution, DLSS, ray tracing);
+  larp-more-better's and LARPCity's, and VODKA's when that config is
+  missing or holds nothing recognizable, from the resolved `settings.ini`
+  (its path plus how many settings it holds). If you don't use the
+  launcher, leave the folder blank and set **settings.ini override**
+  directly instead.
 - **Target exe** — defaults to `game_scarlett_master.exe` under
   VODKA (the title runs as its own process) and `larp.exe` under
   larp-more-better and LARPCity (they map the title in-process, so there is
