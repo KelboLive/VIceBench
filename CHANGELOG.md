@@ -3,7 +3,7 @@
 All notable changes to ViceBench are documented here, newest first. The
 format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
-[GitHub Releases](https://github.com/KelboLive/ViceBench/releases).
+[GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
 ## [0.3.1] - 2026-12-17
 

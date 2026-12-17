@@ -42,7 +42,7 @@ an [ACDevkit/kerosene](https://github.com/ACDevkit/kerosene) checkout (set
 `VICEHOOK_SDK` / `KEROSENE_INCLUDE` and run `build.bat`); CI builds them the
 same way on every push, so if your change builds there, it'll build for
 anyone else too. You don't need a C++ toolchain at all just to use the
-plugins — every [release](https://github.com/KelboLive/ViceBench/releases)
+plugins — every [release](https://github.com/KelboLive/VIceBench/releases)
 ships prebuilt `.asi` downloads.
 
 There are `#[cfg(test)]` unit tests in the Rust backend — window_util,

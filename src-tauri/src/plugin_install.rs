@@ -22,7 +22,7 @@ use crate::app::App;
 use crate::config_snapshot;
 
 /// The repo whose releases carry the prebuilt plugins.
-const REPO: &str = "KelboLive/ViceBench";
+const REPO: &str = "KelboLive/VIceBench";
 /// The two release asset names (attached by `build-plugins.yml`).
 const NATIVES_ASSET: &str = "ViceBenchNatives.asi";
 const CONTROL_ASSET: &str = "ViceBenchControl.asi";

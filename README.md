@@ -152,7 +152,7 @@ working in-game versus an educated guess worth testing once yourself before trus
 in a recorded scene.
 
 Don't want a C++ toolchain just for two optional `.asi` files? Every
-[release](https://github.com/KelboLive/ViceBench/releases) has both prebuilt and attached
+[release](https://github.com/KelboLive/VIceBench/releases) has both prebuilt and attached
 as downloads — CI builds them from source on every release (see
 [`.github/workflows/build-plugins.yml`](.github/workflows/build-plugins.yml)), so what you
 download is exactly what's in this repo. The app can fetch them for you too:

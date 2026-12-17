@@ -7,7 +7,7 @@ suite runs, bulk import/export — see [benchmark.md](benchmark.md).
 
 ## 1. Install
 
-Grab the latest [release](https://github.com/KelboLive/ViceBench/releases)
+Grab the latest [release](https://github.com/KelboLive/VIceBench/releases)
 and run the Windows installer (`.msi` or `-setup.exe`). ViceBench is
 portable: it keeps its config, scenes and run history next to the exe —
 nothing is written to the registry or `%APPDATA%`.
@@ -113,7 +113,7 @@ What the button does, by hand:
    Kerosene's Vehicle Spawner. Everything else works without it.
 
 Download failed, or no release handy? Grab the `.asi` files from the
-[releases page](https://github.com/KelboLive/ViceBench/releases) and drop
+[releases page](https://github.com/KelboLive/VIceBench/releases) and drop
 them where the list above says.
 
 Prefer building from source? See [`vicehook-plugin/README.md`](../vicehook-plugin/README.md)

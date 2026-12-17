@@ -73,7 +73,7 @@ on.
 
 ## Building
 
-Don't want to build it yourself? Every [release](https://github.com/KelboLive/ViceBench/releases)
+Don't want to build it yourself? Every [release](https://github.com/KelboLive/VIceBench/releases)
 has a ready-built `ViceBenchControl.asi` attached — download that and skip to
 "copy it next to `Kerosene.asi`" below.
 

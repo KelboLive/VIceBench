@@ -60,7 +60,7 @@ before putting it in a recorded scene.
 
 ## Building
 
-Don't want to build it yourself? Every [release](https://github.com/KelboLive/ViceBench/releases)
+Don't want to build it yourself? Every [release](https://github.com/KelboLive/VIceBench/releases)
 has a ready-built `ViceBenchNatives.asi` attached — download that and skip to
 "copy it into `mods`" below.
 
