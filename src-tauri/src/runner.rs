@@ -122,12 +122,12 @@ impl Runner {
         let mut candidates: Vec<PathBuf> = Vec::new();
         // vicebench is very often dropped straight into (or just beside)
         // the layer's folder itself.
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                candidates.push(dir.to_path_buf());
-                if let Some(parent) = dir.parent() {
-                    candidates.push(parent.to_path_buf());
-                }
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            candidates.push(dir.to_path_buf());
+            if let Some(parent) = dir.parent() {
+                candidates.push(parent.to_path_buf());
             }
         }
         // A few conventional install spots.

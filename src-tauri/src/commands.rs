@@ -526,10 +526,10 @@ pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState,
             // scene — or past the end of the list.
             if a.selected_scene == Some(index) {
                 a.selected_scene = None;
-            } else if let Some(sel) = a.selected_scene {
-                if sel > index {
-                    a.selected_scene = Some(sel - 1);
-                }
+            } else if let Some(sel) = a.selected_scene
+                && sel > index
+            {
+                a.selected_scene = Some(sel - 1);
             }
             // A queued reference suite holds scene INDICES too, so it goes
             // The suite queue stores scene names (not indices), so it survives
@@ -930,15 +930,15 @@ pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppStat
         let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
         guard.set_plugin_overlay(on)
     };
-    if let Some(dir) = dir {
-        if let Err(e) = crate::vicehook_plugin::set_overlay(&dir, on) {
-            let _ = mutate(&app, |a| {
-                a.notify(
-                    format!("Couldn't reach ViceBenchNatives: {e:#}"),
-                    MessageKind::Error,
-                )
-            });
-        }
+    if let Some(dir) = dir
+        && let Err(e) = crate::vicehook_plugin::set_overlay(&dir, on)
+    {
+        let _ = mutate(&app, |a| {
+            a.notify(
+                format!("Couldn't reach ViceBenchNatives: {e:#}"),
+                MessageKind::Error,
+            )
+        });
     }
     snapshot_only(&app)
 }
@@ -967,7 +967,10 @@ pub fn request_start_benchmark(app: State<'_, SharedApp>) -> Result<AppState, St
     enum Plan {
         Busy,
         Begin,
-        Checkpoint(Option<CheckpointApply>),
+        // Boxed: CheckpointApply carries a whole scene state, and the other
+        // variants are trivial; this enum is short-lived control flow, so
+        // boxing keeps it small at no real cost.
+        Checkpoint(Option<Box<CheckpointApply>>),
     }
     let plan = {
         let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
@@ -994,7 +997,7 @@ pub fn request_start_benchmark(app: State<'_, SharedApp>) -> Result<AppState, St
                 if apply.is_some() {
                     guard.checkpoint_apply_in_flight = true;
                 }
-                Plan::Checkpoint(apply)
+                Plan::Checkpoint(apply.map(Box::new))
             }
         }
     };
@@ -1589,8 +1592,7 @@ pub async fn pick_file(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog().file().pick_file(move |path| {
         let _ = tx.send(
-            path.map(|p| p.into_path().ok())
-                .flatten()
+            path.and_then(|p| p.into_path().ok())
                 .map(|pb| pb.display().to_string()),
         );
     });
@@ -1908,8 +1910,7 @@ async fn pick_folder_inner(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog().file().pick_folder(move |path| {
         let _ = tx.send(
-            path.map(|p| p.into_path().ok())
-                .flatten()
+            path.and_then(|p| p.into_path().ok())
                 .map(|pb| pb.display().to_string()),
         );
     });
@@ -1923,8 +1924,7 @@ async fn pick_save_file_inner(app: AppHandle) -> Result<Option<String>, String> 
     let (tx, rx) = std::sync::mpsc::channel();
     app.dialog().file().save_file(move |path| {
         let _ = tx.send(
-            path.map(|p| p.into_path().ok())
-                .flatten()
+            path.and_then(|p| p.into_path().ok())
                 .map(|pb| pb.display().to_string()),
         );
     });

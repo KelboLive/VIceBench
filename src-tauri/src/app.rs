@@ -359,10 +359,10 @@ impl AppConfig {
     /// folder is still unset — so switching to a layer that's installed
     /// (but not yet pointed at) just works, instead of demanding a browse.
     pub fn autodetect_picked_root(&mut self) {
-        if let Some(runner) = self.runner {
-            if self.root_slot(runner).is_none() {
-                *self.root_slot(runner) = runner.autodetect_root();
-            }
+        if let Some(runner) = self.runner
+            && self.root_slot(runner).is_none()
+        {
+            *self.root_slot(runner) = runner.autodetect_root();
         }
     }
 
@@ -961,7 +961,7 @@ impl App {
                     .and_then(|r| {
                         self.config
                             .active_root()
-                            .and_then(|root| r.resolve_settings_ini(&root))
+                            .and_then(|root| r.resolve_settings_ini(root))
                     })
                     .and_then(|p| config_snapshot::summarize_settings_ini(&p))
             });
@@ -1405,26 +1405,28 @@ impl App {
 /// same way — the spawn can't happen, and the bare-plugin scene-state step
 /// is unaffected either way. The two outputs are mutually exclusive: a
 /// spawnable `vehicle` and a `vehicle_unavailable` reason never coexist.
+/// A resolved vehicle ready to spawn: (addon_dir, model_key, x, y, z, heading).
+type VehicleSpawn = (PathBuf, u64, f32, f32, f32, f32);
+
 fn resolve_checkpoint_vehicle(
     state: &crate::input_macro::SceneState,
     addon_dir: Option<PathBuf>,
-) -> (Option<(PathBuf, u64, f32, f32, f32, f32)>, Option<String>) {
+) -> (Option<VehicleSpawn>, Option<String>) {
     let mut vehicle_unavailable: Option<String> = None;
     let mut resolved_key = state.vehicle_model_key;
-    if resolved_key.is_none() {
-        if let Some(name) = state
+    if resolved_key.is_none()
+        && let Some(name) = state
             .vehicle_name
             .as_deref()
             .map(str::trim)
             .filter(|n| !n.is_empty())
-        {
-            match crate::vehicle_catalog::resolve(name) {
-                Ok(key) => resolved_key = Some(key),
-                Err(e) => {
-                    vehicle_unavailable = Some(format!(
-                        "the scene's vehicle \"{name}\" couldn't be resolved: {e}"
-                    ))
-                }
+    {
+        match crate::vehicle_catalog::resolve(name) {
+            Ok(key) => resolved_key = Some(key),
+            Err(e) => {
+                vehicle_unavailable = Some(format!(
+                    "the scene's vehicle \"{name}\" couldn't be resolved: {e}"
+                ))
             }
         }
     }
@@ -1458,7 +1460,7 @@ pub struct CheckpointApply {
     pub scene_state: crate::input_macro::SceneState,
     /// Kerosene respawn of the scene's captured vehicle, if it has one and the
     /// addon folder is configured: (addon_dir, model_key, x, y, z, heading).
-    pub vehicle: Option<(PathBuf, u64, f32, f32, f32, f32)>,
+    pub vehicle: Option<VehicleSpawn>,
     /// Set when the scene declares a vehicle that can't be spawned this attempt:
     /// either its authored name didn't resolve to a model key, or the Kerosene
     /// addon folder isn't configured. Carried so [`apply_checkpoint`] turns the
@@ -1506,10 +1508,10 @@ pub fn apply_checkpoint(apply: &CheckpointApply) -> Result<(), String> {
         // The scene declares a vehicle that can't be spawned this attempt
         // (unresolved name, or no addon folder configured): report it explicitly
         // rather than silently skipping the vehicle.
-        if let Some(reason) = &apply.vehicle_unavailable {
-            if result.is_ok() {
-                result = Err(reason.clone());
-            }
+        if let Some(reason) = &apply.vehicle_unavailable
+            && result.is_ok()
+        {
+            result = Err(reason.clone());
         }
         if let Some((addon_dir, key, x, y, z, heading)) = &apply.vehicle {
             let spawned =
@@ -1587,9 +1589,11 @@ mod tests {
 
     #[test]
     fn sanitize_clamps_negative_and_non_finite_durations() {
-        let mut config = AppConfig::default();
-        config.benchmark_duration_s = -5.0;
-        config.pre_roll_s = f64::NAN;
+        let mut config = AppConfig {
+            benchmark_duration_s: -5.0,
+            pre_roll_s: f64::NAN,
+            ..Default::default()
+        };
         config.sanitize();
         assert!(config.benchmark_duration_s >= 1.0);
         assert!(config.pre_roll_s >= 0.0);
@@ -1599,9 +1603,11 @@ mod tests {
 
     #[test]
     fn sanitize_rejects_infinity() {
-        let mut config = AppConfig::default();
-        config.benchmark_duration_s = f64::INFINITY;
-        config.pre_roll_s = f64::NEG_INFINITY;
+        let mut config = AppConfig {
+            benchmark_duration_s: f64::INFINITY,
+            pre_roll_s: f64::NEG_INFINITY,
+            ..Default::default()
+        };
         config.sanitize();
         assert!(config.benchmark_duration_s.is_finite());
         assert!(config.pre_roll_s.is_finite());
@@ -1609,9 +1615,11 @@ mod tests {
 
     #[test]
     fn sanitize_leaves_valid_values_untouched() {
-        let mut config = AppConfig::default();
-        config.benchmark_duration_s = 120.0;
-        config.pre_roll_s = 3.0;
+        let mut config = AppConfig {
+            benchmark_duration_s: 120.0,
+            pre_roll_s: 3.0,
+            ..Default::default()
+        };
         config.sanitize();
         assert_eq!(config.benchmark_duration_s, 120.0);
         assert_eq!(config.pre_roll_s, 3.0);
@@ -1691,8 +1699,10 @@ mod tests {
     fn checkpointed_epoch_app() -> App {
         let mut app = epoch_app();
         app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
-        let mut scene = crate::input_macro::Macro::default();
-        scene.scene_state = Some(crate::input_macro::SceneState::default());
+        let scene = crate::input_macro::Macro {
+            scene_state: Some(crate::input_macro::SceneState::default()),
+            ..Default::default()
+        };
         app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
         app.selected_scene = Some(0);
         app
@@ -1885,13 +1895,15 @@ mod tests {
     #[test]
     fn a_captured_vehicle_key_wins_over_the_authored_name() {
         let addon_dir = PathBuf::from("kerosene-addons");
-        let mut state = crate::input_macro::SceneState::default();
-        state.vehicle_model_key = Some(0x96F79E5E3405B7E9);
-        state.vehicle_name = Some("definitely not a vehicle".to_string());
-        state.x = 1.0;
-        state.y = 2.0;
-        state.z = 3.0;
-        state.heading = 0.5;
+        let state = crate::input_macro::SceneState {
+            vehicle_model_key: Some(0x96F79E5E3405B7E9),
+            vehicle_name: Some("definitely not a vehicle".to_string()),
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+            heading: 0.5,
+            ..Default::default()
+        };
 
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
         assert_eq!(
@@ -1909,8 +1921,10 @@ mod tests {
     #[test]
     fn an_authored_name_resolves_through_the_verified_catalog() {
         let addon_dir = PathBuf::from("kerosene-addons");
-        let mut state = crate::input_macro::SceneState::default();
-        state.vehicle_name = Some("  COQUETTE4  ".to_string());
+        let state = crate::input_macro::SceneState {
+            vehicle_name: Some("  COQUETTE4  ".to_string()),
+            ..Default::default()
+        };
 
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
         let expected_key = crate::vehicle_catalog::resolve("coquette4").unwrap();
@@ -1926,8 +1940,10 @@ mod tests {
     /// skip: no spawn, and a reason carrying the name.
     #[test]
     fn an_unresolvable_vehicle_name_is_reported_not_spawned() {
-        let mut state = crate::input_macro::SceneState::default();
-        state.vehicle_name = Some("not_a_real_vehicle_xyz".to_string());
+        let state = crate::input_macro::SceneState {
+            vehicle_name: Some("not_a_real_vehicle_xyz".to_string()),
+            ..Default::default()
+        };
 
         let (vehicle, unavailable) =
             resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
@@ -1950,8 +1966,10 @@ mod tests {
             crate::vehicle_catalog::resolve("emerus").is_err(),
             "emerus must be a keyless catalog row"
         );
-        let mut state = crate::input_macro::SceneState::default();
-        state.vehicle_name = Some("emerus".to_string());
+        let state = crate::input_macro::SceneState {
+            vehicle_name: Some("emerus".to_string()),
+            ..Default::default()
+        };
 
         let (vehicle, unavailable) =
             resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
@@ -1966,8 +1984,10 @@ mod tests {
     /// explicitly (the bare-plugin scene-state step is unaffected).
     #[test]
     fn a_resolved_key_without_an_addon_folder_is_reported() {
-        let mut state = crate::input_macro::SceneState::default();
-        state.vehicle_model_key = Some(0x96F79E5E3405B7E9);
+        let state = crate::input_macro::SceneState {
+            vehicle_model_key: Some(0x96F79E5E3405B7E9),
+            ..Default::default()
+        };
 
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
         assert!(vehicle.is_none());
@@ -2008,9 +2028,11 @@ mod tests {
             (None, None),
         ];
         for (key, name) in cases {
-            let mut state = crate::input_macro::SceneState::default();
-            state.vehicle_model_key = key;
-            state.vehicle_name = name.map(str::to_string);
+            let state = crate::input_macro::SceneState {
+                vehicle_model_key: key,
+                vehicle_name: name.map(str::to_string),
+                ..Default::default()
+            };
             let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, addon_dir.clone());
             assert!(
                 vehicle.is_none() || unavailable.is_none(),
@@ -2018,8 +2040,10 @@ mod tests {
             );
         }
         // The addon-folder-missing case too: exactly one of the two is set.
-        let mut state = crate::input_macro::SceneState::default();
-        state.vehicle_model_key = Some(0x96F79E5E3405B7E9);
+        let state = crate::input_macro::SceneState {
+            vehicle_model_key: Some(0x96F79E5E3405B7E9),
+            ..Default::default()
+        };
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
         assert!(vehicle.is_none() && unavailable.is_some());
     }

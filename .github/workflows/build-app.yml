@@ -12,8 +12,12 @@ name: Build vicebench.exe
 # The path filters cover everything under src-tauri/ — not just src/ — because
 # the build also consumes Cargo.toml/lock, build.rs, tauri.conf.json,
 # capabilities/, icons/, and the embedded data/vehicles.txt (pulled in with
-# include_str!), so a change to any of those must trigger a rebuild. Rust tests
-# run before bundling so a test regression fails the build, not just the link.
+# include_str!), so a change to any of those must trigger a rebuild. Quality
+# gates run before bundling so regressions fail fast: `cargo fmt --check`
+# (rustfmt-clean tree, vendor files skipped), `cargo clippy --all-targets --
+# -D warnings` (zero clippy findings), and `npm test` (vitest); Rust tests
+# then run before bundling so a test regression fails the build, not just
+# the link.
 
 on:
   push:
@@ -52,6 +56,18 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Check Rust formatting
+        working-directory: src-tauri
+        run: cargo fmt -- --check
+
+      - name: Clippy (deny warnings)
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
 
       - name: Build frontend
         working-directory: frontend

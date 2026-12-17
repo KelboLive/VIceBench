@@ -221,40 +221,40 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             {
                 let app = app.lock().unwrap_or_else(|e| e.into_inner());
 
-                if let Some(finished) = app.last_finished_run.as_ref() {
-                    if last_flushed_finished.as_deref() != Some(finished.id.as_str()) {
-                        // Tail-start cursor: on the first look at a finished run,
-                        // `hitch_cursor` still holds the active-run position from
-                        // before the run was dropped, so `saved[cursor..]` is
-                        // exactly the unstreamed tail. On a retry, reuse the
-                        // captured value — the live cursor is reset to 0 once
-                        // `active_run` is gone, so reading from it again would
-                        // double-count the hitches already streamed.
-                        let tail_start = match &flush_cursor {
-                            Some((id, cur)) if id.as_str() == finished.id.as_str() => *cur,
-                            _ => {
-                                flush_attempts = 0;
-                                hitch_cursor
+                if let Some(finished) = app.last_finished_run.as_ref()
+                    && last_flushed_finished.as_deref() != Some(finished.id.as_str())
+                {
+                    // Tail-start cursor: on the first look at a finished run,
+                    // `hitch_cursor` still holds the active-run position from
+                    // before the run was dropped, so `saved[cursor..]` is
+                    // exactly the unstreamed tail. On a retry, reuse the
+                    // captured value — the live cursor is reset to 0 once
+                    // `active_run` is gone, so reading from it again would
+                    // double-count the hitches already streamed.
+                    let tail_start = match &flush_cursor {
+                        Some((id, cur)) if id.as_str() == finished.id.as_str() => *cur,
+                        _ => {
+                            flush_attempts = 0;
+                            hitch_cursor
+                        }
+                    };
+                    match app.run_store.load_hitches(&finished.id) {
+                        Ok(saved) => {
+                            if tail_start < saved.len() {
+                                hitches.extend_from_slice(&saved[tail_start..]);
                             }
-                        };
-                        match app.run_store.load_hitches(&finished.id) {
-                            Ok(saved) => {
-                                if tail_start < saved.len() {
-                                    hitches.extend_from_slice(&saved[tail_start..]);
-                                }
+                            last_flushed_finished = Some(finished.id.clone());
+                            flush_cursor = Some((finished.id.clone(), tail_start));
+                        }
+                        Err(_) => {
+                            // Transient load failure: remember the tail start
+                            // and retry on a later poll. Give up after a
+                            // bounded number of attempts so a permanently
+                            // missing record doesn't busy-loop the poll.
+                            flush_cursor = Some((finished.id.clone(), tail_start));
+                            flush_attempts += 1;
+                            if flush_attempts >= FLUSH_MAX_ATTEMPTS {
                                 last_flushed_finished = Some(finished.id.clone());
-                                flush_cursor = Some((finished.id.clone(), tail_start));
-                            }
-                            Err(_) => {
-                                // Transient load failure: remember the tail start
-                                // and retry on a later poll. Give up after a
-                                // bounded number of attempts so a permanently
-                                // missing record doesn't busy-loop the poll.
-                                flush_cursor = Some((finished.id.clone(), tail_start));
-                                flush_attempts += 1;
-                                if flush_attempts >= FLUSH_MAX_ATTEMPTS {
-                                    last_flushed_finished = Some(finished.id.clone());
-                                }
                             }
                         }
                     }

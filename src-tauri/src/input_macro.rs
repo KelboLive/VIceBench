@@ -147,7 +147,7 @@ pub struct SceneState {
     pub invincible: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Macro {
     pub name: String,
@@ -181,21 +181,6 @@ pub struct Macro {
     /// (GPU-heavy)". Purely for display/grouping in Scenes and History;
     /// nothing parses it.
     pub category: String,
-}
-
-impl Default for Macro {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            created_at: String::new(),
-            duration_ms: 0,
-            events: Vec::new(),
-            starting_checkpoint: String::new(),
-            requires_mods: Vec::new(),
-            category: String::new(),
-            scene_state: None,
-        }
-    }
 }
 
 impl Macro {
@@ -277,15 +262,15 @@ impl Macro {
 /// parsed `created_at` when present (so a different UTC offset still compares
 /// by real time), else the file's mtime, else `None` (sorts last).
 fn scene_sort_time(path: &std::path::Path, m: &Macro) -> Option<chrono::DateTime<chrono::Local>> {
-    if !m.created_at.is_empty() {
-        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&m.created_at) {
-            return Some(dt.with_timezone(&chrono::Local));
-        }
+    if !m.created_at.is_empty()
+        && let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&m.created_at)
+    {
+        return Some(dt.with_timezone(&chrono::Local));
     }
     std::fs::metadata(path)
         .ok()
         .and_then(|meta| meta.modified().ok())
-        .map(|t| chrono::DateTime::<chrono::Local>::from(t))
+        .map(chrono::DateTime::<chrono::Local>::from)
 }
 
 /// The file-name form of a scene name: anything that isn't alphanumeric,
@@ -595,24 +580,22 @@ impl Engine {
                 let callback = move |event: Event| {
                     if let EventType::KeyPress(k) = event.event_type {
                         let wants = hotkey_name_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                        if let Some(wants) = wants {
-                            if key_name(k) == wants {
-                                if recording_cb.load(Ordering::Relaxed) {
-                                    recording_cb.store(false, Ordering::Relaxed);
-                                    let events = std::mem::take(&mut *buffer_cb.lock().unwrap_or_else(|e| e.into_inner()));
-                                    let events = trim_leading_idle(events);
-                                    let events = trim_mid_idle(events, mid_idle_trim_ms_cb.load(Ordering::Relaxed));
-                                    let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
-                                    *hotkey_stopped_cb.lock().unwrap_or_else(|e| e.into_inner()) =
-                                        Some(Macro { name: String::new(), created_at: chrono::Local::now().to_rfc3339(), duration_ms, events, ..Macro::default() });
-                                } else {
-                                    buffer_cb.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                                    *record_start_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-                                    recording_cb.store(true, Ordering::Relaxed);
-                                    hotkey_started_cb.store(true, Ordering::Relaxed);
-                                }
-                                return;
+                        if let Some(wants) = wants && key_name(k) == wants {
+                            if recording_cb.load(Ordering::Relaxed) {
+                                recording_cb.store(false, Ordering::Relaxed);
+                                let events = std::mem::take(&mut *buffer_cb.lock().unwrap_or_else(|e| e.into_inner()));
+                                let events = trim_leading_idle(events);
+                                let events = trim_mid_idle(events, mid_idle_trim_ms_cb.load(Ordering::Relaxed));
+                                let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
+                                *hotkey_stopped_cb.lock().unwrap_or_else(|e| e.into_inner()) =
+                                    Some(Macro { name: String::new(), created_at: chrono::Local::now().to_rfc3339(), duration_ms, events, ..Macro::default() });
+                            } else {
+                                buffer_cb.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                                *record_start_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+                                recording_cb.store(true, Ordering::Relaxed);
+                                hotkey_started_cb.store(true, Ordering::Relaxed);
                             }
+                            return;
                         }
                     }
                     if !recording_cb.load(Ordering::Relaxed) {
@@ -664,7 +647,7 @@ impl Engine {
         let resolved = key_name_str
             .filter(|s| !s.trim().is_empty())
             .and_then(|s| key_from_name(s.trim()))
-            .map(|k| key_name(k));
+            .map(key_name);
         *self.hotkey_name.lock().unwrap_or_else(|e| e.into_inner()) = resolved;
     }
 
