@@ -36,6 +36,7 @@ import {
   type SuiteStatus,
   type Telemetry,
 } from './lib/api';
+import { appendCapped, seedCapped, shouldClearBuffers } from './lib/runBuffer';
 
 export type TabId = 'dashboard' | 'scenes' | 'history' | 'ab' | 'game' | 'app';
 export type SparkMode = 'flow' | 'bars' | 'dots';
@@ -217,17 +218,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setBootstrapError(null);
         setState(next);
-        // Cap the seed like every telemetry append does — the backend's
-        // RUN_TAIL_LEN mirrors GRAPH_WINDOW, but enforce it here too so the
-        // buffer invariant never depends on the backend staying in step.
-        const tail = next.run_tail.samples;
-        setSamples(tail.length > GRAPH_WINDOW ? tail.slice(tail.length - GRAPH_WINDOW) : tail);
-        const tailHitches = next.run_tail.hitches;
-        setHitches(
-          tailHitches.length > GRAPH_WINDOW
-            ? tailHitches.slice(tailHitches.length - GRAPH_WINDOW)
-            : tailHitches,
-        );
+        // Cap the seed like every telemetry append does (rationale in
+        // lib/runBuffer): the backend's RUN_TAIL_LEN mirrors GRAPH_WINDOW,
+        // but enforce it here too so the buffer invariant never depends on
+        // the backend staying in step.
+        setSamples(seedCapped(next.run_tail.samples, GRAPH_WINDOW));
+        setHitches(seedCapped(next.run_tail.hitches, GRAPH_WINDOW));
         prevRun.current = next.run;
         setLive(prev => ({
           attached: next.attached,
@@ -286,36 +282,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       // Buffer lifecycle: a fresh run (or a restarted one) clears the
       // buffers; a finished run keeps its data until the next run starts.
+      // Full rules and rationale live in lib/runBuffer.
       const prev = prevRun.current;
       prevRun.current = t.run;
-      const freshRun = prev === null && t.run !== null;
-      // A restart clears the buffers. Detect it by sample_count decreasing,
-      // but ALSO by elapsed_s regressing — a restart that lands between
-      // telemetry batches at equal counts (0→0) would otherwise let old
-      // samples bleed into the new run's graph.
-      const restarted =
-        prev !== null &&
-        t.run !== null &&
-        (t.run.sample_count < prev.sample_count || t.run.elapsed_s < prev.elapsed_s);
-      if (freshRun || restarted) {
+      if (shouldClearBuffers(prev, t.run)) {
         setSamples([]);
         setHitches([]);
       }
       if (t.new_samples.length > 0) {
-        setSamples(prevSamples => {
-          const next = prevSamples.concat(t.new_samples);
-          return next.length > GRAPH_WINDOW
-            ? next.slice(next.length - GRAPH_WINDOW)
-            : next;
-        });
+        setSamples(prevSamples => appendCapped(prevSamples, t.new_samples, GRAPH_WINDOW));
       }
       if (t.new_hitches.length > 0) {
-        setHitches(prevHitches => {
-          const next = prevHitches.concat(t.new_hitches);
-          return next.length > GRAPH_WINDOW
-            ? next.slice(next.length - GRAPH_WINDOW)
-            : next;
-        });
+        setHitches(prevHitches => appendCapped(prevHitches, t.new_hitches, GRAPH_WINDOW));
       }
       if (t.toast) pushToast(t.toast.text, t.toast.kind);
       // A pending scene created by the GLOBAL HOTKEY never round-trips a
