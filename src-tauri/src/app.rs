@@ -309,7 +309,7 @@ impl App {
                 .config
                 .active_runner()
                 .map(|r| r.display_name())
-                .unwrap_or("the game");
+                .unwrap_or("'coming soon'");
             self.notify(
                 format!(
                     "No process named \"{}\" found yet. Launch {} first.",
@@ -818,7 +818,7 @@ impl App {
         if self.monitor.take_presentmon_child_exited() {
             self.notify(
                 "PresentMon exited unexpectedly — high-resolution frame timing has stopped \
-                 until the game is re-attached (restart the game to resume it).",
+                 until 'coming soon' is re-attached (restart it to resume it).",
                 MessageKind::Warn,
             );
         }
@@ -868,7 +868,7 @@ impl App {
             .config
             .active_runner()
             .map(|r| r.display_name())
-            .unwrap_or("the game");
+            .unwrap_or("'coming soon'");
         vec![
             OnboardingStep {
                 label: format!("Point VIceBench at your {layer} folder"),

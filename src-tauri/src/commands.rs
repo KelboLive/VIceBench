@@ -724,7 +724,7 @@ pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
         let macro_ = a.input.stop_recording(String::new());
         if macro_.events.is_empty() {
             a.notify(
-                "No input was captured — make sure the game (or any window) had focus while recording.",
+                "No input was captured — make sure 'coming soon' (or any window) had focus while recording.",
                 MessageKind::Warn,
             );
             return;
@@ -772,7 +772,7 @@ pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
             );
         } else {
             a.notify(
-                "Launch the game first — Preview replays the recording into it, same as a real run.",
+                "Launch 'coming soon' first — Preview replays the recording into it, same as a real run.",
                 MessageKind::Warn,
             );
         }
@@ -1552,7 +1552,7 @@ pub async fn install_companion_plugin(
     }
     let Some(game_dir) = game_dir else {
         return Err(
-            "Couldn't find the game folder — launch the game through the layer first, or set the plugin dirs by hand in Paths."
+            "Couldn't find 'coming soon's folder — launch it through the layer first, or set the plugin dirs by hand in Paths."
                 .to_string(),
         );
     };

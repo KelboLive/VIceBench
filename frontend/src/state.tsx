@@ -98,7 +98,7 @@ interface Store {
   retryBootstrap: () => void;
   /** settings.ini found — drives the setup hint + metabar status-hero. */
   detected: boolean;
-  /** The active layer's display name ("VODKA", "larp-more-better", "LARPCity", "the game"). */
+  /** The active layer's display name ("VODKA", "larp-more-better", "LARPCity", "'coming soon'"). */
   layerName: string;
 }
 
@@ -334,8 +334,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const detected = state !== null && state.settings.path !== null;
   const layerName =
     state?.runner.auto
-      ? state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? 'the game'
-      : 'the game';
+      ? state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? "'coming soon'"
+      : "'coming soon'";
 
   const store: Store = {
     state,

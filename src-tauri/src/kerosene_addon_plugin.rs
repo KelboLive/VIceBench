@@ -139,7 +139,7 @@ pub fn spawn_vehicle(
                     });
                 let _ = std::fs::remove_file(&ack_path);
                 bail!(
-                    "ViceBenchControl consumed the command{} but never returned a result within {:.1}s — is the game paused, or is the addon stuck (Kerosene's worker fiber)?",
+                    "ViceBenchControl consumed the command{} but never returned a result within {:.1}s — is 'coming soon' paused, or is the addon stuck (Kerosene's worker fiber)?",
                     consumed_at
                         .map(|t| format!(" (ack at {t})"))
                         .unwrap_or_default(),
@@ -147,7 +147,7 @@ pub fn spawn_vehicle(
                 );
             }
             bail!(
-                "no response from ViceBenchControl within {:.1}s — the addon never received the command: is it built and loaded next to Kerosene.asi, and is the game running?",
+                "no response from ViceBenchControl within {:.1}s — the addon never received the command: is it built and loaded next to Kerosene.asi, and is 'coming soon' running?",
                 SPAWN_TIMEOUT.as_secs_f32()
             );
         }

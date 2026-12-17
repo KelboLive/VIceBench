@@ -173,9 +173,9 @@ function TextRow(props: {
 const HUD_TILE_META: Record<HudTileId, { label: string; about: string }> = {
   Fps: { label: 'FPS', about: 'Frames per second.' },
   Frame: { label: 'Frame time', about: 'Average frame time in milliseconds.' },
-  Cpu: { label: 'CPU', about: "The game process's CPU use." },
+  Cpu: { label: 'CPU', about: "CPU use of 'coming soon'." },
   Vram: { label: 'VRAM', about: 'Video memory used by the selected GPU.' },
-  Ram: { label: 'RAM', about: 'Memory used by the game process.' },
+  Ram: { label: 'RAM', about: "Memory used by 'coming soon'." },
   Hitches: { label: 'Hitches', about: 'Hitches detected so far in the run.' },
 };
 
@@ -581,7 +581,7 @@ export function AppSettings() {
       <div className="card">
         <h3>Companion plugins</h3>
         <p className="desc" style={{ marginBottom: 12 }}>
-          Optional in-game automation plugins. VIceBench finds the game
+          Optional in-game automation plugins. VIceBench finds 'coming soon's
           folder and installs the prebuilt .asi files straight from the latest
           release — no browsing, no manual copying.
         </p>
@@ -602,9 +602,9 @@ export function AppSettings() {
               ? 'Checking…'
               : pluginStatus.game_dir !== null
                 ? pluginStatus.game_dir_source === 'running process'
-                  ? 'Found via the running game process.'
+                  ? "Found via the running 'coming soon' process."
                   : "Found via VODKA's launcher config."
-                : 'Launch the game through the layer first, or set the plugin dirs by hand in Paths.'}
+                : "Launch 'coming soon' through the layer first, or set the plugin dirs by hand in Paths."}
           </span>
         </div>
 
@@ -704,7 +704,7 @@ export function AppSettings() {
         />
         <NumberRow
           label="Pre-roll"
-          about="Pause after Start benchmark, before the recorded scene begins replaying — time to let the game load."
+          about="Pause after Start benchmark, before the recorded scene begins replaying — time to let 'coming soon' load."
           value={draft.pre_roll_s}
           min={0}
           max={30}
@@ -795,7 +795,7 @@ export function AppSettings() {
         </div>
         <NumberRow
           label="Opacity"
-          about="How see-through the overlay is — the game shows through it."
+          about="How see-through the overlay is — 'coming soon' shows through it."
           value={draft.hud.opacity}
           min={0.2}
           max={1}

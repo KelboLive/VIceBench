@@ -44,6 +44,10 @@ harness and put CI gates behind it.
 - The A/B testing tab speaks plain language: **Options**, **Baseline**,
   and **Runs each** replace the experimental-design jargon (arms, control
   arm, axis, repetitions) across the form, tables, and error messages.
+- The copy jokes about the target: **'coming soon'** and "the game that
+  keeps getting 'next year'" replace "the game" across UI strings, error
+  toasts, the settings registry, README, social card, and repo description
+  — alluding to the forever-delayed blockbuster without naming it.
 
 ## [0.3.1] - 2026-12-17
 

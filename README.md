@@ -3,7 +3,7 @@
 <img src="assets/hero.gif" alt="VIceBench - neon city skyline and highway" width="640" height="360">
 
 A standalone performance-benchmark companion for the community Xbox Series
-compatibility layers that run the game's story mode — **VODKA**,
+compatibility layers that run the game that keeps getting 'next year' — **VODKA**,
 **larp-more-better**, and **LARPCity**. VIceBench drives a scripted, repeatable scene — the same
 driving/walking/fighting input, replayed with identical timing every time —
 while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
@@ -47,14 +47,14 @@ anywhere.
 *App settings — tune the HUD overlay: screen corner, opacity, scale, and which stat tiles appear.*
 
 ![HUD](assets/screenshots/hud.png)
-*The live HUD — always-on-top, so you never alt-tab out of the game mid-run.*
+*The live HUD — always-on-top, so you never alt-tab out of 'coming soon' mid-run.*
 
 Every screenshot above was captured with the app's built-in demo mode: run
 the frontend dev server (`npm run dev` in `frontend/`) and open
 `http://localhost:5173/?demo=1` — the whole UI then runs against a
 self-contained fake backend (no game, no Rust process, reproducible seeded
 data), so you can preview it, take your own screenshots, or UI-test it
-without launching the game.
+without launching 'coming soon'.
 
 ## Why a scripted replay instead of "just play and watch the numbers"
 
@@ -72,7 +72,7 @@ GPU, driver, settings) varies.
 - Record a scene by playing it once; every key press, mouse move and click is captured
   with its timing and replayed exactly the same way later.
 - A global hotkey starts/stops recording without needing this window focused, so you can
-  record from inside the game.
+  record from inside 'coming soon'.
 - Mid-recording idle trimming: collapse a long pause with no new input (e.g. time spent
   navigating a trainer's menu) out of the recording, without touching genuine quiet
   stretches of driving.
@@ -88,7 +88,7 @@ GPU, driver, settings) varies.
   Kerosene's own Vehicle Spawner, plus weather and wanted level — then have all of it
   reapplied automatically before every later run of that scene, instead of a manual
   "are you in position?" confirmation or redoing trainer setup by hand each time.
-- God mode is a plain checkbox (it can't be read back from the game, so it can only ever
+- God mode is a plain checkbox (it can't be read back from 'coming soon', so it can only ever
   be set, never captured).
 - Works without either plugin too — stage a scene by hand via your trainer's own menu
   during recording instead, and it's just more recorded input.
@@ -96,11 +96,11 @@ GPU, driver, settings) varies.
 **Benchmarking**
 - CPU, GPU VRAM, system memory, frame time and stutter capture via system/DXGI
   probes, with optional PresentMon for per-present frame time. CPU and RAM come from
-  sysinfo, VRAM from DXGI, and frame time from the game's own window caption by
+  sysinfo, VRAM from DXGI, and frame time from 'coming soon's own window caption by
   default — point VIceBench at Intel's PresentMon if you want true per-present times.
 - Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
 - A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
-  don't have to alt-tab out of the game to check progress. It's customizable from App
+  don't have to alt-tab out of 'coming soon' to check progress. It's customizable from App
   settings: pick the screen corner, opacity, scale, and which tiles show — and their order.
 - Run the whole reference suite — every reference scene, back to back — in one
   click.
@@ -142,11 +142,11 @@ GPU, driver, settings) varies.
 VIceBench works fully without either of these — they only add the automatic
 "capture starting state, reapply it on every later run" feature described above. Both
 talk to VIceBench over a small JSON file-based protocol; neither is a Cargo dependency of
-the Rust app, and both are built completely separately (they compile into the game
+the Rust app, and both are built completely separately (they compile into 'coming soon'
 process, VIceBench doesn't).
 
 - **[`vicehook-plugin/`](vicehook-plugin/)** — `ViceBenchNatives`, a standalone
-  [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. Calls the game's own script
+  [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. Calls 'coming soon's own script
   natives directly by hash id (the same mechanism Script Hook V uses for GTA V) — no
   memory offsets, no dependency on Kerosene. Handles teleport, weather, wanted level,
   reading/re-equipping the currently-held weapon, and god mode.
@@ -166,7 +166,7 @@ Don't want a C++ toolchain just for two optional `.asi` files? Every
 as downloads — CI builds them from source on every release (see
 [`.github/workflows/build-plugins.yml`](.github/workflows/build-plugins.yml)), so what you
 download is exactly what's in this repo. The app can fetch them for you too:
-**App settings → Companion plugins** finds the game folder, shows whether each plugin
+**App settings → Companion plugins** finds 'coming soon's folder, shows whether each plugin
 is already in place, and installs either one straight from the latest release with a single
 click — filling in the matching Paths field on the way.
 
@@ -211,7 +211,7 @@ Building either companion plugin is a separate, later step — see their own REA
 and `src-tauri/src/vendor/larp_settings_registry.rs` are manually-synced, point-in-time copies of
 VODKA's, larp-more-better's and LARPCity's own `crates/larp-game/src/settings.rs` — the registry of
 every settings.ini option each layer understands, including internal detail about exactly where each
-setting lives in the game's own settings memory block. They're included so the settings.ini editor keeps
+setting lives in 'coming soon's own settings memory block. They're included so the settings.ini editor keeps
 working with zero build dependency on any layer's engine tree, at the cost of needing a manual re-copy
 if that layer's own registry changes. See each file's own header before relying on it being current.
 

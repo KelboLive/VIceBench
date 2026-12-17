@@ -316,7 +316,7 @@ export function GameSettings() {
             <b>
               {restartDirty} change{restartDirty === 1 ? '' : 's'} need{restartDirty === 1 ? 's' : ''}
             </b>{' '}
-            a game restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
+            a 'coming soon' restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
             effect on the next launch.
           </span>
         </div>
@@ -326,7 +326,7 @@ export function GameSettings() {
       {runnerAuto === null ? (
         <div className="card">
           <p className="desc">
-            No compatibility layer picked yet. Choose one in App settings — once the game has run at
+            No compatibility layer picked yet. Choose one in App settings — once 'coming soon' has run at
             least once, its settings.ini is found automatically.
           </p>
         </div>
@@ -334,7 +334,7 @@ export function GameSettings() {
         <div className="card">
           <p className="desc">
             {layerName}&apos;s settings.ini wasn&apos;t found yet. Set its folder in App settings —
-            once the game has run at least once to create the file.
+            once 'coming soon' has run at least once to create the file.
           </p>
         </div>
       ) : (

@@ -619,7 +619,7 @@ const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_peak_brightness',
     label: 'HDR peak brightness',
-    about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. The game's default is 1000.",
+    about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. 'coming soon's default is 1000.",
     page: 'picture',
     choices: HDR_PEAK_CHOICES,
     when: { kind: 'now', reason: null },
@@ -628,7 +628,7 @@ const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_brightness',
     label: 'HDR brightness',
-    about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. The game's default is 50.",
+    about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. 'coming soon's default is 50.",
     page: 'picture',
     choices: HDR_LEVEL_CHOICES,
     when: { kind: 'now', reason: null },
@@ -637,7 +637,7 @@ const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_paper_white',
     label: 'HDR HUD brightness',
-    about: "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+    about: "Brightness of the HUD, 'coming soon's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
     page: 'picture',
     choices: HDR_PAPER_WHITE_CHOICES,
     when: { kind: 'now', reason: null },
@@ -658,7 +658,7 @@ const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'upscaler',
     label: 'Upscaler',
-    about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
+    about: "Game Default (TAAU) uses 'coming soon's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
     page: 'picture',
     choices: [
       { text: 'off', value: 0 }, { text: 'dlss', value: 1 },
@@ -1325,7 +1325,7 @@ function recordingStatus(): RecordingStatus {
 
 function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
-  const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
+  const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
   const steps = [
     { label: `Point VIceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
     { label: 'Record or install a scene', done: SCENES.length > 0, tab: 'scenes' },
@@ -1641,7 +1641,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       const status = recordingStatus();
       demo.recordingActive = false;
       if (status.event_count === 0) {
-        notify('No input was captured — make sure the game (or any window) had focus while recording.', 'Warn');
+        notify("No input was captured — make sure 'coming soon' (or any window) had focus while recording.", 'Warn');
         return buildState();
       }
       demo.pending = {
@@ -1990,7 +1990,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
     case 'save_settings': {
       SETTINGS_STATE.values = { ...SETTINGS_STATE.values, ...SETTINGS_STATE.pending };
       SETTINGS_STATE.pending = {};
-      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
       notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
       return buildState();
     }
