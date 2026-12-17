@@ -50,8 +50,10 @@ harness and put CI gates behind it.
   arm, axis, repetitions) across the form, tables, and error messages.
 - The copy jokes about the target: **'coming soon'** and "the game that
   keeps getting 'next year'" replace "the game" across UI strings, error
-  toasts, the settings registry, README, social card, and repo description
-  — alluding to the forever-delayed blockbuster without naming it.
+  toasts, the settings registry, README, and repo description — alluding to
+  the forever-delayed blockbuster without naming it.
+- The social card's tagline names the work plainly: scripted benchmarking
+  for **custom runners**, with the layers listed after the dash.
 - The Game settings restart banner names the process plainly — a **Runner**
   restart — so the joke stand-in doesn't read like "a restart that's
   coming soon".
