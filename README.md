@@ -148,6 +148,10 @@ download is exactly what's in this repo.
 
 ## Getting started
 
+Installing a release instead of building? [docs/quickstart.md](docs/quickstart.md)
+covers install, first run, first benchmark, and the optional companion
+plugins. Building from source:
+
 1. Build the frontend first (`npm ci && npm run build` in `frontend/`), then
    `cargo tauri build` from `src-tauri/` (Rust 1.88+, plus the
    [Tauri CLI](https://v2.tauri.app/start/prerequisites/)). The resulting
@@ -165,6 +169,8 @@ Building either companion plugin is a separate, later step — see their own REA
 
 ## Documentation
 
+- [`docs/quickstart.md`](docs/quickstart.md) — install, first run, first benchmark, and
+  wiring in the companion plugins, start to finish.
 - [`docs/benchmark.md`](docs/benchmark.md) — the full user-facing walkthrough: recording,
   running, reading a comparison, the live HUD, trimming pauses, bulk import/export,
   verifying a comparison is fair, and the companion plugins' automatic scene setup.
