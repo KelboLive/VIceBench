@@ -1397,7 +1397,10 @@ function finishRun(s: Sim, save: boolean): void {
       new Date(),
       { samples: s.samples, hitches: s.hitches },
       CONFIG.runner ?? 'vodka',
-      'GeForce 566.36',
+      // Mirror `App::stop_benchmark`: the record's driver comes from the
+      // current driver label — the same source `create_ab_test` pins, so a
+      // session's driver pin matches its runs unless the label changes.
+      demo.driverLabel.trim() === '' ? null : demo.driverLabel.trim(),
       null,
     );
     // Mirror `App::stop_benchmark`: stamp the record with the active A/B tag,

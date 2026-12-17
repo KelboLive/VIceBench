@@ -541,7 +541,7 @@ export function AbTest(): ReactElement | null {
                             )}
                           </td>
                           <td className="num">
-                            {d.is_control ? (
+                            {d.is_control || d.call === 'InsufficientData' ? (
                               <span className="muted">—</span>
                             ) : (
                               <>
@@ -555,10 +555,12 @@ export function AbTest(): ReactElement | null {
                             )}
                           </td>
                           <td className="num">
-                            {d.is_control ? <span className="muted">—</span> : `${d.low_1pct_delta >= 0 ? '+' : ''}${d.low_1pct_delta.toFixed(1)}`}
+                            {d.is_control || d.call === 'InsufficientData'
+                              ? <span className="muted">—</span>
+                              : `${d.low_1pct_delta >= 0 ? '+' : ''}${d.low_1pct_delta.toFixed(1)}`}
                           </td>
                           <td className="num">
-                            {d.is_control
+                            {d.is_control || d.call === 'InsufficientData'
                               ? <span className="muted">—</span>
                               : `${d.frame_ms_p95_delta >= 0 ? '+' : ''}${d.frame_ms_p95_delta.toFixed(2)} ms`}
                           </td>
