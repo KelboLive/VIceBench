@@ -37,7 +37,7 @@ import {
   type Telemetry,
 } from './lib/api';
 
-export type TabId = 'dashboard' | 'scenes' | 'history' | 'game' | 'app';
+export type TabId = 'dashboard' | 'scenes' | 'history' | 'ab' | 'game' | 'app';
 export type SparkMode = 'flow' | 'bars' | 'dots';
 
 /** Rolling-buffer cap — mirrors the backend's `RUN_TAIL_LEN` (600). */

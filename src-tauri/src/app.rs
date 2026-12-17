@@ -12,6 +12,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    ab_test::{self, AbAxis, ActiveAb, AbTestStore},
     build_identity::{self, BuildIdentity},
     config_snapshot, hardware, input_macro, metrics,
     metrics::{Hitch, Snapshot},
@@ -549,9 +550,17 @@ pub struct App {
     pub input: input_macro::Engine,
     pub hardware: hardware::HardwareInfo,
     pub run_store: RunStore,
+    /// Persisted A/B sessions (see [`crate::ab_test`]), kept in an
+    /// `ab-tests` folder inside the output dir — runs stay untouched by it.
+    pub ab_store: AbTestStore,
 
     pub active_run: Option<ActiveRun>,
     pub last_finished_run: Option<RunRecord>,
+    /// The A/B session + arm runs started from now on are tagged with, so
+    /// repetitions of the same arm accumulate without re-picking. Stamped
+    /// onto the run record at stop; persists across runs until cleared or
+    /// its session is deleted. `None` for ordinary benchmarking.
+    pub active_ab: Option<ActiveAb>,
 
     pub scenes: Vec<(PathBuf, input_macro::Macro)>,
     pub selected_scene: Option<usize>,
@@ -652,6 +661,7 @@ impl App {
         input.set_mid_idle_trim_ms((config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
 
         let run_store = RunStore::new(config.output_dir_abs());
+        let ab_store = AbTestStore::new(config.output_dir_abs().join("ab-tests"));
         let history = run_store.list();
         let scenes = input_macro::Macro::list(&config.scenes_dir_abs());
 
@@ -667,8 +677,10 @@ impl App {
             input,
             hardware,
             run_store,
+            ab_store,
             active_run: None,
             last_finished_run: None,
+            active_ab: None,
             scenes,
             selected_scene: None,
             recording_name: String::new(),
@@ -737,6 +749,11 @@ impl App {
             self.notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", MessageKind::Warn);
             return;
         };
+        // Own the scene up front: the A/B fairness block below notifies (which
+        // needs `&mut self`) while reading the scene's fields, and a live borrow
+        // of `self.scenes` would conflict with that. One extra clone per start
+        // is nothing next to the benchmark itself.
+        let scene = scene.clone();
         if !self.monitor.is_attached() {
             let layer = self.config.active_runner().map(|r| r.display_name()).unwrap_or("the game");
             self.notify(
@@ -745,6 +762,86 @@ impl App {
             );
             return;
         }
+
+        // A/B fairness enforcement. This check lives HERE — not in the Start
+        // command — so every start path is covered identically: the manual
+        // Start, the checkpoint Confirm gate, the settle auto-start, and the
+        // suite's between-scenes advance. A session pins one scene; anything
+        // that would make the comparison unfair blocks the start (scene
+        // mismatch, Settings-axis settings drift outside the target setting),
+        // while warn-level drift (hardware, driver, Build-axis settings) is
+        // flagged but allowed through — the verdict re-checks it anyway.
+        if let Some(ab) = self.active_ab.clone() {
+            match self.ab_store.load(&ab.test_id) {
+                None => {
+                    // The session was deleted out from under us — drop the tag
+                    // so the run proceeds unattributed instead of failing forever.
+                    self.active_ab = None;
+                    self.notify(
+                        format!("A/B session {} no longer exists — its tag was cleared; this run won't be attributed.", ab.test_id),
+                        MessageKind::Warn,
+                    );
+                }
+                Some(test) => {
+                    if !test.arms.iter().any(|a| a.arm_id == ab.arm_id) {
+                        self.active_ab = None;
+                        self.notify(
+                            format!("Arm \"{}\" isn't part of A/B session {} — its tag was cleared; this run won't be attributed.", ab.arm_id, ab.test_id),
+                            MessageKind::Warn,
+                        );
+                    } else if scene.name != test.scene_name
+                        || scene.content_hash() != test.scene_macro_hash
+                        || scene.starting_checkpoint != test.scene_starting_checkpoint
+                    {
+                        self.notify(
+                            format!(
+                                "A/B session pins the scene \"{}\" (starting checkpoint \"{}\"). Start that scene to keep the comparison fair — this one doesn't match.",
+                                test.scene_name, test.scene_starting_checkpoint
+                            ),
+                            MessageKind::Error,
+                        );
+                        return;
+                    } else {
+                        match test.axis {
+                            AbAxis::Settings => {
+                                let diff = ab_test::settings_diff(&self.settings_values, &test.settings_snapshot, test.target_setting.as_deref());
+                                if !diff.is_empty() {
+                                    self.notify(
+                                        format!(
+                                            "A/B session pins the settings — these differ outside the target setting: {}. Keep them pinned for a fair comparison.",
+                                            diff.join(", ")
+                                        ),
+                                        MessageKind::Error,
+                                    );
+                                    return;
+                                }
+                            }
+                            AbAxis::Build => {
+                                let diff = ab_test::settings_diff(&self.settings_values, &test.settings_snapshot, None);
+                                if !diff.is_empty() {
+                                    self.notify(
+                                        format!(
+                                            "Build-axis A/B: settings drifted since the session was created ({}). The run is recorded, but the verdict flags it.",
+                                            diff.join(", ")
+                                        ),
+                                        MessageKind::Warn,
+                                    );
+                                }
+                            }
+                            AbAxis::Custom => {}
+                        }
+                        if self.hardware.cpu_name != test.hardware.cpu_name || self.hardware.gpu_name != test.hardware.gpu_name {
+                            self.notify("A/B session: hardware differs from the machine the session was created on — the verdict flags this run.", MessageKind::Warn);
+                        }
+                        let driver = (!self.driver_label.trim().is_empty()).then(|| self.driver_label.trim().to_string());
+                        if driver != test.driver_version {
+                            self.notify("A/B session: driver version differs from the one the session was created with — the verdict flags this run.", MessageKind::Warn);
+                        }
+                    }
+                }
+            }
+        }
+
         let pid = self.monitor.pid();
         let hwnd = pid.and_then(crate::window_util::find_window_for_pid);
         let target_duration = self.config.benchmark_duration();
@@ -826,6 +923,8 @@ impl App {
             hardware: self.hardware.clone(),
             settings_snapshot: self.settings_values.clone(),
             launch_summary,
+            ab_test_id: self.active_ab.as_ref().map(|ab| ab.test_id.clone()),
+            arm_id: self.active_ab.as_ref().map(|ab| ab.arm_id.clone()),
             stats,
         };
 
@@ -1439,8 +1538,10 @@ mod tests {
                 tool_version: String::new(),
             },
             run_store: crate::run_record::RunStore::new(std::path::PathBuf::new()),
+            ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
             active_run: None,
             last_finished_run: None,
+            active_ab: None,
             scenes: Vec::new(),
             selected_scene: None,
             recording_name: String::new(),

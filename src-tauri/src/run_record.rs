@@ -165,6 +165,14 @@ pub struct RunRecord {
     /// options at the time of the run, when that config file could be
     /// found (see [`crate::config_snapshot`]). Informational only.
     pub launch_summary: Option<String>,
+    /// Which A/B session (see [`crate::ab_test`]) this run was taken under,
+    /// and which arm of it — stamped when a session was active at start.
+    /// `None` for ordinary runs. `#[serde(default)]` so older run.json
+    /// files still load.
+    #[serde(default)]
+    pub ab_test_id: Option<String>,
+    #[serde(default)]
+    pub arm_id: Option<String>,
     pub stats: Stats,
 }
 
@@ -391,7 +399,10 @@ pub fn make_run_id(scene_name: &str) -> String {
 /// outside the store, and `delete`'s `remove_dir_all` would wipe whatever
 /// it landed on. Rejected: empty, `.`/any `..` substring, `/` or `\`,
 /// control characters, and a Windows drive prefix (`C:`).
-fn validate_run_id(id: &str) -> Result<(), String> {
+///
+/// `pub(crate)` so [`crate::ab_test::AbTestStore`] can reuse the exact same
+/// chokepoint for A/B session ids — one validation rule, not two.
+pub(crate) fn validate_run_id(id: &str) -> Result<(), String> {
     if id.is_empty() {
         return Err("run id is empty".to_string());
     }
@@ -457,6 +468,8 @@ mod tests {
                 "1920x1080".to_string(),
             )]),
             launch_summary: Some("console · 1920x1080 · dlss quality · rt on".to_string()),
+            ab_test_id: Some("2026-12-16_190000_build-compare".to_string()),
+            arm_id: Some("a".to_string()),
             stats: Stats {
                 sample_count: 1200,
                 duration_s: 78.4,
@@ -498,6 +511,8 @@ mod tests {
         assert_eq!(back.driver_version, record.driver_version);
         assert_eq!(back.stats.avg_fps, record.stats.avg_fps);
         assert_eq!(back.settings_snapshot, record.settings_snapshot);
+        assert_eq!(back.ab_test_id, record.ab_test_id);
+        assert_eq!(back.arm_id, record.arm_id);
     }
 
     /// A run.json saved before `scene_macro_hash` / `runner` existed omits
@@ -525,6 +540,8 @@ mod tests {
         assert_eq!(record.scene_macro_hash, "");
         assert_eq!(record.scene_starting_checkpoint, "");
         assert!(record.scene_requires_mods.is_empty());
+        assert_eq!(record.ab_test_id, None);
+        assert_eq!(record.arm_id, None);
     }
 
     /// Every id `make_run_id` produces must pass — the validator can't reject

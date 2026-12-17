@@ -7,6 +7,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ab_test;
 mod app;
 mod build_identity;
 mod commands;
@@ -78,6 +79,11 @@ fn main() {
             commands::import_run_dialog,
             commands::import_runs_folder_dialog,
             commands::export_all_csv_dialog,
+            commands::create_ab_test,
+            commands::delete_ab_test,
+            commands::set_active_ab,
+            commands::clear_active_ab,
+            commands::ab_verdict,
             commands::save_settings,
             commands::set_setting_pending,
             commands::clear_settings_pending,

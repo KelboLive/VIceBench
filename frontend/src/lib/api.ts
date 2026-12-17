@@ -103,7 +103,107 @@ export interface RunRecord {
   driver_version: string | null;
   settings_snapshot: Record<string, string>;
   launch_summary: string | null;
+  /** The A/B session this run was tagged with, if any (mirrors the Rust
+   * `Option<String>`); null for untagged runs. Older records predate the
+   * field — serde defaults it to null on the wire. */
+  ab_test_id: string | null;
+  /** The arm within that session, if tagged. */
+  arm_id: string | null;
   stats: Stats;
+}
+
+// ── A/B testing (mirror ab_test.rs) ─────────────────────────────────────
+
+/** What the experiment varies between arms. */
+export type AbAxis = 'Build' | 'Settings' | 'Custom';
+
+/** One arm of the experiment: a stable id runs are tagged with + a label. */
+export interface AbArm {
+  arm_id: string;
+  label: string;
+}
+
+/** A persisted A/B session: pins scene + settings/hardware/driver at
+ * creation, declares the axis, labels the arms. */
+export interface AbTest {
+  id: string;
+  axis: AbAxis;
+  scene_name: string;
+  scene_macro_hash: string;
+  scene_starting_checkpoint: string;
+  settings_snapshot: Record<string, string>;
+  hardware: HardwareInfo;
+  driver_version: string | null;
+  arms: AbArm[];
+  /** Which arm the deltas are measured against. */
+  control_arm_id: string;
+  /** How many runs per arm the person intends to take. */
+  repetitions: number;
+  created_at: string;
+  /** Settings-axis only: the one setting allowed to differ between arms. */
+  target_setting: string | null;
+}
+
+/** Which session + arm runs started from now on are tagged with. */
+export interface ActiveAb {
+  test_id: string;
+  arm_id: string;
+}
+
+/** The noise-band call for one arm's avg-FPS delta vs the control. */
+export type VerdictCall = 'Control' | 'LikelyReal' | 'WithinNoise' | 'InsufficientData';
+
+/** One arm's aggregated numbers across its eligible runs. */
+export interface ArmSummary {
+  arm_id: string;
+  label: string;
+  is_control: boolean;
+  run_count: number;
+  /** Median avg-FPS across the arm's runs — the headline number. */
+  avg_fps_median: number;
+  /** The arm's avg-FPS spread (min–max across runs) — the noise band. */
+  avg_fps_min: number;
+  avg_fps_max: number;
+  low_1pct_median: number;
+  frame_ms_p95_median: number;
+  hitch_count_median: number;
+  /** True when the arm hasn't reached the session's `repetitions` yet. */
+  below_repetitions: boolean;
+}
+
+/** One arm's delta vs the control, with its noise-band call. */
+export interface ArmDelta {
+  arm_id: string;
+  label: string;
+  is_control: boolean;
+  avg_fps_delta: number;
+  avg_fps_delta_pct: number;
+  low_1pct_delta: number;
+  frame_ms_p95_delta: number;
+  call: VerdictCall;
+  /** A one-line, shareable summary of the call. */
+  summary: string;
+}
+
+/** One line of the fairness checklist. */
+export interface FairnessItem {
+  ok: boolean;
+  label: string;
+  detail: string;
+}
+
+/** Everything the verdict card renders. */
+export interface AbVerdict {
+  test_id: string;
+  axis: AbAxis;
+  scene_name: string;
+  control_arm_id: string;
+  repetitions: number;
+  fairness: FairnessItem[];
+  arms: ArmSummary[];
+  deltas: ArmDelta[];
+  /** The overall shareable line for the card's header. */
+  summary: string;
 }
 
 // ── HUD overlay customization (mirror app.rs) ───────────────────────────
@@ -270,6 +370,10 @@ export interface AppState {
   selected_template: number | null;
   templates: TemplateRow[];
   history: RunRecord[];
+  /** Every persisted A/B session, newest first (mirror ab_test.rs). */
+  ab_tests: AbTest[];
+  /** The session + arm runs started from now on are tagged with, if any. */
+  active_ab: ActiveAb | null;
   settings: SettingsState;
   onboarding: OnboardingState | null;
   suite: SuiteStatus;
@@ -459,6 +563,34 @@ export const api = {
   importRunDialog: () => invoke<AppState>('import_run_dialog'),
   importRunsFolderDialog: () => invoke<AppState>('import_runs_folder_dialog'),
   exportAllCsvDialog: () => invoke<AppState>('export_all_csv_dialog'),
+
+  // ── A/B testing ───────────────────────────────────────────────────────
+  /** Creates a session pinned to the given scene; tags the next runs with
+   * the control arm. `arms` carry snake_case keys (the wire struct). */
+  createAbTest: (
+    sceneIndex: number,
+    axis: AbAxis,
+    arms: Array<{ arm_id: string; label: string }>,
+    controlArmId: string,
+    repetitions: number,
+    targetSetting: string | null,
+  ) =>
+    invoke<AppState>('create_ab_test', {
+      sceneIndex,
+      axis,
+      arms,
+      controlArmId,
+      repetitions,
+      targetSetting,
+    }),
+  deleteAbTest: (id: string) => invoke<AppState>('delete_ab_test', { id }),
+  /** Tags runs started from now on with this session + arm. */
+  setActiveAb: (testId: string, armId: string) =>
+    invoke<AppState>('set_active_ab', { testId, armId }),
+  /** Clears the tag — runs won't be attributed. */
+  clearActiveAb: () => invoke<AppState>('clear_active_ab'),
+  /** The verdict for one session, computed from the runs tagged with it. */
+  abVerdict: (testId: string) => invoke<AbVerdict>('ab_verdict', { testId }),
 
   saveSettings: () => invoke<AppState>('save_settings'),
   /** Stage one setting edit; empty token = Default (key removed). */
