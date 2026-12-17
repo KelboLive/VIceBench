@@ -1,6 +1,6 @@
 # ViceBench
 
-![ViceBench — neon Vice City VI skyline and highway](assets/hero.gif)
+<img src="assets/hero.gif" alt="ViceBench - neon Vice City VI skyline and highway" width="640" height="360">
 
 A standalone performance-benchmark companion for the community Xbox Series
 compatibility layers that run GTA VI's story mode — **VODKA** and
