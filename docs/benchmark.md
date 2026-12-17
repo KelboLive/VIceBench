@@ -368,7 +368,9 @@ instead:
    wanted level, weapon, god mode, then the vehicle (spawned at the
    same captured position) — and verifies the player actually landed where
    the scene was captured before telling you it worked, so you do the
-   final visual check and click Start.
+   final visual check and click Start. The car is spawned beside the
+   player, not with them seated in it — a driving scene starts with you
+   standing next to it (see Known limitations).
 
 A scene recorded the old way (no capture, or captured before either
 plugin existed) still works exactly as before — this is additive, not
@@ -483,3 +485,9 @@ can verify one without digging through the run folders.
   estimate — bin edges are linear and fixed-count, fine for "does this
   run have a stutter problem" at a glance, not for publication-grade
   analysis.
+- A scene's vehicle is spawned beside the player, not with the player
+  seated in it. The respawn creates the car at the captured position, but
+  nothing puts the player inside it: there's no confirmed enter-vehicle
+  native to call yet, and the spawned car's entity handle isn't plumbed
+  back to the plugin that would need it. A driving scene therefore starts
+  with you standing next to the car rather than in the driver's seat.
