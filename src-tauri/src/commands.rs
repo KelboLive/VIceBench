@@ -1759,24 +1759,24 @@ pub fn create_ab_test(
         );
     };
     if arms.is_empty() {
-        return Err("An A/B session needs at least one arm.".to_string());
+        return Err("An A/B session needs at least one option.".to_string());
     }
     let control = control_arm_id.trim().to_string();
     let mut seen = std::collections::BTreeSet::new();
     for arm in &arms {
         let id = arm.arm_id.trim();
         if id.is_empty() {
-            return Err("Every arm needs an id.".to_string());
+            return Err("Every option needs an id.".to_string());
         }
         // Same id rules as runs: the store's path chokepoint rejects whatever
         // this accepts, so validate here to fail with a useful message.
-        crate::run_record::validate_run_id(id).map_err(|e| format!("Arm id \"{id}\": {e}"))?;
+        crate::run_record::validate_run_id(id).map_err(|e| format!("Option id \"{id}\": {e}"))?;
         if !seen.insert(id.to_string()) {
-            return Err(format!("Arm id \"{id}\" is used twice."));
+            return Err(format!("Option id \"{id}\" is used twice."));
         }
     }
     if !arms.iter().any(|a| a.arm_id.trim() == control) {
-        return Err("The control arm must be one of the arms.".to_string());
+        return Err("The baseline must be one of the options.".to_string());
     }
 
     let test = AbTest {
@@ -1818,7 +1818,7 @@ pub fn create_ab_test(
     match guard.ab_store.save(&test) {
         Ok(_) => {
             guard.notify(
-                format!("A/B session created — pinned to \"{}\". Runs from now on are tagged with the control arm.", test.scene_name),
+                format!("A/B session created — pinned to \"{}\". Runs from now on are tagged with the baseline.", test.scene_name),
                 MessageKind::Info,
             );
             // Tag the next runs with the control arm, so the first repetition
@@ -1875,7 +1875,7 @@ pub fn set_active_ab(
         };
         if !test.arms.iter().any(|arm| arm.arm_id == arm_id) {
             a.notify(
-                format!("Arm \"{arm_id}\" isn't part of that session."),
+                format!("Option \"{arm_id}\" isn't part of that session."),
                 MessageKind::Error,
             );
             return;

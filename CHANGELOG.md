@@ -41,6 +41,9 @@ harness and put CI gates behind it.
 - The test harness grew well past 200 assertions: shared vectors now pin
   the Rust↔TS verdict and wire shapes so a rename can't drift silently,
   frontend pure logic is covered, and CI gates on fmt, clippy, and tests.
+- The A/B testing tab speaks plain language: **Options**, **Baseline**,
+  and **Runs each** replace the experimental-design jargon (arms, control
+  arm, axis, repetitions) across the form, tables, and error messages.
 
 ## [0.3.1] - 2026-12-17
 

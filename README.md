@@ -38,7 +38,7 @@ anywhere.
 *History — every run newest-first, with a per-run graph and side-by-side Compare.*
 
 ![A/B testing](assets/screenshots/ab-testing.png)
-*A/B testing — controlled experiments: pin one scene, vary one axis (build, settings, or custom) across arms, and get a noise-band verdict.*
+*A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), and get a noise-band verdict.*
 
 ![Game settings](assets/screenshots/game-settings.png)
 *Game settings — every option the layer in effect understands, with real descriptions.*

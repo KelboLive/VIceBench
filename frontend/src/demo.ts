@@ -1893,19 +1893,19 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       const seen = new Set<string>();
       for (const raw of rawArms) {
         const id = typeof raw.arm_id === 'string' ? raw.arm_id.trim() : '';
-        if (id === '') throw new Error('Every arm needs an id.');
+        if (id === '') throw new Error('Every option needs an id.');
         if (!isValidAbId(id)) {
-          throw new Error(`Arm id "${id}": may not be '.' or contain '..', path separators, control characters, or a drive prefix.`);
+          throw new Error(`Option id "${id}": may not be '.' or contain '..', path separators, control characters, or a drive prefix.`);
         }
-        if (seen.has(id)) throw new Error(`Arm id "${id}" is used twice.`);
+        if (seen.has(id)) throw new Error(`Option id "${id}" is used twice.`);
         seen.add(id);
         const label = typeof raw.label === 'string' ? raw.label.trim() : '';
         arms.push({ arm_id: id, label: label === '' ? id : label });
       }
-      if (arms.length === 0) throw new Error('An A/B session needs at least one arm.');
+      if (arms.length === 0) throw new Error('An A/B session needs at least one option.');
       const control = typeof args.controlArmId === 'string' ? args.controlArmId.trim() : '';
       if (!arms.some((a) => a.arm_id === control)) {
-        throw new Error('The control arm must be one of the arms.');
+        throw new Error('The baseline must be one of the options.');
       }
       const repsRaw = typeof args.repetitions === 'number' && Number.isFinite(args.repetitions) ? args.repetitions : 1;
       const repetitions = Math.min(20, Math.max(1, Math.round(repsRaw)));
@@ -1932,7 +1932,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       // one click away (mirrors the backend's auto-tag on create).
       demo.activeAb = { test_id: test.id, arm_id: test.control_arm_id };
       notify(
-        `A/B session created — pinned to "${test.scene_name}". Runs from now on are tagged with the control arm.`,
+        `A/B session created — pinned to "${test.scene_name}". Runs from now on are tagged with the baseline.`,
         'Info',
       );
       return buildState();
@@ -1954,7 +1954,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
         throw new Error(`A/B session ${testId} doesn't exist.`);
       }
       if (!test.arms.some((arm) => arm.arm_id === armId)) {
-        throw new Error(`Arm "${armId}" isn't part of that session.`);
+        throw new Error(`Option "${armId}" isn't part of that session.`);
       }
       demo.activeAb = { test_id: testId, arm_id: armId };
       notify('Runs from now on are tagged with this A/B session.', 'Info');

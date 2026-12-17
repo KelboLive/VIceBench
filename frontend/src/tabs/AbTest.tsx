@@ -31,9 +31,9 @@ const AXIS_OPTIONS: DDOption[] = [
 ];
 
 const AXIS_ABOUT: Record<AbAxis, string> = {
-  Build: 'Two different builds — every other setting stays pinned.',
-  Settings: 'One setting differs (the target); everything else stays pinned.',
-  Custom: 'Anything else — a driver, a mod, a config tweak. No settings check.',
+  Build: 'Two different builds — everything else stays the same.',
+  Settings: 'One setting differs (the one you pick below); everything else stays the same.',
+  Custom: 'Anything else — a driver, a mod, a config tweak. Settings are not checked.',
 };
 
 /** Noise-band call → pill tone. */
@@ -192,7 +192,7 @@ export function AbTest(): ReactElement | null {
     }
     const trimmed = arms.map(a => ({ arm_id: a.arm_id.trim(), label: a.label.trim() }));
     if (trimmed.some(a => a.arm_id === '')) {
-      pushToast('Every arm needs an id.', 'Warn');
+      pushToast('Every option needs an id.', 'Warn');
       return;
     }
     void run(() =>
@@ -216,7 +216,7 @@ export function AbTest(): ReactElement | null {
   const copyVerdict = (v: AbVerdict) => {
     if (!navigator.clipboard) return;
     const lines = [
-      `A/B — ${v.scene_name} (${v.axis} axis, control: ${armLabelFor(v, v.control_arm_id)})`,
+      `A/B — ${v.scene_name} (compare by ${v.axis}, baseline: ${armLabelFor(v, v.control_arm_id)})`,
       v.summary,
       ...v.deltas.map(d => d.summary),
     ];
@@ -266,7 +266,7 @@ export function AbTest(): ReactElement | null {
 
       <p className="desc" style={{ marginBottom: 12 }}>
         A session pins one scene and the machine's settings, then tags every run you start with
-        the arm you pick. The verdict compares arms beyond run-to-run noise.
+        the option you pick. The verdict compares options beyond run-to-run noise.
       </p>
 
       {/* ── Active tagging ─────────────────────────────────────────────── */}
@@ -289,8 +289,8 @@ export function AbTest(): ReactElement | null {
           ) : (
             <>
               <p className="desc" style={{ marginTop: 0 }}>
-                Every run you start is tagged with <b>{activeTest.scene_name}</b> — arm{' '}
-                <b>{armLabel(activeTest, activeAb.arm_id)}</b>. Switch arms or clear the tag below;
+                Every run you start is tagged with <b>{activeTest.scene_name}</b> — option{' '}
+                <b>{armLabel(activeTest, activeAb.arm_id)}</b>. Switch options or clear the tag below;
                 the tag persists across runs.
               </p>
               <div className="row">
@@ -298,7 +298,7 @@ export function AbTest(): ReactElement | null {
                   value={activeAb.arm_id}
                   options={activeArmOptions}
                   disabled={busy}
-                  ariaLabel="Active arm"
+                  ariaLabel="Active option"
                   onChange={armId => void run(() => api.setActiveAb(activeTest.id, armId))}
                 />
                 <button type="button" className="btn small ghost" disabled={busy} onClick={() => void run(() => api.clearActiveAb())}>
@@ -314,15 +314,15 @@ export function AbTest(): ReactElement | null {
       <div className="card">
         <h3>Sessions</h3>
         {tests.length === 0 ? (
-          <EmptyNote>No A/B sessions yet — create one below, then run the pinned scene once per arm.</EmptyNote>
+          <EmptyNote>No A/B sessions yet — create one below, then run the pinned scene once per option.</EmptyNote>
         ) : (
           <div className="table-scroll">
             <table>
               <thead>
                 <tr>
                   <th>Session</th>
-                  <th>Axis</th>
-                  <th>Arms</th>
+                  <th>Compare by</th>
+                  <th>Options</th>
                   <th>Runs</th>
                   <th>Created</th>
                   <th></th>
@@ -353,7 +353,7 @@ export function AbTest(): ReactElement | null {
                             {a.label}
                             {a.arm_id === test.control_arm_id && (
                               <span style={{ marginLeft: 4 }}>
-                                <Pill tone="accent">Control</Pill>
+                                <Pill tone="accent">Baseline</Pill>
                               </span>
                             )}
                           </span>
@@ -459,7 +459,7 @@ export function AbTest(): ReactElement | null {
                 <table>
                   <thead>
                     <tr>
-                      <th>Arm</th>
+                      <th>Option</th>
                       <th>Runs</th>
                       <th>Avg FPS</th>
                       <th>1% low</th>
@@ -474,12 +474,12 @@ export function AbTest(): ReactElement | null {
                           <b>{a.label}</b>
                           {a.is_control && (
                             <span style={{ marginLeft: 6 }}>
-                              <Pill tone="accent">Control</Pill>
+                              <Pill tone="accent">Baseline</Pill>
                             </span>
                           )}
                           {a.below_repetitions && a.run_count > 0 && (
                             <span style={{ marginLeft: 6 }}>
-                              <Pill tone="warn" title={`Below the session's ${shownVerdict.repetitions} repetitions`}>
+                              <Pill tone="warn" title={`Below the session's ${shownVerdict.repetitions} runs each`}>
                                 {a.run_count}/{shownVerdict.repetitions}
                               </Pill>
                             </span>
@@ -514,7 +514,7 @@ export function AbTest(): ReactElement | null {
                 <table>
                   <thead>
                     <tr>
-                      <th>Arm</th>
+                      <th>Option</th>
                       <th>Δ Avg FPS</th>
                       <th>Δ 1% low</th>
                       <th>Δ 95% frame</th>
@@ -536,7 +536,7 @@ export function AbTest(): ReactElement | null {
                             <b>{d.label}</b>
                             {d.is_control && (
                               <span style={{ marginLeft: 6 }}>
-                                <Pill tone="accent">Control</Pill>
+                                <Pill tone="accent">Baseline</Pill>
                               </span>
                             )}
                           </td>
@@ -572,7 +572,7 @@ export function AbTest(): ReactElement | null {
                                   ? 'Within noise'
                                   : d.call === 'InsufficientData'
                                     ? 'No call yet'
-                                    : 'Control'}
+                                    : 'Baseline'}
                             </Pill>
                           </td>
                         </tr>
@@ -591,7 +591,7 @@ export function AbTest(): ReactElement | null {
         <h3>New session</h3>
         <p className="desc" style={{ marginTop: 0 }}>
           Pins the selected scene (name + content hash + starting checkpoint) and the current
-          settings, hardware, and driver. Runs started afterwards are tagged with the arm you pick.
+          settings, hardware, and driver. Runs started afterwards are tagged with the option you pick.
         </p>
 
         <div className="kv">
@@ -609,13 +609,13 @@ export function AbTest(): ReactElement | null {
         </div>
 
         <div className="kv">
-          <span className="key">Axis</span>
+          <span className="key">Compare by</span>
           <span className="val">
             <Dropdown
               value={axis}
               options={AXIS_OPTIONS}
               disabled={busy}
-              ariaLabel="Test axis"
+              ariaLabel="Compare by"
               onChange={v => setAxis(v as AbAxis)}
             />
           </span>
@@ -624,22 +624,22 @@ export function AbTest(): ReactElement | null {
 
         {axis === 'Settings' && (
           <div className="kv">
-            <span className="key">Target setting</span>
+            <span className="key">Setting that differs</span>
             <span className="val">
               <Dropdown
                 value={targetSetting}
                 options={settingOptions}
                 disabled={busy || state.settings.registry.length === 0}
-                ariaLabel="Target setting"
+                ariaLabel="Setting that differs"
                 onChange={setTargetSetting}
               />
             </span>
-            <span className="about">The one setting allowed to differ between arms; everything else stays pinned.</span>
+            <span className="about">The one setting allowed to differ; everything else stays the same.</span>
           </div>
         )}
 
         <div className="kv">
-          <span className="key">Arms</span>
+          <span className="key">Options</span>
           <span className="val" style={{ display: 'block' }}>
             {arms.map((arm, i) => (
               <div key={i} className="row" style={{ gap: 6, marginBottom: 6 }}>
@@ -647,7 +647,7 @@ export function AbTest(): ReactElement | null {
                   type="text"
                   value={arm.arm_id}
                   placeholder="id"
-                  aria-label={`Arm ${i + 1} id`}
+                  aria-label={`Option ${i + 1} id`}
                   style={{ maxWidth: 120 }}
                   onChange={e => updateArm(i, { arm_id: e.target.value })}
                 />
@@ -655,7 +655,7 @@ export function AbTest(): ReactElement | null {
                   type="text"
                   value={arm.label}
                   placeholder="label"
-                  aria-label={`Arm ${i + 1} label`}
+                  aria-label={`Option ${i + 1} label`}
                   style={{ maxWidth: 200 }}
                   onChange={e => updateArm(i, { label: e.target.value })}
                 />
@@ -663,7 +663,7 @@ export function AbTest(): ReactElement | null {
                   type="button"
                   className="btn small ghost quiet danger-quiet"
                   disabled={busy || arms.length <= 1}
-                  aria-label={`Remove arm ${i + 1}`}
+                  aria-label={`Remove option ${i + 1}`}
                   onClick={() => removeArm(i)}
                 >
                   ✕
@@ -676,44 +676,43 @@ export function AbTest(): ReactElement | null {
               disabled={busy}
               onClick={() => setArms(prev => [...prev, { arm_id: '', label: '' }])}
             >
-              Add arm
+              Add option
             </button>
           </span>
-          <span className="about">Id + label per arm. Ids follow the run-id rules (no path separators, no “..”).</span>
+          <span className="about">Id + label per option. Ids follow the run-id rules (no path separators, no “..”).</span>
         </div>
 
         <div className="kv">
-          <span className="key">Control arm</span>
+          <span className="key">Baseline</span>
           <span className="val">
             <Dropdown
               value={controlArmId}
               options={controlOptions}
               disabled={busy}
-              ariaLabel="Control arm"
+              ariaLabel="Baseline"
               onChange={setControlArmId}
             />
           </span>
-          <span className="about">Every delta is measured against this arm.</span>
+          <span className="about">Every difference is measured against this option.</span>
         </div>
 
         <div className="kv">
-          <span className="key">Repetitions</span>
+          <span className="key">Runs each</span>
           <span className="val">
             <input
               type="number"
               min={1}
               max={20}
               value={repetitions}
-              aria-label="Repetitions per arm"
+              aria-label="Runs each option"
               style={{ maxWidth: 100 }}
               onChange={e => {
                 const n = Number(e.target.value);
                 if (Number.isFinite(n)) setRepetitions(Math.min(20, Math.max(1, Math.round(n))));
               }}
             />
-            <span className="meta-fine">runs per arm</span>
           </span>
-          <span className="about">How many runs to take per arm — the verdict notes arms below it.</span>
+          <span className="about">How many runs to take per option — the verdict notes options below it.</span>
         </div>
 
         <div className="row" style={{ marginTop: 10 }}>
