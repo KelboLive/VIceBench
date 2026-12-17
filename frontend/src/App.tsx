@@ -31,7 +31,7 @@ function Topbar() {
 
   return (
     <header className="topbar">
-      <div className="logo" />
+      <img className="logo" src="/logo.png" alt="" />
       <div className="brand">ViceBench</div>
       <nav
         className="tabs"
