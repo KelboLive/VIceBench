@@ -318,6 +318,12 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   own — there's no native that turns a vehicle name or an
   already-spawned vehicle into the 64-bit model key spawning needs.
 
+Prefer prebuilt files? **App settings → Companion plugins** auto-detects
+GTA VI's game folder, shows whether each plugin is already in place, and its
+**Download & install** button installs either one straight from the latest
+release — filling in the Paths fields below on the way. To build from source
+instead:
+
 1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
    `.asi` into GTA VI's `mods` folder; point App settings' **ViceBenchNatives
    plugin dir** (under Paths) at it.
