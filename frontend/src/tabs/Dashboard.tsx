@@ -84,6 +84,9 @@ export function Dashboard(): ReactElement | null {
   const runStatus = live?.run ?? state.run;
   const checkpointPending = live?.checkpoint_pending ?? state.checkpoint_pending;
   const autoApply = live?.auto_apply ?? state.auto_apply;
+  // Non-null only while a verified checkpoint's settle window is counting down
+  // (the auto-confirm path). Null = the manual "in position?" gate.
+  const settleRemaining = live?.checkpoint_settle_remaining_s ?? state.checkpoint_settle_remaining_s;
   const suite = live?.suite ?? state.suite;
   const latest = live?.latest ?? null;
 
@@ -304,28 +307,49 @@ export function Dashboard(): ReactElement | null {
                   {suite.active
                     ? `Reference suite, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
                     : ''}
-                  This scene expects you to start at: {selectedScene?.starting_checkpoint ?? ''} — in position?
+                  {settleRemaining !== null
+                    ? `Landed at ${selectedScene?.starting_checkpoint ?? ''} — starting in ${Math.max(1, Math.ceil(settleRemaining))}s…`
+                    : `This scene expects you to start at: ${selectedScene?.starting_checkpoint ?? ''} — in position?`}
                 </span>
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={busy}
-                  onClick={() => {
-                    void run(() => api.confirmCheckpoint());
-                  }}
-                >
-                  Yes, Start
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => {
-                    void run(() => (suite.active ? api.cancelSuite() : api.cancelCheckpoint()));
-                  }}
-                >
-                  {suite.active ? 'Cancel Suite' : 'Cancel'}
-                </button>
+                {settleRemaining !== null ? (
+                  // Auto-confirm path: the run starts on its own when the settle
+                  // window expires; Cancel backs out (and cancels the suite).
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => {
+                      void run(() => (suite.active ? api.cancelSuite() : api.cancelCheckpoint()));
+                    }}
+                  >
+                    {suite.active ? 'Cancel Suite' : 'Cancel'}
+                  </button>
+                ) : (
+                  // Manual fallback: apply failed or nothing was attempted, so
+                  // the person confirms (or cancels) themselves.
+                  <>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      disabled={busy}
+                      onClick={() => {
+                        void run(() => api.confirmCheckpoint());
+                      }}
+                    >
+                      Yes, Start
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => {
+                        void run(() => (suite.active ? api.cancelSuite() : api.cancelCheckpoint()));
+                      }}
+                    >
+                      {suite.active ? 'Cancel Suite' : 'Cancel'}
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>

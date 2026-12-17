@@ -713,6 +713,16 @@ export function AppSettings() {
           onInput={v => patch({ pre_roll_s: v })}
         />
         <NumberRow
+          label="Checkpoint settle"
+          about="After a checkpoint's starting state is applied automatically, wait this long before the measured run starts on its own — lets the world stream in around the teleport so it isn't scored. 0 starts right away."
+          value={draft.checkpoint_settle_s}
+          min={0}
+          max={60}
+          step={0.5}
+          suffix="s"
+          onInput={v => patch({ checkpoint_settle_s: v })}
+        />
+        <NumberRow
           label="Mid-recording idle trim"
           about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
           value={draft.mid_recording_idle_trim_s}

@@ -10,6 +10,7 @@
 
 use std::{
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use serde::Serialize;
@@ -57,6 +58,10 @@ pub struct AppState {
     pub suite: SuiteStatus,
     pub checkpoint_pending: bool,
     pub auto_apply: Option<AutoApply>,
+    /// Seconds left in a verified checkpoint's settle window, while one is
+    /// pending — the Dashboard renders this as the auto-start countdown. `None`
+    /// when no settle is pending (manual gate, or nothing armed).
+    pub checkpoint_settle_remaining_s: Option<f64>,
     pub run: Option<RunStatus>,
     /// The active run's samples/hitches so far (capped), so the graph and
     /// stat tiles have data the moment the frontend mounts.
@@ -214,6 +219,18 @@ fn scene_recorded_at(path: &std::path::Path, m: &Macro) -> Option<String> {
         .map(|t| chrono::DateTime::<chrono::Local>::from(t).to_rfc3339())
 }
 
+/// Seconds left in a verified checkpoint's settle window, while one is pending.
+/// `None` when no settle is armed (manual gate, or nothing pending); saturates
+/// at 0 so a tick that lands just past the deadline never reports a negative.
+fn checkpoint_settle_remaining(app: &App) -> Option<f64> {
+    app.checkpoint_confirm_pending
+        .then(|| {
+            app.checkpoint_settle_until
+                .map(|t| t.saturating_duration_since(Instant::now()).as_secs_f64())
+        })
+        .flatten()
+}
+
 fn snapshot(app: &App) -> AppState {
     let runner_options = Runner::ALL
         .iter()
@@ -319,6 +336,7 @@ fn snapshot(app: &App) -> AppState {
             Ok(()) => AutoApply { applied: true, error: None },
             Err(reason) => AutoApply { applied: false, error: Some(reason.clone()) },
         }),
+        checkpoint_settle_remaining_s: checkpoint_settle_remaining(app),
         run: app.active_run.as_ref().map(run_status),
         run_tail,
         recording: RecordingStatus {
@@ -931,6 +949,9 @@ pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String>
             return;
         }
         a.checkpoint_confirm_pending = false;
+        // A stray confirm during a settle window starts now; drop the deadline
+        // so the telemetry thread's auto-start doesn't fire a second time.
+        a.checkpoint_settle_until = None;
         a.start_benchmark();
         a.fail_suite_if_start_failed();
     })
@@ -947,6 +968,8 @@ pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> 
         // A cancel landing between prepare and apply must not leave a stale
         // plan that the telemetry thread still applies — drop it either way.
         a.pending_checkpoint_apply = None;
+        // Backing out also cancels any settle window a verified apply armed.
+        a.checkpoint_settle_until = None;
         if a.suite_active {
             a.cancel_suite();
         } else {

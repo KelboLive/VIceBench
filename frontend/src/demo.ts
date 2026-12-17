@@ -318,6 +318,7 @@ const CONFIG: AppConfig = {
   hitch_multiplier: 2.0,
   benchmark_duration_s: 120,
   pre_roll_s: 3,
+  checkpoint_settle_s: 5,
   vram_adapter_index: 0,
   recording_hotkey: 'F10',
   output_dir: 'C:\\Users\\Player\\Documents\\ViceBench\\benchmark-runs',
@@ -1157,6 +1158,10 @@ interface DemoState {
   /** The "in position?" confirm gate. */
   checkpointPending: boolean;
   autoApply: AutoApply | null;
+  /** Wall-clock ms deadline of a verified checkpoint's settle window (0 = none).
+   * Mirrors `App::checkpoint_settle_until`: while set and the gate is armed, the
+   * run auto-starts once this passes (the auto-confirm path). */
+  checkpointSettleUntil: number;
   /** Reference-suite state: the queue of scene indices still to run. */
   suiteActive: boolean;
   suiteQueue: number[];
@@ -1183,6 +1188,7 @@ const demo: DemoState = {
   selectedTemplate: null,
   checkpointPending: false,
   autoApply: null,
+  checkpointSettleUntil: 0,
   suiteActive: false,
   suiteQueue: [],
   suiteTotal: TEMPLATES.length,
@@ -1275,7 +1281,19 @@ function runActive(): boolean {
 function armCheckpointGate(): void {
   demo.checkpointPending = true;
   const scene = demo.selectedScene !== null ? SCENES[demo.selectedScene] : undefined;
-  demo.autoApply = scene?.scene_state ? { applied: true, error: null } : null;
+  const applied = Boolean(scene?.scene_state);
+  demo.autoApply = applied ? { applied: true, error: null } : null;
+  // A verified auto-apply arms the settle window (auto-confirm) instead of
+  // waiting on a manual click — mirrors App::checkpoint_finish's Ok(()) arm. A
+  // scene with no captured state leaves the manual "in position?" gate.
+  demo.checkpointSettleUntil = applied ? Date.now() + CONFIG.checkpoint_settle_s * 1000 : 0;
+}
+
+/** Seconds left in a verified checkpoint's settle window, or null when none is
+ * pending (manual gate / nothing armed). Saturates at 0, like the backend. */
+function settleRemainingS(): number | null {
+  if (!demo.checkpointPending || demo.checkpointSettleUntil === 0) return null;
+  return Math.max(0, (demo.checkpointSettleUntil - Date.now()) / 1000);
 }
 
 /**
@@ -1322,6 +1340,7 @@ function buildState(): AppState {
     suite: suiteStatus(),
     checkpoint_pending: demo.checkpointPending,
     auto_apply: demo.autoApply,
+    checkpoint_settle_remaining_s: settleRemainingS(),
     run: runStatusOf(s),
     run_tail: { samples: tailSamples, hitches: tailHitches },
     recording: recordingStatus(),
@@ -1351,9 +1370,24 @@ function emitToListeners(eventName: string, payload: unknown): void {
 }
 
 function emitBatch(): void {
+  const now = Date.now();
+
+  // Auto-confirm: a verified checkpoint's settle window just expired — start
+  // the measured run on its own (mirrors App::settle_complete_start). A no-op
+  // unless the gate is still armed (a confirm/cancel in between disarms it).
+  if (demo.checkpointPending && demo.checkpointSettleUntil !== 0 && now >= demo.checkpointSettleUntil) {
+    demo.checkpointSettleUntil = 0;
+    demo.checkpointPending = false;
+    demo.autoApply = null;
+    const idx = demo.selectedScene;
+    if (idx !== null && idx >= 0 && idx < SCENES.length) {
+      startRun(idx, 0, 5000 + idx);
+      notify('Benchmark started.', 'Info');
+    }
+  }
+
   const s = sim;
   if (!s) return;
-  const now = Date.now();
   let newSamples: Snapshot[] = [];
   let newHitches: Hitch[] = [];
 
@@ -1418,6 +1452,7 @@ function emitBatch(): void {
     finished_run_id: finishedRunId,
     checkpoint_pending: demo.checkpointPending,
     auto_apply: demo.autoApply,
+    checkpoint_settle_remaining_s: settleRemainingS(),
     suite: suiteStatus(),
   };
   emitToListeners('telemetry', batch);
@@ -1686,6 +1721,9 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       // click must not start a benchmark on its own.
       if (!demo.checkpointPending) return buildState();
       demo.checkpointPending = false;
+      // A stray confirm during a settle window starts now; drop the deadline so
+      // the pump's auto-start doesn't fire a second time.
+      demo.checkpointSettleUntil = 0;
       const idx = demo.selectedScene;
       if (idx === null || idx < 0 || idx >= SCENES.length) {
         notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
@@ -1696,6 +1734,8 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       return buildState();
     }
     case 'cancel_checkpoint': {
+      // Backing out also cancels any settle window a verified apply armed.
+      demo.checkpointSettleUntil = 0;
       if (demo.suiteActive) {
         // Cancelling mid-suite aborts the whole suite, not just the gate.
         demo.suiteActive = false;
@@ -1737,6 +1777,7 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       demo.suiteQueue = [];
       demo.checkpointPending = false;
       demo.autoApply = null;
+      demo.checkpointSettleUntil = 0;
       if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
       notify('Reference suite cancelled.', 'Info');
       return buildState();

@@ -66,6 +66,10 @@ pub struct Telemetry {
     pub checkpoint_pending: bool,
     /// The result of the checkpoint's auto-apply attempt, if one happened.
     pub auto_apply: Option<AutoApply>,
+    /// Seconds left in a verified checkpoint's settle window, while one is
+    /// pending — the Dashboard renders this as the auto-start countdown. `None`
+    /// when no settle is pending (manual gate, or nothing armed).
+    pub checkpoint_settle_remaining_s: Option<f64>,
     /// Reference-suite progress.
     pub suite: SuiteStatus,
 }
@@ -274,6 +278,18 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 }
             }
 
+            // A verified checkpoint's settle window just expired — start the
+            // measured run on its own (auto-confirm) BEFORE this tick's emit, so
+            // the countdown banner is replaced by the run in the same batch and
+            // the wire never shows a stale "starting in 0s". A no-op unless the
+            // gate is still armed (a confirm/cancel in between disarms it).
+            {
+                let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
+                if app.checkpoint_settle_due() {
+                    app.settle_complete_start();
+                }
+            }
+
             if last_emit.elapsed() >= emit_every {
                 last_emit = Instant::now();
 
@@ -350,6 +366,13 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         Ok(()) => AutoApply { applied: true, error: None },
                         Err(reason) => AutoApply { applied: false, error: Some(reason.clone()) },
                     }),
+                    checkpoint_settle_remaining_s: app
+                        .checkpoint_confirm_pending
+                        .then(|| {
+                            app.checkpoint_settle_until
+                                .map(|t| t.saturating_duration_since(Instant::now()).as_secs_f64())
+                        })
+                        .flatten(),
                     suite: SuiteStatus {
                         active: app.suite_active,
                         remaining: app.suite_queue.len(),

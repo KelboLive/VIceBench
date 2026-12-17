@@ -147,6 +147,9 @@ export interface AppConfig {
   hitch_multiplier: number;
   benchmark_duration_s: number;
   pre_roll_s: number;
+  /** Settle window after a verified checkpoint's auto-apply before the measured
+   * run starts on its own; 0 starts right away. */
+  checkpoint_settle_s: number;
   vram_adapter_index: number;
   recording_hotkey: string | null;
   output_dir: string;
@@ -272,6 +275,9 @@ export interface AppState {
   suite: SuiteStatus;
   checkpoint_pending: boolean;
   auto_apply: AutoApply | null;
+  /** Seconds left in a verified checkpoint's settle window (auto-confirm
+   * countdown), or null when no settle is pending. */
+  checkpoint_settle_remaining_s: number | null;
   run: RunStatus | null;
   run_tail: RunTail;
   recording: RecordingStatus;
@@ -370,6 +376,9 @@ export interface Telemetry {
   finished_run_id: string | null;
   checkpoint_pending: boolean;
   auto_apply: AutoApply | null;
+  /** Seconds left in a verified checkpoint's settle window (auto-confirm
+   * countdown), or null when no settle is pending. */
+  checkpoint_settle_remaining_s: number | null;
   suite: SuiteStatus;
 }
 

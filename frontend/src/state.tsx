@@ -62,6 +62,9 @@ interface LiveSlice {
   onboarding: OnboardingState | null;
   checkpoint_pending: boolean;
   auto_apply: AutoApply | null;
+  /** Seconds left in a verified checkpoint's settle window (auto-confirm
+   * countdown), or null when no settle is pending. */
+  checkpoint_settle_remaining_s: number | null;
   suite: SuiteStatus;
 }
 
@@ -188,6 +191,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       onboarding: next.onboarding,
       checkpoint_pending: next.checkpoint_pending,
       auto_apply: next.auto_apply,
+      checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
       suite: next.suite,
     }));
   }, []);
@@ -235,6 +239,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           onboarding: next.onboarding,
           checkpoint_pending: next.checkpoint_pending,
           auto_apply: next.auto_apply,
+          checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
           suite: next.suite,
         }));
         // The message slot is sticky, so a toast already on screen before a
@@ -275,6 +280,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         onboarding: t.onboarding,
         checkpoint_pending: t.checkpoint_pending,
         auto_apply: t.auto_apply,
+        checkpoint_settle_remaining_s: t.checkpoint_settle_remaining_s,
         suite: t.suite,
       }));
 

@@ -174,6 +174,12 @@ pub struct AppConfig {
     pub hitch_multiplier: f64,
     pub benchmark_duration_s: f64,
     pub pre_roll_s: f64,
+    /// How long a verified checkpoint's settle window runs before the measured
+    /// run starts on its own (the auto-confirm path). The world streams in
+    /// around the teleport during this window and those samples are never
+    /// scored (no active run exists yet), so post-teleport asset loading can't
+    /// skew the results. `0.0` skips the wait and starts right away.
+    pub checkpoint_settle_s: f64,
     pub vram_adapter_index: u32,
     /// Global key that starts/stops a recording without vicebench
     /// needing focus — `None` to disable. Must be a key name this
@@ -224,6 +230,7 @@ impl Default for AppConfig {
             hitch_multiplier: 2.0,
             benchmark_duration_s: 120.0,
             pre_roll_s: 3.0,
+            checkpoint_settle_s: 5.0,
             vram_adapter_index: 0,
             recording_hotkey: Some("F10".to_string()),
             output_dir: PathBuf::from("benchmark-runs"),
@@ -388,6 +395,11 @@ impl AppConfig {
     pub fn sanitize(&mut self) {
         self.benchmark_duration_s = clamp_secs(self.benchmark_duration_s, 1.0, 86400.0, 120.0);
         self.pre_roll_s = clamp_secs(self.pre_roll_s, 0.0, 300.0, 3.0);
+        // `0.0` means "no settle wait — start right away" and stays 0; NaN/inf
+        // fall back to the default. Capped at a minute: a longer wait is just
+        // dead time before every checkpointed run, and the point of the window
+        // is to cover teleport streaming, not to idle indefinitely.
+        self.checkpoint_settle_s = clamp_secs(self.checkpoint_settle_s, 0.0, 60.0, 5.0);
         // `0.0` means "off" and must stay 0, so only a NONZERO value is
         // clamped — and then to at least 0.15 s: below that, `trim_mid_idle`
         // subtracts `COLLAPSED_GAP_MS` (150 ms) from a gap that can be
@@ -449,6 +461,12 @@ impl AppConfig {
     /// Pre-roll lead-in as a `Duration` — guaranteed non-panicking.
     pub fn pre_roll(&self) -> Duration {
         duration_or(self.pre_roll_s, 0.0, 300.0, 3.0)
+    }
+
+    /// A verified checkpoint's settle window as a `Duration` — guaranteed
+    /// non-panicking. `0.0` yields a zero-length window (start right away).
+    pub fn checkpoint_settle(&self) -> Duration {
+        duration_or(self.checkpoint_settle_s, 0.0, 60.0, 5.0)
     }
 
     /// Resolves `settings.ini`'s path: the explicit override if set,
@@ -576,6 +594,14 @@ pub struct App {
     /// refuses while it's set: starting the benchmark now would let the
     /// in-flight teleport land mid-run and corrupt the recording.
     pub checkpoint_apply_in_flight: bool,
+    /// When a verified checkpoint's auto-apply succeeded, the instant its
+    /// settle window expires. `checkpoint_finish` sets this instead of leaving
+    /// the manual gate for the person to confirm; the telemetry thread checks
+    /// [`Self::checkpoint_settle_due`] each tick and starts the measured run on
+    /// its own once it's past. `None` means no settle is pending (manual gate,
+    /// or nothing armed). The window itself isn't scored — no `active_run`
+    /// exists yet — so teleport streaming can't skew the results.
+    pub checkpoint_settle_until: Option<Instant>,
     /// Scene names still to run, when "Run full reference suite" is driving
     /// the Dashboard rather than a single manual Start. Names (not indices)
     /// because `refresh_scenes` re-sorts by `created_at`, which would shift
@@ -653,6 +679,7 @@ impl App {
             pending_checkpoint_apply: None,
             checkpoint_gen: 0,
             checkpoint_apply_in_flight: false,
+            checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
             hud_enabled: false,
@@ -849,6 +876,7 @@ impl App {
         self.suite_queue.clear();
         self.suite_active = false;
         self.checkpoint_confirm_pending = false;
+        self.checkpoint_settle_until = None;
         if self.active_run.is_some() {
             self.stop_benchmark(false);
         }
@@ -960,6 +988,8 @@ impl App {
     pub fn checkpoint_prepare(&mut self) -> Option<CheckpointApply> {
         self.checkpoint_confirm_pending = true;
         self.scene_state_auto_apply_result = None;
+        // A fresh attempt supersedes any settle window a previous one armed.
+        self.checkpoint_settle_until = None;
         // Start a fresh checkpoint epoch and carry it inside the apply, so a
         // cancel landing during the unlocked plugin round-trip can invalidate
         // it (see `checkpoint_finish`). Bumping here (not just on cancel) also
@@ -1004,7 +1034,51 @@ impl App {
         if epoch != self.checkpoint_gen {
             return;
         }
+        // A verified landing auto-confirms: instead of leaving the manual
+        // "in position?" gate armed for a click, arm a settle window. The world
+        // streams in around the teleport during it and those samples are never
+        // scored (no `active_run` exists yet), so post-teleport asset loading
+        // can't skew the results; the telemetry thread then starts the measured
+        // run on its own once the window expires. A failed apply leaves the
+        // manual gate so the person can set the scene up by hand. Captured
+        // before the move so `result` isn't borrowed after it's stored.
+        let landed = matches!(result, Ok(()));
         self.scene_state_auto_apply_result = Some(result);
+        if landed {
+            self.checkpoint_settle_until = Some(Instant::now() + self.config.checkpoint_settle());
+        }
+    }
+
+    /// True when a verified checkpoint's settle window has expired and the gate
+    /// is still armed — i.e. the moment the auto-confirm path should start the
+    /// measured run. The telemetry thread checks this each tick. False when no
+    /// settle is pending, the gate was already confirmed/cancelled, or the
+    /// window hasn't elapsed yet.
+    pub fn checkpoint_settle_due(&self) -> bool {
+        self.checkpoint_confirm_pending
+            && self.checkpoint_settle_until.is_some_and(|t| Instant::now() >= t)
+    }
+
+    /// The auto-confirm half of a checkpointed Start, driven by the telemetry
+    /// thread once the settle window expires: starts the measured run on its
+    /// own, mirroring [`crate::commands::confirm_checkpoint`]'s start path
+    /// (same re-entry guard, same suite bookkeeping). A no-op if the gate isn't
+    /// armed or a benchmark/replay is already going, so a stale tick can never
+    /// double-start.
+    pub fn settle_complete_start(&mut self) {
+        if !self.checkpoint_confirm_pending {
+            return;
+        }
+        if self.active_run.is_some() || self.input.is_playing() {
+            return;
+        }
+        self.checkpoint_settle_until = None;
+        self.checkpoint_confirm_pending = false;
+        // `start_benchmark` raises its own "Benchmark started." toast, so no
+        // separate notify here — the countdown banner disappearing and the run
+        // appearing is the feedback.
+        self.start_benchmark();
+        self.fail_suite_if_start_failed();
     }
 
     /// Polls the monitor once and feeds whatever it produced into the
@@ -1337,8 +1411,10 @@ mod tests {
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 1e30] {
             config.benchmark_duration_s = bad;
             config.pre_roll_s = bad;
+            config.checkpoint_settle_s = bad;
             let _ = config.benchmark_duration();
             let _ = config.pre_roll();
+            let _ = config.checkpoint_settle();
         }
     }
 
@@ -1375,6 +1451,7 @@ mod tests {
             pending_checkpoint_apply: None,
             checkpoint_gen: 0,
             checkpoint_apply_in_flight: false,
+            checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
             hud_enabled: false,
@@ -1403,7 +1480,9 @@ mod tests {
     }
 
     /// The happy path: with the epoch current, the outcome of the unlocked
-    /// plugin round-trip is recorded for the confirm row.
+    /// plugin round-trip is recorded for the confirm row — and a verified
+    /// landing arms the settle window (auto-confirm) instead of waiting on a
+    /// manual click.
     #[test]
     fn checkpoint_finish_records_the_result_while_the_epoch_is_current() {
         let mut app = checkpointed_epoch_app();
@@ -1411,6 +1490,24 @@ mod tests {
         assert!(app.checkpoint_confirm_pending);
         app.checkpoint_finish(apply.epoch, Ok(()));
         assert!(matches!(app.scene_state_auto_apply_result, Some(Ok(()))));
+        // Auto-confirm: the gate stays armed but a settle window is pending,
+        // which the telemetry thread will expire into a start.
+        assert!(app.checkpoint_confirm_pending);
+        assert!(app.checkpoint_settle_until.is_some());
+    }
+
+    /// A failed apply leaves the MANUAL gate armed (no settle window), so the
+    /// person can set the scene up by hand and confirm — the auto-start path
+    /// only fires when the landing actually verified.
+    #[test]
+    fn checkpoint_finish_leaves_the_manual_gate_when_the_apply_failed() {
+        let mut app = checkpointed_epoch_app();
+        let apply = app.checkpoint_prepare().unwrap();
+        app.checkpoint_finish(apply.epoch, Err("plugin unreachable".into()));
+        assert!(matches!(app.scene_state_auto_apply_result, Some(Err(_))));
+        assert!(app.checkpoint_confirm_pending);
+        assert!(app.checkpoint_settle_until.is_none());
+        assert!(!app.checkpoint_settle_due());
     }
 
     /// The stale-result close: `cancel_checkpoint` bumps the epoch while the
@@ -1461,6 +1558,60 @@ mod tests {
         app.checkpoint_finish(apply.epoch, Ok(()));
         assert!(!app.checkpoint_apply_in_flight);
         assert!(app.scene_state_auto_apply_result.is_none());
+    }
+
+    /// The settle window's expiry is what the telemetry thread polls: due once
+    /// the deadline is past AND the gate is still armed, not before, and never
+    /// once a confirm/cancel has disarmed the gate.
+    #[test]
+    fn checkpoint_settle_due_tracks_the_window_and_the_gate() {
+        let mut app = checkpointed_epoch_app();
+        let apply = app.checkpoint_prepare().unwrap();
+        // No settle armed yet (prepare doesn't set one) — not due.
+        assert!(!app.checkpoint_settle_due());
+
+        // A verified landing arms a future window — not due yet.
+        app.checkpoint_finish(apply.epoch, Ok(()));
+        assert!(app.checkpoint_settle_until.is_some());
+        assert!(!app.checkpoint_settle_due());
+
+        // Push the deadline into the past — now due while the gate is armed.
+        app.checkpoint_settle_until = Some(Instant::now() - Duration::from_secs(1));
+        assert!(app.checkpoint_settle_due());
+
+        // A confirm/cancel disarms the gate — no longer due even past-deadline.
+        app.checkpoint_confirm_pending = false;
+        assert!(!app.checkpoint_settle_due());
+    }
+
+    /// The auto-confirm start clears the gate and the settle window (so the
+    /// telemetry thread can't fire it twice) before handing off to
+    /// `start_benchmark`. In the test binary the monitor isn't attached, so no
+    /// run is created — but the state transition is what's under test.
+    #[test]
+    fn settle_complete_start_clears_the_gate_and_the_settle_window() {
+        let mut app = checkpointed_epoch_app();
+        let apply = app.checkpoint_prepare().unwrap();
+        app.checkpoint_finish(apply.epoch, Ok(()));
+        assert!(app.checkpoint_settle_until.is_some());
+
+        app.settle_complete_start();
+        assert!(!app.checkpoint_confirm_pending);
+        assert!(app.checkpoint_settle_until.is_none());
+        assert!(!app.checkpoint_settle_due());
+    }
+
+    /// A stale tick (gate already confirmed/cancelled) must not start anything:
+    /// `settle_complete_start` is a no-op and leaves the settle deadline alone.
+    #[test]
+    fn settle_complete_start_is_a_noop_when_the_gate_isnt_armed() {
+        let mut app = checkpointed_epoch_app();
+        app.checkpoint_confirm_pending = false;
+        app.checkpoint_settle_until = Some(Instant::now() - Duration::from_secs(1));
+        app.settle_complete_start();
+        // Gate stays disarmed and the deadline is untouched (no double-start).
+        assert!(!app.checkpoint_confirm_pending);
+        assert!(app.checkpoint_settle_until.is_some());
     }
 
     /// Gap #5 tolerance check: a player who landed essentially at the captured
