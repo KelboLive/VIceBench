@@ -107,6 +107,7 @@ export interface RunRecord {
 export interface AppConfig {
   runner: Runner | null;
   vodka_root: string | null;
+  larp_more_better_root: string | null;
   larp_root: string | null;
   vicehook_plugin_dir: string | null;
   kerosene_addon_dir: string | null;

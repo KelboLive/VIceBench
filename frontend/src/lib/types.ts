@@ -29,8 +29,9 @@ export type FrameSourceKind = 'WindowCaption' | 'PresentMon';
 
 /** Which compatibility layer to benchmark. Mirrors `runner::Runner`
  * (`#[serde(rename_all = "lowercase")]` lowercases the whole variant name, so
- * LARPCity renders as `"larpcity"` — no underscore). */
-export type Runner = 'vodka' | 'larpcity';
+ * LarpMoreBetter renders as `"larpmorebetter"` and LARPCity as `"larpcity"` —
+ * no underscore). */
+export type Runner = 'vodka' | 'larpmorebetter' | 'larpcity';
 
 /** Toast severity. Mirrors `app::MessageKind` (PascalCase serde). */
 export type MessageKind = 'Info' | 'Warn' | 'Error';

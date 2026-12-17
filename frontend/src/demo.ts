@@ -267,6 +267,7 @@ const BUILD: BuildIdentity = {
 const CONFIG: AppConfig = {
   runner: 'vodka',
   vodka_root: 'C:\\Games\\VODKA',
+  larp_more_better_root: null,
   larp_root: null,
   vicehook_plugin_dir: 'C:\\Games\\VODKA\\mods\\vicehook-plugin',
   kerosene_addon_dir: 'C:\\Games\\VODKA\\mods\\Kerosene\\addons\\io.github.vicebench.control',
@@ -297,6 +298,12 @@ const RUNNER_INFO: RunnerInfo = {
       id: 'vodka',
       display_name: 'VODKA',
       blurb: 'Runs the title as its own game process; ViceBench watches that process.',
+    },
+    {
+      id: 'larpmorebetter',
+      display_name: 'larp-more-better',
+      blurb:
+        'Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.',
     },
     {
       id: 'larpcity',

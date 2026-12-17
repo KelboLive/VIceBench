@@ -19,13 +19,13 @@ Launch ViceBench and open the **App settings** tab:
 - **Runner** — auto-detected on first run (VODKA is checked first, so an
   existing VODKA setup keeps working untouched); a manual pick always wins
   and is remembered.
-- **VODKA folder** / **LARPCity folder** (under Paths) — wherever that
-  layer's install lives. ViceBench finds your `settings.ini` from it. If
-  you don't use VODKA's launcher, leave the folder blank and set
-  **settings.ini override** instead.
+- **VODKA folder** / **larp-more-better folder** / **LARPCity folder**
+  (under Paths) — wherever that layer's install lives. ViceBench finds your
+  `settings.ini` from it. If you don't use VODKA's launcher, leave the folder
+  blank and set **settings.ini override** instead.
 - **Target exe** — defaults per runner (`game_scarlett_master.exe` under
-  VODKA, `larp.exe` under LARPCity); change it if your build names the
-  executable differently.
+  VODKA, `larp.exe` under larp-more-better and LARPCity); change it if your
+  build names the executable differently.
 
 ## 3. Record your first scene
 

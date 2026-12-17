@@ -2,14 +2,14 @@
 //! the registry of options the layer itself ships — so this editor can
 //! never write a key or value the layer wouldn't recognize.
 //!
-//! There are two registries, one per runner ([`Runner`]): VODKA's and
-//! LARPCity's, each a vendored, manually-synced snapshot of that repo's
-//! `crates/larp-game/src/settings.rs` (see [`crate::vendor`]). They have
-//! the same shape but different types and different option sets, so this
-//! module presents one runner-agnostic surface — [`SettingView`],
-//! [`ini_settings`], [`launch_only_settings`], [`load`], [`save`] — that
-//! dispatches to whichever registry the active runner ships. The UI only
-//! ever sees the view types.
+//! There are three registries, one per runner ([`Runner`]): VODKA's,
+//! larp-more-better's and LARPCity's, each a vendored, manually-synced
+//! snapshot of that repo's `crates/larp-game/src/settings.rs` (see
+//! [`crate::vendor`]). They have the same shape but different types and
+//! different option sets, so this module presents one runner-agnostic
+//! surface — [`SettingView`], [`ini_settings`], [`launch_only_settings`],
+//! [`load`], [`save`] — that dispatches to whichever registry the active
+//! runner ships. The UI only ever sees the view types.
 //!
 //! The file format: `key=value` lines, `;` or `#` start a comment (to end
 //! of line), `[section]` lines are ignored (cosmetic only), and a key
@@ -27,7 +27,7 @@ use anyhow::{Context, Result};
 
 use crate::{
     runner::Runner,
-    vendor::{larp_settings_registry, settings_registry},
+    vendor::{larp_more_better_settings_registry, larp_settings_registry, settings_registry},
 };
 
 /// The menu page a setting is grouped under — the common surface of the
@@ -72,23 +72,26 @@ pub struct SettingView {
 
 /// Only the settings that live in `settings.ini` at all. VODKA excludes
 /// the handful that are launch-time-only (Resolution, passed through
-/// `LARP_RESOLUTION` instead of written into the file); LARPCity's
-/// registry has no such exclusion — its own docs have people edit
-/// `resolution` in `settings.ini` directly, so every option it ships is
+/// `LARP_RESOLUTION` instead of written into the file); larp-more-better
+/// and LARPCity have no such exclusion — their own docs have people edit
+/// `resolution` in `settings.ini` directly, so every option they ship is
 /// a file setting there.
 pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
     match runner {
         Runner::Vodka => settings_registry::SETTINGS.iter().filter(|s| !s.at_launch()).map(vodka_view).collect(),
+        Runner::LarpMoreBetter => larp_more_better_settings_registry::SETTINGS.iter().map(lmb_view).collect(),
         Runner::LarpCity => larp_settings_registry::SETTINGS.iter().map(larp_view).collect(),
     }
 }
 
 /// Settings the layer passes at launch instead of writing to the file
 /// (VODKA's Resolution). Shown read-only in the editor with a note
-/// pointing at the launcher; empty for LARPCity, which has none.
+/// pointing at the launcher; empty for larp-more-better and LARPCity,
+/// which have none.
 pub fn launch_only_settings(runner: Runner) -> Vec<SettingView> {
     match runner {
         Runner::Vodka => settings_registry::SETTINGS.iter().filter(|s| s.at_launch()).map(vodka_view).collect(),
+        Runner::LarpMoreBetter => Vec::new(),
         Runner::LarpCity => Vec::new(),
     }
 }
@@ -131,6 +134,25 @@ fn larp_view(s: &larp_settings_registry::Setting) -> SettingView {
     }
 }
 
+fn lmb_view(s: &larp_more_better_settings_registry::Setting) -> SettingView {
+    SettingView {
+        key: s.key,
+        label: s.label,
+        about: s.about,
+        page: match s.page {
+            larp_more_better_settings_registry::Page::Picture => Page::Picture,
+            larp_more_better_settings_registry::Page::Untested => Page::Untested,
+        },
+        choices: s.choices.iter().map(|c| Choice { text: c.text, value: c.value }).collect(),
+        when: match s.when {
+            larp_more_better_settings_registry::When::Now => When::Now,
+            larp_more_better_settings_registry::When::Reset => When::Reset,
+            larp_more_better_settings_registry::When::Start(reason) => When::Start(reason),
+        },
+        env: s.env,
+    }
+}
+
 pub type Values = BTreeMap<String, String>;
 
 fn parsed_entry(line: &str) -> Option<(&str, &str)> {
@@ -145,23 +167,26 @@ fn parsed_entry(line: &str) -> Option<(&str, &str)> {
 
 /// Whether a value means "no override" (the layer's own default). VODKA's
 /// registry carries this rule itself (its launcher writes `auto` for the
-/// profile-dependent upscaler default); LARPCity's is just `default`.
+/// profile-dependent upscaler default); larp-more-better's and LARPCity's
+/// is just `default`.
 fn is_default_value(runner: Runner, key: &str, value: &str) -> bool {
     match runner {
         Runner::Vodka => settings_registry::SETTINGS
             .iter()
             .find(|s| s.key == key)
             .is_some_and(|s| s.is_default_value(value)),
+        Runner::LarpMoreBetter => value.eq_ignore_ascii_case("default"),
         Runner::LarpCity => value.eq_ignore_ascii_case("default"),
     }
 }
 
 /// The current key a file's key resolves to: LARPCity renames some keys
 /// (an old key still loads, under the current one); every other key — and
-/// all of VODKA's — resolves to itself.
+/// all of VODKA's and larp-more-better's — resolves to itself.
 fn resolved_key(runner: Runner, key: &str) -> &str {
     match runner {
         Runner::Vodka => key,
+        Runner::LarpMoreBetter => key,
         Runner::LarpCity => larp_settings_registry::renamed_key(key).unwrap_or(key),
     }
 }
@@ -234,6 +259,7 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
     let managed_keys: std::collections::HashSet<&str> = settings.iter().map(|s| s.key).collect();
     let renamed_away: std::collections::HashSet<&str> = match runner {
         Runner::Vodka => std::collections::HashSet::new(),
+        Runner::LarpMoreBetter => std::collections::HashSet::new(),
         Runner::LarpCity => larp_settings_registry::RENAMED_KEYS.iter().map(|&(old, _)| old).collect(),
     };
     let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -465,7 +491,7 @@ mod tests {
 
     #[test]
     fn every_dropdown_choice_writes_its_raw_text_to_the_file() {
-        for runner in [Runner::Vodka, Runner::LarpCity] {
+        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
             assert_registry_is_dropdown_safe(runner);
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
@@ -479,7 +505,7 @@ mod tests {
 
     #[test]
     fn choosing_default_writes_no_line_for_that_setting() {
-        for runner in [Runner::Vodka, Runner::LarpCity] {
+        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             for s in ini_settings(runner) {
@@ -505,7 +531,7 @@ mod tests {
         // with comments, a foreign key, and two existing settings. Change one
         // dropdown and save; the change lands, the others and the foreign
         // content survive byte-for-byte.
-        for runner in [Runner::Vodka, Runner::LarpCity] {
+        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             let settings = ini_settings(runner);

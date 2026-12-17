@@ -418,7 +418,8 @@ export function AppSettings() {
       <div className="card">
         <h3>Runner</h3>
         <p className="desc" style={{ marginBottom: 10 }}>
-          Which compatibility layer to benchmark. Auto-detect picks VODKA or LARPCity from the folder you point at.
+          Which compatibility layer to benchmark. Auto-detect picks VODKA, larp-more-better, or LARPCity from the
+          folder you point at.
         </p>
         <div className="kv">
           <span className="key">Runner</span>
@@ -447,6 +448,14 @@ export function AppSettings() {
           placeholder="not set"
           onInput={v => patch({ vodka_root: v === '' ? null : v })}
           onBrowse={() => pickFolderInto(v => patch({ vodka_root: v }))}
+        />
+        <PathRow
+          label="larp-more-better folder"
+          about="The folder whose bin\\larp.exe and bin\\settings-template.ini mark it. Used to auto-find settings.ini and tag runs with its commit."
+          value={draft.larp_more_better_root ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ larp_more_better_root: v === '' ? null : v })}
+          onBrowse={() => pickFolderInto(v => patch({ larp_more_better_root: v }))}
         />
         <PathRow
           label="LARPCity folder"

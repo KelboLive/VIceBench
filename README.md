@@ -3,8 +3,8 @@
 <img src="assets/hero.gif" alt="ViceBench - neon Vice City VI skyline and highway" width="640" height="360">
 
 A standalone performance-benchmark companion for the community Xbox Series
-compatibility layers that run GTA VI's story mode — **VODKA** and
-**LARPCity**. ViceBench drives a scripted, repeatable scene — the same
+compatibility layers that run GTA VI's story mode — **VODKA**,
+**larp-more-better**, and **LARPCity**. ViceBench drives a scripted, repeatable scene — the same
 driving/walking/fighting input, replayed with identical timing every time —
 while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
 so two runs (different hardware, different builds, different settings) can
@@ -109,7 +109,7 @@ GPU, driver, settings) varies.
   description, a dropdown of only the values it accepts, and a badge when a change
   needs a restart — nothing here is guessed or hand-documented twice; see
   [Vendored code](#vendored-code) below for how this stays accurate without a live
-  dependency on either layer's repo.
+  dependency on any layer's repo.
 
 **Scene packs**
 - Ship premade, reference benchmark scenes with a build so people can run a standard
@@ -161,8 +161,8 @@ plugins. Building from source:
    binary is `vicebench`.
 2. Run it once. It auto-detects whichever layer's folder it can find (VODKA first);
    if it guesses wrong or finds nothing, point **App settings → Runner** at the
-   layer you use and set its folder (VODKA's or LARPCity's) so it can find
-   `settings.ini` automatically.
+   layer you use and set its folder (VODKA's, larp-more-better's, or LARPCity's) so it
+   can find `settings.ini` automatically.
 3. Record a scene on the **Scenes** tab, or install the bundled reference pack if this
    build ships one.
 4. Set a benchmark duration and hit Start on the **Dashboard** tab.
@@ -185,14 +185,13 @@ Building either companion plugin is a separate, later step — see their own REA
 
 ## Vendored code
 
-`src-tauri/src/vendor/settings_registry.rs` and `src-tauri/src/vendor/larp_settings_registry.rs` are
-manually-synced, point-in-time copies of VODKA's and LARPCity's own
-`crates/larp-game/src/settings.rs` — the registry of every settings.ini option each
-layer understands, including internal detail about exactly where each setting lives in
-the game's own settings memory block. They're included so the settings.ini editor keeps
-working with zero build dependency on either layer's engine tree, at the cost of needing
-a manual re-copy if that layer's own registry changes. See each file's own header before
-relying on it being current.
+`src-tauri/src/vendor/settings_registry.rs`, `src-tauri/src/vendor/larp_more_better_settings_registry.rs`
+and `src-tauri/src/vendor/larp_settings_registry.rs` are manually-synced, point-in-time copies of
+VODKA's, larp-more-better's and LARPCity's own `crates/larp-game/src/settings.rs` — the registry of
+every settings.ini option each layer understands, including internal detail about exactly where each
+setting lives in the game's own settings memory block. They're included so the settings.ini editor keeps
+working with zero build dependency on any layer's engine tree, at the cost of needing a manual re-copy
+if that layer's own registry changes. See each file's own header before relying on it being current.
 
 ## Contributing
 

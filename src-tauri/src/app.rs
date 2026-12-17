@@ -57,6 +57,11 @@ pub struct AppConfig {
     /// wins and stops the guessing; clearing it again just means it'll
     /// be re-guessed next launch rather than staying unset.
     pub vodka_root: Option<PathBuf>,
+    /// larp-more-better's install folder (the folder whose `bin\larp.exe`
+    /// and `bin\settings-template.ini` mark it). Same auto-detect/override
+    /// rules as [`Self::vodka_root`], for the general-purpose in-process
+    /// runtime.
+    pub larp_more_better_root: Option<PathBuf>,
     /// LARPCity's install folder (the `Larp` folder whose `bin\larp.exe`
     /// is the runtime). Same auto-detect/override rules as
     /// [`Self::vodka_root`], for the layer that maps the title
@@ -121,6 +126,7 @@ impl Default for AppConfig {
         Self {
             runner: None,
             vodka_root: None,
+            larp_more_better_root: None,
             larp_root: None,
             vicehook_plugin_dir: None,
             kerosene_addon_dir: None,
@@ -181,6 +187,9 @@ impl AppConfig {
         if config.vodka_root.is_none() {
             config.vodka_root = Runner::Vodka.autodetect_root();
         }
+        if config.larp_more_better_root.is_none() {
+            config.larp_more_better_root = Runner::LarpMoreBetter.autodetect_root();
+        }
         if config.larp_root.is_none() {
             config.larp_root = Runner::LarpCity.autodetect_root();
         }
@@ -202,6 +211,9 @@ impl AppConfig {
         if self.vodka_root.is_some() {
             return Some(Runner::Vodka);
         }
+        if self.larp_more_better_root.is_some() {
+            return Some(Runner::LarpMoreBetter);
+        }
         if self.larp_root.is_some() {
             return Some(Runner::LarpCity);
         }
@@ -214,16 +226,18 @@ impl AppConfig {
     pub fn active_root(&self) -> Option<&std::path::Path> {
         match self.active_runner()? {
             Runner::Vodka => self.vodka_root.as_deref(),
+            Runner::LarpMoreBetter => self.larp_more_better_root.as_deref(),
             Runner::LarpCity => self.larp_root.as_deref(),
         }
     }
 
-    /// The install folder slot for a given layer, so the two can be
+    /// The install folder slot for a given layer, so the three can be
     /// read/written through one place (auto-detection on a runner switch,
     /// say).
     fn root_slot(&mut self, runner: Runner) -> &mut Option<PathBuf> {
         match runner {
             Runner::Vodka => &mut self.vodka_root,
+            Runner::LarpMoreBetter => &mut self.larp_more_better_root,
             Runner::LarpCity => &mut self.larp_root,
         }
     }
@@ -292,8 +306,8 @@ impl AppConfig {
 
     /// Resolves `settings.ini`'s path: the explicit override if set,
     /// otherwise derived from the layer in effect's install folder (VODKA
-    /// via its `launcher-config.json`'s own `dataDir`, LARPCity via its
-    /// `data` folder — see [`Runner::resolve_settings_ini`]).
+    /// via its `launcher-config.json`'s own `dataDir`; larp-more-better and
+    /// LARPCity via their `data` folder — see [`Runner::resolve_settings_ini`]).
     pub fn resolve_settings_ini_path(&self) -> Option<PathBuf> {
         if let Some(p) = &self.settings_ini_override {
             return Some(p.clone());
@@ -579,7 +593,7 @@ impl App {
 
         let stats = Stats::compute(&run.samples, &run.hitches);
         // Only VODKA's launcher writes a `launcher-config.json` to fold
-        // into the record; LARPCity has no equivalent file.
+        // into the record; larp-more-better and LARPCity have no equivalent.
         let launcher_config_path = match self.config.active_runner() {
             Some(Runner::Vodka) => self.config.vodka_root.as_ref().map(|r| r.join("launcher-config.json")),
             _ => None,

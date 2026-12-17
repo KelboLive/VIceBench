@@ -1,7 +1,7 @@
 # ViceBench
 
 A standalone benchmark companion for the GTA VI compatibility layers
-VODKA and LARPCity. It never touches the engine or the title — it
+VODKA, larp-more-better, and LARPCity. It never touches the engine or the title — it
 attaches to an already-running game process from the outside, the same way
 a screen-recorder or overlay would, drives a scripted input macro so every
 run repeats the same drive/walk, and records CPU, GPU VRAM, system memory,
@@ -9,7 +9,7 @@ frame time and hitches to a folder you can open, compare, or hand to
 someone else.
 
 Binary: `vicebench`, built from this repo. It is additive — building or
-running it never changes anything about how either layer itself launches
+running it never changes anything about how any layer itself launches
 or plays.
 
 ```
@@ -31,17 +31,18 @@ Open the **App settings** tab and set:
 - **Runner** — auto-detect picks whichever layer's folder is
   found first (VODKA checked first, so an existing VODKA setup keeps
   working untouched); a manual pick always wins and is remembered.
-- **VODKA folder** / **LARPCity folder** — wherever that layer's install
-  lives. From this, ViceBench finds your `settings.ini` (VODKA via its
-  `launcher-config.json`'s data folder, LARPCity via its `data` folder)
-  and, for VODKA, builds a one-line "launch summary" (console preset,
-  resolution, DLSS, ray tracing, vsync) for every run. If you don't use
-  the launcher, leave the folder blank and set **settings.ini override**
-  directly instead.
+- **VODKA folder** / **larp-more-better folder** / **LARPCity folder** —
+  wherever that layer's install lives. From this, ViceBench finds your
+  `settings.ini` (VODKA via its `launcher-config.json`'s data folder;
+  larp-more-better and LARPCity via their `data` folder) and, for VODKA,
+  builds a one-line "launch summary" (console preset, resolution, DLSS, ray
+  tracing, vsync) for every run. If you don't use the launcher, leave the
+  folder blank and set **settings.ini override** directly instead.
 - **Target exe** — defaults to `game_scarlett_master.exe` under
-  VODKA (the title runs as its own process) and `larp.exe` under LARPCity
-  (it maps the title in-process, so there is no separate title process to
-  watch). Change it if your build names the executable differently.
+  VODKA (the title runs as its own process) and `larp.exe` under
+  larp-more-better and LARPCity (they map the title in-process, so there is
+  no separate title process to watch). Change it if your build names the
+  executable differently.
 - **GPU for VRAM readings** — which graphics adapter to read VRAM from,
   if you have more than one.
 
@@ -187,7 +188,7 @@ to paste into release notes, a PR, or a community post.
 
 ### Sharing runs with other people
 
-Since builds and hardware vary across everyone running either layer, a
+Since builds and hardware vary across everyone running any layer, a
 run folder is meant to be portable:
 
 - **Import run…** at the top of History copies someone else's run folder

@@ -8,7 +8,8 @@ PRs are all genuinely useful here.
 - **Bug reports.** Open an issue. Include what you expected, what happened,
   and the toast/warning text if ViceBench showed one — it's usually specific
   about what went wrong. If it's about a benchmark run, mention your runner
-  (VODKA or LARPCity) and game version; frame-time capture depends on both.
+  (VODKA, larp-more-better, or LARPCity) and game version; frame-time capture
+  depends on both.
 - **Confirming or correcting a native call.** `vicehook-plugin/README.md`
   flags which calls are confirmed working in-game versus an educated guess.
   If you've tested one yourself, a PR (or even just an issue) updating that
