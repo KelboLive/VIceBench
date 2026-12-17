@@ -65,3 +65,19 @@ pub fn summarize_launch_options(launch: &Value) -> String {
     ];
     parts.join(" \u{00b7} ")
 }
+
+/// A short human-readable line for a layer whose launch config is its
+/// resolved `settings.ini` (larp-more-better / LARPCity have no
+/// `launcher-config.json`): the settings file's path plus how many
+/// override lines it holds. Returns `None` when the file can't be read.
+pub fn summarize_settings_ini(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let count = text
+        .lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            !t.is_empty() && !t.starts_with('#') && !t.starts_with(';') && t.contains('=')
+        })
+        .count();
+    Some(format!("{} · {} settings", path.display(), count))
+}

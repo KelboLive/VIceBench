@@ -24,6 +24,7 @@ mod runner;
 mod scene_templates;
 mod settings_ini;
 mod telemetry;
+mod vehicle_catalog;
 mod vicehook_plugin;
 mod vendor;
 mod window_util;
@@ -57,6 +58,7 @@ fn main() {
             commands::capture_vehicle,
             commands::clear_scene_state,
             commands::update_scene_state,
+            commands::resolve_vehicle_name,
             commands::set_plugin_overlay,
             commands::install_reference_pack,
             commands::request_start_benchmark,

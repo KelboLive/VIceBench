@@ -61,6 +61,12 @@ pub struct SceneState {
     /// Vehicle Spawner -- not a name, since there's no reliable way to turn
     /// a model key back into one; `None` spawns nothing.
     pub vehicle_model_key: Option<u64>,
+    /// The vehicle's display name, when the scene author picked one by name
+    /// (resolved to a model key from the verified catalog at apply time).
+    /// Alternative to `vehicle_model_key` for authoring; `None` when the scene
+    /// captured a key directly or has no vehicle.
+    #[serde(default)]
+    pub vehicle_name: Option<String>,
     /// The 32-bit hash of a weapon to re-equip, captured from whichever
     /// weapon is selected in your hands at the moment you click "Capture
     /// weapon" -- only the one weapon, not a full loadout or ammo count.

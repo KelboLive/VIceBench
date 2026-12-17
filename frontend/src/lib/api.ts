@@ -91,6 +91,7 @@ export interface RunRecord {
   scene_starting_checkpoint: string;
   scene_requires_mods: string[];
   scene_macro_hash: string;
+  runner: Runner | null;
   started_at: string;
   duration_s: number;
   frame_source: FrameSourceKind;
@@ -389,6 +390,8 @@ export const api = {
   capturePosition: () => invoke<AppState>('capture_position'),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
   captureVehicle: () => invoke<AppState>('capture_vehicle'),
+  /** Resolve a vehicle name to its 64-bit model key (catalog is backend-side). */
+  resolveVehicleName: (name: string) => invoke<number>('resolve_vehicle_name', { name }),
   clearSceneState: () => invoke<AppState>('clear_scene_state'),
   updateSceneState: (state: SceneState) => invoke<AppState>('update_scene_state', { state }),
   setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),

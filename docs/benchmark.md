@@ -160,15 +160,18 @@ editable in App settings.
 ## Reading a run
 
 Every run is saved to its own folder under `benchmark-runs/` (configurable):
-`run.json` (summary stats, hardware, build identity, settings snapshot),
-`samples.csv` (every per-tick reading), `hitches.csv` (every detected
-hitch). `run.json` alone is enough for the History list and Compare;
-the CSVs load only when you open a run's graph.
+`run.json` (summary stats, hardware, build identity, the runner layer,
+settings snapshot), `samples.csv` (every per-tick reading), `hitches.csv`
+(every detected hitch). `run.json` alone is enough for the History list and
+Compare; the CSVs load only when you open a run's graph.
 
 The **History** tab lists every run newest-first with its scene, build,
-date, driver and key stats (Avg FPS, 1% low, hitch count); each row's
-only actions are **Graph** and **Delete** — click **Graph** for its full
-frame-time plot and stats, or check two or more rows to open **Compare**.
+runner layer, date, driver and key stats (Avg FPS, 1% low, hitch count);
+each row's only actions are **Graph** and **Delete** — click **Graph** for
+its full frame-time plot and stats, or check two or more rows to open
+**Compare**. When you've run the same scene more than once, a **Repeated
+runs** panel below the table aggregates them (median and spread of Avg FPS,
+1% low and hitches) so a single noisy run doesn't mislead you.
 
 ### Comparing builds
 
@@ -180,11 +183,14 @@ hitches, duration) show as a value plus a percent delta, colored green
 when it's an improvement for that metric and red when it's a regression —
 hitches and duration improve by going down, fps improves by going up, so
 the coloring accounts for that rather than just the sign of the delta;
-the driver version is shown per column for reference, with no delta.
+the driver version is shown per column for reference, with no delta. When
+the checked runs disagree on the scene replay, settings, build, hardware or
+driver version, a warning banner appears above the table so a settings or
+hardware difference isn't misread as a build win.
 
 Each run's detail view also has a plain-text **Copy Summary** — scene,
-date, driver, Avg FPS, 1% low, hitches and duration in a few lines, ready
-to paste into release notes, a PR, or a community post.
+runner, date, driver, Avg FPS, 1% low, hitches and duration in a few lines,
+ready to paste into release notes, a PR, or a community post.
 
 ### Sharing runs with other people
 
@@ -318,6 +324,12 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   that exact vehicle later. The bare plugin above can't do this on its
   own — there's no native that turns a vehicle name or an
   already-spawned vehicle into the 64-bit model key spawning needs.
+  ViceBench also ships a verified name→model-key catalog (from
+  Kerosene's own vehicle list), so a scene can name a vehicle it should
+  start in and have that resolved to its key automatically — but the
+  respawn still goes through the addon, so a scene with a vehicle needs
+  the Kerosene addon folder configured; if it isn't, ViceBench tells you
+  the vehicle was skipped rather than failing silently.
 
 Prefer prebuilt files? **App settings → Companion plugins** auto-detects
 GTA VI's game folder, shows whether each plugin is already in place, and its
@@ -341,7 +353,10 @@ instead:
      (captures only the one currently-equipped weapon, not a full
      loadout or ammo count).
    - **Capture Vehicle** — reads back whatever you just spawned
-     with Kerosene's Vehicle Spawner.
+     with Kerosene's Vehicle Spawner. Alternatively, type the vehicle's
+     name into the **Vehicle name** field and it's resolved to its model
+     key from the verified catalog (no manual spawn needed) — the respawn
+     still uses the Kerosene addon.
    - **God mode** — a plain checkbox, not a capture button: there's no
      native or addon call that reads invincibility back from the game,
      so this one can only be set, never read, and you tick it
@@ -351,8 +366,9 @@ instead:
 4. Save the scene as usual. From then on, that scene's "in position?"
    gate auto-applies all of the captured state — teleport, weather,
    wanted level, weapon, god mode, then the vehicle (spawned at the
-   same captured position) — and tells you whether it worked, before
-   you do the final visual check and click Start.
+   same captured position) — and verifies the player actually landed where
+   the scene was captured before telling you it worked, so you do the
+   final visual check and click Start.
 
 A scene recorded the old way (no capture, or captured before either
 plugin existed) still works exactly as before — this is additive, not
@@ -422,11 +438,12 @@ be checked:
   upscaler, or ray tracing, an FPS delta between them is driven by a
   settings difference, not a hardware or build difference.
 
-Both pieces of data are recorded in every run's `run.json`, but the
-current Compare panel doesn't surface either as a warning — the table is
-just clean numbers. Until that check is ported to the UI, compare the
-hashes and settings snapshots yourself before trusting a delta between
-runs recorded under different conditions.
+Both pieces of data are recorded in every run's `run.json`, and the
+Compare panel now surfaces them: when the runs you've checked disagree on
+the scene macro hash, settings snapshot, build, hardware, or driver
+version, a warning banner appears above the comparison table so you don't
+read a settings or hardware difference as a build or hardware win. The
+table itself is still just clean numbers — the warning is the guard.
 
 ## Bulk import and export
 
@@ -434,9 +451,9 @@ runs recorded under different conditions.
   containing a `run.json` in one go (for a shared batch of runs rather
   than one at a time), reporting how many imported vs. were skipped.
 - **Export all as CSV…** writes every run in your history to one CSV
-  file (one row per run, every stat column plus hardware/build/settings
-  identity) — for spreadsheet analysis or sharing a full dataset rather
-  than one run at a time.
+  file (one row per run, every stat column plus hardware/build/runner/
+  settings identity) — for spreadsheet analysis or sharing a full dataset
+  rather than one run at a time.
 
 ## Verifying a scene is byte-identical across contributors
 
@@ -445,9 +462,9 @@ name, category and notes don't affect it), and every run records the hash
 of the scene it actually replayed. Two contributors can confirm they're
 running the literal same recording — not just a scene with the same name —
 by comparing this hash before treating their results as comparable. The
-hash is computed backend-side and carried in each run's `run.json`, but no
-tab currently displays it — check the run folders themselves if you need
-to verify one.
+hash is computed backend-side, carried in each run's `run.json`, and shown
+on the History tab's run-detail panel (open a run with **Graph**), so you
+can verify one without digging through the run folders.
 
 ## Known limitations
 

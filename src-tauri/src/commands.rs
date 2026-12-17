@@ -806,6 +806,15 @@ pub fn update_scene_state(app: State<'_, SharedApp>, state: SceneState) -> Resul
     })
 }
 
+/// Resolves a typed vehicle display name to its 64-bit model key via the
+/// verified catalog, so the frontend's vehicle picker can confirm a name
+/// before saving it into a scene's `vehicle_name`. Errors for unknown names
+/// or names without a verified key.
+#[tauri::command]
+pub fn resolve_vehicle_name(name: String) -> Result<u64, String> {
+    crate::vehicle_catalog::resolve(&name)
+}
+
 #[tauri::command]
 pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppState, String> {
     // Set the flag and read the plugin dir under one lock, then release it so

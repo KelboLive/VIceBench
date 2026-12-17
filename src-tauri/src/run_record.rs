@@ -136,6 +136,13 @@ pub struct RunRecord {
     /// this field existed) still load, just without the check.
     #[serde(default)]
     pub scene_macro_hash: String,
+    /// Which compatibility layer (VODKA / larp-more-better / LARPCity) this
+    /// run was benchmarked under. Captured at start (not read back from config
+    /// at finish, since larp-more-better and LARPCity both run `bin\larp.exe`,
+    /// so `target_exe` can't tell them apart). `#[serde(default)]` so older
+    /// run.json files (saved before this field existed) still load as `None`.
+    #[serde(default)]
+    pub runner: Option<crate::runner::Runner>,
     pub started_at: String,
     pub duration_s: f64,
     pub frame_source: FrameSourceKind,
@@ -295,7 +302,7 @@ impl RunStore {
         let mut writer = csv::Writer::from_path(dest_file).with_context(|| format!("creating {}", dest_file.display()))?;
         writer.write_record([
             "id", "scene_name", "scene_starting_checkpoint", "scene_requires_mods", "scene_macro_hash",
-            "started_at", "duration_s", "build", "build_dirty", "driver_version",
+            "runner", "started_at", "duration_s", "build", "build_dirty", "driver_version",
             "cpu_name", "gpu_name", "gpu_vram_total_mb", "ram_total_mb", "os",
             "avg_fps", "min_fps", "max_fps", "low_1pct_fps", "low_0_1pct_fps",
             "frame_ms_p50", "frame_ms_p95", "frame_ms_p99",
@@ -310,6 +317,16 @@ impl RunStore {
                 r.scene_starting_checkpoint.clone(),
                 r.scene_requires_mods.join("; "),
                 r.scene_macro_hash.clone(),
+                // The serde wire token (Runner is `#[serde(rename_all =
+                // "lowercase")`), so the CSV matches what run.json stores.
+                r.runner
+                    .map(|x| match x {
+                        crate::runner::Runner::Vodka => "vodka",
+                        crate::runner::Runner::LarpMoreBetter => "larpmorebetter",
+                        crate::runner::Runner::LarpCity => "larpcity",
+                    })
+                    .unwrap_or_default()
+                    .to_string(),
                 r.started_at.clone(),
                 r.stats.duration_s.to_string(),
                 r.build.short(),

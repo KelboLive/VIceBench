@@ -4,8 +4,8 @@
  * view across any runs you check. Ports the egui `ui/history.rs` behavior onto
  * the mockup's markup — only existing globals.css classes, no new CSS.
  *
- * The compare panel intentionally does NOT port `noise_band`,
- * `shortlog_between` or `macro_mismatch_warnings` (not ported to Tauri).
+ * The compare panel intentionally does NOT port `noise_band` or
+ * `shortlog_between` (not ported to Tauri); `macro_mismatch_warnings` is.
  */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { api, type AppState, type RunDetail, type RunRecord, type Stats } from '../lib/api';
@@ -23,6 +23,23 @@ const HIST_BINS = 40;
 /** Build label for display: user label, else git describe, else em dash. */
 function buildLabel(record: RunRecord): string {
   return record.build.label ?? record.build.git_describe ?? '—';
+}
+
+/** True when two settings snapshots disagree on any key or value (the
+ *  backend's BTreeMap compare, done key-by-key over the union). */
+function settingsDiffer(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    if (a[k] !== b[k]) return true;
+  }
+  return false;
+}
+
+/** Median of a numeric list (plain TS, no deps). */
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
 }
 
 /**
@@ -187,6 +204,11 @@ export function History(): ReactElement | null {
   const history = state.history;
   const count = history.length;
 
+  /** Resolve a record's runner to its display name; older records (null)
+   *  predate the runner stamp and ran on the default layer, VODKA. */
+  const runnerName = (record: RunRecord): string =>
+    state.runner.options.find(o => o.id === record.runner)?.display_name ?? 'VODKA';
+
   const toggleSelect = (id: string) => {
     setSelected(prev => {
       const next = new Set(prev);
@@ -216,7 +238,7 @@ export function History(): ReactElement | null {
   const copySummary = (record: RunRecord) => {
     const s = record.stats;
     const text =
-      `${record.scene_name} — ${buildLabel(record)}\n` +
+      `${record.scene_name} — ${buildLabel(record)} · ${runnerName(record)}\n` +
       `${fmtRunDate(record.started_at)} · Driver ${record.driver_version ?? '—'}\n` +
       `Avg ${s.avg_fps.toFixed(1)} FPS · 1% low ${s.low_1pct_fps.toFixed(1)} FPS\n` +
       `Hitches ${s.hitch_count} · Duration ${fmtMmSs(s.duration_s)}`;
@@ -234,6 +256,58 @@ export function History(): ReactElement | null {
   // ── Compare selection (frontend-only, over the current history) ─────────
   const checked = history.filter(r => selected.has(r.id));
   const baseline = checked.length >= 2 ? checked[0] : null;
+
+  // ── Fairness warnings (macro_mismatch_warnings, ported from egui) ───────
+  // Only surface a warning when the checked set actually disagrees on a
+  // factor that changes what the numbers mean. `noise_band` and
+  // `shortlog_between` stay unported.
+  const fairnessWarnings: Array<{ lead: string; body: string }> = [];
+  if (checked.length >= 2) {
+    const first = checked[0];
+    if (checked.some(r => r.scene_macro_hash !== first.scene_macro_hash)) {
+      fairnessWarnings.push({
+        lead: 'Scene Replay',
+        body: "These runs replayed different input for the same scene — their numbers aren't comparable.",
+      });
+    }
+    if (checked.some(r => settingsDiffer(r.settings_snapshot, first.settings_snapshot))) {
+      fairnessWarnings.push({
+        lead: 'Settings',
+        body: 'These runs used different settings — the FPS delta may be a settings difference, not hardware/build.',
+      });
+    }
+    if (
+      checked.some(
+        r => r.build.git_describe !== first.build.git_describe || r.build.label !== first.build.label,
+      )
+    ) {
+      fairnessWarnings.push({ lead: 'Builds', body: 'Different builds.' });
+    }
+    if (
+      checked.some(
+        r => r.hardware.cpu_name !== first.hardware.cpu_name || r.hardware.gpu_name !== first.hardware.gpu_name,
+      )
+    ) {
+      fairnessWarnings.push({ lead: 'Hardware', body: 'Different hardware.' });
+    }
+    const drivers = new Set(
+      checked.map(r => r.driver_version).filter((d): d is string => d !== null),
+    );
+    if (drivers.size > 1) {
+      fairnessWarnings.push({ lead: 'Drivers', body: 'Different driver versions.' });
+    }
+  }
+
+  // ── Repeated-run aggregation: groups of 2+ runs that replayed the same
+  // recording (scene name + macro hash). A single run isn't an aggregation.
+  const groups = new Map<string, RunRecord[]>();
+  for (const r of history) {
+    const key = `${r.scene_name}\u0000${r.scene_macro_hash}`;
+    const g = groups.get(key);
+    if (g) g.push(r);
+    else groups.set(key, [r]);
+  }
+  const aggregated = [...groups.values()].filter(g => g.length >= 2);
 
   /** One compare cell: value + % delta vs the baseline, toned by improvement. */
   const metricCell = (
@@ -355,7 +429,10 @@ export function History(): ReactElement | null {
                     </td>
                     <td>
                       <b>{record.scene_name}</b>{' '}
-                      <Pill tone="accent">{buildLabel(record)}</Pill>
+                      <Pill tone="accent">{buildLabel(record)}</Pill>{' '}
+                      <Pill tone="accent" title="Compatibility layer this run used">
+                        {runnerName(record)}
+                      </Pill>
                     </td>
                     <td className="mono muted">{fmtRunDate(record.started_at)}</td>
                     <td className="mono muted">{record.driver_version ?? '—'}</td>
@@ -389,6 +466,63 @@ export function History(): ReactElement | null {
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ── Repeated runs: median + spread over each scene's replays ───── */}
+      {aggregated.length > 0 && (
+        <div className="card">
+          <h3>Repeated runs</h3>
+          <p className="desc" style={{ marginTop: 0 }}>
+            Median and spread across every run that replayed the same recording.
+          </p>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Scene</th>
+                  <th>Runs</th>
+                  <th>Avg FPS</th>
+                  <th>1% Low</th>
+                  <th>Hitches</th>
+                </tr>
+              </thead>
+              <tbody>
+                {aggregated.map(group => {
+                  const avg = group.map(r => r.stats.avg_fps);
+                  const low = group.map(r => r.stats.low_1pct_fps);
+                  const hitches = group.map(r => r.stats.hitch_count);
+                  const fmtCount = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+                  return (
+                    <tr key={`${group[0].scene_name}\u0000${group[0].scene_macro_hash}`}>
+                      <td>
+                        <b>{group[0].scene_name}</b>
+                      </td>
+                      <td className="num">{group.length}</td>
+                      <td className="num">
+                        {median(avg).toFixed(1)}
+                        <span className="muted" style={{ marginLeft: 6 }}>
+                          {Math.min(...avg).toFixed(1)}–{Math.max(...avg).toFixed(1)}
+                        </span>
+                      </td>
+                      <td className="num">
+                        {median(low).toFixed(1)}
+                        <span className="muted" style={{ marginLeft: 6 }}>
+                          {Math.min(...low).toFixed(1)}–{Math.max(...low).toFixed(1)}
+                        </span>
+                      </td>
+                      <td className="num">
+                        {fmtCount(median(hitches))}
+                        <span className="muted" style={{ marginLeft: 6 }}>
+                          {Math.min(...hitches)}–{Math.max(...hitches)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -443,6 +577,12 @@ export function History(): ReactElement | null {
             </button>
           </div>
 
+          {detailRecord !== null && (
+            <div className="meta-fine" style={{ marginBottom: 8 }}>
+              Scene hash <span className="mono">{detailRecord.scene_macro_hash}</span>
+            </div>
+          )}
+
           {detail === null ? (
             <div className="meta-fine">Loading run detail…</div>
           ) : detail.samples.length === 0 ? (
@@ -471,62 +611,72 @@ export function History(): ReactElement | null {
             Check two or more runs above to compare builds side by side.
           </EmptyNote>
         ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th></th>
-                  {checked.map(record => (
-                    <th key={record.id}>
-                      {buildLabel(record)}
-                      {record.id === baseline?.id && (
-                        <span style={{ textTransform: 'none', marginLeft: 6 }}>
-                          <Pill tone="accent">Baseline</Pill>
-                        </span>
-                      )}
-                      <div className="muted" style={{ fontWeight: 400, textTransform: 'none' }}>
-                        {record.scene_name}
-                      </div>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td className="muted">Avg FPS</td>
-                  {checked.map(record =>
-                    metricCell(record, s => s.avg_fps, true, v => v.toFixed(1)),
-                  )}
-                </tr>
-                <tr>
-                  <td className="muted">1% low</td>
-                  {checked.map(record =>
-                    metricCell(record, s => s.low_1pct_fps, true, v => v.toFixed(1)),
-                  )}
-                </tr>
-                <tr>
-                  <td className="muted">Hitches</td>
-                  {checked.map(record =>
-                    metricCell(record, s => s.hitch_count, false, v => String(Math.round(v))),
-                  )}
-                </tr>
-                <tr>
-                  <td className="muted">Duration</td>
-                  {checked.map(record =>
-                    metricCell(record, s => s.duration_s, false, v => fmtMmSs(v)),
-                  )}
-                </tr>
-                <tr>
-                  <td className="muted">Driver</td>
-                  {checked.map(record => (
-                    <td key={record.id} className="mono muted">
-                      {record.driver_version ?? '—'}
-                    </td>
-                  ))}
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <>
+            {fairnessWarnings.map(w => (
+              <div key={w.lead} className="banner warn">
+                ◆&nbsp;
+                <span>
+                  <b>{w.lead}</b> — {w.body}
+                </span>
+              </div>
+            ))}
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th></th>
+                    {checked.map(record => (
+                      <th key={record.id}>
+                        {buildLabel(record)}
+                        {record.id === baseline?.id && (
+                          <span style={{ textTransform: 'none', marginLeft: 6 }}>
+                            <Pill tone="accent">Baseline</Pill>
+                          </span>
+                        )}
+                        <div className="muted" style={{ fontWeight: 400, textTransform: 'none' }}>
+                          {record.scene_name} · {runnerName(record)}
+                        </div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="muted">Avg FPS</td>
+                    {checked.map(record =>
+                      metricCell(record, s => s.avg_fps, true, v => v.toFixed(1)),
+                    )}
+                  </tr>
+                  <tr>
+                    <td className="muted">1% low</td>
+                    {checked.map(record =>
+                      metricCell(record, s => s.low_1pct_fps, true, v => v.toFixed(1)),
+                    )}
+                  </tr>
+                  <tr>
+                    <td className="muted">Hitches</td>
+                    {checked.map(record =>
+                      metricCell(record, s => s.hitch_count, false, v => String(Math.round(v))),
+                    )}
+                  </tr>
+                  <tr>
+                    <td className="muted">Duration</td>
+                    {checked.map(record =>
+                      metricCell(record, s => s.duration_s, false, v => fmtMmSs(v)),
+                    )}
+                  </tr>
+                  <tr>
+                    <td className="muted">Driver</td>
+                    {checked.map(record => (
+                      <td key={record.id} className="mono muted">
+                        {record.driver_version ?? '—'}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </>

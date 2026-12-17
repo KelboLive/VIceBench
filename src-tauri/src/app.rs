@@ -5,7 +5,7 @@
 //! telemetry thread and the command surface drive the methods below.
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -345,6 +345,9 @@ pub struct ActiveRun {
     pub scene_starting_checkpoint: String,
     pub scene_requires_mods: Vec<String>,
     pub scene_macro_hash: String,
+    /// The layer this run was started under, captured here (not at finish)
+    /// so the record can't be mis-attributed if the pick changes mid-run.
+    pub runner: Option<crate::runner::Runner>,
     pub started_at: Instant,
     pub target_duration: Duration,
     pub samples: Vec<Snapshot>,
@@ -566,6 +569,7 @@ impl App {
             scene_starting_checkpoint: scene.starting_checkpoint.clone(),
             scene_requires_mods: scene.requires_mods.clone(),
             scene_macro_hash: scene.content_hash(),
+            runner: self.config.active_runner(),
             started_at: Instant::now(),
             target_duration,
             samples: Vec::new(),
@@ -592,14 +596,26 @@ impl App {
         }
 
         let stats = Stats::compute(&run.samples, &run.hitches);
-        // Only VODKA's launcher writes a `launcher-config.json` to fold
-        // into the record; larp-more-better and LARPCity have no equivalent.
+        // VODKA's launcher writes a `launcher-config.json` to fold into the
+        // record; larp-more-better and LARPCity have no equivalent — their
+        // launch config IS the resolved `settings.ini`, so fall back to
+        // summarizing that file instead (VODKA without a launcher-config
+        // falls back too, though its settings path itself comes from that
+        // config, so it usually stays `None`).
         let launcher_config_path = match self.config.active_runner() {
             Some(Runner::Vodka) => self.config.vodka_root.as_ref().map(|r| r.join("launcher-config.json")),
             _ => None,
         };
-        let launch_summary =
-            launcher_config_path.as_deref().and_then(config_snapshot::read).map(|c| config_snapshot::summarize_launch_options(&c.launch));
+        let launch_summary = launcher_config_path
+            .as_deref()
+            .and_then(config_snapshot::read)
+            .map(|c| config_snapshot::summarize_launch_options(&c.launch))
+            .or_else(|| {
+                self.config
+                    .active_runner()
+                    .and_then(|r| self.config.active_root().and_then(|root| r.resolve_settings_ini(&root)))
+                    .and_then(|p| config_snapshot::summarize_settings_ini(&p))
+            });
         let build: BuildIdentity = build_identity::probe(
             self.config.active_root(),
             self.monitor.exe_path().as_deref(),
@@ -612,6 +628,7 @@ impl App {
             scene_starting_checkpoint: run.scene_starting_checkpoint.clone(),
             scene_requires_mods: run.scene_requires_mods.clone(),
             scene_macro_hash: run.scene_macro_hash.clone(),
+            runner: run.runner,
             started_at: chrono::Local::now().to_rfc3339(),
             duration_s: run.elapsed().as_secs_f64(),
             frame_source: self.monitor.frame_source_kind().unwrap_or(metrics::FrameSourceKind::WindowCaption),
@@ -782,11 +799,44 @@ impl App {
         self.checkpoint_gen += 1;
         let state = self.selected_scene.and_then(|i| self.scenes.get(i)).and_then(|(_, m)| m.scene_state.clone())?;
         let vicehook_dir = self.config.vicehook_plugin_dir.clone();
-        let vehicle = match (state.vehicle_model_key, self.config.kerosene_addon_dir.clone()) {
-            (Some(key), Some(dir)) => Some((dir, key, state.x, state.y, state.z, state.heading)),
-            _ => None,
+        let addon_dir = self.config.kerosene_addon_dir.clone();
+
+        // Resolve the scene's vehicle to a model key. A captured key wins; an
+        // authored name goes through the verified catalog (cheap, under this
+        // lock). A name that can't be resolved is a hard error, recorded so the
+        // confirm row reports it instead of silently spawning nothing.
+        let mut vehicle_unavailable: Option<String> = None;
+        let mut resolved_key = state.vehicle_model_key;
+        if resolved_key.is_none() {
+            if let Some(name) = state.vehicle_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                match crate::vehicle_catalog::resolve(name) {
+                    Ok(key) => resolved_key = Some(key),
+                    Err(e) => vehicle_unavailable = Some(format!("the scene's vehicle \"{name}\" couldn't be resolved: {e}")),
+                }
+            }
+        }
+
+        // The scene declares a vehicle but the Kerosene addon folder isn't
+        // configured: the spawn can't happen. Make that explicit instead of
+        // silently skipping it — the bare-plugin scene-state step is unaffected.
+        let vehicle = match resolved_key {
+            Some(key) => {
+                if vehicle_unavailable.is_none() && addon_dir.is_none() {
+                    vehicle_unavailable = Some(
+                        "this scene needs a vehicle, but no Kerosene addon folder is configured — set one in App settings, or spawn + Capture Vehicle"
+                            .to_string(),
+                    );
+                }
+                addon_dir.map(|dir| (dir, key, state.x, state.y, state.z, state.heading))
+            }
+            None => None,
         };
-        if vicehook_dir.is_none() && vehicle.is_none() {
+
+        // Nothing to attempt at all: no plugin folder, no vehicle, and no
+        // vehicle problem to report. (A scene that declares an unspawnable
+        // vehicle still returns `Some` so `apply_checkpoint` surfaces the
+        // explicit warning rather than silently skipping it.)
+        if vicehook_dir.is_none() && vehicle.is_none() && vehicle_unavailable.is_none() {
             return None;
         }
         Some(CheckpointApply {
@@ -794,6 +844,7 @@ impl App {
             vicehook_dir,
             scene_state: state,
             vehicle,
+            vehicle_unavailable,
         })
     }
 
@@ -931,6 +982,12 @@ pub struct CheckpointApply {
     /// Kerosene respawn of the scene's captured vehicle, if it has one and the
     /// addon folder is configured: (addon_dir, model_key, x, y, z, heading).
     pub vehicle: Option<(PathBuf, u64, f32, f32, f32, f32)>,
+    /// Set when the scene declares a vehicle that can't be spawned this attempt:
+    /// either its authored name didn't resolve to a model key, or the Kerosene
+    /// addon folder isn't configured. Carried so [`apply_checkpoint`] turns the
+    /// otherwise-`Ok` result into a clear `Err` instead of silently skipping the
+    /// vehicle (the bare-plugin scene-state step is unaffected).
+    pub vehicle_unavailable: Option<String>,
 }
 
 /// Replays a checkpointed scene's captured starting state into the game:
@@ -940,18 +997,109 @@ pub struct CheckpointApply {
 /// [`crate::vicehook_plugin::apply_scene_state`]. This is the blocking file-poll
 /// half of a checkpointed start; callers run it with the App lock RELEASED so a
 /// slow/absent plugin can't freeze telemetry and the rest of the command surface.
+///
+/// After the scene-state call succeeds it also verifies the landing actually
+/// took (Gap #5): the plugin reporting success isn't proof the teleport landed,
+/// so the player's position is read back and compared against the captured spot
+/// within tolerance. That verification is NON-FATAL for the vehicle step — a
+/// failed landing is still reported as the apply's `Err`, but the vehicle spawn
+/// (independent of where the player ended up) still runs. A scene that declares
+/// a vehicle that can't be spawned (unresolved name, or no addon folder) is
+/// reported explicitly via [`CheckpointApply::vehicle_unavailable`] instead of
+/// being silently skipped.
 pub fn apply_checkpoint(apply: &CheckpointApply) -> Result<(), String> {
     let mut result: Result<(), String> = Ok(());
+    // Whether the bare-plugin scene-state call itself failed. It gates the
+    // vehicle step (stop-at-first-failure ordering); a position-verification
+    // failure does NOT gate it, since the spawn is independent of where the
+    // player ended up.
+    let mut scene_state_failed = false;
     if let Some(dir) = &apply.vicehook_dir {
-        result = crate::vicehook_plugin::apply_scene_state(dir, &apply.scene_state).map_err(|e| format!("{e:#}"));
+        match crate::vicehook_plugin::apply_scene_state(dir, &apply.scene_state) {
+            Ok(()) => result = verify_scene_landed(dir, &apply.scene_state),
+            Err(e) => {
+                scene_state_failed = true;
+                result = Err(format!("{e:#}"));
+            }
+        }
     }
-    if result.is_ok() {
+    // Vehicle step. Skipped only when the scene-state call itself failed; a
+    // verification failure does not skip it.
+    if !scene_state_failed {
+        // The scene declares a vehicle that can't be spawned this attempt
+        // (unresolved name, or no addon folder configured): report it explicitly
+        // rather than silently skipping the vehicle.
+        if let Some(reason) = &apply.vehicle_unavailable {
+            if result.is_ok() {
+                result = Err(reason.clone());
+            }
+        }
         if let Some((addon_dir, key, x, y, z, heading)) = &apply.vehicle {
-            result =
+            let spawned =
                 crate::kerosene_addon_plugin::spawn_vehicle(addon_dir, *key, *x, *y, *z, *heading).map_err(|e| format!("{e:#}"));
+            if result.is_ok() {
+                result = spawned;
+            }
         }
     }
     result
+}
+
+/// Position tolerance for the "did the scene actually land?" check (Gap #5).
+/// The plugin's teleport is instant, so a landed player should be essentially
+/// exactly at the captured spot; 2.0 units of slack absorbs f32 round-trip
+/// noise and a nudge from the game's own physics on the first frame.
+const POSITION_TOLERANCE: f32 = 2.0;
+/// Heading slack in radians (~8.6°): the game's heading can drift slightly
+/// between the teleport and the read-back, and a capture a hair off still reads
+/// as "facing the right way".
+const HEADING_TOLERANCE: f32 = 0.15;
+
+/// 3D distance between two (x, y, z) positions; the heading component of the
+/// tuples is ignored.
+fn position_distance(a: &(f32, f32, f32, f32), b: &(f32, f32, f32, f32)) -> f32 {
+    let dx = a.0 - b.0;
+    let dy = a.1 - b.1;
+    let dz = a.2 - b.2;
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+/// Smallest absolute angle between two headings, wrapping across ±π so that
+/// e.g. 3.1 and -3.1 read as ~0.2 apart rather than ~6.2.
+fn heading_delta(a: f32, b: f32) -> f32 {
+    let tau = 2.0 * std::f32::consts::PI;
+    let d = (a - b).abs() % tau;
+    if d > std::f32::consts::PI {
+        tau - d
+    } else {
+        d
+    }
+}
+
+/// True when the player's actual (x, y, z, heading) is within tolerance of the
+/// scene's captured (x, y, z, heading): position within [`POSITION_TOLERANCE`]
+/// units AND heading within [`HEADING_TOLERANCE`] radians.
+fn position_landed(expected: &(f32, f32, f32, f32), actual: &(f32, f32, f32, f32)) -> bool {
+    position_distance(expected, actual) <= POSITION_TOLERANCE && heading_delta(expected.3, actual.3) <= HEADING_TOLERANCE
+}
+
+/// Reads the player's position back through the bare plugin and confirms it
+/// matches the scene's captured start (Gap #5). Turns an otherwise-`Ok` scene
+/// apply into a clear `Err` when the player didn't actually land where the scene
+/// says it should.
+fn verify_scene_landed(dir: &Path, scene: &crate::input_macro::SceneState) -> Result<(), String> {
+    let expected = (scene.x, scene.y, scene.z, scene.heading);
+    match crate::vicehook_plugin::get_position(dir) {
+        Ok(actual) => {
+            if position_landed(&expected, &actual) {
+                Ok(())
+            } else {
+                let d = position_distance(&expected, &actual);
+                Err(format!("scene setup didn't land — player is {d:.1} units from the captured position; set it up manually"))
+            }
+        }
+        Err(e) => Err(format!("scene setup didn't land — couldn't read the player's position back to verify: {e:#}")),
+    }
 }
 
 #[cfg(test)]
@@ -1125,5 +1273,50 @@ mod tests {
         app.checkpoint_finish(apply.epoch, Ok(()));
         assert!(!app.checkpoint_apply_in_flight);
         assert!(app.scene_state_auto_apply_result.is_none());
+    }
+
+    /// Gap #5 tolerance check: a player who landed essentially at the captured
+    /// spot (within f32 noise) counts as landed.
+    #[test]
+    fn position_landed_accepts_a_spot_within_tolerance() {
+        let expected = (100.0, 200.0, 30.0, 1.5);
+        // ~0.8 units away and 0.05 rad off — well inside both tolerances.
+        let actual = (100.5, 200.5, 30.4, 1.55);
+        assert!(position_landed(&expected, &actual));
+    }
+
+    /// A player who landed far from the captured position is NOT landed.
+    #[test]
+    fn position_landed_rejects_a_spot_beyond_tolerance() {
+        let expected = (100.0, 200.0, 30.0, 1.5);
+        let actual = (110.0, 200.0, 30.0, 1.5); // 10 units away, heading fine
+        assert!(!position_landed(&expected, &actual));
+    }
+
+    /// Position within tolerance but heading off by more than the slack is NOT
+    /// landed — the scene faces the wrong way.
+    #[test]
+    fn position_landed_rejects_a_heading_beyond_tolerance() {
+        let expected = (100.0, 200.0, 30.0, 1.5);
+        let actual = (100.0, 200.0, 30.0, 2.0); // 0.5 rad off (> 0.15)
+        assert!(!position_landed(&expected, &actual));
+    }
+
+    /// Heading wraps across ±π: 3.0 and -3.0 sit on opposite sides of the
+    /// boundary but point the same way, so the gap is ~0.28 rad, not ~6.0.
+    #[test]
+    fn heading_delta_wraps_across_pi() {
+        let d = heading_delta(3.0, -3.0);
+        assert!(d > 0.2 && d < 0.3, "expected ~0.28, got {d}");
+        // Identical headings are zero apart.
+        assert_eq!(heading_delta(1.0, 1.0), 0.0);
+    }
+
+    /// The distance helper measures the 3D gap and ignores heading.
+    #[test]
+    fn position_distance_is_3d_and_ignores_heading() {
+        let a = (0.0, 0.0, 0.0, 9.9);
+        let b = (3.0, 4.0, 0.0, 0.1);
+        assert_eq!(position_distance(&a, &b), 5.0);
     }
 }

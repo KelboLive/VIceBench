@@ -19,6 +19,8 @@ export interface SceneState {
   clear_wanted_level: boolean;
   /** 64-bit model key of a vehicle to spawn; `null` spawns nothing. */
   vehicle_model_key: number | null;
+  /** Human-readable name of the vehicle above; `null` when unknown. */
+  vehicle_name: string | null;
   /** 32-bit hash of a weapon to re-equip; `null` gives nothing. */
   weapon_hash: number | null;
   invincible: boolean;

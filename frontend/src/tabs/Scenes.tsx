@@ -160,6 +160,7 @@ export function Scenes() {
   const [frozenDraft, setFrozenDraft] = useState(false);
   const [wantedDraft, setWantedDraft] = useState(false);
   const [godDraft, setGodDraft] = useState(false);
+  const [vehicleNameDraft, setVehicleNameDraft] = useState('');
 
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -245,6 +246,7 @@ export function Scenes() {
       setFrozenDraft(ss.weather_frozen);
       setWantedDraft(ss.clear_wanted_level);
       setGodDraft(ss.invincible);
+      setVehicleNameDraft(ss.vehicle_name ?? '');
     }
   }, [!pending?.scene_state]);
 
@@ -314,6 +316,24 @@ export function Scenes() {
       ...patch,
     };
     void run(() => api.updateSceneState(merged));
+  };
+
+  /**
+   * Alternative vehicle authoring path: resolve a typed name against the
+   * backend's vehicle catalog, then stamp the key AND the name onto the scene
+   * state so it's self-documenting. Capture Vehicle (manual spawn) stays.
+   */
+  const resolveVehicle = async () => {
+    const name = vehicleNameDraft.trim();
+    if (name === '') return;
+    try {
+      const key = await api.resolveVehicleName(name);
+      commitSceneState({ vehicle_model_key: key, vehicle_name: name });
+    } catch (err) {
+      // Command-level `Err` rejects the invoke — point at the manual path.
+      pushToast(`Couldn't resolve '${name}' — spawn it in Kerosene and Capture Vehicle instead.`, 'Error');
+      console.error('resolve_vehicle_name failed', err);
+    }
   };
 
   return (
@@ -652,7 +672,39 @@ export function Scenes() {
                   <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
                     {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
                     {sceneState.weapon_hash !== null && `  •  weapon 0x${sceneState.weapon_hash.toString(16)}`}
-                    {sceneState.vehicle_model_key !== null && `  •  vehicle 0x${sceneState.vehicle_model_key.toString(16)}`}
+                    {sceneState.vehicle_model_key !== null &&
+                      `  •  vehicle ${
+                        sceneState.vehicle_name !== null
+                          ? `${sceneState.vehicle_name} (0x${sceneState.vehicle_model_key.toString(16)})`
+                          : `0x${sceneState.vehicle_model_key.toString(16)}`
+                      }`}
+                  </div>
+                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                    <label className="field">
+                      Vehicle name
+                      <input
+                        type="text"
+                        value={vehicleNameDraft}
+                        onChange={e => setVehicleNameDraft(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') void resolveVehicle();
+                        }}
+                        placeholder="e.g. Coquette D10 — or Capture Vehicle"
+                        disabled={busy}
+                        style={{ minWidth: 180 }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      disabled={busy || vehicleNameDraft.trim() === ''}
+                      title="Resolve the name to its model key via the vehicle catalog."
+                      onClick={() => {
+                        void resolveVehicle();
+                      }}
+                    >
+                      Resolve
+                    </button>
                   </div>
                   <div className="row" style={{ marginTop: 10, gap: 12 }}>
                     <label className="field">
