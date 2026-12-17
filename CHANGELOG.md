@@ -5,9 +5,7 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/ViceBench/releases).
 
-## [Unreleased]
-
-Work since v0.2.0, not yet in a release.
+## [0.3.0] - 2026-12-17
 
 ### Added
 
