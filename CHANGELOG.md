@@ -5,6 +5,43 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [Unreleased]
+
+The VIceBench rebrand, plus two headline features — **A/B testing** and
+**HUD overlay customization** — and a quality pass that grew the test
+harness and put CI gates behind it.
+
+### Added
+
+- **A/B testing** — pit two builds against each other with persisted
+  sessions, capture-time fairness (both sides measured in the same window
+  so neither drifts), and a verdict card that names the winning build and
+  the margin, down to "insufficient data" when there isn't enough to call.
+- **HUD overlay customization** — choose the screen corner, opacity,
+  scale, and which tiles appear (and in what order) from App settings.
+- **A RAM tile in the HUD** — system memory joins the live overlay.
+
+### Fixed
+
+- Scene playback is panic-free: a failed vehicle spawn surfaces as an
+  error, and degenerate timing can't crash the run.
+- A plugin-command timeout now says whether the plugin never loaded or
+  loaded but got stuck, so a hang is diagnosable instead of silent.
+- Auto-confirming a checkpointed start waits a settle window before the
+  run begins, so the first samples aren't taken mid-teleport.
+- The Scenes tab tells you how to open the trainer's menu when staging a
+  scene by hand.
+- The frame-source label no longer mislabels where frame time comes from.
+
+### Changed
+
+- Renamed and rebranded to **VIceBench**: the new name runs through the
+  app, README, and docs, with a bold VI masthead and a matching
+  social-preview banner.
+- The test harness grew well past 200 assertions: shared vectors now pin
+  the Rust↔TS verdict and wire shapes so a rename can't drift silently,
+  frontend pure logic is covered, and CI gates on fmt, clippy, and tests.
+
 ## [0.3.1] - 2026-12-17
 
 A polish release: **Import Scene**, plus a full audit pass over the backend,

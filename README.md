@@ -22,8 +22,9 @@ layer by name.
 It's a [Tauri v2](https://v2.tauri.app/) app: the benchmark engine and all
 capture logic are Rust (`src-tauri/`, Tauri 2.13), and the UI is React 19.3 +
 Tailwind 4.3 (built with Vite 8.4, in `frontend/`) rendered in the system
-webview. One resizable window (1180×760, minimum 900×600), five tabs —
-Dashboard, Scenes, History, Game settings, App settings. No egui anywhere.
+webview. One resizable window (1180×760, minimum 900×600), six tabs —
+Dashboard, Scenes, History, A/B testing, Game settings, App settings. No egui
+anywhere.
 
 ## Screenshots
 
@@ -36,11 +37,14 @@ Dashboard, Scenes, History, Game settings, App settings. No egui anywhere.
 ![History](assets/screenshots/history.png)
 *History — every run newest-first, with a per-run graph and side-by-side Compare.*
 
+![A/B testing](assets/screenshots/ab-testing.png)
+*A/B testing — controlled experiments: pin one scene, vary one axis (build, settings, or custom) across arms, and get a noise-band verdict.*
+
 ![Game settings](assets/screenshots/game-settings.png)
 *Game settings — every option the layer in effect understands, with real descriptions.*
 
 ![App settings](assets/screenshots/app-settings.png)
-*App settings — companion plugins with auto-detect and one-click install, frame timing and hitch detection.*
+*App settings — tune the HUD overlay: screen corner, opacity, scale, and which stat tiles appear.*
 
 ![HUD](assets/screenshots/hud.png)
 *The live HUD — always-on-top, so you never alt-tab out of the game mid-run.*
@@ -96,7 +100,8 @@ GPU, driver, settings) varies.
   default — point VIceBench at Intel's PresentMon if you want true per-present times.
 - Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
 - A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
-  don't have to alt-tab out of the game to check progress.
+  don't have to alt-tab out of the game to check progress. It's customizable from App
+  settings: pick the screen corner, opacity, scale, and which tiles show — and their order.
 - Run the whole reference suite — every reference scene, back to back — in one
   click.
 
@@ -112,6 +117,11 @@ GPU, driver, settings) varies.
 - Copy a run's plain-text summary, delete runs you don't want, import a run folder from
   someone else, or bulk import/export the whole history as CSV, for sharing results or
   analyzing them elsewhere.
+
+**A/B testing**
+- Pit two builds against each other head-to-head: persisted sessions, capture-time fairness
+  (both sides measured in the same window, so neither drifts), and a verdict card that names
+  the winning build and the margin — or says there's not enough data to call it.
 
 **Settings.ini editor**
 - Every option the layer in effect actually understands, grouped, with its real
@@ -187,7 +197,8 @@ Building either companion plugin is a separate, later step — see their own REA
   wiring in the companion plugins, start to finish.
 - [`docs/benchmark.md`](docs/benchmark.md) — the full user-facing walkthrough: recording,
   running, reading a comparison, the live HUD, trimming pauses, bulk import/export,
-  verifying a comparison is fair, and the companion plugins' automatic scene setup.
+  verifying a comparison is fair, running A/B tests, and the companion plugins' automatic
+  scene setup.
 - [`docs/scene-pack.md`](docs/scene-pack.md) — building and sharing a reference scene
   pack.
 - [`docs/kerosene-integration-proposal.md`](docs/kerosene-integration-proposal.md) — the
