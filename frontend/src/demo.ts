@@ -1161,6 +1161,22 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       return 'C:\\Games\\VODKA';
     case 'pick_file':
       return 'C:\\Program Files\\PresentMon\\PresentMon.exe';
+    case 'plugin_status':
+      // Demo: one plugin installed, one not — exercises both pill states.
+      // `install_companion_plugin` falls through to the default branch (an
+      // inert mutation returning the current AppState, like the rest).
+      return {
+        game_dir: 'C:\\Games\\Grand Theft Auto VI',
+        game_dir_source: 'running process',
+        natives: {
+          installed: true,
+          asi_path: 'C:\\Games\\Grand Theft Auto VI\\mods\\ViceBenchNatives.asi',
+        },
+        control: {
+          installed: false,
+          asi_path: 'C:\\Games\\Grand Theft Auto VI\\mods\\ViceBenchControl.asi',
+        },
+      };
     case 'get_run_detail': {
       const id = typeof args.id === 'string' ? args.id : '';
       const entry = history.find((e) => e.record.id === id) ?? history[0];

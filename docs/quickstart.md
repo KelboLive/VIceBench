@@ -89,16 +89,29 @@ source), so no C++ toolchain is needed.
 
 ### Installing them
 
-1. **`ViceBenchNatives.asi`** — download from the release and drop it into
-   GTA VI's `mods` folder. Then set **ViceBenchNatives plugin dir**
-   (App settings → Paths) at that folder. This unlocks teleport, weather,
-   wanted level, weapon capture/re-equip, god mode, and the in-game
-   position overlay. Works with or without Kerosene.
-2. **`ViceBenchControl.asi`** — only needed for vehicle capture. Drop it
-   next to `Kerosene.asi` (Kerosene must be installed) and set
-   **Kerosene addon dir** (App settings → Paths) at its data folder. This
-   unlocks capturing and respawning a vehicle you spawned with Kerosene's
-   Vehicle Spawner. Everything else works without it.
+The **App settings → Companion plugins** card does it for you: it finds GTA
+VI's game folder (from the running game process, or VODKA's launcher config),
+shows whether each plugin is already in place, and its **Download & install**
+button fetches the latest release's `.asi` and copies it into the right spot —
+filling in the matching Paths field on the way. Launch the game through the
+layer first so the folder can be found.
+
+What the button does, by hand:
+
+1. **`ViceBenchNatives.asi`** — goes into GTA VI's `mods` folder, and
+   **ViceBenchNatives plugin dir** (App settings → Paths) is set to that
+   folder. This unlocks teleport, weather, wanted level, weapon
+   capture/re-equip, god mode, and the in-game position overlay. Works with
+   or without Kerosene.
+2. **`ViceBenchControl.asi`** — only needed for vehicle capture. Goes into the
+   same `mods` folder, next to `Kerosene.asi` (Kerosene must be installed),
+   and **Kerosene addon dir** (App settings → Paths) is set to its data
+   folder. This unlocks capturing and respawning a vehicle you spawned with
+   Kerosene's Vehicle Spawner. Everything else works without it.
+
+Download failed, or no release handy? Grab the `.asi` files from the
+[releases page](https://github.com/KelboLive/ViceBench/releases) and drop
+them where the list above says.
 
 Prefer building from source? See [`vicehook-plugin/README.md`](../vicehook-plugin/README.md)
 and [`kerosene-addon/README.md`](../kerosene-addon/README.md).

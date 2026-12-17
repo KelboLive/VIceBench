@@ -1234,6 +1234,62 @@ pub fn save_app_config(app: State<'_, SharedApp>, config: AppConfig) -> Result<A
     })
 }
 
+// ── Companion plugins ────────────────────────────────────────────────────
+
+/// Local-only status for the App-settings "Companion plugins" card: where
+/// the game folder was found, and whether each plugin's `.asi` is in place.
+/// No network, so it's safe to call on every tab mount.
+#[tauri::command]
+pub fn plugin_status(app: State<'_, SharedApp>) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
+    extract(&app, crate::plugin_install::status)
+}
+
+/// Downloads + installs one companion plugin from the latest GitHub release
+/// into GTA VI's mods folder, and fills in the matching plugin-dir config
+/// field. The network + file work runs off the main thread (`spawn_blocking`)
+/// so the UI keeps streaming telemetry while it's in flight.
+#[tauri::command]
+pub async fn install_companion_plugin(app: State<'_, SharedApp>, plugin: String) -> Result<AppState, String> {
+    let plugin = crate::plugin_install::CompanionPlugin::parse(&plugin)
+        .ok_or_else(|| format!("unknown companion plugin '{plugin}'"))?;
+
+    // Busy gate + game-dir detection, both under one short lock hold.
+    let (game_dir, busy) = extract(&app, |a| {
+        (
+            crate::plugin_install::detect_game_dir(a).map(|(dir, _)| dir),
+            a.active_run.is_some() || a.input.is_playing(),
+        )
+    })?;
+    if busy {
+        return Err("A benchmark or replay is running — install companion plugins once it finishes.".to_string());
+    }
+    let Some(game_dir) = game_dir else {
+        return Err(
+            "Couldn't find GTA VI's game folder — launch the game through the layer first, or set the plugin dirs by hand in Paths."
+                .to_string(),
+        );
+    };
+
+    // Network + file I/O off the main thread — the UI keeps responding.
+    let outcome = tauri::async_runtime::spawn_blocking(move || crate::plugin_install::install(plugin, &game_dir))
+        .await
+        .map_err(|_| "the install task failed to start".to_string())?;
+    let outcome = outcome?;
+
+    // Apply the config fill-in under the lock, persist, notify, and hand the
+    // frontend a fresh state (its draft re-syncs from the new config).
+    mutate(&app, |a| {
+        if let Some(dir) = outcome.vicehook_plugin_dir {
+            a.config.vicehook_plugin_dir = Some(dir);
+        }
+        if let Some(dir) = outcome.kerosene_addon_dir {
+            a.config.kerosene_addon_dir = Some(dir);
+        }
+        a.config.save();
+        a.notify(outcome.message, MessageKind::Info);
+    })
+}
+
 // ── Native dialogs ──────────────────────────────────────────────────────
 
 /// Picks a folder; returns its path as display text, or `None` if

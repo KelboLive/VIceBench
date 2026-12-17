@@ -40,7 +40,7 @@ Dashboard, Scenes, History, Game settings, App settings. No egui anywhere.
 *Game settings — every option the layer in effect understands, with real descriptions.*
 
 ![App settings](assets/screenshots/app-settings.png)
-*App settings — runner pick, folders, frame timing and hitch detection.*
+*App settings — companion plugins with auto-detect and one-click install, frame timing and hitch detection.*
 
 ![HUD](assets/screenshots/hud.png)
 *The live HUD — always-on-top, so you never alt-tab out of the game mid-run.*
@@ -144,7 +144,10 @@ Don't want a C++ toolchain just for two optional `.asi` files? Every
 [release](https://github.com/KelboLive/ViceBench/releases) has both prebuilt and attached
 as downloads — CI builds them from source on every release (see
 [`.github/workflows/build-plugins.yml`](.github/workflows/build-plugins.yml)), so what you
-download is exactly what's in this repo.
+download is exactly what's in this repo. The app can fetch them for you too:
+**App settings → Companion plugins** finds GTA VI's game folder, shows whether each plugin
+is already in place, and installs either one straight from the latest release with a single
+click — filling in the matching Paths field on the way.
 
 ## Getting started
 

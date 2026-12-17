@@ -15,6 +15,7 @@ mod hardware;
 mod input_macro;
 mod kerosene_addon_plugin;
 mod metrics;
+mod plugin_install;
 mod presentmon;
 mod process_util;
 mod run_record;
@@ -78,6 +79,8 @@ fn main() {
             commands::clear_settings_pending,
             commands::set_runner_pick,
             commands::save_app_config,
+            commands::plugin_status,
+            commands::install_companion_plugin,
             commands::pick_folder,
             commands::pick_file,
         ])

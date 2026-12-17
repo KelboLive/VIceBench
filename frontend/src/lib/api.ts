@@ -342,6 +342,24 @@ export interface Telemetry {
   suite: SuiteStatus;
 }
 
+/** `plugin_install::PluginRowStatus` — one plugin's row on the status card. */
+export interface PluginRowStatus {
+  /** Whether the plugin's `.asi` file is in place. */
+  installed: boolean;
+  /** Where the `.asi` lives (or would be installed to), when known. */
+  asi_path: string | null;
+}
+
+/** `plugin_install::CompanionPluginStatus` — what the card renders. */
+export interface CompanionPluginStatus {
+  /** GTA VI's game folder, if it could be found. */
+  game_dir: string | null;
+  /** How the game folder was found: "running process" or "launcher config". */
+  game_dir_source: string | null;
+  natives: PluginRowStatus;
+  control: PluginRowStatus;
+}
+
 // ── Command wrappers ───────────────────────────────────────────────────
 
 export const api = {
@@ -402,6 +420,11 @@ export const api = {
 
   setRunnerPick: (runner: Runner | null) => invoke<AppState>('set_runner_pick', { runner }),
   saveAppConfig: (config: AppConfig) => invoke<AppState>('save_app_config', { config }),
+
+  /** Local-only companion-plugin status for the App-settings card. */
+  pluginStatus: () => invoke<CompanionPluginStatus>('plugin_status'),
+  /** Downloads + installs one plugin from the latest GitHub release. */
+  installCompanionPlugin: (plugin: 'natives' | 'control') => invoke<AppState>('install_companion_plugin', { plugin }),
 
   pickFolder: () => invoke<string | null>('pick_folder'),
   pickFile: () => invoke<string | null>('pick_file'),

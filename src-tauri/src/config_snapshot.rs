@@ -20,11 +20,8 @@ pub const SETTINGS_SUBDIR: &str = "7952987A";
 
 pub struct LauncherConfig {
     pub data_dir: Option<PathBuf>,
-    /// Parsed but not read anywhere yet — kept because it's a real,
-    /// reverse-engineered field of the launcher's schema that a future
-    /// feature (auto-finding the mods folder, say) would want for free
-    /// rather than re-discovering. Remove the `allow` once something uses it.
-    #[allow(dead_code)]
+    /// Where the title itself lives — used by `plugin_install` to find the
+    /// game folder for one-click companion-plugin installs.
     pub game_dir: Option<PathBuf>,
     #[allow(dead_code)]
     pub larp_exe: Option<PathBuf>,

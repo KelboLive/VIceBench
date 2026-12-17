@@ -1,18 +1,25 @@
 /**
  * App settings — the React port of the egui `ui/app_settings.rs` tab.
  *
- * Cards: hardware snapshot, runner pick, configurable paths, frame timing &
- * hitches / run defaults, then a save subbar. Everything except the runner
- * pick is edited in a LOCAL copy of `AppConfig` (Browse dialogs and inputs
- * mutate the copy); "Save App Settings" sends the whole copy in one
- * `save_app_config` call, which replicates the old `apply_and_save`
- * sequence on the backend (re-resolve the layer, persist, re-probe, reload
- * settings.ini, notify). The runner pick is the one field applied
- * immediately via `set_runner_pick`.
+ * Cards: hardware snapshot, runner pick, configurable paths, companion
+ * plugins (auto-detect + one-click install), frame timing & hitches / run
+ * defaults, then a save subbar. Everything except the runner pick is edited
+ * in a LOCAL copy of `AppConfig` (Browse dialogs and inputs mutate the copy);
+ * "Save App Settings" sends the whole copy in one `save_app_config` call,
+ * which replicates the old `apply_and_save` sequence on the backend
+ * (re-resolve the layer, persist, re-probe, reload settings.ini, notify).
+ * The runner pick is the one field applied immediately via `set_runner_pick`.
+ *
+ * The companion-plugins card is the one card that isn't part of the draft:
+ * `plugin_status` is local-only (refreshed on mount and after each install),
+ * and `install_companion_plugin` downloads a plugin off the main thread, then
+ * mirrors the backend's plugin-dir fill-in into the draft without discarding
+ * other unsaved edits.
  *
  * Uses only existing globals.css classes (`.card`, `.kv`, `.path-wrap`,
  * `.statgrid`, `.tile`, `.btn`, `.subbar`, `.meta-fine`, `.dd` via the
- * themed Dropdown) — no new CSS, no native `<select>`, no jarring motion.
+ * themed Dropdown) and the shared `Pill` component — no new CSS, no native
+ * `<select>`, no jarring motion.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
@@ -21,11 +28,13 @@ import {
   type AdapterRow,
   type AppConfig,
   type AppState,
+  type CompanionPluginStatus,
   type FrameSourceKind,
   type Runner,
 } from '../lib/api';
 import { useStore } from '../state';
 import { Dropdown, type DDOption } from '../components/Dropdown';
+import { Pill } from '../components/Pill';
 import { mbToGb } from '../lib/format';
 
 // ── Row primitives (existing `.kv` grid: key / val / about) ──────────────
@@ -152,6 +161,20 @@ function TextRow(props: {
   );
 }
 
+/** The two companion plugins, in install order. */
+const PLUGIN_ROWS: { id: 'natives' | 'control'; name: string; blurb: string }[] = [
+  {
+    id: 'natives',
+    name: 'ViceBenchNatives',
+    blurb: 'Lets scenes auto-apply their starting position, weather and wanted level.',
+  },
+  {
+    id: 'control',
+    name: 'ViceBenchControl',
+    blurb: 'Captures and respawns a Kerosene-spawned vehicle. Needs Kerosene.asi next to it.',
+  },
+];
+
 export function AppSettings() {
   const { state, applyState, pushToast } = useStore();
 
@@ -163,6 +186,23 @@ export function AppSettings() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const dirty = useRef(false);
+
+  // Companion-plugin status card: local-only status (no network), refreshed
+  // on mount and after each install. `installing` tracks which plugin's
+  // download is in flight so only its button shows the busy label.
+  const [pluginStatus, setPluginStatus] = useState<CompanionPluginStatus | null>(null);
+  const [installing, setInstalling] = useState<'natives' | 'control' | null>(null);
+
+  const refreshPluginStatus = useCallback(() => {
+    api
+      .pluginStatus()
+      .then(setPluginStatus)
+      .catch(err => console.error('plugin_status failed', err));
+  }, []);
+
+  useEffect(() => {
+    refreshPluginStatus();
+  }, [refreshPluginStatus]);
 
   // GPU adapter list for the VRAM adapter picker (loaded once).
   useEffect(() => {
@@ -219,6 +259,48 @@ export function AppSettings() {
       }
     },
     [applyState, pushToast],
+  );
+
+  /**
+   * Downloads + installs one companion plugin from the latest release, then
+   * mirrors the backend's plugin-dir fill-in into the draft. Same synchronous
+   * re-entry guard as `run` (shared busyRef: install and save can't overlap).
+   * The draft merge keeps other unsaved edits alive — `dirty` stays as it was,
+   * so a fresh config re-sync doesn't clobber them.
+   */
+  const installPlugin = useCallback(
+    async (plugin: 'natives' | 'control') => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      setInstalling(plugin);
+      try {
+        const fresh = await api.installCompanionPlugin(plugin);
+        applyState(fresh);
+        // The backend just set (and persisted) the plugin-dir field this
+        // plugin fills in; show it in the Paths rows immediately.
+        setDraft(prev =>
+          prev
+            ? {
+                ...prev,
+                vicehook_plugin_dir: fresh.config.vicehook_plugin_dir,
+                kerosene_addon_dir: fresh.config.kerosene_addon_dir,
+              }
+            : prev,
+        );
+        refreshPluginStatus();
+      } catch (err) {
+        // Command-level `Err` rejects `invoke` and never reaches the telemetry
+        // toast slot, so surface it here — otherwise the failure is silent.
+        console.error('install_companion_plugin failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+        setInstalling(null);
+      }
+    },
+    [applyState, pushToast, refreshPluginStatus],
   );
 
   if (state === null || draft === null) return null;
@@ -440,6 +522,79 @@ export function AppSettings() {
           onInput={v => patch({ reference_scenes_dir: v })}
           onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
         />
+      </div>
+
+      {/* ── Companion plugins ────────────────────────────────────────── */}
+      <div className="card">
+        <h3>Companion plugins</h3>
+        <p className="desc" style={{ marginBottom: 12 }}>
+          Optional in-game automation plugins. ViceBench finds GTA VI's game
+          folder and installs the prebuilt .asi files straight from the latest
+          release — no browsing, no manual copying.
+        </p>
+
+        <div className="kv">
+          <span className="key">Game folder</span>
+          <span className="val">
+            {pluginStatus === null ? (
+              <span className="muted">…</span>
+            ) : pluginStatus.game_dir !== null ? (
+              <span className="mono" style={{ fontSize: 12 }}>{pluginStatus.game_dir}</span>
+            ) : (
+              <span className="muted">Not found</span>
+            )}
+          </span>
+          <span className="about">
+            {pluginStatus === null
+              ? 'Checking…'
+              : pluginStatus.game_dir !== null
+                ? pluginStatus.game_dir_source === 'running process'
+                  ? 'Found via the running game process.'
+                  : "Found via VODKA's launcher config."
+                : 'Launch GTA VI through the layer first, or set the plugin dirs by hand in Paths.'}
+          </span>
+        </div>
+
+        {PLUGIN_ROWS.map(row => {
+          const status = pluginStatus === null ? undefined : pluginStatus[row.id];
+          const gameDirKnown = pluginStatus !== null && pluginStatus.game_dir !== null;
+          return (
+            <div className="kv" key={row.id}>
+              <span className="key">{row.name}</span>
+              <span className="val">
+                <span className="row">
+                  {status === undefined ? (
+                    <Pill>Checking…</Pill>
+                  ) : status.installed ? (
+                    <Pill tone="good">Installed</Pill>
+                  ) : gameDirKnown ? (
+                    <Pill tone="warn">Not Installed</Pill>
+                  ) : (
+                    <Pill tone="warn">Game Folder Not Found</Pill>
+                  )}
+                  {!status?.installed && gameDirKnown && (
+                    <button
+                      type="button"
+                      className="btn small"
+                      disabled={busy || installing !== null}
+                      onClick={() => void installPlugin(row.id)}
+                    >
+                      {installing === row.id ? 'Installing…' : 'Download & Install'}
+                    </button>
+                  )}
+                </span>
+              </span>
+              <span className="about">
+                {row.blurb}
+                {status?.asi_path ? (
+                  <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
+                    {status.asi_path}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          );
+        })}
       </div>
 
       {/* ── Frame timing & hitches / run defaults ────────────────────── */}
