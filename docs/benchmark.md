@@ -216,6 +216,42 @@ somewhere public. Still, remember the scene caveat above: an imported run
 is only a fair comparison if it used the *same scene file*, starting from
 the *same checkpoint*.
 
+## A/B testing: controlled experiments
+
+Compare answers "how did these runs differ?" after the fact. A/B testing
+is the prospective version: you declare what you're testing before you
+collect anything, and the app enforces fairness while you collect it. The
+**A/B testing** tab is where sessions live.
+
+A session pins one scene — by name, content hash, and starting checkpoint,
+not just the name — plus the machine's current settings, hardware, and
+driver version. It declares an **axis** (what varies between arms):
+**Build** (two builds, everything else pinned), **Settings** (one target
+setting differs, everything else pinned), or **Custom** (a driver, a mod,
+a config tweak — no settings check). You label each arm and set how many
+runs per arm you intend to take.
+
+Creating a session tags the next run you start with its control arm, so
+the first repetition is one click away. Every run started while the
+session is active is stamped with it — switch arms from the tab, or clear
+the tag, and repetitions accumulate without re-picking.
+
+Fairness is enforced at capture time, not just reported after: starting a
+different scene than the pinned one — or, on the Settings axis, changing
+any setting outside the target — blocks the start with an explanation.
+Warn-level drift (hardware, driver, Build-axis settings) is flagged but
+allowed through, and the verdict re-checks it anyway.
+
+The **verdict** for a session aggregates each arm's eligible runs (median
+Avg FPS, 1% low, 95% frame time, hitches, plus the arm's Avg-FPS spread),
+deltas every arm against the control, and calls a delta beyond run-to-run
+noise when the arms' Avg-FPS spreads don't overlap — a noise-band call,
+not a significance test. A fairness checklist (scene, settings, hardware,
+driver) sits above the numbers, and **Copy Summary** puts the whole call
+on the clipboard for release notes or a community post. Sessions persist
+in an `ab-tests` folder inside your output directory; deleting a session
+leaves its runs' tags dangling but never touches the runs themselves.
+
 ## Using a trainer for deterministic checkpoints (e.g. Kerosene)
 
 Open-loop input replay (above) is blind — it has no idea where the car
