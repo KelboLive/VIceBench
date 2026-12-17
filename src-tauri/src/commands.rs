@@ -1212,7 +1212,7 @@ pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
     mutate(&app, |a| {
         let Some(path) = a.settings_path.clone() else {
             a.notify(
-                "Can't save game settings — no settings.ini found. Point ViceBench at your layer folder first.",
+                "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
                 MessageKind::Warn,
             );
             return;

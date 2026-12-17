@@ -56,9 +56,9 @@ impl Runner {
     /// text — enough to make the choice without reading the docs.
     pub fn blurb(self) -> &'static str {
         match self {
-            Runner::Vodka => "Runs the title as its own game process; ViceBench watches that process.",
+            Runner::Vodka => "Runs the title as its own game process; VIceBench watches that process.",
             Runner::LarpMoreBetter => "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.",
-            Runner::LarpCity => "Maps the title in-process into larp.exe; ViceBench watches larp.exe.",
+            Runner::LarpCity => "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
         }
     }
 

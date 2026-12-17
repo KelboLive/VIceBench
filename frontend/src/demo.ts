@@ -321,9 +321,9 @@ const CONFIG: AppConfig = {
   checkpoint_settle_s: 5,
   vram_adapter_index: 0,
   recording_hotkey: 'F10',
-  output_dir: 'C:\\Users\\Player\\Documents\\ViceBench\\benchmark-runs',
-  scenes_dir: 'C:\\Users\\Player\\Documents\\ViceBench\\scenes',
-  reference_scenes_dir: 'C:\\Users\\Player\\Documents\\ViceBench\\reference-scenes',
+  output_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\benchmark-runs',
+  scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\scenes',
+  reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',
   loop_scene_to_fill_duration: true,
   mid_recording_idle_trim_s: 0,
   // Mirrors `HudConfig::default()` in app.rs — the demo overlay starts with
@@ -354,7 +354,7 @@ const RUNNER_INFO: RunnerInfo = {
     {
       id: 'vodka',
       display_name: 'VODKA',
-      blurb: 'Runs the title as its own game process; ViceBench watches that process.',
+      blurb: 'Runs the title as its own game process; VIceBench watches that process.',
     },
     {
       id: 'larpmorebetter',
@@ -365,7 +365,7 @@ const RUNNER_INFO: RunnerInfo = {
     {
       id: 'larpcity',
       display_name: 'LARPCity',
-      blurb: 'Maps the title in-process into larp.exe; ViceBench watches larp.exe.',
+      blurb: 'Maps the title in-process into larp.exe; VIceBench watches larp.exe.',
     },
   ],
 };
@@ -1259,7 +1259,7 @@ function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
   const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
   const steps = [
-    { label: `Point ViceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
+    { label: `Point VIceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
     { label: 'Record or install a scene', done: SCENES.length > 0, tab: 'scenes' },
     { label: 'Run a benchmark', done: history.length > 0, tab: 'dashboard' },
   ];

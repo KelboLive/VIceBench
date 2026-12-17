@@ -477,7 +477,7 @@ export function AppSettings() {
             />
           </span>
           <span className="about">
-            {autoName !== null ? `Detected: ${autoName}` : 'No layer detected yet — point ViceBench at a folder in Paths.'}
+            {autoName !== null ? `Detected: ${autoName}` : 'No layer detected yet — point VIceBench at a folder in Paths.'}
           </span>
         </div>
       </div>
@@ -527,7 +527,7 @@ export function AppSettings() {
         />
         <PathRow
           label="Target exe"
-          about="The process name ViceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
+          about="The process name VIceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
           value={draft.target_exe}
           onInput={v => patch({ target_exe: v })}
           onBrowse={() => pickFileInto(v => patch({ target_exe: v.split(/[/\\]/).pop() ?? v }))}
@@ -581,7 +581,7 @@ export function AppSettings() {
       <div className="card">
         <h3>Companion plugins</h3>
         <p className="desc" style={{ marginBottom: 12 }}>
-          Optional in-game automation plugins. ViceBench finds the game
+          Optional in-game automation plugins. VIceBench finds the game
           folder and installs the prebuilt .asi files straight from the latest
           release — no browsing, no manual copying.
         </p>
@@ -860,7 +860,7 @@ export function AppSettings() {
 
       {/* ── Save ─────────────────────────────────────────────────────── */}
       <div className="subbar">
-        <span className="meta-fine">Stored in your ViceBench config — the next benchmark run picks changes up.</span>
+        <span className="meta-fine">Stored in your VIceBench config — the next benchmark run picks changes up.</span>
         <span className="spacer" />
         <button type="button" className="btn teal" disabled={busy} onClick={onSave}>
           Save App Settings

@@ -1137,7 +1137,7 @@ impl App {
         let layer = self.config.active_runner().map(|r| r.display_name()).unwrap_or("the game");
         vec![
             OnboardingStep {
-                label: format!("Point ViceBench at your {layer} folder"),
+                label: format!("Point VIceBench at your {layer} folder"),
                 done: self.config.active_root().is_some(),
                 tab: "app",
             },

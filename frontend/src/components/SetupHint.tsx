@@ -11,7 +11,7 @@ export function SetupHint({ layerName, onOpenApp }: { layerName: string; onOpenA
         </svg>
       </span>
       <span className="hint-text">
-        Point ViceBench at your <b>{layerName}</b> folder in App settings to auto-detect settings.ini and build info.
+        Point VIceBench at your <b>{layerName}</b> folder in App settings to auto-detect settings.ini and build info.
       </span>
       <button type="button" className="hint-cta" onClick={onOpenApp}>
         Open App settings

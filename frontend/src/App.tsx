@@ -106,7 +106,7 @@ function Shell() {
             instead of a silent blank. Quiet (no animation), role=alert. */}
         {!ready && bootstrapError && (
           <div className="banner error" role="alert">
-            <span>Could not load ViceBench state — {bootstrapError}</span>
+            <span>Could not load VIceBench state — {bootstrapError}</span>
             <span className="spacer" />
             <button type="button" className="btn small" onClick={retryBootstrap}>
               Retry
