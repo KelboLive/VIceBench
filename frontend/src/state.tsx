@@ -330,6 +330,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [pushToast, refresh]);
 
+  // HUD-toggle hotkey: the backend drains a swallowed keypress from the
+  // input listener and emits `hud-toggle` (the telemetry thread can't build
+  // the overlay window itself — no WebView2 message pump there). Run the
+  // same async `toggle_hud` command the Dashboard button uses, so the
+  // window open/close happens on the proven path.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: UnlistenFn | null = null;
+    listen('hud-toggle', () => {
+      api
+        .toggleHud()
+        .then(applyState)
+        .catch(err => {
+          console.error('ViceBench: hud-toggle failed', err);
+          pushToast('Could not toggle the HUD overlay.', 'Error');
+        });
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    }).catch(err => {
+      // Only rejects without the Tauri event bridge (a bare browser); the
+      // hotkey simply won't work there — log rather than go silent.
+      console.error('ViceBench: hud-toggle listen failed', err);
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applyState, pushToast]);
+
   const ready = state !== null;
   const detected = state !== null && state.settings.path !== null;
   const layerName =

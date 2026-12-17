@@ -200,6 +200,7 @@ impl App {
 
         let input = input_macro::Engine::new();
         input.set_hotkey(config.recording_hotkey.as_deref());
+        input.set_hud_hotkey(config.hud_hotkey.as_deref());
         input.set_mid_idle_trim_ms((config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
 
         let run_store = RunStore::new(config.output_dir_abs());
@@ -1460,6 +1461,7 @@ mod tests {
             frame_source: None,
             frame_time_column_missing: false,
             hotkey_label: None,
+            hud_hotkey_label: None,
             listener_error: None,
             hud_enabled: false,
             plugin_overlay_on: false,
@@ -1542,6 +1544,7 @@ mod tests {
             frame_source: Some(crate::metrics::FrameSourceKind::PresentMon),
             frame_time_column_missing: false,
             hotkey_label: Some("F10".to_string()),
+            hud_hotkey_label: None,
             listener_error: None,
             hud_enabled: true,
             plugin_overlay_on: true,
@@ -1624,6 +1627,7 @@ mod tests {
             frame_source: Some(crate::metrics::FrameSourceKind::WindowCaption),
             frame_time_column_missing: false,
             hotkey_label: None,
+            hud_hotkey_label: None,
             listener_error: None,
             hud_enabled: false,
             plugin_overlay_on: false,

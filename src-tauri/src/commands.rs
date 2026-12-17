@@ -84,6 +84,10 @@ pub struct AppState {
     pub frame_source: Option<FrameSourceKind>,
     pub frame_time_column_missing: bool,
     pub hotkey_label: Option<String>,
+    /// The resolved HUD-toggle hotkey, if one is set — same rules as
+    /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
+    /// didn't parse.
+    pub hud_hotkey_label: Option<String>,
     pub listener_error: Option<String>,
     pub hud_enabled: bool,
     pub plugin_overlay_on: bool,
@@ -368,6 +372,7 @@ fn snapshot(app: &App) -> AppState {
         frame_source: app.monitor.frame_source_kind(),
         frame_time_column_missing: app.monitor.frame_time_column_missing(),
         hotkey_label: app.input.hotkey_label(),
+        hud_hotkey_label: app.input.hud_hotkey_label(),
         listener_error: app.input.listener_error(),
         hud_enabled: app.hud_enabled,
         plugin_overlay_on: app.plugin_overlay_on,
@@ -1475,6 +1480,7 @@ pub fn save_app_config(
             a.notify(e, MessageKind::Error);
         }
         a.input.set_hotkey(a.config.recording_hotkey.as_deref());
+        a.input.set_hud_hotkey(a.config.hud_hotkey.as_deref());
         a.input
             .set_mid_idle_trim_ms((a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
         a.monitor.set_exe_name(a.config.target_exe.clone());

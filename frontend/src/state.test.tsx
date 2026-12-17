@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /**
  * state.tsx — StoreProvider/useStore wiring. The provider talks to the
- * backend through two module boundaries (`api.getState` via Tauri invoke and
- * the `telemetry` listen stream); both are stubbed here so the store logic
- * (bootstrap seeding, tab/spark navigation, toast lifecycle) is testable in
- * jsdom without a Tauri runtime. The AppState fixture is the shared one from
+ * backend through module boundaries (`api.getState` via Tauri invoke, the
+ * `telemetry` listen stream, and the `hud-toggle` listen stream); all are
+ * stubbed here so the store logic (bootstrap seeding, tab/spark navigation,
+ * toast lifecycle, hotkey-driven HUD toggling) is testable in jsdom without
+ * a Tauri runtime. The AppState fixture is the shared one from
  * test-fixtures.ts, typed against the real wire interface.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ import { StoreProvider, useStore } from './state';
 import { makeAppState } from './test-fixtures';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn() },
+  apiMock: { getState: vi.fn(), toggleHud: vi.fn() },
   listenMock: vi.fn(),
 }));
 
@@ -93,9 +94,18 @@ beforeEach(() => {
   // promises: getState → AppState, listen → an unlisten function.
   apiMock.getState.mockReset();
   apiMock.getState.mockResolvedValue(makeAppState());
+  apiMock.toggleHud.mockReset();
+  apiMock.toggleHud.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
+
+/** The registered handler for one listen stream, by event name. */
+function listenerFor(event: string) {
+  const call = listenMock.mock.calls.find(([name]) => name === event);
+  if (!call) throw new Error(`no listener registered for ${event}`);
+  return call[1] as () => void;
+}
 
 describe('useStore', () => {
   it('throws outside a StoreProvider', () => {
@@ -184,5 +194,30 @@ describe('StoreProvider toasts', () => {
       vi.advanceTimersByTime(200);
     });
     expect(screen.queryByTestId('toast')).toBeNull();
+  });
+});
+
+describe('StoreProvider hud-toggle hotkey', () => {
+  it('runs the toggle_hud command when the backend emits hud-toggle', async () => {
+    renderProvider();
+    await flushBootstrap();
+    // The backend drains a swallowed HUD-hotkey press and emits the event;
+    // the store runs the same async command the Dashboard button uses.
+    await act(async () => {
+      listenerFor('hud-toggle')();
+    });
+    expect(apiMock.toggleHud).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces a toast when the toggle command fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.toggleHud.mockRejectedValue(new Error('no window'));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('hud-toggle')();
+    });
+    expect(screen.getByTestId('toast')).toHaveTextContent('Could not toggle the HUD overlay.');
+    errorSpy.mockRestore();
   });
 });

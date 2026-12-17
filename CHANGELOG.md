@@ -19,6 +19,10 @@ harness and put CI gates behind it.
   the margin, down to "insufficient data" when there isn't enough to call.
 - **HUD overlay customization** — choose the screen corner, opacity,
   scale, and which tiles appear (and in what order) from App settings.
+- **HUD toggle hotkey** — a configurable global key shows/hides the
+  overlay from anywhere, without switching focus; the press is swallowed,
+  so it never lands in a scene recording. Off by default — pick a key the
+  title's own F9/F10 overlays don't use.
 - **A RAM tile in the HUD** — system memory joins the live overlay.
 - **Topbar layer switcher** — a compact picker in the glass top bar switches
   the compatibility layer (Auto-detect, VODKA, larp-more-better, LARPCity)

@@ -396,6 +396,7 @@ export function AppSettings() {
     busyRef.current = true;
     setBusy(true);
     const hotkey = draft.recording_hotkey;
+    const hudHotkey = draft.hud_hotkey;
     const next: AppConfig = {
       ...draft,
       // The runner pick is applied immediately by `set_runner_pick`, so the
@@ -403,6 +404,7 @@ export function AppSettings() {
       runner: state.runner.pick,
       // Empty hotkey text disables it (egui: `then_some`).
       recording_hotkey: hotkey !== null && hotkey.trim() !== '' ? hotkey : null,
+      hud_hotkey: hudHotkey !== null && hudHotkey.trim() !== '' ? hudHotkey : null,
     };
     api
       .saveAppConfig(next)
@@ -856,6 +858,13 @@ export function AppSettings() {
             </div>
           );
         })}
+        <TextRow
+          label="HUD toggle hotkey"
+          about="Shows or hides the overlay from anywhere, without switching focus. The press is swallowed — never recorded into a scene. Clear the box to disable it."
+          value={draft.hud_hotkey ?? ''}
+          placeholder="e.g. F9"
+          onInput={v => patch({ hud_hotkey: v })}
+        />
       </div>
 
       {/* ── Save ─────────────────────────────────────────────────────── */}

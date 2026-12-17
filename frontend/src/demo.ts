@@ -370,6 +370,9 @@ const CONFIG: AppConfig = {
   checkpoint_settle_s: 5,
   vram_adapter_index: 0,
   recording_hotkey: 'F10',
+  // Mirrors `AppConfig::default()` — the HUD-toggle hotkey ships disabled
+  // until the person picks a key in App settings.
+  hud_hotkey: null,
   output_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\benchmark-runs',
   scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\scenes',
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',
@@ -1419,6 +1422,8 @@ function buildState(): AppState {
     frame_source: 'PresentMon',
     frame_time_column_missing: false,
     hotkey_label: 'F10',
+    // CONFIG.hud_hotkey ships null (mirrors the Rust default), so no label.
+    hud_hotkey_label: null,
     listener_error: null,
     hud_enabled: demo.hudEnabled,
     plugin_overlay_on: demo.pluginOverlayOn,

@@ -81,6 +81,13 @@ pub struct AppConfig {
     /// crate's macro format understands (the same names shown when a
     /// scene's recorded events are inspected), e.g. "F10".
     pub recording_hotkey: Option<String>,
+    /// Global key that shows/hides the HUD overlay without vicebench
+    /// needing focus — `None` to disable. Same key-name rules as
+    /// [`Self::recording_hotkey`]; the press is swallowed, never
+    /// recorded into a scene. Off by default: the title's own overlays
+    /// answer to F9/F10, so a default that swallows those keys would
+    /// fight the game — the person picks a key they don't use.
+    pub hud_hotkey: Option<String>,
     pub output_dir: PathBuf,
     pub scenes_dir: PathBuf,
     /// Where bundled reference scenes (see `reference-scenes/README.md`
@@ -128,6 +135,7 @@ impl Default for AppConfig {
             checkpoint_settle_s: 5.0,
             vram_adapter_index: 0,
             recording_hotkey: Some("F10".to_string()),
+            hud_hotkey: None,
             output_dir: PathBuf::from("benchmark-runs"),
             scenes_dir: PathBuf::from("scenes"),
             reference_scenes_dir: PathBuf::from("reference-scenes"),

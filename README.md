@@ -102,6 +102,8 @@ GPU, driver, settings) varies.
 - A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
   don't have to alt-tab out of 'coming soon' to check progress. It's customizable from App
   settings: pick the screen corner, opacity, scale, and which tiles show — and their order.
+  A configurable global hotkey shows or hides it from anywhere; the press is swallowed, so
+  it never lands in a scene recording.
 - Run the whole reference suite — every reference scene, back to back — in one
   click.
 

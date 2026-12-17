@@ -535,6 +535,15 @@ pub struct Engine {
     hotkey_name: Arc<Mutex<Option<String>>>,
     hotkey_stopped: Arc<Mutex<Option<Macro>>>,
     hotkey_started: Arc<AtomicBool>,
+    /// A second global key (e.g. "F9") that shows/hides the HUD overlay
+    /// without needing vicebench focused — so the overlay can be toggled
+    /// mid-drive without alt-tabbing out of the game. `None` disables it.
+    /// Like the recording hotkey, the press is swallowed, never recorded
+    /// into the macro. Each press bumps a counter the telemetry thread
+    /// drains; one drain = one toggle, so a press pair landing inside a
+    /// single poll can't double-fire the window.
+    hud_hotkey_name: Arc<Mutex<Option<String>>>,
+    hud_toggles: Arc<AtomicU64>,
     /// Mid-recording idle-gap threshold in milliseconds, shared with the
     /// listener thread so the hotkey-triggered stop path can apply the
     /// same trimming as the manual Stop button. `0` disables it.
@@ -562,10 +571,14 @@ impl Engine {
         let hotkey_name = Arc::new(Mutex::new(None));
         let hotkey_stopped = Arc::new(Mutex::new(None));
         let hotkey_started = Arc::new(AtomicBool::new(false));
+        let hud_hotkey_name = Arc::new(Mutex::new(None));
+        let hud_toggles = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let hotkey_name_cb = hotkey_name.clone();
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
+        let hud_hotkey_cb = hud_hotkey_name.clone();
+        let hud_toggles_cb = hud_toggles.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
         // Spawn failure degrades instead of propagating: the only caller chain
         // (`App::new` -> `main.rs`) can't recover from a failing constructor,
@@ -595,6 +608,14 @@ impl Engine {
                                 recording_cb.store(true, Ordering::Relaxed);
                                 hotkey_started_cb.store(true, Ordering::Relaxed);
                             }
+                            return;
+                        }
+                        // The HUD-toggle hotkey gets the same treatment: a
+                        // matching press bumps the counter the telemetry
+                        // thread drains and is swallowed, never recorded.
+                        let wants_hud = hud_hotkey_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        if let Some(wants) = wants_hud && key_name(k) == wants {
+                            hud_toggles_cb.fetch_add(1, Ordering::Relaxed);
                             return;
                         }
                     }
@@ -628,6 +649,8 @@ impl Engine {
             hotkey_name,
             hotkey_stopped,
             hotkey_started,
+            hud_hotkey_name,
+            hud_toggles,
             mid_idle_trim_ms,
         }
     }
@@ -672,6 +695,36 @@ impl Engine {
     /// a recording — for a one-shot "recording started" toast.
     pub fn take_hotkey_started(&self) -> bool {
         self.hotkey_started.swap(false, Ordering::Relaxed)
+    }
+
+    /// Sets (or, with `None`, disables) the global HUD show/hide hotkey.
+    /// Same key-name rules and same silent-disable-on-bad-name as
+    /// [`Self::set_hotkey`] — the config value is hand-editable, so it can
+    /// be anything.
+    pub fn set_hud_hotkey(&self, key_name_str: Option<&str>) {
+        let resolved = key_name_str
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| key_from_name(s.trim()))
+            .map(key_name);
+        *self
+            .hud_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = resolved;
+    }
+
+    pub fn hud_hotkey_label(&self) -> Option<String> {
+        self.hud_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// True once if the HUD-toggle hotkey was pressed at least once since
+    /// the last drain — the telemetry thread treats it as one toggle, so a
+    /// press pair landing inside a single poll can't double-fire the
+    /// window open/close.
+    pub fn take_hud_toggle(&self) -> bool {
+        self.hud_toggles.swap(0, Ordering::Relaxed) > 0
     }
 
     pub fn listener_error(&self) -> Option<String> {
@@ -1162,6 +1215,33 @@ mod tests {
         // A valid name round-trips through the same parse the listener uses.
         engine.set_hotkey(Some("F10"));
         assert_eq!(engine.hotkey_label().as_deref(), Some("F10"));
+    }
+
+    /// The HUD-toggle hotkey follows the same rules as the recording one:
+    /// a bad name disables it silently, a valid name round-trips, and the
+    /// press counter drains once per burst (one drain = one window toggle,
+    /// so a double-press inside a single poll can't double-fire it).
+    #[test]
+    fn hud_hotkey_names_parse_and_toggles_drain_once() {
+        let engine = Engine::new();
+        engine.set_hud_hotkey(Some("DefinitelyNotAKey"));
+        assert_eq!(engine.hud_hotkey_label(), None);
+        engine.set_hud_hotkey(Some(""));
+        assert_eq!(engine.hud_hotkey_label(), None);
+        engine.set_hud_hotkey(Some("   "));
+        assert_eq!(engine.hud_hotkey_label(), None);
+        engine.set_hud_hotkey(None);
+        assert_eq!(engine.hud_hotkey_label(), None);
+        engine.set_hud_hotkey(Some("F9"));
+        assert_eq!(engine.hud_hotkey_label().as_deref(), Some("F9"));
+
+        // No presses yet: the drain reports nothing.
+        assert!(!engine.take_hud_toggle());
+        // A burst of presses (what the listener thread does on each match)
+        // drains as exactly one toggle, and the next drain is empty again.
+        engine.hud_toggles.store(3, Ordering::Relaxed);
+        assert!(engine.take_hud_toggle());
+        assert!(!engine.take_hud_toggle());
     }
 
     /// An empty event list (a recording stopped before any input, or a

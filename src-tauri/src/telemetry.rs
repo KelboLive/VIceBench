@@ -405,12 +405,22 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             }
 
             // Housekeeping that doesn't need to reach the wire every tick:
-            // pick up hotkey-driven recording start/stop, expire the message
-            // slot, and lock in the onboarding dismissal once all three
-            // steps are done on their own.
+            // pick up hotkey-driven recording start/stop, drain a HUD-toggle
+            // hotkey press, expire the message slot, and lock in the
+            // onboarding dismissal once all three steps are done on their own.
+            // `hud_toggle` carries the drain out past the lock so the event
+            // can be emitted after it's released.
+            let hud_toggle;
             {
                 let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
                 app.poll_hotkey();
+                // A HUD-toggle hotkey press can't create/close the overlay
+                // window here — this thread has no message pump for WebView2
+                // window creation — so flag it and let the frontend run the
+                // same async command the Dashboard button uses. One drain =
+                // one toggle, so a press pair inside one poll can't
+                // double-fire the window.
+                hud_toggle = app.input.take_hud_toggle();
                 let expired = app
                     .message
                     .as_ref()
@@ -419,6 +429,11 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     app.message = None;
                 }
                 app.onboarding_tick();
+            }
+            if hud_toggle {
+                // The frontend listens for this and calls `toggle_hud` — the
+                // proven async path for creating/closing the overlay window.
+                let _ = handle.emit("hud-toggle", ());
             }
 
             std::thread::sleep(poll);

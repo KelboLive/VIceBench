@@ -252,6 +252,8 @@ export interface AppConfig {
   checkpoint_settle_s: number;
   vram_adapter_index: number;
   recording_hotkey: string | null;
+  /** Global key that shows/hides the HUD overlay; null disables it. */
+  hud_hotkey: string | null;
   output_dir: string;
   scenes_dir: string;
   reference_scenes_dir: string;
@@ -391,6 +393,9 @@ export interface AppState {
   frame_source: FrameSourceKind | null;
   frame_time_column_missing: boolean;
   hotkey_label: string | null;
+  /** The resolved HUD-toggle hotkey, if one is set; null when it's off or
+   * its configured name didn't parse. */
+  hud_hotkey_label: string | null;
   listener_error: string | null;
   hud_enabled: boolean;
   plugin_overlay_on: boolean;

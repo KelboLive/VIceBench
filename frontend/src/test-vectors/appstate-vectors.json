@@ -47,6 +47,7 @@
               }
             ]
           },
+          "hud_hotkey": null,
           "kerosene_addon_dir": null,
           "larp_more_better_root": null,
           "larp_root": null,
@@ -83,6 +84,7 @@
         "history": [],
         "hotkey_label": null,
         "hud_enabled": false,
+        "hud_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Info",
@@ -206,6 +208,7 @@
               }
             ]
           },
+          "hud_hotkey": null,
           "kerosene_addon_dir": null,
           "larp_more_better_root": null,
           "larp_root": null,
@@ -305,6 +308,7 @@
         ],
         "hotkey_label": "F10",
         "hud_enabled": true,
+        "hud_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Warn",
@@ -654,6 +658,7 @@
               }
             ]
           },
+          "hud_hotkey": null,
           "kerosene_addon_dir": null,
           "larp_more_better_root": null,
           "larp_root": null,
@@ -690,6 +695,7 @@
         "history": [],
         "hotkey_label": null,
         "hud_enabled": false,
+        "hud_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Error",
