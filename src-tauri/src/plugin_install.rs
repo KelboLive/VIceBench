@@ -2,7 +2,7 @@
 //!
 //! The plugins (`vicehook-plugin/` and `kerosene-addon/`) ship as prebuilt
 //! `.asi` files attached to every GitHub release (see
-//! `.github/workflows/build-plugins.yml`). This module finds GTA VI's game
+//! `.github/workflows/build-plugins.yml`). This module finds the game
 //! folder, checks whether each plugin is already in place, and downloads +
 //! installs a missing one straight from the latest release — no browsing
 //! releases, no manual copying.
@@ -69,7 +69,7 @@ pub struct PluginRowStatus {
 /// Everything the App-settings "Companion plugins" card renders.
 #[derive(Clone, Debug, Serialize)]
 pub struct CompanionPluginStatus {
-    /// GTA VI's game folder, if it could be found.
+    /// The game folder, if it could be found.
     pub game_dir: Option<String>,
     /// How the game folder was found: "running process" or "launcher config".
     pub game_dir_source: Option<String>,
@@ -87,7 +87,7 @@ pub struct InstallOutcome {
     pub kerosene_addon_dir: Option<PathBuf>,
 }
 
-/// Finds GTA VI's game folder, in order of confidence:
+/// Finds the game folder, in order of confidence:
 ///
 /// 1. the running game process's own folder (the monitor's exe path) — the
 ///    title runs from its game folder under VODKA, and LARPCity's `larp.exe`
@@ -164,7 +164,7 @@ pub fn status(app: &App) -> CompanionPluginStatus {
     }
 }
 
-/// Downloads + installs one plugin into GTA VI's mods folder.
+/// Downloads + installs one plugin into the game's mods folder.
 ///
 /// Returns the toast summary plus whichever config field to fill in. Every
 /// failure is a `String` the command surfaces directly. Blocking network +

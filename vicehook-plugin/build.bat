@@ -1,6 +1,6 @@
 @echo off
 rem Builds ViceBenchNatives.asi (double-click, or run from a prompt). Then
-rem copy it into GTA VI's mods folder -- it works with or without Kerosene
+rem copy it into the game's mods folder -- it works with or without Kerosene
 rem installed alongside it; this is a standalone ViceHook plugin, not a
 rem Kerosene addon (see ../kerosene-addon for that, separate, thing).
 setlocal

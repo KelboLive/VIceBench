@@ -354,7 +354,7 @@ export interface PluginRowStatus {
 
 /** `plugin_install::CompanionPluginStatus` — what the card renders. */
 export interface CompanionPluginStatus {
-  /** GTA VI's game folder, if it could be found. */
+  /** The game folder, if it could be found. */
   game_dir: string | null;
   /** How the game folder was found: "running process" or "launcher config". */
   game_dir_source: string | null;

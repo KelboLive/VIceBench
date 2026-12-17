@@ -13,7 +13,7 @@ PRs are all genuinely useful here.
 - **Confirming or correcting a native call.** `vicehook-plugin/README.md`
   flags which calls are confirmed working in-game versus an educated guess.
   If you've tested one yourself, a PR (or even just an issue) updating that
-  table is genuinely valuable — nobody has access to every GTA VI build.
+  table is genuinely valuable — nobody has access to every build of the game.
 - **Code.** See below.
 - **Docs.** `docs/` and the per-folder READMEs are fair game too; if
   something was confusing to figure out, it'll confuse the next person.

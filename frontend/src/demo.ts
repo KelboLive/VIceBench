@@ -1444,15 +1444,15 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       // `install_companion_plugin` falls through to the default branch (an
       // inert mutation).
       return {
-        game_dir: 'C:\\Games\\Grand Theft Auto VI',
+        game_dir: 'C:\\Games\\OpenWorld',
         game_dir_source: 'running process',
         natives: {
           installed: true,
-          asi_path: 'C:\\Games\\Grand Theft Auto VI\\mods\\ViceBenchNatives.asi',
+          asi_path: 'C:\\Games\\OpenWorld\\mods\\ViceBenchNatives.asi',
         },
         control: {
           installed: false,
-          asi_path: 'C:\\Games\\Grand Theft Auto VI\\mods\\ViceBenchControl.asi',
+          asi_path: 'C:\\Games\\OpenWorld\\mods\\ViceBenchControl.asi',
         },
       };
     case 'get_run_detail': {

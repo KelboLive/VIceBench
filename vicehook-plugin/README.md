@@ -3,7 +3,7 @@
 A standalone [ViceHook](https://github.com/ACDevkit/Kerosene) plugin —
 works with or without Kerosene installed alongside it. This is **not**
 the memory-offset reverse-engineering path originally discussed: it
-turns out ViceHook calls GTA VI's own script natives by 64-bit hash id
+turns out ViceHook calls the game's own script natives by 64-bit hash id
 (the same mechanism Script Hook V uses for GTA V), with a community
 native database already bundled in `natives.h`. No memory scanner, no
 offset hunting, nothing here reads or writes the game's memory
@@ -42,7 +42,7 @@ do it because it's built against Kerosene's own addon API instead.
 
 ## Confidence — test before you trust it
 
-GTA VI's native database grades each native's confidence (see the
+The game's native database grades each native's confidence (see the
 comment next to each call in `vice_bench_natives.cpp`):
 `SET_WEATHER_TYPE` is **verified-high**; `PLAYER_PED_ID`,
 `SET_ENTITY_COORDS`, `CLEAR_PLAYER_WANTED_LEVEL`, `GET_ENTITY_COORDS`,
@@ -54,7 +54,7 @@ comment next to each call in `vice_bench_natives.cpp`):
 **guide** (an unchecked third-party name). The extra bool/float
 parameters on `SET_ENTITY_COORDS`, and the extra untyped `int` param on
 `GET_CURRENT_PED_WEAPON`, aren't confirmed either — GTA V's equivalent
-natives take fewer arguments, so GTA VI's versions have at least one
+natives take fewer arguments, so the game's versions have at least one
 new, unexplained parameter each. Try each action once somewhere safe
 before putting it in a recorded scene.
 
@@ -66,14 +66,14 @@ has a ready-built `ViceBenchNatives.asi` attached — download that and skip to
 
 To build it yourself: see `build.bat` — set `VICEHOOK_SDK` to a ViceHook SDK
 checkout (the same one Kerosene's own `build.bat` needs) and run it. Copy the
-resulting `ViceBenchNatives.asi` into GTA VI's `mods` folder.
+resulting `ViceBenchNatives.asi` into the game's `mods` folder.
 
 ## Why this and not raw memory offsets
 
 The original plan for "Path A" (direct, Kerosene-independent control)
 assumed finding memory offsets with a tool like Cheat Engine — the
 usual way this kind of thing gets done when a game has no native-call
-layer available. GTA VI, via ViceHook, already has one, with hundreds
+layer available. The game, via ViceHook, already has one, with hundreds
 of natives pre-documented (by `ScriptHook VI`/modpapi, bundled right in
 Kerosene's own SDK). That's strictly better: native hashes survive game
 patches far better than raw struct offsets do, so there was no reason

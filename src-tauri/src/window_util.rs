@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn parses_the_larp_city_caption_suffix_with_its_build_token() {
         let (fps, ms) = parse_caption_stats(
-            "GTA VI | LarpCity v1.2.4-amd 87.2 fps 11.4 ms/frame 412 draws/frame",
+            "Game | LarpCity v1.2.4-amd 87.2 fps 11.4 ms/frame 412 draws/frame",
             "| LarpCity ",
         )
         .unwrap();
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn the_dev_build_token_is_skipped_too() {
-        let (fps, _) = parse_caption_stats("GTA VI | LarpCity dev 60 fps 16.6 ms/frame 300 draws/frame", "| LarpCity ").unwrap();
+        let (fps, _) = parse_caption_stats("Game | LarpCity dev 60 fps 16.6 ms/frame 300 draws/frame", "| LarpCity ").unwrap();
         assert!((fps - 60.0).abs() < 1e-9);
     }
 

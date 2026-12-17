@@ -1281,7 +1281,7 @@ pub fn plugin_status(app: State<'_, SharedApp>) -> Result<crate::plugin_install:
 }
 
 /// Downloads + installs one companion plugin from the latest GitHub release
-/// into GTA VI's mods folder, and fills in the matching plugin-dir config
+/// into the game's mods folder, and fills in the matching plugin-dir config
 /// field. The network + file work runs off the main thread (`spawn_blocking`)
 /// so the UI keeps streaming telemetry while it's in flight.
 #[tauri::command]
@@ -1301,7 +1301,7 @@ pub async fn install_companion_plugin(app: State<'_, SharedApp>, plugin: String)
     }
     let Some(game_dir) = game_dir else {
         return Err(
-            "Couldn't find GTA VI's game folder — launch the game through the layer first, or set the plugin dirs by hand in Paths."
+            "Couldn't find the game folder — launch the game through the layer first, or set the plugin dirs by hand in Paths."
                 .to_string(),
         );
     };

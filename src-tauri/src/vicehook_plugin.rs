@@ -71,7 +71,7 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
         }
         if started.elapsed() > timeout {
             let _ = std::fs::remove_file(&command_path);
-            bail!("no response from ViceBenchNatives within {:.1}s — is it built and loaded in GTA VI's mods folder, and is the game running?", timeout.as_secs_f32());
+            bail!("no response from ViceBenchNatives within {:.1}s — is it built and loaded in the game's mods folder, and is the game running?", timeout.as_secs_f32());
         }
         thread::sleep(POLL_INTERVAL);
     }

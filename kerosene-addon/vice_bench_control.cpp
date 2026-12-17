@@ -25,7 +25,7 @@
 // which this addon does not depend on and will keep working without.
 //
 // Build with build.bat, then copy ViceBenchControl.asi next to
-// Kerosene.asi in GTA VI's mods folder.
+// Kerosene.asi in the game's mods folder.
 #include "kerosene_addon.h"
 
 #include <stdio.h>

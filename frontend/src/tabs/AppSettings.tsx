@@ -545,7 +545,7 @@ export function AppSettings() {
       <div className="card">
         <h3>Companion plugins</h3>
         <p className="desc" style={{ marginBottom: 12 }}>
-          Optional in-game automation plugins. ViceBench finds GTA VI's game
+          Optional in-game automation plugins. ViceBench finds the game
           folder and installs the prebuilt .asi files straight from the latest
           release — no browsing, no manual copying.
         </p>
@@ -568,7 +568,7 @@ export function AppSettings() {
                 ? pluginStatus.game_dir_source === 'running process'
                   ? 'Found via the running game process.'
                   : "Found via VODKA's launcher config."
-                : 'Launch GTA VI through the layer first, or set the plugin dirs by hand in Paths.'}
+                : 'Launch the game through the layer first, or set the plugin dirs by hand in Paths.'}
           </span>
         </div>
 

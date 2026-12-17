@@ -1,5 +1,5 @@
 // ViceBench Natives: a minimal standalone ViceHook plugin (NOT a Kerosene
-// addon -- it works with or without Kerosene installed) that drives GTA VI's
+// addon -- it works with or without Kerosene installed) that drives the game's
 // own script natives directly: teleport, weather, wanted level, god mode and
 // re-equipping a previously captured weapon. This is
 // the "no memory offsets needed" path: ViceHook calls the game's own native
@@ -19,7 +19,7 @@
 // game files, no other process.
 //
 // Build with build.bat (set VICEHOOK_SDK to your ViceHook SDK checkout
-// first), then copy ViceBenchNatives.asi into GTA VI's mods folder.
+// first), then copy ViceBenchNatives.asi into the game's mods folder.
 #include "main.h"
 #include "natives.h"
 
@@ -133,7 +133,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             // verified-medium for entity+position; the 4 bool params and
             // trailing float are an unconfirmed best guess (GTA V's
             // equivalent native takes 3 per-axis bools + a "clear area"
-            // bool and nothing else, so GTA VI's extra float param here is
+            // bool and nothing else, so the game's extra float param here is
             // new and its meaning isn't known yet -- test before relying
             // on it for anything precise).
             ENTITY::SET_ENTITY_COORDS(player, pos, FALSE, FALSE, FALSE, TRUE, 0.0f);

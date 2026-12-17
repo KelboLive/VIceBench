@@ -87,4 +87,4 @@ build.bat
 ```
 
 Then copy the resulting `ViceBenchControl.asi` next to `Kerosene.asi`
-in GTA VI's `mods` folder, same as any other Kerosene addon.
+in the game's `mods` folder, same as any other Kerosene addon.

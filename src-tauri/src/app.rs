@@ -67,7 +67,7 @@ pub struct AppConfig {
     /// [`Self::vodka_root`], for the layer that maps the title
     /// in-process instead of running it as its own process.
     pub larp_root: Option<PathBuf>,
-    /// GTA VI's `mods` folder, where `ViceBenchNatives.asi`
+    /// The game's `mods` folder, where `ViceBenchNatives.asi`
     /// (`vicehook-plugin/`) is loaded from -- vicebench
     /// writes its command file there and reads the plugin's answer back.
     /// `None` disables every auto-apply/capture feature; scenes still work

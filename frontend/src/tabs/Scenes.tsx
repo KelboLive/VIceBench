@@ -621,7 +621,7 @@ export function Scenes() {
                   title={
                     hasVicehook
                       ? 'Stand where this scene should start, then click this.'
-                      : 'Set a GTA VI mods folder in App settings first.'
+                      : 'Set the game\'s mods folder in App settings first.'
                   }
                   onClick={() => {
                     void run(() => api.capturePosition());
@@ -636,7 +636,7 @@ export function Scenes() {
                   title={
                     hasVicehook
                       ? 'Equip the weapon this scene should start with, then click this.'
-                      : 'Set a GTA VI mods folder in App settings first.'
+                      : 'Set the game\'s mods folder in App settings first.'
                   }
                   onClick={() => {
                     void run(() => api.captureWeapon());

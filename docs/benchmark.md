@@ -1,6 +1,6 @@
 # ViceBench
 
-A standalone benchmark companion for the GTA VI compatibility layers
+A standalone benchmark companion for the compatibility layers
 VODKA, larp-more-better, and LARPCity. It never touches the engine or the title — it
 attaches to an already-running game process from the outside, the same way
 a screen-recorder or overlay would, drives a scripted input macro so every
@@ -320,7 +320,7 @@ nobody — you on a repeat run, someone else loading your scene, or the
 suite runner doing ten runs back-to-back — has to redo it by hand:
 
 - **ViceBenchNatives** (`vicehook-plugin/`) calls
-  GTA VI's own script natives directly (no memory offsets, no
+  the game's own script natives directly (no memory offsets, no
   dependency on Kerosene) for position, weather, wanted level, the
   currently-equipped weapon, and god mode.
 - **ViceBenchControl** (`kerosene-addon/`) is a
@@ -338,13 +338,13 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   ViceBench tells you the vehicle was skipped rather than failing silently.
 
 Prefer prebuilt files? **App settings → Companion plugins** auto-detects
-GTA VI's game folder, shows whether each plugin is already in place, and its
+the game folder, shows whether each plugin is already in place, and its
 **Download & install** button installs either one straight from the latest
 release — filling in the Paths fields below on the way. To build from source
 instead:
 
 1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
-   `.asi` into GTA VI's `mods` folder; point App settings' **ViceBenchNatives
+   `.asi` into the game's `mods` folder; point App settings' **ViceBenchNatives
    plugin dir** (under Paths) at it.
 2. If you also want vehicle capture, build ViceBenchControl
    (`kerosene-addon/build.bat`) and drop it next to `Kerosene.asi`;

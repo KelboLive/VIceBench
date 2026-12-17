@@ -1,5 +1,5 @@
 //! Which compatibility layer ViceBench is benchmarking: VODKA,
-//! larp-more-better, or LARPCity. All run GTA VI's story mode through
+//! larp-more-better, or LARPCity. All run the game's story mode through
 //! the same title, but they differ in where they install, where their
 //! `settings.ini` lives, what their window caption's stats marker looks
 //! like, and which process actually runs the title (VODKA runs it as its

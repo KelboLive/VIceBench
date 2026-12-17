@@ -1,4 +1,4 @@
-//! Kerosene's verified GTA VI vehicle list, embedded verbatim from
+//! Kerosene's verified vehicle list, embedded verbatim from
 //! `data/vehicles.txt` (361 rows, one per model, in the game's own
 //! categories). Line format: `category|name[|0xKEY][|metadata]`, where the
 //! optional third column is an explicit model-key override and the metadata

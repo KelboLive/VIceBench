@@ -103,7 +103,7 @@ pub struct SceneState {
     pub y: f32,
     pub z: f32,
     pub heading: f32,
-    /// A weather type id from GTA VI's own weather list (e.g. `"am_clear"`,
+    /// A weather type id from the game's own weather list (e.g. `"am_clear"`,
     /// `"am_rain"`) -- empty leaves the current weather alone.
     pub weather: String,
     pub weather_frozen: bool,

@@ -1,6 +1,6 @@
 @echo off
 rem Builds ViceBenchControl.asi (double-click, or run from a prompt). Then
-rem copy ViceBenchControl.asi next to Kerosene.asi in GTA VI's mods folder.
+rem copy ViceBenchControl.asi next to Kerosene.asi in the game's mods folder.
 rem Needs only Kerosene's include\kerosene_addon.h: no ViceHook SDK, and no
 rem dependency on vicebench or the rest of this repo.
 setlocal

@@ -6,8 +6,8 @@ too-pessimistic conclusion ("Kerosene has no scripting API of any kind") with wh
 actually there.
 
 **Update:** a second, independent path has since turned out better for most of what this
-document is about. GTA VI, through ViceHook (the SDK underneath Kerosene itself), calls
-the game's own script natives directly by hash id — teleport, weather, wanted-level,
+document is about. The game, through ViceHook (the SDK underneath Kerosene itself), calls
+its own script natives directly by hash id — teleport, weather, wanted-level,
 god mode and weapon-giving natives all exist and are already documented, with no memory
 offsets involved at all. See `../vicehook-plugin/`: a small, working, standalone plugin
 built on that, independent of whether Kerosene is even installed.

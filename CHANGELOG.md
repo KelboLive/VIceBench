@@ -40,6 +40,7 @@ frontend, and docs — everything tightened up, no new engines.
   path it can carry; the vehicle catalog is described as 25 verified model keys
   out of 361 names (not "no manual spawn needed"); the Kerosene proposal
   reflects that scene landing verification ships through ViceBenchNatives.
+- App and docs copy refers to the target game generically instead of by name.
 
 ## [0.3.0] - 2026-12-17
 
@@ -54,7 +55,7 @@ frontend, and docs — everything tightened up, no new engines.
 - **Built-in demo mode** — open the frontend dev server with `?demo=1` and the
   whole UI runs against a self-contained fake backend (no game, no Rust
   process, seeded reproducible data), so you can preview it, take screenshots,
-  or UI-test it without launching GTA VI.
+  or UI-test it without launching the game.
 
 ### Fixed
 
@@ -102,7 +103,7 @@ scripted scenes, history — wired to the new UI.
 - **Windows installers** — first release to ship the app itself (MSI + NSIS
   setup), built in CI from this repo.
 - **One-click companion plugin install** — App settings → Companion plugins
-  finds GTA VI's game folder and installs either `.asi` straight from the
+  finds the game folder and installs either `.asi` straight from the
   latest release, filling in the matching Paths field on the way.
 - **Quick start guide** (`docs/quickstart.md`) and **CONTRIBUTING.md**.
 

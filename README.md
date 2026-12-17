@@ -1,9 +1,9 @@
 # ViceBench
 
-<img src="assets/hero.gif" alt="ViceBench - neon Vice City VI skyline and highway" width="640" height="360">
+<img src="assets/hero.gif" alt="ViceBench - neon city skyline and highway" width="640" height="360">
 
 A standalone performance-benchmark companion for the community Xbox Series
-compatibility layers that run GTA VI's story mode — **VODKA**,
+compatibility layers that run the game's story mode — **VODKA**,
 **larp-more-better**, and **LARPCity**. ViceBench drives a scripted, repeatable scene — the same
 driving/walking/fighting input, replayed with identical timing every time —
 while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
@@ -50,7 +50,7 @@ the frontend dev server (`npm run dev` in `frontend/`) and open
 `http://localhost:5173/?demo=1` — the whole UI then runs against a
 self-contained fake backend (no game, no Rust process, reproducible seeded
 data), so you can preview it, take your own screenshots, or UI-test it
-without launching GTA VI.
+without launching the game.
 
 ## Why a scripted replay instead of "just play and watch the numbers"
 
@@ -136,7 +136,7 @@ the Rust app, and both are built completely separately (they compile into the ga
 process, ViceBench doesn't).
 
 - **[`vicehook-plugin/`](vicehook-plugin/)** — `ViceBenchNatives`, a standalone
-  [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. Calls GTA VI's own script
+  [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. Calls the game's own script
   natives directly by hash id (the same mechanism Script Hook V uses for GTA V) — no
   memory offsets, no dependency on Kerosene. Handles teleport, weather, wanted level,
   reading/re-equipping the currently-held weapon, and god mode.
@@ -156,7 +156,7 @@ Don't want a C++ toolchain just for two optional `.asi` files? Every
 as downloads — CI builds them from source on every release (see
 [`.github/workflows/build-plugins.yml`](.github/workflows/build-plugins.yml)), so what you
 download is exactly what's in this repo. The app can fetch them for you too:
-**App settings → Companion plugins** finds GTA VI's game folder, shows whether each plugin
+**App settings → Companion plugins** finds the game folder, shows whether each plugin
 is already in place, and installs either one straight from the latest release with a single
 click — filling in the matching Paths field on the way.
 

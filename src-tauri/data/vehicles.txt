@@ -1,5 +1,5 @@
 # Kerosene vehicle list: category|model name  (64-bit key = low 64 bits of MurmurHash3_x64_128(seed 0) of the
-# lower-case name, computed by the plugin). All 327 vehicle models of GTA VI 1.0.2.1, in the game's own categories:
+# lower-case name, computed by the plugin). All 327 vehicle models of the game's 1.0.2.1 build, in its own categories:
 # the archive each model's body sits in (levels/americas/vehicles/vehicles_<category>.rpf), read from the game files
 # with research/vehicles/extract_vehicle_data.cmd (tools/extract_models.py). Helicopters and planes share one archive.
 # Optional third column overrides the key: category|name|0x0123456789ABCDEF
@@ -334,7 +334,7 @@ Trailers & Trains|traileruld2||title=Trailer
 Trailers & Trains|trailerwyman||title=Wyman Trailer
 Trailers & Trains|train||title=AML 205
 Trailers & Trains|traincar2||title=AML C2
-# Police & Service (0.9.2): police, coast guard, military and taxi versions. In GTA VI they're the plain model with
+# Police & Service (0.9.2): police, coast guard, military and taxi versions. In the game they're the plain model with
 # one of its own presets applied: a police preset switches the car to the model's police mod kit and fits the
 # lightbar, sirens and livery. Each preset's part list is read exactly from the model's vehicleinfo.zmt (its range
 # into the part-hash pool, research/vehicles/NOTES.md); only presets whose parts are police (taxi...) parts are

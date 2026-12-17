@@ -92,8 +92,8 @@ source), so no C++ toolchain is needed.
 
 ### Installing them
 
-The **App settings → Companion plugins** card does it for you: it finds GTA
-VI's game folder (from the running game process, or VODKA's launcher config),
+The **App settings → Companion plugins** card does it for you: it finds the game
+folder (from the running game process, or VODKA's launcher config),
 shows whether each plugin is already in place, and its **Download & install**
 button fetches the latest release's `.asi` and copies it into the right spot —
 filling in the matching Paths field on the way. Launch the game through the
@@ -101,7 +101,7 @@ layer first so the folder can be found.
 
 What the button does, by hand:
 
-1. **`ViceBenchNatives.asi`** — goes into GTA VI's `mods` folder, and
+1. **`ViceBenchNatives.asi`** — goes into the game's `mods` folder, and
    **ViceBenchNatives plugin dir** (App settings → Paths) is set to that
    folder. This unlocks teleport, weather, wanted level, weapon
    capture/re-equip, god mode, and the in-game position overlay. Works with
@@ -145,7 +145,7 @@ final visual check and Start.
 ### One caveat
 
 Some native calls the plugin uses are corroborated rather than verified
-against current GTA VI builds. Test each action once somewhere safe before
+against current builds of the game. Test each action once somewhere safe before
 baking it into a scene you trust — [`vicehook-plugin/README.md`](../vicehook-plugin/README.md)
 grades every call.
 
