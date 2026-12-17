@@ -847,7 +847,12 @@ impl App {
         let target_duration = self.config.benchmark_duration();
         let loop_for = self.config.loop_scene_to_fill_duration.then_some(target_duration);
 
-        self.input.play(scene.clone(), self.config.pre_roll(), loop_for, hwnd);
+        if let Err(e) = self.input.play(scene.clone(), self.config.pre_roll(), loop_for, hwnd) {
+            // The player thread couldn't be spawned: report it and don't
+            // start a run that would never receive any input.
+            self.notify(format!("Could not start playback: {e:#}"), MessageKind::Error);
+            return;
+        }
         self.active_run = Some(ActiveRun {
             scene_name: scene.name.clone(),
             scene_starting_checkpoint: scene.starting_checkpoint.clone(),

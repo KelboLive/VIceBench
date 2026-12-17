@@ -702,7 +702,10 @@ pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
         }
         if a.monitor.is_attached() {
             let hwnd = a.monitor.pid().and_then(crate::window_util::find_window_for_pid);
-            a.input.play(pending, a.config.pre_roll(), None, hwnd);
+            if let Err(e) = a.input.play(pending, a.config.pre_roll(), None, hwnd) {
+                a.notify(format!("Could not start the preview replay: {e:#}"), MessageKind::Error);
+                return;
+            }
             a.notify(
                 "Replaying the recording once — watch it, then come back here to save or discard.",
                 MessageKind::Info,

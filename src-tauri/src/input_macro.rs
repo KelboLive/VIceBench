@@ -377,7 +377,11 @@ fn trim_leading_idle(events: Vec<TimedEvent>) -> Vec<TimedEvent> {
     if offset == 0 {
         return events;
     }
-    events.into_iter().map(|mut e| { e.t_ms -= offset; e }).collect()
+    // `saturating_sub`, not plain subtraction: the recorded buffer is
+    // chronological so this can't underflow today, but a hand-edited scene
+    // with out-of-order `t_ms` values would panic in debug — saturating keeps
+    // the same guard style as `trim_mid_idle` and `player_loop`.
+    events.into_iter().map(|mut e| { e.t_ms = e.t_ms.saturating_sub(offset); e }).collect()
 }
 
 /// Collapses any single gap between consecutive events longer than
@@ -472,7 +476,11 @@ pub struct Engine {
 impl Engine {
     /// Starts the global listener thread immediately. Call once, at
     /// startup — a second hook on the same process is unnecessary and on
-    /// some systems can misbehave.
+    /// some systems can misbehave. If the thread itself can't be spawned,
+    /// this still returns an `Engine` (playback works fine without it) and
+    /// records the failure in [`Self::listener_error`], the same channel a
+    /// failed `rdev::listen` uses — see the spawn site for why it doesn't
+    /// return `Result`.
     pub fn new() -> Self {
         let recording = Arc::new(AtomicBool::new(false));
         let record_start = Arc::new(Mutex::new(None));
@@ -491,7 +499,14 @@ impl Engine {
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
-        std::thread::Builder::new()
+        // Spawn failure degrades instead of propagating: the only caller chain
+        // (`App::new` -> `main.rs`) can't recover from a failing constructor,
+        // and this thread only gates RECORDING — playback and everything else
+        // work fine without it. Recording the failure in `listener_error` (the
+        // same channel `rdev::listen`'s own failure below uses) surfaces
+        // "recording unavailable" in the UI instead of crashing the whole app
+        // at startup over one lost thread.
+        if let Err(spawn_err) = std::thread::Builder::new()
             .name("vicebench-input-listener".into())
             .spawn(move || {
                 let callback = move |event: Event| {
@@ -531,7 +546,10 @@ impl Engine {
                         Some(format!("input recording unavailable: {e:?} (on Windows this usually means the app needs to run once as Administrator, or another tool already holds the low-level input hook)"));
                 }
             })
-            .expect("failed to spawn the input listener thread");
+        {
+            *listener_error.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(format!("input recording unavailable: failed to spawn the input listener thread ({spawn_err})"));
+        }
 
         Self {
             recording,
@@ -642,7 +660,12 @@ impl Engine {
     /// longer than one playthrough, the macro repeats until that much
     /// total time has elapsed (looping a short lap to fill a longer
     /// benchmark duration); otherwise it plays exactly once.
-    pub fn play(&self, macro_: Macro, pre_roll: Duration, loop_for: Option<Duration>, target_hwnd: Option<isize>) {
+    ///
+    /// Returns `Err` only if the player thread itself can't be spawned (an
+    /// OS-level resource failure); on that path `playback_active` is reset
+    /// to `false` before returning, so the UI never shows a playback that
+    /// isn't running.
+    pub fn play(&self, macro_: Macro, pre_roll: Duration, loop_for: Option<Duration>, target_hwnd: Option<isize>) -> Result<()> {
         // Bump the generation BEFORE touching stop/active or spawning: any
         // previous player thread still inside its exit latency sees itself
         // superseded on its next check and stands down without touching shared
@@ -658,11 +681,15 @@ impl Engine {
         let gen_shared = self.playback_gen.clone();
         let events = macro_.events;
 
-        std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("vicebench-input-player".into())
             .spawn(move || {
-                let deadline = Instant::now() + pre_roll;
-                while Instant::now() < deadline {
+                // `checked_add`, not `+`: a hand-edited config or a caller bug
+                // could pass a `pre_roll` long enough to overflow `Instant`,
+                // which `+` panics on. An absurd pre-roll is treated as "no
+                // wait" and the replay starts immediately.
+                let deadline = Instant::now().checked_add(pre_roll);
+                while deadline.is_some_and(|d| Instant::now() < d) {
                     if gen_shared.load(Ordering::Relaxed) != my_gen {
                         return; // superseded during pre-roll: do nothing
                     }
@@ -692,7 +719,17 @@ impl Engine {
                     let _ = rdev::simulate(&event_type);
                 });
             })
-            .expect("failed to spawn the input player thread");
+        {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                // No thread exists to clear `active` when the replay ends, so
+                // undo the `active=true` write above before reporting the
+                // failure — otherwise the UI would show a playback running
+                // forever.
+                self.playback_active.store(false, Ordering::Relaxed);
+                Err(e).context("failed to spawn the input player thread")
+            }
+        }
     }
 }
 
@@ -749,12 +786,19 @@ fn player_loop(
 }
 
 fn sleep_interruptible(total: Duration, stop: &AtomicBool) {
-    let deadline = Instant::now() + total;
-    while Instant::now() < deadline {
+    // Countdown, not a deadline: `Instant::now() + total` panics when `total`
+    // is large enough to overflow `Instant` — reachable from a malformed scene
+    // file (a `t_ms` near u64::MAX makes the inter-event gap, and thus `total`
+    // here, enormous). Subtracting in 5 ms chunks is panic-free for any
+    // `total` and keeps the same stop responsiveness.
+    let mut remaining = total;
+    while !remaining.is_zero() {
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        std::thread::sleep(Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())));
+        let chunk = Duration::from_millis(5).min(remaining);
+        std::thread::sleep(chunk);
+        remaining = remaining.saturating_sub(chunk);
     }
 }
 
@@ -765,7 +809,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        player_loop, sanitize_filename, trim_mid_idle, MacroEventKind, SceneState, TimedEvent, COLLAPSED_GAP_MS,
+        button_from_name, key_from_name, player_loop, sanitize_filename, sleep_interruptible, trim_leading_idle,
+        trim_mid_idle, Engine, Macro, MacroEventKind, SceneState, TimedEvent, COLLAPSED_GAP_MS,
     };
 
     /// Three events that all map to a real `EventType` (so `from_kind`
@@ -922,5 +967,109 @@ mod tests {
         let none_json = serde_json::to_string(&SceneState::default()).unwrap();
         assert!(none_json.contains("\"vehicle_model_key\":null"), "None should be null, got {none_json}");
         assert_eq!(serde_json::from_str::<SceneState>(&none_json).unwrap().vehicle_model_key, None);
+    }
+
+    /// The name→key/button parse is total: unknown or empty names yield
+    /// `None` (playback skips those events) instead of panicking, so a
+    /// hand-edited or truncated scene file can't crash the player thread.
+    #[test]
+    fn key_and_button_name_parsing_is_total() {
+        assert!(key_from_name("F10").is_some());
+        assert!(key_from_name("KeyA").is_some());
+        assert!(key_from_name("").is_none());
+        assert!(key_from_name("DefinitelyNotAKey").is_none());
+        assert!(button_from_name("Left").is_some());
+        assert!(button_from_name("").is_none());
+        assert!(button_from_name("DefinitelyNotAButton").is_none());
+    }
+
+    /// A bad hotkey name (unknown, empty, whitespace) disables the hotkey
+    /// instead of panicking — the config value is hand-editable, so it can
+    /// be anything. `Engine::new` is the only way to get an `Engine`; its
+    /// listener thread is harmless in a test binary (same reasoning as
+    /// app.rs's `epoch_app` helper).
+    #[test]
+    fn bad_hotkey_names_disable_instead_of_panicking() {
+        let engine = Engine::new();
+        engine.set_hotkey(Some("DefinitelyNotAKey"));
+        assert_eq!(engine.hotkey_label(), None);
+        engine.set_hotkey(Some(""));
+        assert_eq!(engine.hotkey_label(), None);
+        engine.set_hotkey(Some("   "));
+        assert_eq!(engine.hotkey_label(), None);
+        engine.set_hotkey(None);
+        assert_eq!(engine.hotkey_label(), None);
+        // A valid name round-trips through the same parse the listener uses.
+        engine.set_hotkey(Some("F10"));
+        assert_eq!(engine.hotkey_label().as_deref(), Some("F10"));
+    }
+
+    /// An empty event list (a recording stopped before any input, or a
+    /// stripped file) replays as an immediate no-op that still clears
+    /// `active` — no panic, no hang, even with `loop_for` set.
+    #[test]
+    fn empty_macro_playback_terminates_immediately() {
+        let stop = AtomicBool::new(false);
+        let current_gen = AtomicU64::new(1);
+        let active = AtomicBool::new(true);
+        player_loop(&[], None, &stop, 1, &current_gen, &active, |_| {});
+        assert!(!active.load(Ordering::Relaxed));
+        // With `loop_for` set the empty list must not spin forever: the
+        // `events.is_empty()` guard breaks out after the first pass.
+        player_loop(&[], Some(Duration::from_secs(3600)), &stop, 1, &current_gen, &active, |_| {});
+        assert!(!active.load(Ordering::Relaxed));
+    }
+
+    /// Degenerate timing: every event at the same `t_ms` yields zero deltas
+    /// (no sleeps), and out-of-order timestamps must saturate rather than
+    /// underflow — plain subtraction panics in debug builds.
+    #[test]
+    fn degenerate_timing_neither_hangs_nor_underflows() {
+        let stop = AtomicBool::new(false);
+        let current_gen = AtomicU64::new(1);
+        let active = AtomicBool::new(true);
+        let count = Cell::new(0);
+        player_loop(&three_events(), None, &stop, 1, &current_gen, &active, |_| {
+            count.set(count.get() + 1);
+        });
+        assert_eq!(count.get(), 3);
+
+        // Descending timestamps: the old `t_ms -= offset` would underflow.
+        let unsorted = vec![ev(500), ev(100)];
+        let out = trim_leading_idle(unsorted);
+        assert_eq!(out.iter().map(|e| e.t_ms).collect::<Vec<_>>(), vec![0, 0]);
+    }
+
+    /// A malformed scene file can carry `t_ms` values near u64::MAX, making
+    /// the inter-event gap — and thus the sleep `total` — enormous. The old
+    /// `Instant::now() + total` deadline panicked on overflow; the countdown
+    /// sleep must survive any `total` (here: stop is set, so it returns at
+    /// once — the old code panicked before ever checking stop).
+    #[test]
+    fn sleep_interruptible_survives_absurd_durations() {
+        let stop = AtomicBool::new(true);
+        sleep_interruptible(Duration::from_millis(u64::MAX), &stop);
+        sleep_interruptible(Duration::ZERO, &stop);
+    }
+
+    /// Loading a malformed scene file surfaces as `Err`, never a panic: a
+    /// missing file, garbage JSON, and a JSON document with the wrong shape
+    /// all fail cleanly (the Scenes list skips unloadable files the same way).
+    #[test]
+    fn malformed_scene_files_load_as_err() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.vmacro.json");
+        assert!(Macro::load(&missing).is_err());
+
+        let garbage = dir.path().join("garbage.vmacro.json");
+        std::fs::write(&garbage, "{ not json at all").unwrap();
+        assert!(Macro::load(&garbage).is_err());
+
+        let wrong_shape = dir.path().join("wrong_shape.vmacro.json");
+        std::fs::write(&wrong_shape, r#"{"name": 42}"#).unwrap();
+        assert!(Macro::load(&wrong_shape).is_err());
+
+        // A directory where a file is expected also fails cleanly.
+        assert!(Macro::load(dir.path()).is_err());
     }
 }
