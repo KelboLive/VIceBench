@@ -1,0 +1,1234 @@
+{
+  "$comment": "Shared Rust↔TS wire-shape vectors for the Tauri bridge. Each case's `expected` is exactly what serde_json renders for the Rust struct it documents: src-tauri/src/app.rs (wire_vectors_match_rust_serialization) asserts this file against freshly constructed values, and frontend/src/test-vectors/wire.test.ts asserts the same file's key sets against the TS wire types in frontend/src/lib/api.ts. Drift on either side fails one of the two suites. Values are representative — they pin field names, enum tokens and value shapes, not a full world. Regenerate only after an intentional shape change, from the constructors in app.rs's test module.",
+  "cases": [
+    {
+      "description": "First launch: no layer picked, no scenes, no history, nothing running. Pins the empty/None shape of every AppState field.",
+      "expected": {
+        "ab_tests": [],
+        "active_ab": null,
+        "attached": false,
+        "auto_apply": null,
+        "build_label": "",
+        "checkpoint_pending": false,
+        "checkpoint_settle_remaining_s": null,
+        "config": {
+          "benchmark_duration_s": 120.0,
+          "checkpoint_settle_s": 5.0,
+          "hitch_floor_ms": 33.333333333333336,
+          "hitch_multiplier": 2.0,
+          "hud": {
+            "corner": "TopLeft",
+            "opacity": 1.0,
+            "scale": 1.0,
+            "tiles": [
+              {
+                "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Frame",
+                "visible": true
+              },
+              {
+                "id": "Cpu",
+                "visible": true
+              },
+              {
+                "id": "Vram",
+                "visible": true
+              },
+              {
+                "id": "Ram",
+                "visible": true
+              },
+              {
+                "id": "Hitches",
+                "visible": true
+              }
+            ]
+          },
+          "kerosene_addon_dir": null,
+          "larp_more_better_root": null,
+          "larp_root": null,
+          "loop_scene_to_fill_duration": true,
+          "mid_recording_idle_trim_s": 0.0,
+          "onboarding_dismissed": false,
+          "output_dir": "benchmark-runs",
+          "pre_roll_s": 3.0,
+          "presentmon_exe": null,
+          "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
+          "recording_hotkey": "F10",
+          "reference_scenes_dir": "reference-scenes",
+          "runner": null,
+          "scenes_dir": "scenes",
+          "settings_ini_override": null,
+          "target_exe": "game_scarlett_master.exe",
+          "vicehook_plugin_dir": null,
+          "vodka_root": null,
+          "vram_adapter_index": 0
+        },
+        "driver_label": "",
+        "frame_source": null,
+        "frame_time_column_missing": false,
+        "hardware": {
+          "cpu_name": "AMD Ryzen 7 5800X3D",
+          "gpu_name": "NVIDIA GeForce RTX 3080",
+          "gpu_vram_total_mb": 10240.0,
+          "logical_cores": 16,
+          "os": "Windows 11",
+          "physical_cores": 8,
+          "ram_total_mb": 32768.0,
+          "tool_version": "vicebench 0.4.0"
+        },
+        "history": [],
+        "hotkey_label": null,
+        "hud_enabled": false,
+        "listener_error": null,
+        "message": {
+          "kind": "Info",
+          "text": "Settings saved."
+        },
+        "onboarding": null,
+        "pending": null,
+        "playing": false,
+        "plugin_overlay_on": false,
+        "recording": {
+          "active": false,
+          "elapsed_s": 0.0,
+          "event_count": 0
+        },
+        "recording_name": "",
+        "run": null,
+        "run_tail": {
+          "hitches": [],
+          "samples": []
+        },
+        "runner": {
+          "auto": null,
+          "options": [
+            {
+              "blurb": "Runs the title as its own game process; VIceBench watches that process.",
+              "display_name": "VODKA",
+              "id": "vodka"
+            },
+            {
+              "blurb": "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.",
+              "display_name": "larp-more-better",
+              "id": "larpmorebetter"
+            },
+            {
+              "blurb": "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
+              "display_name": "LARPCity",
+              "id": "larpcity"
+            }
+          ],
+          "pick": null
+        },
+        "scenes": [],
+        "selected_scene": null,
+        "selected_template": null,
+        "settings": {
+          "launch_only": [],
+          "path": null,
+          "pending": {},
+          "registry": [],
+          "values": {}
+        },
+        "suite": {
+          "active": false,
+          "current_scene": null,
+          "remaining": 0,
+          "total": 3
+        },
+        "templates": [
+          {
+            "category": "Mayhem (CPU-heavy, riot+explosives)",
+            "checklist": [
+              "Teleport to a dense urban bookmark.",
+              "Set a fixed weather + time-of-day preset.",
+              "Trigger Kerosene's riot mode (Mass world).",
+              "Equip explosive or incendiary rounds from the Weapons menu.",
+              "60–90s of continuous chaos — fire into the rioting crowd, ideally catching a vehicle or two in it."
+            ],
+            "name": "Mayhem",
+            "requires": [
+              "Kerosene"
+            ],
+            "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
+          }
+        ]
+      },
+      "name": "appstate-idle"
+    },
+    {
+      "description": "A benchmark run in progress under a manual VODKA pick with PresentMon frame timing: one recorded scene, one finished run in History, a populated settings registry, and the onboarding checklist showing.",
+      "expected": {
+        "ab_tests": [],
+        "active_ab": null,
+        "attached": true,
+        "auto_apply": null,
+        "build_label": "v0.4.0 release (v0.4.0-214-g9f2c1a7)",
+        "checkpoint_pending": false,
+        "checkpoint_settle_remaining_s": null,
+        "config": {
+          "benchmark_duration_s": 120.0,
+          "checkpoint_settle_s": 5.0,
+          "hitch_floor_ms": 33.333333333333336,
+          "hitch_multiplier": 2.0,
+          "hud": {
+            "corner": "TopLeft",
+            "opacity": 1.0,
+            "scale": 1.0,
+            "tiles": [
+              {
+                "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Frame",
+                "visible": true
+              },
+              {
+                "id": "Cpu",
+                "visible": true
+              },
+              {
+                "id": "Vram",
+                "visible": true
+              },
+              {
+                "id": "Ram",
+                "visible": true
+              },
+              {
+                "id": "Hitches",
+                "visible": true
+              }
+            ]
+          },
+          "kerosene_addon_dir": null,
+          "larp_more_better_root": null,
+          "larp_root": null,
+          "loop_scene_to_fill_duration": true,
+          "mid_recording_idle_trim_s": 0.0,
+          "onboarding_dismissed": false,
+          "output_dir": "benchmark-runs",
+          "pre_roll_s": 3.0,
+          "presentmon_exe": null,
+          "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
+          "recording_hotkey": "F10",
+          "reference_scenes_dir": "reference-scenes",
+          "runner": "vodka",
+          "scenes_dir": "scenes",
+          "settings_ini_override": null,
+          "target_exe": "game_scarlett_master.exe",
+          "vicehook_plugin_dir": null,
+          "vodka_root": null,
+          "vram_adapter_index": 0
+        },
+        "driver_label": "GeForce 581.29",
+        "frame_source": "PresentMon",
+        "frame_time_column_missing": false,
+        "hardware": {
+          "cpu_name": "AMD Ryzen 7 5800X3D",
+          "gpu_name": "NVIDIA GeForce RTX 3080",
+          "gpu_vram_total_mb": 10240.0,
+          "logical_cores": 16,
+          "os": "Windows 11",
+          "physical_cores": 8,
+          "ram_total_mb": 32768.0,
+          "tool_version": "vicebench 0.4.0"
+        },
+        "history": [
+          {
+            "ab_test_id": null,
+            "arm_id": null,
+            "build": {
+              "exe_blake3": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+              "exe_modified": "2026-12-01T10:00:00+01:00",
+              "exe_size_bytes": 104857600,
+              "git_commit": "9f2c1a7e5b04d8c3",
+              "git_describe": "v0.4.0-214-g9f2c1a7",
+              "git_dirty": false,
+              "label": "v0.4.0 release"
+            },
+            "driver_version": "GeForce 581.29",
+            "duration_s": 120.0,
+            "frame_source": "PresentMon",
+            "hardware": {
+              "cpu_name": "AMD Ryzen 7 5800X3D",
+              "gpu_name": "NVIDIA GeForce RTX 3080",
+              "gpu_vram_total_mb": 10240.0,
+              "logical_cores": 16,
+              "os": "Windows 11",
+              "physical_cores": 8,
+              "ram_total_mb": 32768.0,
+              "tool_version": "vicebench 0.4.0"
+            },
+            "id": "2026-12-17_140512_mayhem",
+            "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
+            "runner": "vodka",
+            "scene_macro_hash": "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3",
+            "scene_name": "Mayhem",
+            "scene_requires_mods": [],
+            "scene_starting_checkpoint": "Downtown apartment",
+            "settings_snapshot": {
+              "display_mode": "1",
+              "hdr": "0",
+              "hdr_peak_brightness": "1000"
+            },
+            "started_at": "2026-12-17T14:05:12+01:00",
+            "stats": {
+              "avg_cpu_process_percent": 25.5,
+              "avg_cpu_system_percent": 12.75,
+              "avg_fps": 87.5,
+              "avg_ram_process_mb": 2048.5,
+              "avg_vram_mb": 4096.5,
+              "duration_s": 120.0,
+              "frame_ms_p50": 11.5,
+              "frame_ms_p95": 16.25,
+              "frame_ms_p99": 18.75,
+              "hitch_count": 3,
+              "hitch_total_extra_ms": 45.5,
+              "low_0_1pct_fps": 48.25,
+              "low_1pct_fps": 55.5,
+              "max_fps": 102.75,
+              "min_fps": 61.25,
+              "peak_cpu_process_percent": 42.5,
+              "peak_ram_process_mb": 3072.0,
+              "peak_vram_mb": 6144.0,
+              "sample_count": 7200,
+              "worst_hitch_ms": 87.25
+            },
+            "target_exe": "game_scarlett_master.exe"
+          }
+        ],
+        "hotkey_label": "F10",
+        "hud_enabled": true,
+        "listener_error": null,
+        "message": {
+          "kind": "Warn",
+          "text": "Benchmark running."
+        },
+        "onboarding": {
+          "next_tab": "dashboard",
+          "steps": [
+            {
+              "done": true,
+              "label": "Point VIceBench at your VODKA folder",
+              "tab": "app"
+            },
+            {
+              "done": true,
+              "label": "Record or install a scene",
+              "tab": "scenes"
+            },
+            {
+              "done": false,
+              "label": "Run a benchmark",
+              "tab": "dashboard"
+            }
+          ]
+        },
+        "pending": null,
+        "playing": false,
+        "plugin_overlay_on": true,
+        "recording": {
+          "active": false,
+          "elapsed_s": 0.0,
+          "event_count": 0
+        },
+        "recording_name": "",
+        "run": {
+          "elapsed_s": 60.0,
+          "hitch_count": 2,
+          "progress": 0.5,
+          "sample_count": 3600,
+          "scene_name": "Mayhem",
+          "scene_requires_mods": [],
+          "scene_starting_checkpoint": "Downtown apartment",
+          "target_s": 120.0
+        },
+        "run_tail": {
+          "hitches": [
+            {
+              "frame_ms": 87.5,
+              "over_baseline_ms": 45.5,
+              "t_ms": 45000
+            }
+          ],
+          "samples": [
+            {
+              "cpu_process_percent": 25.5,
+              "cpu_system_percent": 12.75,
+              "fps": 80.0,
+              "frame_ms": 12.5,
+              "ram_process_mb": 2048.5,
+              "ram_system_used_mb": 16384.25,
+              "t_ms": 60000,
+              "vram_used_mb": 4096.5
+            }
+          ]
+        },
+        "runner": {
+          "auto": "vodka",
+          "options": [
+            {
+              "blurb": "Runs the title as its own game process; VIceBench watches that process.",
+              "display_name": "VODKA",
+              "id": "vodka"
+            },
+            {
+              "blurb": "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.",
+              "display_name": "larp-more-better",
+              "id": "larpmorebetter"
+            },
+            {
+              "blurb": "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
+              "display_name": "LARPCity",
+              "id": "larpcity"
+            }
+          ],
+          "pick": "vodka"
+        },
+        "scenes": [
+          {
+            "category": "Mayhem (CPU-heavy, riot+explosives)",
+            "content_hash": "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
+            "duration_s": 12.5,
+            "event_count": 37,
+            "name": "Mayhem",
+            "recorded_at": "2026-12-10T18:30:00+01:00",
+            "requires_mods": [],
+            "scene_state": {
+              "clear_wanted_level": true,
+              "heading": 90.0,
+              "invincible": true,
+              "vehicle_model_key": "10878337552373626857",
+              "vehicle_name": null,
+              "weapon_hash": 305441741,
+              "weather": "am_clear",
+              "weather_frozen": true,
+              "x": 123.5,
+              "y": -240.25,
+              "z": 15.75
+            },
+            "starting_checkpoint": "Downtown apartment"
+          }
+        ],
+        "selected_scene": 0,
+        "selected_template": 1,
+        "settings": {
+          "launch_only": [
+            {
+              "about": "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+              "env": "LARP_RESOLUTION",
+              "label": "Resolution"
+            }
+          ],
+          "path": "C:\\Games\\VODKA\\settings.ini",
+          "pending": {},
+          "registry": [
+            {
+              "about": "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+              "choices": [
+                {
+                  "text": "borderless",
+                  "value": 1.0
+                },
+                {
+                  "text": "windowed",
+                  "value": 0.0
+                }
+              ],
+              "env": "LARP_DISPLAY_MODE",
+              "key": "display_mode",
+              "label": "Window mode",
+              "page": "picture",
+              "when": {
+                "kind": "now",
+                "reason": null
+              }
+            },
+            {
+              "about": "HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.",
+              "choices": [
+                {
+                  "text": "off",
+                  "value": 0.0
+                },
+                {
+                  "text": "on",
+                  "value": 1.0
+                }
+              ],
+              "env": "LARP_HDR",
+              "key": "hdr",
+              "label": "HDR10",
+              "page": "picture",
+              "when": {
+                "kind": "start",
+                "reason": "the title queries HDR capability once at startup"
+              }
+            },
+            {
+              "about": "Quality of the sun's shadows.",
+              "choices": [
+                {
+                  "text": "low",
+                  "value": 0.0
+                },
+                {
+                  "text": "medium",
+                  "value": 1.0
+                },
+                {
+                  "text": "high",
+                  "value": 2.0
+                },
+                {
+                  "text": "ultra",
+                  "value": 3.0
+                }
+              ],
+              "env": null,
+              "key": "directional_shadow_quality",
+              "label": "Sun shadow quality",
+              "page": "untested",
+              "when": {
+                "kind": "reset",
+                "reason": null
+              }
+            }
+          ],
+          "values": {
+            "display_mode": "1",
+            "hdr": "0"
+          }
+        },
+        "suite": {
+          "active": false,
+          "current_scene": null,
+          "remaining": 0,
+          "total": 3
+        },
+        "templates": [
+          {
+            "category": "Mayhem (CPU-heavy, riot+explosives)",
+            "checklist": [
+              "Teleport to a dense urban bookmark.",
+              "Set a fixed weather + time-of-day preset.",
+              "Trigger Kerosene's riot mode (Mass world).",
+              "Equip explosive or incendiary rounds from the Weapons menu.",
+              "60–90s of continuous chaos — fire into the rioting crowd, ideally catching a vehicle or two in it."
+            ],
+            "name": "Mayhem",
+            "requires": [
+              "Kerosene"
+            ],
+            "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
+          }
+        ]
+      },
+      "name": "appstate-run-active"
+    },
+    {
+      "description": "Reference suite running under an auto-detected larp-more-better with WindowCaption frame timing, two A/B sessions (Settings + Custom axes) and one arm active.",
+      "expected": {
+        "ab_tests": [
+          {
+            "arms": [
+              {
+                "arm_id": "build-a",
+                "label": "Build A"
+              },
+              {
+                "arm_id": "build-b",
+                "label": "Build B"
+              }
+            ],
+            "axis": "Settings",
+            "control_arm_id": "build-a",
+            "created_at": "2026-12-17T14:05:12+01:00",
+            "driver_version": "GeForce 581.29",
+            "hardware": {
+              "cpu_name": "AMD Ryzen 7 5800X3D",
+              "gpu_name": "NVIDIA GeForce RTX 3080",
+              "gpu_vram_total_mb": 10240.0,
+              "logical_cores": 16,
+              "os": "Windows 11",
+              "physical_cores": 8,
+              "ram_total_mb": 32768.0,
+              "tool_version": "vicebench 0.4.0"
+            },
+            "id": "2026-12-17_140512_build-compare",
+            "repetitions": 3,
+            "scene_macro_hash": "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3",
+            "scene_name": "Mayhem",
+            "scene_starting_checkpoint": "Downtown apartment",
+            "settings_snapshot": {
+              "display_mode": "1",
+              "hdr": "0"
+            },
+            "target_setting": "hdr_peak_brightness"
+          },
+          {
+            "arms": [
+              {
+                "arm_id": "build-a",
+                "label": "Build A"
+              },
+              {
+                "arm_id": "build-b",
+                "label": "Build B"
+              }
+            ],
+            "axis": "Custom",
+            "control_arm_id": "build-a",
+            "created_at": "2026-12-17T14:05:12+01:00",
+            "driver_version": "GeForce 581.29",
+            "hardware": {
+              "cpu_name": "AMD Ryzen 7 5800X3D",
+              "gpu_name": "NVIDIA GeForce RTX 3080",
+              "gpu_vram_total_mb": 10240.0,
+              "logical_cores": 16,
+              "os": "Windows 11",
+              "physical_cores": 8,
+              "ram_total_mb": 32768.0,
+              "tool_version": "vicebench 0.4.0"
+            },
+            "id": "2026-12-17_140512_build-compare",
+            "repetitions": 3,
+            "scene_macro_hash": "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3",
+            "scene_name": "Mayhem",
+            "scene_starting_checkpoint": "Downtown apartment",
+            "settings_snapshot": {
+              "display_mode": "1",
+              "hdr": "0"
+            },
+            "target_setting": null
+          }
+        ],
+        "active_ab": {
+          "arm_id": "build-b",
+          "test_id": "2026-12-17_140512_build-compare"
+        },
+        "attached": true,
+        "auto_apply": null,
+        "build_label": "",
+        "checkpoint_pending": false,
+        "checkpoint_settle_remaining_s": null,
+        "config": {
+          "benchmark_duration_s": 120.0,
+          "checkpoint_settle_s": 5.0,
+          "hitch_floor_ms": 33.333333333333336,
+          "hitch_multiplier": 2.0,
+          "hud": {
+            "corner": "TopLeft",
+            "opacity": 1.0,
+            "scale": 1.0,
+            "tiles": [
+              {
+                "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Frame",
+                "visible": true
+              },
+              {
+                "id": "Cpu",
+                "visible": true
+              },
+              {
+                "id": "Vram",
+                "visible": true
+              },
+              {
+                "id": "Ram",
+                "visible": true
+              },
+              {
+                "id": "Hitches",
+                "visible": true
+              }
+            ]
+          },
+          "kerosene_addon_dir": null,
+          "larp_more_better_root": null,
+          "larp_root": null,
+          "loop_scene_to_fill_duration": true,
+          "mid_recording_idle_trim_s": 0.0,
+          "onboarding_dismissed": false,
+          "output_dir": "benchmark-runs",
+          "pre_roll_s": 3.0,
+          "presentmon_exe": null,
+          "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
+          "recording_hotkey": "F10",
+          "reference_scenes_dir": "reference-scenes",
+          "runner": null,
+          "scenes_dir": "scenes",
+          "settings_ini_override": null,
+          "target_exe": "game_scarlett_master.exe",
+          "vicehook_plugin_dir": null,
+          "vodka_root": null,
+          "vram_adapter_index": 0
+        },
+        "driver_label": "",
+        "frame_source": "WindowCaption",
+        "frame_time_column_missing": false,
+        "hardware": {
+          "cpu_name": "AMD Ryzen 7 5800X3D",
+          "gpu_name": "NVIDIA GeForce RTX 3080",
+          "gpu_vram_total_mb": 10240.0,
+          "logical_cores": 16,
+          "os": "Windows 11",
+          "physical_cores": 8,
+          "ram_total_mb": 32768.0,
+          "tool_version": "vicebench 0.4.0"
+        },
+        "history": [],
+        "hotkey_label": null,
+        "hud_enabled": false,
+        "listener_error": null,
+        "message": {
+          "kind": "Error",
+          "text": "Suite scene failed to start."
+        },
+        "onboarding": null,
+        "pending": null,
+        "playing": false,
+        "plugin_overlay_on": false,
+        "recording": {
+          "active": false,
+          "elapsed_s": 0.0,
+          "event_count": 0
+        },
+        "recording_name": "",
+        "run": {
+          "elapsed_s": 30.0,
+          "hitch_count": 0,
+          "progress": 0.25,
+          "sample_count": 1800,
+          "scene_name": "Fast Highway Driving",
+          "scene_requires_mods": [
+            "Kerosene"
+          ],
+          "scene_starting_checkpoint": "Highway bookmark",
+          "target_s": 120.0
+        },
+        "run_tail": {
+          "hitches": [],
+          "samples": [
+            {
+              "cpu_process_percent": 25.5,
+              "cpu_system_percent": 12.75,
+              "fps": 80.0,
+              "frame_ms": 12.5,
+              "ram_process_mb": 2048.5,
+              "ram_system_used_mb": 16384.25,
+              "t_ms": 30000,
+              "vram_used_mb": 4096.5
+            }
+          ]
+        },
+        "runner": {
+          "auto": "larpmorebetter",
+          "options": [
+            {
+              "blurb": "Runs the title as its own game process; VIceBench watches that process.",
+              "display_name": "VODKA",
+              "id": "vodka"
+            },
+            {
+              "blurb": "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.",
+              "display_name": "larp-more-better",
+              "id": "larpmorebetter"
+            },
+            {
+              "blurb": "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
+              "display_name": "LARPCity",
+              "id": "larpcity"
+            }
+          ],
+          "pick": null
+        },
+        "scenes": [
+          {
+            "category": "Mayhem (CPU-heavy, riot+explosives)",
+            "content_hash": "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
+            "duration_s": 12.5,
+            "event_count": 37,
+            "name": "Mayhem",
+            "recorded_at": "2026-12-10T18:30:00+01:00",
+            "requires_mods": [],
+            "scene_state": {
+              "clear_wanted_level": true,
+              "heading": 90.0,
+              "invincible": true,
+              "vehicle_model_key": "10878337552373626857",
+              "vehicle_name": null,
+              "weapon_hash": 305441741,
+              "weather": "am_clear",
+              "weather_frozen": true,
+              "x": 123.5,
+              "y": -240.25,
+              "z": 15.75
+            },
+            "starting_checkpoint": "Downtown apartment"
+          }
+        ],
+        "selected_scene": 0,
+        "selected_template": null,
+        "settings": {
+          "launch_only": [],
+          "path": "C:\\Games\\larp-more-better\\bin\\settings.ini",
+          "pending": {},
+          "registry": [
+            {
+              "about": "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+              "choices": [
+                {
+                  "text": "borderless",
+                  "value": 1.0
+                },
+                {
+                  "text": "windowed",
+                  "value": 0.0
+                }
+              ],
+              "env": "LARP_DISPLAY_MODE",
+              "key": "display_mode",
+              "label": "Window mode",
+              "page": "picture",
+              "when": {
+                "kind": "now",
+                "reason": null
+              }
+            },
+            {
+              "about": "HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.",
+              "choices": [
+                {
+                  "text": "off",
+                  "value": 0.0
+                },
+                {
+                  "text": "on",
+                  "value": 1.0
+                }
+              ],
+              "env": "LARP_HDR",
+              "key": "hdr",
+              "label": "HDR10",
+              "page": "picture",
+              "when": {
+                "kind": "start",
+                "reason": "the title queries HDR capability once at startup"
+              }
+            },
+            {
+              "about": "Quality of the sun's shadows.",
+              "choices": [
+                {
+                  "text": "low",
+                  "value": 0.0
+                },
+                {
+                  "text": "medium",
+                  "value": 1.0
+                },
+                {
+                  "text": "high",
+                  "value": 2.0
+                },
+                {
+                  "text": "ultra",
+                  "value": 3.0
+                }
+              ],
+              "env": null,
+              "key": "directional_shadow_quality",
+              "label": "Sun shadow quality",
+              "page": "untested",
+              "when": {
+                "kind": "reset",
+                "reason": null
+              }
+            }
+          ],
+          "values": {
+            "resolution": "1920x1080"
+          }
+        },
+        "suite": {
+          "active": true,
+          "current_scene": "Fast Highway Driving",
+          "remaining": 1,
+          "total": 3
+        },
+        "templates": [
+          {
+            "category": "Mayhem (CPU-heavy, riot+explosives)",
+            "checklist": [
+              "Teleport to a dense urban bookmark.",
+              "Set a fixed weather + time-of-day preset.",
+              "Trigger Kerosene's riot mode (Mass world).",
+              "Equip explosive or incendiary rounds from the Weapons menu.",
+              "60–90s of continuous chaos — fire into the rioting crowd, ideally catching a vehicle or two in it."
+            ],
+            "name": "Mayhem",
+            "requires": [
+              "Kerosene"
+            ],
+            "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
+          }
+        ]
+      },
+      "name": "appstate-suite-active"
+    },
+    {
+      "description": "One telemetry batch with everything populated: attached, sticky latest sample, fresh samples/hitches, a just-stopped recording awaiting its name/save, a toast, the onboarding checklist, a finished-run id, and a failed checkpoint auto-apply with its settle countdown.",
+      "expected": {
+        "attached": true,
+        "auto_apply": {
+          "applied": false,
+          "error": "vicehook plugin is not responding"
+        },
+        "checkpoint_pending": true,
+        "checkpoint_settle_remaining_s": 3.5,
+        "finished_run_id": "2026-12-17_140512_mayhem",
+        "latest": {
+          "cpu_process_percent": 25.5,
+          "cpu_system_percent": 12.75,
+          "fps": 80.0,
+          "frame_ms": 12.5,
+          "ram_process_mb": 2048.5,
+          "ram_system_used_mb": 16384.25,
+          "t_ms": 60000,
+          "vram_used_mb": 4096.5
+        },
+        "new_hitches": [
+          {
+            "frame_ms": 87.5,
+            "over_baseline_ms": 45.5,
+            "t_ms": 45000
+          }
+        ],
+        "new_samples": [
+          {
+            "cpu_process_percent": 25.5,
+            "cpu_system_percent": 12.75,
+            "fps": 80.0,
+            "frame_ms": 12.5,
+            "ram_process_mb": 2048.5,
+            "ram_system_used_mb": 16384.25,
+            "t_ms": 59950,
+            "vram_used_mb": 4096.5
+          }
+        ],
+        "onboarding": {
+          "next_tab": "dashboard",
+          "steps": [
+            {
+              "done": true,
+              "label": "Point VIceBench at your VODKA folder",
+              "tab": "app"
+            },
+            {
+              "done": true,
+              "label": "Record or install a scene",
+              "tab": "scenes"
+            },
+            {
+              "done": false,
+              "label": "Run a benchmark",
+              "tab": "dashboard"
+            }
+          ]
+        },
+        "pending": {
+          "category": "Mayhem (CPU-heavy, riot+explosives)",
+          "duration_s": 12.5,
+          "event_count": 37,
+          "requires_mods": [],
+          "scene_state": {
+            "clear_wanted_level": true,
+            "heading": 90.0,
+            "invincible": true,
+            "vehicle_model_key": "10878337552373626857",
+            "vehicle_name": null,
+            "weapon_hash": 305441741,
+            "weather": "am_clear",
+            "weather_frozen": true,
+            "x": 123.5,
+            "y": -240.25,
+            "z": 15.75
+          },
+          "starting_checkpoint": "Downtown apartment"
+        },
+        "playing": false,
+        "recording": {
+          "active": false,
+          "elapsed_s": 0.0,
+          "event_count": 0
+        },
+        "run": null,
+        "suite": {
+          "active": false,
+          "current_scene": null,
+          "remaining": 0,
+          "total": 3
+        },
+        "toast": {
+          "kind": "Info",
+          "text": "Recording stopped — name it and save."
+        }
+      },
+      "name": "telemetry"
+    },
+    {
+      "description": "All four HUD corners; TopRight also pins tile reordering and a hidden tile.",
+      "expected": [
+        {
+          "corner": "TopLeft",
+          "opacity": 1.0,
+          "scale": 1.0,
+          "tiles": [
+            {
+              "id": "Fps",
+              "visible": true
+            },
+            {
+              "id": "Frame",
+              "visible": true
+            },
+            {
+              "id": "Cpu",
+              "visible": true
+            },
+            {
+              "id": "Vram",
+              "visible": true
+            },
+            {
+              "id": "Ram",
+              "visible": true
+            },
+            {
+              "id": "Hitches",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "corner": "TopRight",
+          "opacity": 0.8,
+          "scale": 1.25,
+          "tiles": [
+            {
+              "id": "Cpu",
+              "visible": true
+            },
+            {
+              "id": "Fps",
+              "visible": true
+            },
+            {
+              "id": "Frame",
+              "visible": true
+            },
+            {
+              "id": "Vram",
+              "visible": true
+            },
+            {
+              "id": "Ram",
+              "visible": true
+            },
+            {
+              "id": "Hitches",
+              "visible": false
+            }
+          ]
+        },
+        {
+          "corner": "BottomLeft",
+          "opacity": 0.5,
+          "scale": 0.5,
+          "tiles": [
+            {
+              "id": "Fps",
+              "visible": true
+            },
+            {
+              "id": "Frame",
+              "visible": true
+            },
+            {
+              "id": "Cpu",
+              "visible": true
+            },
+            {
+              "id": "Vram",
+              "visible": true
+            },
+            {
+              "id": "Ram",
+              "visible": true
+            },
+            {
+              "id": "Hitches",
+              "visible": true
+            }
+          ]
+        },
+        {
+          "corner": "BottomRight",
+          "opacity": 0.2,
+          "scale": 2.0,
+          "tiles": [
+            {
+              "id": "Fps",
+              "visible": true
+            },
+            {
+              "id": "Frame",
+              "visible": true
+            },
+            {
+              "id": "Cpu",
+              "visible": true
+            },
+            {
+              "id": "Vram",
+              "visible": true
+            },
+            {
+              "id": "Ram",
+              "visible": true
+            },
+            {
+              "id": "Hitches",
+              "visible": true
+            }
+          ]
+        }
+      ],
+      "name": "hud-config"
+    },
+    {
+      "description": "One finished run's detail — record + samples + hitches — with A/B session stamping.",
+      "expected": {
+        "hitches": [
+          {
+            "frame_ms": 87.5,
+            "over_baseline_ms": 45.5,
+            "t_ms": 45000
+          }
+        ],
+        "record": {
+          "ab_test_id": "2026-12-17_140512_build-compare",
+          "arm_id": "build-b",
+          "build": {
+            "exe_blake3": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+            "exe_modified": "2026-12-01T10:00:00+01:00",
+            "exe_size_bytes": 104857600,
+            "git_commit": "9f2c1a7e5b04d8c3",
+            "git_describe": "v0.4.0-214-g9f2c1a7",
+            "git_dirty": false,
+            "label": "v0.4.0 release"
+          },
+          "driver_version": "GeForce 581.29",
+          "duration_s": 120.0,
+          "frame_source": "PresentMon",
+          "hardware": {
+            "cpu_name": "AMD Ryzen 7 5800X3D",
+            "gpu_name": "NVIDIA GeForce RTX 3080",
+            "gpu_vram_total_mb": 10240.0,
+            "logical_cores": 16,
+            "os": "Windows 11",
+            "physical_cores": 8,
+            "ram_total_mb": 32768.0,
+            "tool_version": "vicebench 0.4.0"
+          },
+          "id": "2026-12-17_140512_mayhem",
+          "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
+          "runner": "vodka",
+          "scene_macro_hash": "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3",
+          "scene_name": "Mayhem",
+          "scene_requires_mods": [],
+          "scene_starting_checkpoint": "Downtown apartment",
+          "settings_snapshot": {
+            "display_mode": "1",
+            "hdr": "0",
+            "hdr_peak_brightness": "1000"
+          },
+          "started_at": "2026-12-17T14:05:12+01:00",
+          "stats": {
+            "avg_cpu_process_percent": 25.5,
+            "avg_cpu_system_percent": 12.75,
+            "avg_fps": 87.5,
+            "avg_ram_process_mb": 2048.5,
+            "avg_vram_mb": 4096.5,
+            "duration_s": 120.0,
+            "frame_ms_p50": 11.5,
+            "frame_ms_p95": 16.25,
+            "frame_ms_p99": 18.75,
+            "hitch_count": 3,
+            "hitch_total_extra_ms": 45.5,
+            "low_0_1pct_fps": 48.25,
+            "low_1pct_fps": 55.5,
+            "max_fps": 102.75,
+            "min_fps": 61.25,
+            "peak_cpu_process_percent": 42.5,
+            "peak_ram_process_mb": 3072.0,
+            "peak_vram_mb": 6144.0,
+            "sample_count": 7200,
+            "worst_hitch_ms": 87.25
+          },
+          "target_exe": "game_scarlett_master.exe"
+        },
+        "samples": [
+          {
+            "cpu_process_percent": 25.5,
+            "cpu_system_percent": 12.75,
+            "fps": 80.0,
+            "frame_ms": 12.5,
+            "ram_process_mb": 2048.5,
+            "ram_system_used_mb": 16384.25,
+            "t_ms": 0,
+            "vram_used_mb": 4096.5
+          },
+          {
+            "cpu_process_percent": 25.5,
+            "cpu_system_percent": 12.75,
+            "fps": 80.0,
+            "frame_ms": 12.5,
+            "ram_process_mb": 2048.5,
+            "ram_system_used_mb": 16384.25,
+            "t_ms": 1000,
+            "vram_used_mb": 4096.5
+          }
+        ]
+      },
+      "name": "run-detail"
+    },
+    {
+      "description": "The adapter rows list_adapters returns, one discrete GPU and one software adapter.",
+      "expected": [
+        {
+          "dedicated_vram_mb": 10240.0,
+          "index": 0,
+          "name": "NVIDIA GeForce RTX 3080"
+        },
+        {
+          "dedicated_vram_mb": 0.0,
+          "index": 1,
+          "name": "Microsoft Basic Render Driver"
+        }
+      ],
+      "name": "adapter-row"
+    }
+  ]
+}

@@ -2047,4 +2047,704 @@ mod tests {
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
         assert!(vehicle.is_none() && unavailable.is_some());
     }
+
+    // ── Shared wire-shape vectors ─────────────────────────────────────────
+
+    /// Representative hardware for the vectors — every field populated.
+    fn wire_hardware() -> crate::hardware::HardwareInfo {
+        crate::hardware::HardwareInfo {
+            cpu_name: "AMD Ryzen 7 5800X3D".to_string(),
+            logical_cores: 16,
+            physical_cores: 8,
+            ram_total_mb: 32768.0,
+            os: "Windows 11".to_string(),
+            gpu_name: "NVIDIA GeForce RTX 3080".to_string(),
+            gpu_vram_total_mb: 10240.0,
+            tool_version: "vicebench 0.4.0".to_string(),
+        }
+    }
+
+    /// All numbers in the vector constructors are binary-exact (halves and
+    /// quarters) so the frozen JSON round-trips through serde's f64 rendering
+    /// without artifacts — `Snapshot.cpu_process_percent` and
+    /// `RunStatus.progress` are f32, and a value like 0.35f32 would serialize
+    /// as 0.35000000149011612.
+    fn wire_snapshot(t_ms: u64) -> crate::metrics::Snapshot {
+        crate::metrics::Snapshot {
+            t_ms,
+            fps: 80.0,
+            frame_ms: 12.5,
+            cpu_process_percent: 25.5,
+            cpu_system_percent: 12.75,
+            ram_process_mb: 2048.5,
+            ram_system_used_mb: 16384.25,
+            vram_used_mb: 4096.5,
+        }
+    }
+
+    fn wire_hitch(t_ms: u64) -> crate::metrics::Hitch {
+        crate::metrics::Hitch {
+            t_ms,
+            frame_ms: 87.5,
+            over_baseline_ms: 45.5,
+        }
+    }
+
+    fn wire_scene_state() -> crate::input_macro::SceneState {
+        crate::input_macro::SceneState {
+            x: 123.5,
+            y: -240.25,
+            z: 15.75,
+            heading: 90.0,
+            weather: "am_clear".to_string(),
+            weather_frozen: true,
+            clear_wanted_level: true,
+            vehicle_model_key: Some(0x96F79E5E3405B7E9),
+            vehicle_name: None,
+            weapon_hash: Some(0x1234ABCD),
+            invincible: true,
+        }
+    }
+
+    fn wire_scene_row() -> crate::commands::SceneRow {
+        crate::commands::SceneRow {
+            name: "Mayhem".to_string(),
+            category: "Mayhem (CPU-heavy, riot+explosives)".to_string(),
+            requires_mods: Vec::new(),
+            starting_checkpoint: "Downtown apartment".to_string(),
+            duration_s: 12.5,
+            event_count: 37,
+            content_hash: "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3"
+                .to_string(),
+            scene_state: Some(wire_scene_state()),
+            recorded_at: Some("2026-12-10T18:30:00+01:00".to_string()),
+        }
+    }
+
+    /// One representative template row (the real "Mayhem" blueprint) — the
+    /// vectors pin the row's shape, not the whole `SCENE_TEMPLATES` table.
+    fn wire_template_row() -> crate::commands::TemplateRow {
+        crate::commands::TemplateRow {
+            name: "Mayhem",
+            category: "Mayhem (CPU-heavy, riot+explosives)",
+            requires: &["Kerosene"],
+            targets: "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load.",
+            checklist: &[
+                "Teleport to a dense urban bookmark.",
+                "Set a fixed weather + time-of-day preset.",
+                "Trigger Kerosene's riot mode (Mass world).",
+                "Equip explosive or incendiary rounds from the Weapons menu.",
+                "60–90s of continuous chaos — fire into the rioting crowd, ideally catching a vehicle or two in it.",
+            ],
+        }
+    }
+
+    fn wire_runner_options() -> Vec<crate::commands::RunnerOption> {
+        Runner::ALL
+            .iter()
+            .map(|r| crate::commands::RunnerOption {
+                id: *r,
+                display_name: r.display_name(),
+                blurb: r.blurb(),
+            })
+            .collect()
+    }
+
+    /// Three real VODKA registry rows covering both `page` tokens and all
+    /// three `when` kinds — representative rows, not the whole registry.
+    fn wire_setting_rows() -> Vec<crate::commands::SettingRow> {
+        use crate::commands::{ChoiceRow, SettingRow, WhenRow};
+        vec![
+            SettingRow {
+                key: "display_mode".to_string(),
+                label: "Window mode".to_string(),
+                about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.".to_string(),
+                page: "picture",
+                choices: vec![
+                    ChoiceRow { text: "borderless", value: 1.0 },
+                    ChoiceRow { text: "windowed", value: 0.0 },
+                ],
+                when: WhenRow {
+                    kind: "now",
+                    reason: None,
+                },
+                env: Some("LARP_DISPLAY_MODE".to_string()),
+            },
+            SettingRow {
+                key: "hdr".to_string(),
+                label: "HDR10".to_string(),
+                about: "HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.".to_string(),
+                page: "picture",
+                choices: vec![
+                    ChoiceRow { text: "off", value: 0.0 },
+                    ChoiceRow { text: "on", value: 1.0 },
+                ],
+                when: WhenRow {
+                    kind: "start",
+                    reason: Some("the title queries HDR capability once at startup".to_string()),
+                },
+                env: Some("LARP_HDR".to_string()),
+            },
+            SettingRow {
+                key: "directional_shadow_quality".to_string(),
+                label: "Sun shadow quality".to_string(),
+                about: "Quality of the sun's shadows.".to_string(),
+                page: "untested",
+                choices: vec![
+                    ChoiceRow { text: "low", value: 0.0 },
+                    ChoiceRow { text: "medium", value: 1.0 },
+                    ChoiceRow { text: "high", value: 2.0 },
+                    ChoiceRow { text: "ultra", value: 3.0 },
+                ],
+                when: WhenRow {
+                    kind: "reset",
+                    reason: None,
+                },
+                env: None,
+            },
+        ]
+    }
+
+    fn wire_run_record(ab_tagged: bool) -> crate::run_record::RunRecord {
+        crate::run_record::RunRecord {
+            id: "2026-12-17_140512_mayhem".to_string(),
+            scene_name: "Mayhem".to_string(),
+            scene_starting_checkpoint: "Downtown apartment".to_string(),
+            scene_requires_mods: Vec::new(),
+            scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
+                .to_string(),
+            runner: Some(Runner::Vodka),
+            started_at: "2026-12-17T14:05:12+01:00".to_string(),
+            duration_s: 120.0,
+            frame_source: Some(crate::metrics::FrameSourceKind::PresentMon),
+            target_exe: "game_scarlett_master.exe".to_string(),
+            build: crate::build_identity::BuildIdentity {
+                git_describe: Some("v0.4.0-214-g9f2c1a7".to_string()),
+                git_commit: Some("9f2c1a7e5b04d8c3".to_string()),
+                git_dirty: false,
+                exe_blake3: Some(
+                    "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2".to_string(),
+                ),
+                exe_size_bytes: Some(104857600),
+                exe_modified: Some("2026-12-01T10:00:00+01:00".to_string()),
+                label: Some("v0.4.0 release".to_string()),
+            },
+            hardware: wire_hardware(),
+            driver_version: Some("GeForce 581.29".to_string()),
+            settings_snapshot: {
+                let mut v = std::collections::BTreeMap::new();
+                v.insert("display_mode".to_string(), "1".to_string());
+                v.insert("hdr".to_string(), "0".to_string());
+                v.insert("hdr_peak_brightness".to_string(), "1000".to_string());
+                v
+            },
+            launch_summary: Some("series-s · 1920x1080 · dlss default · rt hardware".to_string()),
+            ab_test_id: ab_tagged.then(|| "2026-12-17_140512_build-compare".to_string()),
+            arm_id: ab_tagged.then(|| "build-b".to_string()),
+            stats: crate::run_record::Stats {
+                sample_count: 7200,
+                duration_s: 120.0,
+                avg_fps: 87.5,
+                min_fps: 61.25,
+                max_fps: 102.75,
+                low_1pct_fps: 55.5,
+                low_0_1pct_fps: 48.25,
+                frame_ms_p50: 11.5,
+                frame_ms_p95: 16.25,
+                frame_ms_p99: 18.75,
+                avg_cpu_process_percent: 25.5,
+                peak_cpu_process_percent: 42.5,
+                avg_cpu_system_percent: 12.75,
+                avg_vram_mb: 4096.5,
+                peak_vram_mb: 6144.0,
+                avg_ram_process_mb: 2048.5,
+                peak_ram_process_mb: 3072.0,
+                hitch_count: 3,
+                hitch_total_extra_ms: 45.5,
+                worst_hitch_ms: 87.25,
+            },
+        }
+    }
+
+    fn wire_ab_test(
+        axis: crate::ab_test::AbAxis,
+        target_setting: Option<&str>,
+    ) -> crate::ab_test::AbTest {
+        crate::ab_test::AbTest {
+            id: "2026-12-17_140512_build-compare".to_string(),
+            axis,
+            scene_name: "Mayhem".to_string(),
+            scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
+                .to_string(),
+            scene_starting_checkpoint: "Downtown apartment".to_string(),
+            settings_snapshot: {
+                let mut v = crate::settings_ini::Values::new();
+                v.insert("display_mode".to_string(), "1".to_string());
+                v.insert("hdr".to_string(), "0".to_string());
+                v
+            },
+            hardware: wire_hardware(),
+            driver_version: Some("GeForce 581.29".to_string()),
+            arms: vec![
+                crate::ab_test::AbArm {
+                    arm_id: "build-a".to_string(),
+                    label: "Build A".to_string(),
+                },
+                crate::ab_test::AbArm {
+                    arm_id: "build-b".to_string(),
+                    label: "Build B".to_string(),
+                },
+            ],
+            control_arm_id: "build-a".to_string(),
+            repetitions: 3,
+            created_at: "2026-12-17T14:05:12+01:00".to_string(),
+            target_setting: target_setting.map(str::to_string),
+        }
+    }
+
+    fn wire_onboarding() -> crate::telemetry::OnboardingState {
+        crate::telemetry::OnboardingState {
+            steps: vec![
+                crate::app::OnboardingStep {
+                    label: "Point VIceBench at your VODKA folder".to_string(),
+                    done: true,
+                    tab: "app",
+                },
+                crate::app::OnboardingStep {
+                    label: "Record or install a scene".to_string(),
+                    done: true,
+                    tab: "scenes",
+                },
+                crate::app::OnboardingStep {
+                    label: "Run a benchmark".to_string(),
+                    done: false,
+                    tab: "dashboard",
+                },
+            ],
+            next_tab: Some("dashboard".to_string()),
+        }
+    }
+
+    /// Every wire case, in file order: (case name, description, serde output).
+    /// The shared vectors freeze exactly these serializations — see
+    /// `wire_vectors_match_rust_serialization` and
+    /// `frontend/src/test-vectors/wire.test.ts`.
+    fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
+        let idle = crate::commands::AppState {
+            config: AppConfig::default(),
+            hardware: wire_hardware(),
+            runner: crate::commands::RunnerInfo {
+                pick: None,
+                auto: None,
+                options: wire_runner_options(),
+            },
+            scenes: Vec::new(),
+            selected_scene: None,
+            recording_name: String::new(),
+            pending: None,
+            selected_template: None,
+            templates: vec![wire_template_row()],
+            history: Vec::new(),
+            ab_tests: Vec::new(),
+            active_ab: None,
+            settings: crate::commands::SettingsState {
+                path: None,
+                values: crate::settings_ini::Values::new(),
+                pending: crate::settings_ini::Values::new(),
+                registry: Vec::new(),
+                launch_only: Vec::new(),
+            },
+            onboarding: None,
+            suite: crate::telemetry::SuiteStatus {
+                active: false,
+                remaining: 0,
+                total: 3,
+                current_scene: None,
+            },
+            checkpoint_pending: false,
+            auto_apply: None,
+            checkpoint_settle_remaining_s: None,
+            run: None,
+            run_tail: crate::commands::RunTail {
+                samples: Vec::new(),
+                hitches: Vec::new(),
+            },
+            recording: crate::telemetry::RecordingStatus {
+                active: false,
+                elapsed_s: 0.0,
+                event_count: 0,
+            },
+            playing: false,
+            attached: false,
+            frame_source: None,
+            frame_time_column_missing: false,
+            hotkey_label: None,
+            listener_error: None,
+            hud_enabled: false,
+            plugin_overlay_on: false,
+            build_label: String::new(),
+            driver_label: String::new(),
+            message: Some(crate::telemetry::Toast {
+                text: "Settings saved.".to_string(),
+                kind: MessageKind::Info,
+            }),
+        };
+
+        let run_active_config = AppConfig {
+            runner: Some(Runner::Vodka),
+            ..AppConfig::default()
+        };
+        let run_active = crate::commands::AppState {
+            config: run_active_config,
+            hardware: wire_hardware(),
+            runner: crate::commands::RunnerInfo {
+                pick: Some(Runner::Vodka),
+                auto: Some(Runner::Vodka),
+                options: wire_runner_options(),
+            },
+            scenes: vec![wire_scene_row()],
+            selected_scene: Some(0),
+            recording_name: String::new(),
+            pending: None,
+            selected_template: Some(1),
+            templates: vec![wire_template_row()],
+            history: vec![wire_run_record(false)],
+            ab_tests: Vec::new(),
+            active_ab: None,
+            settings: crate::commands::SettingsState {
+                path: Some("C:\\Games\\VODKA\\settings.ini".to_string()),
+                values: {
+                    let mut v = crate::settings_ini::Values::new();
+                    v.insert("display_mode".to_string(), "1".to_string());
+                    v.insert("hdr".to_string(), "0".to_string());
+                    v
+                },
+                pending: crate::settings_ini::Values::new(),
+                registry: wire_setting_rows(),
+                launch_only: vec![crate::commands::LaunchOnlyRow {
+                    label: "Resolution".to_string(),
+                    about: "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).".to_string(),
+                    env: Some("LARP_RESOLUTION".to_string()),
+                }],
+            },
+            onboarding: Some(wire_onboarding()),
+            suite: crate::telemetry::SuiteStatus {
+                active: false,
+                remaining: 0,
+                total: 3,
+                current_scene: None,
+            },
+            checkpoint_pending: false,
+            auto_apply: None,
+            checkpoint_settle_remaining_s: None,
+            run: Some(crate::telemetry::RunStatus {
+                scene_name: "Mayhem".to_string(),
+                scene_starting_checkpoint: "Downtown apartment".to_string(),
+                scene_requires_mods: Vec::new(),
+                elapsed_s: 60.0,
+                target_s: 120.0,
+                progress: 0.5,
+                sample_count: 3600,
+                hitch_count: 2,
+            }),
+            run_tail: crate::commands::RunTail {
+                samples: vec![wire_snapshot(60000)],
+                hitches: vec![wire_hitch(45000)],
+            },
+            recording: crate::telemetry::RecordingStatus {
+                active: false,
+                elapsed_s: 0.0,
+                event_count: 0,
+            },
+            playing: false,
+            attached: true,
+            frame_source: Some(crate::metrics::FrameSourceKind::PresentMon),
+            frame_time_column_missing: false,
+            hotkey_label: Some("F10".to_string()),
+            listener_error: None,
+            hud_enabled: true,
+            plugin_overlay_on: true,
+            build_label: "v0.4.0 release (v0.4.0-214-g9f2c1a7)".to_string(),
+            driver_label: "GeForce 581.29".to_string(),
+            message: Some(crate::telemetry::Toast {
+                text: "Benchmark running.".to_string(),
+                kind: MessageKind::Warn,
+            }),
+        };
+
+        let suite_active = crate::commands::AppState {
+            config: AppConfig::default(),
+            hardware: wire_hardware(),
+            runner: crate::commands::RunnerInfo {
+                pick: None,
+                auto: Some(Runner::LarpMoreBetter),
+                options: wire_runner_options(),
+            },
+            scenes: vec![wire_scene_row()],
+            selected_scene: Some(0),
+            recording_name: String::new(),
+            pending: None,
+            selected_template: None,
+            templates: vec![wire_template_row()],
+            history: Vec::new(),
+            ab_tests: vec![
+                wire_ab_test(
+                    crate::ab_test::AbAxis::Settings,
+                    Some("hdr_peak_brightness"),
+                ),
+                wire_ab_test(crate::ab_test::AbAxis::Custom, None),
+            ],
+            active_ab: Some(crate::ab_test::ActiveAb {
+                test_id: "2026-12-17_140512_build-compare".to_string(),
+                arm_id: "build-b".to_string(),
+            }),
+            settings: crate::commands::SettingsState {
+                path: Some("C:\\Games\\larp-more-better\\bin\\settings.ini".to_string()),
+                values: {
+                    let mut v = crate::settings_ini::Values::new();
+                    v.insert("resolution".to_string(), "1920x1080".to_string());
+                    v
+                },
+                pending: crate::settings_ini::Values::new(),
+                registry: wire_setting_rows(),
+                launch_only: Vec::new(),
+            },
+            onboarding: None,
+            suite: crate::telemetry::SuiteStatus {
+                active: true,
+                remaining: 1,
+                total: 3,
+                current_scene: Some("Fast Highway Driving".to_string()),
+            },
+            checkpoint_pending: false,
+            auto_apply: None,
+            checkpoint_settle_remaining_s: None,
+            run: Some(crate::telemetry::RunStatus {
+                scene_name: "Fast Highway Driving".to_string(),
+                scene_starting_checkpoint: "Highway bookmark".to_string(),
+                scene_requires_mods: vec!["Kerosene".to_string()],
+                elapsed_s: 30.0,
+                target_s: 120.0,
+                progress: 0.25,
+                sample_count: 1800,
+                hitch_count: 0,
+            }),
+            run_tail: crate::commands::RunTail {
+                samples: vec![wire_snapshot(30000)],
+                hitches: Vec::new(),
+            },
+            recording: crate::telemetry::RecordingStatus {
+                active: false,
+                elapsed_s: 0.0,
+                event_count: 0,
+            },
+            playing: false,
+            attached: true,
+            frame_source: Some(crate::metrics::FrameSourceKind::WindowCaption),
+            frame_time_column_missing: false,
+            hotkey_label: None,
+            listener_error: None,
+            hud_enabled: false,
+            plugin_overlay_on: false,
+            build_label: String::new(),
+            driver_label: String::new(),
+            message: Some(crate::telemetry::Toast {
+                text: "Suite scene failed to start.".to_string(),
+                kind: MessageKind::Error,
+            }),
+        };
+
+        let telemetry = crate::telemetry::Telemetry {
+            attached: true,
+            run: None,
+            latest: Some(wire_snapshot(60000)),
+            new_samples: vec![wire_snapshot(59950)],
+            new_hitches: vec![wire_hitch(45000)],
+            recording: crate::telemetry::RecordingStatus {
+                active: false,
+                elapsed_s: 0.0,
+                event_count: 0,
+            },
+            playing: false,
+            pending: Some(crate::telemetry::PendingSummary {
+                duration_s: 12.5,
+                event_count: 37,
+                category: "Mayhem (CPU-heavy, riot+explosives)".to_string(),
+                requires_mods: Vec::new(),
+                starting_checkpoint: "Downtown apartment".to_string(),
+                scene_state: Some(wire_scene_state()),
+            }),
+            toast: Some(crate::telemetry::Toast {
+                text: "Recording stopped — name it and save.".to_string(),
+                kind: MessageKind::Info,
+            }),
+            onboarding: Some(wire_onboarding()),
+            finished_run_id: Some("2026-12-17_140512_mayhem".to_string()),
+            checkpoint_pending: true,
+            auto_apply: Some(crate::telemetry::AutoApply {
+                applied: false,
+                error: Some("vicehook plugin is not responding".to_string()),
+            }),
+            checkpoint_settle_remaining_s: Some(3.5),
+            suite: crate::telemetry::SuiteStatus {
+                active: false,
+                remaining: 0,
+                total: 3,
+                current_scene: None,
+            },
+        };
+
+        let hud = serde_json::to_value(vec![
+            crate::app::HudConfig {
+                corner: crate::app::HudCorner::TopLeft,
+                opacity: 1.0,
+                scale: 1.0,
+                tiles: crate::app::HudTileId::ALL
+                    .iter()
+                    .map(|&id| crate::app::HudTile { id, visible: true })
+                    .collect(),
+            },
+            crate::app::HudConfig {
+                corner: crate::app::HudCorner::TopRight,
+                opacity: 0.8,
+                scale: 1.25,
+                tiles: vec![
+                    crate::app::HudTile {
+                        id: crate::app::HudTileId::Cpu,
+                        visible: true,
+                    },
+                    crate::app::HudTile {
+                        id: crate::app::HudTileId::Fps,
+                        visible: true,
+                    },
+                    crate::app::HudTile {
+                        id: crate::app::HudTileId::Frame,
+                        visible: true,
+                    },
+                    crate::app::HudTile {
+                        id: crate::app::HudTileId::Vram,
+                        visible: true,
+                    },
+                    crate::app::HudTile {
+                        id: crate::app::HudTileId::Ram,
+                        visible: true,
+                    },
+                    crate::app::HudTile {
+                        id: crate::app::HudTileId::Hitches,
+                        visible: false,
+                    },
+                ],
+            },
+            crate::app::HudConfig {
+                corner: crate::app::HudCorner::BottomLeft,
+                opacity: 0.5,
+                scale: 0.5,
+                tiles: crate::app::HudTileId::ALL
+                    .iter()
+                    .map(|&id| crate::app::HudTile { id, visible: true })
+                    .collect(),
+            },
+            crate::app::HudConfig {
+                corner: crate::app::HudCorner::BottomRight,
+                opacity: 0.2,
+                scale: 2.0,
+                tiles: crate::app::HudTileId::ALL
+                    .iter()
+                    .map(|&id| crate::app::HudTile { id, visible: true })
+                    .collect(),
+            },
+        ])
+        .unwrap();
+
+        let run_detail = crate::commands::RunDetail {
+            record: wire_run_record(true),
+            samples: vec![wire_snapshot(0), wire_snapshot(1000)],
+            hitches: vec![wire_hitch(45000)],
+        };
+
+        let adapters = serde_json::to_value(vec![
+            crate::commands::AdapterRow {
+                index: 0,
+                name: "NVIDIA GeForce RTX 3080".to_string(),
+                dedicated_vram_mb: 10240.0,
+            },
+            crate::commands::AdapterRow {
+                index: 1,
+                name: "Microsoft Basic Render Driver".to_string(),
+                dedicated_vram_mb: 0.0,
+            },
+        ])
+        .unwrap();
+
+        vec![
+            (
+                "appstate-idle",
+                "First launch: no layer picked, no scenes, no history, nothing running. Pins the empty/None shape of every AppState field.",
+                serde_json::to_value(&idle).unwrap(),
+            ),
+            (
+                "appstate-run-active",
+                "A benchmark run in progress under a manual VODKA pick with PresentMon frame timing: one recorded scene, one finished run in History, a populated settings registry, and the onboarding checklist showing.",
+                serde_json::to_value(&run_active).unwrap(),
+            ),
+            (
+                "appstate-suite-active",
+                "Reference suite running under an auto-detected larp-more-better with WindowCaption frame timing, two A/B sessions (Settings + Custom axes) and one arm active.",
+                serde_json::to_value(&suite_active).unwrap(),
+            ),
+            (
+                "telemetry",
+                "One telemetry batch with everything populated: attached, sticky latest sample, fresh samples/hitches, a just-stopped recording awaiting its name/save, a toast, the onboarding checklist, a finished-run id, and a failed checkpoint auto-apply with its settle countdown.",
+                serde_json::to_value(&telemetry).unwrap(),
+            ),
+            (
+                "hud-config",
+                "All four HUD corners; TopRight also pins tile reordering and a hidden tile.",
+                hud,
+            ),
+            (
+                "run-detail",
+                "One finished run's detail — record + samples + hitches — with A/B session stamping.",
+                serde_json::to_value(&run_detail).unwrap(),
+            ),
+            (
+                "adapter-row",
+                "The adapter rows list_adapters returns, one discrete GPU and one software adapter.",
+                adapters,
+            ),
+        ]
+    }
+
+    /// The shared wire-shape vectors, frozen in
+    /// `frontend/src/test-vectors/appstate-vectors.json` — the same file
+    /// `frontend/src/test-vectors/wire.test.ts` asserts against the TS wire
+    /// types in `frontend/src/lib/api.ts`. If a serde shape changes (a field
+    /// renamed, an enum token changed, a value's type), this fails until the
+    /// vectors are deliberately regenerated from `wire_cases()` above.
+    const WIRE_VECTORS_JSON: &str =
+        include_str!("../../frontend/src/test-vectors/appstate-vectors.json");
+
+    #[test]
+    fn wire_vectors_match_rust_serialization() {
+        let doc: serde_json::Value =
+            serde_json::from_str(WIRE_VECTORS_JSON).expect("appstate-vectors.json is valid JSON");
+        let cases = doc["cases"].as_array().expect("`cases` is an array");
+        let expected = wire_cases();
+        assert_eq!(
+            cases.len(),
+            expected.len(),
+            "vector case count drifted from the constructors"
+        );
+        for ((name, description, serialization), case) in expected.iter().zip(cases.iter()) {
+            assert_eq!(case["name"], *name, "case name drifted");
+            assert_eq!(
+                case["description"], *description,
+                "case description drifted"
+            );
+            assert_eq!(
+                case["expected"], *serialization,
+                "serde output of `{name}` drifted — regenerate the vectors only after an intentional shape change"
+            );
+        }
+    }
 }
