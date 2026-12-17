@@ -926,6 +926,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     /// A minimal `App` for exercising the checkpoint epoch counter without

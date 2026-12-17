@@ -6,6 +6,11 @@
 //! through the commands in [`crate::commands`].
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Panics crash the whole app, so production code must never `unwrap()`:
+// fallible operations propagate errors, or `expect()` with a message that
+// names what went wrong. Test modules re-allow the lint locally, where a
+// panic is a loud test failure rather than a user-facing crash.
+#![deny(clippy::unwrap_used)]
 
 mod ab_test;
 mod app;

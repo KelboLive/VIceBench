@@ -101,6 +101,7 @@ pub fn summarize_settings_ini(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::summarize_launch_options;
     use serde_json::json;
 

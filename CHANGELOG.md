@@ -51,6 +51,9 @@ harness and put CI gates behind it.
 - Screenshot tooling lives in the repo (`tools/`): every committed image
   regenerates from a clean clone with one `npm install`, so assets never
   depend on temp-dir leftovers.
+- Production code can no longer `unwrap()`: a crate-level lint turns any
+  future unwrap outside a test module into a compile error, so a panic
+  can't reach users.
 - The A/B testing tab speaks plain language: **Options**, **Baseline**,
   and **Runs each** replace the experimental-design jargon (arms, control
   arm, axis, repetitions) across the form, tables, and error messages.

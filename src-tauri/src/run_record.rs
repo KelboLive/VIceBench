@@ -498,6 +498,7 @@ pub(crate) fn validate_run_id(id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::{RunRecord, Stats, build_run_id, make_run_id, run_id_slug, validate_run_id};
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;

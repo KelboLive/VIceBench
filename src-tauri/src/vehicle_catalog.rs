@@ -127,6 +127,7 @@ fn parse_row(line: &str) -> Option<VehicleRow> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::{all, resolve};
 
     /// The embedded file parses to exactly the 361 verified rows — a

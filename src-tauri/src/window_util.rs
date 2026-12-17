@@ -102,6 +102,7 @@ pub fn parse_caption_stats(title: &str, marker: &str) -> Option<(f64, f64)> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]

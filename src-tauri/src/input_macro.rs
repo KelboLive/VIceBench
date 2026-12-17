@@ -904,6 +904,7 @@ fn sleep_interruptible(total: Duration, stop: &AtomicBool) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use std::cell::Cell;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::Duration;

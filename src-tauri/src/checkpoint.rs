@@ -196,6 +196,7 @@ fn verify_scene_landed(dir: &Path, scene: &crate::input_macro::SceneState) -> Re
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     /// Gap #5 tolerance check: a player who landed essentially at the captured

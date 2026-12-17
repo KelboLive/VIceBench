@@ -1004,6 +1004,7 @@ mod when_tests {
 
 #[cfg(test)]
 mod renamed_tests {
+    #![allow(clippy::unwrap_used)]
     use super::{RENAMED_KEYS, SETTINGS, renamed_key};
 
     #[test]

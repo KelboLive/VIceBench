@@ -603,6 +603,7 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::{
         AbArm, AbAxis, AbTest, AbTestStore, compute_verdict, make_ab_id, median, settings_diff,
     };

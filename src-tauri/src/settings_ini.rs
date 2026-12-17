@@ -370,6 +370,7 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
