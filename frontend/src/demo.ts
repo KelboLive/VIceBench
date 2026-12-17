@@ -100,38 +100,53 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-/** `run_record::make_run_id` — `2026-12-16_193045_night-market-circuit`. */
-function makeRunId(sceneName: string, at: Date): string {
+/**
+ * The slug rule, mirroring `run_record::run_id_slug` in the Rust backend:
+ * ASCII-only lowercasing (`to_ascii_lowercase` leaves every non-ASCII
+ * character untouched), every Unicode alphanumeric survives, anything else
+ * becomes '-', and leading/trailing '-' are trimmed. Pinned by the shared
+ * vectors in src/test-vectors/demo-vectors.json.
+ *
+ * Known divergence surface: ~962 combining marks (diacritics, vowel signs)
+ * that Rust's `is_alphanumeric` counts as alphabetic but JS `\p{L}`/`\p{N}`
+ * don't — those become '-' here and survive there. Every letter and digit of
+ * every script agrees; the vectors avoid those marks.
+ */
+export function runIdSlug(sceneName: string): string {
+  let slug = '';
+  for (const c of sceneName) {
+    const lower = c >= 'A' && c <= 'Z' ? c.toLowerCase() : c;
+    slug += /[\p{L}\p{N}]/u.test(lower) ? lower : '-';
+  }
+  return slug.replace(/^-+|-+$/g, '');
+}
+
+/** The id stamp — `chrono::Local::now().format("%Y-%m-%d_%H%M%S")` in local time. */
+export function runStamp(at: Date): string {
   const pad = (v: number) => String(v).padStart(2, '0');
-  const stamp =
+  return (
     `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}` +
-    `_${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`;
-  const slug = sceneName
-    .toLowerCase()
-    .split('')
-    .map((c) => (/[a-z0-9]/.test(c) ? c : '-'))
-    .join('')
-    .replace(/^-+|-+$/g, '');
+    `_${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`
+  );
+}
+
+/** Mirrors `run_record::build_run_id`: stamp alone when the slug is empty. */
+export function buildRunId(stamp: string, slug: string): string {
   return slug ? `${stamp}_${slug}` : stamp;
+}
+
+/** `run_record::make_run_id` — `2026-12-16_193045_night-market-circuit`. */
+export function makeRunId(sceneName: string, at: Date): string {
+  return buildRunId(runStamp(at), runIdSlug(sceneName));
 }
 
 /** `ab_test::make_ab_id` — same shape as a run id: timestamp + slug. */
-function makeAbId(sceneName: string, at: Date): string {
-  const pad = (v: number) => String(v).padStart(2, '0');
-  const stamp =
-    `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}` +
-    `_${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}`;
-  const slug = sceneName
-    .toLowerCase()
-    .split('')
-    .map((c) => (/[a-z0-9]/.test(c) ? c : '-'))
-    .join('')
-    .replace(/^-+|-+$/g, '');
-  return slug ? `${stamp}_${slug}` : stamp;
+export function makeAbId(sceneName: string, at: Date): string {
+  return buildRunId(runStamp(at), runIdSlug(sceneName));
 }
 
 /** `run_record::validate_run_id` — the same id rules the backend enforces. */
-function isValidAbId(id: string): boolean {
+export function isValidAbId(id: string): boolean {
   if (id === '' || id === '.' || id.includes('..')) return false;
   if (id.includes('/') || id.includes('\\')) return false;
   // eslint-disable-next-line no-control-regex
@@ -141,7 +156,7 @@ function isValidAbId(id: string): boolean {
 }
 
 /** `chrono::Local::now().to_rfc3339()` — local time with its UTC offset. */
-function toLocalRfc3339(at: Date): string {
+export function toLocalRfc3339(at: Date): string {
   const pad = (v: number) => String(v).padStart(2, '0');
   const offsetMin = -at.getTimezoneOffset();
   const sign = offsetMin >= 0 ? '+' : '-';
@@ -202,8 +217,12 @@ interface Series {
 /**
  * One coherent frame-time series: mostly 8–13 ms with a slow wander,
  * occasional 20–60 ms spikes, and CPU/RAM/VRAM drifting in their ranges.
- * Hitches are detected the way the backend does — a frame more than twice
- * the rolling baseline (and over the 8 ms floor) — so the numbers agree.
+ * Hitches follow the backend's rule shape — a frame over the larger of the
+ * floor and `multiplier ×` the rolling baseline (metrics.rs `HitchDetector`)
+ * — approximated here: a rolling mean over the last 30 samples instead of
+ * the backend's rolling median over 120, and `over_baseline_ms` measured
+ * against the baseline rather than the threshold. Synthetic data, so the
+ * numbers are coherent rather than identical.
  */
 function generateSeries(spec: SeriesSpec): Series {
   const rng = mulberry32(spec.seed);
@@ -356,8 +375,8 @@ const CONFIG: AppConfig = {
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',
   loop_scene_to_fill_duration: true,
   mid_recording_idle_trim_s: 0,
-  // Mirrors `HudConfig::default()` in app.rs — the demo overlay starts with
-  // every tile shown, top-left, full opacity and scale.
+  // Mirrors `HudConfig::default()` in hud_config.rs — the demo overlay starts
+  // with every tile shown, top-left, full opacity and scale.
   hud: {
     corner: 'TopLeft',
     opacity: 1,

@@ -1,0 +1,205 @@
+{
+  "$comment": "Shared Rust↔TS behavior vectors for the demo fake backend's id and timestamp helpers. The Rust side asserts these in src-tauri/src/run_record.rs (run_id_slug / build_run_id / validate_run_id / chrono to_rfc3339) and src-tauri/src/ab_test.rs (make_ab_id delegating to the same slug rule); frontend/src/test-vectors/demo-parity.test.ts asserts the same file against the mirrors in frontend/src/demo.ts. Drift on either side fails one of the two suites. Slug expectations are what the real Rust rule produces (to_ascii_lowercase + Unicode is_alphanumeric, '-' for everything else, edges trimmed); the TS mirror matches for every letter/digit of any script and is documented to diverge only on combining marks Rust counts as alphabetic. RFC3339 cases pin whole-second timestamps: chrono's to_rfc3339 emits fractional digits only when non-zero (SecondsFormat::AutoSi), and the demo renders second precision, so the contract is whole seconds + ±HH:MM offset.",
+  "slug": {
+    "cases": [
+      {
+        "name": "slug-plain-ascii",
+        "description": "Plain ASCII scene name: spaces become '-', letters lowercase.",
+        "input": "Night Market Circuit",
+        "expected": "night-market-circuit"
+      },
+      {
+        "name": "slug-accent-survives",
+        "description": "The headline divergence case: é is a Unicode letter and survives. The old ASCII-only demo rule produced 'caf-night' here; the backend always produced 'café-night'.",
+        "input": "Café Night",
+        "expected": "café-night"
+      },
+      {
+        "name": "slug-ascii-only-lowercase",
+        "description": "Rust's to_ascii_lowercase only touches A–Z: É survives uppercase. The demo mirror must not use locale-aware toLowerCase() either.",
+        "input": "CAFÉ",
+        "expected": "cafÉ"
+      },
+      {
+        "name": "slug-greek-mixed",
+        "description": "Greek uppercase Ω survives (not ASCII); the ASCII rest lowercases.",
+        "input": "ΩMEGA",
+        "expected": "Ωmega"
+      },
+      {
+        "name": "slug-greek-lower",
+        "description": "Greek lowercase and an existing '-' pass through unchanged.",
+        "input": "β-test",
+        "expected": "β-test"
+      },
+      {
+        "name": "slug-arabic-indic",
+        "description": "Arabic-Indic digits are numeric (Nd) and survive the slug.",
+        "input": "١٢٣ Run",
+        "expected": "١٢٣-run"
+      },
+      {
+        "name": "slug-vulgar-fraction",
+        "description": "½ is numeric (No) and survives.",
+        "input": "Scene ½",
+        "expected": "scene-½"
+      },
+      {
+        "name": "slug-roman-numeral",
+        "description": "Ⅳ is a Roman numeral (Nl): numeric on both sides, survives.",
+        "input": "Ⅳ Run",
+        "expected": "Ⅳ-run"
+      },
+      {
+        "name": "slug-cyrillic",
+        "description": "Cyrillic is alphabetic but not ASCII: to_ascii_lowercase leaves it untouched, so the slug keeps its casing.",
+        "input": "Жарко",
+        "expected": "Жарко"
+      },
+      {
+        "name": "slug-trim-edges",
+        "description": "Leading/trailing separators are trimmed (Rust trim_matches('-')).",
+        "input": "  padded  ",
+        "expected": "padded"
+      },
+      {
+        "name": "slug-empty",
+        "description": "No alphanumeric content: the slug is empty and the id is stamp-only.",
+        "input": "!!!",
+        "expected": ""
+      },
+      {
+        "name": "slug-digits-and-space",
+        "description": "Letters, a space and nothing else special.",
+        "input": "RT off",
+        "expected": "rt-off"
+      }
+    ]
+  },
+  "build": {
+    "cases": [
+      {
+        "name": "build-with-slug",
+        "description": "Stamp + non-empty slug joins with '_'.",
+        "input": { "stamp": "2026-12-16_193045", "slug": "night-market-circuit" },
+        "expected": "2026-12-16_193045_night-market-circuit"
+      },
+      {
+        "name": "build-stamp-only",
+        "description": "Empty slug: the id is the stamp alone, no trailing '_'.",
+        "input": { "stamp": "2026-12-16_193045", "slug": "" },
+        "expected": "2026-12-16_193045"
+      }
+    ]
+  },
+  "validate": {
+    "cases": [
+      {
+        "name": "validate-full-id",
+        "description": "A generated id with stamp and slug is valid.",
+        "input": "2026-12-16_193045_night-market-circuit",
+        "expected": true
+      },
+      {
+        "name": "validate-stamp-only",
+        "description": "A stamp-only id (empty slug) is valid.",
+        "input": "2026-12-16_193045",
+        "expected": true
+      },
+      {
+        "name": "validate-unicode-slug",
+        "description": "A Unicode slug is still a valid id — validation is charset-agnostic.",
+        "input": "café-night",
+        "expected": true
+      },
+      {
+        "name": "validate-single-char",
+        "description": "A one-character id is valid.",
+        "input": "x",
+        "expected": true
+      },
+      {
+        "name": "validate-digit-prefix",
+        "description": "A leading digit is not a drive prefix — only ASCII letters followed by ':' are rejected.",
+        "input": "1abc",
+        "expected": true
+      },
+      {
+        "name": "validate-empty",
+        "description": "Empty id rejected.",
+        "input": "",
+        "expected": false
+      },
+      {
+        "name": "validate-dot",
+        "description": "The bare '.' is rejected.",
+        "input": ".",
+        "expected": false
+      },
+      {
+        "name": "validate-dotdot-substring",
+        "description": "Any '..' substring is rejected, not just the bare form.",
+        "input": "a..b",
+        "expected": false
+      },
+      {
+        "name": "validate-parent-escape",
+        "description": "A leading '../' escape is rejected.",
+        "input": "../x",
+        "expected": false
+      },
+      {
+        "name": "validate-drive-prefix",
+        "description": "A Windows drive prefix is rejected.",
+        "input": "C:\\Windows",
+        "expected": false
+      },
+      {
+        "name": "validate-backslash",
+        "description": "A backslash is rejected.",
+        "input": "a\\b",
+        "expected": false
+      },
+      {
+        "name": "validate-forward-slash",
+        "description": "A forward slash is rejected.",
+        "input": "a/b",
+        "expected": false
+      },
+      {
+        "name": "validate-control-char",
+        "description": "A C0 control character is rejected.",
+        "input": "run\u0001id",
+        "expected": false
+      },
+      {
+        "name": "validate-del-char",
+        "description": "U+007F (DEL) is a control character on both sides — Rust is_control, the demo's \\u007f-\\u009f range.",
+        "input": "run\u007fid",
+        "expected": false
+      }
+    ]
+  },
+  "rfc3339": {
+    "cases": [
+      {
+        "name": "rfc3339-whole-second",
+        "description": "Whole second: chrono's AutoSi emits no fractional digits, and the demo renders second precision. The TS suite pins process.env.TZ to Asia/Shanghai (UTC+8, no DST) so these +08:00 expectations hold on any machine.",
+        "input": "2026-12-17T14:30:00+08:00",
+        "expected": "2026-12-17T14:30:00+08:00"
+      },
+      {
+        "name": "rfc3339-year-boundary",
+        "description": "Zero-padded month/day/hour/minute/second at the year boundary.",
+        "input": "2026-01-01T00:00:00+08:00",
+        "expected": "2026-01-01T00:00:00+08:00"
+      },
+      {
+        "name": "rfc3339-single-digit-fields",
+        "description": "Single-digit hour/minute/second are zero-padded.",
+        "input": "2026-12-05T09:08:07+08:00",
+        "expected": "2026-12-05T09:08:07+08:00"
+      }
+    ]
+  }
+}

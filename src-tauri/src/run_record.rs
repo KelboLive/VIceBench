@@ -433,20 +433,36 @@ impl RunStore {
     }
 }
 
-/// A filesystem- and sort-friendly run id: `2026-12-16_193045_night-market-circuit`.
-pub fn make_run_id(scene_name: &str) -> String {
-    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
+/// The slug rule, shared with the demo fake backend (`runIdSlug` in
+/// frontend/src/demo.ts) and pinned by the shared vectors in
+/// frontend/src/test-vectors/demo-vectors.json: ASCII-only lowercasing
+/// (`to_ascii_lowercase` leaves every non-ASCII character untouched), every
+/// Unicode alphanumeric survives, anything else becomes '-', and leading /
+/// trailing '-' are trimmed.
+pub(crate) fn run_id_slug(scene_name: &str) -> String {
     let slug: String = scene_name
         .to_ascii_lowercase()
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect();
-    let slug = slug.trim_matches('-');
+    slug.trim_matches('-').to_string()
+}
+
+/// Joins a stamp and a slug into an id: the stamp alone when the slug
+/// collapsed to empty, otherwise `{stamp}_{slug}`. Shared with the demo
+/// mirror (`buildRunId` in frontend/src/demo.ts).
+pub(crate) fn build_run_id(stamp: &str, slug: &str) -> String {
     if slug.is_empty() {
-        format!("{stamp}")
+        stamp.to_string()
     } else {
         format!("{stamp}_{slug}")
     }
+}
+
+/// A filesystem- and sort-friendly run id: `2026-12-16_193045_night-market-circuit`.
+pub fn make_run_id(scene_name: &str) -> String {
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S").to_string();
+    build_run_id(&stamp, &run_id_slug(scene_name))
 }
 
 /// Rejects a run id that could escape the store root or corrupt the
@@ -482,7 +498,7 @@ pub(crate) fn validate_run_id(id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{RunRecord, Stats, make_run_id, validate_run_id};
+    use super::{RunRecord, Stats, build_run_id, make_run_id, run_id_slug, validate_run_id};
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
     use crate::metrics::{FrameSourceKind, Snapshot};
@@ -674,6 +690,111 @@ mod tests {
                 validate_run_id(good).is_ok(),
                 "id {good:?} should be accepted"
             );
+        }
+    }
+
+    /// The shared demo vectors pin the slug rule, the id-build rule, the
+    /// validation rules, and the RFC3339 shape. The frontend asserts the same
+    /// file against the demo fake backend's mirrors under vitest
+    /// (frontend/src/test-vectors/demo-parity.test.ts) — if the two
+    /// implementations drift, one of the two suites fails.
+    #[test]
+    fn demo_id_vectors_match_rust() {
+        use serde::Deserialize;
+
+        #[derive(Deserialize)]
+        struct Case {
+            name: String,
+            input: serde_json::Value,
+            expected: serde_json::Value,
+        }
+
+        #[derive(Deserialize)]
+        struct Section {
+            cases: Vec<Case>,
+        }
+
+        #[derive(Deserialize)]
+        struct Vectors {
+            slug: Section,
+            build: Section,
+            validate: Section,
+            rfc3339: Section,
+        }
+
+        let raw = include_str!("../../frontend/src/test-vectors/demo-vectors.json");
+        let vectors: Vectors = serde_json::from_str(raw).expect("shared demo vectors must parse");
+        assert!(
+            !vectors.slug.cases.is_empty(),
+            "the shared vector file must not be empty"
+        );
+
+        for case in &vectors.slug.cases {
+            let input = case
+                .input
+                .as_str()
+                .expect("slug case input must be a string");
+            let expected = case
+                .expected
+                .as_str()
+                .expect("slug case expected must be a string");
+            assert_eq!(run_id_slug(input), expected, "slug case {}", case.name);
+        }
+
+        for case in &vectors.build.cases {
+            let input = case
+                .input
+                .as_object()
+                .expect("build case input must be an object");
+            let stamp = input
+                .get("stamp")
+                .and_then(serde_json::Value::as_str)
+                .expect("build case input needs a stamp");
+            let slug = input
+                .get("slug")
+                .and_then(serde_json::Value::as_str)
+                .expect("build case input needs a slug");
+            let expected = case
+                .expected
+                .as_str()
+                .expect("build case expected must be a string");
+            assert_eq!(
+                build_run_id(stamp, slug),
+                expected,
+                "build case {}",
+                case.name
+            );
+        }
+
+        for case in &vectors.validate.cases {
+            let input = case
+                .input
+                .as_str()
+                .expect("validate case input must be a string");
+            let expected = case
+                .expected
+                .as_bool()
+                .expect("validate case expected must be a bool");
+            assert_eq!(
+                validate_run_id(input).is_ok(),
+                expected,
+                "validate case {}",
+                case.name
+            );
+        }
+
+        for case in &vectors.rfc3339.cases {
+            let input = case
+                .input
+                .as_str()
+                .expect("rfc3339 case input must be a string");
+            let expected = case
+                .expected
+                .as_str()
+                .expect("rfc3339 case expected must be a string");
+            let parsed =
+                chrono::DateTime::parse_from_rfc3339(input).expect("rfc3339 case input must parse");
+            assert_eq!(parsed.to_rfc3339(), expected, "rfc3339 case {}", case.name);
         }
     }
 

@@ -89,20 +89,12 @@ pub struct ActiveAb {
 // ── Store ────────────────────────────────────────────────────────────────
 
 /// A filesystem- and sort-friendly A/B id: `2026-12-17_140512_build-compare`.
-/// Same shape as [`run_record::make_run_id`], so the same id rules apply.
+/// Same shape as [`run_record::make_run_id`], so the same id rules apply —
+/// the slug and the stamp/slug join are the shared seams in `run_record`,
+/// pinned by frontend/src/test-vectors/demo-vectors.json.
 pub fn make_ab_id(scene_name: &str) -> String {
-    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S");
-    let slug: String = scene_name
-        .to_ascii_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '-' })
-        .collect();
-    let slug = slug.trim_matches('-');
-    if slug.is_empty() {
-        format!("{stamp}")
-    } else {
-        format!("{stamp}_{slug}")
-    }
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M%S").to_string();
+    run_record::build_run_id(&stamp, &run_record::run_id_slug(scene_name))
 }
 
 /// One A/B test per folder, holding its `ab.json` — same layout discipline
@@ -1104,6 +1096,62 @@ mod tests {
                     item.ok, *ok,
                     "case {}: fairness '{}' ok",
                     case.name, item.label
+                );
+            }
+        }
+    }
+
+    /// The A/B id must follow the same slug rule as the run id: for every
+    /// scene in the shared demo vectors, the id is the current stamp plus the
+    /// vector's slug (stamp-only when the slug collapses to empty), and always
+    /// passes the shared validation chokepoint. The frontend's `makeAbId`
+    /// mirror is pinned against the same file under vitest
+    /// (frontend/src/test-vectors/demo-parity.test.ts).
+    #[test]
+    fn make_ab_id_matches_shared_slug_vectors() {
+        use serde::Deserialize;
+
+        #[derive(Deserialize)]
+        struct Case {
+            name: String,
+            input: String,
+            expected: String,
+        }
+
+        #[derive(Deserialize)]
+        struct SlugSection {
+            cases: Vec<Case>,
+        }
+
+        #[derive(Deserialize)]
+        struct Vectors {
+            slug: SlugSection,
+        }
+
+        let raw = include_str!("../../frontend/src/test-vectors/demo-vectors.json");
+        let vectors: Vectors = serde_json::from_str(raw).expect("shared demo vectors must parse");
+        assert!(
+            !vectors.slug.cases.is_empty(),
+            "the shared vector file must not be empty"
+        );
+
+        for case in &vectors.slug.cases {
+            let id = make_ab_id(&case.input);
+            assert!(
+                crate::run_record::validate_run_id(&id).is_ok(),
+                "case {}: A/B id {id:?} should be valid",
+                case.name
+            );
+            if case.expected.is_empty() {
+                // Stamp-only id: exactly the `%Y-%m-%d_%H%M%S` shape (17 chars),
+                // no suffix.
+                assert_eq!(id.len(), 17, "case {}: stamp-only id length", case.name);
+            } else {
+                assert!(
+                    id.ends_with(&format!("_{}", case.expected)),
+                    "case {}: A/B id {id:?} should end with _{}",
+                    case.name,
+                    case.expected
                 );
             }
         }
