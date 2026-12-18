@@ -45,8 +45,8 @@ function makePluginStatus(overrides?: Partial<CompanionPluginStatus>): Companion
   return {
     game_dir: 'C:/games/coming soon',
     game_dir_source: 'running process',
-    natives: { installed: false, asi_path: null },
-    control: { installed: false, asi_path: null },
+    natives: { installed: false, asi_path: null, verified: null },
+    control: { installed: false, asi_path: null, verified: null },
     ...overrides,
   };
 }
@@ -239,7 +239,12 @@ describe('AppSettings companion plugins', () => {
       .mockResolvedValueOnce(makePluginStatus())
       .mockResolvedValue(
         makePluginStatus({
-          natives: { installed: true, asi_path: 'C:/plugins/natives/ViceBenchNatives.asi' },
+          natives: {
+            installed: true,
+            asi_path: 'C:/plugins/natives/ViceBenchNatives.asi',
+            // A fresh install re-verifies the hash right after the write.
+            verified: true,
+          },
         }),
       );
     await renderAppSettings();

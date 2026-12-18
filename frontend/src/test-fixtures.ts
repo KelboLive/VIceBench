@@ -96,6 +96,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     templates: [],
     history: [],
     ab_tests: [],
+    ab_tests_unreadable: 0,
     active_ab: null,
     settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [] },
     onboarding: null,

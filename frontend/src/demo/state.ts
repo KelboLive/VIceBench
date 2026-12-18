@@ -284,6 +284,9 @@ export function buildState(): AppState {
     templates: TEMPLATES,
     history: history.map((e) => e.record),
     ab_tests: demo.abTests,
+    // The demo has no real ab.json persistence to fail reading, so there's
+    // never an unreadable entry to report.
+    ab_tests_unreadable: 0,
     active_ab: demo.activeAb,
     settings: SETTINGS_STATE,
     onboarding: onboardingState(),
