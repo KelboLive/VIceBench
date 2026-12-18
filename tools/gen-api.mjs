@@ -658,12 +658,14 @@ function runGuards(commands, handlerNames, demoNames) {
     fail(`demo IPC handles unknown commands: ${unknownDemo.join(', ')}`);
   }
   // Informational, not drift: commands demo mode doesn't simulate fall
-  // through to the inert `default:` case in demo/ipc.ts. Printed so the
+  // through to demo/ipc.ts's `default:` case, which *throws* — a rejected
+  // promise the frontend surfaces as an error toast (the demo's deliberate
+  // inert passthroughs are explicit cases, not the default). Printed so the
   // coverage gap is visible, never a failure.
   const unhandled = scraped.filter((n) => !demoSet.has(n));
   if (unhandled.length > 0) {
     console.log(
-      `info: ${unhandled.length} commands have no demo IPC case (inert default): ${unhandled.join(', ')}`,
+      `info: ${unhandled.length} commands have no demo IPC case (they reject in demo mode): ${unhandled.join(', ')}`,
     );
   }
   return scrapedSet;
