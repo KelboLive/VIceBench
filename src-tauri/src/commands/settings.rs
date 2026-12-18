@@ -14,7 +14,7 @@ pub(crate) fn set_plugin_overlay_inner(app: &SharedApp, on: bool) -> Result<AppS
     // Set the flag and read the plugin dir under one lock, then release it so
     // the blocking round-trip doesn't freeze telemetry (H1).
     let dir = {
-        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let mut guard = crate::commands::lock_app(app);
         guard.set_plugin_overlay(on)
     };
     if let Some(dir) = dir
@@ -42,7 +42,7 @@ pub(crate) fn toggle_hud_flag_inner(
     app: &SharedApp,
     hud_window_exists: bool,
 ) -> Result<(bool, HudConfig), String> {
-    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let mut guard = crate::commands::lock_app(app);
     // Self-healing: if the window was dismissed through its own ✕ (the
     // OS title bar, which can't run a command), treat the toggle as
     // "open" again instead of desyncing the flag from reality.
@@ -76,7 +76,7 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
     if HUD_TOGGLE_IN_FLIGHT.try_begin() {
         // A toggle is already building/closing the window — this one is a
         // no-op; return the current snapshot so the caller stays in sync.
-        let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&app);
         return Ok(snapshot(&guard));
     }
     let _in_flight = HudToggleGuard(&HUD_TOGGLE_IN_FLIGHT);
@@ -128,7 +128,7 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
         let _ = existing.close();
     }
 
-    let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let guard = crate::commands::lock_app(&app);
     Ok(snapshot(&guard))
 }
 

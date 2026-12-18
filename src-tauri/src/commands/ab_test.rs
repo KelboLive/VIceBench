@@ -21,7 +21,7 @@ pub(crate) fn create_ab_test_inner(
     repetitions: u32,
     target_setting: Option<String>,
 ) -> Result<AppState, String> {
-    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let mut guard = crate::commands::lock_app(app);
 
     let Some((_, scene)) = guard.scenes.get(scene_index) else {
         return Err(
@@ -209,7 +209,7 @@ pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// The verdict for one session, computed from the runs tagged with it.
 /// On demand (like [`get_run_detail`]) — not part of every snapshot.
 pub(crate) fn ab_verdict_inner(app: &SharedApp, test_id: String) -> Result<AbVerdict, String> {
-    let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let guard = crate::commands::lock_app(app);
     let test = guard
         .ab_store
         .load(&test_id)

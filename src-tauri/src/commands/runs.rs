@@ -29,7 +29,7 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
         Checkpoint(Option<Box<CheckpointApply>>),
     }
     let plan = {
-        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let mut guard = crate::commands::lock_app(app);
         if guard.active_run.is_some() || guard.input.is_playing() {
             guard.notify(
                 "A benchmark or replay is already running — let it finish first.",
@@ -173,7 +173,7 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     // separate acquisition and queueing in another would let a concurrent
     // Start slip a benchmark in between, and the suite's first scene would
     // then start on top of it.
-    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let mut guard = crate::commands::lock_app(app);
     if guard.active_run.is_some() || guard.input.is_playing() {
         return Err("A benchmark or replay is already running — let it finish first.".to_string());
     }
@@ -304,9 +304,7 @@ pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_folder_inner(app).await?;
     let Some(dir) = picked else {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
     mutate(&state, |a| {
@@ -328,9 +326,7 @@ pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, Strin
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_folder_inner(app).await?;
     let Some(dir) = picked else {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
     mutate(&state, |a| {
@@ -360,9 +356,7 @@ pub async fn export_all_csv_dialog(app: AppHandle) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_save_file_inner(app).await?;
     let Some(file) = picked else {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
     mutate(

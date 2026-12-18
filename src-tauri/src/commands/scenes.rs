@@ -24,7 +24,7 @@ pub fn select_scene(app: State<'_, SharedApp>, index: Option<usize>) -> Result<A
 }
 
 pub(crate) fn delete_scene_inner(app: &SharedApp, index: usize) -> Result<AppState, String> {
-    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let mut guard = crate::commands::lock_app(app);
     // A stale snapshot's index (scene deleted elsewhere) lands here as a silent
     // no-op rather than an error — the frontend just re-renders the unchanged
     // list. (Pinned by the demo-parity contract.)
@@ -48,7 +48,6 @@ pub(crate) fn delete_scene_inner(app: &SharedApp, index: usize) -> Result<AppSta
     {
         guard.selected_scene = Some(sel - 1);
     }
-    // A queued reference suite holds scene INDICES too, so it goes
     // The suite queue stores scene names (not indices), so it survives
     // the re-sort from refresh_scenes. If the deleted scene was in the
     // queue, advance_suite_if_active will skip it and notify the user.
@@ -77,7 +76,7 @@ pub(crate) fn rename_scene_inner(
     if new_name.is_empty() {
         return Err("Name it before renaming.".to_string());
     }
-    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let mut guard = crate::commands::lock_app(app);
     // Renaming swaps the file out from under the scene list, so don't do it
     // while a benchmark, replay or recording is driving the game (same busy
     // gate as the preview/start guards above).
@@ -514,9 +513,7 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_file(app).await?;
     let Some(path) = picked else {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
     mutate(&state, |a| {

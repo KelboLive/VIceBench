@@ -56,6 +56,19 @@ mod tests;
 /// mutates, and snapshots.
 pub type SharedApp = Arc<Mutex<App>>;
 
+/// Locks `app`, recovering from poisoning the same way [`crate::telemetry`]
+/// already does: a panic in one command (or in telemetry) must not
+/// permanently brick every later command with "state lock poisoned" while
+/// telemetry itself carries on self-healing. Poisoning means some thread
+/// panicked while holding the lock, so the guarded state may be mid-update,
+/// but recovering it keeps the app usable; the recovery is never silent.
+pub(crate) fn lock_app(app: &SharedApp) -> std::sync::MutexGuard<'_, App> {
+    app.lock().unwrap_or_else(|e| {
+        eprintln!("commands: app state lock was poisoned — continuing with the recovered state");
+        e.into_inner()
+    })
+}
+
 /// How many live samples the frontend seeds its rolling graph buffer with
 /// on mount (the telemetry stream keeps it topped up afterwards).
 const RUN_TAIL_LEN: usize = 600;
@@ -234,7 +247,7 @@ pub struct AdapterRow {
 
 /// Runs a mutation against the shared state and returns a fresh snapshot.
 fn mutate<R>(app: &SharedApp, f: impl FnOnce(&mut App) -> R) -> Result<AppState, String> {
-    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let mut guard = lock_app(app);
     f(&mut guard);
     Ok(snapshot(&guard))
 }
@@ -504,14 +517,14 @@ where
 /// holding the lock that long freezes the telemetry thread and every other
 /// command. The caller re-locks (via `mutate`) to apply the result.
 fn extract<A>(app: &SharedApp, read: impl FnOnce(&App) -> A) -> Result<A, String> {
-    let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let guard = lock_app(app);
     Ok(read(&guard))
 }
 
 /// A fresh snapshot with the lock taken once — for the "nothing to do" branches
 /// of the split-lock commands, which still owe the frontend a state refresh.
 fn snapshot_only(app: &SharedApp) -> Result<AppState, String> {
-    let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let guard = lock_app(app);
     Ok(snapshot(&guard))
 }
 

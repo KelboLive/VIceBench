@@ -6,7 +6,7 @@ use tauri_plugin_dialog::DialogExt;
 // ── State ───────────────────────────────────────────────────────────────
 
 pub(crate) fn get_state_inner(app: &SharedApp) -> Result<AppState, String> {
-    let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let guard = crate::commands::lock_app(app);
     Ok(snapshot(&guard))
 }
 

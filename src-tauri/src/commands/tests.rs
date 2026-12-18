@@ -59,7 +59,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         plugin_overlay_on: false,
         build_label: String::new(),
         driver_label: String::new(),
-        history: Vec::new(),
+        history: std::sync::Arc::new(Vec::new()),
         settings_values: crate::settings_ini::Values::new(),
         settings_pending: crate::settings_ini::Values::new(),
         settings_path: None,
@@ -152,6 +152,32 @@ fn get_state_snapshots_the_current_app() {
     assert_eq!(state.selected_scene, None);
     assert!(state.pending.is_none());
     assert!(state.active_ab.is_none());
+}
+
+/// A panic anywhere while holding the lock (telemetry thread, another
+/// command, whatever) must not permanently brick the command surface --
+/// `lock_app` recovers poisoning the same way `telemetry.rs` already does,
+/// so a later command still succeeds instead of erroring forever with
+/// "state lock poisoned".
+#[test]
+fn commands_survive_a_poisoned_lock() {
+    let app = hermetic_app();
+    app.lock().unwrap().build_label = "before-panic".to_string();
+
+    // Poison the lock: a thread that panics while holding it.
+    let poisoner = Arc::clone(&app);
+    let result = std::thread::spawn(move || {
+        let _guard = poisoner.lock().unwrap();
+        panic!("simulated panic while holding the app lock");
+    })
+    .join();
+    assert!(result.is_err(), "the poisoner thread should have panicked");
+    assert!(app.is_poisoned());
+
+    // A subsequent command must still succeed, recovering the state rather
+    // than failing with "state lock poisoned".
+    let state = get_state_inner(&app).unwrap();
+    assert_eq!(state.build_label, "before-panic");
 }
 
 // ── Labels ───────────────────────────────────────────────────────────────
