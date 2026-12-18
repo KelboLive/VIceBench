@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SOURCES, lines, headerBlock, diffLines, buildHunks, fetchUpstream } from './vendor-sources.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -49,41 +50,6 @@ Exit codes:
   2  error (bad arguments, fetch failure, missing local file)
 `;
 
-// ---------------------------------------------------------------------------
-// Config map: where each vendored file came from.
-//
-// These repo slugs are BEST-EFFORT identification, NOT pinned provenance —
-// ViceBench records no upstream commit anywhere. Verify the slug, and pass
-// --ref (or edit the ref here) to choose the commit/branch to compare
-// against. Everything here can be overridden from the CLI.
-// ---------------------------------------------------------------------------
-const SOURCES = {
-  settings_registry: {
-    repo: 'skuza-oss/vodka', // VODKA
-    path: 'crates/larp-game/src/settings.rs',
-    ref: 'main',
-    local: 'src-tauri/src/vendor/settings_registry.rs',
-  },
-  larp_settings_registry: {
-    repo: 'larpcity/larp', // LARPCity. The GitHub repo is DMCA-blocked (since
-    // 2026-12-16); the project mirrors it on a Gitea host at git.larpcity.xyz,
-    // which is what `host` points at. Gitea raw URLs use /raw/branch/<ref>/, so
-    // `ref` here is a branch name; for a tag/commit pass a full --url.
-    host: 'git.larpcity.xyz',
-    path: 'crates/larp-game/src/settings.rs',
-    ref: 'main',
-    local: 'src-tauri/src/vendor/larp_settings_registry.rs',
-    knownDeviation:
-      'The vendored copy intentionally drops the upstream `locale_tests` module (see the file header), so removed lines at the end of the diff are expected.',
-  },
-  larp_more_better_settings_registry: {
-    repo: 'larp-more-better/larp-more-better',
-    path: 'crates/larp-game/src/settings.rs',
-    ref: 'main',
-    local: 'src-tauri/src/vendor/larp_more_better_settings_registry.rs',
-  },
-};
-
 function fail(msg) {
   console.error(`error: ${msg}`);
   process.exit(2);
@@ -119,157 +85,6 @@ function parseArgs(argv) {
     }
   }
   return opts;
-}
-
-// Split into lines with line endings normalized to LF (vendored copies are
-// CRLF on Windows; GitHub raw serves LF — that must not count as drift).
-function lines(text) {
-  return text.replace(/\r\n/g, '\n').split('\n');
-}
-
-// The leading run of `//!` comment lines (the file's header block).
-function headerBlock(ls) {
-  let n = 0;
-  while (n < ls.length && ls[n].startsWith('//!')) n++;
-  return ls.slice(0, n);
-}
-
-// Longest-common-subsequence diff of two line arrays. Returns an op list:
-// {t:'='|'-'|'+', ai?, bi?} where '-' = only in local (removed),
-// '+' = only in upstream (added).
-function diffLines(a, b) {
-  const n = a.length;
-  const m = b.length;
-  const w = m + 1;
-  const dp = new Int32Array((n + 1) * w);
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i * w + j] =
-        a[i] === b[j]
-          ? dp[(i + 1) * w + j + 1] + 1
-          : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
-    }
-  }
-  const ops = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) {
-      ops.push({ t: '=' });
-      i++;
-      j++;
-    } else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) {
-      ops.push({ t: '-' });
-      i++;
-    } else {
-      ops.push({ t: '+' });
-      j++;
-    }
-  }
-  while (i < n) {
-    ops.push({ t: '-' });
-    i++;
-  }
-  while (j < m) {
-    ops.push({ t: '+' });
-    j++;
-  }
-  return ops;
-}
-
-const TRUNCATE_AT = 240;
-
-function shown(line) {
-  return line.length > TRUNCATE_AT ? line.slice(0, TRUNCATE_AT) + ' …[truncated]' : line;
-}
-
-// Group the op list into unified-style hunks with `context` lines around each
-// change. Returns { hunks, added, removed }.
-function buildHunks(ops, localLines, upLines, context) {
-  // Attach line indices to the ops while walking them.
-  let ai = 0;
-  let bi = 0;
-  const indexed = ops.map((op) => {
-    if (op.t === '=') return { t: '=', ai: ai++, bi: bi++ };
-    if (op.t === '-') return { t: '-', ai: ai++, bi: undefined };
-    return { t: '+', ai: undefined, bi: bi++ };
-  });
-
-  let added = 0;
-  let removed = 0;
-  for (const op of indexed) {
-    if (op.t === '+') added++;
-    else if (op.t === '-') removed++;
-  }
-
-  const hunks = [];
-  let i = 0;
-  while (i < indexed.length) {
-    if (indexed[i].t === '=') {
-      i++;
-      continue;
-    }
-    const start = i;
-    let end = i;
-    while (end < indexed.length && indexed[end].t !== '=') end++;
-    const from = Math.max(0, start - context);
-    const to = Math.min(indexed.length, end + context);
-    const prev = hunks[hunks.length - 1];
-    if (prev && from <= prev.to) {
-      // Context ranges overlap: extend the previous hunk instead of repeating lines.
-      prev.to = to;
-      prev.body = buildHunkBody(indexed, prev.from, to, localLines, upLines);
-      i = end;
-      continue;
-    }
-    hunks.push({ startLine: start, from, to, body: buildHunkBody(indexed, from, to, localLines, upLines) });
-    i = end;
-  }
-  return { hunks, added, removed };
-}
-
-function buildHunkBody(indexed, from, to, localLines, upLines) {
-  const body = [];
-  for (let k = from; k < to; k++) {
-    const op = indexed[k];
-    if (op.t === '=') body.push(` ${shown(localLines[op.ai])}`);
-    else if (op.t === '-') body.push(`-${shown(localLines[op.ai])}`);
-    else body.push(`+${shown(upLines[op.bi])}`);
-  }
-  return body;
-}
-
-// Build the raw-file URL for a source. A full `url` override wins; otherwise
-// GitHub uses raw.githubusercontent.com, and a Gitea/Forgejo host (set via
-// `host`) uses /{repo}/raw/branch/{ref}/{path} — its /raw/branch/ form only
-// resolves branches, so use --url to pin a tag/commit there.
-function rawUrl(cfg) {
-  if (cfg.url) return cfg.url;
-  const host = cfg.host || 'github';
-  if (host === 'github') {
-    return `https://raw.githubusercontent.com/${cfg.repo}/${cfg.ref}/${cfg.path}`;
-  }
-  return `https://${host}/${cfg.repo}/raw/branch/${cfg.ref}/${cfg.path}`;
-}
-
-async function fetchUpstream(cfg) {
-  const url = rawUrl(cfg);
-  let res;
-  try {
-    res = await fetch(url, { headers: { 'User-Agent': 'vicebench-check-vendor-sync' } });
-  } catch (e) {
-    throw new Error(`fetch failed for ${url}: ${e.message}`);
-  }
-  if (!res.ok) {
-    let hint = '';
-    if (res.status === 404) {
-      hint = ' — check the repo slug, path and ref; the repo may be private, blocked, or the file may not exist at that ref';
-    } else if (res.status === 403 || res.status === 451) {
-      hint = ' — the host is refusing access (rate limit, or the repo is blocked)';
-    }
-    throw new Error(`fetch failed for ${url}: HTTP ${res.status}${hint}`);
-  }
-  return { url, text: await res.text() };
 }
 
 async function checkOne(name, cfg, opts) {

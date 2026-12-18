@@ -27,3 +27,64 @@ jobs:
 
       - name: Check vendored registries against upstream
         run: node tools/check-vendor-sync.mjs
+
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out ViceBench (full history for the PR base)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node (script uses only Node built-ins, no deps)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Re-sync vendored registries from upstream
+        run: node tools/sync-vendor.mjs --apply
+
+      - name: Commit and open or update the vendor-sync PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if git diff --quiet; then
+            echo "No vendored registry changes; nothing to do."
+            exit 0
+          fi
+
+          changed="$(git diff --name-only)"
+          echo "Changed files:"
+          echo "$changed"
+
+          changed_list=""
+          for f in $changed; do
+            name="$(basename "$f" .rs)"
+            changed_list="${changed_list}- \`${name}\` (\`${f}\`)"$'\n'
+          done
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B vendor-sync/auto
+          git add -- src-tauri/src/vendor
+          git commit -m "Vendor: sync runner registries from upstream"
+          git push --force origin HEAD:refs/heads/vendor-sync/auto
+
+          existing="$(gh pr list --head vendor-sync/auto --state open --json number --jq 'length')"
+          if [ "$existing" != "0" ]; then
+            echo "PR for vendor-sync/auto already exists; updated the branch."
+            exit 0
+          fi
+
+          body="$(printf 'Automated sync of the vendored runner registries from their upstream sources via `tools/sync-vendor.mjs --apply`.\n\nChanged registries:\n%s' "$changed_list")"
+
+          gh pr create \
+            --base "$BASE_BRANCH" \
+            --head vendor-sync/auto \
+            --title "Vendor: sync runner registries from upstream" \
+            --body "$body"
