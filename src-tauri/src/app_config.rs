@@ -334,9 +334,17 @@ impl AppConfig {
     /// that `serde_json` can't represent) so callers can tell the user their
     /// settings didn't actually save — instead of silently pretending they did.
     pub fn save(&self) -> Result<(), String> {
+        self.save_to(&Self::config_path())
+    }
+
+    /// Path-taking core of [`Self::save`] (so tests can write into a tempdir).
+    /// Writes via temp+rename so a crash mid-save can't truncate the previous
+    /// hand-editable config; the temp is removed on failure and the old file
+    /// stays intact.
+    fn save_to(&self, path: &std::path::Path) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self)
             .map_err(|e| format!("Couldn't save settings: {e}"))?;
-        std::fs::write(Self::config_path(), text)
+        crate::persist::write_atomic(path, text.as_bytes())
             .map_err(|e| format!("Couldn't write the settings file: {e}"))?;
         Ok(())
     }
@@ -550,5 +558,53 @@ mod tests {
         std::fs::write(&invalid, "{ not json").unwrap();
         let (_cfg, warning) = AppConfig::load_from(&invalid);
         assert!(warning.is_some(), "corrupt JSON must produce a warning");
+    }
+
+    /// `save` must replace the config via temp+rename: a blocked temp write
+    /// fails without touching the config already on disk, and a successful
+    /// save/overwrite leaves no `.tmp` sibling. Before the fix the direct write
+    /// ignored the blocked `.tmp` path, overwrote the old config and returned
+    /// `Ok`.
+    #[test]
+    fn save_is_atomic_and_preserves_the_previous_config_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vicebench-config.json");
+        let mut config = AppConfig {
+            benchmark_duration_s: 60.0,
+            ..Default::default()
+        };
+        config.save_to(&path).unwrap();
+
+        let on_disk: AppConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(on_disk.benchmark_duration_s, 60.0);
+        assert!(
+            !dir.path().join("vicebench-config.json.tmp").exists(),
+            "successful save must not leave a temp file"
+        );
+
+        let tmp_blocker = dir.path().join("vicebench-config.json.tmp");
+        std::fs::create_dir_all(&tmp_blocker).unwrap();
+        config.benchmark_duration_s = 30.0;
+        let err = config
+            .save_to(&path)
+            .expect_err("save must fail when its temp file can't be written");
+        assert!(
+            err.contains("Couldn't write the settings file"),
+            "unexpected error: {err}"
+        );
+        let after: AppConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            after.benchmark_duration_s, 60.0,
+            "failed save must not touch the old config"
+        );
+
+        std::fs::remove_dir_all(&tmp_blocker).unwrap();
+        config.save_to(&path).unwrap();
+        let final_cfg: AppConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(final_cfg.benchmark_duration_s, 30.0);
+        assert!(!tmp_blocker.exists(), "rename must consume the temp file");
     }
 }
