@@ -76,7 +76,10 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
     crate::store_util::clear_stale_file(&ack_path, Duration::from_millis(200))
         .context("clearing a stale ack from an earlier call")?;
 
-    std::fs::write(&command_path, serde_json::to_vec(command)?)
+    // Atomic (tmp + rename), same as the result/ack side: the plugin polls
+    // this exact path on its own timer, so a plain write leaves a window
+    // where it could read a partially-written command.
+    crate::store_util::write_atomic(&command_path, &serde_json::to_vec(command)?)
         .with_context(|| format!("writing {}", command_path.display()))?;
 
     let started = Instant::now();
@@ -394,6 +397,27 @@ mod tests {
     /// A result file left over from an earlier, unrelated call must never be
     /// returned as this call's answer: `send_command` has to actually clear
     /// it (not just attempt to and move on) before it starts polling.
+    /// The command file write goes through `store_util::write_atomic`
+    /// (tmp + rename), same as the result/ack side -- a plain write would
+    /// leave a window where the plugin's own poll could read a truncated
+    /// command. A successful call must not leave the `.tmp` sibling behind.
+    #[test]
+    fn send_command_writes_the_command_file_with_no_leftover_tmp() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        send_command(
+            dir.path(),
+            &json!({"action": "get_position"}),
+            DEFAULT_TIMEOUT,
+        )
+        .unwrap();
+        plugin.join().unwrap();
+        assert!(dir.path().join(COMMAND_FILE).is_file());
+        let mut tmp_name = COMMAND_FILE.to_string();
+        tmp_name.push_str(".tmp");
+        assert!(!dir.path().join(tmp_name).exists());
+    }
+
     #[test]
     fn send_command_ignores_a_stale_result_left_from_an_earlier_call() {
         let dir = tempfile::tempdir().unwrap();

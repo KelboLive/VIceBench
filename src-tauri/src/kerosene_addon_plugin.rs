@@ -115,7 +115,10 @@ pub fn spawn_vehicle(
         .context("clearing a stale ack from an earlier call")?;
 
     let command = json!({"model_key": model_key, "x": x, "y": y, "z": z, "heading": heading});
-    std::fs::write(&command_path, serde_json::to_vec(&command)?)
+    // Atomic (tmp + rename), same as the result/ack side: the addon polls
+    // this exact path on its own timer, so a plain write leaves a window
+    // where it could read a partially-written command.
+    crate::store_util::write_atomic(&command_path, &serde_json::to_vec(&command)?)
         .with_context(|| format!("writing {}", command_path.display()))?;
 
     let started = Instant::now();
@@ -344,6 +347,21 @@ mod tests {
         assert_eq!(command.get("heading").and_then(Value::as_f64), Some(4.0));
         // The result file is consumed; a stale one must not survive the call.
         assert!(!dir.path().join(RESULT_FILE).exists());
+    }
+
+    /// The command file write goes through `store_util::write_atomic`
+    /// (tmp + rename), same as the result/ack side -- a successful call
+    /// must not leave the `.tmp` sibling behind.
+    #[test]
+    fn spawn_writes_the_command_file_with_no_leftover_tmp() {
+        let dir = tempfile::tempdir().unwrap();
+        let addon = fake_addon(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        spawn_vehicle(dir.path(), 5_000_000_000, 1.0, 2.0, 3.0, 4.0).unwrap();
+        addon.join().unwrap();
+        assert!(dir.path().join(COMMAND_FILE).is_file());
+        let mut tmp_name = COMMAND_FILE.to_string();
+        tmp_name.push_str(".tmp");
+        assert!(!dir.path().join(tmp_name).exists());
     }
 
     #[test]
