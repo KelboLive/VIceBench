@@ -10,6 +10,37 @@ use crate::{
     window_util,
 };
 
+// Test-only seam: real DXGI opens can't be forced to fail from a unit test
+// (there's no mock adapter), so a thread-local override lets
+// `vram_unavailable_is_reported_when_opening_fails` simulate the failure
+// deterministically without touching any other, concurrently-running
+// test's VRAM opens (thread-local rather than a shared static/global flag).
+#[cfg(test)]
+thread_local! {
+    static FORCE_VRAM_OPEN_FAILURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn force_vram_open_failure_for_test(force: bool) {
+    FORCE_VRAM_OPEN_FAILURE.with(|f| f.set(force));
+}
+
+fn try_open_default_vram() -> Option<VramMonitor> {
+    #[cfg(test)]
+    if FORCE_VRAM_OPEN_FAILURE.with(|f| f.get()) {
+        return None;
+    }
+    VramMonitor::open_default().ok()
+}
+
+fn try_open_vram(index: u32) -> Option<VramMonitor> {
+    #[cfg(test)]
+    if FORCE_VRAM_OPEN_FAILURE.with(|f| f.get()) {
+        return None;
+    }
+    VramMonitor::open(index).ok()
+}
+
 /// One row of everything the dashboard and the run record care about,
 /// taken at one instant. This is exactly what gets written to a run's
 /// `samples.csv`, so adding a field here is a (minor, additive) change to
@@ -133,6 +164,13 @@ pub struct Monitor {
     process: ProcessWatch,
     system: SystemWatch,
     vram: Option<VramMonitor>,
+    /// Set whenever the most recent attempt to open a VRAM monitor (at
+    /// construction, or from [`Self::set_vram_adapter`]) came back `None` --
+    /// no DXGI adapter, a pre-Windows-10 driver, or some other open
+    /// failure. Read once at startup (see `App::new`) to tell the person
+    /// "VRAM monitoring is unavailable" instead of the dashboard just
+    /// showing 0 MB with no explanation.
+    vram_unavailable: bool,
     frame_source: Option<FrameSource>,
     presentmon_exe: Option<std::path::PathBuf>,
     presentmon_command_template: String,
@@ -154,10 +192,12 @@ pub struct Monitor {
 impl Monitor {
     pub fn new(exe_name: impl Into<String>, caption_marker: impl Into<String>) -> Self {
         let now = std::time::Instant::now();
+        let vram = try_open_default_vram();
         Self {
             process: ProcessWatch::new(exe_name),
             system: SystemWatch::new(),
-            vram: VramMonitor::open_default().ok(),
+            vram_unavailable: vram.is_none(),
+            vram,
             frame_source: None,
             presentmon_exe: None,
             presentmon_command_template: default_presentmon_template(),
@@ -178,7 +218,14 @@ impl Monitor {
     }
 
     pub fn set_vram_adapter(&mut self, index: u32) {
-        self.vram = crate::dxgi_vram::VramMonitor::open(index).ok();
+        self.vram = try_open_vram(index);
+        self.vram_unavailable = self.vram.is_none();
+    }
+
+    /// `true` once VRAM monitoring failed to open -- the dashboard then
+    /// shows "VRAM monitoring unavailable" instead of a silent 0 MB.
+    pub fn vram_unavailable(&self) -> bool {
+        self.vram_unavailable
     }
 
     /// Updates the PresentMon executable and command template. Deliberately
@@ -330,7 +377,19 @@ pub fn default_presentmon_template() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::HitchDetector;
+    use super::{HitchDetector, Monitor, force_vram_open_failure_for_test};
+
+    /// A failed VRAM-monitor open must be surfaced, not silently degrade to
+    /// "always 0 MB" with no explanation. Real DXGI can't be forced to fail
+    /// from a unit test, so `force_vram_open_failure_for_test` is a
+    /// thread-local seam standing in for "no usable adapter".
+    #[test]
+    fn vram_unavailable_is_reported_when_opening_fails() {
+        force_vram_open_failure_for_test(true);
+        let monitor = Monitor::new("vicebench-test.exe", "test");
+        force_vram_open_failure_for_test(false);
+        assert!(monitor.vram_unavailable());
+    }
 
     /// Nothing to judge against yet: the first frame never hitches.
     #[test]

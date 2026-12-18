@@ -216,6 +216,11 @@ impl App {
         // collected here and reported once at the end (one message slot per
         // snapshot — separate notifies would silently drop all but the last).
         let mut startup_warnings: Vec<String> = Vec::new();
+        if monitor.vram_unavailable() {
+            startup_warnings.push(
+                "VRAM monitoring is unavailable (no usable DXGI adapter was found) — VRAM will show as unavailable instead of a real reading.".to_string(),
+            );
+        }
         if let Some(msg) = input.set_hotkey(config.recording_hotkey.as_deref()) {
             startup_warnings.push(msg);
         }
