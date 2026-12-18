@@ -1445,6 +1445,7 @@ function buildState(): AppState {
     // default) — see hudHotkeyLabel().
     hud_hotkey_label: hudHotkeyLabel(),
     listener_error: null,
+    playback_error: null,
     hud_enabled: demo.hudEnabled,
     plugin_overlay_on: demo.pluginOverlayOn,
     build_label: demo.buildLabel,

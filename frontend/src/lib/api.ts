@@ -397,6 +397,7 @@ export interface AppState {
    * its configured name didn't parse. */
   hud_hotkey_label: string | null;
   listener_error: string | null;
+  playback_error: string | null;
   hud_enabled: boolean;
   plugin_overlay_on: boolean;
   build_label: string;

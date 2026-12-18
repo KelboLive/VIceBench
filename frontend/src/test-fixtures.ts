@@ -113,6 +113,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     hotkey_label: null,
     hud_hotkey_label: null,
     listener_error: null,
+    playback_error: null,
     hud_enabled: false,
     plugin_overlay_on: false,
     build_label: '',

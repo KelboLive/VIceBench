@@ -90,6 +90,8 @@ pub struct AppState {
     /// didn't parse.
     pub hud_hotkey_label: Option<String>,
     pub listener_error: Option<String>,
+    /// The last playback's injection failure, if any — mirrors `listener_error`.
+    pub playback_error: Option<String>,
     pub hud_enabled: bool,
     pub plugin_overlay_on: bool,
     pub build_label: String,
@@ -375,6 +377,7 @@ fn snapshot(app: &App) -> AppState {
         hotkey_label: app.input.hotkey_label(),
         hud_hotkey_label: app.input.hud_hotkey_label(),
         listener_error: app.input.listener_error(),
+        playback_error: app.input.playback_error(),
         hud_enabled: app.hud_enabled,
         plugin_overlay_on: app.plugin_overlay_on,
         build_label: app.build_label.clone(),

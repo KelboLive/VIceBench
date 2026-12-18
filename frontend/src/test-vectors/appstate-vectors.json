@@ -86,6 +86,7 @@
         "hud_enabled": false,
         "hud_hotkey_label": null,
         "listener_error": null,
+        "playback_error": null,
         "message": {
           "kind": "Info",
           "text": "Settings saved."
@@ -310,6 +311,7 @@
         "hud_enabled": true,
         "hud_hotkey_label": null,
         "listener_error": null,
+        "playback_error": null,
         "message": {
           "kind": "Warn",
           "text": "Benchmark running."
@@ -697,6 +699,7 @@
         "hud_enabled": false,
         "hud_hotkey_label": null,
         "listener_error": null,
+        "playback_error": null,
         "message": {
           "kind": "Error",
           "text": "Suite scene failed to start."

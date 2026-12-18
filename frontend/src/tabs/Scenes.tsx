@@ -351,6 +351,9 @@ export function Scenes() {
       {state.listener_error !== null && (
         <div className="banner error">{state.listener_error}</div>
       )}
+      {state.playback_error !== null && (
+        <div className="banner error">{state.playback_error}</div>
+      )}
 
       {/* ── Record a new scene ─────────────────────────────────────────── */}
       <div className="card">

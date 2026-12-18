@@ -528,6 +528,10 @@ pub struct Engine {
     /// "stop flag reset by the new play()" race).
     playback_gen: Arc<AtomicU64>,
     listener_error: Arc<Mutex<Option<String>>>,
+    /// Set when a playback's synthetic input fails to inject (see `play`), so a
+    /// replay that silently drops its events surfaces instead of looking like it
+    /// ran. Mirrors `listener_error`. Cleared at the start of each `play()`.
+    playback_error: Arc<Mutex<Option<String>>>,
     /// A global key (e.g. "F10") that starts/stops recording without
     /// needing vicebench focused — so you never have to alt-tab away
     /// from the game mid-drive to hit a button. `None` disables it. The
@@ -646,6 +650,7 @@ impl Engine {
             playback_active: Arc::new(AtomicBool::new(false)),
             playback_gen: Arc::new(AtomicU64::new(0)),
             listener_error,
+            playback_error: Arc::new(Mutex::new(None)),
             hotkey_name,
             hotkey_stopped,
             hotkey_started,
@@ -749,6 +754,14 @@ impl Engine {
             .clone()
     }
 
+    /// The last playback's injection failure, if any (see [`Self::playback_error`]).
+    pub fn playback_error(&self) -> Option<String> {
+        self.playback_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     /// Starts a recording, returning `false` if one is already in progress.
     /// Clearing the buffer and re-stamping the start time while recording is
     /// live would silently throw away everything captured so far, so the
@@ -841,6 +854,12 @@ impl Engine {
         let active = self.playback_active.clone();
         let gen_shared = self.playback_gen.clone();
         let events = macro_.events;
+        let playback_error_cb = self.playback_error.clone();
+        // Clear any error from a previous playback so this run starts clean.
+        *self
+            .playback_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
 
         match std::thread::Builder::new()
             .name("vicebench-input-player".into())
@@ -884,7 +903,18 @@ impl Engine {
                     &gen_shared,
                     &active,
                     |event_type| {
-                        let _ = rdev::simulate(&event_type);
+                        if let Err(e) = rdev::simulate(&event_type) {
+                            // Record only the first failure: a systemic problem
+                            // (no admin rights, secure input) fails every event,
+                            // so one message is enough and we don't lock per event.
+                            let mut slot =
+                                playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
+                            if slot.is_none() {
+                                *slot = Some(format!(
+                                    "Playback injection failed: {e:?} — the macro is replaying but its inputs aren't reaching the game. On Windows this usually means ViceBench needs to run as Administrator, or the game is blocking synthetic input."
+                                ));
+                            }
+                        }
                     },
                 );
             }) {
