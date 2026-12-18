@@ -202,3 +202,52 @@ fn hud_closed_turns_the_flag_off() {
     assert!(!state.hud_enabled);
     assert!(!app.lock().unwrap().hud_enabled);
 }
+
+#[test]
+fn toggle_hud_flag_self_heals_when_the_window_was_dismissed() {
+    let app = hermetic_app();
+    // No HUD window exists → the toggle means "open": the flag flips on and
+    // the persisted config comes back for the window builder.
+    app.lock().unwrap().hud_enabled = false;
+    let (enabled, cfg) = toggle_hud_flag_inner(&app, false).unwrap();
+    assert!(enabled);
+    assert_eq!(cfg.corner, crate::hud_config::HudCorner::default());
+    assert!(app.lock().unwrap().hud_enabled);
+    // The window exists → the toggle means "close": the flag flips off even
+    // though it was already true (the self-healing rule reads reality, not
+    // the flag).
+    let (enabled, _) = toggle_hud_flag_inner(&app, true).unwrap();
+    assert!(!enabled);
+    assert!(!app.lock().unwrap().hud_enabled);
+}
+
+#[test]
+fn hud_open_failure_rolls_the_flag_back_and_notifies() {
+    let app = hermetic_app();
+    app.lock().unwrap().hud_enabled = true;
+    let state = hud_open_failed_inner(&app, "duplicate window label").unwrap();
+    // The flag matches reality: no window exists, so it's off.
+    assert!(!state.hud_enabled);
+    assert!(!app.lock().unwrap().hud_enabled);
+    // The user is told why, so the next toggle retries from a clean state.
+    let message = state.message.expect("a failure message was set");
+    assert!(message.text.contains("duplicate window label"));
+}
+
+#[test]
+fn the_in_flight_marker_claims_once_and_releases_on_drop() {
+    let marker = HudToggleInFlight::new();
+    // First claim succeeds; a second one reports "already in flight" (the
+    // double-toggle no-op the re-entry guard exists for).
+    assert!(!marker.try_begin());
+    assert!(marker.try_begin());
+    // The drop guard releases the claim, so the `?` error paths can't leave
+    // the marker stuck (which would disable HUD toggling until restart).
+    {
+        let _in_flight = HudToggleGuard(&marker);
+        assert!(marker.try_begin()); // still claimed while the guard lives
+    }
+    assert!(!marker.try_begin()); // released by Drop
+    marker.release(); // idempotent
+    assert!(!marker.try_begin());
+}

@@ -1,12 +1,11 @@
 use super::*;
 
-use std::sync::atomic::Ordering;
-
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     app::MessageKind,
     app_config::AppConfig,
+    hud_config::HudConfig,
     runner::Runner,
     settings_ini::{self, Values},
 };
@@ -36,28 +35,53 @@ pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppStat
     set_plugin_overlay_inner(&app, on)
 }
 
+/// The state half of [`toggle_hud`]: applies the self-healing rule and hands
+/// back the flag + persisted HUD config the window work needs. Split out so
+/// the flag logic is testable without a Tauri runtime.
+pub(crate) fn toggle_hud_flag_inner(
+    app: &SharedApp,
+    hud_window_exists: bool,
+) -> Result<(bool, HudConfig), String> {
+    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    // Self-healing: if the window was dismissed through its own ✕ (the
+    // OS title bar, which can't run a command), treat the toggle as
+    // "open" again instead of desyncing the flag from reality.
+    guard.hud_enabled = !hud_window_exists;
+    Ok((guard.hud_enabled, guard.config.hud.clone()))
+}
+
+/// The rollback half of [`toggle_hud`]: the HUD window build failed, so put
+/// the flag back to "off" (matching reality — no window exists) and tell the
+/// user, rather than leaving `hud_enabled = true` pointing at a window that
+/// never appeared. Split out so the rollback is testable without a Tauri
+/// runtime.
+pub(crate) fn hud_open_failed_inner(app: &SharedApp, err: &str) -> Result<AppState, String> {
+    mutate(app, |a| {
+        a.hud_enabled = false;
+        a.notify(
+            format!("Couldn't open the HUD window: {err}"),
+            MessageKind::Error,
+        );
+    })
+}
+
 /// Opens or closes the small always-on-top HUD window. Created on demand
 /// (the old egui version showed a second viewport the same way); the HUD
-/// page listens to the same "telemetry" events as the main window.
+/// page listens to the same "telemetry" events as the main window. The flag
+/// flip and the build-failure rollback live in the `_inner` helpers above so
+/// they're unit-tested; only the window building itself needs the runtime.
 #[tauri::command]
 pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
     let app = handle.state::<SharedApp>().inner().clone();
-    if HUD_TOGGLE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+    if HUD_TOGGLE_IN_FLIGHT.try_begin() {
         // A toggle is already building/closing the window — this one is a
         // no-op; return the current snapshot so the caller stays in sync.
         let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     }
-    let _in_flight = HudToggleGuard;
-    let (enabled, hud_cfg) = {
-        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
-        // Self-healing: if the window was dismissed through its own ✕ (the
-        // OS title bar, which can't run a command), treat the toggle as
-        // "open" again instead of desyncing the flag from reality.
-        let exists = handle.get_webview_window("hud").is_some();
-        guard.hud_enabled = !exists;
-        (guard.hud_enabled, guard.config.hud.clone())
-    };
+    let _in_flight = HudToggleGuard(&HUD_TOGGLE_IN_FLIGHT);
+    let (enabled, hud_cfg) =
+        toggle_hud_flag_inner(&app, handle.get_webview_window("hud").is_some())?;
     let scale = hud_cfg.scale.clamp(
         crate::hud_config::HUD_SCALE_MIN,
         crate::hud_config::HUD_SCALE_MAX,
@@ -95,17 +119,7 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
             .transparent(true)
             .no_redirection_bitmap(true);
             if let Err(e) = builder.build() {
-                // Opening failed: roll the flag back so it matches reality (no
-                // window exists) and tell the user, rather than leaving
-                // `hud_enabled = true` pointing at a window that never appeared.
-                // Rolling back (not just notifying) keeps the snapshot honest —
-                // the next toggle then retries from a clean "off" state.
-                let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
-                guard.hud_enabled = false;
-                guard.notify(
-                    format!("Couldn't open the HUD window: {e}"),
-                    MessageKind::Error,
-                );
+                hud_open_failed_inner(&app, &e.to_string())?;
             } else if let Some(win) = handle.get_webview_window("hud") {
                 apply_hud_geometry(&win, &hud_cfg);
             }

@@ -565,16 +565,37 @@ fn apply_hud_geometry(win: &tauri::WebviewWindow, hud: &HudConfig) {
 /// double-click) can interleave — both see "no window exists" and both try
 /// to build, the second failing on the duplicate label and rolling
 /// `hud_enabled` back to false while the first window is actually open. The
-/// flag makes the second caller a no-op that just returns the current state.
-static HUD_TOGGLE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+/// marker makes the second caller a no-op that just returns the current
+/// state. Split into a struct (rather than a bare `AtomicBool`) so the
+/// claim/release semantics are unit-testable without a Tauri runtime.
+pub(crate) struct HudToggleInFlight(AtomicBool);
 
-/// Releases `HUD_TOGGLE_IN_FLIGHT` when the toggle finishes — a Drop guard
+impl HudToggleInFlight {
+    pub(crate) const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    /// Claims the marker; `true` means a toggle was already in flight, so
+    /// the caller must no-op.
+    pub(crate) fn try_begin(&self) -> bool {
+        self.0.swap(true, Ordering::AcqRel)
+    }
+
+    /// Releases the claim.
+    pub(crate) fn release(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+static HUD_TOGGLE_IN_FLIGHT: HudToggleInFlight = HudToggleInFlight::new();
+
+/// Releases the in-flight marker when the toggle finishes — a Drop guard
 /// so the `?` error paths can't leave the flag stuck (which would disable
 /// HUD toggling until restart).
-struct HudToggleGuard;
-impl Drop for HudToggleGuard {
+pub(crate) struct HudToggleGuard<'a>(&'a HudToggleInFlight);
+impl Drop for HudToggleGuard<'_> {
     fn drop(&mut self) {
-        HUD_TOGGLE_IN_FLIGHT.store(false, Ordering::Release);
+        self.0.release();
     }
 }
 
