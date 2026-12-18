@@ -359,17 +359,19 @@ pub async fn export_all_csv_dialog(app: AppHandle) -> Result<AppState, String> {
         let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
-    mutate(
-        &state,
-        |a| match crate::run_record::RunStore::export_all_csv(
-            &a.history,
-            std::path::Path::new(&file),
-        ) {
-            Ok(()) => a.notify(format!("Every run exported to {file}"), MessageKind::Info),
-            Err(e) => a.notify(
-                format!("Couldn't export the CSV: {e:#}"),
-                MessageKind::Error,
-            ),
-        },
-    )
+    // Phase 1 (locked): clone the history handle (an Arc, so this is cheap)
+    // and release — writing a CSV row per run under the lock would freeze
+    // telemetry and every other command for however long History has grown
+    // to, same reasoning as `get_run_detail_inner` (B-3).
+    let history = extract(&state, |a| a.history.clone())?;
+    // Phase 2 (UNLOCKED): the actual CSV write.
+    let result = crate::run_record::RunStore::export_all_csv(&history, std::path::Path::new(&file));
+    // Phase 3 (re-locked via `mutate`): just the notify.
+    mutate(&state, |a| match &result {
+        Ok(()) => a.notify(format!("Every run exported to {file}"), MessageKind::Info),
+        Err(e) => a.notify(
+            format!("Couldn't export the CSV: {e:#}"),
+            MessageKind::Error,
+        ),
+    })
 }
