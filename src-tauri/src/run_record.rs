@@ -7,7 +7,11 @@
 //!
 //! `run.json` alone is enough to list and compare runs in History; the
 //! CSVs are loaded only when a run's full frame graph is opened, so
-//! History stays fast even with a long run history.
+//! History stays fast even with a long run history. Saves and imports
+//! commit `run.json` LAST — after both CSVs land atomically — so an
+//! interrupted write never leaves a listed run with missing or partial
+//! CSVs; the interrupted folder simply has no `run.json` and stays
+//! unlisted.
 
 use std::path::{Path, PathBuf};
 
@@ -219,6 +223,11 @@ impl RunStore {
         Ok(self.root.join(id))
     }
 
+    /// Persists a finished run. Both CSVs are staged and renamed into place
+    /// first; `run.json` — the file History lists runs by — is committed
+    /// LAST, so an interrupted save leaves a folder with no `run.json`
+    /// (unlisted, inert) rather than a listed run whose frame graph is
+    /// missing or half-written.
     pub fn save(
         &self,
         record: &RunRecord,
@@ -228,22 +237,13 @@ impl RunStore {
         let dir = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
+        write_atomic(&dir.join("samples.csv"), &csv_bytes(samples)?)?;
+        write_atomic(&dir.join("hitches.csv"), &csv_bytes(hitches)?)?;
+
         write_atomic(
             &dir.join("run.json"),
             serde_json::to_string_pretty(record)?.as_bytes(),
         )?;
-
-        let mut samples_csv = csv::Writer::from_path(dir.join("samples.csv"))?;
-        for s in samples {
-            samples_csv.serialize(s)?;
-        }
-        samples_csv.flush()?;
-
-        let mut hitches_csv = csv::Writer::from_path(dir.join("hitches.csv"))?;
-        for h in hitches {
-            hitches_csv.serialize(h)?;
-        }
-        hitches_csv.flush()?;
 
         Ok(dir)
     }
@@ -310,16 +310,22 @@ impl RunStore {
         }
         let dest = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dest)?;
+        // CSVs land first (atomic), `run.json` last — same ordering as
+        // [`Self::save`]: an interrupted import leaves a folder with no
+        // `run.json` (unlisted) rather than a listed run with half-copied
+        // CSVs.
+        for file in ["samples.csv", "hitches.csv"] {
+            let from = src_dir.join(file);
+            if from.is_file() {
+                let bytes = std::fs::read(&from).with_context(|| format!("reading {file}"))?;
+                write_atomic(&dest.join(file), &bytes)
+                    .with_context(|| format!("copying {file}"))?;
+            }
+        }
         write_atomic(
             &dest.join("run.json"),
             serde_json::to_string_pretty(&record)?.as_bytes(),
         )?;
-        for file in ["samples.csv", "hitches.csv"] {
-            let from = src_dir.join(file);
-            if from.is_file() {
-                std::fs::copy(&from, dest.join(file)).with_context(|| format!("copying {file}"))?;
-            }
-        }
         Ok(record.id)
     }
 
@@ -357,96 +363,116 @@ impl RunStore {
     /// Every run in history as one flat CSV — one row per run, covering
     /// hardware, build, scene and every stat — for people who'd rather
     /// pivot/chart the community data themselves in a spreadsheet than
-    /// use the in-app Compare view.
+    /// use the in-app Compare view. Staged into a sibling temp and renamed
+    /// over the destination, so a failed export leaves any existing file
+    /// at `dest_file` intact instead of a truncated one.
     pub fn export_all_csv(history: &[RunRecord], dest_file: &Path) -> Result<()> {
-        let mut writer = csv::Writer::from_path(dest_file)
-            .with_context(|| format!("creating {}", dest_file.display()))?;
-        writer.write_record([
-            "id",
-            "scene_name",
-            "scene_starting_checkpoint",
-            "scene_requires_mods",
-            "scene_macro_hash",
-            "runner",
-            "started_at",
-            "duration_s",
-            "build",
-            "build_dirty",
-            "driver_version",
-            "cpu_name",
-            "gpu_name",
-            "gpu_vram_total_mb",
-            "ram_total_mb",
-            "os",
-            "avg_fps",
-            "min_fps",
-            "max_fps",
-            "low_1pct_fps",
-            "low_0_1pct_fps",
-            "frame_ms_p50",
-            "frame_ms_p95",
-            "frame_ms_p99",
-            "avg_cpu_process_percent",
-            "peak_cpu_process_percent",
-            "avg_cpu_system_percent",
-            "avg_vram_mb",
-            "peak_vram_mb",
-            "avg_ram_process_mb",
-            "peak_ram_process_mb",
-            "hitch_count",
-            "hitch_total_extra_ms",
-            "worst_hitch_ms",
-        ])?;
-        for r in history {
+        let mut buf = Vec::new();
+        {
+            let mut writer = csv::Writer::from_writer(&mut buf);
             writer.write_record([
-                r.id.clone(),
-                r.scene_name.clone(),
-                r.scene_starting_checkpoint.clone(),
-                r.scene_requires_mods.join("; "),
-                r.scene_macro_hash.clone(),
-                // The serde wire token (Runner is `#[serde(rename_all =
-                // "lowercase")`), so the CSV matches what run.json stores.
-                r.runner
-                    .map(|x| match x {
-                        crate::runner::Runner::Vodka => "vodka",
-                        crate::runner::Runner::LarpMoreBetter => "larpmorebetter",
-                        crate::runner::Runner::LarpCity => "larpcity",
-                    })
-                    .unwrap_or_default()
-                    .to_string(),
-                r.started_at.clone(),
-                r.stats.duration_s.to_string(),
-                r.build.short(),
-                r.build.git_dirty.to_string(),
-                r.driver_version.clone().unwrap_or_default(),
-                r.hardware.cpu_name.clone(),
-                r.hardware.gpu_name.clone(),
-                format!("{:.0}", r.hardware.gpu_vram_total_mb),
-                format!("{:.0}", r.hardware.ram_total_mb),
-                r.hardware.os.clone(),
-                format!("{:.2}", r.stats.avg_fps),
-                format!("{:.2}", r.stats.min_fps),
-                format!("{:.2}", r.stats.max_fps),
-                format!("{:.2}", r.stats.low_1pct_fps),
-                format!("{:.2}", r.stats.low_0_1pct_fps),
-                format!("{:.2}", r.stats.frame_ms_p50),
-                format!("{:.2}", r.stats.frame_ms_p95),
-                format!("{:.2}", r.stats.frame_ms_p99),
-                format!("{:.1}", r.stats.avg_cpu_process_percent),
-                format!("{:.1}", r.stats.peak_cpu_process_percent),
-                format!("{:.1}", r.stats.avg_cpu_system_percent),
-                format!("{:.0}", r.stats.avg_vram_mb),
-                format!("{:.0}", r.stats.peak_vram_mb),
-                format!("{:.0}", r.stats.avg_ram_process_mb),
-                format!("{:.0}", r.stats.peak_ram_process_mb),
-                r.stats.hitch_count.to_string(),
-                format!("{:.1}", r.stats.hitch_total_extra_ms),
-                format!("{:.1}", r.stats.worst_hitch_ms),
+                "id",
+                "scene_name",
+                "scene_starting_checkpoint",
+                "scene_requires_mods",
+                "scene_macro_hash",
+                "runner",
+                "started_at",
+                "duration_s",
+                "build",
+                "build_dirty",
+                "driver_version",
+                "cpu_name",
+                "gpu_name",
+                "gpu_vram_total_mb",
+                "ram_total_mb",
+                "os",
+                "avg_fps",
+                "min_fps",
+                "max_fps",
+                "low_1pct_fps",
+                "low_0_1pct_fps",
+                "frame_ms_p50",
+                "frame_ms_p95",
+                "frame_ms_p99",
+                "avg_cpu_process_percent",
+                "peak_cpu_process_percent",
+                "avg_cpu_system_percent",
+                "avg_vram_mb",
+                "peak_vram_mb",
+                "avg_ram_process_mb",
+                "peak_ram_process_mb",
+                "hitch_count",
+                "hitch_total_extra_ms",
+                "worst_hitch_ms",
             ])?;
+            for r in history {
+                writer.write_record([
+                    r.id.clone(),
+                    r.scene_name.clone(),
+                    r.scene_starting_checkpoint.clone(),
+                    r.scene_requires_mods.join("; "),
+                    r.scene_macro_hash.clone(),
+                    // The serde wire token (Runner is `#[serde(rename_all =
+                    // "lowercase")`), so the CSV matches what run.json stores.
+                    r.runner
+                        .map(|x| match x {
+                            crate::runner::Runner::Vodka => "vodka",
+                            crate::runner::Runner::LarpMoreBetter => "larpmorebetter",
+                            crate::runner::Runner::LarpCity => "larpcity",
+                        })
+                        .unwrap_or_default()
+                        .to_string(),
+                    r.started_at.clone(),
+                    r.stats.duration_s.to_string(),
+                    r.build.short(),
+                    r.build.git_dirty.to_string(),
+                    r.driver_version.clone().unwrap_or_default(),
+                    r.hardware.cpu_name.clone(),
+                    r.hardware.gpu_name.clone(),
+                    format!("{:.0}", r.hardware.gpu_vram_total_mb),
+                    format!("{:.0}", r.hardware.ram_total_mb),
+                    r.hardware.os.clone(),
+                    format!("{:.2}", r.stats.avg_fps),
+                    format!("{:.2}", r.stats.min_fps),
+                    format!("{:.2}", r.stats.max_fps),
+                    format!("{:.2}", r.stats.low_1pct_fps),
+                    format!("{:.2}", r.stats.low_0_1pct_fps),
+                    format!("{:.2}", r.stats.frame_ms_p50),
+                    format!("{:.2}", r.stats.frame_ms_p95),
+                    format!("{:.2}", r.stats.frame_ms_p99),
+                    format!("{:.1}", r.stats.avg_cpu_process_percent),
+                    format!("{:.1}", r.stats.peak_cpu_process_percent),
+                    format!("{:.1}", r.stats.avg_cpu_system_percent),
+                    format!("{:.0}", r.stats.avg_vram_mb),
+                    format!("{:.0}", r.stats.peak_vram_mb),
+                    format!("{:.0}", r.stats.avg_ram_process_mb),
+                    format!("{:.0}", r.stats.peak_ram_process_mb),
+                    r.stats.hitch_count.to_string(),
+                    format!("{:.1}", r.stats.hitch_total_extra_ms),
+                    format!("{:.1}", r.stats.worst_hitch_ms),
+                ])?;
+            }
+            writer.flush()?;
         }
-        writer.flush()?;
-        Ok(())
+        write_atomic(dest_file, &buf)
     }
+}
+
+/// Serializes rows to CSV bytes in memory (same writer defaults as
+/// `csv::Writer::from_path`, so the bytes are identical) so they can go
+/// through [`write_atomic`] instead of truncating the target directly.
+fn csv_bytes<T: serde::Serialize>(rows: &[T]) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    let mut writer = csv::Writer::from_writer(&mut buf);
+    for row in rows {
+        writer.serialize(row)?;
+    }
+    writer.flush()?;
+    // End the borrow on `buf` before moving it out — `Writer`'s Drop may
+    // touch the borrowed sink.
+    drop(writer);
+    Ok(buf)
 }
 
 /// The slug rule, shared with the demo fake backend (`runIdSlug` in
@@ -703,6 +729,107 @@ mod tests {
         assert_eq!(dir, dir2);
         assert!(run_json.exists());
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An interrupted save must never leave a LISTED run with missing or
+    /// partial CSVs: `run.json` — the file History lists runs by — is
+    /// committed LAST, after both CSVs land atomically. Blocking either CSV's
+    /// staging temp with a directory makes that write fail; the run must then
+    /// be absent from `list()` (no `run.json` committed), not present with a
+    /// broken frame graph.
+    #[test]
+    fn run_store_save_commits_run_json_last() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let record = sample_record();
+
+        // Case 1: the samples.csv temp is blocked by a directory — the save
+        // must fail before hitches.csv and run.json are touched.
+        let root = std::env::temp_dir().join(format!(
+            "vicebench-run-csv-order-a-{n}-{}",
+            std::process::id()
+        ));
+        let store = RunStore::new(root.clone());
+        let dir = store.run_dir(&record.id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir(dir.join("samples.csv.tmp")).unwrap();
+
+        let result = store.save(&record, &[snapshot(0, 60.0, 16.6)], &[]);
+        assert!(
+            result.is_err(),
+            "save must fail when samples.csv cannot be staged"
+        );
+        assert!(
+            !dir.join("run.json").exists(),
+            "run.json must not be committed before the CSVs land"
+        );
+        assert!(
+            !dir.join("samples.csv").exists(),
+            "no partial samples.csv may exist"
+        );
+        assert!(
+            !dir.join("hitches.csv").exists(),
+            "hitches.csv must not be written yet"
+        );
+        assert!(
+            store.list().is_empty(),
+            "the interrupted run must not appear in History"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+
+        // Case 2: samples.csv stages fine but hitches.csv is blocked —
+        // run.json still must not be committed.
+        let root = std::env::temp_dir().join(format!(
+            "vicebench-run-csv-order-b-{n}-{}",
+            std::process::id()
+        ));
+        let store = RunStore::new(root.clone());
+        let dir = store.run_dir(&record.id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir(dir.join("hitches.csv.tmp")).unwrap();
+
+        let result = store.save(&record, &[snapshot(0, 60.0, 16.6)], &[]);
+        assert!(
+            result.is_err(),
+            "save must fail when hitches.csv cannot be staged"
+        );
+        assert!(
+            !dir.join("run.json").exists(),
+            "run.json must not be committed before the CSVs land"
+        );
+        assert!(
+            store.list().is_empty(),
+            "the interrupted run must not appear in History"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A failed export must not destroy a previous export at the destination:
+    /// the CSV is staged into a sibling temp and renamed over the target, so
+    /// a mid-write failure leaves the old file's bytes intact.
+    #[test]
+    fn export_all_csv_keeps_existing_file_on_failure() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-export-csv-{n}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let dest = root.join("history.csv");
+        std::fs::write(&dest, b"previous export bytes").unwrap();
+        // Block the staging temp with a directory so the atomic write fails.
+        std::fs::create_dir(root.join("history.csv.tmp")).unwrap();
+
+        let result = RunStore::export_all_csv(&[sample_record()], &dest);
+        assert!(
+            result.is_err(),
+            "export must fail when the temp cannot be staged"
+        );
+        assert_eq!(
+            std::fs::read(&dest).unwrap(),
+            b"previous export bytes",
+            "the previous export must survive a failed export"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
