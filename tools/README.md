@@ -4,9 +4,11 @@ Scripts that regenerate every committed image under `assets/screenshots/`, plus
 tooling for the vendored settings registries (on-demand drift check, automated
 re-sync, weekly CI), the app version (one-command bump across all six version
 spots), the generated frontend API (scrape the Rust command surface, emit the
-invoke wrappers + wire types), and a dependency-free smoke test that launches
-the built app and checks it stays alive and opens its window. A clean clone can
-produce identical assets without any temp-dir leftovers.
+invoke wrappers + wire types), a dependency-free smoke test that launches the
+built app and checks it stays alive and opens its window, and a rehearsal
+harness that exercises the whole benchmark pipeline against a stub layer when
+the game isn't installed. A clean clone can produce identical assets without
+any temp-dir leftovers.
 
 ## Prerequisites
 
@@ -16,10 +18,11 @@ produce identical assets without any temp-dir leftovers.
 
 Only the capture scripts need the above. The vendor-sync, version-bump, API
 codegen, and smoke-test scripts (`check-vendor-sync.mjs`, `sync-vendor.mjs`,
-`bump-version.mjs`, `gen-api.mjs`, `smoke-app.mjs`, and the vendor scripts'
-shared `vendor-sources.mjs`) are plain Node with no dependencies — they run
-straight from a clean clone with no `npm install`. `tools/`'s single dependency
-is `puppeteer-core`, used only by the capture scripts.
+`bump-version.mjs`, `gen-api.mjs`, `smoke-app.mjs`, `rehearsal.mjs`, and the
+vendor scripts' shared `vendor-sources.mjs`) are plain Node with no
+dependencies — they run straight from a clean clone with no `npm install`.
+`tools/`'s single dependency is `puppeteer-core`, used only by the capture
+scripts.
 
 ## Scripts
 
@@ -232,8 +235,33 @@ window handle, and `taskkill /T` to reap the process tree.
 
 Exit codes: `0` passed (alive + window, then killed cleanly); `1` a check failed
 (crashed before the settle window, never opened a window, or wouldn't die); `2`
-bad usage (the executable path is missing or not a file). It is not currently a
-CI step — run it locally after any build.
+bad usage (the executable path is missing or not a file). CI runs it against
+the release exe before uploading the installers (`build-app.yml`), so a broken
+startup fails the build instead of shipping.
+
+## Rehearsal harness
+
+`rehearsal.mjs` runs the shipped app against `stub-layer/`, a small standalone
+Rust crate that stands in for the game layer: a process under the configured
+`target_exe` name, a window whose caption carries the live-stats suffix, and a
+file-protocol plugin responder. It builds the stub if needed, stands up a fake
+VODKA world in a temp dir, launches both, and checks via Windows UI Automation
+that the UI renders "Monitor Attached — Window Found" — the whole chain from
+config load to the frontend. The headless half lives in
+`src-tauri/tests/rehearsal.rs` (detect → run → save → history → A/B) and runs
+with `cargo test`; the stub's own logic is unit-tested in `tools/stub-layer/`.
+See `docs/rehearsal.md` for the contracts it pins and the drift table.
+
+```powershell
+node tools/rehearsal.mjs                          # default: src-tauri/target/debug/vicebench.exe
+node tools/rehearsal.mjs path\to\vicebench.exe    # any build
+```
+
+Exit codes: `0` passed (boot + window + attach signal, cleaned up); `1` a check
+failed (stub build, launch, crash, no window, no attach); `2` bad usage (the
+executable path is missing or not a file). CI runs both halves in
+`build-app.yml` — the stub's tests and `--locked` build before the Rust tests,
+and the driver against the release exe after the app smoke test.
 
 ## Test coverage
 

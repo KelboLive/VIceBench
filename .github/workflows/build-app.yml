@@ -12,13 +12,18 @@ name: Build vicebench.exe
 # The path filters cover everything under src-tauri/ — not just src/ — because
 # the build also consumes Cargo.toml/lock, build.rs, tauri.conf.json,
 # capabilities/, icons/, and the embedded data/vehicles.txt (pulled in with
-# include_str!), so a change to any of those must trigger a rebuild. Quality
-# gates run before bundling so regressions fail fast: `node tools/gen-api.mjs
+# include_str!), so a change to any of those must trigger a rebuild. The
+# rehearsal harness is watched too: a change under tools/stub-layer/ or to
+# tools/rehearsal.mjs triggers the build, because the stub stands in for the
+# game layer and its own tests pin the same contracts (docs/rehearsal.md).
+# Quality gates run before bundling so regressions fail fast: `node tools/gen-api.mjs
 # --check` (the generated frontend API matches the Rust command surface),
 # `cargo fmt --check` (rustfmt-clean tree, vendor files skipped), `cargo clippy
 # --all-targets -- -D warnings` (zero clippy findings), `npm run lint`
 # (ESLint), and `npm test` (vitest); Rust tests then run before bundling so a
-# test regression fails the build, not just the link.
+# test regression fails the build, not just the link. After bundling, the app
+# smoke test and the rehearsal driver both run against the release exe, so a
+# boot or attach regression fails the build before the installers upload.
 #
 # Reproducibility: the Rust toolchain is pinned by src-tauri/rust-toolchain.toml
 # (CI installs exactly that version), and every cargo step runs with --locked
@@ -36,12 +41,16 @@ on:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/stub-layer/**"
+      - "tools/rehearsal.mjs"
       - ".github/workflows/build-app.yml"
   pull_request:
     paths:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/stub-layer/**"
+      - "tools/rehearsal.mjs"
       - ".github/workflows/build-app.yml"
   release:
     types: [published]
@@ -109,7 +118,11 @@ jobs:
       - name: Cache Rust build artifacts and cargo binaries
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          # Two cargo workspaces: the app, and the standalone stub crate the
+          # rehearsal harness builds and runs.
+          workspaces: |
+            src-tauri
+            tools/stub-layer
 
       # Fail fast if Cargo.lock is stale (a dependency changed without committing
       # the lockfile): later cargo steps run with --locked and would refuse to
@@ -185,6 +198,18 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      # The rehearsal harness (docs/rehearsal.md): the stub crate stands in for
+      # the game layer, so its own tests run and its binary is built with
+      # --locked BEFORE the Rust tests — src-tauri/tests/rehearsal.rs drives the
+      # real pipeline against it and reuses the built exe instead of invoking
+      # cargo itself. Run from src-tauri/ so rust-toolchain.toml pins the
+      # toolchain (the stub crate has no toolchain file of its own).
+      - name: Stub layer tests and build (rehearsal harness)
+        working-directory: src-tauri
+        run: |
+          cargo test --locked --manifest-path ../tools/stub-layer/Cargo.toml
+          cargo build --locked --manifest-path ../tools/stub-layer/Cargo.toml
+
       - name: Run Rust tests
         working-directory: src-tauri
         run: cargo test --locked
@@ -226,6 +251,17 @@ jobs:
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           if (-not $setup) { Write-Host '::error::no NSIS setup exe found under src-tauri/target/release/bundle/nsis/'; exit 1 }
           node tools/smoke-app.mjs src-tauri/target/release/vicebench.exe $setup.FullName
+
+      # The shipped-binary half of the rehearsal harness: launches a stub
+      # process under the configured target name with a fake VODKA world, then
+      # checks via UI Automation that the UI renders "Monitor Attached — Window
+      # Found" — proving config load → process watch → window-caption source →
+      # frontend against the real exe. The stub exe was built above; the script
+      # builds it only if missing. Exit 2 means the exe path moved — fix the
+      # path below, don't delete the step.
+      - name: Rehearsal (stub attach through the shipped exe)
+        timeout-minutes: 5
+        run: node tools/rehearsal.mjs src-tauri/target/release/vicebench.exe
 
       - name: Upload ViceBench installers
         uses: actions/upload-artifact@v4

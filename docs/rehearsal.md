@@ -69,7 +69,8 @@ fake `launcher-config.json`'s `dataDir` → `7952987A\settings.ini`, and that
 the run's stats are the real harmonic-mean computation.
 
 The test builds the stub itself if it isn't built yet — a missing stub is a
-loud failure, never a silently skipped rehearsal. It stands up its own temp
+loud failure, never a silently skipped rehearsal (CI pre-builds it with
+`--locked`, so the lockfile is enforced there). It stands up its own temp
 dirs and kills the stub when done; nothing persists.
 
 ### 2. The shipped binary — `tools/rehearsal.mjs`
@@ -122,5 +123,9 @@ drift into a test failure you see before the game does.
   Win32.
 - `tools/stub-layer/target/` is gitignored; the stub is a build artifact, not
   a committed binary.
-- The rehearsal test and driver are not CI steps today — run them locally
-  after any change to the contracts, the stub, or the telemetry path.
+- CI runs both halves in `.github/workflows/build-app.yml` (Windows): the stub
+  crate's own tests and `--locked` build run before `cargo test --locked`
+  (which includes the integration test), and the driver runs against the
+  release exe after the app smoke test. Changes under `tools/stub-layer/` or
+  to `tools/rehearsal.mjs` trigger that workflow, so stub-side drift can't
+  slip through on a path the build doesn't watch.
