@@ -11,7 +11,11 @@
 // This is deliberately a narrow, regex-based lint for that one class of
 // bug — not a general GitHub Actions expression evaluator. It:
 //   1. scans every `.github/workflows/*.yml` file,
-//   2. finds each single-line `if:` step condition,
+//   2. finds each single-line `if:` *step* condition — one indented deeper
+//      than the nearest preceding `steps:` key, so a *job*-level `if:` (which
+//      has no "skip after a prior step failed" default to replace, since a
+//      job with no `needs:` isn't gated on anything to begin with) isn't
+//      flagged,
 //   3. flags one that mentions `event_name` without also calling
 //      success()/failure()/always().
 //
@@ -35,9 +39,17 @@ function checkFile(file) {
   const lines = text.split(/\r?\n/);
   const violations = [];
   let lastStepName = null;
+  let stepsIndent = null; // indent of the nearest preceding `steps:` key
 
   lines.forEach((raw, i) => {
     const lineNo = i + 1;
+    const indent = raw.length - raw.trimStart().length;
+
+    if (/^\s*steps:\s*$/.test(raw)) {
+      stepsIndent = indent;
+      return;
+    }
+
     const nameMatch = /^\s*-\s*name:\s*(.+)$/.exec(raw);
     if (nameMatch) {
       lastStepName = nameMatch[1].trim();
@@ -46,6 +58,9 @@ function checkFile(file) {
 
     const ifMatch = /^\s*if:\s*(.+)$/.exec(raw);
     if (!ifMatch) return;
+    // A job-level `if:` sits at the same indent as `steps:`/`runs-on:`, not
+    // nested inside a step — skip it, it's not the bug class this checks.
+    if (stepsIndent === null || indent <= stepsIndent) return;
     const cond = ifMatch[1].trim();
 
     // This checker only understands a condition that fits on one line (every

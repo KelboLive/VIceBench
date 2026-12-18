@@ -8,12 +8,32 @@ name: Vendor sync check
 # The sync job below also regenerates the frontend registry-snapshot fixture
 # (frontend/src/test-vectors/registry-snapshot.json) after re-syncing, so its
 # PR carries both the vendored registries and the snapshot derived from them.
-# This is a scheduled/visibility job, NOT a required PR check — it never
-# blocks merges; a red run just means someone needs to re-sync manually.
+# The scheduled run above is a visibility job, NOT a required PR check — it
+# never blocks merges; a red run just means someone needs to re-sync manually
+# (real upstream drift isn't something the PR author can fix). The push/
+# pull_request trigger below is different: it only fires on a change to the
+# sync tooling itself (or the vendor directory it diffs), so a bug in
+# tools/sync-vendor.mjs / tools/check-vendor-sync.mjs gets caught on the PR
+# that introduced it instead of waiting up to a week for the next Monday
+# cron run — that run can reasonably be a required/blocking check. It only
+# runs the lightweight `vendor-sync` job (the diff-and-report one); `sync`
+# (which force-pushes a branch and opens a PR) stays schedule/dispatch-only
+# below, so an arbitrary push or PR can't trigger it.
 
 on:
   schedule:
     - cron: '0 12 * * 1' # Mondays at 12:00 UTC
+  push:
+    branches: [main]
+    paths:
+      - "tools/sync-vendor.mjs"
+      - "tools/check-vendor-sync.mjs"
+      - "src-tauri/src/vendor/**"
+  pull_request:
+    paths:
+      - "tools/sync-vendor.mjs"
+      - "tools/check-vendor-sync.mjs"
+      - "src-tauri/src/vendor/**"
   workflow_dispatch:
 
 concurrency:
@@ -36,6 +56,13 @@ jobs:
         run: node tools/check-vendor-sync.mjs
 
   sync:
+    # schedule/workflow_dispatch only — never push/pull_request. This job
+    # force-pushes a branch and opens a PR with `contents: write` +
+    # `pull-requests: write`; the push/pull_request trigger above exists
+    # only to validate the sync tooling's own correctness (via the
+    # `vendor-sync` job), never to let an arbitrary push or PR (including
+    # from a fork) drive this one.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # The snapshot writer compiles the Tauri crate, and generate_context!
     # embeds frontend/dist at compile time (untracked), so this job mirrors
     # build-app.yml's runner and builds the frontend before cargo test.
