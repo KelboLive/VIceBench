@@ -132,7 +132,13 @@ jobs:
           Write-Host "::warning::$msg"
 
       - name: Attach to release
-        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        # `success()` is required here, not implied: supplying any `if:` of
+        # our own replaces GitHub Actions' default "skip after a prior
+        # failure" behavior rather than ANDing with it. Without it, a
+        # checksum mismatch in the step above (which exits 1 on release/
+        # dispatch runs) wouldn't stop this step from uploading the
+        # mismatched .asi anyway.
+        if: success() && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

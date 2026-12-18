@@ -237,7 +237,15 @@ jobs:
           if-no-files-found: error
 
       - name: Attach to release
-        if: github.event_name == 'release'
+        # `success()` is required here, not implied: supplying any `if:` of
+        # our own replaces GitHub Actions' default "skip after a prior
+        # failure" behavior rather than ANDing with it. Without it, a failed
+        # smoke test above (exe crash, missing window, broken bootstrap IPC,
+        # or a bad installer round-trip) wouldn't stop this step from
+        # uploading the already-built installers to the release anyway —
+        # and "Mark release as failed" below would then falsely claim they
+        # were never attached.
+        if: success() && github.event_name == 'release'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
