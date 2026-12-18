@@ -6,7 +6,7 @@
  * frame-time graph, and the hitch timeline. Only existing globals.css
  * classes; no native <select>.
  */
-import { useCallback, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactElement } from 'react';
 import { api, type AppState } from '../lib/api';
 import { fmtMmSs, mbToGb } from '../lib/format';
 import { useStore } from '../state';
@@ -110,6 +110,55 @@ export function Dashboard(): ReactElement | null {
     [applyState, pushToast],
   );
 
+  // ── Stat-tile series (from the rolling buffer) ─────────────────────────
+  // Memoized: the dashboard re-renders on every live batch (10 Hz), but these
+  // only need to be rebuilt when the underlying samples/hitches actually
+  // change — not on every unrelated re-render (e.g. a busy/draft state flip).
+  const fpsSeries = useMemo(() => samples.map(s => s.fps), [samples]);
+  const cpuSeries = useMemo(() => samples.map(s => s.cpu_process_percent), [samples]);
+  const vramSeries = useMemo(() => samples.map(s => s.vram_used_mb), [samples]);
+  const ramSeries = useMemo(() => samples.map(s => s.ram_system_used_mb), [samples]);
+
+  // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
+  // Computed over the rolling ≤600-sample buffer (the live tile's data source),
+  // so this is the RECENT window, not the whole run — the whole-run figure is
+  // only available at run-end (Stats::compute → History). Hence the "(recent)"
+  // label rather than "(session)".
+  const low1pct = useMemo(() => {
+    if (fpsSeries.length === 0) return 0;
+    const sorted = [...fpsSeries].sort((a, b) => a - b);
+    const n = Math.max(1, Math.ceil(sorted.length * 0.01));
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += sorted[i];
+    return sum / n;
+  }, [fpsSeries]);
+
+  // Median frame time — the hitch severity baseline (0 when no samples).
+  const median = useMemo(() => {
+    if (samples.length === 0) return 0;
+    const sorted = samples.map(s => s.frame_ms).sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }, [samples]);
+
+  // Severity split must match HitchTimeline: severe > 1.5×mult×median,
+  // minor > mult×median (mult = the configured hitch multiplier). `state` may
+  // still be null here (the hooks above must run unconditionally, before the
+  // `state === null` early return below), so this falls back to the backend's
+  // own default multiplier — its value is never shown in that case anyway.
+  const mult = state?.config.hitch_multiplier ?? 2;
+  const { minorCount, severeCount, worstMs } = useMemo(() => {
+    let minor = 0;
+    let severe = 0;
+    let worst = 0;
+    for (const h of hitches) {
+      if (h.frame_ms > median * mult * 1.5) severe++;
+      else if (h.frame_ms > median * mult) minor++;
+      if (h.frame_ms > worst) worst = h.frame_ms;
+    }
+    return { minorCount: minor, severeCount: severe, worstMs: worst };
+  }, [hitches, median, mult]);
+
   if (state === null) return null;
 
   const runStatus = live?.run ?? state.run;
@@ -122,46 +171,6 @@ export function Dashboard(): ReactElement | null {
   const latest = live?.latest ?? null;
 
   const selectedScene = state.selected_scene === null ? null : state.scenes[state.selected_scene] ?? null;
-
-  // ── Stat-tile series (from the rolling buffer) ─────────────────────────
-  const fpsSeries = samples.map(s => s.fps);
-  const cpuSeries = samples.map(s => s.cpu_process_percent);
-  const vramSeries = samples.map(s => s.vram_used_mb);
-  const ramSeries = samples.map(s => s.ram_system_used_mb);
-
-  // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
-  // Computed over the rolling ≤600-sample buffer (the live tile's data source),
-  // so this is the RECENT window, not the whole run — the whole-run figure is
-  // only available at run-end (Stats::compute → History). Hence the "(recent)"
-  // label rather than "(session)".
-  let low1pct = 0;
-  if (fpsSeries.length > 0) {
-    const sorted = [...fpsSeries].sort((a, b) => a - b);
-    const n = Math.max(1, Math.ceil(sorted.length * 0.01));
-    let sum = 0;
-    for (let i = 0; i < n; i++) sum += sorted[i];
-    low1pct = sum / n;
-  }
-
-  // Median frame time — the hitch severity baseline (0 when no samples).
-  let median = 0;
-  if (samples.length > 0) {
-    const sorted = samples.map(s => s.frame_ms).sort((a, b) => a - b);
-    const mid = sorted.length >> 1;
-    median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  }
-
-  // Severity split must match HitchTimeline: severe > 1.5×mult×median,
-  // minor > mult×median (mult = the configured hitch multiplier).
-  const mult = state.config.hitch_multiplier;
-  let minorCount = 0;
-  let severeCount = 0;
-  let worstMs = 0;
-  for (const h of hitches) {
-    if (h.frame_ms > median * mult * 1.5) severeCount++;
-    else if (h.frame_ms > median * mult) minorCount++;
-    if (h.frame_ms > worstMs) worstMs = h.frame_ms;
-  }
 
   // ── Metabar values ─────────────────────────────────────────────────────
   const runnerValue =

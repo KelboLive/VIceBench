@@ -362,6 +362,37 @@ describe('Dashboard stats', () => {
   });
 });
 
+describe('Dashboard hook ordering across the bootstrap transition', () => {
+  it('renders through state null → loaded without a hook-count mismatch', async () => {
+    // `state` starts null (the bootstrap fetch hasn't resolved yet) and this
+    // component's derived series/stats are memoized with useMemo — if the
+    // `state === null` early return sat ABOVE those useMemo calls, the first
+    // paint would call fewer hooks than the second paint (once state
+    // resolves), which React treats as a hook-count mismatch and throws.
+    let resolveGetState!: (s: AppState) => void;
+    apiMock.getState.mockReturnValue(
+      new Promise<AppState>(resolve => {
+        resolveGetState = resolve;
+      }),
+    );
+    render(
+      <StoreProvider>
+        <Dashboard />
+        <Toasts />
+      </StoreProvider>,
+    );
+    // First paint: still loading — every tab renders null while `state` is null.
+    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+    await act(async () => {
+      resolveGetState(makeAppState());
+      await Promise.resolve();
+    });
+    // Second paint, same component instance: must not throw, and the
+    // now-reachable hooks' output renders normally.
+    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+  });
+});
+
 describe('Dashboard command failures', () => {
   it('surfaces a failed command as an error toast', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
