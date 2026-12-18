@@ -90,14 +90,21 @@ export function Dashboard(): ReactElement | null {
    * the field (type a driver, click Start → the Start click is lost).
    * Draft-commits each set one independent field, so they never need the busy
    * gate; Tauri serializes them.
+   *
+   * Resolves `true` when the command landed, so the caller can drop its local
+   * draft and let the fresh server value show through; `false` on failure keeps
+   * the draft (and the error toast) so the user's edit isn't lost and a re-blur
+   * can retry.
    */
   const commit = useCallback(
-    async (fn: () => Promise<AppState>) => {
+    async (fn: () => Promise<AppState>): Promise<boolean> => {
       try {
         applyState(await fn());
+        return true;
       } catch (err) {
         console.error('Dashboard commit failed', err);
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
+        return false;
       }
     },
     [applyState, pushToast],
@@ -239,7 +246,12 @@ export function Dashboard(): ReactElement | null {
                   if (durationMin === null) return;
                   const clamped = Math.min(60, Math.max(1, Math.round(durationMin)));
                   if (clamped * 60 !== state.config.benchmark_duration_s) {
-                    void commit(() => api.setBenchmarkDuration(clamped * 60));
+                    // Drop the draft once it lands so the field tracks the server
+                    // value again — a stale draft would otherwise shadow a later
+                    // config refresh (a finished run / pending re-sync).
+                    void commit(() => api.setBenchmarkDuration(clamped * 60)).then(ok => {
+                      if (ok) setDurationMin(null);
+                    });
                   }
                 }}
               />
@@ -255,7 +267,14 @@ export function Dashboard(): ReactElement | null {
               style={{ width: 170, minWidth: 0 }}
               onChange={e => setBuildLabel(e.target.value)}
               onBlur={() => {
-                if (effBuild !== state.build_label) void commit(() => api.setBuildLabel(effBuild));
+                if (effBuild !== state.build_label) {
+                  // Drop the draft once it lands so the field tracks the server
+                  // value again — a stale draft would otherwise shadow a later
+                  // config refresh (a finished run / pending re-sync).
+                  void commit(() => api.setBuildLabel(effBuild)).then(ok => {
+                    if (ok) setBuildLabel(null);
+                  });
+                }
               }}
             />
           </label>
@@ -268,7 +287,14 @@ export function Dashboard(): ReactElement | null {
               style={{ width: 190, minWidth: 0 }}
               onChange={e => setDriverLabel(e.target.value)}
               onBlur={() => {
-                if (effDriver !== state.driver_label) void commit(() => api.setDriverLabel(effDriver));
+                if (effDriver !== state.driver_label) {
+                  // Drop the draft once it lands so the field tracks the server
+                  // value again — a stale draft would otherwise shadow a later
+                  // config refresh (a finished run / pending re-sync).
+                  void commit(() => api.setDriverLabel(effDriver)).then(ok => {
+                    if (ok) setDriverLabel(null);
+                  });
+                }
               }}
             />
           </label>
