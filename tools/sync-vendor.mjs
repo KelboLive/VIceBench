@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SOURCES, headerBlock, diffLines, buildHunks, fetchUpstream } from './vendor-sources.mjs';
+import { SOURCES, headerBlock, diffLines, buildHunks, fetchUpstream, applyCopyScrub } from './vendor-sources.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -21,6 +21,10 @@ with known deviations applied:
     that call \`.unwrap()\` (upstream carries no such allow; the crate-level
     \`#![deny(clippy::unwrap_used)]\` in src-tauri/src/main.rs is re-allowed
     locally so the vendored tests pass the CI clippy gate).
+  - all three: re-apply the copy scrub — user-facing strings say
+    "'coming soon" instead of "the game" (commit 4fe4372). Only non-comment
+    lines are scrubbed (\`about:\` literals and default-text \`Some(...)\`
+    arms); comments are left alone.
 
 By default this is a DRY RUN: it prints, per registry, the +/- line counts and
 a short unified diff of what would change, and writes nothing. Pass --apply to
@@ -248,6 +252,22 @@ async function reconstructOne(name, cfg, opts) {
           : `  deviation: re-injected ${ALLOW_LINE} into mod ${ins.moduleName} (known deviation)`,
       );
     }
+  }
+
+  // Copy scrub (known deviation, commit 4fe4372): user-facing strings say
+  // "'coming soon" instead of "the game". Re-apply it so the written copy
+  // keeps the policy; comments are left alone (see applyCopyScrub).
+  const scrubbed = applyCopyScrub(upBodyText);
+  if (scrubbed !== upBodyText) {
+    const before = upBodyText.split('\n');
+    const after = scrubbed.split('\n');
+    let scrubbedLines = 0;
+    for (let i = 0; i < after.length; i++) if (before[i] !== after[i]) scrubbedLines++;
+    upBodyText = scrubbed;
+    console.log(
+      `  deviation: re-applied the copy scrub ("the game" -> "'coming soon" in ` +
+        `${scrubbedLines} user-facing line(s); known deviation)`,
+    );
   }
 
   const prefix = provenanceLines.length > 0 ? provenanceLines.join('\n') + '\n' : '';
