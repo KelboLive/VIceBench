@@ -17,6 +17,20 @@ import { fmtClock } from '../lib/format';
  * overlap — the worst hitch's label always stays, and every hitch still shows
  * full detail on hover.
  */
+/**
+ * A stable identity for one hitch, used for the React `key` and for tracking
+ * which hitch is hovered — NOT the array index. The rolling hitch buffer
+ * (`lib/runBuffer.ts`) trims from the front once it hits its cap, which
+ * shifts every later hitch's index down; an index-keyed `hovered` would then
+ * silently point at a different hitch after a trim. `t_ms` alone isn't
+ * guaranteed unique (two samples can in principle land in the same
+ * millisecond), so pair it with `frame_ms` — together they identify a real
+ * hitch for all practical purposes without depending on array position.
+ */
+function hitchKey(h: Hitch): string {
+  return `${h.t_ms}:${h.frame_ms}`;
+}
+
 export function HitchTimeline({
   hitches,
   medianMs,
@@ -26,7 +40,7 @@ export function HitchTimeline({
   medianMs: number;
   multiplier: number;
 }): ReactElement {
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const [hiddenTags, setHiddenTags] = useState<boolean[]>([]);
 
@@ -101,7 +115,7 @@ export function HitchTimeline({
     cls: i === 0 ? 'edge-l' : i === 4 ? 'edge-r' : '',
   }));
 
-  const tip = hovered !== null ? hitches[hovered] : null;
+  const tip = hovered !== null ? hitches.find(h => hitchKey(h) === hovered) ?? null : null;
   // Keep the tip inside the track near the edges (mockup: 6%/94% thresholds).
   const tipShift = (p: number) =>
     p < 6 ? '0%' : p > 94 ? '-100%' : '-50%';
@@ -116,9 +130,10 @@ export function HitchTimeline({
           const cls = ['hitch', sev, i === worstIdx ? 'worst' : '']
             .filter(Boolean)
             .join(' ');
+          const key = hitchKey(h);
           return (
             <div
-              key={i}
+              key={key}
               className={cls}
               style={{ left: `${p}%` }}
               tabIndex={0}
@@ -126,9 +141,9 @@ export function HitchTimeline({
               aria-label={`Hitch at ${fmtClock(h.t_ms / 1000)}: ${h.frame_ms.toFixed(1)} milliseconds${
                 severity(h) === 'bad' ? ', severe' : severity(h) === 'warn' ? ', minor' : ''
               }`}
-              onMouseEnter={() => setHovered(i)}
+              onMouseEnter={() => setHovered(key)}
               onMouseLeave={() => setHovered(null)}
-              onFocus={() => setHovered(i)}
+              onFocus={() => setHovered(key)}
               onBlur={() => setHovered(null)}
             >
               <div className="stem" />

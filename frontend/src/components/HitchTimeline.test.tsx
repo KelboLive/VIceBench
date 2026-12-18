@@ -95,6 +95,27 @@ describe('HitchTimeline hover tip', () => {
     fireEvent.mouseOut(markers[2]);
     expect(document.querySelector('.hitch-tip')).toBeNull();
   });
+
+  it('keeps tracking the hovered hitch by identity, not array position, after the buffer trims', () => {
+    // The rolling hitch buffer drops from the front once it hits its cap —
+    // simulate that: hover the middle hitch, then re-render with the oldest
+    // one trimmed off, shifting every later hitch's index down by one. An
+    // index-keyed hover would now silently point at the hitch that slid into
+    // the old index instead.
+    const { rerender } = renderTimeline();
+    const markers = document.querySelectorAll('.hitch');
+    fireEvent.mouseOver(markers[1]); // hitch(2000, 40) — "minor"
+    expect(document.querySelector('.hitch-tip')).toHaveTextContent('40.0 ms');
+
+    rerender(
+      <HitchTimeline hitches={[HITCHES[1], HITCHES[2]]} medianMs={16.6} multiplier={2} />,
+    );
+    // Still the same hitch's data, now at index 0 — not hitch(5000, 60),
+    // which an index-0/1 mismatch would have shown instead.
+    const tip = document.querySelector('.hitch-tip');
+    expect(tip).toHaveTextContent('40.0 ms');
+    expect(tip).not.toHaveTextContent('60.0 ms');
+  });
 });
 
 describe('HitchTimeline axis', () => {

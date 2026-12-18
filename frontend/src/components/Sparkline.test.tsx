@@ -20,6 +20,16 @@ describe('Sparkline', () => {
     expect(svg).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('handles a very large data array without blowing the call stack', () => {
+    // toPoints()/dots-mode used to find the min/max via
+    // Math.min(...data)/Math.max(...data) — spreading a large array as call
+    // arguments overflows the engine's argument-count limit well before
+    // GRAPH_WINDOW's 600-sample cap would ever let an array get this big.
+    const large = Array.from({ length: 150_000 }, (_, i) => i);
+    expect(() => render(<Sparkline data={large} mode="flow" />)).not.toThrow();
+    expect(() => render(<Sparkline data={large} mode="dots" />)).not.toThrow();
+  });
+
   it('bars mode draws one bar per sample, a baseline and the head marker', () => {
     render(<Sparkline data={DATA} mode="bars" />);
     expect(document.querySelectorAll('.sp-bar')).toHaveLength(DATA.length);

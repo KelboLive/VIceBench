@@ -27,10 +27,23 @@ interface Point {
   y: number;
 }
 
+/** Min/max of `data` via a loop — never `Math.min(...data)`/`Math.max(...data)`:
+ * spreading a large array as call arguments can blow the engine's
+ * argument-count limit / stack (same hazard `FrameGraph` avoids). */
+function minMax(data: number[]): [number, number] {
+  let lo = data[0];
+  let hi = data[0];
+  for (let i = 1; i < data.length; i++) {
+    const v = data[i];
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return [lo, hi];
+}
+
 /** Min/max-normalize `data` into padded box coordinates (mockup `pt()`). */
 function toPoints(data: number[], width: number, height: number): Point[] {
-  const lo = Math.min(...data);
-  const hi = Math.max(...data);
+  const [lo, hi] = minMax(data);
   const sx = (width - 2 * PAD) / Math.max(1, data.length - 1);
   const sy = (height - 2 * PAD) / (hi - lo || 1);
   return data.map((v, i) => ({
@@ -174,8 +187,7 @@ export const Sparkline = memo(function Sparkline({
   }
 
   if (mode === 'dots') {
-    const lo = Math.min(...data);
-    const hi = Math.max(...data);
+    const [lo, hi] = minMax(data);
     const range = hi - lo || 1;
     return (
       <svg {...svgProps}>
