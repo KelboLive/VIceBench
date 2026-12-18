@@ -316,7 +316,7 @@ impl AppConfig {
     pub fn save(&self) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self)
             .map_err(|e| format!("Couldn't save settings: {e}"))?;
-        std::fs::write(Self::config_path(), text)
+        crate::store_util::write_atomic(&Self::config_path(), text.as_bytes())
             .map_err(|e| format!("Couldn't write the settings file: {e}"))?;
         Ok(())
     }
@@ -442,6 +442,7 @@ impl AppConfig {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -487,6 +488,36 @@ mod tests {
     /// the panic poisoned the global lock, killing the telemetry thread. These
     /// getters must survive any input a hand-edited config or the frontend
     /// could throw at them.
+    /// `save()` must never leave a half-written config behind: it goes
+    /// through `store_util::write_atomic` (temp file + rename), so a
+    /// successful save leaves no `.tmp` sibling and the file it does leave
+    /// is always whole, valid JSON — never truncated mid-write.
+    #[test]
+    fn save_writes_atomically_with_no_leftover_tmp_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "vicebench-appconfig-save-tests-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        set_test_config_path(dir.join("vicebench-config.json"));
+
+        AppConfig::default().save().unwrap();
+
+        let path = AppConfig::config_path();
+        assert!(path.is_file(), "save() must leave the config file in place");
+        let mut tmp_os = path.as_os_str().to_os_string();
+        tmp_os.push(".tmp");
+        assert!(
+            !PathBuf::from(tmp_os).exists(),
+            "save() must not leave a .tmp file behind"
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            serde_json::from_str::<AppConfig>(&text).is_ok(),
+            "the saved file must be whole, parseable JSON"
+        );
+    }
+
     #[test]
     fn duration_getters_never_panic_on_bad_config() {
         let mut config = AppConfig::default();
