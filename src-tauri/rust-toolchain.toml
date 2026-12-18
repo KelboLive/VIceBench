@@ -1,0 +1,7 @@
+# Pinned Rust toolchain: CI and local dev build with exactly this version, so
+# builds are reproducible and a toolchain bump can't silently change behavior.
+# CI reads this file (no version is duplicated in the workflows). Bump
+# deliberately — install it locally (`rustup toolchain install <ver>`), re-run
+# the test suite, then update this file.
+[toolchain]
+channel = "1.100.1"

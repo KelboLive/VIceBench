@@ -19,6 +19,15 @@ name: Build vicebench.exe
 # --all-targets -- -D warnings` (zero clippy findings), `npm run lint`
 # (ESLint), and `npm test` (vitest); Rust tests then run before bundling so a
 # test regression fails the build, not just the link.
+#
+# Reproducibility: the Rust toolchain is pinned by src-tauri/rust-toolchain.toml
+# (CI installs exactly that version), and every cargo step runs with --locked
+# so a stale Cargo.lock fails fast instead of being rewritten. The version-sync
+# job checks all six spots tools/bump-version.mjs writes. Dependency scans gate
+# the build: `npm audit --audit-level=high` and `cargo audit` (vulnerabilities
+# only; unmaintained-dep warnings print but don't fail). On a release run, a
+# failure marks the release body so the missing installers are never mistaken
+# for "assets coming soon".
 
 on:
   push:
@@ -49,17 +58,25 @@ jobs:
       - name: Check out ViceBench
         uses: actions/checkout@v4
 
-      - name: Verify the version matches across Cargo.toml, package.json and tauri.conf.json
+      # All six spots tools/bump-version.mjs writes must agree (see its header):
+      # Cargo.toml, Cargo.lock (vicebench package), package.json,
+      # package-lock.json (top level AND packages[""]), tauri.conf.json.
+      - name: Verify the version matches across all six spots
         shell: bash
         run: |
           cargo=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          # Cargo.lock: the version line right after the vicebench package's name line.
+          lock=$(awk -F'"' '/^name = "vicebench"$/{getline; print $2; exit}' src-tauri/Cargo.lock)
           npm=$(node -p "require('./frontend/package.json').version")
+          npmlock=$(node -p "const l=require('./frontend/package-lock.json'); if(l.version!==l.packages[''].version){throw new Error('package-lock.json internal mismatch: '+l.version+' vs '+l.packages[''].version)} l.version")
           tauri=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          echo "Cargo.toml:      $cargo"
-          echo "package.json:    $npm"
-          echo "tauri.conf.json: $tauri"
-          if [ "$cargo" != "$npm" ] || [ "$cargo" != "$tauri" ]; then
-            echo "::error::Version mismatch — Cargo.toml=$cargo, package.json=$npm, tauri.conf.json=$tauri"
+          echo "Cargo.toml:         $cargo"
+          echo "Cargo.lock:         $lock"
+          echo "package.json:       $npm"
+          echo "package-lock.json:  $npmlock"
+          echo "tauri.conf.json:    $tauri"
+          if [ "$cargo" != "$npm" ] || [ "$cargo" != "$lock" ] || [ "$cargo" != "$npmlock" ] || [ "$cargo" != "$tauri" ]; then
+            echo "::error::Version mismatch — Cargo.toml=$cargo, Cargo.lock=$lock, package.json=$npm, package-lock.json=$npmlock, tauri.conf.json=$tauri"
             exit 1
           fi
 
@@ -75,13 +92,41 @@ jobs:
       - name: Check out ViceBench
         uses: actions/checkout@v4
 
-      - name: Ensure a recent stable toolchain
-        run: rustup update stable
+      # rust-toolchain.toml (src-tauri/) pins the exact toolchain. Install it
+      # explicitly (the runner may not have it yet) and log the active version,
+      # so the run record shows exactly what built the app.
+      - name: Install the pinned Rust toolchain
+        working-directory: src-tauri
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel
+          rustup show active-toolchain
 
       - name: Cache Rust build artifacts and cargo binaries
         uses: Swatinem/rust-cache@v2
         with:
           workdir: src-tauri
+
+      # Fail fast if Cargo.lock is stale (a dependency changed without committing
+      # the lockfile): later cargo steps run with --locked and would refuse to
+      # rewrite it, so a stale lock must be surfaced here, not mid-build.
+      - name: Verify lockfile is up to date
+        working-directory: src-tauri
+        run: cargo fetch --locked
+
+      # Dependency scan: fail the build on any RustSec vulnerability against the
+      # locked graph. Unmaintained-dep warnings (chrono, and the zbus stack
+      # tauri pulls for Linux) print but don't fail — cargo audit exits
+      # non-zero only on actual advisories. Verified locally: exit 0, 4 allowed
+      # warnings, no vulnerabilities.
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Audit Rust dependencies (cargo audit)
+        working-directory: src-tauri
+        run: cargo audit
 
       - name: Set up Node (frontend toolchain)
         uses: actions/setup-node@v4
@@ -93,6 +138,13 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+
+      # Dependency scan: fail the build on high/critical npm advisories.
+      # Currently zero (verified locally); a new advisory blocks until fixed or
+      # the dep is bumped, which is the point of the gate.
+      - name: Audit frontend dependencies (npm audit)
+        working-directory: frontend
+        run: npm audit --audit-level=high
 
       - name: Check generated API matches the Rust command surface
         run: node tools/gen-api.mjs --check
@@ -107,7 +159,7 @@ jobs:
 
       - name: Clippy (deny warnings)
         working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Run frontend tests
         working-directory: frontend
@@ -131,7 +183,7 @@ jobs:
 
       - name: Run Rust tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --locked
 
       # Rust coverage (cargo-llvm-cov) is deliberately a LOCAL signal only —
       # installing the tool takes ~2-3 min, which would bloat every build.
@@ -153,14 +205,23 @@ jobs:
 
       - name: Build (Tauri app + bundle)
         working-directory: src-tauri
-        run: cargo tauri build
+        # `-- --locked` forwards --locked to the cargo build inside tauri-cli,
+        # so the bundling compile also refuses a stale lockfile.
+        run: cargo tauri build -- --locked
 
-      # Launch the built exe and confirm it stays alive and opens its window, then kill
-      # the tree. Dependency-free (Node + PowerShell/taskkill); ~20 s worst case.
-      # Exit 2 means the exe path moved — fix the path below, don't delete the step.
-      - name: App smoke test (launch, window check, clean kill)
-        timeout-minutes: 5
-        run: node tools/smoke-app.mjs src-tauri/target/release/vicebench.exe
+      # Launch the built exe and confirm it stays alive, opens its window with
+      # the right title, renders its UI (UIA element check), and completed its
+      # bootstrap IPC round-trip (no error banner); then kill the tree. Also
+      # run the NSIS installer silently: install → binary present → uninstall →
+      # binary gone. Dependency-free (Node + PowerShell/taskkill/UIAutomation);
+      # ~1 min worst case. Exit 2 means the exe path moved — fix the path below,
+      # don't delete the step.
+      - name: App smoke test (launch, window, UI, IPC, installer round-trip)
+        timeout-minutes: 8
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $setup) { Write-Host '::error::no NSIS setup exe found under src-tauri/target/release/bundle/nsis/'; exit 1 }
+          node tools/smoke-app.mjs src-tauri/target/release/vicebench.exe $setup.FullName
 
       - name: Upload ViceBench installers
         uses: actions/upload-artifact@v4
@@ -181,3 +242,27 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi \
             src-tauri/target/release/bundle/nsis/*-setup.exe \
             --clobber
+
+      # If anything above failed on a release run, mark the release so nobody
+      # mistakes the missing installers for "assets coming soon". The warning is
+      # prepended to the release body (the original notes stay below it).
+      - name: Mark release as failed (release runs only)
+        if: failure() && github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq .body 2>/dev/null) || body=''
+          if [ -z "$body" ]; then
+            echo "Could not fetch the release body for $TAG - nothing to mark."
+            exit 0
+          fi
+          {
+            echo "**Automated build failed** - the Windows installers are NOT attached to this release."
+            echo "See the failed run: $RUN_URL"
+            echo
+            echo "$body"
+          } > release-notes.md
+          gh release edit "$TAG" --notes-file release-notes.md
