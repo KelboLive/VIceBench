@@ -1,0 +1,376 @@
+// @vitest-environment jsdom
+/**
+ * Dashboard — the live benchmark surface. The store is real (StoreProvider)
+ * with the api module and the telemetry stream stubbed, like state.test.tsx
+ * and RunnerPicker.test.tsx, so the tab is exercised against real store
+ * semantics: the metabar readout, the start/stop/checkpoint/suite command
+ * wiring, the duration + build-tag commit rules, the hitch severity split,
+ * and the error toast when a command fails.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import type { AppState, Hitch, SceneRow, Snapshot } from '../lib/api';
+import { Toasts } from '../components/Toasts';
+import { StoreProvider } from '../state';
+import { makeAppState, makeRunStatus } from '../test-fixtures';
+import { Dashboard } from './Dashboard';
+
+const { apiMock, listenMock } = vi.hoisted(() => ({
+  apiMock: {
+    getState: vi.fn(),
+    selectScene: vi.fn(),
+    setBenchmarkDuration: vi.fn(),
+    setBuildLabel: vi.fn(),
+    setDriverLabel: vi.fn(),
+    requestStartBenchmark: vi.fn(),
+    stopBenchmark: vi.fn(),
+    toggleHud: vi.fn(),
+    confirmCheckpoint: vi.fn(),
+    cancelCheckpoint: vi.fn(),
+    cancelSuite: vi.fn(),
+    queueReferenceSuite: vi.fn(),
+  },
+  listenMock: vi.fn(),
+}));
+
+vi.mock('../lib/api', () => ({ api: apiMock }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
+// The footer renders DonateLink; stub the opener so no real invoke is attempted.
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
+
+function makeScene(name: string, startingCheckpoint = 'Checkpoint A'): SceneRow {
+  return {
+    name,
+    category: 'test',
+    requires_mods: [],
+    starting_checkpoint: startingCheckpoint,
+    duration_s: 30,
+    event_count: 12,
+    recorded_at: null,
+    content_hash: 'deadbeef',
+    scene_state: null,
+  };
+}
+
+function makeSample(fps: number, frame_ms: number): Snapshot {
+  return {
+    t_ms: 0,
+    fps,
+    frame_ms,
+    cpu_process_percent: 25,
+    cpu_system_percent: 10,
+    ram_process_mb: 4096,
+    ram_system_used_mb: 16384,
+    vram_used_mb: 6144,
+  };
+}
+
+function makeHitch(t_ms: number, frame_ms: number): Hitch {
+  return { t_ms, frame_ms, over_baseline_ms: frame_ms - 16.6 };
+}
+
+/** Flush pending promise chains (bootstrap, command returns) under act. */
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+/** Render the tab inside a real store and flush the bootstrap fetch. */
+async function renderDashboard(overrides?: Partial<AppState>) {
+  apiMock.getState.mockResolvedValue(makeAppState(overrides));
+  const result = render(
+    <StoreProvider>
+      <Dashboard />
+      {/* Mounted alongside the tab so command-failure toasts are observable. */}
+      <Toasts />
+    </StoreProvider>,
+  );
+  await flush();
+  return result;
+}
+
+beforeEach(() => {
+  // Every command wrapper resolves to a fresh AppState, like the backend's
+  // command surface does; listen resolves to an unlisten function.
+  for (const fn of Object.values(apiMock)) fn.mockReset();
+  apiMock.getState.mockResolvedValue(makeAppState());
+  for (const key of Object.keys(apiMock)) {
+    if (key !== 'getState') apiMock[key as keyof typeof apiMock].mockResolvedValue(makeAppState());
+  }
+  listenMock.mockReset();
+  listenMock.mockResolvedValue(() => {});
+});
+
+describe('Dashboard metabar', () => {
+  it('shows the selected scene, runner, build and driver', async () => {
+    await renderDashboard({
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise')],
+      runner: { pick: null, auto: 'vodka', options: [{ id: 'vodka', display_name: 'VODKA', blurb: '' }] },
+      build_label: 'v0.4.0',
+      driver_label: 'GeForce 581.29',
+      settings: { path: 'C:/layers/settings.ini', values: {}, pending: {}, registry: [], launch_only: [] },
+    });
+    expect(screen.getByText('Scene: Downtown Cruise')).toBeInTheDocument();
+    expect(screen.getByText('VODKA')).toBeInTheDocument();
+    expect(screen.getByText('Build v0.4.0')).toBeInTheDocument();
+    expect(screen.getByText('Driver GeForce 581.29')).toBeInTheDocument();
+    expect(screen.getByText('settings.ini detected')).toBeInTheDocument();
+  });
+
+  it('reads "Not Selected" and warns when no layer folder is detected', async () => {
+    await renderDashboard();
+    expect(screen.getByText('Scene: Not Selected')).toBeInTheDocument();
+    expect(screen.getByText("No 'coming soon' folder")).toBeInTheDocument();
+  });
+
+  it('tones the frame-source hero by source kind', async () => {
+    const cases: { source: AppState['frame_source']; label: string }[] = [
+      { source: 'PresentMon', label: 'PresentMon ready' },
+      { source: 'WindowCaption', label: 'Window caption (coarse)' },
+      { source: null, label: 'Not attached' },
+    ];
+    for (const c of cases) {
+      const { unmount } = await renderDashboard({ frame_source: c.source });
+      expect(screen.getByText(c.label)).toBeInTheDocument();
+      unmount();
+    }
+  });
+});
+
+describe('Dashboard scene selection', () => {
+  it('selects a scene through the dropdown', async () => {
+    await renderDashboard({ scenes: [makeScene('Downtown Cruise')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Scene to replay' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
+    await flush();
+    expect(apiMock.selectScene).toHaveBeenCalledWith(0);
+  });
+
+  it('selecting "None (Free Drive)" clears the scene', async () => {
+    await renderDashboard({ selected_scene: 0, scenes: [makeScene('Downtown Cruise')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Scene to replay' }));
+    fireEvent.click(screen.getByRole('option', { name: 'None (Free Drive)' }));
+    await flush();
+    expect(apiMock.selectScene).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('Dashboard run controls', () => {
+  it('starts a benchmark and swaps the button to Stop', async () => {
+    apiMock.requestStartBenchmark.mockResolvedValue(
+      makeAppState({ run: makeRunStatus({ elapsed_s: 5, target_s: 30 }) }),
+    );
+    await renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: '▶ Start Benchmark' }));
+    await flush();
+    expect(apiMock.requestStartBenchmark).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '■ Stop' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+  });
+
+  it('shows the run clock and stops a running benchmark', async () => {
+    await renderDashboard({ run: makeRunStatus({ elapsed_s: 12, target_s: 30 }) });
+    expect(screen.getByText('00:12 / 00:30')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '■ Stop' }));
+    await flush();
+    expect(apiMock.stopBenchmark).toHaveBeenCalledTimes(1);
+  });
+
+  it('toggles the HUD overlay', async () => {
+    await renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: '⧉ HUD Overlay' }));
+    await flush();
+    expect(apiMock.toggleHud).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Dashboard checkpoint gate', () => {
+  it('asks "in position?" and confirms via Yes, Start', async () => {
+    await renderDashboard({
+      checkpoint_pending: true,
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise', 'Police station')],
+    });
+    expect(
+      screen.getByText('This scene expects you to start at: Police station — in position?'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Start' }));
+    await flush();
+    expect(apiMock.confirmCheckpoint).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel backs out of the manual gate', async () => {
+    await renderDashboard({ checkpoint_pending: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(apiMock.cancelCheckpoint).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts down the settle window and only offers Cancel', async () => {
+    await renderDashboard({
+      checkpoint_pending: true,
+      checkpoint_settle_remaining_s: 2.4,
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise', 'Police station')],
+    });
+    expect(
+      screen.getByText('Landed at Police station — starting in 3s…'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Yes, Start' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(apiMock.cancelCheckpoint).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the whole suite from the settle countdown when one is running', async () => {
+    await renderDashboard({
+      checkpoint_pending: true,
+      checkpoint_settle_remaining_s: 1.2,
+      suite: { active: true, remaining: 2, total: 3, current_scene: 'Mayhem Lap' },
+      selected_scene: 0,
+      scenes: [makeScene('Mayhem Lap')],
+    });
+    expect(screen.getByText(/Reference suite, scene 1 of 3 \(Mayhem Lap\):/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Suite' }));
+    await flush();
+    expect(apiMock.cancelSuite).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces an auto-apply failure and falls back to the manual gate', async () => {
+    await renderDashboard({
+      checkpoint_pending: true,
+      auto_apply: { applied: false, error: 'plugin missing' },
+    });
+    expect(
+      screen.getByText("Couldn't auto-apply the starting state (plugin missing) — set it up manually."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Yes, Start' })).toBeInTheDocument();
+  });
+
+  it('notes a successful auto-apply', async () => {
+    await renderDashboard({
+      checkpoint_pending: true,
+      auto_apply: { applied: true, error: null },
+    });
+    expect(
+      screen.getByText(
+        'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('Dashboard reference suite', () => {
+  it('shows the running suite row and cancels it', async () => {
+    await renderDashboard({
+      suite: { active: true, remaining: 2, total: 3, current_scene: 'Mayhem Lap' },
+    });
+    expect(
+      screen.getByText('Reference suite: scene 1 of 3 — running Mayhem Lap'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Suite' }));
+    await flush();
+    expect(apiMock.cancelSuite).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers to queue the suite while idle', async () => {
+    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' }));
+    await flush();
+    expect(apiMock.queueReferenceSuite).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Dashboard duration + labels', () => {
+  it('commits the duration on blur only when edited, clamped to 1..60 min', async () => {
+    // 120 s config → the field shows "2" minutes.
+    await renderDashboard({ config: { ...makeAppState().config, benchmark_duration_s: 120 } });
+    const input = screen.getByDisplayValue('2');
+
+    // Focus + blur without editing must not rewrite the duration.
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBenchmarkDuration).not.toHaveBeenCalled();
+
+    // A real edit commits clamped seconds.
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBenchmarkDuration).toHaveBeenLastCalledWith(180);
+
+    // Out-of-range values clamp to the field's bounds.
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBenchmarkDuration).toHaveBeenLastCalledWith(60);
+
+    fireEvent.change(input, { target: { value: '90' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBenchmarkDuration).toHaveBeenLastCalledWith(3600);
+
+    // An empty field means "no edit yet" — never commits 0/1 minutes.
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBenchmarkDuration).toHaveBeenCalledTimes(3);
+  });
+
+  it('commits the build tag only when it actually changed', async () => {
+    await renderDashboard();
+    const input = screen.getByPlaceholderText('optional, e.g. v0.4.0');
+
+    // Blur without editing must not rewrite the label.
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBuildLabel).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: 'v9.9.9' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBuildLabel).toHaveBeenCalledWith('v9.9.9');
+  });
+});
+
+describe('Dashboard stats', () => {
+  it('splits hitches by severity against the median and shows the 1% low', async () => {
+    // Median frame time 10 ms, multiplier 2 → minor > 20 ms, severe > 30 ms.
+    await renderDashboard({
+      run_tail: {
+        samples: [makeSample(60, 10), makeSample(30, 10), makeSample(45, 12)],
+        hitches: [makeHitch(100, 25), makeHitch(200, 40)],
+      },
+    });
+    expect(screen.getByText('2 Flagged This Run')).toBeInTheDocument();
+    expect(screen.getByText('1 Minor')).toBeInTheDocument();
+    expect(screen.getByText('1 Severe')).toBeInTheDocument();
+    expect(screen.getByText('worst 40.0 ms')).toBeInTheDocument();
+    expect(screen.getByText('last 3 samples · ms')).toBeInTheDocument();
+    // 1% low over 3 samples averages the single lowest fps value (30).
+    expect(screen.getByText('30.0')).toBeInTheDocument();
+  });
+
+  it('shows the good pill and empty graph note with no hitches or samples', async () => {
+    await renderDashboard();
+    expect(screen.getByText('0 Flagged This Run')).toBeInTheDocument();
+    expect(screen.getByText('No frame samples yet — start a benchmark to draw the frame-time graph.')).toBeInTheDocument();
+  });
+});
+
+describe('Dashboard command failures', () => {
+  it('surfaces a failed command as an error toast', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.requestStartBenchmark.mockRejectedValue(new Error('boom'));
+    await renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: '▶ Start Benchmark' }));
+    await flush();
+    expect(screen.getByText('boom')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+});

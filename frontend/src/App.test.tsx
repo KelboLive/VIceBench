@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+/**
+ * App — shell smoke test. The store is real (StoreProvider ships inside App)
+ * with the api module and both listen streams stubbed, so the whole shell
+ * boots once against a fixture AppState: brand + tablist render, the default
+ * tab is the dashboard, clicking a tab swaps the panel, arrow keys walk the
+ * tablist, the setup hint jumps to App settings, and a failed bootstrap
+ * surfaces the error banner with a working Retry.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import { makeAppState } from './test-fixtures';
+import App from './App';
+
+const { apiMock, listenMock } = vi.hoisted(() => ({
+  apiMock: { getState: vi.fn(), pluginStatus: vi.fn(), listAdapters: vi.fn() },
+  listenMock: vi.fn(),
+}));
+
+vi.mock('./lib/api', () => ({ api: apiMock }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
+// The dashboard/app-settings footers render DonateLink; stub the opener.
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
+
+/** Flush pending promise chains (bootstrap, mount fetches) under act. */
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(apiMock)) fn.mockReset();
+  apiMock.getState.mockResolvedValue(makeAppState());
+  apiMock.pluginStatus.mockResolvedValue({
+    game_dir: null,
+    game_dir_source: null,
+    natives: { installed: false, asi_path: null },
+    control: { installed: false, asi_path: null },
+  });
+  apiMock.listAdapters.mockResolvedValue([]);
+  listenMock.mockReset();
+  listenMock.mockResolvedValue(() => {});
+});
+
+describe('App shell', () => {
+  it('renders the brand, the six tabs and the dashboard by default', async () => {
+    render(<App />);
+    await flush();
+    // The brand glyph is a child span; the div's text is "VIceBench".
+    expect(document.querySelector('.brand')?.textContent).toBe('VIceBench');
+    expect(screen.getAllByRole('tab')).toHaveLength(6);
+    for (const label of ['Dashboard', 'Scenes', 'History', 'A/B testing', 'Game settings', 'App settings']) {
+      expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-dashboard');
+    // The dashboard tab's content is live.
+    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+  });
+
+  it('reports the window status once bootstrapped', async () => {
+    render(<App />);
+    await flush();
+    // The fixture is not attached to a window.
+    expect(screen.getByText('Window Not Found')).toBeInTheDocument();
+  });
+
+  it('switches tabs and swaps the panel', async () => {
+    render(<App />);
+    await flush();
+    fireEvent.click(screen.getByRole('tab', { name: 'App settings' }));
+    expect(screen.getByRole('tab', { name: 'App settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-app');
+    expect(screen.getByText('Your hardware')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+  });
+
+  it('walks the tablist with arrow keys', async () => {
+    render(<App />);
+    await flush();
+    fireEvent.keyDown(screen.getByRole('tablist', { name: 'Sections' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Scenes' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-scenes');
+  });
+
+  it('jumps to App settings from the setup hint', async () => {
+    render(<App />);
+    await flush();
+    // No layer folder detected → the first-run hint is up.
+    expect(screen.getByRole('button', { name: 'Open App settings' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open App settings' }));
+    expect(screen.getByRole('tab', { name: 'App settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Your hardware')).toBeInTheDocument();
+  });
+
+  it('surfaces a failed bootstrap with a working Retry', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.getState
+      .mockRejectedValueOnce(new Error('backend offline'))
+      .mockResolvedValue(makeAppState());
+    render(<App />);
+    await flush();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Could not load VIceBench state — backend offline')).toBeInTheDocument();
+    // Every tab renders null while !ready — no silent blank.
+    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await flush();
+    expect(apiMock.getState).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    errorSpy.mockRestore();
+  });
+});

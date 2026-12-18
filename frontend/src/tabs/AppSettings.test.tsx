@@ -1,0 +1,316 @@
+// @vitest-environment jsdom
+/**
+ * AppSettings — the settings tab. The store is real (StoreProvider) with the
+ * api module and the telemetry stream stubbed, like the other tab tests, so
+ * the tab is exercised against real store semantics: the hardware snapshot,
+ * the immediate runner pick, draft-only path/number edits with Browse fill-in,
+ * the draft-driven frame-source picker, the companion-plugin card (status
+ * pills, install, dir fill-in), the HUD tile arrangement, and the single
+ * save_app_config call.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+
+import type { AppState, CompanionPluginStatus } from '../lib/api';
+import { StoreProvider } from '../state';
+import { makeAppState } from '../test-fixtures';
+import { AppSettings } from './AppSettings';
+
+const { apiMock, listenMock } = vi.hoisted(() => ({
+  apiMock: {
+    getState: vi.fn(),
+    refreshHardware: vi.fn(),
+    setRunnerPick: vi.fn(),
+    pickFolder: vi.fn(),
+    pickFile: vi.fn(),
+    pluginStatus: vi.fn(),
+    installCompanionPlugin: vi.fn(),
+    listAdapters: vi.fn(),
+    saveAppConfig: vi.fn(),
+  },
+  listenMock: vi.fn(),
+}));
+
+vi.mock('../lib/api', () => ({ api: apiMock }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
+
+const RUNNER_OPTIONS = [
+  { id: 'vodka' as const, display_name: 'VODKA', blurb: '' },
+  { id: 'larpcity' as const, display_name: 'LARPCity', blurb: '' },
+];
+
+function makePluginStatus(overrides?: Partial<CompanionPluginStatus>): CompanionPluginStatus {
+  return {
+    game_dir: 'C:/games/coming soon',
+    game_dir_source: 'running process',
+    natives: { installed: false, asi_path: null },
+    control: { installed: false, asi_path: null },
+    ...overrides,
+  };
+}
+
+/** Flush pending promise chains (bootstrap, mount fetches, commands). */
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+/** Render the tab inside a real store and flush the bootstrap fetch. */
+async function renderAppSettings(overrides?: Partial<AppState>) {
+  apiMock.getState.mockResolvedValue(makeAppState(overrides));
+  const result = render(
+    <StoreProvider>
+      <AppSettings />
+    </StoreProvider>,
+  );
+  await flush();
+  return result;
+}
+
+/** The `.kv` row whose key cell carries the given label. */
+function kvRow(label: string): HTMLElement {
+  const key = screen.getByText(label, { selector: '.key' });
+  const row = key.closest('.kv');
+  if (!row) throw new Error(`no .kv row for ${label}`);
+  return row as HTMLElement;
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(apiMock)) fn.mockReset();
+  apiMock.getState.mockResolvedValue(makeAppState());
+  for (const key of Object.keys(apiMock)) {
+    if (key !== 'getState') apiMock[key as keyof typeof apiMock].mockResolvedValue(makeAppState());
+  }
+  apiMock.pluginStatus.mockResolvedValue(makePluginStatus());
+  apiMock.listAdapters.mockResolvedValue([]);
+  apiMock.pickFolder.mockResolvedValue(null);
+  apiMock.pickFile.mockResolvedValue(null);
+  listenMock.mockReset();
+  listenMock.mockResolvedValue(() => {});
+});
+
+describe('AppSettings hardware card', () => {
+  it('renders the hardware snapshot and refreshes on demand', async () => {
+    apiMock.refreshHardware.mockResolvedValue(makeAppState());
+    await renderAppSettings();
+    expect(screen.getByText('Your hardware')).toBeInTheDocument();
+    expect(screen.getByText('Test CPU')).toBeInTheDocument();
+    expect(screen.getByText('Test GPU · 8 GB')).toBeInTheDocument();
+    expect(screen.getByText('32 GB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await flush();
+    expect(apiMock.refreshHardware).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AppSettings runner card', () => {
+  it('applies the runner pick immediately via set_runner_pick', async () => {
+    apiMock.setRunnerPick.mockResolvedValue(
+      makeAppState({ runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS } }),
+    );
+    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } });
+    const trigger = screen.getByRole('button', { name: 'Runner' });
+    expect(trigger.textContent).toContain('Auto-detect');
+    expect(screen.getByText('Detected: VODKA')).toBeInTheDocument();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: 'VODKA' }));
+    await flush();
+    expect(apiMock.setRunnerPick).toHaveBeenCalledWith('vodka');
+    expect(trigger.textContent).toContain('VODKA');
+  });
+});
+
+describe('AppSettings paths card', () => {
+  it('keeps typed edits in the draft until save, and Browse fills the field', async () => {
+    apiMock.pickFolder.mockResolvedValue('C:/picked/vodka');
+    await renderAppSettings();
+    const row = kvRow('VODKA folder');
+    const input = row.querySelector('input');
+    if (!input) throw new Error('no input in the VODKA folder row');
+    fireEvent.change(input, { target: { value: 'C:/typed' } });
+    // Draft-only: nothing is sent until "Save App Settings".
+    expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(apiMock.pickFolder).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue('C:/picked/vodka');
+  });
+
+  it('Browse cancels leave the field untouched', async () => {
+    await renderAppSettings();
+    const row = kvRow('VODKA folder');
+    const input = row.querySelector('input');
+    if (!input) throw new Error('no input in the VODKA folder row');
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(input).toHaveValue('');
+  });
+});
+
+describe('AppSettings frame source', () => {
+  it('mirrors the draft and clears the exe when Window caption is picked', async () => {
+    await renderAppSettings({
+      config: { ...makeAppState().config, presentmon_exe: 'C:/PresentMon.exe' },
+    });
+    const trigger = screen.getByRole('button', { name: 'Frame source' });
+    expect(trigger.textContent).toContain('PresentMon (per-present)');
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: 'Window caption (coarse)' }));
+    await flush();
+    // The draft exe cleared → the picker flips immediately (draft-driven).
+    expect(trigger.textContent).toContain('Window caption (coarse)');
+    expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppSettings numeric fields', () => {
+  it('clamps on commit and reverts empty or invalid drafts', async () => {
+    await renderAppSettings();
+    const multInput = kvRow('Hitch multiplier').querySelector('input');
+    if (!multInput) throw new Error('no input in the Hitch multiplier row');
+    expect(multInput).toHaveValue(2);
+    // Below the minimum clamps up on commit.
+    fireEvent.change(multInput, { target: { value: '0.5' } });
+    fireEvent.blur(multInput);
+    expect(multInput).toHaveValue(1.1);
+    // An empty draft reverts to the last committed value.
+    fireEvent.change(multInput, { target: { value: '' } });
+    fireEvent.blur(multInput);
+    expect(multInput).toHaveValue(1.1);
+    // Nothing is sent until "Save App Settings".
+    expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
+  });
+
+  it('shows the benchmark duration in rounded minutes and commits min × 60', async () => {
+    await renderAppSettings({
+      config: { ...makeAppState().config, benchmark_duration_s: 120 },
+    });
+    const row = kvRow('Benchmark duration');
+    const input = row.querySelector('input');
+    if (!input) throw new Error('no input in the Benchmark duration row');
+    expect(input).toHaveValue(2);
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.blur(input);
+    expect(input).toHaveValue(3);
+    expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppSettings companion plugins', () => {
+  it('offers install when the game folder is known and mirrors the plugin dir into the draft', async () => {
+    const fresh = makeAppState({
+      config: {
+        ...makeAppState().config,
+        vicehook_plugin_dir: 'C:/plugins/natives',
+        kerosene_addon_dir: 'C:/addons/control',
+      },
+    });
+    apiMock.installCompanionPlugin.mockResolvedValue(fresh);
+    apiMock.pluginStatus
+      .mockResolvedValueOnce(makePluginStatus())
+      .mockResolvedValue(
+        makePluginStatus({
+          natives: { installed: true, asi_path: 'C:/plugins/natives/ViceBenchNatives.asi' },
+        }),
+      );
+    await renderAppSettings();
+    expect(screen.getByText('C:/games/coming soon')).toBeInTheDocument();
+    // Both plugin rows render; scope the assertions to the natives row.
+    const nativesRow = kvRow('ViceBenchNatives');
+    expect(within(nativesRow).getByText('Not Installed')).toBeInTheDocument();
+    fireEvent.click(within(nativesRow).getByRole('button', { name: 'Download & Install' }));
+    await flush();
+    expect(apiMock.installCompanionPlugin).toHaveBeenCalledWith('natives');
+    // The backend's plugin-dir fill-in shows up in the Paths rows immediately.
+    expect(kvRow('ViceBenchNatives plugin dir').querySelector('input')).toHaveValue(
+      'C:/plugins/natives',
+    );
+    // Status refreshed after the install → the pill flips to Installed.
+    expect(apiMock.pluginStatus).toHaveBeenCalledTimes(2);
+    expect(within(nativesRow).getByText('Installed')).toBeInTheDocument();
+    expect(within(nativesRow).queryByRole('button', { name: 'Download & Install' })).toBeNull();
+  });
+
+  it('hides the install button when the game folder is not found', async () => {
+    apiMock.pluginStatus.mockResolvedValue(
+      makePluginStatus({ game_dir: null, game_dir_source: null }),
+    );
+    await renderAppSettings();
+    // Both rows report the missing folder; neither offers an install button.
+    expect(screen.getAllByText('Game Folder Not Found')).toHaveLength(2);
+    expect(screen.queryAllByRole('button', { name: 'Download & Install' })).toHaveLength(0);
+  });
+});
+
+describe('AppSettings HUD tiles', () => {
+  it('reorders tiles and toggles visibility in the draft only', async () => {
+    await renderAppSettings({
+      config: {
+        ...makeAppState().config,
+        hud: {
+          corner: 'BottomRight',
+          opacity: 0.8,
+          scale: 1,
+          tiles: [
+            { id: 'Fps', visible: true },
+            { id: 'Frame', visible: false },
+          ],
+        },
+      },
+    });
+    // Order: FPS first (its up button disabled), Frame time last (its down
+    // button disabled).
+    expect(screen.getByRole('button', { name: 'Move FPS up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Frame time down' })).toBeDisabled();
+    // Move Frame time up → the two tiles swap; both buttons become available.
+    fireEvent.click(screen.getByRole('button', { name: 'Move Frame time up' }));
+    expect(screen.getByRole('button', { name: 'Move FPS up' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Move Frame time down' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Move Frame time up' })).toBeDisabled();
+    // The visibility checkbox is draft-only: nothing is sent until Save.
+    const frameCheckbox = screen.getByLabelText('Show the Frame time tile');
+    expect(frameCheckbox).not.toBeChecked();
+    fireEvent.click(frameCheckbox);
+    expect(frameCheckbox).toBeChecked();
+    expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppSettings save', () => {
+  it('sends the draft with the store runner pick and normalized hotkeys', async () => {
+    const fresh = makeAppState({
+      config: {
+        ...makeAppState().config,
+        vodka_root: 'C:/saved/vodka',
+        runner: 'vodka',
+        recording_hotkey: 'F10',
+      },
+      runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS },
+    });
+    apiMock.saveAppConfig.mockResolvedValue(fresh);
+    await renderAppSettings({
+      runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS },
+    });
+    // Edit the draft: a path and a whitespace-only hotkey (disables on save).
+    fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
+      target: { value: 'C:/saved/vodka' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('e.g. F10'), { target: { value: '  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
+    await flush();
+    expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);
+    expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vodka_root: 'C:/saved/vodka',
+        // The runner pick comes from the store, not the draft copy.
+        runner: 'vodka',
+        // Whitespace-only hotkey text disables it (null on the wire).
+        recording_hotkey: null,
+      }),
+    );
+    // The fresh state lands in the store and the inputs.
+    expect(screen.getByText('Test CPU')).toBeInTheDocument();
+  });
+});
