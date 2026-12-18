@@ -72,6 +72,19 @@ pub struct Engine {
     /// listener thread so the hotkey-triggered stop path can apply the
     /// same trimming as the manual Stop button. `0` disables it.
     mid_idle_trim_ms: Arc<std::sync::atomic::AtomicU64>,
+    /// Serializes the "is it recording, then start or stop" transition
+    /// between the global hotkey (listener thread) and the Scenes tab's own
+    /// Start/Stop button (`start_recording`/`stop_recording`, called under
+    /// the main `App` lock from a command thread). Without this, both sides
+    /// check-then-act on `recording`/`buffer`/`record_start` unsynchronized:
+    /// two concurrent starts can each observe "not recording" and both
+    /// clear/re-stamp the buffer, and two concurrent stops can each take the
+    /// buffer, so only one actually gets the captured events and the other
+    /// silently gets an empty one. Deliberately its own small lock rather
+    /// than the main `App` lock — the hotkey has to work while vicebench
+    /// isn't even focused, so it can't block on (or be blocked by) a
+    /// command holding the main lock for something unrelated.
+    record_transition: Arc<Mutex<()>>,
 }
 
 impl Engine {
@@ -101,6 +114,8 @@ impl Engine {
         let hud_hotkey_name = Arc::new(Mutex::new(None));
         let hud_toggles = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let record_transition = Arc::new(Mutex::new(()));
+        let record_transition_cb = record_transition.clone();
         let hotkey_name_cb = hotkey_name.clone();
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
@@ -121,6 +136,11 @@ impl Engine {
                     if let EventType::KeyPress(k) = event.event_type {
                         let wants = hotkey_name_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         if let Some(wants) = wants && key_name(k) == wants {
+                            // Serialized against `start_recording`/`stop_recording`
+                            // (the Scenes tab's button) -- see `record_transition`'s
+                            // doc comment. Held for the whole check-then-act so the
+                            // two paths can't interleave a start/stop mid-transition.
+                            let _transition = record_transition_cb.lock().unwrap_or_else(|e| e.into_inner());
                             if recording_cb.load(Ordering::Relaxed) {
                                 recording_cb.store(false, Ordering::Relaxed);
                                 let events = std::mem::take(&mut *buffer_cb.lock().unwrap_or_else(|e| e.into_inner()));
@@ -180,6 +200,7 @@ impl Engine {
             hud_hotkey_name,
             hud_toggles,
             mid_idle_trim_ms,
+            record_transition,
         }
     }
 
@@ -292,6 +313,13 @@ impl Engine {
     /// click, a stale snapshot, or the global hotkey already having started
     /// one). `true` means a fresh recording has begun.
     pub fn start_recording(&self) -> bool {
+        // Serialized against the hotkey's own start/stop transition (see
+        // `record_transition`'s doc comment) so the two paths can't race on
+        // the check-then-act below.
+        let _transition = self
+            .record_transition
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if self.recording.load(Ordering::Relaxed) {
             return false;
         }
@@ -323,6 +351,15 @@ impl Engine {
     /// Stops recording and returns the captured macro (empty name — the
     /// caller fills that in before saving).
     pub fn stop_recording(&self, name: String) -> Macro {
+        // Serialized against the hotkey's own start/stop transition -- see
+        // `record_transition`'s doc comment. Whichever side gets here first
+        // takes the real buffer; the other (if it also races in) sees an
+        // already-emptied one and its caller treats that as "nothing
+        // captured" rather than silently splitting the events between them.
+        let _transition = self
+            .record_transition
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         self.recording.store(false, Ordering::Relaxed);
         let events = std::mem::take(&mut *self.buffer.lock().unwrap_or_else(|e| e.into_inner()));
         let events = trim_leading_idle(events);
@@ -457,9 +494,77 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Barrier, atomic::Ordering};
 
-    use super::Engine;
+    use super::{Engine, Macro, scene::MacroEventKind, scene::TimedEvent};
+
+    /// Drives `start_recording`/`stop_recording` from several threads at
+    /// once (standing in for the global hotkey thread racing the Scenes
+    /// tab's button) to prove `record_transition` actually serializes the
+    /// two paths: exactly one concurrent start wins, and exactly one
+    /// concurrent stop gets the captured buffer -- it must never come back
+    /// split between two "winners" or silently lost.
+    #[test]
+    fn start_and_stop_recording_are_mutually_exclusive_under_concurrency() {
+        let engine = Arc::new(Engine::new());
+
+        let start_barrier = Arc::new(Barrier::new(4));
+        let starts: Vec<_> = (0..4)
+            .map(|_| {
+                let engine = Arc::clone(&engine);
+                let start_barrier = Arc::clone(&start_barrier);
+                std::thread::spawn(move || {
+                    start_barrier.wait();
+                    engine.start_recording()
+                })
+            })
+            .collect();
+        let won: usize = starts
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .filter(|&won| won)
+            .count();
+        assert_eq!(won, 1, "exactly one concurrent start must win");
+        assert!(engine.is_recording());
+
+        // Seed the buffer as if real input had already been captured during
+        // the recording that just started.
+        const TOTAL_EVENTS: usize = 50;
+        {
+            let mut buf = engine.buffer.lock().unwrap();
+            for i in 0..TOTAL_EVENTS {
+                buf.push(TimedEvent {
+                    t_ms: i as u64,
+                    kind: MacroEventKind::KeyDown("w".to_string()),
+                });
+            }
+        }
+
+        let stop_barrier = Arc::new(Barrier::new(4));
+        let stops: Vec<_> = (0..4)
+            .map(|_| {
+                let engine = Arc::clone(&engine);
+                let stop_barrier = Arc::clone(&stop_barrier);
+                std::thread::spawn(move || {
+                    stop_barrier.wait();
+                    engine.stop_recording(String::new())
+                })
+            })
+            .collect();
+        let macros: Vec<Macro> = stops.into_iter().map(|h| h.join().unwrap()).collect();
+        let non_empty: Vec<&Macro> = macros.iter().filter(|m| !m.events.is_empty()).collect();
+        assert_eq!(
+            non_empty.len(),
+            1,
+            "exactly one concurrent stop must get the captured events, not several partial copies"
+        );
+        assert_eq!(
+            non_empty[0].events.len(),
+            TOTAL_EVENTS,
+            "the buffer must come back whole, not split across stops"
+        );
+        assert!(!engine.is_recording());
+    }
 
     /// A bad hotkey name (unknown, empty, whitespace) disables the hotkey
     /// instead of panicking — the config value is hand-editable, so it can
