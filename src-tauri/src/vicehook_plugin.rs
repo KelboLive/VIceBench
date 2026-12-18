@@ -260,3 +260,385 @@ pub fn apply_scene_state(plugin_dir: &Path, state: &SceneState) -> Result<()> {
     set_invincible(plugin_dir, state.invincible).context("set invincible")?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::input_macro::SceneState;
+
+    /// Stands in for the plugin: waits for each new command file (contents
+    /// change between rounds, since `send_command` leaves the command file
+    /// behind on success), records the raw command text, writes the given
+    /// result, then waits for `send_command` to consume it before the next
+    /// round. Returns the recorded command texts via the join handle.
+    fn fake_plugin(
+        dir: PathBuf,
+        rounds: usize,
+        result: &'static str,
+    ) -> thread::JoinHandle<Vec<String>> {
+        thread::spawn(move || {
+            let command_path = dir.join(COMMAND_FILE);
+            let result_path = dir.join(RESULT_FILE);
+            let mut recorded = Vec::new();
+            let mut last_command = String::new();
+            for _ in 0..rounds {
+                // Bounded so a rounds/call mismatch fails the test instead of
+                // hanging the join forever.
+                let mut waited = 0;
+                loop {
+                    if let Ok(text) = std::fs::read_to_string(&command_path) {
+                        // Only accept a complete (parseable) command; a partial
+                        // write would fail to parse and be retried.
+                        if text != last_command && serde_json::from_str::<Value>(&text).is_ok() {
+                            last_command = text;
+                            break;
+                        }
+                    }
+                    waited += 1;
+                    if waited > 10_000 {
+                        panic!("fake plugin timed out waiting for a command");
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+                recorded.push(last_command.clone());
+                std::fs::write(&result_path, result.as_bytes()).unwrap();
+                // Wait for send_command to read and delete the result before
+                // the next round starts.
+                let mut waited = 0;
+                loop {
+                    if !result_path.exists() {
+                        break;
+                    }
+                    waited += 1;
+                    if waited > 10_000 {
+                        panic!("fake plugin timed out waiting for result consumption");
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+            recorded
+        })
+    }
+
+    /// Stands in for the plugin's ack stamp: writes `vicebench-ack.json` the
+    /// moment the command file appears. Bounded so a failing call can't spin
+    /// forever.
+    fn stamp_ack_when_command_appears(dir: PathBuf, consumed_at: i64) -> thread::JoinHandle<()> {
+        thread::spawn(move || {
+            let command_path = dir.join(COMMAND_FILE);
+            let ack_path = dir.join(ACK_FILE);
+            for _ in 0..5_000 {
+                if command_path.is_file() {
+                    std::fs::write(&ack_path, format!(r#"{{"consumed_at":{consumed_at}}}"#))
+                        .unwrap();
+                    return;
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+        })
+    }
+
+    #[test]
+    fn send_command_errors_when_plugin_dir_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no-such-plugin-folder");
+        let err = send_command(
+            &missing,
+            &json!({"action": "get_position"}),
+            DEFAULT_TIMEOUT,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("doesn't exist"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn send_command_round_trip_returns_result_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true,"x":1.5}"#);
+        let value = send_command(
+            dir.path(),
+            &json!({"action": "get_position"}),
+            DEFAULT_TIMEOUT,
+        )
+        .unwrap();
+        assert_eq!(value.get("x").and_then(Value::as_f64), Some(1.5));
+        let recorded = plugin.join().unwrap();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(
+            recorded[0],
+            serde_json::to_string(&json!({"action": "get_position"})).unwrap()
+        );
+        // The result file is consumed; a stale one must not survive the call.
+        assert!(!dir.path().join(RESULT_FILE).exists());
+    }
+
+    #[test]
+    fn send_command_propagates_plugin_failure_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(
+            dir.path().to_path_buf(),
+            1,
+            r#"{"ok":false,"message":"boom"}"#,
+        );
+        let err = send_command(dir.path(), &json!({"action": "teleport"}), DEFAULT_TIMEOUT)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "boom");
+        plugin.join().unwrap();
+    }
+
+    #[test]
+    fn send_command_failure_without_message_uses_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":false}"#);
+        let err = send_command(dir.path(), &json!({"action": "teleport"}), DEFAULT_TIMEOUT)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "the plugin reported failure");
+        plugin.join().unwrap();
+    }
+
+    #[test]
+    fn send_command_rejects_malformed_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, "not json at all");
+        let err = send_command(dir.path(), &json!({"action": "teleport"}), DEFAULT_TIMEOUT)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("parsing"), "unexpected error: {err}");
+        plugin.join().unwrap();
+    }
+
+    #[test]
+    fn send_command_times_out_with_no_ack_says_plugin_never_saw_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = send_command(
+            dir.path(),
+            &json!({"action": "teleport"}),
+            Duration::from_millis(150),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("never received"), "unexpected error: {err}");
+        // The command file is cleaned up on timeout so a later plugin load
+        // can't act on a stale command.
+        assert!(!dir.path().join(COMMAND_FILE).exists());
+    }
+
+    #[test]
+    fn send_command_timeout_with_ack_quotes_consumed_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let acker = stamp_ack_when_command_appears(dir.path().to_path_buf(), 1_700_000_000);
+        let err = send_command(
+            dir.path(),
+            &json!({"action": "teleport"}),
+            Duration::from_millis(500),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("consumed the command"),
+            "unexpected error: {err}"
+        );
+        assert!(err.contains("ack at"), "unexpected error: {err}");
+        acker.join().unwrap();
+        // The ack is consumed (deleted) so it can't masquerade as a later
+        // command's.
+        assert!(!dir.path().join(ACK_FILE).exists());
+    }
+
+    #[test]
+    fn send_command_clears_stale_result_and_ack_before_calling() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(RESULT_FILE),
+            r#"{"ok":false,"message":"stale"}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.path().join(ACK_FILE), r#"{"consumed_at":1}"#).unwrap();
+        // No plugin answers, so this must time out with the "never received"
+        // error -- not read the stale result ("boom"-style failure) or the
+        // stale ack ("consumed the command").
+        let err = send_command(
+            dir.path(),
+            &json!({"action": "teleport"}),
+            Duration::from_millis(150),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("never received"), "unexpected error: {err}");
+        assert!(!dir.path().join(RESULT_FILE).exists());
+        assert!(!dir.path().join(ACK_FILE).exists());
+    }
+
+    #[test]
+    fn teleport_sends_position_and_optional_heading() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 2, r#"{"ok":true}"#);
+        teleport(dir.path(), 1.0, 2.0, 3.0, Some(4.5)).unwrap();
+        teleport(dir.path(), 1.0, 2.0, 3.0, None).unwrap();
+        let recorded = plugin.join().unwrap();
+        assert_eq!(recorded.len(), 2);
+        let with_heading: Value = serde_json::from_str(&recorded[0]).unwrap();
+        assert_eq!(
+            with_heading.get("action").and_then(Value::as_str),
+            Some("teleport"),
+        );
+        assert_eq!(with_heading.get("x").and_then(Value::as_f64), Some(1.0));
+        assert_eq!(with_heading.get("z").and_then(Value::as_f64), Some(3.0));
+        assert_eq!(
+            with_heading.get("heading").and_then(Value::as_f64),
+            Some(4.5),
+        );
+        let without_heading: Value = serde_json::from_str(&recorded[1]).unwrap();
+        assert!(without_heading.get("heading").is_none());
+    }
+
+    #[test]
+    fn set_weather_clear_wanted_overlay_and_level_send_expected_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 4, r#"{"ok":true}"#);
+        set_weather(dir.path(), "am_clear", true).unwrap();
+        clear_wanted_level(dir.path()).unwrap();
+        set_overlay(dir.path(), false).unwrap();
+        set_wanted_level(dir.path(), 3).unwrap();
+        let recorded = plugin.join().unwrap();
+        assert_eq!(recorded.len(), 4);
+        let weather: Value = serde_json::from_str(&recorded[0]).unwrap();
+        assert_eq!(
+            weather.get("action").and_then(Value::as_str),
+            Some("set_weather"),
+        );
+        assert_eq!(
+            weather.get("name").and_then(Value::as_str),
+            Some("am_clear"),
+        );
+        assert_eq!(weather.get("frozen").and_then(Value::as_bool), Some(true));
+        let wanted: Value = serde_json::from_str(&recorded[1]).unwrap();
+        assert_eq!(
+            wanted.get("action").and_then(Value::as_str),
+            Some("clear_wanted_level"),
+        );
+        let overlay: Value = serde_json::from_str(&recorded[2]).unwrap();
+        assert_eq!(
+            overlay.get("action").and_then(Value::as_str),
+            Some("set_overlay"),
+        );
+        assert_eq!(overlay.get("on").and_then(Value::as_bool), Some(false));
+        let level: Value = serde_json::from_str(&recorded[3]).unwrap();
+        assert_eq!(
+            level.get("action").and_then(Value::as_str),
+            Some("set_wanted_level"),
+        );
+        assert_eq!(level.get("level").and_then(Value::as_u64), Some(3));
+    }
+
+    #[test]
+    fn get_position_parses_result_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(
+            dir.path().to_path_buf(),
+            1,
+            r#"{"ok":true,"x":1.5,"y":2.5,"z":3.5,"heading":4.5}"#,
+        );
+        let (x, y, z, heading) = get_position(dir.path()).unwrap();
+        assert_eq!((x, y, z, heading), (1.5, 2.5, 3.5, 4.5));
+        plugin.join().unwrap();
+    }
+
+    #[test]
+    fn get_position_errors_when_a_field_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true,"x":1.5}"#);
+        let err = get_position(dir.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("result had no numeric"),
+            "unexpected error: {err}"
+        );
+        plugin.join().unwrap();
+    }
+
+    #[test]
+    fn get_weapon_parses_hash_and_errors_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(
+            dir.path().to_path_buf(),
+            1,
+            r#"{"ok":true,"weapon_hash":1234567}"#,
+        );
+        assert_eq!(get_weapon(dir.path()).unwrap(), 1234567);
+        plugin.join().unwrap();
+
+        // send_command leaves the command file behind on success; remove it so
+        // the next fake plugin can't consume the stale command and answer
+        // before the new call even starts.
+        std::fs::remove_file(dir.path().join(COMMAND_FILE)).unwrap();
+        let plugin2 = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        let err = get_weapon(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("weapon_hash"), "unexpected error: {err}");
+        plugin2.join().unwrap();
+    }
+
+    #[test]
+    fn apply_scene_state_sends_commands_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 5, r#"{"ok":true}"#);
+        let state = SceneState {
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+            heading: 4.0,
+            weather: "am_clear".into(),
+            weather_frozen: true,
+            clear_wanted_level: true,
+            weapon_hash: Some(777),
+            invincible: true,
+            ..Default::default()
+        };
+        apply_scene_state(dir.path(), &state).unwrap();
+        let recorded = plugin.join().unwrap();
+        let actions: Vec<Option<String>> = recorded
+            .iter()
+            .map(|text| {
+                serde_json::from_str::<Value>(text)
+                    .ok()
+                    .and_then(|v| v.get("action").and_then(Value::as_str).map(String::from))
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            vec![
+                Some("teleport".to_string()),
+                Some("set_weather".to_string()),
+                Some("clear_wanted_level".to_string()),
+                Some("give_weapon".to_string()),
+                Some("set_invincible".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_scene_state_stops_at_first_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(
+            dir.path().to_path_buf(),
+            1,
+            r#"{"ok":false,"message":"nope"}"#,
+        );
+        let state = SceneState {
+            weather: "am_clear".into(),
+            ..Default::default()
+        };
+        // `{:#}` renders the whole anyhow chain, so both the wrapping context
+        // ("teleport") and the plugin's own message ("nope") show up.
+        let err = format!("{:#}", apply_scene_state(dir.path(), &state).unwrap_err());
+        assert!(err.contains("teleport"), "unexpected error: {err}");
+        assert!(err.contains("nope"), "unexpected error: {err}");
+        plugin.join().unwrap();
+    }
+}

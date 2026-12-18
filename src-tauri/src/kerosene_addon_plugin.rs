@@ -167,3 +167,231 @@ pub fn spawn_vehicle(
         thread::sleep(POLL_INTERVAL);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::path::PathBuf;
+
+    use super::*;
+
+    /// Stands in for the addon: waits for each new command file (contents
+    /// change between rounds, since `spawn_vehicle` leaves the command file
+    /// behind on success), records the raw command text, writes the given
+    /// result, then waits for `spawn_vehicle` to consume it before the next
+    /// round. Returns the recorded command texts via the join handle.
+    fn fake_addon(
+        dir: PathBuf,
+        rounds: usize,
+        result: &'static str,
+    ) -> thread::JoinHandle<Vec<String>> {
+        thread::spawn(move || {
+            let command_path = dir.join(COMMAND_FILE);
+            let result_path = dir.join(RESULT_FILE);
+            let mut recorded = Vec::new();
+            let mut last_command = String::new();
+            for _ in 0..rounds {
+                // Bounded so a rounds/call mismatch fails the test instead of
+                // hanging the join forever.
+                let mut waited = 0;
+                loop {
+                    if let Ok(text) = std::fs::read_to_string(&command_path) {
+                        // Only accept a complete (parseable) command; a partial
+                        // write would fail to parse and be retried.
+                        if text != last_command && serde_json::from_str::<Value>(&text).is_ok() {
+                            last_command = text;
+                            break;
+                        }
+                    }
+                    waited += 1;
+                    if waited > 10_000 {
+                        panic!("fake addon timed out waiting for a command");
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+                recorded.push(last_command.clone());
+                std::fs::write(&result_path, result.as_bytes()).unwrap();
+                // Wait for spawn_vehicle to read and delete the result before
+                // the next round starts.
+                let mut waited = 0;
+                loop {
+                    if !result_path.exists() {
+                        break;
+                    }
+                    waited += 1;
+                    if waited > 10_000 {
+                        panic!("fake addon timed out waiting for result consumption");
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+            recorded
+        })
+    }
+
+    /// Stands in for the addon's ack stamp: writes `vicebench-ack.json` the
+    /// moment the command file appears. Bounded so a failing call can't spin
+    /// forever.
+    fn stamp_ack_when_command_appears(dir: PathBuf, consumed_at: i64) -> thread::JoinHandle<()> {
+        thread::spawn(move || {
+            let command_path = dir.join(COMMAND_FILE);
+            let ack_path = dir.join(ACK_FILE);
+            for _ in 0..5_000 {
+                if command_path.is_file() {
+                    std::fs::write(&ack_path, format!(r#"{{"consumed_at":{consumed_at}}}"#))
+                        .unwrap();
+                    return;
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+        })
+    }
+
+    #[test]
+    fn capture_vehicle_errors_when_file_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = capture_vehicle(dir.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("no last_spawn.json yet"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn capture_vehicle_reads_64bit_model_key() {
+        let dir = tempfile::tempdir().unwrap();
+        // Larger than u32::MAX: the key must survive as a full 64-bit value.
+        let key: u64 = 5_000_000_000;
+        std::fs::write(
+            dir.path().join(LAST_SPAWN_FILE),
+            format!(r#"{{"vehicle_model_key":{key}}}"#),
+        )
+        .unwrap();
+        assert_eq!(capture_vehicle(dir.path()).unwrap(), key);
+    }
+
+    #[test]
+    fn capture_vehicle_zero_key_reports_nothing_spawned() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(LAST_SPAWN_FILE),
+            r#"{"vehicle_model_key":0}"#,
+        )
+        .unwrap();
+        let err = capture_vehicle(dir.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("no vehicle has been spawned"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn capture_vehicle_errors_when_key_field_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(LAST_SPAWN_FILE), r#"{"other":1}"#).unwrap();
+        let err = capture_vehicle(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("vehicle_model_key"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn capture_vehicle_errors_on_malformed_json() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(LAST_SPAWN_FILE), "not json at all").unwrap();
+        let err = capture_vehicle(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("parsing"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn spawn_errors_when_addon_dir_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no-such-addon-folder");
+        let err = spawn_vehicle(&missing, 1, 2.0, 3.0, 4.0, 5.0)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("doesn't exist"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn spawn_round_trip_writes_command_and_cleans_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let addon = fake_addon(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        spawn_vehicle(dir.path(), 5_000_000_000, 1.0, 2.0, 3.0, 4.0).unwrap();
+        let recorded = addon.join().unwrap();
+        assert_eq!(recorded.len(), 1);
+        let command: Value = serde_json::from_str(&recorded[0]).unwrap();
+        assert_eq!(
+            command.get("model_key").and_then(Value::as_u64),
+            Some(5_000_000_000),
+        );
+        assert_eq!(command.get("x").and_then(Value::as_f64), Some(1.0));
+        assert_eq!(command.get("y").and_then(Value::as_f64), Some(2.0));
+        assert_eq!(command.get("z").and_then(Value::as_f64), Some(3.0));
+        assert_eq!(command.get("heading").and_then(Value::as_f64), Some(4.0));
+        // The result file is consumed; a stale one must not survive the call.
+        assert!(!dir.path().join(RESULT_FILE).exists());
+    }
+
+    #[test]
+    fn spawn_propagates_failure_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let addon = fake_addon(
+            dir.path().to_path_buf(),
+            1,
+            r#"{"ok":false,"message":"nope"}"#,
+        );
+        let err = spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "nope");
+        addon.join().unwrap();
+    }
+
+    #[test]
+    fn spawn_failure_without_message_uses_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let addon = fake_addon(dir.path().to_path_buf(), 1, r#"{"ok":false}"#);
+        let err = spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, "the addon reported failure");
+        addon.join().unwrap();
+    }
+
+    #[test]
+    fn spawn_clears_stale_result_before_calling() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(RESULT_FILE),
+            r#"{"ok":false,"message":"stale"}"#,
+        )
+        .unwrap();
+        // If the stale result weren't cleared, spawn_vehicle would fail with
+        // "stale" instead of succeeding against the addon's real answer.
+        let addon = fake_addon(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0).unwrap();
+        addon.join().unwrap();
+    }
+
+    #[test]
+    fn spawn_timeout_with_ack_quotes_consumed_at() {
+        let dir = tempfile::tempdir().unwrap();
+        // The addon stamps an ack but never answers; SPAWN_TIMEOUT (8s) is
+        // fixed, so this test genuinely waits it out -- deterministic, just
+        // slow. The ack must be consumed (deleted) so it can't masquerade as
+        // a later command's.
+        let acker = stamp_ack_when_command_appears(dir.path().to_path_buf(), 1_700_000_000);
+        let err = spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("consumed the command"),
+            "unexpected error: {err}"
+        );
+        assert!(err.contains("ack at"), "unexpected error: {err}");
+        acker.join().unwrap();
+        assert!(!dir.path().join(ACK_FILE).exists());
+        // The command file is cleaned up on timeout.
+        assert!(!dir.path().join(COMMAND_FILE).exists());
+    }
+}
