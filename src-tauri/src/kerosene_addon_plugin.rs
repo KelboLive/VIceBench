@@ -81,6 +81,14 @@ pub fn capture_vehicle(addon_dir: &Path) -> Result<u64> {
     Ok(key)
 }
 
+/// Lands the spawn command JSON at `command_path` via sibling temp+rename so
+/// the addon's poll sees the complete command or no new command at all — never
+/// a half-written prefix it would consume and mis-parse (or parse as a
+/// truncated coordinate) and then delete.
+fn write_command_file(command_path: &Path, command: &Value) -> Result<()> {
+    crate::persist::write_atomic(command_path, &serde_json::to_vec(command)?)
+}
+
 /// Spawns a vehicle by its captured model key at (x, y, z, heading) --
 /// used to recreate a scene's staged vehicle automatically before a later
 /// run, the same way `vicehook_plugin::apply_scene_state` recreates
@@ -109,8 +117,7 @@ pub fn spawn_vehicle(
     let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
 
     let command = json!({"model_key": model_key, "x": x, "y": y, "z": z, "heading": heading});
-    std::fs::write(&command_path, serde_json::to_vec(&command)?)
-        .with_context(|| format!("writing {}", command_path.display()))?;
+    write_command_file(&command_path, &command)?;
 
     let started = Instant::now();
     loop {
@@ -254,6 +261,44 @@ mod tests {
                 thread::sleep(Duration::from_millis(2));
             }
         })
+    }
+
+    /// `write_command_file` must land the spawn command via temp+rename: a
+    /// blocked temp write fails without touching the previous command file,
+    /// and a successful write leaves no `.tmp` sibling. Before the fix the
+    /// direct write ignored the blocked `.tmp` path, overwrote the old command
+    /// and returned `Ok`.
+    #[test]
+    fn command_write_is_atomic_and_preserves_the_previous_command_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let command_path = dir.path().join(COMMAND_FILE);
+        std::fs::write(&command_path, r#"{"model_key":1}"#).unwrap();
+
+        let blocker = dir.path().join(format!("{COMMAND_FILE}.tmp"));
+        std::fs::create_dir_all(&blocker).unwrap();
+        let err = write_command_file(
+            &command_path,
+            &json!({"model_key": 5_000_000_000u64, "x": 1.0}),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("writing") || err.contains("moving"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&command_path).unwrap(),
+            r#"{"model_key":1}"#,
+            "failed write must keep the previous command file untouched"
+        );
+
+        std::fs::remove_dir_all(&blocker).unwrap();
+        let command = json!({"model_key": 5_000_000_000u64, "x": 1.0});
+        write_command_file(&command_path, &command).unwrap();
+        let on_disk: Value =
+            serde_json::from_str(&std::fs::read_to_string(&command_path).unwrap()).unwrap();
+        assert_eq!(on_disk, command);
+        assert!(!blocker.exists(), "rename must consume the temp file");
     }
 
     #[test]

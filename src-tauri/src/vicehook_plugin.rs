@@ -54,6 +54,14 @@ static COMMAND_LOCK: Mutex<()> = Mutex::new(());
 /// case the plugin's `vicebench-ack.json` stamp says whether it never saw
 /// the command (not loaded / game not running) or saw it but never returned
 /// a result (loaded but stuck).
+/// Lands the command JSON at `command_path` via sibling temp+rename so the
+/// plugin's poll sees the complete command or no new command at all — never a
+/// half-written prefix it would consume and mis-parse (or parse as a truncated
+/// coordinate) and then delete.
+fn write_command_file(command_path: &Path, command: &Value) -> Result<()> {
+    crate::persist::write_atomic(command_path, &serde_json::to_vec(command)?)
+}
+
 fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result<Value> {
     // Serialize round-trips (see COMMAND_LOCK). Recover from poisoning so a
     // panic in one call doesn't brick every later call.
@@ -70,8 +78,7 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
     let _ = std::fs::remove_file(&result_path); // a stale result from an earlier, unrelated call
     let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
 
-    std::fs::write(&command_path, serde_json::to_vec(command)?)
-        .with_context(|| format!("writing {}", command_path.display()))?;
+    write_command_file(&command_path, command)?;
 
     let started = Instant::now();
     loop {
@@ -348,6 +355,41 @@ mod tests {
                 thread::sleep(Duration::from_millis(2));
             }
         })
+    }
+
+    /// `write_command_file` must land the command via temp+rename: a blocked
+    /// temp write fails without touching the previous command file, and a
+    /// successful write leaves no `.tmp` sibling. Before the fix the direct
+    /// write ignored the blocked `.tmp` path, overwrote the old command and
+    /// returned `Ok`.
+    #[test]
+    fn command_write_is_atomic_and_preserves_the_previous_command_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let command_path = dir.path().join(COMMAND_FILE);
+        std::fs::write(&command_path, r#"{"action":"old"}"#).unwrap();
+
+        let blocker = dir.path().join(format!("{COMMAND_FILE}.tmp"));
+        std::fs::create_dir_all(&blocker).unwrap();
+        let err = write_command_file(&command_path, &json!({"action": "teleport"}))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("writing") || err.contains("moving"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&command_path).unwrap(),
+            r#"{"action":"old"}"#,
+            "failed write must keep the previous command file untouched"
+        );
+
+        std::fs::remove_dir_all(&blocker).unwrap();
+        let new_command = json!({"action": "teleport", "x": 1.0});
+        write_command_file(&command_path, &new_command).unwrap();
+        let on_disk: Value =
+            serde_json::from_str(&std::fs::read_to_string(&command_path).unwrap()).unwrap();
+        assert_eq!(on_disk, new_command);
+        assert!(!blocker.exists(), "rename must consume the temp file");
     }
 
     #[test]
