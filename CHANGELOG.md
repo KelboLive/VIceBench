@@ -5,7 +5,7 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-18
 
 The VIceBench rebrand, plus two headline features — **A/B testing** and
 **HUD overlay customization** — alongside a security/robustness hardening
