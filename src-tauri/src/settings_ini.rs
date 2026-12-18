@@ -778,7 +778,10 @@ mod tests {
 
     #[test]
     fn registry_snapshot_matches_the_committed_fixture() {
-        let committed = include_str!("../../frontend/src/test-vectors/registry-snapshot.json");
+        // Normalize CRLF so a core.autocrlf checkout compares equal; the
+        // writer always emits LF for the repository blob.
+        let committed = include_str!("../../frontend/src/test-vectors/registry-snapshot.json")
+            .replace("\r\n", "\n");
         assert!(
             snapshot_json() == committed,
             "the live Rust registries have drifted from the committed snapshot \
