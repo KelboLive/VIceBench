@@ -448,13 +448,13 @@ const SCENES: SceneRow[] = [
       // Name-authored vehicle: the key stays null and the backend resolves the
       // name at apply time, so no 64-bit key crosses the wire here.
       vehicle_model_key: null,
-      vehicle_name: 'Comet S2',
+      vehicle_name: 'Sports Coupe',
       weapon_hash: 2712847316,
       invincible: true,
     },
   },
   {
-    name: 'Port of Vice City — Night Cruise',
+    name: 'Port District — Night Cruise',
     category: 'Driving (GPU-heavy)',
     requires_mods: ['Kerosene'],
     starting_checkpoint: 'Port district docks',

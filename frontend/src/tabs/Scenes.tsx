@@ -698,7 +698,7 @@ export function Scenes() {
                         onKeyDown={e => {
                           if (e.key === 'Enter') void resolveVehicle();
                         }}
-                        placeholder="e.g. Coquette D10 — or Capture Vehicle"
+                        placeholder="e.g. Sports Coupe — or Capture Vehicle"
                         disabled={busy}
                         style={{ minWidth: 180 }}
                       />
