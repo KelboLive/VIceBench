@@ -1,12 +1,17 @@
-//! VENDORED from the larp-more-better repo's `crates/larp-game/src/settings.rs`,
-//! by hand, at the point this file was last synced — not a live
-//! dependency. ViceBench is a standalone repo with no build dependency on
-//! larp-more-better's tree, and this is the one place that would otherwise
-//! have needed one. If larp-more-better's own settings registry changes,
-//! re-copy that file over this one; nothing here updates automatically.
+//! VENDORED from the larp-more-better repo — upstream source path
+//! `crates/larp-game/src/settings.rs`. Hand-copied, point-in-time: the
+//! upstream commit/ref is NOT pinned anywhere in this repo, so this copy
+//! never updates on its own and re-sync is manual. ViceBench is a
+//! standalone repo with no build dependency on larp-more-better's engine
+//! tree, and this is the one place that would otherwise have needed one.
+//! To check whether upstream has drifted since this copy, run
+//! `node tools/check-vendor-sync.mjs larp_more_better_settings_registry`
+//! (it fetches the upstream file at a repo/ref you supply and diffs it
+//! against this file). If it has, re-copy the upstream file over this one
+//! and update this note.
 //!
-//! Everything below the Vendored note is byte-for-byte the upstream file
-//! (larp-more-better's registry has no test or locale module to drop).
+//! larp-more-better's registry has no test or locale module to drop, so
+//! nothing was removed when copying (unlike the LARPCity copy).
 //!
 //! The title's graphics settings the layer offers the player (the
 //! settings file and the menu over the game, `larp_hle::settings`):

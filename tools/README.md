@@ -1,7 +1,9 @@
 # ViceBench asset tooling
 
-Scripts that regenerate every committed image under `assets/screenshots/`, so a
-clean clone can produce identical assets without any temp-dir leftovers.
+Scripts that regenerate every committed image under `assets/screenshots/`, plus
+an on-demand check that the vendored settings registries haven't drifted from
+their upstream sources. A clean clone can produce identical assets without any
+temp-dir leftovers.
 
 ## Prerequisites
 
@@ -57,3 +59,44 @@ Minor anti-aliasing differences can still appear across Chrome versions.
 social preview must be uploaded manually: repository **Settings → General →
 Social preview**. Re-run `capture-social.mjs` after any tagline/branding change,
 then upload the regenerated PNG.
+
+## Vendor sync check
+
+`check-vendor-sync.mjs` compares the three hand-copied settings registries under
+`src-tauri/src/vendor/` against the upstream runner-repo files they were copied
+from (`crates/larp-game/src/settings.rs` in VODKA, LARPCity, and
+larp-more-better). It fetches the upstream file at a git ref you supply (via
+GitHub raw, or the Gitea mirror for LARPCity, using Node's built-in `fetch` —
+no dependencies) and diffs it against the local copy, ignoring the ViceBench
+provenance note at the top of each file and CRLF/LF line-ending differences.
+It reports added/removed lines as diff hunks and exits non-zero if any drift
+is found.
+
+The upstream repo slugs live in the `SOURCES` config map at the top of the
+script; they are best-effort identification, **not pinned provenance** — no
+upstream commit is recorded anywhere in ViceBench, so you supply the repo and
+ref (via CLI flags or by editing the map) each time you check.
+
+```powershell
+node tools/check-vendor-sync.mjs                       # all three, refs from the config map
+node tools/check-vendor-sync.mjs settings_registry     # one file
+node tools/check-vendor-sync.mjs --repo skuza-oss/vodka --path crates/larp-game/src/settings.rs --ref <sha> --local src-tauri/src/vendor/settings_registry.rs   # ad-hoc target
+node tools/check-vendor-sync.mjs --url https://git.larpcity.xyz/larpcity/larp/raw/commit/<sha>/crates/larp-game/src/settings.rs --local src-tauri/src/vendor/larp_settings_registry.rs   # pin a commit on the Gitea mirror
+```
+
+Exit codes: `0` in sync, `1` drift found, `2` error (fetch failure, bad
+arguments). Use `--max-hunks 0` to print every hunk; `--help` for the rest.
+
+**This is an on-demand check, not a CI-blocking gate.** Because the upstream
+commits aren't pinned, drift against a moving branch like `main` is expected
+over time and can't fail a build. Run it manually when you suspect an upstream
+registry changed; re-sync by re-copying the upstream file over the vendored
+one, then update that file's header note.
+
+Two notes on the sources: the LARPCity copy intentionally drops the upstream
+`locale_tests` module, so its diff always shows removed lines at the end. And
+the `larpcity/larp` GitHub repo is DMCA-blocked (since 2026-12-16); the project
+mirrors it on a Gitea host at `git.larpcity.xyz`, which the config map points
+at via the `host` field, so that check works there. Gitea's `/raw/branch/` form
+only resolves branches — to compare against a tag or commit on that host, pass
+a full `--url` (e.g. `.../raw/commit/<sha>/...`).
