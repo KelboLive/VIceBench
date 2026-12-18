@@ -36,12 +36,14 @@ on:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/smoke-app.mjs"
       - ".github/workflows/build-app.yml"
   pull_request:
     paths:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/smoke-app.mjs"
       - ".github/workflows/build-app.yml"
   release:
     types: [published]
