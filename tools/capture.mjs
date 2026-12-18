@@ -24,70 +24,77 @@ const browser = await puppeteer.launch({
   ],
 });
 
-const page = await browser.newPage();
-await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
-
-async function shot(name) {
-  await page.screenshot({ path: path.join(OUT, `${name}.png`) });
-  console.log('captured', name);
-}
-
 let failures = 0;
-async function tryShot(name, fn) {
-  try {
-    await fn();
-  } catch (err) {
-    failures += 1;
-    console.error('FAILED', name, err.message);
+
+// Everything that can throw (page.goto/waitForFunction/evaluate/click/...)
+// runs inside this try, with the browser close moved to `finally`, so a
+// failure here can never leave the headless Chrome process orphaned.
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
+
+  const shot = async (name) => {
+    await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+    console.log('captured', name);
+  };
+
+  const tryShot = async (name, fn) => {
+    try {
+      await fn();
+    } catch (err) {
+      failures += 1;
+      console.error('FAILED', name, err.message);
+    }
+  };
+
+  // ---- Main app (six tabs) ----
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
+  await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
+  // Let the demo telemetry pump populate stat tiles + frame graph.
+  await sleep(1600);
+
+  // Dismiss the first-run "Getting started" banner for clean, feature-focused shots.
+  const dismiss = await page.$('[aria-label="Dismiss getting started"]');
+  if (dismiss) {
+    await dismiss.click();
+    await sleep(450);
+    console.log('dismissed onboarding banner');
   }
-}
 
-// ---- Main app (six tabs) ----
-await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
-await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
-// Let the demo telemetry pump populate stat tiles + frame graph.
-await sleep(1600);
+  await tryShot('dashboard', () => shot('dashboard'));
 
-// Dismiss the first-run "Getting started" banner for clean, feature-focused shots.
-const dismiss = await page.$('[aria-label="Dismiss getting started"]');
-if (dismiss) {
-  await dismiss.click();
-  await sleep(450);
-  console.log('dismissed onboarding banner');
-}
+  const tabShots = [
+    ['scenes', 'scenes'],
+    ['history', 'history'],
+    ['ab', 'ab-testing'],
+    ['game', 'game-settings'],
+    ['app', 'app-settings'],
+  ];
+  for (const [id, name] of tabShots) {
+    await tryShot(name, async () => {
+      await page.click(`#tab-${id}`);
+      await sleep(700); // let the tab body render
+      await shot(name);
+    });
+  }
 
-await tryShot('dashboard', () => shot('dashboard'));
-
-const tabShots = [
-  ['scenes', 'scenes'],
-  ['history', 'history'],
-  ['ab', 'ab-testing'],
-  ['game', 'game-settings'],
-  ['app', 'app-settings'],
-];
-for (const [id, name] of tabShots) {
-  await tryShot(name, async () => {
-    await page.click(`#tab-${id}`);
-    await sleep(700); // let the tab body render
-    await shot(name);
+  // ---- HUD overlay ----
+  await tryShot('hud', async () => {
+    await page.goto(`${BASE}/hud.html?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
+    await page.waitForFunction(() => !!document.querySelector('.hud'), { timeout: 20000 });
+    await sleep(1600); // telemetry pump populates the run tiles
+    const hudEl = await page.$('.hud');
+    if (hudEl) {
+      await hudEl.screenshot({ path: path.join(OUT, 'hud.png') });
+      console.log('captured hud (element)');
+    } else {
+      await shot('hud');
+    }
   });
+} finally {
+  await browser.close();
 }
 
-// ---- HUD overlay ----
-await tryShot('hud', async () => {
-  await page.goto(`${BASE}/hud.html?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
-  await page.waitForFunction(() => !!document.querySelector('.hud'), { timeout: 20000 });
-  await sleep(1600); // telemetry pump populates the run tiles
-  const hudEl = await page.$('.hud');
-  if (hudEl) {
-    await hudEl.screenshot({ path: path.join(OUT, 'hud.png') });
-    console.log('captured hud (element)');
-  } else {
-    await shot('hud');
-  }
-});
-
-await browser.close();
 if (failures > 0) {
   console.error(`${failures} capture(s) failed`);
   process.exit(1);

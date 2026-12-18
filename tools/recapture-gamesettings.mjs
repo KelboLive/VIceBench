@@ -24,23 +24,28 @@ const browser = await puppeteer.launch({
   ],
 });
 
-const page = await browser.newPage();
-await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
+// Everything that can throw runs inside this try, with the browser close
+// moved to `finally`, so a failure here can never leave the headless Chrome
+// process orphaned.
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
 
-await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
-await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
-await sleep(1600);
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
+  await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
+  await sleep(1600);
 
-const dismiss = await page.$('[aria-label="Dismiss getting started"]');
-if (dismiss) {
-  await dismiss.click();
-  await sleep(450);
-  console.log('dismissed onboarding banner');
+  const dismiss = await page.$('[aria-label="Dismiss getting started"]');
+  if (dismiss) {
+    await dismiss.click();
+    await sleep(450);
+    console.log('dismissed onboarding banner');
+  }
+
+  await page.click('#tab-game');
+  await sleep(700);
+  await page.screenshot({ path: path.join(OUT, 'game-settings.png') });
+  console.log('captured game-settings');
+} finally {
+  await browser.close();
 }
-
-await page.click('#tab-game');
-await sleep(700);
-await page.screenshot({ path: path.join(OUT, 'game-settings.png') });
-console.log('captured game-settings');
-
-await browser.close();

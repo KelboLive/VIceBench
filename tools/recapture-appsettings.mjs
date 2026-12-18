@@ -17,33 +17,39 @@ const browser = await puppeteer.launch({
   headless: true,
   args: ['--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--window-size=1600,900'],
 });
-const page = await browser.newPage();
-await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
+// Everything that can throw runs inside this try, with the browser close
+// moved to `finally`, so a failure here (including the evaluate() that
+// throws when the HUD overlay card isn't found) can never leave the
+// headless Chrome process orphaned.
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
 
-await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
-await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
-await sleep(1200);
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
+  await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
+  await sleep(1200);
 
-const d = await page.$('[aria-label="Dismiss getting started"]');
-if (d) { await d.click(); await sleep(400); }
+  const d = await page.$('[aria-label="Dismiss getting started"]');
+  if (d) { await d.click(); await sleep(400); }
 
-await page.click('#tab-app');
-await sleep(700);
+  await page.click('#tab-app');
+  await sleep(700);
 
-// Scroll the "HUD overlay" card into view within the scrolling <main>.
-const info = await page.evaluate(() => {
-  const h3s = [...document.querySelectorAll('h3')];
-  const hud = h3s.find((h) => h.textContent.trim() === 'HUD overlay');
-  const card = hud && hud.closest('.card');
-  if (!card) throw new Error('HUD overlay card not found in App settings');
-  card.scrollIntoView({ block: 'start' });
-  const r = card.getBoundingClientRect();
-  return { top: Math.round(r.top), height: Math.round(r.height) };
-});
-console.log('hud card:', JSON.stringify(info));
-await sleep(500);
+  // Scroll the "HUD overlay" card into view within the scrolling <main>.
+  const info = await page.evaluate(() => {
+    const h3s = [...document.querySelectorAll('h3')];
+    const hud = h3s.find((h) => h.textContent.trim() === 'HUD overlay');
+    const card = hud && hud.closest('.card');
+    if (!card) throw new Error('HUD overlay card not found in App settings');
+    card.scrollIntoView({ block: 'start' });
+    const r = card.getBoundingClientRect();
+    return { top: Math.round(r.top), height: Math.round(r.height) };
+  });
+  console.log('hud card:', JSON.stringify(info));
+  await sleep(500);
 
-await page.screenshot({ path: path.join(OUT, 'app-settings.png') });
-console.log('captured app-settings (scrolled to HUD overlay)');
-
-await browser.close();
+  await page.screenshot({ path: path.join(OUT, 'app-settings.png') });
+  console.log('captured app-settings (scrolled to HUD overlay)');
+} finally {
+  await browser.close();
+}
