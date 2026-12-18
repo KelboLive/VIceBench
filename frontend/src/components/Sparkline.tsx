@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { SparkMode } from '../state';
 
@@ -8,7 +8,9 @@ import type { SparkMode } from '../state';
  * - flow: gradient-filled area, accent polyline, a traveling dash pulse
  *   (`.sp-travel`) and a pulsing head dot (`.sp-head`).
  * - bars: one rounded-top bar per sample (`.sp-bar` rise animation) over a
- *   baseline, with a glowing marker on the newest sample.
+ *   baseline, with a glowing marker on the newest sample. After the first
+ *   paint, each new data batch pops the newest bar and its marker into place
+ *   (`.sp-bar.pop` / `.sp-head-pop`) so the chart reads as live.
  * - dots: a faint connector line plus one circle per sample, sized and
  *   brightened by where the value sits in the min–max range.
  *
@@ -77,6 +79,22 @@ export function Sparkline({
 }): ReactElement {
   // Unique gradient ids per instance so several sparklines can coexist.
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+
+  // Bars mode only: after the first paint, every new data batch pops the
+  // newest bar (and its ball) into place so the chart reads as live. `tick`
+  // counts data updates; the newest bar's key includes it, so React remounts
+  // that one element each batch and the CSS pop replays. The very first paint
+  // (tick === 0) keeps the staggered intro rise instead.
+  const seenData = useRef(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!seenData.current) {
+      seenData.current = true;
+      return;
+    }
+    if (mode === 'bars') setTick(t => t + 1);
+  }, [data, mode]);
+
   const svgProps = {
     width,
     height,
@@ -113,17 +131,42 @@ export function Sparkline({
           stroke="rgba(255,255,255,0.14)"
           strokeWidth={1}
         />
-        {pts.map((p, i) => (
-          <path
-            key={i}
-            className="sp-bar"
-            style={{ animationDelay: `${i * 10}ms` }}
-            d={barPath(PAD + i * slot + slot / 2 - bw / 2, p.y, bw, Math.max(2, height - PAD - p.y))}
-            fill={`url(#bg${uid})`}
+        {pts.map((p, i) => {
+          const d = barPath(PAD + i * slot + slot / 2 - bw / 2, p.y, bw, Math.max(2, height - PAD - p.y));
+          // The newest bar pops into place on each live batch (key changes with
+          // `tick` so it remounts and the animation replays); older bars keep
+          // their index key and their one-time intro rise.
+          if (i === n - 1 && tick > 0) {
+            return <path key={`pop-${tick}`} className="sp-bar pop" d={d} fill={`url(#bg${uid})`} />;
+          }
+          return (
+            <path
+              key={i}
+              className="sp-bar"
+              style={{ animationDelay: `${i * 10}ms` }}
+              d={d}
+              fill={`url(#bg${uid})`}
+            />
+          );
+        })}
+        {/* The ball rides the newest bar; it pops in with it on each batch. */}
+        <g key={tick > 0 ? `ball-${tick}` : 'ball'}>
+          <circle
+            className={tick > 0 ? 'sp-head-pop' : undefined}
+            cx={headX}
+            cy={last.y - 1}
+            r={5}
+            style={{ fill: 'var(--accent)' }}
+            opacity={0.2}
           />
-        ))}
-        <circle cx={headX} cy={last.y - 1} r={5} style={{ fill: 'var(--accent)' }} opacity={0.2} />
-        <circle cx={headX} cy={last.y - 1} r={2.4} style={{ fill: 'var(--accent)' }} />
+          <circle
+            className={tick > 0 ? 'sp-head-pop' : undefined}
+            cx={headX}
+            cy={last.y - 1}
+            r={2.4}
+            style={{ fill: 'var(--accent)' }}
+          />
+        </g>
       </svg>
     );
   }

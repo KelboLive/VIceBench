@@ -827,6 +827,19 @@ input:focus {
   animation: pop 0.12s ease-out;
 }
 
+@keyframes headpop {
+  from { transform: scale(0.4); }
+  to { transform: scale(1); }
+}
+
+/* The glowing marker on the newest bar pops into place on each live update
+   (bars mode), so the ball reads as landing on the fresh sample. */
+.sp-head-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: headpop 0.18s ease-out backwards;
+}
+
 /* ---------- charts ---------- */
 .chart-wrap { position: relative; }
 

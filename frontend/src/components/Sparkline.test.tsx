@@ -29,6 +29,19 @@ describe('Sparkline', () => {
     expect(document.querySelector('linearGradient')).not.toBeNull();
   });
 
+  it('pops the newest bar and its marker only after the first paint', () => {
+    const { rerender } = render(<Sparkline data={DATA} mode="bars" />);
+    // First paint: staggered intro rise only, nothing popped yet.
+    expect(document.querySelector('.sp-bar.pop')).toBeNull();
+    expect(document.querySelector('.sp-head-pop')).toBeNull();
+    // A new batch arrives → exactly the newest bar and both ball circles pop.
+    rerender(<Sparkline data={[...DATA, 20]} mode="bars" />);
+    expect(document.querySelectorAll('.sp-bar.pop')).toHaveLength(1);
+    expect(document.querySelectorAll('.sp-head-pop')).toHaveLength(2);
+    // Older bars keep their plain class (no pop) — only the newest pops.
+    expect(document.querySelectorAll('.sp-bar:not(.pop)')).toHaveLength(DATA.length);
+  });
+
   it('dots mode draws one circle per sample plus a faint connector', () => {
     render(<Sparkline data={DATA} mode="dots" />);
     expect(document.querySelectorAll('circle')).toHaveLength(DATA.length);
