@@ -137,8 +137,12 @@ impl PresentMonSession {
                 }
                 Ok(_) => {
                     let trimmed = line.trim_end();
+                    let fields = match parse_csv_fields(trimmed) {
+                        Some(f) => f,
+                        None => continue,
+                    };
                     if self.header.is_empty() {
-                        self.header = trimmed.split(',').map(str::to_owned).collect();
+                        self.header = fields;
                         self.frame_time_col = FRAME_TIME_COLUMNS.iter().find_map(|wanted| {
                             self.header
                                 .iter()
@@ -149,7 +153,7 @@ impl PresentMonSession {
                     let Some(col) = self.frame_time_col else {
                         continue;
                     };
-                    if let Some(value) = trimmed.split(',').nth(col)
+                    if let Some(value) = fields.get(col)
                         && let Ok(frame_ms) = value.parse::<f64>()
                         && frame_ms > 0.0
                     {
@@ -185,6 +189,20 @@ impl Drop for PresentMonSession {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.out_path);
+    }
+}
+
+/// Parses one CSV line into its fields, honoring RFC-4180 quoting so a field
+/// that contains a comma (e.g. an app name like `"GTA, The"`) stays ONE field
+/// instead of splitting and shifting every later column out from under the
+/// frame-time lookup. `None` when the line can't be read as a single record.
+fn parse_csv_fields(line: &str) -> Option<Vec<String>> {
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .from_reader(line.as_bytes());
+    match reader.records().next() {
+        Some(Ok(record)) => Some(record.iter().map(|f| f.to_owned()).collect()),
+        _ => None,
     }
 }
 
@@ -323,5 +341,22 @@ mod tests {
         // Two calls in the same nanosecond are practically impossible; the
         // nanosecond clock differs, so the tags differ.
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn csv_fields_parse_a_plain_row() {
+        // The common case — no quoting — must match the old comma-split exactly.
+        let fields = parse_csv_fields("16.5,33.1,60.0").expect("line should parse");
+        assert_eq!(fields, vec!["16.5", "33.1", "60.0"]);
+    }
+
+    #[test]
+    fn csv_fields_keep_a_quoted_comma_as_one_field() {
+        // A field containing a comma stays ONE field, so the frame-time column
+        // isn't shifted out from under the lookup. A naive split(',') would have
+        // produced four fields ("\"GTA", " The\"", "16.5", "foo") and read the
+        // wrong column.
+        let fields = parse_csv_fields(r#""GTA, The",16.5,foo"#).expect("line should parse");
+        assert_eq!(fields, vec!["GTA, The", "16.5", "foo"]);
     }
 }
