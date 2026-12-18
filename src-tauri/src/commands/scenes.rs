@@ -149,6 +149,34 @@ pub fn select_template(
     select_template_inner(&app, index)
 }
 
+/// Collision guard shared by scene save and import: `sanitize_filename` maps
+/// distinct names to one stem ("Beach Patrol" and "Beach_Patrol" both →
+/// "Beach_Patrol"), so saving a scene whose sanitized name matches an existing
+/// scene's file would silently replace it. Refuse when the
+/// target file exists under a DIFFERENT stored scene name (mirroring
+/// `rename_scene_inner`'s `new_path.exists()` guard); allow the overwrite only
+/// when the stored name matches, i.e. a re-save of the scene already there.
+fn scene_name_collision(a: &App, name: &str) -> Option<String> {
+    let target = a.config.scenes_dir_abs().join(format!(
+        "{}.vmacro.json",
+        crate::input_macro::sanitize_filename(name)
+    ));
+    if !target.exists() {
+        return None;
+    }
+    match Macro::load(&target) {
+        Ok(existing) if existing.name == name => None,
+        Ok(existing) => Some(format!(
+            "A scene named \"{}\" already exists — \"{}\" would replace it. Pick a different name.",
+            existing.name, name
+        )),
+        Err(_) => Some(format!(
+            "A scene file for \"{}\" already exists but can't be read — pick a different name.",
+            name
+        )),
+    }
+}
+
 pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -158,7 +186,16 @@ pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<
         let Some(mut to_save) = a.pending_macro.clone() else {
             return;
         };
-        to_save.name = name;
+        to_save.name = name.clone();
+        // Two distinct names can sanitize to the same file name; saving one
+        // over an existing scene's file would silently destroy that scene.
+        // Refuse when the target file belongs to a different scene (a
+        // same-name re-save is allowed) and keep the pending scene so the
+        // user can rename and retry.
+        if let Some(collision) = scene_name_collision(a, &name) {
+            a.notify(collision, MessageKind::Error);
+            return;
+        }
         match to_save.save(&a.config.scenes_dir_abs()) {
             Ok(()) => {
                 a.pending_macro = None;
@@ -518,18 +555,15 @@ pub fn resolve_vehicle_name(name: String) -> Result<String, String> {
 
 // ── Scene dialogs (combined: pick + act + notify) ───────────────────────
 
-#[tauri::command]
-pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
-    let state = app.state::<SharedApp>().inner().clone();
-    let picked = pick_file(app).await?;
-    let Some(path) = picked else {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
-        return Ok(snapshot(&guard));
-    };
-    mutate(&state, |a| {
-        let path = std::path::Path::new(&path);
+/// The act half of `import_scene_dialog` (pick + act + notify), split out so
+/// the import path is testable without a Tauri runtime: load the picked file,
+/// refuse a nameless scene or one whose sanitized name collides with an
+/// existing scene's file, then save it into the scenes folder.
+pub(crate) fn import_scene_inner(
+    app: &SharedApp,
+    path: &std::path::Path,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
         match Macro::load(path) {
             Ok(scene) => {
                 // An empty/whitespace name would save as the hidden
@@ -544,6 +578,13 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
                     return;
                 }
                 let name = scene.name.clone();
+                // Same collision guard as save: an imported scene whose name
+                // sanitizes to an existing scene's file must not silently
+                // replace that scene.
+                if let Some(collision) = scene_name_collision(a, &name) {
+                    a.notify(collision, MessageKind::Error);
+                    return;
+                }
                 if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
                     a.notify(
                         format!("Couldn't import the scene: {e:#}"),
@@ -560,4 +601,17 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
             ),
         }
     })
+}
+
+#[tauri::command]
+pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_file(app).await?;
+    let Some(path) = picked else {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    };
+    import_scene_inner(&state, std::path::Path::new(&path))
 }

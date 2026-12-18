@@ -195,6 +195,187 @@ fn delete_scene_reports_a_failed_file_removal() {
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
+// ── Scene save/import collision guard ────────────────────────────────────
+
+/// `sanitize_filename` maps distinct names to one stem ("Beach Patrol" and
+/// "Beach_Patrol" both → "Beach_Patrol"), so saving a second scene whose name
+/// sanitizes onto an existing scene's file would silently replace it. The
+/// guard must refuse, keep the pending scene so the user can rename and retry,
+/// and leave the existing scene untouched. Before the fix the second save
+/// overwrote the first scene's file with no error.
+#[test]
+fn save_refuses_a_name_that_sanitizes_onto_an_existing_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    // First scene: "Beach Patrol" → Beach_Patrol.vmacro.json.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    });
+    save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    let first = dir.path().join("Beach_Patrol.vmacro.json");
+    assert!(first.is_file(), "the first save must land on disk");
+    assert_eq!(
+        crate::input_macro::Macro::load(&first).unwrap().name,
+        "Beach Patrol"
+    );
+
+    // Second scene: "Beach_Patrol" sanitizes to the same file — refused.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach_Patrol".to_string(),
+        ..Default::default()
+    });
+    let state = save_pending_scene_inner(&app, "Beach_Patrol".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a collision must report an error toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Error);
+    assert!(
+        msg.text.contains("already exists"),
+        "unexpected message: {}",
+        msg.text
+    );
+    // The pending scene survives so the user can rename and retry.
+    {
+        let guard = app.lock().unwrap();
+        assert!(
+            guard.pending_macro.is_some(),
+            "a refused save keeps the pending scene"
+        );
+        assert_eq!(guard.scenes.len(), 1);
+    }
+    // The existing scene is untouched.
+    assert_eq!(
+        crate::input_macro::Macro::load(&first).unwrap().name,
+        "Beach Patrol"
+    );
+
+    // A dot variant sanitizes to the same stem — also refused.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach.Patrol".to_string(),
+        ..Default::default()
+    });
+    let state = save_pending_scene_inner(&app, "Beach.Patrol".to_string()).unwrap();
+    assert_eq!(
+        state
+            .message
+            .expect("a collision must report an error toast")
+            .kind,
+        crate::app::MessageKind::Error
+    );
+    assert_eq!(
+        crate::input_macro::Macro::load(&first).unwrap().name,
+        "Beach Patrol"
+    );
+}
+
+/// The guard must not break the legitimate re-save: a scene saved again under
+/// its own name overwrites its own file (duration/events change) and the list
+/// stays at one entry.
+#[test]
+fn save_allows_resaving_a_scene_under_its_own_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        duration_ms: 1000,
+        ..Default::default()
+    });
+    save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    let path = dir.path().join("Beach_Patrol.vmacro.json");
+    assert_eq!(
+        crate::input_macro::Macro::load(&path).unwrap().duration_ms,
+        1000
+    );
+
+    // Re-record the same name with a longer duration: must overwrite, not refuse.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        duration_ms: 5000,
+        ..Default::default()
+    });
+    let state = save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    assert_eq!(
+        state.message.expect("a re-save must report success").kind,
+        crate::app::MessageKind::Info
+    );
+    assert_eq!(
+        crate::input_macro::Macro::load(&path).unwrap().duration_ms,
+        5000
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
+/// Import goes through the same guard: a picked scene file whose name
+/// sanitizes onto an existing scene's file must be refused instead of
+/// silently replacing that scene. Before the fix the import overwrote it.
+#[test]
+fn import_refuses_a_scene_whose_name_sanitizes_onto_an_existing_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let incoming_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    // Existing scene "Beach Patrol" on disk.
+    crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    }
+    .save(dir.path())
+    .unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.refresh_scenes();
+    }
+    let existing = dir.path().join("Beach_Patrol.vmacro.json");
+    assert_eq!(
+        crate::input_macro::Macro::load(&existing).unwrap().name,
+        "Beach Patrol"
+    );
+
+    // Incoming file: a scene named "Beach_Patrol" (same sanitized stem).
+    let incoming = incoming_dir.path().join("Beach_Patrol.vmacro.json");
+    crate::input_macro::Macro {
+        name: "Beach_Patrol".to_string(),
+        ..Default::default()
+    }
+    .save(incoming_dir.path())
+    .unwrap();
+
+    let state = import_scene_inner(&app, &incoming).unwrap();
+    let msg = state
+        .message
+        .expect("a collision must report an error toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Error);
+    assert!(
+        msg.text.contains("already exists"),
+        "unexpected message: {}",
+        msg.text
+    );
+    // The existing scene is untouched and the list is unchanged.
+    assert_eq!(
+        crate::input_macro::Macro::load(&existing).unwrap().name,
+        "Beach Patrol"
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
 // ── Read-only snapshot ───────────────────────────────────────────────────
 
 #[test]
