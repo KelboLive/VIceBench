@@ -1,0 +1,25 @@
+[package]
+name = "stub-layer"
+description = "Rehearsal stand-in for the game layer + companion plugins: a named process, a stats-caption window, and a file-protocol plugin responder, so ViceBench's full pipeline can be exercised without the game."
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+serde_json = "1"
+# The stub's window is a real Win32 window (ViceBench finds it by pid and
+# reads its caption), so the same FFI surface the app itself uses.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    # WNDCLASSEXW / RegisterClassExW pull in GDI handles (icon, brush).
+    "Win32_Graphics_Gdi",
+    # GetModuleHandleW — the window class needs the module instance.
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = true
+strip = true
