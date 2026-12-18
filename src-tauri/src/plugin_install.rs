@@ -204,6 +204,19 @@ pub fn status(app: &App) -> CompanionPluginStatus {
     }
 }
 
+/// Stages `bytes` into a sibling `.tmp` and atomically renames it over
+/// `asi_path`, so an interrupted write can never leave a truncated `.asi` in
+/// the game's mods folder (nor destroy a previously working copy). The temp is
+/// cleaned up on failure and the existing target is left untouched.
+fn write_plugin_asi(asi_path: &Path, bytes: &[u8]) -> Result<(), String> {
+    crate::persist::write_atomic(asi_path, bytes).map_err(|e| {
+        format!(
+            "Couldn't write {}: {e:#} — if 'coming soon' is running, close it first so the file isn't locked.",
+            asi_path.display()
+        )
+    })
+}
+
 /// Downloads + installs one plugin into the game's mods folder.
 ///
 /// Returns the toast summary plus whichever config field to fill in. Every
@@ -237,12 +250,7 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
     // 4. Write it into the mods folder (created if the game never made one).
     std::fs::create_dir_all(&mods_dir)
         .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
-    std::fs::write(&asi_path, &bytes).map_err(|e| {
-        format!(
-            "Couldn't write {}: {e} — if 'coming soon' is running, close it first so the file isn't locked.",
-            asi_path.display()
-        )
-    })?;
+    write_plugin_asi(&asi_path, &bytes)?;
 
     // 5. Build the toast + the config fill-in.
     let from = match &tag {
@@ -368,6 +376,7 @@ fn agent() -> ureq::Agent {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -409,6 +418,39 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    /// The `.asi` write must stage a temp file and atomically rename it over
+    /// the target: a blocked temp write fails with the existing user-facing
+    /// error and leaves a previously working `.asi` untouched, while a
+    /// successful write replaces the bytes and leaves no `.tmp` sibling.
+    /// Before the fix the direct `std::fs::write` ignored the blocked `.tmp`
+    /// path, overwrote the old plugin and returned `Ok`.
+    #[test]
+    fn write_is_atomic_and_preserves_an_existing_asi_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        let asi = mods.join("ViceBenchNatives.asi");
+        std::fs::write(&asi, b"old working plugin").unwrap();
+
+        let blocker = mods.join("ViceBenchNatives.asi.tmp");
+        std::fs::create_dir_all(&blocker).unwrap();
+        let err = write_plugin_asi(&asi, b"new plugin bytes").unwrap_err();
+        assert!(
+            err.contains("Couldn't write") && err.contains("ViceBenchNatives.asi"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            std::fs::read(&asi).unwrap(),
+            b"old working plugin",
+            "failed write must preserve the existing .asi"
+        );
+
+        std::fs::remove_dir_all(&blocker).unwrap();
+        write_plugin_asi(&asi, b"new plugin bytes").unwrap();
+        assert_eq!(std::fs::read(&asi).unwrap(), b"new plugin bytes");
+        assert!(!blocker.exists(), "rename must consume the temp file");
     }
 
     #[test]
