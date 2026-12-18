@@ -478,3 +478,354 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
+
+    use super::{
+        AutoApply, OnboardingState, PendingSummary, RecordingStatus, RunStatus, SuiteStatus,
+        Telemetry, Toast,
+    };
+    use crate::app::{MessageKind, OnboardingStep};
+    use crate::input_macro::SceneState;
+    use crate::metrics::{Hitch, Snapshot};
+
+    /// One row of the sample stream, exactly as `Monitor::poll` emits it.
+    fn snapshot(t_ms: u64, frame_ms: f64) -> Snapshot {
+        Snapshot {
+            t_ms,
+            fps: 1000.0 / frame_ms,
+            frame_ms,
+            cpu_process_percent: 12.5,
+            cpu_system_percent: 30.0,
+            ram_process_mb: 512.0,
+            ram_system_used_mb: 8192.0,
+            vram_used_mb: 1024.0,
+        }
+    }
+
+    /// A batch with every field populated — the shape the frontend sees on a
+    /// busy tick (run active, recording, toast, onboarding, suite, settle).
+    fn full_payload() -> Telemetry {
+        Telemetry {
+            attached: true,
+            run: Some(RunStatus {
+                scene_name: "test scene".to_string(),
+                scene_starting_checkpoint: "starting point".to_string(),
+                scene_requires_mods: vec!["required mod".to_string()],
+                elapsed_s: 3.0,
+                target_s: 10.0,
+                progress: 0.5,
+                sample_count: 60,
+                hitch_count: 1,
+            }),
+            latest: Some(snapshot(50, 16.0)),
+            new_samples: vec![snapshot(0, 16.0), snapshot(50, 16.0)],
+            new_hitches: vec![Hitch {
+                t_ms: 100,
+                frame_ms: 120.0,
+                over_baseline_ms: 70.0,
+            }],
+            recording: RecordingStatus {
+                active: true,
+                elapsed_s: 2.5,
+                event_count: 40,
+            },
+            playing: true,
+            pending: Some(PendingSummary {
+                duration_s: 5.0,
+                event_count: 12,
+                category: "test".to_string(),
+                requires_mods: Vec::new(),
+                starting_checkpoint: String::new(),
+                scene_state: Some(SceneState {
+                    vehicle_model_key: Some(9_007_199_254_740_993),
+                    ..SceneState::default()
+                }),
+            }),
+            toast: Some(Toast {
+                text: "run saved".to_string(),
+                kind: MessageKind::Info,
+            }),
+            onboarding: Some(OnboardingState {
+                steps: vec![OnboardingStep {
+                    label: "First step".to_string(),
+                    done: false,
+                    tab: "dashboard",
+                }],
+                next_tab: Some("dashboard".to_string()),
+            }),
+            finished_run_id: Some("run-1".to_string()),
+            checkpoint_pending: false,
+            auto_apply: Some(AutoApply {
+                applied: true,
+                error: None,
+            }),
+            checkpoint_settle_remaining_s: Some(4.5),
+            suite: SuiteStatus {
+                active: true,
+                remaining: 2,
+                total: 3,
+                current_scene: Some("test scene".to_string()),
+            },
+        }
+    }
+
+    /// The wire contract: every top-level field the frontend reads is present
+    /// under its exact name, with the nested shapes it parses.
+    #[test]
+    fn a_full_batch_serializes_with_the_wire_field_names() {
+        let json = serde_json::to_value(full_payload()).unwrap();
+
+        assert_eq!(json["attached"], json!(true));
+        assert_eq!(json["playing"], json!(true));
+        assert_eq!(json["checkpoint_pending"], json!(false));
+        assert_eq!(json["finished_run_id"], json!("run-1"));
+        assert_eq!(json["checkpoint_settle_remaining_s"], json!(4.5));
+
+        let run = &json["run"];
+        assert_eq!(run["scene_name"], json!("test scene"));
+        assert_eq!(run["scene_starting_checkpoint"], json!("starting point"));
+        assert_eq!(run["scene_requires_mods"], json!(["required mod"]));
+        assert_eq!(run["elapsed_s"], json!(3.0));
+        assert_eq!(run["target_s"], json!(10.0));
+        assert_eq!(run["progress"], json!(0.5));
+        assert_eq!(run["sample_count"], json!(60));
+        assert_eq!(run["hitch_count"], json!(1));
+
+        let latest = &json["latest"];
+        assert_eq!(latest["t_ms"], json!(50));
+        assert_eq!(latest["fps"], json!(62.5));
+        assert_eq!(latest["frame_ms"], json!(16.0));
+        assert_eq!(latest["cpu_process_percent"], json!(12.5));
+        assert_eq!(latest["ram_process_mb"], json!(512.0));
+        assert_eq!(latest["vram_used_mb"], json!(1024.0));
+
+        let samples = json["new_samples"].as_array().unwrap();
+        assert_eq!(samples.len(), 2);
+        assert_eq!(samples[0]["t_ms"], json!(0));
+
+        let hitches = json["new_hitches"].as_array().unwrap();
+        assert_eq!(hitches.len(), 1);
+        assert_eq!(hitches[0]["t_ms"], json!(100));
+        assert_eq!(hitches[0]["frame_ms"], json!(120.0));
+        assert_eq!(hitches[0]["over_baseline_ms"], json!(70.0));
+
+        let recording = &json["recording"];
+        assert_eq!(recording["active"], json!(true));
+        assert_eq!(recording["elapsed_s"], json!(2.5));
+        assert_eq!(recording["event_count"], json!(40));
+
+        let pending = &json["pending"];
+        assert_eq!(pending["duration_s"], json!(5.0));
+        assert_eq!(pending["event_count"], json!(12));
+        assert_eq!(pending["category"], json!("test"));
+
+        let toast = &json["toast"];
+        assert_eq!(toast["text"], json!("run saved"));
+        assert_eq!(toast["kind"], json!("Info"));
+
+        let onboarding = &json["onboarding"];
+        let steps = onboarding["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0]["label"], json!("First step"));
+        assert_eq!(steps[0]["done"], json!(false));
+        assert_eq!(steps[0]["tab"], json!("dashboard"));
+        assert_eq!(onboarding["next_tab"], json!("dashboard"));
+
+        let suite = &json["suite"];
+        assert_eq!(suite["active"], json!(true));
+        assert_eq!(suite["remaining"], json!(2));
+        assert_eq!(suite["total"], json!(3));
+        assert_eq!(suite["current_scene"], json!("test scene"));
+    }
+
+    /// An idle tick: everything absent serializes as `null` (never omitted),
+    /// and the batch arrays are empty — the frontend's "nothing to redraw"
+    /// shape.
+    #[test]
+    fn an_idle_batch_renders_absent_state_as_null() {
+        let payload = Telemetry {
+            attached: false,
+            run: None,
+            latest: None,
+            new_samples: Vec::new(),
+            new_hitches: Vec::new(),
+            recording: RecordingStatus {
+                active: false,
+                elapsed_s: 0.0,
+                event_count: 0,
+            },
+            playing: false,
+            pending: None,
+            toast: None,
+            onboarding: None,
+            finished_run_id: None,
+            checkpoint_pending: false,
+            auto_apply: None,
+            checkpoint_settle_remaining_s: None,
+            suite: SuiteStatus {
+                active: false,
+                remaining: 0,
+                total: 0,
+                current_scene: None,
+            },
+        };
+        let json = serde_json::to_value(payload).unwrap();
+
+        for key in [
+            "run",
+            "latest",
+            "pending",
+            "toast",
+            "onboarding",
+            "finished_run_id",
+            "auto_apply",
+            "checkpoint_settle_remaining_s",
+        ] {
+            assert!(
+                json[key].is_null(),
+                "`{key}` must serialize as null, not be omitted"
+            );
+        }
+        assert_eq!(json["new_samples"], json!([]));
+        assert_eq!(json["new_hitches"], json!([]));
+        assert!(json["suite"]["current_scene"].is_null());
+        assert_eq!(json["attached"], json!(false));
+        assert_eq!(json["recording"]["active"], json!(false));
+    }
+
+    /// The projection `spawn` writes for the scene-state auto-apply attempt:
+    /// success carries no error, failure carries the reason — `None` on the
+    /// Rust side means "nothing attempted" and stays absent entirely.
+    #[test]
+    fn auto_apply_projects_success_and_failure_shapes() {
+        let ok = serde_json::to_value(AutoApply {
+            applied: true,
+            error: None,
+        })
+        .unwrap();
+        assert_eq!(ok, json!({ "applied": true, "error": null }));
+
+        let failed = serde_json::to_value(AutoApply {
+            applied: false,
+            error: Some("the companion plugin is not running".to_string()),
+        })
+        .unwrap();
+        assert_eq!(
+            failed,
+            json!({ "applied": false, "error": "the companion plugin is not running" })
+        );
+    }
+
+    /// The toast kind crosses the wire as the variant name the frontend
+    /// switches on.
+    #[test]
+    fn toast_kind_serializes_as_the_variant_name() {
+        for (kind, name) in [
+            (MessageKind::Info, "Info"),
+            (MessageKind::Warn, "Warn"),
+            (MessageKind::Error, "Error"),
+        ] {
+            let toast = serde_json::to_value(Toast {
+                text: "message".to_string(),
+                kind,
+            })
+            .unwrap();
+            assert_eq!(toast["kind"], json!(name));
+        }
+    }
+
+    /// A pending recording's captured scene state rides along on the wire,
+    /// and the 64-bit vehicle key stays exact: it crosses as a decimal string
+    /// because a JavaScript number would round anything past 2^53.
+    #[test]
+    fn pending_scene_state_carries_the_vehicle_key_as_a_decimal_string() {
+        let key: u64 = 9_007_199_254_740_993; // 2^53 + 1: past JS's exact-integer range.
+        let payload = Telemetry {
+            pending: Some(PendingSummary {
+                duration_s: 1.0,
+                event_count: 1,
+                category: String::new(),
+                requires_mods: Vec::new(),
+                starting_checkpoint: String::new(),
+                scene_state: Some(SceneState {
+                    vehicle_model_key: Some(key),
+                    ..SceneState::default()
+                }),
+            }),
+            ..full_payload()
+        };
+        let json = serde_json::to_value(payload).unwrap();
+        let on_wire = &json["pending"]["scene_state"]["vehicle_model_key"];
+        assert_eq!(
+            on_wire.as_str(),
+            Some("9007199254740993"),
+            "the key must cross the wire as a decimal string, not a number"
+        );
+        assert_eq!(on_wire.as_str().unwrap().parse::<u64>(), Ok(key));
+    }
+
+    /// The payload is cloned and emitted across thread boundaries, so it must
+    /// stay `Clone + Send`, and a clone serializes identically.
+    #[test]
+    fn the_payload_is_clone_and_send() {
+        fn assert_clone<T: Clone>() {}
+        fn assert_send<T: Send>() {}
+        assert_clone::<Telemetry>();
+        assert_send::<Telemetry>();
+
+        let payload = full_payload();
+        let clone = payload.clone();
+        assert_eq!(
+            serde_json::to_value(payload).unwrap(),
+            serde_json::to_value(clone).unwrap()
+        );
+    }
+
+    /// Poison recovery: every lock site in [`super::spawn`] wraps its `lock()`
+    /// in `unwrap_or_else(|e| e.into_inner())` so a panic in another thread
+    /// can't take the telemetry thread down with it. The sites live inside the
+    /// pump loop, which needs a live `AppHandle` and can't run in a unit test —
+    /// but the recovery idiom itself can, and this locks in what it must
+    /// guarantee: a poisoned lock still yields the guarded state, every later
+    /// `lock()` still reports `Err` (poison is sticky — that's why each site
+    /// carries its own recovery), and recovery never panics.
+    #[test]
+    fn a_poisoned_state_lock_recovers_without_panicking() {
+        struct Guarded {
+            ticks: u32,
+        }
+        let state = Arc::new(Mutex::new(Guarded { ticks: 7 }));
+
+        let poisoner = {
+            let state = Arc::clone(&state);
+            std::thread::spawn(move || {
+                let mut guard = state.lock().unwrap();
+                guard.ticks += 1;
+                panic!("simulated panic while holding the lock");
+            })
+        };
+        assert!(
+            poisoner.join().is_err(),
+            "the panicking thread must have poisoned the lock"
+        );
+
+        // The same recovery `spawn` applies at every lock site: take the inner
+        // state and keep going — no panic, and the guarded value survived.
+        let recovered = state.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(recovered.ticks, 8);
+        drop(recovered);
+
+        // Poison is sticky: a plain `lock()` still fails afterward, so a single
+        // recovery elsewhere wouldn't be enough — each site must recover on its
+        // own, which is exactly what the `unwrap_or_else` wrapper does.
+        assert!(state.lock().is_err());
+        let again = state.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(again.ticks, 8);
+    }
+}
