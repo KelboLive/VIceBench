@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -191,9 +191,34 @@ impl Macro {
 
     pub fn save(&self, dir: &std::path::Path) -> Result<()> {
         std::fs::create_dir_all(dir)?;
-        let path = dir.join(format!("{}.vmacro.json", sanitize_filename(&self.name)));
+        let filename = sanitize_filename(&self.name);
+        // Mirrors `run_record::validate_run_id`'s reserved-name check: a
+        // name that sanitizes to e.g. "CON" would produce "CON.vmacro.json",
+        // which Windows treats as the CON device regardless of extension —
+        // the file could never actually be created.
+        if crate::run_record::is_reserved_device_name(&filename) {
+            bail!(
+                "scene name \"{}\" isn't allowed (it's a reserved Windows device name) — pick another name",
+                self.name
+            );
+        }
+        let path = dir.join(format!("{filename}.vmacro.json"));
+        // Two differently-named scenes can sanitize to the same filename
+        // (e.g. "race 1" and "race_1" both become "race_1") — without this
+        // check the second save would silently overwrite the first's file.
+        // Saving under the SAME name again (a re-record or edit) is still
+        // allowed.
+        if let Ok(existing) = Macro::load(&path)
+            && existing.name != self.name
+        {
+            bail!(
+                "scene name \"{}\" sanitizes to the same file as the existing scene \"{}\" — rename one of them",
+                self.name,
+                existing.name
+            );
+        }
         let text = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, text)?;
+        crate::store_util::write_atomic(&path, text.as_bytes())?;
         Ok(())
     }
 
@@ -273,6 +298,85 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::{Macro, SceneState, sanitize_filename};
+
+    /// A scene named after a Windows reserved device name would sanitize to
+    /// e.g. "CON.vmacro.json" -- a file Windows can never actually create,
+    /// regardless of extension -- so `save` must reject it up front instead
+    /// of failing confusingly deep inside `std::fs::write`.
+    #[test]
+    fn save_rejects_a_reserved_device_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "CON".to_string(),
+            ..Macro::default()
+        };
+        let err = scene.save(dir.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("reserved"),
+            "expected a reserved-device-name error, got: {err}"
+        );
+        assert!(!dir.path().join("CON.vmacro.json").exists());
+    }
+
+    /// Two differently-named scenes that sanitize to the same filename
+    /// (spaces vs. underscores) must not silently overwrite each other --
+    /// the second save is rejected instead.
+    #[test]
+    fn save_rejects_a_filename_collision_from_a_different_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Macro {
+            name: "race 1".to_string(),
+            ..Macro::default()
+        };
+        first.save(dir.path()).unwrap();
+
+        let second = Macro {
+            name: "race_1".to_string(),
+            ..Macro::default()
+        };
+        let err = second.save(dir.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("sanitizes to the same file"),
+            "expected a collision error, got: {err}"
+        );
+
+        // The first scene's file must be untouched -- still "race 1", not
+        // silently overwritten by the second save attempt.
+        let on_disk = Macro::load(&dir.path().join("race_1.vmacro.json")).unwrap();
+        assert_eq!(on_disk.name, "race 1");
+    }
+
+    /// Re-saving a scene under its own (unchanged) name is still allowed --
+    /// the collision check must only reject a DIFFERENT name landing on the
+    /// same sanitized file.
+    #[test]
+    fn save_allows_resaving_the_same_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut scene = Macro {
+            name: "race 1".to_string(),
+            duration_ms: 1000,
+            ..Macro::default()
+        };
+        scene.save(dir.path()).unwrap();
+        scene.duration_ms = 2000;
+        scene.save(dir.path()).unwrap();
+
+        let on_disk = Macro::load(&dir.path().join("race_1.vmacro.json")).unwrap();
+        assert_eq!(on_disk.duration_ms, 2000);
+    }
+
+    /// `save` goes through `store_util::write_atomic`, so a successful save
+    /// never leaves a `.tmp` sibling behind.
+    #[test]
+    fn save_leaves_no_temp_file_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "race 1".to_string(),
+            ..Macro::default()
+        };
+        scene.save(dir.path()).unwrap();
+        assert!(!dir.path().join("race_1.vmacro.json.tmp").exists());
+    }
 
     /// Both `Macro::save` and the rename command derive a scene's file name
     /// through this, so nothing path-unsafe may survive: separators and dots

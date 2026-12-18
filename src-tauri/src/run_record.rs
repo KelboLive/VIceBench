@@ -529,8 +529,10 @@ pub(crate) fn validate_run_id(id: &str) -> Result<(), String> {
 
 /// Windows reserved device names — case-insensitive, and the name still
 /// refers to the device when an extension follows (`CON.txt`). The id's
-/// extension part is everything after the first `.`.
-fn is_reserved_device_name(id: &str) -> bool {
+/// extension part is everything after the first `.`. Shared with
+/// [`crate::input_macro::scene`]'s scene-name sanitization, which has the
+/// same reserved-name hazard once a `.vmacro.json` suffix is appended.
+pub(crate) fn is_reserved_device_name(id: &str) -> bool {
     let base = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
     matches!(
         base.as_str(),
