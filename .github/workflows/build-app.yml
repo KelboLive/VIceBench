@@ -288,11 +288,24 @@ jobs:
             src-tauri/target/release/bundle/nsis/*-setup.exe \
             --clobber
 
-      # If anything above failed on a release run, mark the release so nobody
-      # mistakes the missing installers for "assets coming soon". The warning is
-      # prepended to the release body (the original notes stay below it).
+  # Mark the release as failed when the build didn't produce installers. This is
+  # a SEPARATE job — not a step inside `build` — so it also covers a
+  # `version-sync` failure: `build` has `needs: version-sync` and no job-level
+  # `if`, so a version-sync failure SKIPS `build` entirely and a step-level
+  # `if: failure()` inside it never runs, which used to leave the release
+  # unmarked (mistaken for "assets coming soon"). With `needs: [version-sync,
+  # build]` and `if: always()`, this job runs regardless of the upstream
+  # outcomes and marks the release only when one of them failed (cancelled runs
+  # stay unmarked, matching the old step-level `if: failure()` semantics). The
+  # warning is prepended to the release body (the original notes stay below it).
+  mark-release-failed:
+    runs-on: ubuntu-latest
+    needs: [version-sync, build]
+    if: always() && github.event_name == 'release' && (needs.version-sync.result == 'failure' || needs.build.result == 'failure')
+    permissions:
+      contents: write
+    steps:
       - name: Mark release as failed (release runs only)
-        if: failure() && github.event_name == 'release'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
