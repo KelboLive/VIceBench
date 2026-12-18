@@ -372,6 +372,7 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use serde::Serialize;
 
     #[test]
     fn vodka_round_trips_through_a_temp_file() {
@@ -671,5 +672,129 @@ mod tests {
                 a.key
             );
         }
+    }
+
+    // ── Registry snapshot fixture ────────────────────────────────────────
+    //
+    // frontend/src/test-vectors/registry-snapshot.json pins the three
+    // registries' runner-agnostic view (key/label/about per row, split into
+    // the ini and launch-only rows) plus the runner options, for the demo
+    // parity suite (frontend/src/demo-parity.test.ts). The guard below runs
+    // in every `cargo test` and fails on any drift; the ignored writer
+    // regenerates the file deliberately:
+    //   cargo test write_registry_snapshot_fixture -- --ignored
+
+    /// The snapshot's `$comment` — regenerated text, never hand-edited.
+    const SNAPSHOT_COMMENT: &str = "Generated from the Rust registries — regenerate via \
+        'cargo test write_registry_snapshot_fixture -- --ignored' in src-tauri (the weekly \
+        vendor-sync workflow does this automatically). Do not hand-edit.";
+
+    /// The snapshot's registry key for a runner — the vendored module's own
+    /// name shape, not the runner's serde id ("larpmorebetter" vs
+    /// "larp_more_better").
+    fn registry_name(runner: Runner) -> &'static str {
+        match runner {
+            Runner::Vodka => "vodka",
+            Runner::LarpMoreBetter => "larp_more_better",
+            Runner::LarpCity => "larp_city",
+        }
+    }
+
+    /// One pinned row: the three text fields the demo parity suite mirrors.
+    /// Field order is the file's key order (about, key, label).
+    #[derive(Serialize)]
+    struct SnapshotRow {
+        about: &'static str,
+        key: &'static str,
+        label: &'static str,
+    }
+
+    #[derive(Serialize)]
+    struct SnapshotRegistry {
+        ini: Vec<SnapshotRow>,
+        launch_only: Vec<SnapshotRow>,
+    }
+
+    #[derive(Serialize)]
+    struct SnapshotRunnerOption {
+        display_name: &'static str,
+        /// The runner's own serde id (lowercase): "vodka"/"larpmorebetter"/"larpcity".
+        id: Runner,
+    }
+
+    #[derive(Serialize)]
+    struct Snapshot {
+        #[serde(rename = "$comment")]
+        comment: &'static str,
+        /// BTreeMap ⇒ alphabetical keys (larp_city, larp_more_better, vodka).
+        registries: BTreeMap<&'static str, SnapshotRegistry>,
+        /// Vec ⇒ Runner::ALL order.
+        runner_options: Vec<SnapshotRunnerOption>,
+    }
+
+    fn snapshot_rows(settings: &[SettingView]) -> Vec<SnapshotRow> {
+        settings
+            .iter()
+            .map(|s| SnapshotRow {
+                about: s.about,
+                key: s.key,
+                label: s.label,
+            })
+            .collect()
+    }
+
+    fn registry_snapshot() -> Snapshot {
+        let mut registries = BTreeMap::new();
+        for runner in Runner::ALL {
+            registries.insert(
+                registry_name(runner),
+                SnapshotRegistry {
+                    ini: snapshot_rows(&ini_settings(runner)),
+                    launch_only: snapshot_rows(&launch_only_settings(runner)),
+                },
+            );
+        }
+        Snapshot {
+            comment: SNAPSHOT_COMMENT,
+            registries,
+            runner_options: Runner::ALL
+                .iter()
+                .map(|r| SnapshotRunnerOption {
+                    display_name: r.display_name(),
+                    id: *r,
+                })
+                .collect(),
+        }
+    }
+
+    /// The fixture's exact bytes: serde_json pretty (2-space indent, LF, no
+    /// trailing newline) plus the file's final newline.
+    fn snapshot_json() -> String {
+        let mut json = serde_json::to_string_pretty(&registry_snapshot())
+            .expect("the snapshot must serialize");
+        json.push('\n');
+        json
+    }
+
+    #[test]
+    fn registry_snapshot_matches_the_committed_fixture() {
+        let committed = include_str!("../../frontend/src/test-vectors/registry-snapshot.json");
+        assert!(
+            snapshot_json() == committed,
+            "the live Rust registries have drifted from the committed snapshot \
+             (frontend/src/test-vectors/registry-snapshot.json). Regenerate it \
+             deliberately, review the diff, and commit it: \
+             cd src-tauri && cargo test write_registry_snapshot_fixture -- --ignored. \
+             frontend/src/demo-parity.test.ts documents what the snapshot locks."
+        );
+    }
+
+    #[test]
+    #[ignore = "writes the committed fixture; run deliberately: \
+                cargo test write_registry_snapshot_fixture -- --ignored"]
+    fn write_registry_snapshot_fixture() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../frontend/src/test-vectors/registry-snapshot.json");
+        std::fs::write(path, snapshot_json()).unwrap();
     }
 }

@@ -1,5 +1,5 @@
 {
-  "$comment": "Generated from the Rust registries — regenerate via the temporary test documented in frontend/src/demo-parity.test.ts. Do not hand-edit.",
+  "$comment": "Generated from the Rust registries — regenerate via 'cargo test write_registry_snapshot_fixture -- --ignored' in src-tauri (the weekly vendor-sync workflow does this automatically). Do not hand-edit.",
   "registries": {
     "larp_city": {
       "ini": [

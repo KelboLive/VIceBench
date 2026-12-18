@@ -11,12 +11,16 @@
  * split per runner into the ini rows and the launch-only rows the backend
  * presents (settings_ini::ini_settings / launch_only_settings).
  *
- * REGENERATING THE SNAPSHOT: the snapshot is written by a temporary
- * #[cfg(test)] test in src-tauri/src/settings_ini.rs that serializes the same
- * shape with serde_json to this file's path. Add such a test (or restore the
- * one this snapshot was generated with), run `cargo test` in src-tauri, review
- * the diff, then delete the temporary test — the JSON fixture stays. The
- * generator is not a guard; this file is.
+ * REGENERATING THE SNAPSHOT: the snapshot is written by the #[ignore] test
+ * `write_registry_snapshot_fixture` in src-tauri/src/settings_ini.rs, which
+ * serializes the same shape with serde_json to this file's path. Run it
+ * deliberately — `cd src-tauri && cargo test write_registry_snapshot_fixture
+ * -- --ignored` — review the diff, and commit it. Every `cargo test` is
+ * guarded by `registry_snapshot_matches_the_committed_fixture` (same module),
+ * which fails on any drift between the live registries and the committed
+ * file. The weekly .github/workflows/vendor-sync.yml sync job also regenerates
+ * the snapshot automatically after `tools/sync-vendor.mjs --apply`, so its PR
+ * carries both the vendored registries and the snapshot derived from them.
  *
  * demo.ts mirrors a curated subset of VODKA's registry (the demo shows a
  * representative slice, not all of the layer's rows, in its own order), so the
