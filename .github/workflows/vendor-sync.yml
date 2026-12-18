@@ -83,7 +83,7 @@ jobs:
       - name: Cache Rust build artifacts and cargo binaries
         uses: Swatinem/rust-cache@v2
         with:
-          workdir: src-tauri
+          workspaces: src-tauri
 
       - name: Set up Node (sync scripts plus the frontend build)
         uses: actions/setup-node@v4
