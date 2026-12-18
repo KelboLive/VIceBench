@@ -340,6 +340,65 @@ fn suite_progression_checkpointed_scene_arms_the_gate_then_settle_gives_up() {
     );
 }
 
+/// The suite's stash-window race: between the advance arming the gate and the
+/// telemetry thread picking the plan up, a Confirm click must be refused. The
+/// advance marks the teleport in-flight under the same lock (like the manual
+/// Start path), so the click can't start a run the pending teleport would
+/// corrupt mid-run.
+#[test]
+fn suite_stash_window_refuses_confirm_until_the_teleport_lands() {
+    let mut app = suite_app();
+    app.queue_reference_suite();
+
+    // The first scene armed the gate and stashed its plan.
+    assert!(app.checkpoint_confirm_pending);
+    assert!(app.pending_checkpoint_apply.is_some());
+    // The in-flight marker is set at arm time, not when telemetry picks the
+    // plan up — the stash window is exactly where a Confirm used to slip
+    // through every guard.
+    assert!(app.checkpoint_apply_in_flight);
+
+    // The real command, not a mirror of its guards.
+    let shared = Arc::new(Mutex::new(app));
+    let _ = crate::commands::confirm_checkpoint_inner(&shared);
+
+    let guard = shared.lock().unwrap();
+    // Refused with the "still setting up" warning; the gate stays armed and
+    // the plan stays stashed for the telemetry thread to apply.
+    assert!(
+        guard
+            .message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("Still setting up")),
+        "confirm during the stash window should be refused"
+    );
+    assert!(guard.checkpoint_confirm_pending);
+    assert!(guard.pending_checkpoint_apply.is_some());
+    assert!(guard.active_run.is_none());
+}
+
+/// A Cancel landing inside the suite's stash window retires the stashed plan
+/// AND its in-flight marker — otherwise the marker would stick forever (the
+/// plan's round-trip never happens, so nothing would clear it) and refuse
+/// every future Confirm.
+#[test]
+fn cancel_during_the_suite_stash_window_clears_the_in_flight_marker() {
+    let mut app = suite_app();
+    app.queue_reference_suite();
+    assert!(app.pending_checkpoint_apply.is_some());
+    assert!(app.checkpoint_apply_in_flight);
+
+    let shared = Arc::new(Mutex::new(app));
+    let _ = crate::commands::cancel_checkpoint_inner(&shared);
+
+    let guard = shared.lock().unwrap();
+    assert!(guard.pending_checkpoint_apply.is_none());
+    assert!(!guard.checkpoint_apply_in_flight);
+    assert!(!guard.checkpoint_confirm_pending);
+    assert!(!guard.suite_active);
+    assert!(guard.suite_queue.is_empty());
+}
+
 /// A scene deleted mid-suite is skipped (with a warning) and the suite moves
 /// to the next queued scene. The survivor here declares a checkpoint, so the
 /// advance arms the gate and returns WITHOUT starting — which keeps the skip

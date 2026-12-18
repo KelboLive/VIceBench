@@ -86,7 +86,16 @@ impl App {
         if needs_checkpoint {
             // Split path (B-1): arm the gate and stash the plugin I/O as a
             // plan; the telemetry thread applies it with the lock released.
-            self.pending_checkpoint_apply = self.checkpoint_prepare();
+            let apply = self.checkpoint_prepare();
+            // Mark the upcoming unlocked teleport as in-flight right away —
+            // same guard the manual Start path sets under its own lock — so a
+            // Confirm landing during the stash window (before the telemetry
+            // thread picks the plan up) is refused instead of starting a
+            // benchmark the teleport would then corrupt mid-run.
+            if apply.is_some() {
+                self.checkpoint_apply_in_flight = true;
+            }
+            self.pending_checkpoint_apply = apply;
             return;
         }
         self.start_benchmark();

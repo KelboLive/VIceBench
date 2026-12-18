@@ -128,7 +128,14 @@ pub(crate) fn cancel_checkpoint_inner(app: &SharedApp) -> Result<AppState, Strin
         a.checkpoint_gen += 1;
         // A cancel landing between prepare and apply must not leave a stale
         // plan that the telemetry thread still applies — drop it either way.
-        a.pending_checkpoint_apply = None;
+        // Dropping an actual stash also retires its in-flight marker: that
+        // plan's round-trip will never happen, so nothing will clear the flag
+        // later (a stuck marker would refuse every future Confirm). When the
+        // telemetry thread already took the plan, the marker stays until its
+        // `checkpoint_finish` clears it.
+        if a.pending_checkpoint_apply.take().is_some() {
+            a.checkpoint_apply_in_flight = false;
+        }
         // Backing out also cancels any settle window a verified apply armed.
         a.checkpoint_settle_until = None;
         if a.suite_active {
