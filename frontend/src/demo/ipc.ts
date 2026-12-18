@@ -1,0 +1,813 @@
+/**
+ * The telemetry pump and the IPC mock — the fake `window.__TAURI_INTERNALS__`
+ * surface: the listener/callback registries, the batch pump that drives the UI
+ * on its own, and the `invoke` command handlers mirroring the real backend's
+ * `commands.rs`. Imports state/sim/history/data downward; nothing here imports
+ * the install module, so the cycles stay broken.
+ */
+
+import type {
+  AbArm,
+  AbAxis,
+  AbTest,
+  Hitch,
+  RunDetail,
+  Runner,
+  SceneState,
+  Snapshot,
+  Telemetry,
+  Toast,
+} from '../lib/api';
+import { computeVerdict } from '../lib/verdict';
+import { BATCH_MS } from './constants';
+import {
+  ADAPTERS,
+  CONFIG,
+  HARDWARE,
+  RUNNER_INFO,
+  SCENES,
+  SETTINGS_REGISTRY,
+  SETTINGS_STATE,
+  TEMPLATES,
+  demoContentHash,
+  defaultSceneState,
+} from './data';
+import { history, setHistory } from './history';
+import { isValidAbId, makeAbId, toLocalRfc3339 } from './runid';
+import { clamp, round1 } from './rng';
+import { advanceSamples, runStatusOf, sim, startRun } from './sim';
+import {
+  advanceSuite,
+  armCheckpointGate,
+  buildState,
+  demo,
+  finishRun,
+  liveMessage,
+  notify,
+  onboardingState,
+  recordingStatus,
+  runActive,
+  settleRemainingS,
+  suiteStatus,
+  takePendingFinishedRunId,
+} from './state';
+
+let pumpTimer: number | null = null;
+let firstBatchTimer: number | null = null;
+let firstBatchDone = false;
+/** t_ms of the last hitch already emitted, so batches never re-emit one. */
+let lastHitchT = -1;
+/** The message-slot text already emitted as a one-shot toast (dedup). */
+let lastToastText: string | null = null;
+
+/** Seed the hitch dedup cursor (installDemo sets it from the preseeded run). */
+export function setLastHitchT(t: number): void {
+  lastHitchT = t;
+}
+
+// ── Telemetry pump ──────────────────────────────────────────────────────
+
+export function emitToListeners(eventName: string, payload: unknown): void {
+  for (const entry of [...listenersByEvent.get(eventName) ?? []]) {
+    const cb = callbacks.get(entry.callbackId);
+    if (!cb) continue;
+    cb.fn({ payload, event: eventName, id: entry.eventId, windowLabel: 'main' });
+    if (cb.once) callbacks.delete(entry.callbackId);
+  }
+}
+
+function emitBatch(): void {
+  const now = Date.now();
+
+  // Auto-confirm: a verified checkpoint's settle window just expired — start
+  // the measured run on its own (mirrors App::settle_complete_start). A no-op
+  // unless the gate is still armed (a confirm/cancel in between disarms it).
+  if (demo.checkpointPending && demo.checkpointSettleUntil !== 0 && now >= demo.checkpointSettleUntil) {
+    demo.checkpointSettleUntil = 0;
+    demo.checkpointPending = false;
+    demo.autoApply = null;
+    const idx = demo.selectedScene;
+    if (idx !== null && idx >= 0 && idx < SCENES.length) {
+      startRun(idx, 0, 5000 + idx);
+      notify('Benchmark started.', 'Info');
+    }
+  }
+
+  const s = sim;
+  if (!s) return;
+  let newSamples: Snapshot[] = [];
+  let newHitches: Hitch[] = [];
+
+  if (s.idleUntil !== 0) {
+    // While the "in position?" gate is armed, nothing starts on its own — a
+    // scene must not begin on top of the confirm prompt. Once it clears, an
+    // active suite drives the next scene from its queue; otherwise the idle
+    // auto-cycle keeps the demo alive.
+    if (now >= s.idleUntil && !demo.checkpointPending) {
+      if (demo.suiteActive) {
+        advanceSuite();
+      } else {
+        startRun((s.sceneIndex + 1) % SCENES.length, 0, 5000 + s.sceneIndex);
+      }
+    }
+  } else {
+    const elapsedS = (now - s.runStartedAt) / 1000;
+    if (elapsedS >= CONFIG.benchmark_duration_s) {
+      // The real backend ends a run on duration via `stop_benchmark(true)`,
+      // which advances an active suite immediately — mirror that instead of
+      // waiting out the idle gap between scenes.
+      finishRun(s, true);
+      if (demo.suiteActive) advanceSuite();
+    } else {
+      newSamples = advanceSamples(s, now);
+      // Hitches produced since the previous batch: those newer than the
+      // last emitted one. Track by t_ms so duplicates never re-emit.
+      newHitches = s.hitches.filter((h) => h.t_ms > lastHitchT);
+      if (newHitches.length > 0) lastHitchT = newHitches[newHitches.length - 1].t_ms;
+    }
+  }
+
+  // A finished run — natural duration end or an early Stop — refreshes
+  // History exactly once.
+  const finishedRunId = takePendingFinishedRunId();
+
+  // The message slot is sticky (~6 s); emit a one-shot toast only when its
+  // text changes (the telemetry.rs dedup), re-arming once the slot empties.
+  const msg = liveMessage();
+  let toast: Toast | null = null;
+  if (msg !== null) {
+    if (msg.text !== lastToastText) {
+      toast = msg;
+      lastToastText = msg.text;
+    }
+  } else {
+    lastToastText = null;
+  }
+
+  const batch: Telemetry = {
+    attached: true,
+    run: runStatusOf(sim),
+    latest: sim && sim.samples.length > 0 ? sim.samples[sim.samples.length - 1] : null,
+    new_samples: newSamples,
+    new_hitches: newHitches,
+    recording: recordingStatus(),
+    playing: demo.playing,
+    pending: demo.pending,
+    toast,
+    onboarding: onboardingState(),
+    finished_run_id: finishedRunId,
+    checkpoint_pending: demo.checkpointPending,
+    auto_apply: demo.autoApply,
+    checkpoint_settle_remaining_s: settleRemainingS(),
+    suite: suiteStatus(),
+  };
+  emitToListeners('telemetry', batch);
+}
+
+export function startPump(): void {
+  if (pumpTimer !== null) return;
+  pumpTimer = window.setInterval(emitBatch, BATCH_MS);
+  firstBatchTimer = window.setTimeout(() => {
+    firstBatchTimer = null;
+    emitBatch();
+  }, 200);
+}
+
+/** Stop the pump's timers (the beforeunload guard against leaks). */
+export function stopPump(): void {
+  if (pumpTimer !== null) window.clearInterval(pumpTimer);
+  if (firstBatchTimer !== null) window.clearTimeout(firstBatchTimer);
+}
+
+// ── The IPC mock ────────────────────────────────────────────────────────
+
+interface ListenerEntry {
+  eventId: number;
+  callbackId: number;
+}
+
+const listenersByEvent = new Map<string, ListenerEntry[]>();
+const callbacks = new Map<number, { fn: (event: unknown) => void; once: boolean }>();
+let callbackSeq = 0;
+let eventSeq = 0;
+
+/** Register an event callback (the mock's `transformCallback`). */
+export function registerCallback(fn: (event: unknown) => void, once = false): number {
+  const id = ++callbackSeq;
+  callbacks.set(id, { fn, once });
+  return id;
+}
+
+/** Drop a registered callback (the mock's `unregisterCallback`). */
+export function unregisterCallback(id: number): void {
+  callbacks.delete(id);
+}
+
+/**
+ * Contract with the real backend (src-tauri/src/commands.rs), mirrored here:
+ *
+ * - Error style: a handler that throws becomes a rejected promise (see
+ *   installDemo's invoke wrapper), mirroring the backend's `Err(...)`; a guard
+ *   that notifies and returns Ok mirrors the backend's warn paths (mid-run
+ *   refusals of Start/preview/queue, "pick a scene first"). The frontend
+ *   surfaces both as toasts, so the user-visible text matches either way.
+ * - Every guard the demo implements is pinned by frontend/src/demo-parity.test.ts.
+ * - The default branch answers unmatched commands (plugin passthroughs like
+ *   `plugin:opener|open_url`, backend commands the demo doesn't mirror such as
+ *   `install_companion_plugin`) with the current AppState — an inert mutation,
+ *   never a throw.
+ *
+ * Known divergences (deliberate; documented at each handler):
+ * - set_active_ab throws on an unknown session/arm; the backend notifies
+ *   (MessageKind::Error) and returns Ok. Same text, different delivery channel.
+ * - rename_scene carries none of the backend's guards (empty name, busy,
+ *   missing scene, duplicate name) — it silently no-ops instead.
+ * - delete_scene clamps the selection to 0 after the list shrinks; the backend
+ *   clears it when the deleted index was selected and decrements past it.
+ * - queue_reference_suite queues the three demo scenes standing in for the
+ *   reference templates; the backend matches template names exactly and would
+ *   refuse them here.
+ * - set_runner_pick maps a null (auto-detect) pick to 'vodka'; the backend
+ *   stores null.
+ */
+export function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
+  switch (cmd) {
+    case 'get_state':
+      return buildState();
+    case 'list_adapters':
+      return ADAPTERS;
+    case 'pick_folder':
+      return 'C:\\Games\\VODKA';
+    case 'pick_file':
+      return 'C:\\Program Files\\PresentMon\\PresentMon.exe';
+    case 'plugin_status':
+      // Demo: one plugin installed, one not — exercises both pill states.
+      // `install_companion_plugin` falls through to the default branch (an
+      // inert mutation).
+      return {
+        game_dir: 'C:\\Games\\OpenWorld',
+        game_dir_source: 'running process',
+        natives: {
+          installed: true,
+          asi_path: 'C:\\Games\\OpenWorld\\mods\\ViceBenchNatives.asi',
+        },
+        control: {
+          installed: false,
+          asi_path: 'C:\\Games\\OpenWorld\\mods\\ViceBenchControl.asi',
+        },
+      };
+    case 'get_run_detail': {
+      const id = typeof args.id === 'string' ? args.id : '';
+      const entry = history.find((e) => e.record.id === id) ?? history[0];
+      if (!entry) return buildState();
+      const detail: RunDetail = {
+        record: entry.record,
+        samples: entry.samples,
+        hitches: entry.hitches,
+      };
+      return detail;
+    }
+
+    // ── Onboarding ─────────────────────────────────────────────────────
+    case 'dismiss_onboarding':
+      // The banner's ✕ — hidden for good (the real backend persists it;
+      // here it only lives for the session).
+      demo.onboardingDismissed = true;
+      return buildState();
+
+    // ── Scenes: selection, rename, delete, templates ───────────────────
+    case 'select_scene': {
+      const index = typeof args.index === 'number' ? args.index : null;
+      demo.selectedScene = index !== null && index >= 0 && index < SCENES.length ? index : null;
+      return buildState();
+    }
+    case 'delete_scene': {
+      const index = typeof args.index === 'number' ? args.index : -1;
+      if (index >= 0 && index < SCENES.length) SCENES.splice(index, 1);
+      // Keep the selection valid after the list shrinks.
+      if (demo.selectedScene !== null && demo.selectedScene >= SCENES.length) {
+        demo.selectedScene = SCENES.length > 0 ? 0 : null;
+      }
+      return buildState();
+    }
+    case 'rename_scene': {
+      const oldName = typeof args.oldName === 'string' ? args.oldName : '';
+      const newName = typeof args.newName === 'string' ? args.newName.trim() : '';
+      const scene = SCENES.find((s) => s.name === oldName);
+      if (scene !== undefined && newName !== '') scene.name = newName;
+      return buildState();
+    }
+    case 'select_template': {
+      const index = typeof args.index === 'number' ? args.index : null;
+      demo.selectedTemplate = index !== null && index >= 0 && index < TEMPLATES.length ? index : null;
+      return buildState();
+    }
+
+    // ── Recording → pending macro ──────────────────────────────────────
+    case 'start_recording':
+      // A pending scene waiting on a name/save would be silently overwritten
+      // by stop_recording, and a live recording would be thrown away — refuse
+      // both, like the real backend.
+      if (demo.pending !== null) {
+        notify('Finish or discard the pending scene before starting a new recording.', 'Warn');
+      } else if (demo.recordingActive) {
+        notify('A recording is already in progress — stop it first.', 'Warn');
+      } else {
+        demo.recordingActive = true;
+        demo.recordingStartedAt = Date.now();
+      }
+      return buildState();
+    case 'stop_recording': {
+      if (!demo.recordingActive) return buildState();
+      const status = recordingStatus();
+      demo.recordingActive = false;
+      if (status.event_count === 0) {
+        notify("No input was captured — make sure 'coming soon' (or any window) had focus while recording.", 'Warn');
+        return buildState();
+      }
+      demo.pending = {
+        duration_s: status.elapsed_s,
+        event_count: status.event_count,
+        category: '',
+        requires_mods: [],
+        starting_checkpoint: '',
+        scene_state: null,
+      };
+      // `apply_selected_template` stamps the selected template's name onto
+      // the pending card's name field (and its category/requires).
+      const tpl = demo.selectedTemplate !== null ? TEMPLATES[demo.selectedTemplate] : undefined;
+      if (tpl !== undefined) {
+        demo.recordingName = tpl.name;
+        demo.pending.category = tpl.category;
+        demo.pending.requires_mods = [...tpl.requires];
+      }
+      notify('Recording stopped — name and save it here.', 'Info');
+      return buildState();
+    }
+    case 'save_pending_scene': {
+      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      if (name === '') throw new Error('Name it before saving.');
+      if (demo.pending === null) return buildState();
+      SCENES.unshift({
+        name,
+        category: demo.pending.category,
+        requires_mods: [...demo.pending.requires_mods],
+        starting_checkpoint: demo.pending.starting_checkpoint,
+        duration_s: round1(demo.pending.duration_s),
+        event_count: demo.pending.event_count,
+        recorded_at: toLocalRfc3339(new Date()),
+        content_hash: demoContentHash(name),
+        scene_state: demo.pending.scene_state,
+      });
+      demo.pending = null;
+      demo.recordingName = '';
+      notify('Scene saved.', 'Info');
+      return buildState();
+    }
+    case 'discard_pending':
+      demo.pending = null;
+      return buildState();
+
+    // ── Pending-scene metadata staging ─────────────────────────────────
+    case 'set_pending_category':
+      if (demo.pending !== null) {
+        demo.pending.category = typeof args.name === 'string' ? args.name : '';
+      }
+      return buildState();
+    case 'set_pending_checkpoint':
+      if (demo.pending !== null) {
+        demo.pending.starting_checkpoint = typeof args.name === 'string' ? args.name : '';
+      }
+      return buildState();
+    case 'set_pending_requires':
+      if (demo.pending !== null && Array.isArray(args.mods)) {
+        demo.pending.requires_mods = (args.mods as unknown[]).filter(
+          (m): m is string => typeof m === 'string',
+        );
+      }
+      return buildState();
+
+    // ── Scene-state capture (plugin round-trips, resolved instantly) ───
+    case 'capture_position': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        const state = demo.pending.scene_state;
+        state.x = 1234.5;
+        state.y = -2345.6;
+        state.z = 12.3;
+        state.heading = 1.57;
+      }
+      notify('Position captured.', 'Info');
+      return buildState();
+    }
+    case 'capture_weapon': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        demo.pending.scene_state.weapon_hash = 2712847316;
+      }
+      notify('Weapon captured.', 'Info');
+      return buildState();
+    }
+    case 'capture_vehicle': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        // A captured vehicle carries the key only — the name stays null.
+        demo.pending.scene_state.vehicle_model_key = '10887769197653048297';
+        demo.pending.scene_state.vehicle_name = null;
+      }
+      notify('Vehicle captured.', 'Info');
+      return buildState();
+    }
+    case 'clear_scene_state':
+      if (demo.pending !== null) demo.pending.scene_state = null;
+      return buildState();
+    case 'update_scene_state':
+      if (demo.pending !== null && typeof args.state === 'object' && args.state !== null) {
+        demo.pending.scene_state = args.state as SceneState;
+      }
+      return buildState();
+
+    // ── Preview playback ───────────────────────────────────────────────
+    case 'preview_pending': {
+      if (demo.pending === null) return buildState();
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      demo.playing = true;
+      notify('Replaying the recording once — watch it, then come back here to save or discard.', 'Info');
+      return buildState();
+    }
+    case 'stop_preview':
+      demo.playing = false;
+      return buildState();
+
+    // ── Benchmark control ──────────────────────────────────────────────
+    case 'request_start_benchmark': {
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      const idx = demo.selectedScene;
+      if (idx === null || idx < 0 || idx >= SCENES.length) {
+        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
+        return buildState();
+      }
+      if (SCENES[idx].starting_checkpoint.trim() === '') {
+        startRun(idx, 0, 5000 + idx);
+        notify('Benchmark started.', 'Info');
+      } else {
+        // Every demo scene declares a checkpoint — arm the "in position?"
+        // gate instead of starting blind.
+        armCheckpointGate();
+      }
+      return buildState();
+    }
+    case 'confirm_checkpoint': {
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      // Only meaningful while the gate is actually armed — a stale or double
+      // click must not start a benchmark on its own.
+      if (!demo.checkpointPending) return buildState();
+      demo.checkpointPending = false;
+      // A stray confirm during a settle window starts now; drop the deadline so
+      // the pump's auto-start doesn't fire a second time.
+      demo.checkpointSettleUntil = 0;
+      const idx = demo.selectedScene;
+      if (idx === null || idx < 0 || idx >= SCENES.length) {
+        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
+        return buildState();
+      }
+      startRun(idx, 0, 5000 + idx);
+      notify('Benchmark started.', 'Info');
+      return buildState();
+    }
+    case 'cancel_checkpoint': {
+      // Backing out also cancels any settle window a verified apply armed.
+      demo.checkpointSettleUntil = 0;
+      if (demo.suiteActive) {
+        // Cancelling mid-suite aborts the whole suite, not just the gate.
+        demo.suiteActive = false;
+        demo.suiteQueue = [];
+        demo.checkpointPending = false;
+        demo.autoApply = null;
+        if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
+        notify('Reference suite cancelled.', 'Info');
+      } else {
+        demo.checkpointPending = false;
+        demo.autoApply = null;
+      }
+      return buildState();
+    }
+    case 'stop_benchmark': {
+      if (sim === null || sim.idleUntil !== 0) return buildState();
+      // Early Stop: save what was captured, then the suite (if any) advances.
+      finishRun(sim, true);
+      if (demo.suiteActive) advanceSuite();
+      return buildState();
+    }
+    case 'queue_reference_suite': {
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      // The real backend matches template names exactly and would refuse here
+      // ("Fast Highway Driving" and "Mayhem" match no saved scene). The demo
+      // queues the three scenes that stand in for them — Downtown Drive
+      // (highway), Mayhem — Riot Downtown (mayhem), Crowded City Walkthrough
+      // (crowd) — so the suite is explorable end to end.
+      demo.suiteQueue = [0, 2, 3];
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.suiteActive = true;
+      advanceSuite();
+      return buildState();
+    }
+    case 'cancel_suite': {
+      demo.suiteActive = false;
+      demo.suiteQueue = [];
+      demo.checkpointPending = false;
+      demo.autoApply = null;
+      demo.checkpointSettleUntil = 0;
+      if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
+      notify('Reference suite cancelled.', 'Info');
+      return buildState();
+    }
+    case 'set_build_label':
+      demo.buildLabel = typeof args.label === 'string' ? args.label : '';
+      return buildState();
+    case 'set_driver_label':
+      demo.driverLabel = typeof args.label === 'string' ? args.label : '';
+      return buildState();
+    case 'set_benchmark_duration': {
+      const seconds = typeof args.seconds === 'number' ? args.seconds : 120;
+      CONFIG.benchmark_duration_s = Number.isFinite(seconds) ? clamp(seconds, 1, 86400) : 120;
+      return buildState();
+    }
+
+    // ── HUD overlay ────────────────────────────────────────────────────
+    case 'toggle_hud':
+      demo.hudEnabled = !demo.hudEnabled;
+      return buildState();
+    case 'hud_closed':
+      demo.hudEnabled = false;
+      return buildState();
+
+    // ── History ────────────────────────────────────────────────────────
+    case 'delete_run': {
+      const id = typeof args.id === 'string' ? args.id : '';
+      setHistory(history.filter((e) => e.record.id !== id));
+      return buildState();
+    }
+
+    // ── A/B testing ────────────────────────────────────────────────────
+    case 'create_ab_test': {
+      const sceneIndex = typeof args.sceneIndex === 'number' ? args.sceneIndex : -1;
+      const scene = sceneIndex >= 0 && sceneIndex < SCENES.length ? SCENES[sceneIndex] : undefined;
+      if (scene === undefined) {
+        throw new Error('Pick a scene to pin first — the session replays exactly this recording.');
+      }
+      const axis: AbAxis =
+        args.axis === 'Settings' || args.axis === 'Custom' ? (args.axis as AbAxis) : 'Build';
+      const rawArms = Array.isArray(args.arms) ? (args.arms as Array<Record<string, unknown>>) : [];
+      const arms: AbArm[] = [];
+      const seen = new Set<string>();
+      for (const raw of rawArms) {
+        const id = typeof raw.arm_id === 'string' ? raw.arm_id.trim() : '';
+        if (id === '') throw new Error('Every option needs an id.');
+        if (!isValidAbId(id)) {
+          throw new Error(`Option id "${id}": may not be '.' or contain '..', path separators, control characters, or a drive prefix.`);
+        }
+        if (seen.has(id)) throw new Error(`Option id "${id}" is used twice.`);
+        seen.add(id);
+        const label = typeof raw.label === 'string' ? raw.label.trim() : '';
+        arms.push({ arm_id: id, label: label === '' ? id : label });
+      }
+      if (arms.length === 0) throw new Error('An A/B session needs at least one option.');
+      const control = typeof args.controlArmId === 'string' ? args.controlArmId.trim() : '';
+      if (!arms.some((a) => a.arm_id === control)) {
+        throw new Error('The baseline must be one of the options.');
+      }
+      const repsRaw = typeof args.repetitions === 'number' && Number.isFinite(args.repetitions) ? args.repetitions : 1;
+      const repetitions = Math.min(20, Math.max(1, Math.round(repsRaw)));
+      const targetRaw = typeof args.targetSetting === 'string' ? args.targetSetting.trim() : '';
+      const driverLabel = demo.driverLabel.trim();
+      const test: AbTest = {
+        id: makeAbId(scene.name, new Date()),
+        axis,
+        scene_name: scene.name,
+        scene_macro_hash: scene.content_hash,
+        scene_starting_checkpoint: scene.starting_checkpoint,
+        // Snapshot copies — later settings edits must not mutate the pin.
+        settings_snapshot: { ...SETTINGS_STATE.values },
+        hardware: HARDWARE,
+        driver_version: driverLabel === '' ? null : driverLabel,
+        arms,
+        control_arm_id: control,
+        repetitions,
+        created_at: toLocalRfc3339(new Date()),
+        target_setting: axis === 'Settings' && targetRaw !== '' ? targetRaw : null,
+      };
+      demo.abTests.unshift(test);
+      // Tag the next runs with the control arm, so the first repetition is
+      // one click away (mirrors the backend's auto-tag on create).
+      demo.activeAb = { test_id: test.id, arm_id: test.control_arm_id };
+      notify(
+        `A/B session created — pinned to "${test.scene_name}". Runs from now on are tagged with the baseline.`,
+        'Info',
+      );
+      return buildState();
+    }
+    case 'delete_ab_test': {
+      const id = typeof args.id === 'string' ? args.id : '';
+      demo.abTests = demo.abTests.filter((t) => t.id !== id);
+      // Runs tagged with this session keep their (now dangling) tag — the
+      // verdict simply can't be computed for a deleted session.
+      if (demo.activeAb !== null && demo.activeAb.test_id === id) demo.activeAb = null;
+      notify(`Deleted A/B session ${id}.`, 'Info');
+      return buildState();
+    }
+    case 'set_active_ab': {
+      const testId = typeof args.testId === 'string' ? args.testId : '';
+      const armId = typeof args.armId === 'string' ? args.armId : '';
+      const test = demo.abTests.find((t) => t.id === testId);
+      if (test === undefined) {
+        throw new Error(`A/B session ${testId} doesn't exist.`);
+      }
+      if (!test.arms.some((arm) => arm.arm_id === armId)) {
+        throw new Error(`Option "${armId}" isn't part of that session.`);
+      }
+      demo.activeAb = { test_id: testId, arm_id: armId };
+      notify('Runs from now on are tagged with this A/B session.', 'Info');
+      return buildState();
+    }
+    case 'clear_active_ab':
+      demo.activeAb = null;
+      notify('A/B tag cleared — runs won\'t be attributed.', 'Info');
+      return buildState();
+    case 'ab_verdict': {
+      const testId = typeof args.testId === 'string' ? args.testId : '';
+      const test = demo.abTests.find((t) => t.id === testId);
+      if (test === undefined) {
+        throw new Error(`A/B session ${testId} doesn't exist.`);
+      }
+      return computeVerdict(test, history.map((e) => e.record));
+    }
+
+    // ── Game settings ──────────────────────────────────────────────────
+    case 'set_setting_pending': {
+      // The backend validates the key/token against the active runner's
+      // registry at the command boundary (a crafted call can't stage a key
+      // or value the layer wouldn't recognize). The demo mirrors that with
+      // its single registry: unknown keys and tokens that aren't one of the
+      // setting's choices are refused — a rejected promise, like the
+      // backend's Err. An empty token still means "Default".
+      const key = typeof args.key === 'string' ? args.key : '';
+      const token = typeof args.token === 'string' ? args.token : '';
+      const setting = SETTINGS_REGISTRY.find((s) => s.key === key);
+      if (!setting) {
+        throw new Error(`"${key}" isn't a setting this layer ships.`);
+      }
+      if (token === '') {
+        delete SETTINGS_STATE.pending[key];
+      } else if (setting.choices.some((c) => c.text === token)) {
+        SETTINGS_STATE.pending[key] = token;
+      } else {
+        throw new Error(`"${token}" isn't one of ${key}'s choices.`);
+      }
+      return buildState();
+    }
+    case 'clear_settings_pending':
+      SETTINGS_STATE.pending = {};
+      return buildState();
+    case 'save_settings': {
+      SETTINGS_STATE.values = { ...SETTINGS_STATE.values, ...SETTINGS_STATE.pending };
+      SETTINGS_STATE.pending = {};
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+      notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
+      return buildState();
+    }
+
+    // ── App settings ───────────────────────────────────────────────────
+    case 'set_runner_pick': {
+      // The backend refuses mid-run with an Err (not a warn + Ok), so the
+      // demo rejects too — the frontend surfaces command-level errors as a
+      // toast.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is running — change the runner once it finishes.');
+      }
+      const runner =
+        args.runner === 'vodka' || args.runner === 'larpmorebetter' || args.runner === 'larpcity'
+          ? (args.runner as Runner)
+          : null;
+      CONFIG.runner = runner;
+      RUNNER_INFO.pick = runner ?? 'vodka';
+      RUNNER_INFO.auto = runner ?? 'vodka';
+      return buildState();
+    }
+    case 'set_plugin_overlay':
+      demo.pluginOverlayOn = args.on === true;
+      return buildState();
+
+    case 'save_app_config': {
+      // The real command persists the whole config and live-applies the HUD
+      // overlay's appearance (geometry on the window, tiles/opacity via the
+      // "hud-config" event). Demo: swap the in-memory config and emit the
+      // same event so a demo HUD window updates live too. A benchmark or
+      // replay mid-flight refuses the save with the same Err the backend
+      // returns (the frontend would otherwise mark an unsaved draft saved).
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is running — save app settings once it finishes.');
+      }
+      if (args.config !== undefined && typeof args.config === 'object') {
+        Object.assign(CONFIG, args.config);
+      }
+      emitToListeners('hud-config', CONFIG.hud);
+      notify('App settings saved.', 'Info');
+      return buildState();
+    }
+
+    case 'plugin:event|listen': {
+      const eventName = typeof args.event === 'string' ? args.event : 'unknown';
+      const handler = typeof args.handler === 'number' ? args.handler : -1;
+      if (!callbacks.has(handler)) return eventSeq;
+      const eventId = ++eventSeq;
+      const list = listenersByEvent.get(eventName) ?? [];
+      list.push({ eventId, callbackId: handler });
+      listenersByEvent.set(eventName, list);
+      // The first telemetry listener gets a batch right away, so the UI
+      // never waits a full pump period for its first frame data.
+      if (eventName === 'telemetry' && !firstBatchDone) {
+        firstBatchDone = true;
+        emitBatch();
+      }
+      return eventId;
+    }
+    case 'plugin:event|unlisten': {
+      const eventName = typeof args.event === 'string' ? args.event : '';
+      const eventId = typeof args.eventId === 'number' ? args.eventId : -1;
+      const list = listenersByEvent.get(eventName);
+      if (list) {
+        const next = list.filter((e) => e.eventId !== eventId);
+        if (next.length > 0) listenersByEvent.set(eventName, next);
+        else listenersByEvent.delete(eventName);
+      }
+      return null;
+    }
+    case 'plugin:event|emit':
+    case 'plugin:event|emit_to':
+      return null;
+    case 'resolve_vehicle_name':
+      // The real command returns the 64-bit model key as a decimal string (it
+      // exceeds JS safe-integer range). Demo: every name "resolves" to a fixed
+      // key; the value only confirms the name is valid and is never stored.
+      return '10887769197653048297';
+    case 'import_scene_dialog':
+      // Demo: simulate importing a scene by adding a new one to the list.
+      // The real backend would pick a file and copy it into scenes/.
+      if (SCENES.length < 6) {
+        SCENES.push({
+          name: `Imported Scene ${SCENES.length + 1}`,
+          category: 'Imported',
+          requires_mods: [],
+          starting_checkpoint: 'Demo bookmark',
+          duration_s: 75,
+          event_count: 15,
+          recorded_at: '2026-12-15',
+          content_hash: 'a'.repeat(64),
+          scene_state: null,
+        });
+        notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
+      }
+      return buildState();
+    default:
+      // Every other command returns the current AppState, like the real
+      // surface does for mutations.
+      return buildState();
+  }
+}
+
+/**
+ * Demo-only mirror of the real global HUD hotkey. The real app's input
+ * listener captures the configured HUD hotkey and the telemetry thread
+ * surfaces a press as a `hud-toggle` event; the demo has no global hook, so
+ * this listens in-page instead. When a HUD hotkey is configured and its key
+ * is pressed, emit the same event — making the hotkey-driven toggle path
+ * exercisable (and testable) in demo mode. Matching uses `event.code` (rdev
+ * names like "F9", "KeyA", "Space") or the plain `event.key`; the DOM's
+ * "ArrowUp"/"Enter" don't match the rdev "UpArrow"/"Return", a demo-only
+ * limitation.
+ */
+export function onDemoKeydown(event: KeyboardEvent): void {
+  const hotkey = CONFIG.hud_hotkey;
+  if (hotkey === null) return;
+  const name = hotkey.trim();
+  if (name === '') return;
+  if (
+    event.code === name ||
+    event.key === name ||
+    event.key.toLowerCase() === name.toLowerCase()
+  ) {
+    emitToListeners('hud-toggle', null);
+  }
+}

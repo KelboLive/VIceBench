@@ -1,0 +1,313 @@
+/**
+ * The mutable demo state — the `App`-shaped state object the real backend
+ * keeps, plus every mutation the IPC handlers and the telemetry pump drive
+ * (checkpoint gate, suite queue, recording, message slot, run finish/save).
+ * Imports data/history/sim/constants downward; nothing here imports the IPC
+ * or install modules, so the cycles stay broken.
+ */
+
+import type {
+  AbTest,
+  ActiveAb,
+  AppState,
+  AutoApply,
+  MessageKind,
+  OnboardingState,
+  PendingSummary,
+  RecordingStatus,
+  SuiteStatus,
+  Toast,
+} from '../lib/api';
+import { IDLE_GAP_MS, TAIL_LEN } from './constants';
+import { CONFIG, HARDWARE, RUNNER_INFO, SCENES, SETTINGS_STATE, TEMPLATES } from './data';
+import { history, makeRecord } from './history';
+import { round2 } from './rng';
+import { runStatusOf, sim, startRun, type Sim } from './sim';
+
+/** A run finished by a command (Stop), emitted once as `finished_run_id`. */
+let pendingFinishedRunId: string | null = null;
+
+/** Read the pending finished-run id and clear it — it fires exactly once. */
+export function takePendingFinishedRunId(): string | null {
+  const id = pendingFinishedRunId;
+  pendingFinishedRunId = null;
+  return id;
+}
+
+/**
+ * Finish the current run: record it (when `save` and there are samples), then
+ * idle before the next scene. Mirrors `App::stop_benchmark`'s save path — the
+ * record lands in History and `pendingFinishedRunId` fires once (History refresh).
+ */
+export function finishRun(s: Sim, save: boolean): void {
+  if (save && s.samples.length > 0) {
+    const scene = SCENES[s.sceneIndex];
+    const record = makeRecord(
+      scene,
+      new Date(),
+      { samples: s.samples, hitches: s.hitches },
+      CONFIG.runner ?? 'vodka',
+      // Mirror `App::stop_benchmark`: the record's driver comes from the
+      // current driver label — the same source `create_ab_test` pins, so a
+      // session's driver pin matches its runs unless the label changes.
+      demo.driverLabel.trim() === '' ? null : demo.driverLabel.trim(),
+      null,
+    );
+    // Mirror `App::stop_benchmark`: stamp the record with the active A/B tag,
+    // if one is set. Runs started while a session is active get attributed.
+    if (demo.activeAb !== null) {
+      record.ab_test_id = demo.activeAb.test_id;
+      record.arm_id = demo.activeAb.arm_id;
+    }
+    history.unshift({ record, samples: s.samples, hitches: s.hitches });
+    if (history.length > 8) history.pop();
+    notify(`Run saved to ${CONFIG.output_dir}\\${record.id}`, 'Info');
+    pendingFinishedRunId = record.id;
+  } else {
+    // The backend's `stop_benchmark(false)` path (suite cancel) — the run
+    // ends without a record and says so.
+    notify('Benchmark stopped (not saved — no frame data was captured).', 'Warn');
+  }
+  s.idleUntil = Date.now() + IDLE_GAP_MS;
+}
+
+// ── Mutable demo state ──────────────────────────────────────────────────
+// The real backend keeps all of this on `App`; the demo mirrors it so the
+// mutation commands below actually change what the UI renders (and what the
+// telemetry pump reports), instead of being silent no-ops. `selectedScene` is
+// user state — the idle auto-cycle advances the RUN's scene (`sim.sceneIndex`)
+// but never clobbers this, so a manual pick survives the cycle.
+
+interface DemoState {
+  /** Onboarding banner visibility (the inverse of `config.onboarding_dismissed`). */
+  onboardingDismissed: boolean;
+  selectedScene: number | null;
+  selectedTemplate: number | null;
+  /** The "in position?" confirm gate. */
+  checkpointPending: boolean;
+  autoApply: AutoApply | null;
+  /** Wall-clock ms deadline of a verified checkpoint's settle window (0 = none).
+   * Mirrors `App::checkpoint_settle_until`: while set and the gate is armed, the
+   * run auto-starts once this passes (the auto-confirm path). */
+  checkpointSettleUntil: number;
+  /** Reference-suite state: the queue of scene indices still to run. */
+  suiteActive: boolean;
+  suiteQueue: number[];
+  suiteTotal: number;
+  /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
+  recordingActive: boolean;
+  recordingStartedAt: number;
+  /** The pending (unsaved) recorded scene. */
+  pending: PendingSummary | null;
+  recordingName: string;
+  /** Sticky message slot (the toast source), with its 6 s expiry. */
+  message: Toast | null;
+  messageExpiresAt: number;
+  hudEnabled: boolean;
+  pluginOverlayOn: boolean;
+  buildLabel: string;
+  driverLabel: string;
+  playing: boolean;
+  /** Every persisted A/B session, newest first (mirror `App::ab_store`). */
+  abTests: AbTest[];
+  /** The session + arm runs started from now on are tagged with, if any. */
+  activeAb: ActiveAb | null;
+}
+
+export const demo: DemoState = {
+  onboardingDismissed: false,
+  selectedScene: 0,
+  selectedTemplate: null,
+  checkpointPending: false,
+  autoApply: null,
+  checkpointSettleUntil: 0,
+  suiteActive: false,
+  suiteQueue: [],
+  suiteTotal: TEMPLATES.length,
+  recordingActive: false,
+  recordingStartedAt: 0,
+  pending: null,
+  recordingName: '',
+  message: null,
+  messageExpiresAt: 0,
+  hudEnabled: true,
+  pluginOverlayOn: false,
+  buildLabel: 'v0.4.2',
+  driverLabel: 'NVIDIA 566.36',
+  playing: false,
+  abTests: [],
+  activeAb: null,
+};
+
+/** `App::notify` — set the sticky message slot; it expires after 6 s. */
+export function notify(text: string, kind: MessageKind): void {
+  demo.message = { text, kind };
+  demo.messageExpiresAt = Date.now() + 6000;
+}
+
+/** The live message slot, clearing it once its 6 s window has passed. */
+export function liveMessage(): Toast | null {
+  if (demo.message !== null && Date.now() >= demo.messageExpiresAt) {
+    demo.message = null;
+    demo.messageExpiresAt = 0;
+  }
+  return demo.message;
+}
+
+/** The install folder of the layer in effect (for onboarding step 1). */
+function activeRoot(): string | null {
+  switch (CONFIG.runner) {
+    case 'vodka':
+      return CONFIG.vodka_root;
+    case 'larpmorebetter':
+      return CONFIG.larp_more_better_root;
+    case 'larpcity':
+      return CONFIG.larp_root;
+    default:
+      return null;
+  }
+}
+
+export function suiteStatus(): SuiteStatus {
+  return {
+    active: demo.suiteActive,
+    remaining: demo.suiteQueue.length,
+    total: demo.suiteTotal,
+    current_scene:
+      demo.suiteActive && demo.selectedScene !== null
+        ? SCENES[demo.selectedScene]?.name ?? null
+        : null,
+  };
+}
+
+export function recordingStatus(): RecordingStatus {
+  if (!demo.recordingActive) return { active: false, elapsed_s: 0, event_count: 0 };
+  const elapsedS = (Date.now() - demo.recordingStartedAt) / 1000;
+  // One captured event per second — enough to see the counter move without
+  // pretending to be a real input stream. Stopping within the first second
+  // yields zero events, which is the "No input was captured" path.
+  return { active: true, elapsed_s: round2(elapsedS), event_count: Math.floor(elapsedS) };
+}
+
+/**
+ * The HUD-toggle hotkey's display label, derived from CONFIG.hud_hotkey the
+ * way the backend derives it from the resolved key: a set key shows its name,
+ * an unset or blank one shows no label (the Rust default ships disabled). The
+ * demo has no key parser, so a configured name is shown as-is — the App
+ * settings input only ever produces a key name the backend would accept.
+ */
+function hudHotkeyLabel(): string | null {
+  const raw = CONFIG.hud_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+export function onboardingState(): OnboardingState | null {
+  if (demo.onboardingDismissed) return null;
+  const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+  const steps = [
+    { label: `Point VIceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
+    { label: 'Record or install a scene', done: SCENES.length > 0, tab: 'scenes' },
+    { label: 'Run a benchmark', done: history.length > 0, tab: 'dashboard' },
+  ];
+  const next = steps.find((s) => !s.done);
+  return { steps, next_tab: next ? next.tab : null };
+}
+
+/** Whether a benchmark or replay is driving input right now. */
+export function runActive(): boolean {
+  return sim !== null && sim.idleUntil === 0;
+}
+
+/**
+ * Arm the "in position?" gate for the selected scene — the checkpointed Start
+ * path. Every demo scene declares a starting checkpoint, so every Start pauses
+ * here; a scene carrying a captured state reports it as auto-applied (the real
+ * backend's plugin round-trip result, resolved instantly in the demo).
+ */
+export function armCheckpointGate(): void {
+  demo.checkpointPending = true;
+  const scene = demo.selectedScene !== null ? SCENES[demo.selectedScene] : undefined;
+  const applied = Boolean(scene?.scene_state);
+  demo.autoApply = applied ? { applied: true, error: null } : null;
+  // A verified auto-apply arms the settle window (auto-confirm) instead of
+  // waiting on a manual click — mirrors App::checkpoint_finish's Ok(()) arm. A
+  // scene with no captured state leaves the manual "in position?" gate.
+  demo.checkpointSettleUntil = applied ? Date.now() + CONFIG.checkpoint_settle_s * 1000 : 0;
+}
+
+/** Seconds left in a verified checkpoint's settle window, or null when none is
+ * pending (manual gate / nothing armed). Saturates at 0, like the backend. */
+export function settleRemainingS(): number | null {
+  if (!demo.checkpointPending || demo.checkpointSettleUntil === 0) return null;
+  return Math.max(0, (demo.checkpointSettleUntil - Date.now()) / 1000);
+}
+
+/**
+ * Advance the reference suite to its next queued scene — mirrors
+ * `App::advance_suite_if_active`: pop the queue, select the scene, and arm the
+ * confirm gate when it declares a checkpoint (every demo scene does, so every
+ * hop pauses for positioning between scenes). An empty queue ends the suite.
+ */
+export function advanceSuite(): void {
+  if (!demo.suiteActive) return;
+  const next = demo.suiteQueue.shift();
+  if (next === undefined) {
+    demo.suiteActive = false;
+    notify('Reference suite complete — all three scenes recorded in History.', 'Info');
+    return;
+  }
+  demo.selectedScene = next;
+  const scene = SCENES[next];
+  if (scene !== undefined && scene.starting_checkpoint.trim() !== '') {
+    armCheckpointGate();
+    return;
+  }
+  startRun(next, 0, 5000 + next);
+  notify('Benchmark started.', 'Info');
+}
+
+export function buildState(): AppState {
+  const s = sim;
+  const tailSamples = s ? s.samples.slice(-TAIL_LEN) : [];
+  const tailHitches = s ? s.hitches.slice(-TAIL_LEN) : [];
+  return {
+    config: CONFIG,
+    hardware: HARDWARE,
+    runner: RUNNER_INFO,
+    scenes: SCENES,
+    selected_scene: demo.selectedScene,
+    recording_name: demo.recordingName,
+    pending: demo.pending,
+    selected_template: demo.selectedTemplate,
+    templates: TEMPLATES,
+    history: history.map((e) => e.record),
+    ab_tests: demo.abTests,
+    active_ab: demo.activeAb,
+    settings: SETTINGS_STATE,
+    onboarding: onboardingState(),
+    suite: suiteStatus(),
+    checkpoint_pending: demo.checkpointPending,
+    auto_apply: demo.autoApply,
+    checkpoint_settle_remaining_s: settleRemainingS(),
+    run: runStatusOf(s),
+    run_tail: { samples: tailSamples, hitches: tailHitches },
+    recording: recordingStatus(),
+    playing: demo.playing,
+    attached: true,
+    frame_source: 'PresentMon',
+    frame_time_column_missing: false,
+    hotkey_label: 'F10',
+    // Derived from CONFIG.hud_hotkey (null by default, mirroring the Rust
+    // default) — see hudHotkeyLabel().
+    hud_hotkey_label: hudHotkeyLabel(),
+    listener_error: null,
+    playback_error: null,
+    hud_enabled: demo.hudEnabled,
+    plugin_overlay_on: demo.pluginOverlayOn,
+    build_label: demo.buildLabel,
+    driver_label: demo.driverLabel,
+    message: liveMessage(),
+  };
+}
