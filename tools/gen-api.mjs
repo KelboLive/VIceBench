@@ -34,6 +34,11 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 
+// Known scope limit: commands are ONLY scraped from src-tauri/src/commands/*.rs.
+// A `#[tauri::command]` defined anywhere else under src-tauri/src (e.g. in
+// main.rs or a lib module) is invisible to this generator — it would slip past
+// both the scrape and the generate_handler! cross-check. Keep commands in
+// commands/*.rs.
 const COMMANDS_DIR = 'src-tauri/src/commands';
 const SRC_DIR = 'src-tauri/src';
 const MAIN_RS = 'src-tauri/src/main.rs';
@@ -88,10 +93,17 @@ the top of this script), then re-run. The hand-written Telemetry payload and
 the four external types (SceneState/Runner/FrameSourceKind/MessageKind) stay
 in the frontend's lib/api.ts and lib/types.ts; this script never touches them.
 
+Serde renames are a hard error: the generator renders wire names verbatim, so
+a #[serde(rename / rename_all / skip_serializing_if / ...)] attribute on any
+generated struct, field, or enum fails the run (exit 2) instead of silently
+emitting TypeScript that doesn't match the wire. #[serde(default)] is fine —
+it never changes names. Commands are only scraped from
+src-tauri/src/commands/*.rs (a known scope limit).
+
 Exit codes:
   0  output written (or --check: committed file is up to date)
   1  drift found (--check only)
-  2  error (bad arguments, scrape/guard failure, missing files)
+  2  error (bad arguments, scrape/guard failure, unhandled serde attribute, missing files)
 `;
 
 function fail(msg) {
@@ -300,16 +312,145 @@ function addType(index, name, kind, file, line) {
   index.set(name, { kind, file, line });
 }
 
+// ---------------------------------------------------------------------------
+// Serde attribute detection
+// ---------------------------------------------------------------------------
+//
+// The generator renders struct field names and enum variant names verbatim
+// (the one exception: enum `rename_all = "lowercase"`, applied in renderType).
+// Any serde attribute that renames or reshapes the wire — `rename`,
+// `rename_all`, `skip_serializing_if`, `serialize_with`, `flatten`, ... —
+// would make the generated TypeScript silently disagree with what serde
+// actually puts on the wire, and `--check` would still PASS because the
+// generator would deterministically produce the same wrong names. So such
+// attributes are detected here and the run fails loudly (exit 2) instead.
+// `#[serde(default)]` is the one exception: it fills missing fields on
+// deserialize but never changes names, so it stays ignored.
+
+// Collect one complete attribute starting at ls[i]. Attributes can span
+// multiple lines (#[serde(\n default,\n ...)]), so keep reading until the
+// brackets balance. Returns { text, next }: text is the attribute with
+// whitespace collapsed, next is the index of the line after it.
+function readAttrBlock(ls, i, file) {
+  let depth = 0;
+  const parts = [];
+  for (let j = i; j < ls.length; j++) {
+    parts.push(ls[j].trim());
+    for (const c of ls[j]) {
+      if (c === '[') depth++;
+      else if (c === ']') depth--;
+    }
+    if (depth === 0) {
+      return { text: parts.join(' ').replace(/\s+/g, ' ').trim(), next: j + 1 };
+    }
+  }
+  throw new Error(`${file}:${i + 1}: unterminated attribute block`);
+}
+
+// Parse `#[serde(...)]` into a Map of key -> raw value (null for bare keys).
+// Returns null when the attribute isn't serde (#[derive], #[cfg], ...).
+function parseSerde(attrText) {
+  const m = /^#\[serde\s*\(([\s\S]*)\)\]$/.exec(attrText);
+  if (!m) return null;
+  const keys = new Map();
+  for (const part of splitTopLevel(m[1])) {
+    const kv = /^(\w+)\s*(?:=\s*(.+))?$/.exec(part);
+    if (!kv) throw new Error(`unparsable serde entry in attribute: "${part}"`);
+    keys.set(kv[1], kv[2] ?? null);
+  }
+  return keys;
+}
+
+// Fail loudly (exit 2) on any serde attribute the generator can't render.
+// `scope` is 'struct' | 'field' | 'enum' | 'variant' and only affects the
+// message (and the one allowed exception: enum-level rename_all = "lowercase").
+function checkSerde(attrText, file, line, typeName, scope) {
+  let keys;
+  try {
+    keys = parseSerde(attrText);
+  } catch (e) {
+    fail(`${file}:${line}: ${typeName} (${scope}) has an unparsable serde attribute: ${e.message}`);
+    return;
+  }
+  if (!keys) return; // not a serde attribute — nothing to validate
+  for (const [key, value] of keys) {
+    if (key === 'default') continue; // never changes wire names
+    const bare = value ? value.replace(/^"(.*)"$/, '$1') : null;
+    // Enum rename_all = "lowercase" is the one rename the generator applies
+    // (renderType lowercases the variants); anything else fails loudly.
+    if (scope === 'enum' && key === 'rename_all' && bare === 'lowercase') continue;
+    fail(
+      `${file}:${line}: ${typeName} (${scope}) carries #[serde(${key}${value ? ` = ${value}` : ''})] — ` +
+        `gen-api.mjs renders wire names verbatim and cannot apply this attribute. Remove it or ` +
+        `extend the generator; silently ignoring it would emit TypeScript that doesn't match ` +
+        `the serde wire format.`,
+    );
+  }
+}
+
+// Collect the attribute blocks directly ABOVE a definition line. Struct- and
+// enum-level attributes sit before `pub struct`/`pub enum` (e.g.
+// #[serde(default)] above AppConfig, #[serde(rename_all = ...)] above an
+// enum), so a body-only scan would never see them. Walks upward from the
+// definition, skipping doc comments and blank lines, and gathers whole
+// attribute blocks — including ones spanning multiple lines. While walking
+// upward, ']' means "a block closer seen below" (pending) and '[' closes one;
+// a block ends when pending returns to 0. A line at pending 0 that isn't a
+// block opener (#[...) and isn't a pure closer line ()] / )]) ends the region.
+// Returns the blocks top-down.
+function readPreAttrs(ls, start, file) {
+  const blocks = [];
+  const parts = [];
+  let pending = 0; // unclosed ']' seen so far while walking upward
+  for (let j = start - 1; j >= 0; j--) {
+    const trimmed = ls[j].trim();
+    if (pending === 0 && (trimmed === '' || trimmed.startsWith('///') || trimmed.startsWith('//!'))) {
+      continue; // doc comment / blank line between blocks
+    }
+    if (pending === 0 && !trimmed.startsWith('#[') && !/^[\])]+$/.test(trimmed)) {
+      break; // reached a non-attribute line above the region
+    }
+    parts.unshift(trimmed); // parts ends up top-down within the block
+    for (const c of ls[j]) {
+      if (c === ']') pending++;
+      else if (c === '[') pending--;
+    }
+    if (pending < 0) fail(`${file}:${start + 1}: unbalanced attribute block above the definition`);
+    if (pending === 0) {
+      const text = parts.join(' ').replace(/\s+/g, ' ').trim();
+      if (!text.startsWith('#[')) fail(`${file}:${start + 1}: attribute block above the definition does not start with #[`);
+      blocks.push(text);
+      parts.length = 0;
+    }
+  }
+  if (pending > 0) fail(`${file}:${start + 1}: unterminated attribute block above the definition`);
+  return blocks.reverse();
+}
+
 // Read a struct's fields or an enum's variants from its definition site.
 // Strict: anything that isn't a doc comment, an attribute, or a plain
 // `pub name: Type,` line is a hard error, so a shape change fails loudly
-// instead of emitting garbage.
+// instead of emitting garbage. Attributes are read as whole blocks (they can
+// span lines) and serde ones are validated by checkSerde — a rename the
+// generator can't apply fails the run instead of drifting silently.
 function parseDef(index, name) {
   const def = index.get(name);
   const ls = lines(readRepo(def.file));
   // Find the definition line (1-based → 0-based), then the closing brace.
   let start = def.line - 1;
   if (def.kind === 'alias') return { kind: 'alias', rhs: def.rhs };
+
+  // Struct-/enum-level attributes above the definition line: validate them
+  // (and capture the enum's rename_all, the one rename renderType applies).
+  const scope = def.kind === 'struct' ? 'struct' : 'enum';
+  let renameAll = null;
+  for (const attrText of readPreAttrs(ls, start, def.file)) {
+    checkSerde(attrText, def.file, def.line, name, scope);
+    if (def.kind === 'enum') {
+      const ra = /rename_all\s*=\s*"(\w+)"/.exec(attrText);
+      if (ra) renameAll = ra[1];
+    }
+  }
 
   // Find the closing brace. Doc-comment lines are skipped so a `{`/`}` inside
   // prose can't skew the count; attributes never carry braces.
@@ -330,31 +471,61 @@ function parseDef(index, name) {
 
   if (def.kind === 'struct') {
     const fields = [];
-    for (let i = start + 1; i < end; i++) {
+    for (let i = start + 1; i < end; ) {
       const line = ls[i].trim();
-      if (!line || line.startsWith('///') || line.startsWith('//!') || line.startsWith('#[')) continue;
+      if (!line || line.startsWith('///') || line.startsWith('//!')) {
+        i++;
+        continue;
+      }
+      if (line.startsWith('#[')) {
+        let attr;
+        try {
+          attr = readAttrBlock(ls, i, def.file);
+        } catch (e) {
+          fail(e.message);
+        }
+        // Attributes inside a struct body attach to the field that follows
+        // them (container attributes must sit outside the braces), so they are
+        // always field-scoped — including one above the first field.
+        checkSerde(attr.text, def.file, i + 1, name, 'field');
+        i = attr.next;
+        continue;
+      }
       const m = /^pub\s+(\w+)\s*:\s*(.+?)\s*,\s*$/.exec(line);
       if (!m) throw new Error(`${def.file}:${i + 1}: unparsable field in ${name}: "${line}"`);
       fields.push({ name: m[1], rustType: m[2] });
+      i++;
     }
     return { kind: 'struct', fields };
   }
 
   // enum — unit variants only (every wire enum is one; a tuple/struct variant
   // would need a real shape, which this generator deliberately doesn't guess).
-  let renameAll = null;
+  // rename_all comes from the attributes above the definition (validated and
+  // captured above); attributes inside the body sit on variants, where
+  // rename_all is not valid Rust — checkSerde rejects anything there.
   const variants = [];
-  for (let i = start + 1; i < end; i++) {
+  for (let i = start + 1; i < end; ) {
     const line = ls[i].trim();
-    if (!line || line.startsWith('///') || line.startsWith('//!')) continue;
+    if (!line || line.startsWith('///') || line.startsWith('//!')) {
+      i++;
+      continue;
+    }
     if (line.startsWith('#[')) {
-      const ra = /#\[serde\(rename_all\s*=\s*"(\w+)"\)\]/.exec(line);
-      if (ra) renameAll = ra[1];
+      let attr;
+      try {
+        attr = readAttrBlock(ls, i, def.file);
+      } catch (e) {
+        fail(e.message);
+      }
+      checkSerde(attr.text, def.file, i + 1, name, 'variant');
+      i = attr.next;
       continue;
     }
     const m = /^(\w+)\s*,\s*$/.exec(line);
     if (!m) throw new Error(`${def.file}:${i + 1}: unsupported enum variant in ${name}: "${line}"`);
     variants.push(m[1]);
+    i++;
   }
   return { kind: 'enum', variants, renameAll };
 }

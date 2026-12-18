@@ -42,7 +42,8 @@ ad-hoc target instead (all four are required then).
 The comparison ignores line-ending differences (the vendored copies are CRLF,
 the raw hosts serve LF) and ignores the ViceBench provenance note at the top of
 each vendored file; it checks that the upstream file's own header block is
-present verbatim in the local copy, then diffs the code bodies.
+present verbatim at the END of the local copy's leading //! block (the same
+position check sync-vendor.mjs uses), then diffs the code bodies.
 
 It also tolerates the known deviation that sync-vendor.mjs re-injects
 \`#![allow(clippy::unwrap_used)]\` into the vendored test modules that call
@@ -96,6 +97,19 @@ function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// Mirrored from sync-vendor.mjs: true when `needle` is exactly the trailing
+// `needle.length` lines of `haystack`. Used for the header-position check —
+// a plain substring match would pass on a zero-length header and on a header
+// appearing anywhere in the file, which is too loose.
+function endsWithLines(haystack, needle) {
+  if (needle.length > haystack.length) return false;
+  const offset = haystack.length - needle.length;
+  for (let i = 0; i < needle.length; i++) {
+    if (haystack[offset + i] !== needle[i]) return false;
+  }
+  return true;
+}
+
 // Known deviation mirrored from sync-vendor.mjs: after a sync, these test
 // modules carry a re-injected `#![allow(clippy::unwrap_used)]` line that the
 // upstream file does not have (the crate-level `#![deny(clippy::unwrap_used)]`
@@ -144,18 +158,27 @@ async function checkOne(name, cfg, opts) {
   const localLines = lines(localText);
   const upLines = lines(upText);
 
-  // 1. Header check: the upstream file's own `//!` header block must appear
-  //    verbatim inside the local copy (the local file additionally carries a
-  //    ViceBench provenance note above it, which is expected to differ).
+  // 1. Header check: the upstream file's own `//!` header block must sit at
+  //    the END of the local copy's leading `//!` block (the local file carries
+  //    a ViceBench provenance note above it, which is expected to differ).
+  //    Mirrors sync-vendor.mjs: line-for-line suffix match at the expected
+  //    position, and an empty upstream header is an error, not a free pass.
   const upHeader = headerBlock(upLines);
-  let headerOk = true;
-  if (upHeader.length > 0) {
-    headerOk = localText.replace(/\r\n/g, '\n').includes(upHeader.join('\n'));
-    if (!headerOk) {
-      console.log('  header:  DRIFT — the upstream file header block is not present verbatim in the local copy');
-    } else {
-      console.log(`  header:  upstream header block (${upHeader.length} lines) present verbatim in the local copy`);
-    }
+  if (upHeader.length === 0) {
+    throw new Error('upstream file has no leading //! header block; cannot verify the header position');
+  }
+  const localHeader = headerBlock(localLines);
+  const headerOk = endsWithLines(localHeader, upHeader);
+  if (!headerOk) {
+    console.log(
+      `  header:  DRIFT — the upstream header block (${upHeader.length} lines) is not present verbatim ` +
+        `at the end of the local leading //! block (${localHeader.length} lines)`,
+    );
+  } else {
+    console.log(
+      `  header:  upstream header block (${upHeader.length} lines) present verbatim at the end of the ` +
+        `local leading //! block`,
+    );
   }
 
   // 2. Body check: strip the leading `//!` block from both sides (local's

@@ -172,12 +172,26 @@ export function rawUrl(cfg) {
   return `https://${host}/${cfg.repo}/raw/branch/${cfg.ref}/${cfg.path}`;
 }
 
+// Fetch limits: a hung host must not wedge the check forever, and a runaway
+// response must not eat memory. Both fail loudly — callers (check-vendor-sync,
+// sync-vendor) report fetch errors as exit 2.
+const FETCH_TIMEOUT_MS = 60_000;
+const MAX_RESPONSE_BYTES = 10 * 1024 * 1024; // 10 MiB — settings registries are far smaller
+
 export async function fetchUpstream(cfg) {
   const url = rawUrl(cfg);
   let res;
   try {
-    res = await fetch(url, { headers: { 'User-Agent': 'vicebench-check-vendor-sync' } });
+    res = await fetch(url, {
+      headers: { 'User-Agent': 'vicebench-check-vendor-sync' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
   } catch (e) {
+    // undici rejects with a DOMException named 'TimeoutError' when the signal
+    // fires; keep that distinct from ordinary connection failures.
+    if (e?.name === 'TimeoutError') {
+      throw new Error(`fetch failed for ${url}: timed out after ${FETCH_TIMEOUT_MS / 1000}s`);
+    }
     throw new Error(`fetch failed for ${url}: ${e.message}`);
   }
   if (!res.ok) {
@@ -189,5 +203,35 @@ export async function fetchUpstream(cfg) {
     }
     throw new Error(`fetch failed for ${url}: HTTP ${res.status}${hint}`);
   }
-  return { url, text: await res.text() };
+  // Content-Length pre-check: reject an oversized response before reading a
+  // single byte of the body.
+  const declared = Number(res.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    throw new Error(
+      `fetch failed for ${url}: Content-Length ${declared} exceeds the ${MAX_RESPONSE_BYTES}-byte cap`,
+    );
+  }
+  // Byte-capped streaming read: even when Content-Length is absent or lying,
+  // stop as soon as the cap is crossed instead of buffering an unbounded body.
+  const reader = res.body?.getReader();
+  if (!reader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > MAX_RESPONSE_BYTES) {
+      throw new Error(`fetch failed for ${url}: response exceeds the ${MAX_RESPONSE_BYTES}-byte cap`);
+    }
+    return { url, text };
+  }
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`fetch failed for ${url}: response exceeds the ${MAX_RESPONSE_BYTES}-byte cap`);
+    }
+    chunks.push(value);
+  }
+  return { url, text: Buffer.concat(chunks).toString('utf8') };
 }
