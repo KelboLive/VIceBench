@@ -90,11 +90,15 @@ impl ProcessWatch {
         {
             self.last_scan = Some(Instant::now());
             self.sys.refresh_processes(ProcessesToUpdate::All, true);
-            self.pid = self
+            // Collect every match rather than stopping at the first: `sys.processes()`
+            // is a HashMap, so a plain `.find()` would pick in iteration order --
+            // effectively at random, and able to flip between polls even with
+            // the same two processes alive the whole time.
+            let matches: Vec<Pid> = self
                 .sys
                 .processes()
                 .iter()
-                .find(|(_, process)| {
+                .filter(|(_, process)| {
                     process
                         .exe()
                         .and_then(|p| p.file_name())
@@ -104,7 +108,9 @@ impl ProcessWatch {
                         // scan (one for the target, one per process).
                         .is_some_and(|n| n.eq_ignore_ascii_case(&self.exe_name))
                 })
-                .map(|(pid, _)| *pid);
+                .map(|(pid, _)| *pid)
+                .collect();
+            self.pid = pick_deterministic(matches, &self.exe_name);
         }
 
         let pid = self.pid?;
@@ -130,6 +136,25 @@ impl ProcessWatch {
         let pid = self.pid?;
         self.sys.process(pid)?.exe().map(|p| p.to_path_buf())
     }
+}
+
+/// Picks which process to watch out of every PID matching `exe_name`.
+/// `matches` is a HashMap-iteration-order list, so a plain "first" pick
+/// would be effectively random and could flip between two different polls
+/// even with the exact same two processes alive the whole time. The lowest
+/// PID is deterministic across polls (barring a PID actually exiting), and
+/// a non-trivial `matches.len()` is surfaced with a warning rather than
+/// silently watching an arbitrary one of them.
+fn pick_deterministic(mut matches: Vec<Pid>, exe_name: &str) -> Option<Pid> {
+    matches.sort_unstable();
+    if matches.len() > 1 {
+        eprintln!(
+            "process watch: {} processes named {exe_name:?} are running -- watching the lowest PID ({}) deterministically",
+            matches.len(),
+            matches[0].as_u32()
+        );
+    }
+    matches.into_iter().next()
 }
 
 /// System-wide CPU and RAM, independent of any one process.
@@ -170,7 +195,9 @@ mod tests {
 
     use std::time::{Duration, Instant};
 
-    use super::{DETACHED_SCAN_INTERVAL, ProcessSample, ProcessWatch, SystemWatch};
+    use super::{
+        DETACHED_SCAN_INTERVAL, ProcessSample, ProcessWatch, SystemWatch, pick_deterministic,
+    };
     use sysinfo::Pid;
 
     /// A name no real process will ever have, so detached scans deterministically
@@ -284,6 +311,37 @@ mod tests {
         );
         // A live process always has some resident working set.
         assert!(sample.ram_mb > 0.0);
+    }
+
+    /// Several processes sharing an exe name (`matches` in iteration order,
+    /// which can differ run to run since it comes off a HashMap) must still
+    /// resolve to the same PID every time -- the lowest one -- rather than
+    /// whichever happened to be first in the map.
+    #[test]
+    fn pick_deterministic_always_picks_the_lowest_pid_regardless_of_order() {
+        let a = Pid::from_u32(500);
+        let b = Pid::from_u32(100);
+        let c = Pid::from_u32(900);
+        assert_eq!(
+            pick_deterministic(vec![a, b, c], "shared.exe"),
+            Some(Pid::from_u32(100))
+        );
+        // Same set, different arrival order -- same answer.
+        assert_eq!(
+            pick_deterministic(vec![c, a, b], "shared.exe"),
+            Some(Pid::from_u32(100))
+        );
+    }
+
+    #[test]
+    fn pick_deterministic_on_no_matches_is_none() {
+        assert_eq!(pick_deterministic(Vec::new(), "nothing.exe"), None);
+    }
+
+    #[test]
+    fn pick_deterministic_on_one_match_returns_it() {
+        let only = Pid::from_u32(4242);
+        assert_eq!(pick_deterministic(vec![only], "solo.exe"), Some(only));
     }
 
     #[test]
