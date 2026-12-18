@@ -20,10 +20,32 @@ use serde::de::DeserializeOwned;
 /// a listing rebuilds its index from, so a half-written one would silently
 /// drop a finished run or session.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_verified(path, bytes, |_| Ok(()))
+}
+
+/// Like [`write_atomic`], but calls `verify` on the bytes once they've
+/// actually landed on disk (the tmp file, re-read — not just the in-memory
+/// `bytes` passed in), before the rename. If `verify` returns `Err`, the tmp
+/// file is removed and that error is returned instead of ever renaming into
+/// place. Used by [`crate::plugin_install::install`], which re-hashes a
+/// downloaded `.asi` against its pinned SHA-256 after the write, so a write
+/// that silently corrupted the data (a flaky disk, a race with antivirus)
+/// is caught here instead of shipping a broken file under the real name.
+pub(crate) fn write_atomic_verified(
+    path: &Path,
+    bytes: &[u8],
+    verify: impl FnOnce(&[u8]) -> Result<()>,
+) -> Result<()> {
     let mut tmp_os = path.as_os_str().to_os_string();
     tmp_os.push(".tmp");
     let tmp = PathBuf::from(tmp_os);
     std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+    let on_disk = std::fs::read(&tmp)
+        .with_context(|| format!("re-reading {} after writing it", tmp.display()))?;
+    if let Err(e) = verify(&on_disk) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))?;
     Ok(())
 }
@@ -109,6 +131,49 @@ mod tests {
         assert!(path.exists());
         assert!(!dir.path().join("thing.json.tmp").exists());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"id\":\"x\"}");
+    }
+
+    /// A failing `verify` must leave the destination untouched and the tmp
+    /// file cleaned up -- the write never gets to the rename step at all.
+    #[test]
+    fn write_atomic_verified_rejects_a_failed_verification_and_leaves_no_trace() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thing.bin");
+        std::fs::write(&path, b"old contents").unwrap();
+
+        let result = write_atomic_verified(&path, b"new contents", |_| {
+            bail!("simulated verification failure")
+        });
+
+        assert!(result.is_err());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"old contents",
+            "a failed verification must not replace the existing file"
+        );
+        let mut tmp_os = path.as_os_str().to_os_string();
+        tmp_os.push(".tmp");
+        assert!(
+            !PathBuf::from(tmp_os).exists(),
+            "the tmp file must be cleaned up after a failed verification"
+        );
+    }
+
+    /// `verify` sees the bytes actually re-read from disk, not just the
+    /// `bytes` argument -- so it genuinely catches a write that silently
+    /// corrupted the data, not merely whatever was passed in.
+    #[test]
+    fn write_atomic_verified_passes_the_on_disk_bytes_to_verify() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thing.bin");
+        let mut seen = None;
+        write_atomic_verified(&path, b"hello", |on_disk| {
+            seen = Some(on_disk.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(seen, Some(b"hello".to_vec()));
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
     }
 
     #[test]

@@ -269,43 +269,31 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
     }
 
     // 4. Write it into the mods folder (created if the game never made one),
-    // through a sibling .tmp file + rename so an interrupted write (crash,
-    // disk full, power loss) can never leave a truncated `.asi` at the final
-    // path — the game would try to load it and fail with no clue why, and
-    // `status()` would keep reporting it as installed. Re-hash the bytes
-    // actually on disk after the write (not just the in-memory download)
-    // before the rename, so a write that silently corrupted the data (a
-    // flaky disk, a race with antivirus) is caught here instead of shipping
-    // a broken file under the real name.
+    // through store_util's shared tmp + rename helper so an interrupted
+    // write (crash, disk full, power loss) can never leave a truncated
+    // `.asi` at the final path — the game would try to load it and fail
+    // with no clue why, and `status()` would keep reporting it as
+    // installed. `write_atomic_verified` re-hashes the bytes actually on
+    // disk after the write (not just the in-memory download) before the
+    // rename, so a write that silently corrupted the data (a flaky disk, a
+    // race with antivirus) is caught here instead of shipping a broken
+    // file under the real name.
     std::fs::create_dir_all(&mods_dir)
         .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
-    let tmp_path = mods_dir.join(format!("{}.vicebench-tmp", plugin.asset()));
-    std::fs::write(&tmp_path, &bytes).map_err(|e| {
+    let asset = plugin.asset();
+    crate::store_util::write_atomic_verified(&asi_path, &bytes, |on_disk| {
+        if let Some(expected) = pinned_sha256(asset)
+            && sha256_hex(on_disk) != expected
+        {
+            anyhow::bail!(
+                "{asset} didn't match its pinned checksum after being written to disk — the write may have been corrupted. Nothing was installed. Try again."
+            );
+        }
+        Ok(())
+    })
+    .map_err(|e| {
         format!(
-            "Couldn't write {}: {e} — if 'coming soon' is running, close it first so the file isn't locked.",
-            tmp_path.display()
-        )
-    })?;
-    let on_disk = std::fs::read(&tmp_path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp_path);
-        format!(
-            "Couldn't re-read {} after writing it: {e}",
-            tmp_path.display()
-        )
-    })?;
-    if let Some(expected) = pinned_sha256(plugin.asset())
-        && sha256_hex(&on_disk) != expected
-    {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(format!(
-            "{} didn't match its pinned checksum after being written to disk — the write may have been corrupted. Nothing was installed. Try again.",
-            plugin.asset()
-        ));
-    }
-    std::fs::rename(&tmp_path, &asi_path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp_path);
-        format!(
-            "Couldn't move {} into place: {e} — if 'coming soon' is running, close it first so the file isn't locked.",
+            "Couldn't install {asset} into {}: {e:#} — if 'coming soon' is running, close it first so the file isn't locked.",
             asi_path.display()
         )
     })?;
