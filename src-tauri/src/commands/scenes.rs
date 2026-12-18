@@ -287,6 +287,22 @@ pub fn set_pending_requires(
 
 pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
+        // A benchmark or replay is driving the game right now: its scene macro
+        // is injected via `rdev::simulate` (SendInput on Windows), and the
+        // recording hook is a low-level listener that sees injected events too.
+        // A recording started here would capture the replay's synthetic input
+        // instead of the user's. Every other game-driving mutation refuses while
+        // a run/replay is active (benchmark start, scene preview, scene rename,
+        // the settings/hardware paths) — this was the exception. The UI hides
+        // the Start button while a run is active, but the global hotkey (always
+        // reachable) and a stale-snapshot race can still land here, so refuse.
+        if a.active_run.is_some() || a.input.is_playing() {
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
         // A pending scene waiting on a name/save would be silently overwritten
         // by `stop_recording` (which assigns `pending_macro` outright), and a
         // hotkey-stopped recording awaiting the next telemetry poll is about to

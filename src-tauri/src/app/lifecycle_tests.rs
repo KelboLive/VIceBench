@@ -795,6 +795,35 @@ fn a_hotkey_stop_blocks_a_new_start_until_telemetry_drains_it() {
     }
 }
 
+/// `start_recording` was the only game-driving mutation without the busy-gate:
+/// during a benchmark or replay the scene macro is injected via SendInput, and
+/// the recording hook sees injected events too, so a recording started here
+/// would capture the replay's synthetic input instead of the user's. The busy
+/// gate must refuse — leaving `is_recording()` false and announcing why — the
+/// same way every sibling gate does. Before the fix it started a garbage
+/// recording on top of the running benchmark/replay.
+#[test]
+fn start_recording_is_refused_while_a_benchmark_or_replay_is_running() {
+    let mut app = epoch_app();
+    app.active_run = Some(running_run("Mayhem", vec![sample(0)]));
+    let shared = Arc::new(Mutex::new(app));
+
+    let _ = crate::commands::start_recording_inner(&shared);
+
+    let guard = shared.lock().unwrap();
+    assert!(
+        !guard.input.is_recording(),
+        "a recording must not start while a benchmark is running"
+    );
+    assert!(
+        guard
+            .message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("A benchmark or replay is already running")),
+        "the refused Start should explain the busy gate"
+    );
+}
+
 /// A just-stopped recording is stamped from the selected template — its
 /// category/requires — but a name the user already typed is never clobbered.
 #[test]
