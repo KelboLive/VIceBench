@@ -160,3 +160,135 @@ impl SystemWatch {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::time::{Duration, Instant};
+
+    use super::{DETACHED_SCAN_INTERVAL, ProcessSample, ProcessWatch, SystemWatch};
+    use sysinfo::Pid;
+
+    /// A name no real process will ever have, so detached scans deterministically
+    /// find nothing.
+    const NO_SUCH_EXE: &str = "vicebench_definitely_not_a_process_12345.exe";
+
+    #[test]
+    fn process_sample_defaults_are_zero() {
+        let sample = ProcessSample::default();
+        assert_eq!(sample.cpu_percent, 0.0);
+        assert_eq!(sample.ram_mb, 0.0);
+    }
+
+    #[test]
+    fn a_fresh_watch_starts_detached() {
+        let watch = ProcessWatch::new(NO_SUCH_EXE);
+        assert!(!watch.is_attached());
+        assert_eq!(watch.pid(), None);
+        assert_eq!(watch.exe_path(), None);
+        // `None` means "scan on the next poll" — the first poll never waits
+        // for the backoff window.
+        assert_eq!(watch.last_scan, None);
+    }
+
+    #[test]
+    fn set_exe_name_resets_attached_state_and_forces_a_rescan() {
+        let mut watch = ProcessWatch::new("first.exe");
+        // Pretend we were attached to something, with a scan already on record.
+        watch.pid = Some(Pid::from_u32(4242));
+        watch.last_scan = Some(Instant::now());
+
+        watch.set_exe_name("second.exe");
+
+        assert_eq!(watch.exe_name, "second.exe");
+        assert!(!watch.is_attached());
+        assert_eq!(watch.pid(), None);
+        assert_eq!(watch.last_scan, None);
+        assert_eq!(watch.exe_path(), None);
+    }
+
+    #[test]
+    fn a_detached_poll_scans_and_finds_nothing() {
+        let mut watch = ProcessWatch::new(NO_SUCH_EXE);
+        assert!(watch.poll().is_none());
+        assert!(!watch.is_attached());
+        // The scan happened, so the backoff window now applies.
+        assert!(watch.last_scan.is_some());
+    }
+
+    #[test]
+    fn detached_polls_within_the_backoff_window_do_not_rescan() {
+        let mut watch = ProcessWatch::new(NO_SUCH_EXE);
+        assert!(watch.poll().is_none());
+        let first_scan = watch.last_scan.unwrap();
+
+        // Still inside the 500 ms window: the second poll must reuse the
+        // recorded scan time instead of enumerating every process again.
+        assert!(watch.poll().is_none());
+        assert_eq!(watch.last_scan, Some(first_scan));
+    }
+
+    #[test]
+    fn detached_poll_rescans_once_the_backoff_window_has_elapsed() {
+        let mut watch = ProcessWatch::new(NO_SUCH_EXE);
+        // Backdate the last scan past the interval instead of really sleeping,
+        // so the test stays deterministic and fast.
+        let stale = Instant::now()
+            .checked_sub(DETACHED_SCAN_INTERVAL + Duration::from_millis(100))
+            .unwrap();
+        watch.last_scan = Some(stale);
+
+        assert!(watch.poll().is_none());
+        // The scan re-ran and stamped a fresh time.
+        assert!(watch.last_scan.is_some());
+        assert_ne!(watch.last_scan, Some(stale));
+    }
+
+    #[test]
+    fn poll_detaches_when_the_tracked_pid_is_gone() {
+        let mut watch = ProcessWatch::new(NO_SUCH_EXE);
+        // A pid that cannot exist: the cached process table knows nothing about
+        // it, so the watch must treat it as exited and drop it.
+        watch.pid = Some(Pid::from_u32(u32::MAX));
+        assert!(watch.is_attached());
+
+        assert!(watch.poll().is_none());
+        assert!(!watch.is_attached());
+        assert_eq!(watch.pid(), None);
+        assert_eq!(watch.exe_path(), None);
+    }
+
+    #[test]
+    fn poll_attaches_to_a_process_with_the_matching_exe_name() {
+        // The test harness itself is a live process whose exe name we know
+        // exactly — no spawning, no windowed processes, no timing assumptions.
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap().to_string();
+
+        let mut watch = ProcessWatch::new(name.clone());
+        let sample = watch.poll().unwrap();
+
+        assert!(watch.is_attached());
+        assert!(watch.pid().is_some());
+        let path = watch.exe_path().unwrap();
+        assert!(
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .eq_ignore_ascii_case(&name)
+        );
+        // A live process always has some resident working set.
+        assert!(sample.ram_mb > 0.0);
+    }
+
+    #[test]
+    fn system_watch_reports_plausible_samples() {
+        let mut watch = SystemWatch::new();
+        let sample = watch.poll();
+        assert!(sample.cpu_percent >= 0.0);
+        // Some memory is always in use on any machine.
+        assert!(sample.ram_used_mb > 0.0);
+    }
+}

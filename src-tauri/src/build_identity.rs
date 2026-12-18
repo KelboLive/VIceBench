@@ -139,3 +139,196 @@ pub fn probe(
         label,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::{BuildIdentity, hash_exe, probe, run_git};
+
+    fn identity(
+        git_describe: Option<&str>,
+        exe_blake3: Option<&str>,
+        label: Option<&str>,
+    ) -> BuildIdentity {
+        BuildIdentity {
+            git_describe: git_describe.map(str::to_string),
+            git_commit: None,
+            git_dirty: false,
+            exe_blake3: exe_blake3.map(str::to_string),
+            exe_size_bytes: None,
+            exe_modified: None,
+            label: label.map(str::to_string),
+        }
+    }
+
+    // ---- BuildIdentity::short -------------------------------------------
+
+    #[test]
+    fn short_prefers_the_git_description() {
+        let hash64 = "a".repeat(64);
+        let id = identity(Some("v0.4.0-12-gabcdef1"), Some(&hash64), None);
+        assert_eq!(id.short(), "v0.4.0-12-gabcdef1");
+    }
+
+    #[test]
+    fn short_falls_back_to_a_ten_char_exe_hash() {
+        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let id = identity(None, Some(hash), None);
+        assert_eq!(id.short(), "exe 0123456789");
+    }
+
+    #[test]
+    fn short_without_any_signal_says_unknown_build() {
+        let id = identity(None, None, None);
+        assert_eq!(id.short(), "unknown build");
+    }
+
+    #[test]
+    fn short_prepends_a_non_blank_label() {
+        let id = identity(Some("v0.4.0-3-g1234567"), None, Some("nightly"));
+        assert_eq!(id.short(), "nightly (v0.4.0-3-g1234567)");
+    }
+
+    #[test]
+    fn short_ignores_blank_labels() {
+        let with_empty = identity(None, None, Some(""));
+        assert_eq!(with_empty.short(), "unknown build");
+        let with_whitespace = identity(None, None, Some("   "));
+        assert_eq!(with_whitespace.short(), "unknown build");
+    }
+
+    #[test]
+    fn short_truncates_a_hash_shorter_than_ten_chars() {
+        let id = identity(None, Some("abc12"), None);
+        assert_eq!(id.short(), "exe abc12");
+    }
+
+    // ---- hash_exe ---------------------------------------------------------
+
+    #[test]
+    fn hash_exe_matches_blake3_over_the_same_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fake.exe");
+        // Larger than the 64 KiB streaming buffer, so the chunked read loop
+        // is exercised across several iterations.
+        let bytes: Vec<u8> = (0..150_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+
+        let (hash, size, modified) = hash_exe(&path).unwrap();
+        assert_eq!(hash, blake3::hash(&bytes).to_hex().to_string());
+        assert_eq!(size, bytes.len() as u64);
+        assert!(!modified.is_empty());
+    }
+
+    #[test]
+    fn hash_exe_handles_an_empty_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.exe");
+        std::fs::write(&path, []).unwrap();
+
+        let (hash, size, _) = hash_exe(&path).unwrap();
+        assert_eq!(hash, blake3::hash(&[]).to_hex().to_string());
+        assert_eq!(size, 0);
+    }
+
+    #[test]
+    fn hash_exe_returns_none_for_a_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(hash_exe(&dir.path().join("no_such_file.exe")).is_none());
+    }
+
+    // ---- run_git ----------------------------------------------------------
+
+    #[test]
+    fn run_git_returns_none_outside_a_repository() {
+        // Whether or not git is installed on this machine, a folder that is
+        // not a checkout yields no output: either git exits non-zero, or the
+        // command cannot spawn at all. Both paths return None.
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            run_git(
+                dir.path(),
+                &["describe", "--tags", "--always", "--long", "--dirty"]
+            )
+            .is_none()
+        );
+        assert!(run_git(dir.path(), &["rev-parse", "HEAD"]).is_none());
+    }
+
+    #[test]
+    fn run_git_returns_none_when_the_directory_does_not_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no_such_dir");
+        assert!(run_git(&missing, &["status", "--porcelain"]).is_none());
+    }
+
+    // ---- probe ------------------------------------------------------------
+
+    #[test]
+    fn probe_with_no_inputs_degrades_to_an_unknown_build() {
+        let id = probe(None, None, None);
+        assert!(id.git_describe.is_none());
+        assert!(id.git_commit.is_none());
+        assert!(!id.git_dirty);
+        assert!(id.exe_blake3.is_none());
+        assert!(id.exe_size_bytes.is_none());
+        assert!(id.exe_modified.is_none());
+        assert!(id.label.is_none());
+        assert_eq!(id.short(), "unknown build");
+    }
+
+    #[test]
+    fn probe_hashes_the_executable_when_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("target.exe");
+        let bytes = b"deterministic test payload".to_vec();
+        std::fs::write(&exe, &bytes).unwrap();
+
+        let id = probe(None, Some(&exe), Some("nightly".to_string()));
+        let expected_hash = blake3::hash(&bytes).to_hex().to_string();
+        assert_eq!(id.exe_blake3.as_deref(), Some(expected_hash.as_str()));
+        assert_eq!(id.exe_size_bytes, Some(bytes.len() as u64));
+        assert!(id.exe_modified.is_some());
+        assert_eq!(id.label.as_deref(), Some("nightly"));
+        // No git signals without a repo root.
+        assert!(id.git_describe.is_none());
+        assert!(id.git_commit.is_none());
+        assert!(!id.git_dirty);
+        let hash = id.exe_blake3.clone().unwrap();
+        assert_eq!(id.short(), format!("nightly (exe {})", &hash[..10]));
+    }
+
+    #[test]
+    fn probe_degrades_when_the_executable_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = probe(None, Some(&dir.path().join("gone.exe")), None);
+        assert!(id.exe_blake3.is_none());
+        assert!(id.exe_size_bytes.is_none());
+        assert!(id.exe_modified.is_none());
+        assert_eq!(id.short(), "unknown build");
+    }
+
+    #[test]
+    fn probe_skips_git_for_a_folder_without_a_dot_git() {
+        let dir = tempfile::tempdir().unwrap();
+        // No `.git` folder: probe must not shell out to git at all.
+        let id = probe(Some(dir.path()), None, None);
+        assert!(id.git_describe.is_none());
+        assert!(id.git_commit.is_none());
+        assert!(!id.git_dirty);
+    }
+
+    #[test]
+    fn probe_treats_a_dot_git_folder_that_is_not_a_repo_as_no_git_signals() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        // The folder has a `.git` entry but is not a real checkout, so every
+        // git call fails and each field degrades independently — whether or
+        // not git is installed on this machine.
+        let id = probe(Some(dir.path()), None, None);
+        assert!(id.git_describe.is_none());
+        assert!(id.git_commit.is_none());
+        assert!(!id.git_dirty);
+    }
+}
