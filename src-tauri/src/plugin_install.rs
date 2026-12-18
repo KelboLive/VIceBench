@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::app::App;
 use crate::config_snapshot;
@@ -26,6 +27,32 @@ const REPO: &str = "KelboLive/VIceBench";
 /// The two release asset names (attached by `build-plugins.yml`).
 const NATIVES_ASSET: &str = "ViceBenchNatives.asi";
 const CONTROL_ASSET: &str = "ViceBenchControl.asi";
+
+/// Pinned SHA-256 (lowercase hex) of each prebuilt `.asi` on the release these
+/// installs pull from. Checked after download and BEFORE writing, so a corrupted
+/// transfer or a swapped/replaced artifact is rejected instead of loaded into the
+/// game. UPDATE THESE whenever a release ships new `.asi` builds
+/// (build-plugins.yml) — a stale pin fails the install with a clear message
+/// rather than silently installing the wrong bytes.
+const PINNED_SHA256: &[(&str, &str)] = &[
+    (
+        NATIVES_ASSET,
+        "6c84d7f932495198dad0ae3fa5165ef323fd0b02bd2672bb1e34c21bdf753984",
+    ),
+    (
+        CONTROL_ASSET,
+        "ff73c1be27bf8a26af420fe0f703516d1932c58d223b4fe70557cec0a6e2cb8e",
+    ),
+];
+
+/// The pinned checksum for one asset, if it has one.
+fn pinned_sha256(asset: &str) -> Option<&'static str> {
+    PINNED_SHA256
+        .iter()
+        .find(|(name, _)| *name == asset)
+        .map(|(_, hash)| *hash)
+}
+
 /// Total budget for one HTTP request (API lookup or asset download).
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -179,7 +206,22 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
     // 2. Download it.
     let bytes = download(&url, plugin.asset())?;
 
-    // 3. Write it into the mods folder (created if the game never made one).
+    // 3. Verify the download matches the pinned SHA-256 for this release, so a
+    // corrupted transfer or a swapped artifact is never written into the game.
+    if let Some(expected) = pinned_sha256(plugin.asset()) {
+        let actual: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if actual != expected {
+            return Err(format!(
+                "{} didn't match its pinned checksum — the download may be corrupted or the release artifact changed. Nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases",
+                plugin.asset()
+            ));
+        }
+    }
+
+    // 4. Write it into the mods folder (created if the game never made one).
     std::fs::create_dir_all(&mods_dir)
         .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
     std::fs::write(&asi_path, &bytes).map_err(|e| {
@@ -189,7 +231,7 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
         )
     })?;
 
-    // 4. Build the toast + the config fill-in.
+    // 5. Build the toast + the config fill-in.
     let from = match &tag {
         Some(tag) => format!(" from {tag}"),
         None => String::new(),
@@ -333,6 +375,26 @@ mod tests {
     fn asset_names_match_the_release_workflow() {
         assert_eq!(CompanionPlugin::Natives.asset(), "ViceBenchNatives.asi");
         assert_eq!(CompanionPlugin::Control.asset(), "ViceBenchControl.asi");
+    }
+
+    #[test]
+    fn every_plugin_asset_has_a_lowercase_sha256_pin() {
+        for plugin in [CompanionPlugin::Natives, CompanionPlugin::Control] {
+            let pin = pinned_sha256(plugin.asset())
+                .unwrap_or_else(|| panic!("{} has no pinned checksum", plugin.asset()));
+            assert_eq!(
+                pin.len(),
+                64,
+                "pin for {} must be 64 hex chars",
+                plugin.asset()
+            );
+            assert!(
+                pin.chars()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                "pin for {} must be lowercase hex",
+                plugin.asset()
+            );
+        }
     }
 
     #[test]
