@@ -1,0 +1,44 @@
+# Repo-wide line-ending policy.
+#
+# `* text=auto` stores every text file as LF in the index and lets checkout
+# follow core.autocrlf (CRLF on Windows, LF on Linux/macOS/CI). That removes
+# the per-machine EOL ambiguity that previously broke byte-exact comparisons
+# (a fixture read with include_str! saw CRLF on a Windows checkout while the
+# emitting code produced LF). Binary formats are listed explicitly below:
+# text=auto already auto-detects them, but explicit entries keep the intent
+# obvious and immune to misdetection.
+#
+# Vendored src-tauri/src/vendor/*.rs are deliberately NOT pinned to an EOL:
+# the vendor sync tools (tools/check-vendor-sync.mjs and tools/sync-vendor.mjs)
+# normalize line endings before comparing, and sync-vendor.mjs preserves
+# whatever EOL the worktree file already has when it rewrites, so
+# platform-native checkout is fine for them.
+
+* text=auto
+
+# Images, fonts, icons
+*.png binary
+*.gif binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# Windows binaries and plugin artifacts
+*.exe binary
+*.dll binary
+*.asi binary
+
+# Archives
+*.zip binary
+*.7z binary
+
+# The registry snapshot fixture is generated with LF (serde_json pretty output
+# plus a final newline) and every consumer is EOL-insensitive: the cargo guard
+# in src-tauri/src/settings_ini.rs normalizes CRLF before comparing, and the
+# frontend loads it through vite's JSON glob. Pin checkout to LF so the fixture
+# is byte-identical on every machine, matching what the writer emits.
+frontend/src/test-vectors/registry-snapshot.json text eol=lf
