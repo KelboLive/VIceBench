@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { memo, type ReactElement } from 'react';
 import type { SparkMode } from '../state';
 import { Sparkline } from './Sparkline';
 
@@ -22,7 +22,9 @@ function fmtDelta(delta: number): string {
   return `${delta < 0 ? '▼ −' : '▲ +'}${text}`;
 }
 
-export function StatTile({
+// Memoized: the dashboard re-renders on every live batch, but a tile only
+// redraws when its own label/value/delta/data actually change.
+export const StatTile = memo(function StatTile({
   label,
   value,
   unit,
@@ -65,4 +67,4 @@ export function StatTile({
       </div>
     </div>
   );
-}
+});

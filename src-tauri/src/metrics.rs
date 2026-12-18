@@ -54,6 +54,10 @@ pub enum FrameSourceKind {
 /// judged against their own baseline rather than a fixed number).
 pub struct HitchDetector {
     window: std::collections::VecDeque<f64>,
+    /// `window` kept sorted in the same `total_cmp` order the old full sort
+    /// used, maintained incrementally so `rolling_median` reads one element
+    /// instead of sorting all 120 frames on every `observe`.
+    sorted: Vec<f64>,
     window_len: usize,
     pub floor_ms: f64,
     pub multiplier: f64,
@@ -63,6 +67,7 @@ impl HitchDetector {
     pub fn new(floor_ms: f64, multiplier: f64) -> Self {
         Self {
             window: std::collections::VecDeque::with_capacity(128),
+            sorted: Vec::with_capacity(128),
             window_len: 120,
             floor_ms,
             multiplier,
@@ -70,12 +75,9 @@ impl HitchDetector {
     }
 
     fn rolling_median(&self) -> Option<f64> {
-        if self.window.is_empty() {
-            return None;
-        }
-        let mut sorted: Vec<f64> = self.window.iter().copied().collect();
-        sorted.sort_by(|a, b| a.total_cmp(b));
-        Some(sorted[sorted.len() / 2])
+        // Same pick as the old sorted copy: `sorted[len / 2]`, the
+        // upper-middle element. An empty window has no median.
+        self.sorted.get(self.sorted.len() / 2).copied()
     }
 
     /// Feeds one frame time and returns `Some(hitch)` if it qualifies.
@@ -91,8 +93,29 @@ impl HitchDetector {
             over_baseline_ms: frame_ms - t,
         });
         self.window.push_back(frame_ms);
-        if self.window.len() > self.window_len {
-            self.window.pop_front();
+        // Keep the sorted mirror in step: insert at the `total_cmp`
+        // position. `total_cmp` reports Equal only for bitwise-identical
+        // values, so where an equal value lands among its peers doesn't
+        // matter — the element at `len / 2` is the same either way.
+        match self.sorted.binary_search_by(|s| s.total_cmp(&frame_ms)) {
+            Ok(i) | Err(i) => self.sorted.insert(i, frame_ms),
+        }
+        if self.window.len() > self.window_len
+            && let Some(evicted) = self.window.pop_front()
+        {
+            match self.sorted.binary_search_by(|s| s.total_cmp(&evicted)) {
+                Ok(i) => {
+                    self.sorted.remove(i);
+                }
+                // Unreachable while the mirror invariant holds (every
+                // `push_back` inserted here); rebuild rather than leave
+                // a stale median behind if it ever doesn't.
+                Err(_) => {
+                    let mut rebuilt: Vec<f64> = self.window.iter().copied().collect();
+                    rebuilt.sort_by(|a, b| a.total_cmp(b));
+                    self.sorted = rebuilt;
+                }
+            }
         }
         hitch
     }

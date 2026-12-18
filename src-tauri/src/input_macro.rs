@@ -917,7 +917,13 @@ fn player_loop(
 ) {
     let session_start = Instant::now();
     'looping: loop {
-        let mut last_t = 0u64;
+        // Each event's deadline is absolute against the start of this pass
+        // (`pass_start + t_ms`), not an accumulated inter-event delta:
+        // sleeping each gap in turn lets wake-up overshoot compound across
+        // the whole macro, so a long replay drifts late against its own
+        // timeline. A looping pass restarts from its own `pass_start`, so a
+        // looped replay still takes the full timeline per pass.
+        let pass_start = Instant::now();
         for event in events {
             if current_gen.load(Ordering::Relaxed) != my_gen {
                 return;
@@ -930,13 +936,16 @@ fn player_loop(
             {
                 break 'looping;
             }
-            let delta = event.t_ms.saturating_sub(last_t);
-            last_t = event.t_ms;
-            if delta > 0 {
-                sleep_interruptible(Duration::from_millis(delta), stop);
+            match pass_start.checked_add(Duration::from_millis(event.t_ms)) {
+                Some(deadline) => sleep_until(deadline, stop),
+                // A `t_ms` near u64::MAX (a malformed scene file) saturates
+                // past `Instant`'s range, so the deadline is unreachable:
+                // wait as the old countdown did — interruptibly, so a stop
+                // press still ends it.
+                None => sleep_interruptible(Duration::from_millis(event.t_ms), stop),
             }
-            // Re-check after the interruptible sleep: a newer `play()` that
-            // landed during the sleep must not let this event through.
+            // Re-check after the sleep: a newer `play()` that landed during
+            // it must not let this event through.
             if current_gen.load(Ordering::Relaxed) != my_gen {
                 return;
             }
@@ -970,17 +979,33 @@ fn sleep_interruptible(total: Duration, stop: &AtomicBool) {
     }
 }
 
+/// Sleeps until `deadline`, checking `stop` every 5 ms so a stop press
+/// interrupts promptly. Countdowns the remaining time in 5 ms chunks rather
+/// than computing `now + remaining` per iteration — that would overflow for
+/// a far-future deadline. `deadline - now` below is safe because the loop
+/// only runs while `now < deadline`.
+fn sleep_until(deadline: Instant, stop: &AtomicBool) {
+    while !stop.load(Ordering::Relaxed) {
+        let now = Instant::now();
+        if now >= deadline {
+            return;
+        }
+        let chunk = Duration::from_millis(5).min(deadline - now);
+        std::thread::sleep(chunk);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use std::cell::Cell;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{
         COLLAPSED_GAP_MS, Engine, Macro, MacroEventKind, SceneState, TimedEvent, button_from_name,
-        key_from_name, player_loop, sanitize_filename, sleep_interruptible, trim_leading_idle,
-        trim_mid_idle,
+        key_from_name, player_loop, sanitize_filename, sleep_interruptible, sleep_until,
+        trim_leading_idle, trim_mid_idle,
     };
 
     /// Three events that all map to a real `EventType` (so `from_kind`
@@ -1323,6 +1348,17 @@ mod tests {
         let stop = AtomicBool::new(true);
         sleep_interruptible(Duration::from_millis(u64::MAX), &stop);
         sleep_interruptible(Duration::ZERO, &stop);
+    }
+
+    /// `sleep_until` returns immediately for a deadline already in the past,
+    /// and a set `stop` interrupts even a far-future deadline without waiting.
+    #[test]
+    fn sleep_until_respects_past_deadlines_and_stop() {
+        let stop = AtomicBool::new(false);
+        let start = Instant::now();
+        sleep_until(start, &stop); // deadline already passed
+        stop.store(true, Ordering::Relaxed);
+        sleep_until(start + Duration::from_secs(30), &stop); // stop set: no wait
     }
 
     /// Loading a malformed scene file surfaces as `Err`, never a panic: a

@@ -5,7 +5,15 @@
 //! in this module injects into, attaches a debugger to, or otherwise
 //! touches the target process.
 
+use std::time::{Duration, Instant};
+
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+/// How often the detached watch re-enumerates every process looking for
+/// the target. The telemetry loop polls at 20 Hz, but the full enumeration
+/// is the expensive part — while no target is running there's no reason to
+/// pay it more than twice a second.
+const DETACHED_SCAN_INTERVAL: Duration = Duration::from_millis(500);
 
 /// A snapshot of the target process, taken at one instant.
 #[derive(Clone, Copy, Debug, Default)]
@@ -22,6 +30,10 @@ pub struct ProcessWatch {
     sys: System,
     exe_name: String,
     pid: Option<Pid>,
+    /// When the last full process enumeration happened. `None` means "scan
+    /// on the next poll" — set at construction and whenever the target name
+    /// changes, so a runner switch never waits for the backoff window.
+    last_scan: Option<Instant>,
 }
 
 impl ProcessWatch {
@@ -32,12 +44,14 @@ impl ProcessWatch {
             sys,
             exe_name: exe_name.into(),
             pid: None,
+            last_scan: None,
         }
     }
 
     pub fn set_exe_name(&mut self, exe_name: impl Into<String>) {
         self.exe_name = exe_name.into();
         self.pid = None;
+        self.last_scan = None;
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -55,6 +69,12 @@ impl ProcessWatch {
     /// is running (that is not an error: the title may still be loading,
     /// or the player may be at a menu outside the window the tool cares
     /// about launching itself).
+    ///
+    /// While detached, the full process enumeration runs at most once per
+    /// [`DETACHED_SCAN_INTERVAL`] instead of once per poll — the telemetry
+    /// loop calls this at 20 Hz, and enumerating every process is the
+    /// expensive part. The first poll after construction or a name change
+    /// always scans (`last_scan` is `None` then).
     pub fn poll(&mut self) -> Option<ProcessSample> {
         if let Some(pid) = self.pid
             && self.sys.process(pid).is_none()
@@ -63,9 +83,13 @@ impl ProcessWatch {
             self.pid = None;
         }
 
-        if self.pid.is_none() {
+        if self.pid.is_none()
+            && self
+                .last_scan
+                .is_none_or(|at| at.elapsed() >= DETACHED_SCAN_INTERVAL)
+        {
+            self.last_scan = Some(Instant::now());
             self.sys.refresh_processes(ProcessesToUpdate::All, true);
-            let target = self.exe_name.to_ascii_lowercase();
             self.pid = self
                 .sys
                 .processes()
@@ -75,7 +99,10 @@ impl ProcessWatch {
                         .exe()
                         .and_then(|p| p.file_name())
                         .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.to_ascii_lowercase() == target)
+                        // Case-insensitive compare without lowercasing both
+                        // sides — the old code allocated two strings per
+                        // scan (one for the target, one per process).
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&self.exe_name))
                 })
                 .map(|(pid, _)| *pid);
         }

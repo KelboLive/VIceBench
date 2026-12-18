@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { SparkMode } from '../state';
 
@@ -66,7 +66,9 @@ function barPath(x: number, y: number, bw: number, bh: number): string {
   ].join(' ');
 }
 
-export function Sparkline({
+// Memoized: the dashboard re-renders on every live batch, but a tile's
+// sparkline only redraws when its own props change.
+export const Sparkline = memo(function Sparkline({
   data,
   mode,
   width = 132,
@@ -233,4 +235,4 @@ export function Sparkline({
       <circle className="sp-head" cx={head.x} cy={head.y} r={3.4} style={{ fill: 'var(--accent)' }} />
     </svg>
   );
-}
+});

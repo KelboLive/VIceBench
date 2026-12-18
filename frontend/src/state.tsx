@@ -17,6 +17,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -67,6 +68,33 @@ interface LiveSlice {
    * countdown), or null when no settle is pending. */
   checkpoint_settle_remaining_s: number | null;
   suite: SuiteStatus;
+}
+
+/** Deep equality for the small wire shapes in a live slice (nulls, flat
+ * objects, arrays of flat objects — all pure JSON). Every mismatch falls
+ * to "not equal", so the failure direction is a re-render, never a stale UI. */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== typeof b) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => deepEqual(v, b[i]));
+  }
+  if (typeof a !== 'object') return false;
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  const keys = Object.keys(ra);
+  if (keys.length !== Object.keys(rb).length) return false;
+  return keys.every(k => deepEqual(ra[k], rb[k]));
+}
+
+/** True when a live slice's values are unchanged. Telemetry batches arrive
+ * at 10 Hz re-serializing everything, so an idle batch carries fresh
+ * objects with identical values — reference comparison would never match.
+ * Returning the previous slice lets React bail out instead of re-rendering
+ * the whole dashboard for a no-op batch. */
+function liveEqual(a: LiveSlice | null, b: LiveSlice): boolean {
+  return a !== null && deepEqual(a, b);
 }
 
 interface Store {
@@ -182,19 +210,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** A command's returned snapshot: update the snapshot and the live slice. */
   const applyState = useCallback((next: AppState) => {
     setState(next);
-    setLive(prev => ({
-      attached: next.attached,
-      run: next.run,
-      latest: prev?.latest ?? null,
-      recording: next.recording,
-      playing: next.playing,
-      pending: next.pending,
-      onboarding: next.onboarding,
-      checkpoint_pending: next.checkpoint_pending,
-      auto_apply: next.auto_apply,
-      checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
-      suite: next.suite,
-    }));
+    setLive(prev => {
+      const liveNext: LiveSlice = {
+        attached: next.attached,
+        run: next.run,
+        latest: prev?.latest ?? null,
+        recording: next.recording,
+        playing: next.playing,
+        pending: next.pending,
+        onboarding: next.onboarding,
+        checkpoint_pending: next.checkpoint_pending,
+        auto_apply: next.auto_apply,
+        checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
+        suite: next.suite,
+      };
+      // Keep the slice's identity stable when its values didn't change, so
+      // consumers keyed on `live` don't churn on every command return.
+      return liveEqual(prev, liveNext) ? prev : liveNext;
+    });
   }, []);
 
   const refresh = useCallback(async () => {
@@ -266,19 +299,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let unlisten: UnlistenFn | null = null;
     listen<Telemetry>('telemetry', ev => {
       const t = ev.payload;
-      setLive(prev => ({
-        attached: t.attached,
-        run: t.run,
-        latest: t.latest ?? prev?.latest ?? null,
-        recording: t.recording,
-        playing: t.playing,
-        pending: t.pending,
-        onboarding: t.onboarding,
-        checkpoint_pending: t.checkpoint_pending,
-        auto_apply: t.auto_apply,
-        checkpoint_settle_remaining_s: t.checkpoint_settle_remaining_s,
-        suite: t.suite,
-      }));
+      setLive(prev => {
+        const liveNext: LiveSlice = {
+          attached: t.attached,
+          run: t.run,
+          latest: t.latest ?? prev?.latest ?? null,
+          recording: t.recording,
+          playing: t.playing,
+          pending: t.pending,
+          onboarding: t.onboarding,
+          checkpoint_pending: t.checkpoint_pending,
+          auto_apply: t.auto_apply,
+          checkpoint_settle_remaining_s: t.checkpoint_settle_remaining_s,
+          suite: t.suite,
+        };
+        // An idle batch re-sends identical values (the backend re-serializes
+        // everything each time); returning `prev` lets React bail out
+        // instead of re-rendering the whole dashboard 10× a second.
+        return liveEqual(prev, liveNext) ? prev : liveNext;
+      });
 
       // Buffer lifecycle: a fresh run (or a restarted one) clears the
       // buffers; a finished run keeps its data until the next run starts.
@@ -367,26 +406,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ? state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? "'coming soon'"
       : "'coming soon'";
 
-  const store: Store = {
-    state,
-    live,
-    samples,
-    hitches,
-    toasts,
-    tab,
-    sparkMode,
-    setTab,
-    setSparkMode,
-    refresh,
-    applyState,
-    pushToast,
-    dismissToast,
-    ready,
-    bootstrapError,
-    retryBootstrap,
-    detected,
-    layerName,
-  };
+  // Memoized so the context value only changes when a field it carries
+  // actually changes — a provider re-render with unchanged fields hands
+  // every consumer the same object instead of a fresh one.
+  const store: Store = useMemo(
+    () => ({
+      state,
+      live,
+      samples,
+      hitches,
+      toasts,
+      tab,
+      sparkMode,
+      setTab,
+      setSparkMode,
+      refresh,
+      applyState,
+      pushToast,
+      dismissToast,
+      ready,
+      bootstrapError,
+      retryBootstrap,
+      detected,
+      layerName,
+    }),
+    [
+      state,
+      live,
+      samples,
+      hitches,
+      toasts,
+      tab,
+      sparkMode,
+      setTab,
+      setSparkMode,
+      refresh,
+      applyState,
+      pushToast,
+      dismissToast,
+      ready,
+      bootstrapError,
+      retryBootstrap,
+      detected,
+      layerName,
+    ],
+  );
 
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }

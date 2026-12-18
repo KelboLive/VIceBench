@@ -10,7 +10,7 @@
  * gutter and `pad = 10` on the other three sides. Samples arrive at 10 Hz, so
  * the x window spans `(n - 1) * 0.1` seconds and the x-axis reads as real time.
  */
-import { useId, useRef, useState, type MouseEvent, type ReactElement } from 'react';
+import { memo, useId, useRef, useState, type MouseEvent, type ReactElement } from 'react';
 import type { Snapshot } from '../lib/api';
 import type { SparkMode } from '../state';
 import { CompareIcon, EmptyNote } from './EmptyNote';
@@ -34,7 +34,12 @@ function barPath(x: number, y: number, bw: number, bh: number): string {
   );
 }
 
-export function FrameGraph(props: { samples: Snapshot[]; mode: SparkMode }): ReactElement {
+// Memoized: the dashboard re-renders on every live batch, but the graph
+// only redraws when its samples or mode actually change.
+export const FrameGraph = memo(function FrameGraph(props: {
+  samples: Snapshot[];
+  mode: SparkMode;
+}): ReactElement {
   const { samples, mode } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -230,4 +235,4 @@ export function FrameGraph(props: { samples: Snapshot[]; mode: SparkMode }): Rea
       </div>
     </div>
   );
-}
+});
