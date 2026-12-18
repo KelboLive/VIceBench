@@ -20,6 +20,112 @@ use serde::{Deserialize, Serialize};
 
 use crate::config_snapshot;
 
+/// The external contracts ViceBench depends on: every process name, window
+/// caption marker, and file path shape it expects from the layers it drives.
+/// These are the riskiest strings in the codebase — when an upstream layer
+/// renames a process, changes a caption, or moves a settings file, these are
+/// the values that go stale, and the app fails silently (a process never
+/// found, a caption never matched, a settings file never resolved).
+///
+/// They live here, in one place, so the coupling is explicit and the tests
+/// pin them: an accidental edit to any value fails a test instead of
+/// shipping. Each constant documents which layer(s) it belongs to and where
+/// it's consumed. ViceBench never launches the layers itself — it only
+/// observes processes they spawn — so there are no launch-argument contracts
+/// here; the only process ViceBench spawns is PresentMon (see
+/// [`crate::presentmon`]).
+mod contracts {
+    // -- Process names ---------------------------------------------------------
+    //
+    // The executable ViceBench watches for each layer
+    // ([`crate::runner::Runner::default_target_exe`]), matched
+    // case-insensitively against running processes by
+    // [`crate::process_util::ProcessWatch`].
+
+    /// VODKA runs the title as its own process.
+    pub const VODKA_TARGET_EXE: &str = "game_scarlett_master.exe";
+    /// Both larp layers map the title in-process into this executable, so it
+    /// is both the process to watch and the `bin\` install marker
+    /// ([`crate::runner::Runner::has_root_marker`]).
+    pub const LARP_EXE: &str = "larp.exe";
+
+    // -- Window caption markers ---------------------------------------------------
+    //
+    // The stats suffix each layer appends to its window caption every frame,
+    // searched for with `rfind` by [`crate::window_util::parse_caption_stats`]
+    // ([`crate::runner::Runner::caption_marker`]). The trailing space is part
+    // of the contract: the numbers follow it directly.
+
+    /// VODKA and larp-more-better both write `" | larp 87 fps …"`.
+    pub const LARP_CAPTION_MARKER: &str = "| larp ";
+    /// LARPCity writes `" | LarpCity <build> 87 fps …"`, with a build token
+    /// between the marker and the numbers.
+    pub const LARPCITY_CAPTION_MARKER: &str = "| LarpCity ";
+
+    // -- Install-folder markers ----------------------------------------------------
+    //
+    // The files that identify each layer's install folder
+    // ([`crate::runner::Runner::has_root_marker`]).
+
+    /// VODKA's marker: either executable, at the folder root.
+    pub const VODKA_EXE: &str = "vodka.exe";
+    pub const VODKA_LAUNCHER_EXE: &str = "vodka-launcher.exe";
+    /// The `bin\` subfolder both larp layers run their executable from.
+    pub const BIN_DIR: &str = "bin";
+    /// larp-more-better's launcher ships this F10 options template; LARPCity
+    /// never does, which is what separates the two layers that share
+    /// [`LARP_EXE`].
+    pub const SETTINGS_TEMPLATE_INI: &str = "settings-template.ini";
+
+    // -- Settings-file layout --------------------------------------------------------
+    //
+    // Where each layer keeps `settings.ini`
+    // ([`crate::runner::Runner::resolve_settings_ini`]).
+
+    /// VODKA's launcher config, which owns the `dataDir` the settings file
+    /// lives under.
+    pub const LAUNCHER_CONFIG_JSON: &str = "launcher-config.json";
+    /// The data subfolder under a layer root (both larp layers).
+    pub const DATA_DIR: &str = "data";
+    /// The settings file itself, under the title-id subdirectory.
+    pub const SETTINGS_INI: &str = "settings.ini";
+    /// The placeholder title id used when no title dir exists yet, so saving
+    /// creates the file (larp-more-better).
+    pub const PLACEHOLDER_TITLE_ID: &str = "00000000";
+    /// Title ids are 8-hex-named subdirectories of `data\`
+    /// (larp-more-better).
+    pub const TITLE_ID_HEX_LEN: usize = 8;
+    /// The folder LARPCity's bundled launchers point `%LOCALAPPDATA%` at
+    /// (`%LOCALAPPDATA%\larp\data\…`). The title-id subdirectory itself is
+    /// [`crate::config_snapshot::SETTINGS_SUBDIR`], owned by that module.
+    pub const LOCALAPPDATA_LARP_DIR: &str = "larp";
+
+    // -- Auto-detect locations --------------------------------------------------------
+    //
+    // Where layers are commonly dropped or installed, probed before asking
+    // the person to browse ([`crate::runner::Runner::autodetect_root`]).
+
+    /// The drives probed, in order.
+    pub const AUTODETECT_DRIVES: &[&str] = &["C:", "D:", "E:"];
+    /// The desktop folder under `USERPROFILE` probed for each layer.
+    pub const DESKTOP_DIR: &str = "Desktop";
+    /// Conventional install folder names per layer, probed on each drive.
+    pub const VODKA_INSTALL_FOLDERS: &[&str] = &["VODKA", "Games\\VODKA", "Program Files\\VODKA"];
+    pub const LARP_MORE_BETTER_INSTALL_FOLDERS: &[&str] = &[
+        "larp-more-better",
+        "Games\\larp-more-better",
+        "Program Files\\larp-more-better",
+    ];
+    pub const LARP_CITY_INSTALL_FOLDERS: &[&str] = &[
+        "LARPCity",
+        "Larp",
+        "Games\\LARPCity",
+        "Games\\Larp",
+        "Program Files\\LARPCity",
+        "Program Files\\Larp",
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Runner {
@@ -77,11 +183,18 @@ impl Runner {
     /// the two markers mutually exclusive, so neither is ever mistaken for
     /// the other no matter the detection order.
     pub fn has_root_marker(self, dir: &Path) -> bool {
-        let larp_exe = dir.join("bin").join("larp.exe").is_file();
-        let settings_template = dir.join("bin").join("settings-template.ini").is_file();
+        let larp_exe = dir
+            .join(contracts::BIN_DIR)
+            .join(contracts::LARP_EXE)
+            .is_file();
+        let settings_template = dir
+            .join(contracts::BIN_DIR)
+            .join(contracts::SETTINGS_TEMPLATE_INI)
+            .is_file();
         match self {
             Runner::Vodka => {
-                dir.join("vodka.exe").is_file() || dir.join("vodka-launcher.exe").is_file()
+                dir.join(contracts::VODKA_EXE).is_file()
+                    || dir.join(contracts::VODKA_LAUNCHER_EXE).is_file()
             }
             Runner::LarpMoreBetter => larp_exe && settings_template,
             Runner::LarpCity => larp_exe && !settings_template,
@@ -94,9 +207,9 @@ impl Runner {
     /// process to watch).
     pub fn default_target_exe(self) -> &'static str {
         match self {
-            Runner::Vodka => "game_scarlett_master.exe",
-            Runner::LarpMoreBetter => "larp.exe",
-            Runner::LarpCity => "larp.exe",
+            Runner::Vodka => contracts::VODKA_TARGET_EXE,
+            Runner::LarpMoreBetter => contracts::LARP_EXE,
+            Runner::LarpCity => contracts::LARP_EXE,
         }
     }
 
@@ -108,9 +221,9 @@ impl Runner {
     /// fps …"`, with a build token between the marker and the numbers.
     pub fn caption_marker(self) -> &'static str {
         match self {
-            Runner::Vodka => "| larp ",
-            Runner::LarpMoreBetter => "| larp ",
-            Runner::LarpCity => "| LarpCity ",
+            Runner::Vodka => contracts::LARP_CAPTION_MARKER,
+            Runner::LarpMoreBetter => contracts::LARP_CAPTION_MARKER,
+            Runner::LarpCity => contracts::LARPCITY_CAPTION_MARKER,
         }
     }
 
@@ -131,7 +244,7 @@ impl Runner {
             }
         }
         // A few conventional install spots.
-        for drive in ["C:", "D:", "E:"] {
+        for drive in contracts::AUTODETECT_DRIVES {
             for name in self.install_folder_names() {
                 candidates.push(PathBuf::from(format!("{drive}\\{name}")));
             }
@@ -139,7 +252,7 @@ impl Runner {
         if let Ok(profile) = std::env::var("USERPROFILE") {
             candidates.push(
                 PathBuf::from(profile)
-                    .join("Desktop")
+                    .join(contracts::DESKTOP_DIR)
                     .join(self.display_name()),
             );
         }
@@ -149,20 +262,9 @@ impl Runner {
 
     fn install_folder_names(self) -> &'static [&'static str] {
         match self {
-            Runner::Vodka => &["VODKA", "Games\\VODKA", "Program Files\\VODKA"],
-            Runner::LarpMoreBetter => &[
-                "larp-more-better",
-                "Games\\larp-more-better",
-                "Program Files\\larp-more-better",
-            ],
-            Runner::LarpCity => &[
-                "LARPCity",
-                "Larp",
-                "Games\\LARPCity",
-                "Games\\Larp",
-                "Program Files\\LARPCity",
-                "Program Files\\Larp",
-            ],
+            Runner::Vodka => contracts::VODKA_INSTALL_FOLDERS,
+            Runner::LarpMoreBetter => contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
+            Runner::LarpCity => contracts::LARP_CITY_INSTALL_FOLDERS,
         }
     }
 
@@ -186,7 +288,7 @@ impl Runner {
     pub fn resolve_settings_ini(self, root: &Path) -> Option<PathBuf> {
         match self {
             Runner::Vodka => {
-                let launcher_config = root.join("launcher-config.json");
+                let launcher_config = root.join(contracts::LAUNCHER_CONFIG_JSON);
                 let data_dir = config_snapshot::read(&launcher_config)?.data_dir?;
                 Some(config_snapshot::settings_ini_path(&data_dir))
             }
@@ -198,7 +300,7 @@ impl Runner {
                 // launcher). Find the directory that already holds a
                 // settings.ini; failing that the smallest 8-hex one; with
                 // none yet, the placeholder id, so saving creates the file.
-                let data = root.join("data");
+                let data = root.join(contracts::DATA_DIR);
                 let mut title_dirs: Vec<PathBuf> = std::fs::read_dir(&data)
                     .map(|entries| {
                         entries
@@ -207,7 +309,8 @@ impl Runner {
                             .map(|e| e.path())
                             .filter(|p| {
                                 p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                                    n.len() == 8 && n.bytes().all(|b| b.is_ascii_hexdigit())
+                                    n.len() == contracts::TITLE_ID_HEX_LEN
+                                        && n.bytes().all(|b| b.is_ascii_hexdigit())
                                 })
                             })
                             .collect()
@@ -216,26 +319,26 @@ impl Runner {
                 title_dirs.sort();
                 let title_dir = title_dirs
                     .iter()
-                    .find(|p| p.join("settings.ini").is_file())
+                    .find(|p| p.join(contracts::SETTINGS_INI).is_file())
                     .cloned()
                     .or_else(|| title_dirs.first().cloned())
-                    .unwrap_or_else(|| data.join("00000000"));
-                Some(title_dir.join("settings.ini"))
+                    .unwrap_or_else(|| data.join(contracts::PLACEHOLDER_TITLE_ID));
+                Some(title_dir.join(contracts::SETTINGS_INI))
             }
             Runner::LarpCity => {
                 let bundled = root
-                    .join("data")
+                    .join(contracts::DATA_DIR)
                     .join(config_snapshot::SETTINGS_SUBDIR)
-                    .join("settings.ini");
+                    .join(contracts::SETTINGS_INI);
                 if bundled.is_file() {
                     return Some(bundled);
                 }
                 let local = std::env::var_os("LOCALAPPDATA").map(|p| {
                     PathBuf::from(p)
-                        .join("larp")
-                        .join("data")
+                        .join(contracts::LOCALAPPDATA_LARP_DIR)
+                        .join(contracts::DATA_DIR)
                         .join(config_snapshot::SETTINGS_SUBDIR)
-                        .join("settings.ini")
+                        .join(contracts::SETTINGS_INI)
                 });
                 if local.as_ref().is_some_and(|p| p.is_file()) {
                     return local;
@@ -254,6 +357,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::Runner;
+    use super::contracts;
     use crate::config_snapshot;
 
     /// A fresh, uniquely-named directory under the system temp dir, removed
@@ -288,14 +392,19 @@ mod tests {
 
     /// Creates `dir\bin\larp.exe` (the marker the two larp layers share).
     fn write_larp_exe(root: &Path) {
-        std::fs::create_dir_all(root.join("bin")).unwrap();
-        std::fs::write(root.join("bin").join("larp.exe"), b"").unwrap();
+        std::fs::create_dir_all(root.join(contracts::BIN_DIR)).unwrap();
+        std::fs::write(root.join(contracts::BIN_DIR).join(contracts::LARP_EXE), b"").unwrap();
     }
 
     /// Creates `dir\bin\settings-template.ini` (larp-more-better's marker).
     fn write_settings_template(root: &Path) {
-        std::fs::create_dir_all(root.join("bin")).unwrap();
-        std::fs::write(root.join("bin").join("settings-template.ini"), b"").unwrap();
+        std::fs::create_dir_all(root.join(contracts::BIN_DIR)).unwrap();
+        std::fs::write(
+            root.join(contracts::BIN_DIR)
+                .join(contracts::SETTINGS_TEMPLATE_INI),
+            b"",
+        )
+        .unwrap();
     }
 
     #[test]
@@ -342,6 +451,213 @@ mod tests {
         assert_eq!(Runner::LarpCity.caption_marker(), "| LarpCity ");
     }
 
+    // -- External-contract pins -------------------------------------------------
+    //
+    // The `contracts` module is the single source of the names ViceBench
+    // expects from the layers. The tests below lock every value and shape,
+    // so an accidental edit fails loudly instead of shipping silently.
+
+    /// The pinned values themselves: an accidental edit to any contract
+    /// constant fails here. These literals are the record of what each
+    /// upstream layer actually ships today.
+    #[test]
+    fn contract_values_are_pinned() {
+        assert_eq!(contracts::VODKA_TARGET_EXE, "game_scarlett_master.exe");
+        assert_eq!(contracts::LARP_EXE, "larp.exe");
+        assert_eq!(contracts::LARP_CAPTION_MARKER, "| larp ");
+        assert_eq!(contracts::LARPCITY_CAPTION_MARKER, "| LarpCity ");
+        assert_eq!(contracts::VODKA_EXE, "vodka.exe");
+        assert_eq!(contracts::VODKA_LAUNCHER_EXE, "vodka-launcher.exe");
+        assert_eq!(contracts::BIN_DIR, "bin");
+        assert_eq!(contracts::SETTINGS_TEMPLATE_INI, "settings-template.ini");
+        assert_eq!(contracts::LAUNCHER_CONFIG_JSON, "launcher-config.json");
+        assert_eq!(contracts::DATA_DIR, "data");
+        assert_eq!(contracts::SETTINGS_INI, "settings.ini");
+        assert_eq!(contracts::PLACEHOLDER_TITLE_ID, "00000000");
+        assert_eq!(contracts::TITLE_ID_HEX_LEN, 8);
+        assert_eq!(contracts::LOCALAPPDATA_LARP_DIR, "larp");
+        assert_eq!(contracts::AUTODETECT_DRIVES, ["C:", "D:", "E:"]);
+        assert_eq!(contracts::DESKTOP_DIR, "Desktop");
+        assert_eq!(
+            contracts::VODKA_INSTALL_FOLDERS,
+            ["VODKA", "Games\\VODKA", "Program Files\\VODKA"]
+        );
+        assert_eq!(
+            contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
+            [
+                "larp-more-better",
+                "Games\\larp-more-better",
+                "Program Files\\larp-more-better"
+            ]
+        );
+        assert_eq!(
+            contracts::LARP_CITY_INSTALL_FOLDERS,
+            [
+                "LARPCity",
+                "Larp",
+                "Games\\LARPCity",
+                "Games\\Larp",
+                "Program Files\\LARPCity",
+                "Program Files\\Larp",
+            ]
+        );
+    }
+
+    /// The accessors must serve exactly the pinned contract values, so an
+    /// edit to either side fails here rather than diverging silently.
+    #[test]
+    fn accessors_serve_the_pinned_contracts() {
+        assert_eq!(
+            Runner::Vodka.default_target_exe(),
+            contracts::VODKA_TARGET_EXE
+        );
+        assert_eq!(
+            Runner::LarpMoreBetter.default_target_exe(),
+            contracts::LARP_EXE
+        );
+        assert_eq!(Runner::LarpCity.default_target_exe(), contracts::LARP_EXE);
+        assert_eq!(
+            Runner::Vodka.caption_marker(),
+            contracts::LARP_CAPTION_MARKER
+        );
+        assert_eq!(
+            Runner::LarpMoreBetter.caption_marker(),
+            contracts::LARP_CAPTION_MARKER
+        );
+        assert_eq!(
+            Runner::LarpCity.caption_marker(),
+            contracts::LARPCITY_CAPTION_MARKER
+        );
+    }
+
+    /// Every watched process name is a well-formed Windows executable name:
+    /// non-empty, lowercase, `.exe`-suffixed (matching is case-insensitive,
+    /// but the pinned values must stay well-formed).
+    #[test]
+    fn target_exes_are_well_formed_windows_executable_names() {
+        for exe in [contracts::VODKA_TARGET_EXE, contracts::LARP_EXE] {
+            assert!(!exe.trim().is_empty(), "process name must not be empty");
+            assert!(
+                exe.ends_with(".exe"),
+                "process name must end in .exe: {exe}"
+            );
+            assert_eq!(
+                exe,
+                exe.to_ascii_lowercase(),
+                "process name must be lowercase: {exe}"
+            );
+        }
+    }
+
+    /// Each caption marker is a non-empty `|`-prefixed, space-suffixed
+    /// fragment — the shape `parse_caption_stats` relies on when it `rfind`s
+    /// the marker and reads the numbers that follow it.
+    #[test]
+    fn caption_markers_have_the_shape_the_parser_relies_on() {
+        for marker in [
+            contracts::LARP_CAPTION_MARKER,
+            contracts::LARPCITY_CAPTION_MARKER,
+        ] {
+            assert!(!marker.trim().is_empty(), "marker must not be empty");
+            assert!(
+                marker.starts_with('|'),
+                "marker must start with '|': {marker}"
+            );
+            assert!(
+                marker.ends_with(' '),
+                "marker must end with a space: {marker}"
+            );
+            assert!(
+                !marker.contains("fps"),
+                "marker must not swallow the numbers it precedes: {marker}"
+            );
+        }
+    }
+
+    /// The install-marker files are the exact names each layer's folder is
+    /// identified by: non-empty and correctly suffixed, and the shared larp
+    /// marker IS the watched process — renaming one without the other would
+    /// break detection or the watch.
+    #[test]
+    fn install_markers_are_well_formed_file_names() {
+        for file in [
+            contracts::VODKA_EXE,
+            contracts::VODKA_LAUNCHER_EXE,
+            contracts::LARP_EXE,
+        ] {
+            assert!(!file.trim().is_empty(), "marker file must not be empty");
+            assert!(
+                file.ends_with(".exe"),
+                "marker executable must end in .exe: {file}"
+            );
+        }
+        assert!(
+            contracts::SETTINGS_TEMPLATE_INI.ends_with(".ini"),
+            "the template marker must end in .ini"
+        );
+        assert_eq!(contracts::BIN_DIR, "bin");
+        assert_eq!(contracts::LARP_EXE, "larp.exe");
+    }
+
+    /// The settings-layout names are the exact shapes the resolver builds
+    /// paths from, and the placeholder id satisfies the 8-hex title-id rule.
+    #[test]
+    fn settings_layout_names_are_well_formed() {
+        assert!(contracts::LAUNCHER_CONFIG_JSON.ends_with(".json"));
+        assert!(contracts::SETTINGS_INI.ends_with(".ini"));
+        assert_eq!(contracts::DATA_DIR, "data");
+        assert_eq!(contracts::LOCALAPPDATA_LARP_DIR, "larp");
+        assert_eq!(
+            contracts::PLACEHOLDER_TITLE_ID.len(),
+            contracts::TITLE_ID_HEX_LEN
+        );
+        assert!(
+            contracts::PLACEHOLDER_TITLE_ID
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit()),
+            "the placeholder title id must satisfy the 8-hex rule"
+        );
+    }
+
+    /// Auto-detection probes real drive letters and the desktop folder:
+    /// each drive is a single alphabetic letter plus `:`.
+    #[test]
+    fn autodetect_locations_are_well_formed() {
+        assert!(!contracts::AUTODETECT_DRIVES.is_empty());
+        for drive in contracts::AUTODETECT_DRIVES {
+            assert_eq!(drive.len(), 2, "drive must be a single letter plus ':'");
+            assert!(drive.ends_with(':'), "drive must end in ':'");
+            assert!(
+                drive.as_bytes()[0].is_ascii_alphabetic(),
+                "drive letter must be alphabetic"
+            );
+        }
+        assert_eq!(contracts::DESKTOP_DIR, "Desktop");
+    }
+
+    /// Every layer's conventional install-folder list is non-empty with
+    /// non-empty names, and no two layers share a list.
+    #[test]
+    fn install_folder_lists_are_non_empty_and_distinct() {
+        let lists = [
+            contracts::VODKA_INSTALL_FOLDERS,
+            contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
+            contracts::LARP_CITY_INSTALL_FOLDERS,
+        ];
+        for list in lists {
+            assert!(!list.is_empty(), "install-folder list must not be empty");
+            for name in list {
+                assert!(
+                    !name.trim().is_empty(),
+                    "install-folder name must not be empty"
+                );
+            }
+        }
+        assert_ne!(lists[0], lists[1]);
+        assert_ne!(lists[0], lists[2]);
+        assert_ne!(lists[1], lists[2]);
+    }
+
     /// VODKA's marker is either of its executables; nothing else matches.
     #[test]
     fn vodka_matches_on_either_executable() {
@@ -350,14 +666,14 @@ mod tests {
             !Runner::Vodka.has_root_marker(root.path()),
             "an empty folder is not VODKA"
         );
-        std::fs::write(root.path().join("vodka.exe"), b"").unwrap();
+        std::fs::write(root.path().join(contracts::VODKA_EXE), b"").unwrap();
         assert!(
             Runner::Vodka.has_root_marker(root.path()),
             "vodka.exe alone marks VODKA"
         );
 
         let launcher = TempRoot::new("vodka-launcher");
-        std::fs::write(launcher.path().join("vodka-launcher.exe"), b"").unwrap();
+        std::fs::write(launcher.path().join(contracts::VODKA_LAUNCHER_EXE), b"").unwrap();
         assert!(
             Runner::Vodka.has_root_marker(launcher.path()),
             "vodka-launcher.exe alone also marks VODKA"
@@ -410,7 +726,7 @@ mod tests {
         let data_dir = root.path().join("game").join("data");
         let config = serde_json::json!({ "paths": { "dataDir": data_dir.to_str().unwrap() } });
         std::fs::write(
-            root.path().join("launcher-config.json"),
+            root.path().join(contracts::LAUNCHER_CONFIG_JSON),
             serde_json::to_string(&config).unwrap(),
         )
         .unwrap();
@@ -423,7 +739,7 @@ mod tests {
             resolved,
             data_dir
                 .join(config_snapshot::SETTINGS_SUBDIR)
-                .join("settings.ini")
+                .join(contracts::SETTINGS_INI)
         );
     }
 
@@ -437,7 +753,11 @@ mod tests {
             "no config at all"
         );
 
-        std::fs::write(root.path().join("launcher-config.json"), r#"{"paths": {}}"#).unwrap();
+        std::fs::write(
+            root.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            r#"{"paths": {}}"#,
+        )
+        .unwrap();
         assert!(
             Runner::Vodka.resolve_settings_ini(root.path()).is_none(),
             "config without a dataDir"
@@ -449,15 +769,18 @@ mod tests {
     #[test]
     fn larp_more_better_prefers_the_title_dir_holding_settings() {
         let root = TempRoot::new("lmb-settings-wins");
-        let data = root.path().join("data");
-        std::fs::create_dir_all(data.join("00000000")).unwrap();
+        let data = root.path().join(contracts::DATA_DIR);
+        std::fs::create_dir_all(data.join(contracts::PLACEHOLDER_TITLE_ID)).unwrap();
         std::fs::create_dir_all(data.join("1A2B3C4D")).unwrap();
-        std::fs::write(data.join("1A2B3C4D").join("settings.ini"), b"").unwrap();
+        std::fs::write(data.join("1A2B3C4D").join(contracts::SETTINGS_INI), b"").unwrap();
 
         let resolved = Runner::LarpMoreBetter
             .resolve_settings_ini(root.path())
             .unwrap();
-        assert_eq!(resolved, data.join("1A2B3C4D").join("settings.ini"));
+        assert_eq!(
+            resolved,
+            data.join("1A2B3C4D").join(contracts::SETTINGS_INI)
+        );
     }
 
     /// With no settings.ini anywhere, the smallest 8-hex dir wins — and
@@ -465,7 +788,7 @@ mod tests {
     #[test]
     fn larp_more_better_falls_back_to_the_smallest_8_hex_dir() {
         let root = TempRoot::new("lmb-smallest");
-        let data = root.path().join("data");
+        let data = root.path().join(contracts::DATA_DIR);
         std::fs::create_dir_all(data.join("1A2B3C4D")).unwrap();
         std::fs::create_dir_all(data.join("2B3C4D5E")).unwrap();
         // An 8-hex FILE must not count as a title dir.
@@ -477,7 +800,10 @@ mod tests {
         let resolved = Runner::LarpMoreBetter
             .resolve_settings_ini(root.path())
             .unwrap();
-        assert_eq!(resolved, data.join("1A2B3C4D").join("settings.ini"));
+        assert_eq!(
+            resolved,
+            data.join("1A2B3C4D").join(contracts::SETTINGS_INI)
+        );
     }
 
     /// No title dirs yet (not even a `data` folder): the placeholder id,
@@ -491,9 +817,9 @@ mod tests {
         assert_eq!(
             resolved,
             root.path()
-                .join("data")
-                .join("00000000")
-                .join("settings.ini")
+                .join(contracts::DATA_DIR)
+                .join(contracts::PLACEHOLDER_TITLE_ID)
+                .join(contracts::SETTINGS_INI)
         );
     }
 
@@ -504,9 +830,9 @@ mod tests {
         let root = TempRoot::new("lc-bundled");
         let bundled = root
             .path()
-            .join("data")
+            .join(contracts::DATA_DIR)
             .join(config_snapshot::SETTINGS_SUBDIR)
-            .join("settings.ini");
+            .join(contracts::SETTINGS_INI);
         std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
         std::fs::write(&bundled, b"").unwrap();
 
@@ -538,10 +864,10 @@ mod tests {
         let local = TempRoot::new("lc-local");
         let local_settings = local
             .path()
-            .join("larp")
-            .join("data")
+            .join(contracts::LOCALAPPDATA_LARP_DIR)
+            .join(contracts::DATA_DIR)
             .join(config_snapshot::SETTINGS_SUBDIR)
-            .join("settings.ini");
+            .join(contracts::SETTINGS_INI);
         std::fs::create_dir_all(local_settings.parent().unwrap()).unwrap();
         std::fs::write(&local_settings, b"").unwrap();
         set_localappdata(local.path());
@@ -565,9 +891,9 @@ mod tests {
         assert_eq!(
             resolved,
             root.path()
-                .join("data")
+                .join(contracts::DATA_DIR)
                 .join(config_snapshot::SETTINGS_SUBDIR)
-                .join("settings.ini")
+                .join(contracts::SETTINGS_INI)
         );
     }
 }
