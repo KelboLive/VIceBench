@@ -66,6 +66,28 @@ fn pinned_sha256(asset: &str) -> Option<&'static str> {
         .map(|(_, hash)| *hash)
 }
 
+/// Lowercase hex SHA-256 of `bytes`, in the same form [`PINNED_SHA256`] pins.
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Whether the file at `path` matches `asset`'s pinned checksum: `None` when
+/// the file doesn't exist or this asset has no pin (nothing to compare);
+/// `Some(true)`/`Some(false)` once a file is actually read. A read failure
+/// (permissions, a lock) with a file present reads as `Some(false)` — unknown
+/// health is treated as unhealthy for a status indicator, never as healthy.
+fn verify_installed(path: &Path, asset: &str) -> Option<bool> {
+    if !path.is_file() {
+        return None;
+    }
+    let expected = pinned_sha256(asset)?;
+    let matches = std::fs::read(path).is_ok_and(|bytes| sha256_hex(&bytes) == expected);
+    Some(matches)
+}
+
 /// Total budget for one HTTP request (API lookup or asset download).
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -100,10 +122,18 @@ impl CompanionPlugin {
 /// One plugin's row on the App-settings status card.
 #[derive(Clone, Debug, Serialize)]
 pub struct PluginRowStatus {
-    /// Whether the plugin's `.asi` file is in place.
+    /// Whether the plugin's `.asi` file is in place. Existence only — see
+    /// [`Self::verified`] for whether its content is actually healthy.
     pub installed: bool,
     /// Where the `.asi` lives (or would be installed to), when known.
     pub asi_path: Option<String>,
+    /// Whether the file in place matches its pinned SHA-256: `None` when
+    /// nothing is installed (nothing to check) or this asset has no pin;
+    /// `Some(true)`/`Some(false)` once something IS on disk. `Some(false)`
+    /// means a present `.asi` is truncated or corrupted (e.g. a prior
+    /// install interrupted mid-write) and the game will likely fail to load
+    /// it even though [`Self::installed`] reads true.
+    pub verified: Option<bool>,
 }
 
 /// Everything the App-settings "Companion plugins" card renders.
@@ -169,12 +199,17 @@ pub fn status(app: &App) -> CompanionPluginStatus {
         .clone()
         .or_else(|| game_dir.as_ref().map(|dir| dir.join("mods")));
     let natives = match &natives_dir {
-        Some(dir) => PluginRowStatus {
-            installed: dir.join(NATIVES_ASSET).is_file(),
-            asi_path: Some(dir.join(NATIVES_ASSET).display().to_string()),
-        },
+        Some(dir) => {
+            let path = dir.join(NATIVES_ASSET);
+            PluginRowStatus {
+                installed: path.is_file(),
+                verified: verify_installed(&path, NATIVES_ASSET),
+                asi_path: Some(path.display().to_string()),
+            }
+        }
         None => PluginRowStatus {
             installed: false,
+            verified: None,
             asi_path: None,
         },
     };
@@ -187,11 +222,13 @@ pub fn status(app: &App) -> CompanionPluginStatus {
             let asi = dir.join("mods").join(CONTROL_ASSET);
             PluginRowStatus {
                 installed: asi.is_file(),
+                verified: verify_installed(&asi, CONTROL_ASSET),
                 asi_path: Some(asi.display().to_string()),
             }
         }
         None => PluginRowStatus {
             installed: false,
+            verified: None,
             asi_path: None,
         },
     };
@@ -222,10 +259,7 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
     // 3. Verify the download matches the pinned SHA-256 for this release, so a
     // corrupted transfer or a swapped artifact is never written into the game.
     if let Some(expected) = pinned_sha256(plugin.asset()) {
-        let actual: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let actual = sha256_hex(&bytes);
         if actual != expected {
             return Err(format!(
                 "{} didn't match its pinned checksum — the download may be corrupted or the release artifact changed. Nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases",
@@ -234,12 +268,44 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
         }
     }
 
-    // 4. Write it into the mods folder (created if the game never made one).
+    // 4. Write it into the mods folder (created if the game never made one),
+    // through a sibling .tmp file + rename so an interrupted write (crash,
+    // disk full, power loss) can never leave a truncated `.asi` at the final
+    // path — the game would try to load it and fail with no clue why, and
+    // `status()` would keep reporting it as installed. Re-hash the bytes
+    // actually on disk after the write (not just the in-memory download)
+    // before the rename, so a write that silently corrupted the data (a
+    // flaky disk, a race with antivirus) is caught here instead of shipping
+    // a broken file under the real name.
     std::fs::create_dir_all(&mods_dir)
         .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
-    std::fs::write(&asi_path, &bytes).map_err(|e| {
+    let tmp_path = mods_dir.join(format!("{}.vicebench-tmp", plugin.asset()));
+    std::fs::write(&tmp_path, &bytes).map_err(|e| {
         format!(
             "Couldn't write {}: {e} — if 'coming soon' is running, close it first so the file isn't locked.",
+            tmp_path.display()
+        )
+    })?;
+    let on_disk = std::fs::read(&tmp_path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_path);
+        format!(
+            "Couldn't re-read {} after writing it: {e}",
+            tmp_path.display()
+        )
+    })?;
+    if let Some(expected) = pinned_sha256(plugin.asset())
+        && sha256_hex(&on_disk) != expected
+    {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!(
+            "{} didn't match its pinned checksum after being written to disk — the write may have been corrupted. Nothing was installed. Try again.",
+            plugin.asset()
+        ));
+    }
+    std::fs::rename(&tmp_path, &asi_path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_path);
+        format!(
+            "Couldn't move {} into place: {e} — if 'coming soon' is running, close it first so the file isn't locked.",
             asi_path.display()
         )
     })?;
@@ -368,6 +434,7 @@ fn agent() -> ureq::Agent {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -382,6 +449,34 @@ mod tests {
         );
         assert_eq!(CompanionPlugin::parse("Natives"), None);
         assert_eq!(CompanionPlugin::parse(""), None);
+    }
+
+    /// `status()`'s health check (`verify_installed`): a missing file has
+    /// nothing to verify (`None`); a file present but not matching the pin
+    /// — exactly what a truncated/corrupted write (a crash mid-install,
+    /// before the install path used a tmp+rename + re-hash) leaves behind —
+    /// must read as `Some(false)`, not as healthy just because it exists.
+    /// This is the regression guard: before the fix, `status()` only ever
+    /// checked `path.is_file()`, so this exact corrupted-file case would
+    /// have reported `installed: true` with no way to tell it apart from a
+    /// real install.
+    #[test]
+    fn verify_installed_catches_a_present_but_corrupted_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(NATIVES_ASSET);
+
+        assert_eq!(
+            verify_installed(&path, NATIVES_ASSET),
+            None,
+            "nothing on disk yet — nothing to verify"
+        );
+
+        std::fs::write(&path, b"not the real plugin bytes").unwrap();
+        assert_eq!(
+            verify_installed(&path, NATIVES_ASSET),
+            Some(false),
+            "a present file that doesn't match the pin must read as unhealthy"
+        );
     }
 
     #[test]
