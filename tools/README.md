@@ -3,9 +3,10 @@
 Scripts that regenerate every committed image under `assets/screenshots/`, plus
 tooling for the vendored settings registries (on-demand drift check, automated
 re-sync, weekly CI), the app version (one-command bump across all six version
-spots), and a dependency-free smoke test that launches the built app and checks
-it stays alive and opens its window. A clean clone can produce identical assets
-without any temp-dir leftovers.
+spots), the generated frontend API (scrape the Rust command surface, emit the
+invoke wrappers + wire types), and a dependency-free smoke test that launches
+the built app and checks it stays alive and opens its window. A clean clone can
+produce identical assets without any temp-dir leftovers.
 
 ## Prerequisites
 
@@ -13,12 +14,12 @@ without any temp-dir leftovers.
 2. **Dependencies** — run `npm install` inside `tools/` (single dependency: `puppeteer-core`).
 3. **Dev server** running at `http://localhost:5173` (`npm run dev` in `frontend/`); override with `BASE_URL`.
 
-Only the capture scripts need the above. The vendor-sync, version-bump, and
-smoke-test scripts (`check-vendor-sync.mjs`, `sync-vendor.mjs`, `bump-version.mjs`,
-`smoke-app.mjs`, and the vendor scripts' shared `vendor-sources.mjs`) are plain
-Node with no dependencies — they run straight from a clean clone with no
-`npm install`. `tools/`'s single dependency is `puppeteer-core`, used only by the
-capture scripts.
+Only the capture scripts need the above. The vendor-sync, version-bump, API
+codegen, and smoke-test scripts (`check-vendor-sync.mjs`, `sync-vendor.mjs`,
+`bump-version.mjs`, `gen-api.mjs`, `smoke-app.mjs`, and the vendor scripts'
+shared `vendor-sources.mjs`) are plain Node with no dependencies — they run
+straight from a clean clone with no `npm install`. `tools/`'s single dependency
+is `puppeteer-core`, used only by the capture scripts.
 
 ## Scripts
 
@@ -183,6 +184,33 @@ located (aborts before any write).
 
 `CHANGELOG.md` is deliberately **not** touched — the release date heading is a
 separate manual decision.
+
+## API codegen
+
+`gen-api.mjs` regenerates `frontend/src/lib/api.generated.ts` — the frontend's
+invoke wrappers and wire types — from the Rust command surface, so the two
+can't drift apart. It scrapes every `#[tauri::command]` in
+`src-tauri/src/commands/*.rs` plus the wire structs/enums they reference,
+cross-checks the scrape against `main.rs`'s `generate_handler!` list and the
+demo IPC's handled case labels, and asserts the command count (56). A renamed,
+added, or removed command — or a committed file that no longer matches the
+scrape — fails the run instead of silently shipping.
+
+```powershell
+node tools/gen-api.mjs            # regenerate frontend/src/lib/api.generated.ts
+node tools/gen-api.mjs --check    # diff against the committed file; exit 1 on drift (CI gate)
+node tools/gen-api.mjs --manifest # print the scraped command manifest as JSON
+```
+
+The output file is GENERATED — edit the Rust side (or the override maps at the
+top of the script: the external types, the field/param narrowing, the expected
+command count), then re-run. `frontend/src/lib/api.ts` is the hand-written
+barrel call sites import from: it re-exports everything generated plus the one
+event-only payload (`Telemetry`) the generator can't scrape. CI runs `--check`
+as a build-app.yml gate, so a drifted committed file fails the build.
+
+Exit codes: `0` written (or `--check`: up to date), `1` drift found (`--check`
+only), `2` error (bad arguments, scrape/guard failure, missing files).
 
 ## App smoke test
 
