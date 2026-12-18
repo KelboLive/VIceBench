@@ -94,12 +94,16 @@ jobs:
 
       # rust-toolchain.toml (src-tauri/) pins the exact toolchain. Install it
       # explicitly (the runner may not have it yet) and log the active version,
-      # so the run record shows exactly what built the app.
+      # so the run record shows exactly what built the app. The runner's rustup
+      # pulls only the base components (rustc/rust-std/cargo), so rustfmt and
+      # clippy are added explicitly — `cargo fmt` and `cargo clippy` below need
+      # them, and a fresh toolchain install does not include them by default.
       - name: Install the pinned Rust toolchain
         working-directory: src-tauri
         run: |
           $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel = "([^"]+)"').Matches[0].Groups[1].Value
           rustup toolchain install $channel
+          rustup component add --toolchain $channel rustfmt clippy
           rustup show active-toolchain
 
       - name: Cache Rust build artifacts and cargo binaries
