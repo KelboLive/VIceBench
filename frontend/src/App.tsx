@@ -119,8 +119,12 @@ function Shell() {
           </div>
         )}
         {/* A render throw in any tab lands here instead of blanking the whole
-            webview — the boundary shows an error panel with a reset button. */}
-        <ErrorBoundary>
+            webview — the boundary shows an error panel with a reset button.
+            Keyed by the active tab so switching tabs remounts it fresh: without
+            the key, a caught error's `hasError` state survives the tab change
+            and the stale fallback panel blocks every other tab until "Try
+            again" is clicked. The error stays logged via `componentDidCatch`. */}
+        <ErrorBoundary key={tab}>
           {tab === 'dashboard' && <Dashboard />}
           {tab === 'scenes' && <Scenes />}
           {tab === 'history' && <History />}

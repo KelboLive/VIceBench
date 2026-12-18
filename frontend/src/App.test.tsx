@@ -23,6 +23,17 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
 // The dashboard/app-settings footers render DonateLink; stub the opener.
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 
+// History is only used to exercise the error boundary's tab reset, so stub it
+// with a controllable throw (the flag is reset in beforeEach). No existing test
+// navigates to History, so this mock is inert for them.
+const { historyThrow } = vi.hoisted(() => ({ historyThrow: { current: false } }));
+vi.mock('./tabs/History', () => ({
+  History: () => {
+    if (historyThrow.current) throw new Error('history boom');
+    return <div>History tab content</div>;
+  },
+}));
+
 /** Flush pending promise chains (bootstrap, mount fetches) under act. */
 async function flush() {
   await act(async () => {
@@ -42,6 +53,7 @@ beforeEach(() => {
   apiMock.listAdapters.mockResolvedValue([]);
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
+  historyThrow.current = false;
 });
 
 describe('App shell', () => {
@@ -112,6 +124,26 @@ describe('App shell', () => {
     expect(apiMock.getState).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    errorSpy.mockRestore();
+  });
+
+  it('resets the error boundary when the tab changes, without needing "Try again"', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    historyThrow.current = true;
+    render(<App />);
+    await flush();
+    // Navigate to the throwing History tab: the boundary catches the render
+    // throw and shows the fallback panel.
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+    // Switch to another tab WITHOUT clicking "Try again".
+    fireEvent.click(screen.getByRole('tab', { name: 'App settings' }));
+    // The boundary is keyed by the active tab, so switching remounts it fresh:
+    // the new tab renders and the stale fallback is gone. Pre-fix (no key) the
+    // caught error's state survives the tab change and the fallback persists.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Your hardware')).toBeInTheDocument();
     errorSpy.mockRestore();
   });
 });
