@@ -5,6 +5,86 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.5.0] - 2026-12-18
+
+A tooling-and-robustness release — no new headline features. Vendor registry
+sync is automated end-to-end (drift check, sync tool, snapshot guard), CI is
+hardened with a smoke-test gate on installer upload, production panic sites are
+gone, the backend is split into domain modules with the riskiest external
+contracts pinned as testable data, and the command surface is generated from
+Rust with a CI drift gate.
+
+### Added
+
+- **Vendor sync tooling** — `tools/sync-vendor.mjs` pulls the upstream
+  registries into the vendored copy, and a scheduled PR workflow opens the
+  drift-check PRs so a layer's registry can be refreshed through review
+  instead of a hand copy.
+- **Weekly vendor registry drift check** — CI checks the vendored registries
+  against upstream on a schedule, so drift is caught between releases.
+- **Permanent registry snapshot** — a snapshot writer plus a guard test pins
+  the vendored registry contents, so an unreviewed registry edit fails a test.
+- **One-command version bump** — `tools/bump-version.mjs` bumps the version
+  across every file that carries it, so a release can't ship with mismatched
+  versions.
+- **Dependency-free app smoke-test harness** — `tools/smoke-app.mjs` launches
+  the built exe, confirms it stays alive and opens its window, then kills the
+  tree. CI gates installer upload on this check, so a crashing startup fails
+  the build instead of shipping a broken installer.
+- **TypeScript command surface generated from Rust** — `tools/gen-api.mjs`
+  generates `frontend/src/lib/api.generated.ts` (56 command wrappers + 44 wire
+  types) from the Rust command surface, and CI checks for drift so the frontend
+  API can't silently diverge from the backend.
+
+### Fixed
+
+- Production code has no panic sites left: the remaining ones are removed, and
+  telemetry poison recovery is observable instead of silent.
+- The registry snapshot guard normalizes CRLF, so it behaves the same on
+  Windows checkouts.
+
+### Changed
+
+- The riskiest strings in the codebase — every process name, window caption
+  marker, and file-path shape the layers are expected to expose — live in one
+  `contracts` module and are pinned by tests: an accidental edit fails a test
+  instead of shipping a silently broken detection.
+- The vendor sync re-injects the clippy allow as a documented, known sync
+  deviation, so the sync tool and the vendored copy stay in agreement.
+- Frontend coverage is reported as an informational signal in CI.
+- `.gitattributes` pins line endings repo-wide.
+- CI cancels superseded runs and caches Cargo builds, so repeat pushes are
+  faster and cheaper.
+- CI runs the vendor sync on Windows alongside the frontend build.
+- CI regenerates the registry snapshot during vendor sync, so the snapshot
+  never goes stale after a sync.
+- The vendored registries' provenance notes document the automated sync.
+- The FFI code documents its unsafe invariants, and GPU-safe tests cover it.
+- Docs cover the vendor sync and version bump tooling.
+- `commands.rs` and `app.rs` are split into domain modules, so each Tauri
+  command group and app concern lives in its own file.
+- Frontend tests cover DonateLink, Dashboard, AppSettings, and App.
+- The demo fake backend is split into domain modules, mirroring the real
+  backend's layout.
+- Multithreaded lifecycle tests cover the app state machine's race conditions
+  (checkpoint gate under finish/confirm/cancel storms, double-start guards,
+  suite progression, and concurrent mutations under the lock).
+- `process_util` and `build_identity` logic are covered by tests (25 tests
+  total).
+- `input_macro.rs` is split into domain submodules (scene, codec, timeline,
+  playback), with the Engine intact and all 18 tests preserved.
+- The command surface is refactored so each Tauri command has an `_inner`
+  function (taking `&SharedApp`) plus a thin wrapper, making the commands
+  testable without the Tauri runtime; commands-layer tests cover the inner
+  functions.
+- The plugin IPC protocol round-trips are covered by tests, including the
+  timeout and failure paths for both companion plugins.
+- Telemetry wire payloads and poison recovery are covered by tests, pinning
+  the field names the frontend reads.
+- The crate is split into a library and a binary, so the unit tests run
+  without building the Tauri host (`cargo test --lib`) and the command wiring
+  stays in the binary where it belongs.
+
 ## [0.4.0] - 2026-12-18
 
 The VIceBench rebrand, plus two headline features — **A/B testing** and
