@@ -528,3 +528,95 @@ fn the_in_flight_marker_claims_once_and_releases_on_drop() {
     marker.release(); // idempotent
     assert!(!marker.try_begin());
 }
+
+// ── Settings save: file I/O off the lock ─────────────────────────────────
+
+/// Saving game settings writes `settings.ini` — real file I/O. That write must
+/// run OFF the shared-state lock: holding it across the write freezes the
+/// telemetry thread and every other command for as long as the disk takes.
+///
+/// This pins the invariant by polling the lock from a second thread WHILE the
+/// save runs. A large existing `settings.ini` makes the read+parse+rewrite
+/// window long enough to observe. The poller only counts an acquisition while
+/// the save's staged temp file (`settings_ini::save` writes
+/// `<path>.ini.vicebench-tmp` before the atomic rename) exists — that file is
+/// the observable "the write is in flight" marker. Gating on it excludes the
+/// window before the save even starts (no temp file yet), which a bare
+/// lock-free check would count in BOTH versions and let the test pass pre-fix.
+///
+/// Before the fix the lock is held for the entire save, so the poller can never
+/// acquire it while the temp file exists and the count stays 0; the assertion
+/// fails. After the fix the lock is free during the ini write, so the poller
+/// observes it and the count is >= 1.
+#[test]
+fn save_settings_releases_the_lock_during_the_ini_write() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let app = hermetic_app();
+    // A big existing settings.ini widens the unlocked write window so the
+    // poller reliably observes the lock being free mid-save.
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+    let mut content = String::with_capacity(300_000 * 16);
+    for i in 0..300_000u32 {
+        content.push_str("# filler ");
+        content.push_str(&i.to_string());
+        content.push('\n');
+    }
+    std::fs::write(&ini_path, content).unwrap();
+    // settings_ini::save stages the new content here before the atomic rename;
+    // its existence marks "the write is in flight" (same path the save uses).
+    let tmp_path = ini_path.with_extension("ini.vicebench-tmp");
+
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.runner = Some(crate::runner::Runner::Vodka);
+        guard.settings_path = Some(ini_path);
+        // `hdr` is a valid Vodka key and non-default, so it applies on save.
+        guard
+            .settings_pending
+            .insert("hdr".to_string(), "on".to_string());
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if let Ok(guard) = app2.try_lock() {
+                // Count only while the staged write is in flight AND the pending
+                // value hasn't been applied yet. The temp-file gate excludes the
+                // pre-save window (no temp file yet) that a bare lock-free check
+                // would count in both versions.
+                if tmp_path.exists() && !guard.settings_values.contains_key("hdr") {
+                    count2.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let result = save_settings_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    assert!(result.is_ok(), "save_settings_inner should succeed");
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the staged ini write was in \
+         flight — it is still held across the whole save (the pre-fix behavior \
+         this regression pins)"
+    );
+    // The save genuinely applied the pending value.
+    assert!(app.lock().unwrap().settings_values.contains_key("hdr"));
+}

@@ -340,17 +340,27 @@ pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
             .map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     };
-    mutate(&state, |a| {
-        match a.run_store.import(std::path::Path::new(&dir)) {
-            Ok(id) => {
-                a.refresh_history();
-                a.notify(format!("Imported run {id}."), MessageKind::Info);
-            }
-            Err(e) => a.notify(
-                format!("Couldn't import the run: {e:#}"),
-                MessageKind::Error,
-            ),
+    // Phase 1 (locked): clone the store handle, then release — the import's
+    // recursive read + CSV copies are real file I/O and must not freeze
+    // telemetry and every other command (same split as `get_run_detail`).
+    let store = {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        guard.run_store.clone()
+    };
+    // Phase 2 (UNLOCKED): the blocking import.
+    let result = store.import(std::path::Path::new(&dir));
+    // Phase 3 (locked): apply the outcome.
+    mutate(&state, move |a| match result {
+        Ok(id) => {
+            a.refresh_history();
+            a.notify(format!("Imported run {id}."), MessageKind::Info);
         }
+        Err(e) => a.notify(
+            format!("Couldn't import the run: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 
@@ -364,25 +374,35 @@ pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, Strin
             .map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     };
-    mutate(&state, |a| {
-        match a.run_store.import_many(std::path::Path::new(&dir)) {
-            Ok((count, skipped)) => {
-                a.refresh_history();
-                if skipped.is_empty() {
-                    a.notify(format!("Imported {count} run(s)."), MessageKind::Info);
-                } else {
-                    let names: Vec<String> = skipped.iter().map(|(name, _)| name.clone()).collect();
-                    a.notify(
-                        format!("Imported {count} run(s); skipped: {}.", names.join(", ")),
-                        MessageKind::Info,
-                    );
-                }
+    // Phase 1 (locked): clone the store handle, then release — the batch
+    // import's directory traversal + CSV copies are real file I/O and must
+    // not freeze telemetry and every other command.
+    let store = {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        guard.run_store.clone()
+    };
+    // Phase 2 (UNLOCKED): the blocking batch import.
+    let result = store.import_many(std::path::Path::new(&dir));
+    // Phase 3 (locked): apply the outcome.
+    mutate(&state, move |a| match result {
+        Ok((count, skipped)) => {
+            a.refresh_history();
+            if skipped.is_empty() {
+                a.notify(format!("Imported {count} run(s)."), MessageKind::Info);
+            } else {
+                let names: Vec<String> = skipped.iter().map(|(name, _)| name.clone()).collect();
+                a.notify(
+                    format!("Imported {count} run(s); skipped: {}.", names.join(", ")),
+                    MessageKind::Info,
+                );
             }
-            Err(e) => a.notify(
-                format!("Couldn't import the runs: {e:#}"),
-                MessageKind::Error,
-            ),
         }
+        Err(e) => a.notify(
+            format!("Couldn't import the runs: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 
@@ -396,17 +416,23 @@ pub async fn export_all_csv_dialog(app: AppHandle) -> Result<AppState, String> {
             .map_err(|_| "state lock poisoned".to_string())?;
         return Ok(snapshot(&guard));
     };
-    mutate(
-        &state,
-        |a| match crate::run_record::RunStore::export_all_csv(
-            &a.history,
-            std::path::Path::new(&file),
-        ) {
-            Ok(()) => a.notify(format!("Every run exported to {file}"), MessageKind::Info),
-            Err(e) => a.notify(
-                format!("Couldn't export the CSV: {e:#}"),
-                MessageKind::Error,
-            ),
-        },
-    )
+    // Phase 1 (locked): clone the history, then release — the export's CSV
+    // writes over the destination are real file I/O and must not freeze
+    // telemetry and every other command.
+    let history = {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        guard.history.clone()
+    };
+    // Phase 2 (UNLOCKED): the blocking export.
+    let result = crate::run_record::RunStore::export_all_csv(&history, std::path::Path::new(&file));
+    // Phase 3 (locked): apply the outcome.
+    mutate(&state, move |a| match result {
+        Ok(()) => a.notify(format!("Every run exported to {file}"), MessageKind::Info),
+        Err(e) => a.notify(
+            format!("Couldn't export the CSV: {e:#}"),
+            MessageKind::Error,
+        ),
+    })
 }
