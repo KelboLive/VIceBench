@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppState, CompanionPluginStatus } from '../lib/api';
+import { Toasts } from '../components/Toasts';
 import { StoreProvider } from '../state';
 import { makeAppState } from '../test-fixtures';
 import { AppSettings } from './AppSettings';
@@ -63,6 +64,8 @@ async function renderAppSettings(overrides?: Partial<AppState>) {
   const result = render(
     <StoreProvider>
       <AppSettings />
+      {/* Mounted alongside the tab so command-failure toasts are observable. */}
+      <Toasts />
     </StoreProvider>,
   );
   await flush();
@@ -312,5 +315,42 @@ describe('AppSettings save', () => {
     );
     // The fresh state lands in the store and the inputs.
     expect(screen.getByText('Test CPU')).toBeInTheDocument();
+  });
+});
+
+describe('AppSettings command failures', () => {
+  // Command-level `Err` never reaches the telemetry toast slot, so each
+  // catch must surface its own toast — otherwise the failure is silent.
+  it('surfaces a failed plugin_status refresh as an error toast', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pluginStatus.mockRejectedValue(new Error('plugin status boom'));
+    await renderAppSettings();
+    expect(screen.getByText('plugin status boom')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+
+  it('surfaces a failed pick_folder as an error toast', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pickFolder.mockRejectedValue(new Error('folder picker boom'));
+    await renderAppSettings();
+    const row = kvRow('VODKA folder');
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(screen.getByText('folder picker boom')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+
+  it('surfaces a failed pick_file as an error toast', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pickFile.mockRejectedValue(new Error('file picker boom'));
+    await renderAppSettings();
+    const row = kvRow('Target exe');
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(screen.getByText('file picker boom')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
   });
 });

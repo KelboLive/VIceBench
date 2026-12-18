@@ -228,8 +228,13 @@ export function AppSettings() {
     api
       .pluginStatus()
       .then(setPluginStatus)
-      .catch(err => console.error('plugin_status failed', err));
-  }, []);
+      .catch(err => {
+        // Command-level `Err` never reaches the telemetry toast slot, so
+        // surface it here or the status card silently stays stale.
+        console.error('plugin_status failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      });
+  }, [pushToast]);
 
   useEffect(() => {
     refreshPluginStatus();
@@ -367,7 +372,13 @@ export function AppSettings() {
       .then(p => {
         if (p !== null) set(p);
       })
-      .catch(err => console.error('pick_folder failed', err));
+      .catch(err => {
+        // A failing picker rejects `invoke` and never reaches the telemetry
+        // toast slot, so surface it here — otherwise the user gets no feedback
+        // that the picker errored (vs. simply cancelling).
+        console.error('pick_folder failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      });
   };
 
   const pickFileInto = (set: (value: string) => void) => {
@@ -376,7 +387,11 @@ export function AppSettings() {
       .then(p => {
         if (p !== null) set(p);
       })
-      .catch(err => console.error('pick_file failed', err));
+      .catch(err => {
+        // Same rationale as `pickFolderInto`: a failing picker must be visible.
+        console.error('pick_file failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      });
   };
 
   // ── HUD overlay customization helpers (draft-side only; nothing is sent
