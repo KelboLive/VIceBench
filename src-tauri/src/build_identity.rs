@@ -16,7 +16,10 @@
 //!    "v0.4.0 release", "shader-branch #214"), always shown alongside
 //!    the automatic identity, never instead of it.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -73,31 +76,57 @@ fn run_git(repo: &Path, args: &[&str]) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
+/// Cache key: the exe's own size + mtime are enough to detect "this isn't
+/// the file we hashed before" (a rebuild changes at least one of them), so
+/// repeated `probe()` calls against an unchanged binary skip the read+hash
+/// entirely instead of streaming it again under the state lock every time.
+type ExeHashCache = HashMap<PathBuf, (u64, SystemTime, String, String)>;
+
+fn exe_hash_cache() -> &'static Mutex<ExeHashCache> {
+    static CACHE: std::sync::OnceLock<Mutex<ExeHashCache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 fn hash_exe(path: &Path) -> Option<(String, u64, String)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let size = meta.len();
+    let mtime = meta.modified().ok()?;
+
+    let cache = exe_hash_cache();
+    {
+        let cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_size, cached_mtime, hash, cached_modified)) = cache.get(path)
+            && *cached_size == size
+            && *cached_mtime == mtime
+        {
+            return Some((hash.clone(), *cached_size, cached_modified.clone()));
+        }
+    }
+
     // Stream the file in chunks rather than reading it whole into memory:
     // the target exe can be ~100 MB, and this runs under the global state
-    // lock at run completion (`stop_benchmark` → `probe`). Streaming keeps
-    // the memory peak at one buffer instead of the whole file, and the
-    // blake3 result is identical to `blake3::hash` over the same bytes.
+    // lock at run completion (`stop_benchmark` → `probe`) on a cache miss.
+    // Streaming keeps the memory peak at one buffer instead of the whole
+    // file, and the blake3 result is identical to `blake3::hash` over the
+    // same bytes.
     let mut file = std::fs::File::open(path).ok()?;
     let mut hasher = blake3::Hasher::new();
     let mut buf = vec![0u8; 64 * 1024];
-    let mut size = 0u64;
     loop {
         let n = std::io::Read::read(&mut file, &mut buf).ok()?;
         if n == 0 {
             break;
         }
         hasher.update(&buf[..n]);
-        size += n as u64;
     }
     let hash = hasher.finalize().to_hex().to_string();
-    let modified = std::fs::metadata(path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .map(chrono::DateTime::<chrono::Local>::from)
-        .map(|t| t.to_rfc3339())
-        .unwrap_or_default();
+    let modified = chrono::DateTime::<chrono::Local>::from(mtime).to_rfc3339();
+
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    cache.insert(
+        path.to_path_buf(),
+        (size, mtime, hash.clone(), modified.clone()),
+    );
     Some((hash, size, modified))
 }
 
@@ -236,6 +265,51 @@ mod tests {
     fn hash_exe_returns_none_for_a_missing_file() {
         let dir = tempfile::tempdir().unwrap();
         assert!(hash_exe(&dir.path().join("no_such_file.exe")).is_none());
+    }
+
+    /// `hash_exe` caches by (size, mtime) so repeated `probe()` calls against
+    /// an unchanged binary skip the read+hash. The cache key must still pick
+    /// up a real rebuild (new content, a different size) rather than
+    /// silently keep returning a stale hash for the exe's old contents.
+    #[test]
+    fn hash_exe_cache_detects_a_rebuilt_exe() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.exe");
+        std::fs::write(&path, b"build one").unwrap();
+        let (hash1, size1, _) = hash_exe(&path).unwrap();
+
+        // A later rebuild overwrites the same path with different, differently
+        // sized content -- the cache must not keep reporting build one's hash.
+        std::fs::write(&path, b"build two has different content and length").unwrap();
+        let (hash2, size2, _) = hash_exe(&path).unwrap();
+
+        assert_ne!(
+            hash1, hash2,
+            "a rebuilt exe must not return the previous build's cached hash"
+        );
+        assert_ne!(size1, size2);
+        assert_eq!(
+            hash2,
+            blake3::hash(b"build two has different content and length")
+                .to_hex()
+                .to_string()
+        );
+    }
+
+    /// Hashing the same unchanged file twice must return identical results
+    /// (and, equally important, must not panic/error on the cache-hit path).
+    #[test]
+    fn hash_exe_cache_is_stable_across_repeated_calls_on_an_unchanged_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.exe");
+        std::fs::write(&path, b"stable content").unwrap();
+
+        let (hash1, size1, modified1) = hash_exe(&path).unwrap();
+        let (hash2, size2, modified2) = hash_exe(&path).unwrap();
+
+        assert_eq!(hash1, hash2);
+        assert_eq!(size1, size2);
+        assert_eq!(modified1, modified2);
     }
 
     // ---- run_git ----------------------------------------------------------
