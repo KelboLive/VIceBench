@@ -185,6 +185,8 @@ export function History(): ReactElement | null {
       }
       return changed ? next : prev;
     });
+    // Keyed on history changes; `detailId` is read but re-checking on every open is unnecessary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
   // Clear the pending "Copied" reset on unmount so the timer can't fire

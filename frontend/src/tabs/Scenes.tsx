@@ -235,6 +235,8 @@ export function Scenes() {
     setCategoryDraft(p.category);
     setCheckpointDraft(p.starting_checkpoint);
     setRequiresDraft(p.requires_mods.join(', '));
+    // Keyed on presence only so in-progress edits survive later pending updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending === null]);
 
   // Seed the scene-state drafts when a captured scene state first appears,
@@ -249,6 +251,8 @@ export function Scenes() {
       setGodDraft(ss.invincible);
       setVehicleNameDraft(ss.vehicle_name ?? '');
     }
+    // Keyed on presence only so in-progress edits survive intermediate updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!pending?.scene_state]);
 
   if (state === null) return null;

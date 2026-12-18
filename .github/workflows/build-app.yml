@@ -15,9 +15,9 @@ name: Build vicebench.exe
 # include_str!), so a change to any of those must trigger a rebuild. Quality
 # gates run before bundling so regressions fail fast: `cargo fmt --check`
 # (rustfmt-clean tree, vendor files skipped), `cargo clippy --all-targets --
-# -D warnings` (zero clippy findings), and `npm test` (vitest); Rust tests
-# then run before bundling so a test regression fails the build, not just
-# the link.
+# -D warnings` (zero clippy findings), `npm run lint` (ESLint), and `npm test`
+# (vitest); Rust tests then run before bundling so a test regression fails the
+# build, not just the link.
 
 on:
   push:
@@ -81,6 +81,10 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Lint frontend (ESLint)
+        working-directory: frontend
+        run: npm run lint
 
       - name: Check Rust formatting
         working-directory: src-tauri
