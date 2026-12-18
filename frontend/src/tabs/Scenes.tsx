@@ -75,6 +75,7 @@ function SceneItem({
               value={renameDraft}
               autoFocus
               disabled={busy}
+              aria-label="Scene name"
               onChange={(e) => onRenameDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') onCommitRename(renameDraft);

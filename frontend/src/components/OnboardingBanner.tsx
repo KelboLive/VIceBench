@@ -5,7 +5,7 @@ import { useStore, type TabId } from '../state';
 // over as plain strings; if one ever arrives outside this set, casting it
 // straight to `TabId` would set a tab `<main>` doesn't know and blank the
 // screen. Validate before navigating so a bad value is a harmless no-op.
-const TAB_IDS: readonly TabId[] = ['dashboard', 'scenes', 'history', 'game', 'app'];
+const TAB_IDS: readonly TabId[] = ['dashboard', 'scenes', 'history', 'ab', 'game', 'app'];
 function asTabId(tab: string): TabId | null {
   return TAB_IDS.includes(tab as TabId) ? (tab as TabId) : null;
 }

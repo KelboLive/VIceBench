@@ -86,6 +86,16 @@ body {
   }
 }
 
+/* Reduced motion: the blink is decorative — the dot + "REC" text still carry
+   the recording state, so just hold the row at full opacity. (This file is
+   deliberately standalone — globals.css's reduced-motion sweep doesn't reach
+   the HUD overlay window — so the gate has to live here.) */
+@media (prefers-reduced-motion: reduce) {
+  .hud-recording {
+    animation: none;
+  }
+}
+
 .hud-rec-text {
   color: var(--hud-bad);
   font-size: 12px;
