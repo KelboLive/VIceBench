@@ -9,6 +9,17 @@ export const SAMPLE_MS = 100;
 export const BATCH_MS = 150;
 /** `RUN_TAIL_LEN` — how many samples a run tail carries. */
 export const TAIL_LEN = 600;
+/**
+ * Hard cap on the in-flight simulation's own sample/hitch history
+ * (`demo/sim.ts`'s `Sim.samples`/`Sim.hitches`), independent of the much
+ * smaller `TAIL_LEN` sent over the wire. The UI only lets a run go up to
+ * 3600 s (60 min) at `SAMPLE_MS` = 100 ms — 36 000 samples — so this cap sits
+ * comfortably above every UI-reachable duration and never trims a normal run;
+ * it only guards the pathological case (a duration set past the UI's range,
+ * or a run that never ends) from growing these arrays without bound for the
+ * life of the run.
+ */
+export const SIM_SAMPLE_CAP = 50_000;
 /** The demo run starts this far in, so the graph is full on load. */
 export const PRESEEDED_ELAPSED_S = 60;
 /** Pause between the end of one run and the start of the next. */
