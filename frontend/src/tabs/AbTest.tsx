@@ -54,6 +54,13 @@ interface ArmDraft {
   label: string;
 }
 
+/** The create form's default two-arm starting point — also the reset target
+ * once a session is successfully created. */
+const DEFAULT_ARMS: ArmDraft[] = [
+  { arm_id: 'a', label: 'Build A' },
+  { arm_id: 'b', label: 'Build B' },
+];
+
 export function AbTest(): ReactElement | null {
   const { state, applyState, pushToast } = useStore();
 
@@ -65,10 +72,7 @@ export function AbTest(): ReactElement | null {
   const [axis, setAxis] = useState<AbAxis>('Build');
   /** Settings-axis target: the one setting allowed to differ ('' = none). */
   const [targetSetting, setTargetSetting] = useState('');
-  const [arms, setArms] = useState<ArmDraft[]>([
-    { arm_id: 'a', label: 'Build A' },
-    { arm_id: 'b', label: 'Build B' },
-  ]);
+  const [arms, setArms] = useState<ArmDraft[]>(DEFAULT_ARMS);
   const [controlArmId, setControlArmId] = useState('a');
   const [repetitions, setRepetitions] = useState(3);
 
@@ -82,21 +86,28 @@ export function AbTest(): ReactElement | null {
    * timers and unmount clears it. */
   const copiedTimer = useRef<number | null>(null);
 
-  /** Run one mutation command, then apply the fresh AppState it returns. */
+  /**
+   * Run one mutation command, then apply the fresh AppState it returns.
+   * Resolves `true` when the command landed, `false` on failure — so a caller
+   * that needs to know (e.g. resetting the create form only once the session
+   * actually exists) doesn't have to guess from a void return.
+   */
   const run = useCallback(
-    async (fn: () => Promise<AppState>) => {
+    async (fn: () => Promise<AppState>): Promise<boolean> => {
       // Synchronous re-entry guard: the `busy` state lags a click by a render,
       // so a second click in the same frame would slip past it.
-      if (busyRef.current) return;
+      if (busyRef.current) return false;
       busyRef.current = true;
       setBusy(true);
       try {
         applyState(await fn());
+        return true;
       } catch (err) {
         // Command-level `Err` rejects `invoke` and never reaches the telemetry
         // toast slot, so surface it here — otherwise the failure is silent.
         console.error('A/B command failed', err);
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
+        return false;
       } finally {
         busyRef.current = false;
         setBusy(false);
@@ -104,6 +115,18 @@ export function AbTest(): ReactElement | null {
     },
     [applyState, pushToast],
   );
+
+  /** Reset the create form back to its defaults — used once a session is
+   * successfully created, so a second session doesn't start from the first
+   * one's leftover draft. */
+  const resetCreateForm = useCallback(() => {
+    setSceneIndex(null);
+    setAxis('Build');
+    setTargetSetting('');
+    setArms(DEFAULT_ARMS);
+    setControlArmId('a');
+    setRepetitions(3);
+  }, []);
 
   // If the open session vanished (deleted elsewhere), close the verdict card.
   useEffect(() => {
@@ -204,7 +227,12 @@ export function AbTest(): ReactElement | null {
         repetitions,
         axis === 'Settings' && targetSetting !== '' ? targetSetting : null,
       ),
-    );
+    ).then(ok => {
+      // Only clear the draft once the session actually exists — a failed
+      // create (rejected invoke, surfaced as a toast by `run`) must leave the
+      // user's input in place to fix and resubmit.
+      if (ok) resetCreateForm();
+    });
   };
 
   const deleteSession = (id: string) => {

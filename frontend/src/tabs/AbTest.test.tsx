@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+/**
+ * AbTest — the create-session form. The store is real (StoreProvider) with
+ * the api module and the telemetry stream stubbed, like the other tab tests,
+ * exercising the form-reset-on-success rule: a successful create clears the
+ * draft back to its defaults, a failed one leaves the user's edits in place.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import type { AppState, SceneRow } from '../lib/api';
+import { Toasts } from '../components/Toasts';
+import { StoreProvider } from '../state';
+import { makeAppState } from '../test-fixtures';
+import { AbTest } from './AbTest';
+
+const { apiMock, listenMock } = vi.hoisted(() => ({
+  apiMock: {
+    getState: vi.fn(),
+    createAbTest: vi.fn(),
+  },
+  listenMock: vi.fn(),
+}));
+
+vi.mock('../lib/api', () => ({ api: apiMock }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
+
+function makeScene(name: string): SceneRow {
+  return {
+    name,
+    category: 'test',
+    requires_mods: [],
+    starting_checkpoint: 'Checkpoint A',
+    duration_s: 30,
+    event_count: 12,
+    recorded_at: null,
+    content_hash: 'deadbeef',
+    scene_state: null,
+  };
+}
+
+/** Flush pending promise chains (bootstrap, command returns) under act. */
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+async function renderAbTest(overrides?: Partial<AppState>) {
+  apiMock.getState.mockResolvedValue(
+    makeAppState({ scenes: [makeScene('Downtown Cruise')], ...overrides }),
+  );
+  const result = render(
+    <StoreProvider>
+      <AbTest />
+      {/* Mounted alongside the tab so command-failure toasts are observable. */}
+      <Toasts />
+    </StoreProvider>,
+  );
+  await flush();
+  return result;
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(apiMock)) fn.mockReset();
+  listenMock.mockReset();
+  listenMock.mockResolvedValue(() => {});
+});
+
+describe('AbTest create-form reset', () => {
+  it('clears the draft back to its defaults once the session is created', async () => {
+    apiMock.createAbTest.mockResolvedValue(makeAppState({ scenes: [makeScene('Downtown Cruise')] }));
+    await renderAbTest();
+
+    // Pick the scene and edit every other draft field away from its default.
+    fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Option 1 id' }), { target: { value: 'custom-a' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Option 1 label' }), { target: { value: 'Custom A' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Runs each option' }), { target: { value: '7' } });
+
+    expect(screen.getByRole('textbox', { name: 'Option 1 id' })).toHaveValue('custom-a');
+    expect(screen.getByRole('spinbutton', { name: 'Runs each option' })).toHaveValue(7);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+    await flush();
+
+    expect(apiMock.createAbTest).toHaveBeenCalledTimes(1);
+    // The draft is back to its defaults — ready for a second session.
+    expect(screen.getByRole('textbox', { name: 'Option 1 id' })).toHaveValue('a');
+    expect(screen.getByRole('textbox', { name: 'Option 1 label' })).toHaveValue('Build A');
+    expect(screen.getByRole('spinbutton', { name: 'Runs each option' })).toHaveValue(3);
+    expect(screen.getByRole('button', { name: 'Pinned scene' })).toHaveTextContent('Pick a scene…');
+  });
+
+  it('keeps the draft in place when the create command fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.createAbTest.mockRejectedValue(new Error('boom'));
+    await renderAbTest();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Option 1 id' }), { target: { value: 'custom-a' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+    await flush();
+
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    // A failed create must not lose the user's edits.
+    expect(screen.getByRole('textbox', { name: 'Option 1 id' })).toHaveValue('custom-a');
+    expect(screen.getByRole('button', { name: 'Pinned scene' })).toHaveTextContent('Downtown Cruise');
+    errorSpy.mockRestore();
+  });
+});
