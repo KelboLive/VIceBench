@@ -22,6 +22,7 @@
 
 use std::{
     path::Path,
+    sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
@@ -42,6 +43,15 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 // fiber (its own doc comment on spawn_vehicle says so), so this gets more
 // headroom than the bare plugin's simpler, instant native calls.
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// Serializes spawn round-trips. The addon protocol uses fixed filenames
+/// (`vicebench-command.json` / `vicebench-result.json` / `vicebench-ack.json`),
+/// so two concurrent spawns would interleave their command/result files and
+/// produce wrong results or spurious timeouts. This lock makes them run one at
+/// a time, mirroring `vicehook_plugin`'s `COMMAND_LOCK`. `capture_vehicle` is a
+/// plain read of the addon's own `last_spawn.json` and shares no files with the
+/// round-trip, so it needs no lock.
+static COMMAND_LOCK: Mutex<()> = Mutex::new(());
 
 /// Reads back the 64-bit model key of the last vehicle Kerosene spawned
 /// (from its own Vehicle Spawner, or anything else that spawns through it)
@@ -83,6 +93,9 @@ pub fn spawn_vehicle(
     z: f32,
     heading: f32,
 ) -> Result<()> {
+    // Serialize spawn round-trips (see COMMAND_LOCK). Recover from poisoning so
+    // a panic in one call doesn't brick every later call.
+    let _guard = COMMAND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if !addon_dir.is_dir() {
         bail!(
             "the ViceBenchControl addon folder doesn't exist: {}",
