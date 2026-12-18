@@ -376,6 +376,21 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
     expect(after.scenes.map((s) => s.name)).toEqual(before.scenes.map((s) => s.name));
   });
 
+  it('rename_scene refuses a no-op rename to its own current name, same as the backend Err', async () => {
+    // Backend: the destination-file-exists check runs before the rename and
+    // carries no exemption for the scene's own name — "renaming" a scene to
+    // the name it already has collides with its own file on disk and errors
+    // exactly like renaming it to a DIFFERENT scene's name would.
+    const before = await invoke()('get_state');
+    const [first] = before.scenes;
+    expect(first, 'expected at least one seeded scene').toBeDefined();
+    await expect(
+      invoke()('rename_scene', { oldName: first.name, newName: first.name }),
+    ).rejects.toThrow(`A scene named ${first.name} already exists.`);
+    const after = await invoke()('get_state');
+    expect(after.scenes.map((s) => s.name)).toEqual(before.scenes.map((s) => s.name));
+  });
+
   it('rename_scene refuses a stale/unknown old name, same as the backend Err', async () => {
     // Backend: the old name not matching any scene (deleted elsewhere) is
     // Err("That scene is no longer in your scenes folder."), not a no-op.

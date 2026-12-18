@@ -305,9 +305,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       if (scene === undefined) {
         throw new Error('That scene is no longer in your scenes folder.');
       }
-      // Backend: the new file name must not already exist — mirrored here as
-      // a collision on the display name, the demo's closest equivalent.
-      if (SCENES.some((s) => s !== scene && s.name === newName)) {
+      // Backend: the new file name must not already exist — checked before
+      // the rename, with no exemption for the scene's own current name (a
+      // same-name "rename" collides with its own file on disk and errors
+      // too). Mirrored here as a collision on the display name, the demo's
+      // closest equivalent.
+      if (SCENES.some((s) => s.name === newName)) {
         throw new Error(`A scene named ${newName} already exists.`);
       }
       scene.name = newName;
