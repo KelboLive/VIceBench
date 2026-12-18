@@ -76,6 +76,11 @@ pass and a quality pass that grew the test harness and put CI gates behind it.
 - The scene-rename field gets an accessible label, and the onboarding banner
   can navigate to the A/B tab.
 - `npm ci` works on CI again (the `@typescript/native` alias peer range).
+- The dashboard's stat tiles hold still while a run is live and at every window
+  size: each sparkline stacks below its value at a measured, stable width, so a
+  value that changes width on every batch can't squeeze or slide the chart, and
+  the tile grid's rows stretch to fill instead of leaving an orphaned tile with
+  dead space beside it.
 
 ### Changed
 
@@ -127,6 +132,9 @@ pass and a quality pass that grew the test harness and put CI gates behind it.
 - The demo/backend contract is documented and the parity tests grew to cover
   the opener no-op, the HUD hotkey, and the telemetry stream; a shared AppState
   fixture replaces duplicated literals across the frontend tests.
+- VRAM and RAM are separate stat tiles — each with its own value, sparkline,
+  and tooltip — so system RAM gets its own card and telemetry instead of
+  sharing a combined one.
 
 ## [0.3.1] - 2026-12-17
 
