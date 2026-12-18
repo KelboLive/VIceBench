@@ -27,7 +27,10 @@ if not exist "%KEROSENE_INCLUDE%\kerosene_addon.h" (
     goto fail
 )
 
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /I"%KEROSENE_INCLUDE%" vice_bench_control.cpp /Fe:ViceBenchControl.asi /link /NOLOGO
+rem /Brepro: undocumented MSVC linker flag — zeroes the PE timestamp and other
+rem non-deterministic fields, so rebuilding these sources yields identical bytes
+rem (the release checksum pins in src-tauri/src/plugin_install.rs rely on it).
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /Brepro /I"%KEROSENE_INCLUDE%" vice_bench_control.cpp /Fe:ViceBenchControl.asi /link /NOLOGO
 if errorlevel 1 goto fail
 del vice_bench_control.obj ViceBenchControl.exp ViceBenchControl.lib 2>nul
 echo Built ViceBenchControl.asi

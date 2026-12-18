@@ -6,6 +6,17 @@ name: Build companion plugins
 # broken plugin build is caught immediately, same as the Rust side. Publishing
 # a GitHub Release additionally attaches the two .asi files to it, so users
 # can just download them instead of building.
+#
+# Reproducibility & pins: both plugins build with /Brepro (see each build.bat)
+# against the pinned SDK commit below, so rebuilding the same sources yields
+# identical bytes. The "Verify builds match the pinned checksums" step compares
+# the built hashes against PINNED_SHA256 in src-tauri/src/plugin_install.rs —
+# the same pins plugin_install verifies downloads against. Release and dispatch
+# runs fail on a mismatch (nothing is attached); push/PR runs warn only, since
+# the pins legitimately lag the first reproducible rebuild after a build-flag
+# change. When they do (e.g. the first /Brepro build, or a runner toolchain
+# bump): update PINNED_SHA256 to the hashes the failed run prints, then dispatch
+# this workflow with `release_tag` set to re-attach the release assets.
 
 on:
   push:
@@ -22,6 +33,14 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: >-
+          Release tag to (re-)attach the built plugins to. Empty = build-only
+          run. Set this when recovering from a pin mismatch: update
+          PINNED_SHA256 on main first, then dispatch with the release's tag.
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -71,13 +90,59 @@ jobs:
             kerosene-addon/ViceBenchControl.asi
           if-no-files-found: error
 
+      # Runs after the upload so a mismatch still leaves the artifacts for
+      # inspection. plugin_install.rs verifies every download against
+      # PINNED_SHA256, so a release shipping bytes the pins don't match would
+      # fail every in-app install — caught here, at build time. Release and
+      # dispatch runs gate on a mismatch (exit 1, nothing is attached);
+      # push/PR runs warn only (the pins legitimately lag the first
+      # reproducible rebuild after a build-flag change — see the header note).
+      - name: Verify builds match the pinned checksums
+        shell: pwsh
+        run: |
+          $src = Get-Content src-tauri/src/plugin_install.rs -Raw
+          function Get-Pin([string]$marker) {
+            # The pin-table entry: the marker followed by a comma and the
+            # quoted hash. Anchoring on the comma skips the const declaration
+            # and the other uses of the marker, and stays correct if the table
+            # is reordered.
+            $pattern = $marker + '\s*,\s*"([0-9a-f]{64})"'
+            $m = [regex]::Match($src, $pattern)
+            if (-not $m.Success) { throw "no pin-table entry for '$marker' in plugin_install.rs" }
+            return $m.Groups[1].Value
+          }
+          $checks = @(
+            @{ Asset = 'ViceBenchNatives.asi'; Path = 'vicehook-plugin/ViceBenchNatives.asi'; Pin = Get-Pin 'NATIVES_ASSET' },
+            @{ Asset = 'ViceBenchControl.asi'; Path = 'kerosene-addon/ViceBenchControl.asi'; Pin = Get-Pin 'CONTROL_ASSET' }
+          )
+          $mismatch = $false
+          foreach ($c in $checks) {
+            $actual = (Get-FileHash $c.Path -Algorithm SHA256).Hash.ToLower()
+            Write-Host "$($c.Asset): built=$actual pinned=$($c.Pin)"
+            if ($actual -ne $c.Pin) { $mismatch = $true }
+          }
+          if (-not $mismatch) { exit 0 }
+          $msg = "Built plugin hashes do not match PINNED_SHA256 in src-tauri/src/plugin_install.rs. " +
+                 "Update the pins to the 'built=' hashes above, then re-run this workflow " +
+                 "(workflow_dispatch, with release_tag set for a release) to re-attach the assets."
+          if ('${{ github.event_name }}' -in @('release', 'workflow_dispatch')) {
+            Write-Host "::error::$msg"
+            exit 1
+          }
+          Write-Host "::warning::$msg"
+
       - name: Attach to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
+          if [ -z "$RELEASE_TAG" ]; then
+            echo "No release tag (build-only dispatch run) — nothing to attach."
+            exit 0
+          fi
+          gh release upload "$RELEASE_TAG" \
             vicehook-plugin/ViceBenchNatives.asi \
             kerosene-addon/ViceBenchControl.asi \
             --clobber

@@ -34,14 +34,27 @@ const CONTROL_ASSET: &str = "ViceBenchControl.asi";
 /// game. UPDATE THESE whenever a release ships new `.asi` builds
 /// (build-plugins.yml) — a stale pin fails the install with a clear message
 /// rather than silently installing the wrong bytes.
+///
+/// Reproducibility: both plugins build with `/Brepro` (see each build.bat)
+/// against a pinned ViceHook SDK commit, so rebuilding the same sources yields
+/// identical bytes. build-plugins.yml verifies the built hashes against these
+/// pins on every release/dispatch run and fails loudly on a mismatch, so drift
+/// is caught at build time instead of at install time.
+///
+/// Convergence caveat: after a build-flag or toolchain change (e.g. the first
+/// `/Brepro` build), the new release's hashes differ from the pins below until
+/// they are updated to the hashes the failed run prints. Until then, installs
+/// from that release fail the checksum check — a safe failure, never wrong
+/// bytes. Update the pins, then re-run build-plugins.yml (workflow_dispatch
+/// with `release_tag` set) to re-attach the release assets.
 const PINNED_SHA256: &[(&str, &str)] = &[
     (
         NATIVES_ASSET,
-        "6c84d7f932495198dad0ae3fa5165ef323fd0b02bd2672bb1e34c21bdf753984",
+        "cf17a0d0c14ebc2b0e190fb1132aa8c040f2cecde9e77ce0b385561f130e820f",
     ),
     (
         CONTROL_ASSET,
-        "ff73c1be27bf8a26af420fe0f703516d1932c58d223b4fe70557cec0a6e2cb8e",
+        "8c82747de0609b9edae682203b8311ff423c5800d186f8826d735308ef3c6e73",
     ),
 ];
 
