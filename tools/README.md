@@ -2,9 +2,10 @@
 
 Scripts that regenerate every committed image under `assets/screenshots/`, plus
 tooling for the vendored settings registries (on-demand drift check, automated
-re-sync, weekly CI) and for the app version (one-command bump across all six
-version spots). A clean clone can produce identical assets without any
-temp-dir leftovers.
+re-sync, weekly CI), the app version (one-command bump across all six version
+spots), and a dependency-free smoke test that launches the built app and checks
+it stays alive and opens its window. A clean clone can produce identical assets
+without any temp-dir leftovers.
 
 ## Prerequisites
 
@@ -12,11 +13,12 @@ temp-dir leftovers.
 2. **Dependencies** — run `npm install` inside `tools/` (single dependency: `puppeteer-core`).
 3. **Dev server** running at `http://localhost:5173` (`npm run dev` in `frontend/`); override with `BASE_URL`.
 
-Only the capture scripts need the above. The vendor-sync and version-bump
-scripts (`check-vendor-sync.mjs`, `sync-vendor.mjs`, `bump-version.mjs`, and
-their shared `vendor-sources.mjs`) are plain Node with no dependencies — they
-run straight from a clean clone with no `npm install`. `tools/`'s single
-dependency is `puppeteer-core`, used only by the capture scripts.
+Only the capture scripts need the above. The vendor-sync, version-bump, and
+smoke-test scripts (`check-vendor-sync.mjs`, `sync-vendor.mjs`, `bump-version.mjs`,
+`smoke-app.mjs`, and the vendor scripts' shared `vendor-sources.mjs`) are plain
+Node with no dependencies — they run straight from a clean clone with no
+`npm install`. `tools/`'s single dependency is `puppeteer-core`, used only by the
+capture scripts.
 
 ## Scripts
 
@@ -181,6 +183,29 @@ located (aborts before any write).
 
 `CHANGELOG.md` is deliberately **not** touched — the release date heading is a
 separate manual decision.
+
+## App smoke test
+
+`smoke-app.mjs` is a dependency-free end-to-end smoke check for the built app:
+it launches the executable, confirms it stays alive through a ~10-second settle
+window and opens its visible window, then kills the whole process tree and
+confirms it's gone. It's the quickest way to catch a build that crashes on
+startup or never creates its window — failures unit tests can't see.
+
+```powershell
+node tools/smoke-app.mjs                          # default: src-tauri/target/debug/vicebench.exe
+node tools/smoke-app.mjs path\to\vicebench.exe    # any build (release, a specific target)
+```
+
+Build the app first (`cargo build` in `src-tauri/` for the debug exe, or a full
+`cargo tauri build` / CI bundle for release). The harness needs no `npm install`
+and no Chrome — it only uses Node plus PowerShell's `Get-Process` to read the
+window handle, and `taskkill /T` to reap the process tree.
+
+Exit codes: `0` passed (alive + window, then killed cleanly); `1` a check failed
+(crashed before the settle window, never opened a window, or wouldn't die); `2`
+bad usage (the executable path is missing or not a file). It is not currently a
+CI step — run it locally after any build.
 
 ## Test coverage
 
