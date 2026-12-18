@@ -166,6 +166,7 @@ fn rehearsal_app(
         suite_active: false,
         hud_enabled: false,
         plugin_overlay_on: false,
+        plugin_install_in_flight: false,
         build_label: String::new(),
         driver_label: String::new(),
         history: Arc::new(Vec::new()),

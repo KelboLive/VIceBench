@@ -36,6 +36,15 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
                 MessageKind::Warn,
             );
             Plan::Busy
+        } else if guard.plugin_install_in_flight {
+            // A companion-plugin install is still writing its `.asi` files and
+            // config off the lock; starting now would let the config fill-in
+            // land mid-run and the run be scored against a half-installed layer.
+            guard.notify(
+                "A plugin install is in progress — wait for it to finish before starting.",
+                MessageKind::Warn,
+            );
+            Plan::Busy
         } else if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
             // A previous checkpoint's teleport is still running unlocked.
             // Preparing a second apply would let both plugin sequences
@@ -111,6 +120,15 @@ pub(crate) fn confirm_checkpoint_inner(app: &SharedApp) -> Result<AppState, Stri
         if a.checkpoint_apply_in_flight {
             a.notify(
                 "Still setting up the scene — give it a moment, then confirm.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        // Same in-flight guard as `request_start_benchmark`: a plugin install
+        // is still writing off the lock, so Confirm must not start a run yet.
+        if a.plugin_install_in_flight {
+            a.notify(
+                "A plugin install is in progress — wait for it to finish before starting.",
                 MessageKind::Warn,
             );
             return;

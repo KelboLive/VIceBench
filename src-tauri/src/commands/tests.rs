@@ -58,6 +58,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         suite_active: false,
         hud_enabled: false,
         plugin_overlay_on: false,
+        plugin_install_in_flight: false,
         build_label: String::new(),
         driver_label: String::new(),
         history: std::sync::Arc::new(Vec::new()),
@@ -531,6 +532,56 @@ fn start_recording_succeeds_once_no_replay_is_active() {
     start_recording_inner(&app).unwrap();
 
     assert!(app.lock().unwrap().input.is_recording());
+}
+
+// ── Plugin install in-flight gate ────────────────────────────────────────
+
+/// A companion-plugin install writes its `.asi` files and config OFF the lock,
+/// so the lock alone can't stop a benchmark from starting mid-install. The
+/// `plugin_install_in_flight` flag is what marks that window: Start must refuse
+/// while it's set, so a run can't be scored against a half-installed layer.
+#[test]
+fn request_start_benchmark_refuses_while_a_plugin_install_is_in_flight() {
+    let app = hermetic_app();
+    app.lock().unwrap().plugin_install_in_flight = true;
+
+    let state = request_start_benchmark_inner(&app).unwrap();
+
+    assert!(
+        app.lock().unwrap().active_run.is_none(),
+        "a benchmark must not start while a plugin install is in flight"
+    );
+    assert!(
+        state
+            .message
+            .is_some_and(|toast| toast.text.contains("plugin install")),
+        "the refused Start should explain the in-flight install"
+    );
+}
+
+/// The "Yes, Start" half of a checkpointed Start honours the same in-flight
+/// guard, and must leave the confirm gate armed so the user can confirm again
+/// once the install finishes.
+#[test]
+fn confirm_checkpoint_refuses_while_a_plugin_install_is_in_flight() {
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.checkpoint_confirm_pending = true;
+        guard.plugin_install_in_flight = true;
+    }
+
+    confirm_checkpoint_inner(&app).unwrap();
+
+    let guard = app.lock().unwrap();
+    assert!(
+        guard.active_run.is_none(),
+        "a benchmark must not start while a plugin install is in flight"
+    );
+    assert!(
+        guard.checkpoint_confirm_pending,
+        "the confirm gate must stay armed so it can be retried once the install ends"
+    );
 }
 
 // ── HUD ──────────────────────────────────────────────────────────────────

@@ -236,6 +236,12 @@ pub struct App {
     /// too so the Scenes tab's checkbox reflects its last-known state
     /// without needing to ask the plugin.
     pub plugin_overlay_on: bool,
+    /// True while a companion-plugin install is downloading + writing its
+    /// `.asi` files and filling in the config (the work runs OFF the lock, so
+    /// the flag — not the lock — is what marks the window). Benchmark starts
+    /// refuse while this is set, so a run can't begin (or a config fill-in
+    /// land) mid-install; cleared on every install exit path.
+    pub plugin_install_in_flight: bool,
 
     /// Optional free-text tag for the next saved run (e.g. "v0.4.0
     /// release", "shader-branch #214") — shown in History alongside
@@ -344,6 +350,7 @@ impl App {
             suite_active: false,
             hud_enabled: false,
             plugin_overlay_on: false,
+            plugin_install_in_flight: false,
             build_label: String::new(),
             driver_label: String::new(),
             history,
@@ -810,6 +817,7 @@ mod tests {
             suite_active: false,
             hud_enabled: false,
             plugin_overlay_on: false,
+            plugin_install_in_flight: false,
             build_label: String::new(),
             driver_label: String::new(),
             history: Arc::new(Vec::new()),

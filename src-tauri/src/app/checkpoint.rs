@@ -115,7 +115,9 @@ impl App {
         if !self.checkpoint_confirm_pending {
             return;
         }
-        if self.active_run.is_some() || self.input.is_playing() {
+        if self.active_run.is_some() || self.input.is_playing() || self.plugin_install_in_flight {
+            // A plugin install is still writing off the lock; defer the auto-start
+            // (the gate stays armed, so the next tick retries once it's done).
             return;
         }
         self.checkpoint_settle_until = None;

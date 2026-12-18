@@ -509,13 +509,17 @@ pub async fn install_companion_plugin(
     let plugin = crate::plugin_install::CompanionPlugin::parse(&plugin)
         .ok_or_else(|| format!("unknown companion plugin '{plugin}'"))?;
 
-    // Busy gate + game-dir detection, both under one short lock hold.
-    let (game_dir, busy) = extract(&app, |a| {
+    // Phase 1 (locked): busy gate + game-dir detection, under one short lock
+    // hold. The download + file write is real I/O, so it runs OFF the lock
+    // (phase 2) — a slow disk or network must not freeze telemetry and every
+    // other command (same discipline as `save_settings_inner`).
+    let (game_dir, busy) = {
+        let guard = crate::commands::lock_app(&app);
         (
-            crate::plugin_install::detect_game_dir(a).map(|(dir, _)| dir),
-            a.active_run.is_some() || a.input.is_playing(),
+            crate::plugin_install::detect_game_dir(&guard).map(|(dir, _)| dir),
+            guard.active_run.is_some() || guard.input.is_playing(),
         )
-    })?;
+    };
     if busy {
         return Err(
             "A benchmark or replay is running — install companion plugins once it finishes."
@@ -528,25 +532,55 @@ pub async fn install_companion_plugin(
                 .to_string(),
         );
     };
+    // Mark the install in-flight so a benchmark start (or a second install) is
+    // refused for the WHOLE install window, not just at check time. Every exit
+    // path below clears it, so it can never be left stuck.
+    {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = true;
+    }
 
-    // Network + file I/O off the main thread — the UI keeps responding.
+    // Phase 2 (UNLOCKED): network + file I/O — the UI keeps responding.
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         crate::plugin_install::install(plugin, &game_dir)
     })
-    .await
-    .map_err(|_| "the install task failed to start".to_string())?;
-    let outcome = outcome?;
+    .await;
 
-    // Apply the config fill-in under the lock, persist, notify, and hand the
-    // frontend a fresh state (its draft re-syncs from the new config).
-    mutate(&app, |a| {
+    // Phase 3 (locked): clear in-flight and, on success, apply the config
+    // fill-in and snapshot the filled-in config to persist OFF the lock.
+    let outcome = match outcome {
+        // The install task itself never started (runtime shutdown).
+        Err(_) => {
+            crate::commands::lock_app(&app).plugin_install_in_flight = false;
+            return Err("the install task failed to start".to_string());
+        }
+        // The install ran but reported a failure — leave the config untouched.
+        Ok(Err(e)) => {
+            crate::commands::lock_app(&app).plugin_install_in_flight = false;
+            return Err(e);
+        }
+        Ok(Ok(outcome)) => outcome,
+    };
+    let config_to_save = {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = false;
         if let Some(dir) = outcome.vicehook_plugin_dir {
-            a.config.vicehook_plugin_dir = Some(dir);
+            guard.config.vicehook_plugin_dir = Some(dir);
         }
         if let Some(dir) = outcome.kerosene_addon_dir {
-            a.config.kerosene_addon_dir = Some(dir);
+            guard.config.kerosene_addon_dir = Some(dir);
         }
-        if let Err(e) = a.config.save() {
+        guard.config.clone()
+    };
+
+    // Phase 4 (UNLOCKED): the blocking config write — off the lock like the
+    // ini/config saves in this file, so a slow disk can't freeze the app.
+    let save_result = config_to_save.save();
+
+    // Phase 5 (locked): notify the outcome and hand the frontend a fresh state
+    // (its draft re-syncs from the new config).
+    mutate(&app, |a| {
+        if let Err(e) = save_result {
             a.notify(e, MessageKind::Error);
         }
         a.notify(outcome.message, MessageKind::Info);
