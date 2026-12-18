@@ -1,8 +1,9 @@
 # ViceBench asset tooling
 
 Scripts that regenerate every committed image under `assets/screenshots/`, plus
-an on-demand check that the vendored settings registries haven't drifted from
-their upstream sources. A clean clone can produce identical assets without any
+tooling for the vendored settings registries (on-demand drift check, automated
+re-sync, weekly CI) and for the app version (one-command bump across all six
+version spots). A clean clone can produce identical assets without any
 temp-dir leftovers.
 
 ## Prerequisites
@@ -10,6 +11,12 @@ temp-dir leftovers.
 1. **Google Chrome** installed (default path `C:\Program Files\Google\Chrome\Application\chrome.exe`; override with `CHROME_PATH`).
 2. **Dependencies** — run `npm install` inside `tools/` (single dependency: `puppeteer-core`).
 3. **Dev server** running at `http://localhost:5173` (`npm run dev` in `frontend/`); override with `BASE_URL`.
+
+Only the capture scripts need the above. The vendor-sync and version-bump
+scripts (`check-vendor-sync.mjs`, `sync-vendor.mjs`, `bump-version.mjs`, and
+their shared `vendor-sources.mjs`) are plain Node with no dependencies — they
+run straight from a clean clone with no `npm install`. `tools/`'s single
+dependency is `puppeteer-core`, used only by the capture scripts.
 
 ## Scripts
 
@@ -60,7 +67,7 @@ social preview must be uploaded manually: repository **Settings → General →
 Social preview**. Re-run `capture-social.mjs` after any tagline/branding change,
 then upload the regenerated PNG.
 
-## Vendor sync check
+## Vendor sync
 
 `check-vendor-sync.mjs` compares the three hand-copied settings registries under
 `src-tauri/src/vendor/` against the upstream runner-repo files they were copied
@@ -72,8 +79,9 @@ provenance note at the top of each file and CRLF/LF line-ending differences.
 It reports added/removed lines as diff hunks and exits non-zero if any drift
 is found.
 
-The upstream repo slugs live in the `SOURCES` config map at the top of the
-script; they are best-effort identification, **not pinned provenance** — no
+The upstream repo slugs live in the `SOURCES` config map in `vendor-sources.mjs`
+(shared by this script and `sync-vendor.mjs`); they are best-effort
+identification, **not pinned provenance** — no
 upstream commit is recorded anywhere in ViceBench, so you supply the repo and
 ref (via CLI flags or by editing the map) each time you check.
 
@@ -90,8 +98,8 @@ arguments). Use `--max-hunks 0` to print every hunk; `--help` for the rest.
 **This is an on-demand check, not a CI-blocking gate.** Because the upstream
 commits aren't pinned, drift against a moving branch like `main` is expected
 over time and can't fail a build. Run it manually when you suspect an upstream
-registry changed; re-sync by re-copying the upstream file over the vendored
-one, then update that file's header note.
+registry changed; re-sync with `sync-vendor.mjs` below (or let the scheduled
+workflow do it).
 
 Two notes on the sources: the LARPCity copy intentionally drops the upstream
 `locale_tests` module, so its diff always shows removed lines at the end. And
@@ -100,3 +108,76 @@ mirrors it on a Gitea host at `git.larpcity.xyz`, which the config map points
 at via the `host` field, so that check works there. Gitea's `/raw/branch/` form
 only resolves branches — to compare against a tag or commit on that host, pass
 a full `--url` (e.g. `.../raw/commit/<sha>/...`).
+
+### Re-sync with `sync-vendor.mjs`
+
+`sync-vendor.mjs` performs the re-sync the check above only detects: it
+reconstructs each vendored file as `[existing ViceBench provenance //! note] +
+[upstream header block + body]`, applying the known deviations (LARPCity drops
+the trailing `locale_tests` module — stripped from the `#[cfg(test)]` line
+immediately preceding `mod locale_tests` through EOF). CRLF endings are
+preserved.
+
+It is a **dry run by default**: per registry it prints the +/- line counts and
+a short unified diff of what would change, and writes nothing. Pass `--apply`
+to write the reconstructed files.
+
+```powershell
+node tools/sync-vendor.mjs                                   # dry run, all three registries
+node tools/sync-vendor.mjs --only larp_settings_registry      # dry run, one registry
+node tools/sync-vendor.mjs --apply                            # write in place
+node tools/sync-vendor.mjs --apply --only settings_registry --only larp_more_better_settings_registry   # --only is repeatable
+node tools/sync-vendor.mjs --apply --out C:\temp\vendor       # write to a dir, not in place
+```
+
+Options: `--apply`, `--only NAME` (repeatable), `--out DIR` (with `--apply`,
+writes each reconstructed file into DIR by basename instead of overwriting it
+in place), `--max-hunks N` (default 5; `0` prints all), `--help`.
+
+Exit codes: `0` when the sync completed (or the dry run printed), `2` on any
+error — bad arguments, fetch failure, missing local file, or an aborted
+reconstruction. It refuses to write anything (exit 2, before any write) when
+the upstream header block isn't present verbatim at the end of the local
+leading `//!` block (the provenance/upstream boundary is no longer
+trustworthy) or when the `locale_tests` deviation marker is missing,
+ambiguous, or not preceded by `#[cfg(test)]` — those need manual review.
+
+### Scheduled workflow
+
+`.github/workflows/vendor-sync.yml` runs weekly (Mondays 12:00 UTC) plus
+manual `workflow_dispatch`, with two jobs:
+
+- **`vendor-sync`** — runs `check-vendor-sync.mjs`. A scheduled/visibility job,
+  **not a required PR check**: it never blocks merges, and a red run just means
+  someone needs to re-sync.
+- **`sync`** — runs `sync-vendor.mjs --apply`; if files changed, commits them to
+  the `vendor-sync/auto` branch, pushes, and opens (or updates) a PR titled
+  "Vendor: sync runner registries from upstream" against the default branch.
+  There is no auto-merge — CI on the PR is the gate.
+
+## Version bump
+
+`bump-version.mjs` sets the app version in every spot CI enforces to stay in
+sync (`build-app.yml`'s `version-sync` job verifies Cargo.toml, package.json
+and tauri.conf.json agree):
+
+```powershell
+node tools/bump-version.mjs 0.5.0
+```
+
+It updates six spots across five files — `src-tauri/Cargo.toml`,
+`src-tauri/Cargo.lock` (the `vicebench` package block), `frontend/package.json`,
+`frontend/package-lock.json` (top level **and** `packages[""]`), and
+`src-tauri/tauri.conf.json`. The argument is validated as `X.Y.Z` before
+anything is read; edits are surgical single-line replacements that preserve
+each file's CRLF endings and formatting; spots already at the target are left
+alone (idempotent). After writing, all six spots are re-read from disk and
+verified, and the script prints a per-spot summary ending with
+"All 6 spots in sync at X.Y.Z".
+
+Exit codes: `0` all six spots verified at the target; `1` verification failed
+after writing; `2` bad arguments, an invalid version, or a spot that can't be
+located (aborts before any write).
+
+`CHANGELOG.md` is deliberately **not** touched — the release date heading is a
+separate manual decision.
