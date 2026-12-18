@@ -163,9 +163,23 @@ pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> 
 }
 
 pub(crate) fn stop_benchmark_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
-        a.stop_benchmark(true);
-    })
+    // Phase 1 (locked): take the finished run and snapshot what the save needs.
+    let pending = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        guard.stop_benchmark(true)
+    };
+    // Phase 2 (UNLOCKED): the blocking save — the git/exe-hash probe, the
+    // config reads, and the file writes. Telemetry keeps streaming and every
+    // other command stays responsive while a ~100 MB executable is hashed.
+    // Phase 3 (locked): publish the outcome (toast, last-finished-run, History,
+    // suite advance) — same three-phase split as `request_start_benchmark`.
+    match pending {
+        None => snapshot_only(app),
+        Some(pending) => {
+            let (record, result) = pending.save();
+            mutate(app, |a| a.publish_run_save(record, result))
+        }
+    }
 }
 
 #[tauri::command]

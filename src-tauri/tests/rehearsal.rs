@@ -328,7 +328,13 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
             app.config.benchmark_duration_s,
             app.message
         );
-        app.poll_monitor();
+        // Same three-phase handling the telemetry thread uses: poll, complete
+        // the auto-stop's pending save off the lock, then publish it.
+        let (_, run_save) = app.poll_monitor();
+        if let Some(run_save) = run_save {
+            let (record, result) = run_save.save();
+            app.publish_run_save(record, result);
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
     let record = app.last_finished_run.clone().expect("a finished run");
@@ -430,7 +436,11 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
         .is_none_or(|r| r.ab_test_id.is_none())
     {
         assert!(Instant::now() < deadline, "the tagged run never finished");
-        app.poll_monitor();
+        let (_, run_save) = app.poll_monitor();
+        if let Some(run_save) = run_save {
+            let (record, result) = run_save.save();
+            app.publish_run_save(record, result);
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
     let tagged = app.last_finished_run.clone().expect("the tagged run");

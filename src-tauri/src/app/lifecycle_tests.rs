@@ -542,8 +542,10 @@ fn cancel_suite_discards_the_queue_and_stops_an_unsaved_run() {
     );
 }
 
-/// Stopping a run with frame data saves it to the store, stamps it as the last
-/// finished run, refreshes History, and — mid-suite — advances to completion.
+/// Stopping a run with frame data hands back a pending save (phase 1, locked),
+/// which — completed off the lock (phase 2) and published (phase 3) — stamps it
+/// as the last finished run, refreshes History, and — mid-suite — advances to
+/// completion.
 #[test]
 fn stop_benchmark_saves_the_run_and_completes_the_suite() {
     let mut app = epoch_app();
@@ -554,7 +556,25 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
     app.suite_active = true;
     app.suite_queue.clear();
 
-    app.stop_benchmark(true);
+    // Phase 1 (locked): the run is taken and the save handed back pending —
+    // nothing is written to the store yet, and the suite has not advanced.
+    let pending = app.stop_benchmark(true);
+    assert!(
+        pending.is_some(),
+        "a finished run with samples should hand back a pending save"
+    );
+    assert!(app.active_run.is_none());
+    assert!(
+        app.suite_active,
+        "the suite must not advance until the save is published"
+    );
+
+    // Phase 2 (unlocked): the blocking save.
+    let (record, result) = pending.unwrap().save();
+    assert!(result.is_ok(), "the run should save: {result:?}");
+
+    // Phase 3 (locked): publish the outcome.
+    app.publish_run_save(record, result);
 
     assert!(app.last_finished_run.is_some());
     assert_eq!(app.history.len(), 1);
@@ -564,6 +584,59 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
         app.message
             .as_ref()
             .is_some_and(|(text, _, _)| text.contains("Reference suite complete")),
+        "the suite should complete once the queue drains"
+    );
+}
+
+/// The run-save deferral: phase 1 (locked) must NOT touch the store or advance
+/// the suite — the blocking save (exe hash / git probe / file writes) is deferred
+/// to phase 2 (unlocked) and published in phase 3 (locked). This is the property
+/// the three-phase split exists for: the global lock is released while the heavy
+/// work runs, so telemetry and commands keep flowing.
+///
+/// Pre-fix this test would fail: the old `stop_benchmark(true)` saved inline
+/// (run.json existed immediately) and advanced the suite immediately. Post-fix,
+/// nothing is written until `pending.save()` + `publish_run_save`.
+#[test]
+fn stop_benchmark_defers_the_save_until_published() {
+    let mut app = epoch_app();
+    let store = temp_run_store();
+    app.run_store = store.clone();
+    app.active_run = Some(running_run("Mayhem", vec![sample(0), sample(1000)]));
+    app.suite_active = true;
+    app.suite_queue.clear();
+
+    // Phase 1 (locked): the run is taken, but nothing is written and the suite
+    // has not advanced.
+    let pending = app.stop_benchmark(true);
+    assert!(
+        pending.is_some(),
+        "a finished run with samples should hand back a pending save"
+    );
+    assert!(
+        app.run_store.list().is_empty(),
+        "phase 1 must not write to the store — the save is deferred"
+    );
+    assert!(
+        app.suite_active,
+        "the suite must not advance until the save is published"
+    );
+    assert!(app.last_finished_run.is_none());
+
+    // Phase 2 (unlocked): the blocking save.
+    let (record, result) = pending.unwrap().save();
+    assert!(result.is_ok(), "the run should save: {result:?}");
+    assert!(
+        !app.run_store.list().is_empty(),
+        "phase 2 must write the run to the store"
+    );
+
+    // Phase 3 (locked): publish the outcome.
+    app.publish_run_save(record, result);
+    assert!(app.last_finished_run.is_some());
+    assert_eq!(app.history.len(), 1);
+    assert!(
+        !app.suite_active,
         "the suite should complete once the queue drains"
     );
 }
