@@ -25,7 +25,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::tests::{checkpointed_epoch_app, epoch_app};
-use super::{ActiveRun, App, MessageKind};
+use super::{ActiveRun, App};
 use crate::input_macro::{Macro, SceneState};
 use crate::metrics::{HitchDetector, Snapshot};
 use crate::run_record::RunStore;
@@ -153,27 +153,9 @@ fn checkpoint_gate_race_confirm_refused_then_cancel_drops_the_result() {
     let confirm_b2 = Arc::clone(&b2);
     let confirm = thread::spawn(move || {
         confirm_b1.wait();
-        let mut guard = confirm_app.lock().unwrap();
-        // Mirror `confirm_checkpoint`'s guards, in the command's order.
-        if guard.active_run.is_some() || guard.input.is_playing() {
-            guard.notify(
-                "A benchmark or replay is already running — let it finish first.",
-                MessageKind::Warn,
-            );
-        } else if !guard.checkpoint_confirm_pending {
-            // Stale or double click — a no-op.
-        } else if guard.checkpoint_apply_in_flight {
-            guard.notify(
-                "Still setting up the scene — give it a moment, then confirm.",
-                MessageKind::Warn,
-            );
-        } else {
-            guard.checkpoint_confirm_pending = false;
-            guard.checkpoint_settle_until = None;
-            guard.start_benchmark();
-            guard.fail_suite_if_start_failed();
-        }
-        drop(guard);
+        // The real command, not a mirror of its guards — if the command's
+        // logic changes, this test follows it instead of drifting silently.
+        let _ = crate::commands::confirm_checkpoint_inner(&confirm_app);
         confirm_b2.wait();
     });
 
@@ -182,17 +164,8 @@ fn checkpoint_gate_race_confirm_refused_then_cancel_drops_the_result() {
     let cancel_b3 = Arc::clone(&b3);
     let cancel = thread::spawn(move || {
         cancel_b2.wait();
-        let mut guard = cancel_app.lock().unwrap();
-        // Mirror `cancel_checkpoint`'s epoch bump and cleanup.
-        guard.checkpoint_gen += 1;
-        guard.pending_checkpoint_apply = None;
-        guard.checkpoint_settle_until = None;
-        if guard.suite_active {
-            guard.cancel_suite();
-        } else {
-            guard.checkpoint_confirm_pending = false;
-        }
-        drop(guard);
+        // The real command, not a mirror of its epoch bump and cleanup.
+        let _ = crate::commands::cancel_checkpoint_inner(&cancel_app);
         cancel_b3.wait();
     });
 
@@ -278,8 +251,8 @@ fn double_start_supersession_under_concurrent_prepares() {
 
 /// A Confirm click landing during a verified apply's settle window starts the
 /// run immediately and drops the deadline, so the telemetry thread's auto-start
-/// can't fire a second time. Mirrors `confirm_checkpoint` under a barrier that
-/// pins the settle window as armed before the confirm lands.
+/// can't fire a second time. Calls the real `confirm_checkpoint` under a
+/// barrier that pins the settle window as armed before the confirm lands.
 #[test]
 fn confirm_during_the_settle_window_starts_now_and_drops_the_deadline() {
     let app = Arc::new(Mutex::new(checkpointed_epoch_app()));
@@ -302,36 +275,17 @@ fn confirm_during_the_settle_window_starts_now_and_drops_the_deadline() {
         a_b.wait();
     });
 
-    // Thread B: wait for the settle window, then confirm (mirror the command).
+    // Thread B: wait for the settle window, then confirm through the real
+    // command — not a mirror of its guards.
     let b_app = Arc::clone(&app);
     let b_b = Arc::clone(&b);
     let confirm = thread::spawn(move || {
         b_b.wait();
-        let mut guard = b_app.lock().unwrap();
         // Push the deadline into the past so it's due — a stray confirm now
         // starts immediately instead of waiting out the window.
-        guard.checkpoint_settle_until = Some(Instant::now() - Duration::from_secs(1));
-        if guard.active_run.is_some() || guard.input.is_playing() {
-            guard.notify(
-                "A benchmark or replay is already running — let it finish first.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        if !guard.checkpoint_confirm_pending {
-            return;
-        }
-        if guard.checkpoint_apply_in_flight {
-            guard.notify(
-                "Still setting up the scene — give it a moment, then confirm.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        guard.checkpoint_confirm_pending = false;
-        guard.checkpoint_settle_until = None;
-        guard.start_benchmark();
-        guard.fail_suite_if_start_failed();
+        b_app.lock().unwrap().checkpoint_settle_until =
+            Some(Instant::now() - Duration::from_secs(1));
+        let _ = crate::commands::confirm_checkpoint_inner(&b_app);
     });
 
     arm.join().unwrap();
