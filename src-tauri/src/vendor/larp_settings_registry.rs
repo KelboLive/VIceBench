@@ -81,9 +81,10 @@ pub enum Target {
     /// Opt-in NVAPI CPU-Visible VRAM (CVV) for NVIDIA GPUs with Resizable BAR /
     /// expanded BAR1 (> 256 MiB) when D3D12 `GPU_UPLOAD` is unavailable: 0 off, 1 on.
     NvapiCvv,
-    /// The title's first-person view (`larp_hle::firstperson`): 0 off,
-    /// 1 on.
-    FirstPerson,
+    /// Whether first-person view is available on foot.
+    FirstPersonOnFoot,
+    /// Whether first-person view is available in vehicles.
+    FirstPersonVehicle,
     /// The title's vignette (`larp_hle::screenfx`): 0 left out, 1 as the
     /// title draws it.
     Vignette,
@@ -134,7 +135,7 @@ impl Target {
             Target::TextureDetail => Some("full"),
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
-            Target::FirstPerson => Some("off"),
+            Target::FirstPersonOnFoot | Target::FirstPersonVehicle => Some("on"),
             Target::Vignette | Target::FilmGrain | Target::LensFlares => Some("on"),
             Target::Fov(_) => Some("the title's own"),
             Target::WeatherFix => Some("off"),
@@ -163,7 +164,7 @@ impl Target {
             | Target::TextureDetail
             | Target::WeatherFix
             | Target::NvapiCvv
-            | Target::FirstPerson
+            | Target::FirstPersonOnFoot | Target::FirstPersonVehicle
             | Target::Vignette
             | Target::FilmGrain
             | Target::LensFlares
@@ -497,7 +498,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "ray_reconstruction",
         page: Page::Picture,
-        label: "Ray reconstruction",
+        label: "Ray Reconstruction",
         about: "Denoises ray-traced lighting with NVIDIA DLSS Ray Reconstruction while upscaling. Needs an RTX card, DLSS as the upscaler, and the Ray Reconstruction runtime (nvngx_dlssd.dll); otherwise the normal upscaler is used.",
         target: Target::RayReconstruction,
         choices: SWITCH,
@@ -667,14 +668,24 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_CVV"),
     },
     Setting {
-        key: "first_person",
+        key: "first_person_on_foot",
         page: Page::Picture,
-        label: "First-person view",
-        about: "The view from the character's eyes, on foot and driving. F7 and the title's camera prompt switch it too. Game build 1.0.2.1 only.",
-        target: Target::FirstPerson,
+        label: "Allow first-person on foot",
+        about: "Allow switching to first-person while controlling the character on foot. F7 and the title's camera prompt switch the active view when enabled. Game build 1.0.2.1 only.",
+        target: Target::FirstPersonOnFoot,
         choices: SWITCH,
         when: When::Now,
-        env: Some("LARP_FIRST_PERSON"),
+        env: None,
+    },
+    Setting {
+        key: "first_person_vehicle",
+        page: Page::Picture,
+        label: "Allow first-person in vehicles",
+        about: "Allow switching to first-person while in a vehicle. F7 and the title's camera prompt switch the active view when enabled. Game build 1.0.2.1 only.",
+        target: Target::FirstPersonVehicle,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
     },
     fov("fov_third_on_foot", "FOV: third person, on foot", "Width of the view behind the character on foot, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only. The number is exact for the title's normal view; where its camera is wider or tighter, so is yours.", FovView::ThirdOnFoot),
     fov("fov_third_vehicle", "FOV: third person, vehicle", "Width of the view behind a vehicle you are in, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only. The number is exact for the title's normal view; where its camera is wider or tighter, so is yours.", FovView::ThirdVehicle),
@@ -1075,5 +1086,4 @@ mod renamed_tests {
         }
     }
 }
-
 

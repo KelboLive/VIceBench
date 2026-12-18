@@ -36,7 +36,7 @@
         {
           "about": "Denoises ray-traced lighting with NVIDIA DLSS Ray Reconstruction while upscaling. Needs an RTX card, DLSS as the upscaler, and the Ray Reconstruction runtime (nvngx_dlssd.dll); otherwise the normal upscaler is used.",
           "key": "ray_reconstruction",
-          "label": "Ray reconstruction"
+          "label": "Ray Reconstruction"
         },
         {
           "about": "Experimental radar placement on native ultrawide output.",
@@ -104,9 +104,14 @@
           "label": "NVAPI CPU-Visible VRAM (CVV)"
         },
         {
-          "about": "The view from the character's eyes, on foot and driving. F7 and the title's camera prompt switch it too. Game build 1.0.2.1 only.",
-          "key": "first_person",
-          "label": "First-person view"
+          "about": "Allow switching to first-person while controlling the character on foot. F7 and the title's camera prompt switch the active view when enabled. Game build 1.0.2.1 only.",
+          "key": "first_person_on_foot",
+          "label": "Allow first-person on foot"
+        },
+        {
+          "about": "Allow switching to first-person while in a vehicle. F7 and the title's camera prompt switch the active view when enabled. Game build 1.0.2.1 only.",
+          "key": "first_person_vehicle",
+          "label": "Allow first-person in vehicles"
         },
         {
           "about": "Width of the view behind the character on foot, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only. The number is exact for the title's normal view; where its camera is wider or tighter, so is yours.",
@@ -1306,17 +1311,17 @@
         {
           "about": "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
           "key": "ray_reconstruction",
-          "label": "Ray reconstruction"
+          "label": "Ray Reconstruction"
         },
         {
           "about": "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
           "key": "neural_rendering",
-          "label": "Neural rendering (DLSS 5)"
+          "label": "Neural Rendering (DLSS 5)"
         },
         {
           "about": "Sets the model resolution. Lower settings reduce GPU work and fine detail. The display resolution stays the same.",
           "key": "neural_rendering_scale",
-          "label": "Neural rendering resolution"
+          "label": "Neural Rendering resolution"
         },
         {
           "about": "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
@@ -1336,12 +1341,12 @@
         {
           "about": "Experimental. Warps the 3D view to your aim. RTX, nvngx_latewarp.dll and an upscaler. Alone or with DLSS FG, not FSR/XeSS FG. Off by default.",
           "key": "frame_warp",
-          "label": "Reflex 2 frame warp"
+          "label": "Reflex 2 Frame Warp"
         },
         {
           "about": "Degrees Frame Warp may turn a frame (less in 3rd person, vehicles, low FPS). Above 1.9 leaves NGX's cleanest kernel: more edge smear.",
           "key": "frame_warp_reach",
-          "label": "Frame warp reach"
+          "label": "Frame Warp reach"
         },
         {
           "about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
@@ -1436,7 +1441,7 @@
         {
           "about": "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.",
           "key": "rain_fix",
-          "label": "Rain fix override (F10)"
+          "label": "Rain Fix override (F10)"
         },
         {
           "about": "Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.",
@@ -1446,7 +1451,27 @@
         {
           "about": "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
           "key": "perf_alerts",
-          "label": "Perf alerts"
+          "label": "Perf Alerts"
+        },
+        {
+          "about": "Controller only. Below 100%, a full push reduces movement and steering.",
+          "key": "left_stick_sensitivity",
+          "label": "Left stick sensitivity"
+        },
+        {
+          "about": "Controller only. Quadratic softens small moves and keeps the full push.",
+          "key": "left_stick_curve",
+          "label": "Left stick curve"
+        },
+        {
+          "about": "Controller only. Below 100%, a full push turns the camera more slowly.",
+          "key": "right_stick_sensitivity",
+          "label": "Right stick sensitivity"
+        },
+        {
+          "about": "Controller only. Quadratic softens small moves and keeps the full push.",
+          "key": "right_stick_curve",
+          "label": "Right stick curve"
         },
         {
           "about": "A frame rate the title keeps beside the cap; no reader of it was found.",

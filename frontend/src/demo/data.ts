@@ -546,7 +546,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   },
   {
     key: 'perf_alerts',
-    label: 'Perf alerts',
+    label: 'Perf Alerts',
     about: 'Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.',
     page: 'picture',
     choices: [
