@@ -1,0 +1,621 @@
+//! Multi-threaded integration tests for the run lifecycle state machine.
+//!
+//! The single-threaded tests in `super::tests` pin each transition in
+//! isolation. These exercise the same transitions the way the running app
+//! drives them — several OS threads mutating one `App` behind a single
+//! mutex, with `std::sync::Barrier` pinning the interleaving of the races
+//! that actually matter:
+//!
+//! - the checkpoint gate under a finish / confirm / cancel storm: the epoch
+//!   counter must drop a result whose checkpoint was backed out of or
+//!   superseded mid-round-trip, and the in-flight marker must always clear;
+//! - a double Start landing concurrently: only the latest attempt's outcome
+//!   may record;
+//! - suite progression (queue → checkpoint gate → settle → auto-start →
+//!   give-up / skip / cancel) and the run-save path that completes a suite;
+//! - recording status transitions and the engine's double-start guard;
+//! - concurrent mutations under the lock: no panic, no poison, and the
+//!   checkpoint epoch counter still equals the number of bumps that happened.
+//!
+//! The monitor is never attached in a test binary (`ProcessWatch::new` sets
+//! no pid and `start_benchmark` never polls before checking `is_attached`),
+//! so `start_benchmark` notifies "No process named … found yet" and creates
+//! no run — these tests assert the state transitions, not a scored run.
+
+#![allow(clippy::unwrap_used)]
+
+use super::tests::{checkpointed_epoch_app, epoch_app};
+use super::{ActiveRun, App, MessageKind};
+use crate::input_macro::{Macro, SceneState};
+use crate::metrics::{HitchDetector, Snapshot};
+use crate::run_record::RunStore;
+use crate::scene_templates::SCENE_TEMPLATES;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+// ── Helpers ──────────────────────────────────────────────────────────────
+
+/// An `App` with all three reference-suite scene names saved, the first one
+/// carrying a starting checkpoint and a captured scene state — the minimum
+/// for `queue_reference_suite` to queue all three and for the suite's
+/// checkpointed advance path to prepare a plugin plan.
+fn suite_app() -> App {
+    let mut app = checkpointed_epoch_app();
+    let mut scenes: Vec<(PathBuf, Macro)> = Vec::new();
+    for (i, tpl) in SCENE_TEMPLATES.iter().enumerate() {
+        let mut scene = Macro {
+            name: tpl.name.to_string(),
+            ..Default::default()
+        };
+        if i == 0 {
+            // The first scene declares a checkpoint + captured state, so the
+            // suite's advance arms the gate instead of starting blind.
+            scene.starting_checkpoint = "Highway bookmark".to_string();
+            scene.scene_state = Some(SceneState::default());
+        }
+        scenes.push((PathBuf::from(format!("scene-{i}.vmacro.json")), scene));
+    }
+    app.scenes = scenes;
+    app.selected_scene = Some(0);
+    app
+}
+
+/// An `ActiveRun` as if it had been running since now with the given samples.
+/// The private `hitch_detector` field is reachable from this module because
+/// it's a child of `app`.
+fn running_run(scene_name: &str, samples: Vec<Snapshot>) -> ActiveRun {
+    ActiveRun {
+        scene_name: scene_name.to_string(),
+        scene_starting_checkpoint: String::new(),
+        scene_requires_mods: Vec::new(),
+        scene_macro_hash: "0".repeat(64),
+        runner: None,
+        started_at: Instant::now(),
+        target_duration: Duration::from_secs(120),
+        samples,
+        hitches: Vec::new(),
+        hitch_detector: HitchDetector::new(33.3, 2.0),
+    }
+}
+
+fn sample(t_ms: u64) -> Snapshot {
+    Snapshot {
+        t_ms,
+        fps: 80.0,
+        frame_ms: 12.5,
+        cpu_process_percent: 25.5,
+        cpu_system_percent: 12.75,
+        ram_process_mb: 2048.5,
+        ram_system_used_mb: 16384.25,
+        vram_used_mb: 4096.5,
+    }
+}
+
+/// A `RunStore` rooted in a unique temp dir, so the run-save path writes real
+/// files without colliding with other tests or the repo.
+fn temp_run_store() -> RunStore {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    RunStore::new(
+        std::env::temp_dir().join(format!("vicebench-lifecycle-{}-{n}", std::process::id())),
+    )
+}
+
+// ── Checkpoint gate races (finish vs confirm vs cancel) ──────────────────
+
+/// The three-way race the command surface has to survive: a checkpointed
+/// Start's unlocked plugin round-trip (prepare → finish) landing against a
+/// Confirm click and a Cancel click at the same time. Barriers pin the
+/// interleaving so the outcome is deterministic:
+///
+/// 1. The Start thread prepares under the lock and marks the teleport in
+///    flight (exactly what `request_start_benchmark` does).
+/// 2. The Confirm click lands while the teleport is still in flight — it must
+///    be refused, not start a run the teleport would corrupt mid-flight.
+/// 3. Cancel lands: bumps the epoch, drops the pending plan, disarms the gate.
+/// 4. The round-trip returns and `checkpoint_finish` sees a stale epoch — the
+///    result is dropped, but the in-flight marker still clears.
+#[test]
+fn checkpoint_gate_race_confirm_refused_then_cancel_drops_the_result() {
+    let app = Arc::new(Mutex::new(checkpointed_epoch_app()));
+    // b1 pairs the Start's prepare with the Confirm click; b2 pairs the
+    // Confirm click with Cancel; b3 pairs Cancel with the Start's finish.
+    // Chaining them pins: prepare → confirm → cancel → finish.
+    let b1 = Arc::new(Barrier::new(2));
+    let b2 = Arc::new(Barrier::new(2));
+    let b3 = Arc::new(Barrier::new(2));
+
+    let start_app = Arc::clone(&app);
+    let start_b1 = Arc::clone(&b1);
+    let start_b3 = Arc::clone(&b3);
+    let start = thread::spawn(move || {
+        let apply = {
+            let mut guard = start_app.lock().unwrap();
+            let apply = guard
+                .checkpoint_prepare()
+                .expect("scene has captured state and a plugin folder");
+            guard.checkpoint_apply_in_flight = true;
+            apply
+        };
+        start_b1.wait(); // Confirm lands while the teleport is in flight.
+        // The blocking plugin round-trip happens here with the lock released;
+        // nothing to do in a test — the Cancel barrier stands in for its latency.
+        start_b3.wait(); // Cancel's bump landed; now the round-trip returns.
+        let mut guard = start_app.lock().unwrap();
+        guard.checkpoint_finish(apply.epoch, Ok(()));
+    });
+
+    let confirm_app = Arc::clone(&app);
+    let confirm_b1 = Arc::clone(&b1);
+    let confirm_b2 = Arc::clone(&b2);
+    let confirm = thread::spawn(move || {
+        confirm_b1.wait();
+        let mut guard = confirm_app.lock().unwrap();
+        // Mirror `confirm_checkpoint`'s guards, in the command's order.
+        if guard.active_run.is_some() || guard.input.is_playing() {
+            guard.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+        } else if !guard.checkpoint_confirm_pending {
+            // Stale or double click — a no-op.
+        } else if guard.checkpoint_apply_in_flight {
+            guard.notify(
+                "Still setting up the scene — give it a moment, then confirm.",
+                MessageKind::Warn,
+            );
+        } else {
+            guard.checkpoint_confirm_pending = false;
+            guard.checkpoint_settle_until = None;
+            guard.start_benchmark();
+            guard.fail_suite_if_start_failed();
+        }
+        drop(guard);
+        confirm_b2.wait();
+    });
+
+    let cancel_app = Arc::clone(&app);
+    let cancel_b2 = Arc::clone(&b2);
+    let cancel_b3 = Arc::clone(&b3);
+    let cancel = thread::spawn(move || {
+        cancel_b2.wait();
+        let mut guard = cancel_app.lock().unwrap();
+        // Mirror `cancel_checkpoint`'s epoch bump and cleanup.
+        guard.checkpoint_gen += 1;
+        guard.pending_checkpoint_apply = None;
+        guard.checkpoint_settle_until = None;
+        if guard.suite_active {
+            guard.cancel_suite();
+        } else {
+            guard.checkpoint_confirm_pending = false;
+        }
+        drop(guard);
+        cancel_b3.wait();
+    });
+
+    start.join().unwrap();
+    confirm.join().unwrap();
+    cancel.join().unwrap();
+
+    let guard = app.lock().unwrap();
+    // The Confirm click was refused mid-teleport — its warning is the last
+    // message (cancel and the stale finish notify nothing).
+    assert!(
+        guard
+            .message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("Still setting up")),
+        "confirm should have been refused while the teleport was in flight"
+    );
+    // The stale result was dropped, but the in-flight marker still cleared.
+    assert!(guard.scene_state_auto_apply_result.is_none());
+    assert!(!guard.checkpoint_apply_in_flight);
+    // Cancel disarmed the gate and cleared any settle window.
+    assert!(!guard.checkpoint_confirm_pending);
+    assert!(guard.checkpoint_settle_until.is_none());
+}
+
+/// A double Start (two prepares landing concurrently, each carrying its own
+/// epoch): even when the two unlocked round-trips complete out of order, the
+/// superseded attempt's result is dropped — only the latest epoch records.
+#[test]
+fn double_start_supersession_under_concurrent_prepares() {
+    let app = Arc::new(Mutex::new(checkpointed_epoch_app()));
+    let epochs = Arc::new(Mutex::new(Vec::new()));
+    // b_pre: both prepares landed. b_fresh: the latest attempt's finish landed.
+    let b_pre = Arc::new(Barrier::new(2));
+    let b_fresh = Arc::new(Barrier::new(2));
+
+    let handles: Vec<_> = (0..2)
+        .map(|_| {
+            let app = Arc::clone(&app);
+            let epochs = Arc::clone(&epochs);
+            let b_pre = Arc::clone(&b_pre);
+            let b_fresh = Arc::clone(&b_fresh);
+            thread::spawn(move || {
+                let apply = {
+                    let mut guard = app.lock().unwrap();
+                    let apply = guard
+                        .checkpoint_prepare()
+                        .expect("scene has captured state and a plugin folder");
+                    guard.checkpoint_apply_in_flight = true;
+                    apply
+                };
+                epochs.lock().unwrap().push(apply.epoch);
+                b_pre.wait(); // Both prepares landed; epochs are now visible.
+                let latest = *epochs.lock().unwrap().iter().max().unwrap();
+                if apply.epoch == latest {
+                    // The fresh attempt lands first, then releases the stale one.
+                    let mut guard = app.lock().unwrap();
+                    guard.checkpoint_finish(apply.epoch, Ok(()));
+                    b_fresh.wait();
+                } else {
+                    // The superseded attempt waits for the fresh finish, then
+                    // lands — its stale result is dropped.
+                    b_fresh.wait();
+                    let mut guard = app.lock().unwrap();
+                    guard.checkpoint_finish(apply.epoch, Err("stale".to_string()));
+                }
+            })
+        })
+        .collect();
+
+    for handle in handles {
+        handle.join().unwrap();
+    }
+
+    let guard = app.lock().unwrap();
+    // Only the latest attempt's verified landing recorded (and armed settle).
+    assert!(matches!(guard.scene_state_auto_apply_result, Some(Ok(()))));
+    assert!(guard.checkpoint_settle_until.is_some());
+    assert!(!guard.checkpoint_apply_in_flight);
+    let max = *epochs.lock().unwrap().iter().max().unwrap();
+    assert_eq!(guard.checkpoint_gen, max);
+}
+
+/// A Confirm click landing during a verified apply's settle window starts the
+/// run immediately and drops the deadline, so the telemetry thread's auto-start
+/// can't fire a second time. Mirrors `confirm_checkpoint` under a barrier that
+/// pins the settle window as armed before the confirm lands.
+#[test]
+fn confirm_during_the_settle_window_starts_now_and_drops_the_deadline() {
+    let app = Arc::new(Mutex::new(checkpointed_epoch_app()));
+    let b = Arc::new(Barrier::new(2));
+
+    // Thread A: prepare + a verified finish → arms the settle window, then
+    // signals B so the confirm is guaranteed to land after the window exists.
+    let a_app = Arc::clone(&app);
+    let a_b = Arc::clone(&b);
+    let arm = thread::spawn(move || {
+        let apply = {
+            let mut guard = a_app.lock().unwrap();
+            guard
+                .checkpoint_prepare()
+                .expect("scene has captured state and a plugin folder")
+        };
+        let mut guard = a_app.lock().unwrap();
+        guard.checkpoint_finish(apply.epoch, Ok(()));
+        drop(guard);
+        a_b.wait();
+    });
+
+    // Thread B: wait for the settle window, then confirm (mirror the command).
+    let b_app = Arc::clone(&app);
+    let b_b = Arc::clone(&b);
+    let confirm = thread::spawn(move || {
+        b_b.wait();
+        let mut guard = b_app.lock().unwrap();
+        // Push the deadline into the past so it's due — a stray confirm now
+        // starts immediately instead of waiting out the window.
+        guard.checkpoint_settle_until = Some(Instant::now() - Duration::from_secs(1));
+        if guard.active_run.is_some() || guard.input.is_playing() {
+            guard.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        if !guard.checkpoint_confirm_pending {
+            return;
+        }
+        if guard.checkpoint_apply_in_flight {
+            guard.notify(
+                "Still setting up the scene — give it a moment, then confirm.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        guard.checkpoint_confirm_pending = false;
+        guard.checkpoint_settle_until = None;
+        guard.start_benchmark();
+        guard.fail_suite_if_start_failed();
+    });
+
+    arm.join().unwrap();
+    confirm.join().unwrap();
+
+    let guard = app.lock().unwrap();
+    // Confirm disarmed the gate and dropped the deadline — no double-start.
+    assert!(!guard.checkpoint_confirm_pending);
+    assert!(guard.checkpoint_settle_until.is_none());
+    // The monitor isn't attached, so the start created no run.
+    assert!(guard.active_run.is_none());
+}
+
+// ── Suite progression ────────────────────────────────────────────────────
+
+/// The full checkpointed suite progression: queue → first scene arms the
+/// gate (with a prepared plugin plan) → a verified apply arms the settle
+/// window → the window expires into an auto-start. The monitor isn't attached,
+/// so the start fails and the suite gives up rather than spinning.
+#[test]
+fn suite_progression_checkpointed_scene_arms_the_gate_then_settle_gives_up() {
+    let mut app = suite_app();
+    app.queue_reference_suite();
+
+    // The first scene armed the gate instead of starting blind.
+    assert!(app.suite_active);
+    assert_eq!(app.suite_queue.len(), 2);
+    assert_eq!(app.selected_scene, Some(0));
+    assert!(app.checkpoint_confirm_pending);
+    let apply = app
+        .pending_checkpoint_apply
+        .take()
+        .expect("the suite prepared a plugin plan for the checkpointed scene");
+
+    // The telemetry thread applies it with the lock released, then re-locks.
+    app.checkpoint_finish(apply.epoch, Ok(()));
+    assert!(app.checkpoint_settle_until.is_some());
+
+    // The settle window expires → auto-start. The start fails (monitor not
+    // attached), so the suite gives up instead of burning its remaining scenes.
+    app.checkpoint_settle_until = Some(Instant::now() - Duration::from_secs(1));
+    app.settle_complete_start();
+    assert!(!app.checkpoint_confirm_pending);
+    assert!(app.checkpoint_settle_until.is_none());
+    assert!(!app.suite_active);
+    assert!(app.suite_queue.is_empty());
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("No process named")),
+        "the failed start should explain why no run began"
+    );
+}
+
+/// A scene deleted mid-suite is skipped (with a warning) and the suite moves
+/// to the next queued scene. The survivor here declares a checkpoint, so the
+/// advance arms the gate and returns WITHOUT starting — which keeps the skip
+/// warning as the last message instead of overwriting it with a start toast.
+#[test]
+fn suite_skips_a_scene_deleted_mid_suite() {
+    let mut app = checkpointed_epoch_app();
+    // A single surviving scene ("Mayhem") that declares a checkpoint, so
+    // advancing to it arms the gate rather than starting (and clobbering the
+    // skip warning asserted below).
+    let mayhem = Macro {
+        name: "Mayhem".to_string(),
+        starting_checkpoint: "Bookmark".to_string(),
+        scene_state: Some(SceneState::default()),
+        ..Default::default()
+    };
+    app.scenes = vec![(PathBuf::from("mayhem.vmacro.json"), mayhem)];
+    app.selected_scene = None;
+    // Queue a deleted name first, then the surviving one.
+    app.suite_queue
+        .push_back("Fast Highway Driving".to_string()); // deleted
+    app.suite_queue.push_back("Mayhem".to_string());
+    app.suite_active = true;
+    app.advance_suite_if_active();
+
+    // "Fast Highway Driving" is gone → skipped with a warning; "Mayhem" is
+    // selected and arms the checkpoint gate (its plan prepared, message intact).
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("deleted mid-suite")),
+        "the deleted scene should be skipped with a warning"
+    );
+    assert_eq!(app.selected_scene, Some(0));
+    assert!(app.checkpoint_confirm_pending);
+    assert!(app.pending_checkpoint_apply.is_some());
+    assert!(app.suite_active);
+    assert!(app.suite_queue.is_empty());
+}
+
+/// Cancelling the suite discards the remaining queue and stops an in-progress
+/// run WITHOUT saving it.
+#[test]
+fn cancel_suite_discards_the_queue_and_stops_an_unsaved_run() {
+    let mut app = epoch_app();
+    app.suite_queue.push_back("Mayhem".to_string());
+    app.suite_queue
+        .push_back("Crowded City Walkthrough".to_string());
+    app.suite_active = true;
+    app.active_run = Some(running_run("Fast Highway Driving", vec![sample(0)]));
+    app.checkpoint_confirm_pending = true;
+    app.checkpoint_settle_until = Some(Instant::now() + Duration::from_secs(5));
+
+    app.cancel_suite();
+
+    assert!(app.suite_queue.is_empty());
+    assert!(!app.suite_active);
+    assert!(!app.checkpoint_confirm_pending);
+    assert!(app.checkpoint_settle_until.is_none());
+    // The in-progress run was discarded, not saved.
+    assert!(app.active_run.is_none());
+    assert!(app.last_finished_run.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("Reference suite cancelled")),
+        "cancel should announce the suite was cancelled"
+    );
+}
+
+/// Stopping a run with frame data saves it to the store, stamps it as the last
+/// finished run, refreshes History, and — mid-suite — advances to completion.
+#[test]
+fn stop_benchmark_saves_the_run_and_completes_the_suite() {
+    let mut app = epoch_app();
+    app.run_store = temp_run_store();
+    // A finished run with samples, and the suite queue already empty so the
+    // advance after the stop completes the suite.
+    app.active_run = Some(running_run("Mayhem", vec![sample(0), sample(1000)]));
+    app.suite_active = true;
+    app.suite_queue.clear();
+
+    app.stop_benchmark(true);
+
+    assert!(app.last_finished_run.is_some());
+    assert_eq!(app.history.len(), 1);
+    assert!(app.active_run.is_none());
+    assert!(!app.suite_active);
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("Reference suite complete")),
+        "the suite should complete once the queue drains"
+    );
+}
+
+// ── Recording status transitions ─────────────────────────────────────────
+
+/// The recording engine's status transitions and its double-start guard: a
+/// fresh start succeeds, a second start while recording is refused (it would
+/// clobber the live buffer), and stop returns the captured macro.
+#[test]
+fn recording_start_stop_transitions_and_the_double_start_guard() {
+    let mut app = epoch_app();
+    assert!(app.input.start_recording());
+    assert!(app.input.is_recording());
+    // A second start while recording is refused.
+    assert!(!app.input.start_recording());
+    assert!(app.input.is_recording());
+    // Stop returns the captured macro under the given name.
+    let recorded = app.input.stop_recording("My Scene".to_string());
+    assert_eq!(recorded.name, "My Scene");
+    assert!(!app.input.is_recording());
+    // poll_hotkey with nothing pending is a no-op (no message, no pending).
+    app.poll_hotkey();
+    assert!(app.message.is_none());
+    assert!(app.pending_macro.is_none());
+}
+
+/// A just-stopped recording is stamped from the selected template — its
+/// category/requires — but a name the user already typed is never clobbered.
+#[test]
+fn pending_macro_is_stamped_from_the_template_but_keeps_a_typed_name() {
+    let mut app = epoch_app();
+    app.selected_template = Some(1); // "Mayhem"
+    app.recording_name = "My Own Name".to_string();
+    app.pending_macro = Some(Macro {
+        name: String::new(),
+        ..Default::default()
+    });
+    app.apply_selected_template();
+    // The typed name survives; category/requires come from the template.
+    assert_eq!(app.recording_name, "My Own Name");
+    let pending = app.pending_macro.as_ref().unwrap();
+    assert_eq!(pending.category, "Mayhem (CPU-heavy, riot+explosives)");
+    assert_eq!(pending.requires_mods, vec!["Kerosene".to_string()]);
+
+    // With no typed name, the template's name is stamped instead.
+    let mut app2 = epoch_app();
+    app2.selected_template = Some(0); // "Fast Highway Driving"
+    app2.recording_name = String::new();
+    app2.pending_macro = Some(Macro::default());
+    app2.apply_selected_template();
+    assert_eq!(app2.recording_name, "Fast Highway Driving");
+}
+
+// ── Concurrent mutations under the lock ──────────────────────────────────
+
+/// Four threads hammer one `App` behind the state mutex with mixed lifecycle
+/// mutations: checkpoint prepare/finish cycles, cancel_checkpoint's epoch bump,
+/// suite cancel + settle start, and recording start/stop. Nothing may panic or
+/// poison the lock, and the checkpoint epoch counter must still equal the total
+/// number of bumps (prepares + cancels) that happened — no lost updates.
+#[test]
+fn concurrent_lifecycle_mutations_never_panic_poison_or_lose_epoch_bumps() {
+    let app = Arc::new(Mutex::new(checkpointed_epoch_app()));
+    let prepares = Arc::new(AtomicU64::new(0));
+    let cancels = Arc::new(AtomicU64::new(0));
+    const ITERATIONS: u64 = 100;
+
+    // T0: checkpoint prepare/finish cycles — each prepare bumps the epoch
+    // exactly once (whether or not it returns a plan), so count every call.
+    let t0_app = Arc::clone(&app);
+    let t0_prepares = Arc::clone(&prepares);
+    let t0 = thread::spawn(move || {
+        for _ in 0..ITERATIONS {
+            let apply = {
+                let mut guard = t0_app.lock().unwrap();
+                let apply = guard.checkpoint_prepare();
+                t0_prepares.fetch_add(1, Ordering::SeqCst);
+                if apply.is_some() {
+                    guard.checkpoint_apply_in_flight = true;
+                }
+                apply
+            };
+            if let Some(apply) = apply {
+                let mut guard = t0_app.lock().unwrap();
+                guard.checkpoint_finish(apply.epoch, Ok(()));
+            }
+        }
+    });
+
+    // T1: cancel_checkpoint's epoch bump + cleanup — each bumps the epoch.
+    let t1_app = Arc::clone(&app);
+    let t1_cancels = Arc::clone(&cancels);
+    let t1 = thread::spawn(move || {
+        for _ in 0..ITERATIONS {
+            let mut guard = t1_app.lock().unwrap();
+            guard.checkpoint_gen += 1;
+            guard.pending_checkpoint_apply = None;
+            guard.checkpoint_settle_until = None;
+            guard.checkpoint_confirm_pending = false;
+            t1_cancels.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    // T2: suite cancel + settle auto-start — no epoch bumps.
+    let t2_app = Arc::clone(&app);
+    let t2 = thread::spawn(move || {
+        for _ in 0..ITERATIONS {
+            let mut guard = t2_app.lock().unwrap();
+            guard.cancel_suite();
+            guard.settle_complete_start();
+        }
+    });
+
+    // T3: recording start/stop + hotkey poll — no epoch bumps.
+    let t3_app = Arc::clone(&app);
+    let t3 = thread::spawn(move || {
+        for _ in 0..ITERATIONS {
+            let mut guard = t3_app.lock().unwrap();
+            if guard.input.start_recording() {
+                let _ = guard.input.stop_recording("fuzz".to_string());
+            }
+            guard.poll_hotkey();
+        }
+    });
+
+    t0.join().unwrap();
+    t1.join().unwrap();
+    t2.join().unwrap();
+    t3.join().unwrap();
+
+    // The lock is not poisoned (every thread completed without panicking).
+    let guard = app.lock().unwrap();
+    // Every prepare and every cancel bumped the epoch exactly once; no other
+    // operation touches the counter, so the total must match.
+    assert_eq!(
+        guard.checkpoint_gen,
+        prepares.load(Ordering::SeqCst) + cancels.load(Ordering::SeqCst),
+        "the epoch counter lost bumps under concurrent mutation"
+    );
+}

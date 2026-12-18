@@ -630,7 +630,7 @@ mod tests {
     /// input engine still spawns its listener thread — the only way to get an
     /// `Engine` — which is harmless in a test binary: it never records (the
     /// recording flag stays false) and dies with the process.
-    fn epoch_app() -> App {
+    pub(super) fn epoch_app() -> App {
         App {
             config: AppConfig::default(),
             monitor: crate::metrics::Monitor::new("vicebench-test.exe", "test"),
@@ -678,7 +678,7 @@ mod tests {
     /// `epoch_app` with a selected scene carrying a captured starting state
     /// and a plugin folder configured — the minimum for `checkpoint_prepare`
     /// to have something to attempt.
-    fn checkpointed_epoch_app() -> App {
+    pub(super) fn checkpointed_epoch_app() -> App {
         let mut app = epoch_app();
         app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
         let scene = crate::input_macro::Macro {
@@ -1531,3 +1531,11 @@ mod tests {
         }
     }
 }
+
+/// Multi-threaded integration tests for the run lifecycle: the checkpoint
+/// gate races (finish vs confirm vs cancel), suite progression, recording
+/// status transitions, and concurrent mutations under the state mutex.
+/// Sibling of `tests` so it can reach the private `ActiveRun` fields and the
+/// `pub(super)` suite/checkpoint helpers.
+#[cfg(test)]
+mod lifecycle_tests;
