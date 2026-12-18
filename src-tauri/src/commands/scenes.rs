@@ -9,7 +9,10 @@ use crate::{
 
 // ── Scenes ──────────────────────────────────────────────────────────────
 
-pub(crate) fn select_scene_inner(app: &SharedApp, index: Option<usize>) -> Result<AppState, String> {
+pub(crate) fn select_scene_inner(
+    app: &SharedApp,
+    index: Option<usize>,
+) -> Result<AppState, String> {
     mutate(app, |a| {
         a.selected_scene = index;
     })
@@ -185,7 +188,10 @@ pub fn discard_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
 // ── Scenes: pending-scene metadata ─────────────────────────────────────
 
 /// Stage the pending scene's category label (free text, e.g. "Driving").
-pub(crate) fn set_pending_category_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
+pub(crate) fn set_pending_category_inner(
+    app: &SharedApp,
+    name: String,
+) -> Result<AppState, String> {
     mutate(app, |a| {
         if let Some(pending) = &mut a.pending_macro {
             pending.category = name;
@@ -200,7 +206,10 @@ pub fn set_pending_category(app: State<'_, SharedApp>, name: String) -> Result<A
 
 /// Stage the pending scene's starting checkpoint (free text describing where
 /// the scene must start from).
-pub(crate) fn set_pending_checkpoint_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
+pub(crate) fn set_pending_checkpoint_inner(
+    app: &SharedApp,
+    name: String,
+) -> Result<AppState, String> {
     mutate(app, |a| {
         if let Some(pending) = &mut a.pending_macro {
             pending.starting_checkpoint = name;

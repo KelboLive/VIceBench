@@ -216,7 +216,10 @@ pub fn set_driver_label(app: State<'_, SharedApp>, label: String) -> Result<AppS
 /// controls. The old UI mutated `config.benchmark_duration_s` in place via a
 /// DragValue; this is the lightweight bridge for that — it only touches this
 /// one field and persists it, unlike the full `save_app_config` sequence.
-pub(crate) fn set_benchmark_duration_inner(app: &SharedApp, seconds: f64) -> Result<AppState, String> {
+pub(crate) fn set_benchmark_duration_inner(
+    app: &SharedApp,
+    seconds: f64,
+) -> Result<AppState, String> {
     mutate(app, |a| {
         // Clamp both bounds and reject non-finite values — `seconds.max(1.0)`
         // alone lets infinity through, and a huge value would overflow

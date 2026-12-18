@@ -423,7 +423,9 @@ pub fn save_app_config(
 /// Local-only status for the App-settings "Companion plugins" card: where
 /// the game folder was found, and whether each plugin's `.asi` is in place.
 /// No network, so it's safe to call on every tab mount.
-pub(crate) fn plugin_status_inner(app: &SharedApp) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
+pub(crate) fn plugin_status_inner(
+    app: &SharedApp,
+) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
     extract(app, crate::plugin_install::status)
 }
 

@@ -116,7 +116,15 @@ pub fn create_ab_test(
     repetitions: u32,
     target_setting: Option<String>,
 ) -> Result<AppState, String> {
-    create_ab_test_inner(&app, scene_index, axis, arms, control_arm_id, repetitions, target_setting)
+    create_ab_test_inner(
+        &app,
+        scene_index,
+        axis,
+        arms,
+        control_arm_id,
+        repetitions,
+        target_setting,
+    )
 }
 
 pub(crate) fn delete_ab_test_inner(app: &SharedApp, id: String) -> Result<AppState, String> {
