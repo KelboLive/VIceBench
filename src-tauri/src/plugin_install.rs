@@ -8,7 +8,7 @@
 //! releases, no manual copying.
 //!
 //! Network work is deliberately kept off the Tauri main thread: the command
-//! in `commands.rs` runs it through `spawn_blocking`, and every failure
+//! in `commands/settings.rs` runs it through `spawn_blocking`, and every failure
 //! degrades to a clear message pointing at the manual route (the releases
 //! page), never a crash.
 
