@@ -114,7 +114,7 @@ pub(crate) fn rename_scene_inner(
     let mut macro_ = Macro::load(&old_path).map_err(|e| format!("{e:#}"))?;
     macro_.name = new_name.clone();
     let text = serde_json::to_string_pretty(&macro_).map_err(|e| e.to_string())?;
-    std::fs::write(&old_path, text).map_err(|e| format!("{e:#}"))?;
+    crate::persist::write_atomic(&old_path, text.as_bytes()).map_err(|e| format!("{e:#}"))?;
     std::fs::rename(&old_path, &new_path).map_err(|e| format!("{e:#}"))?;
     // A rename keeps the scene at the SAME index — the list is ordered by
     // `created_at`, which the rename doesn't touch — so `selected_scene` and

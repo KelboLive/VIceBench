@@ -99,6 +99,61 @@ fn select_template_moves_the_selection() {
     assert_eq!(app.lock().unwrap().selected_template, Some(1));
 }
 
+// ── Scene rename ─────────────────────────────────────────────────────────
+
+/// Renaming rewrites the scene JSON at its old path before moving the file
+/// to the new name. That rewrite must go through temp+rename: a blocked temp
+/// write fails without corrupting the original scene (old path still holds the
+/// old JSON under the old name). Before the fix the direct write succeeded,
+/// overwrote the original and renamed it, so the error assertion fails.
+#[test]
+fn rename_scene_preserves_the_original_when_the_atomic_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    let old = crate::input_macro::Macro {
+        name: "Old Name".to_string(),
+        duration_ms: 1200,
+        ..Default::default()
+    };
+    old.save(dir.path()).unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    let old_path = dir.path().join("Old_Name.vmacro.json");
+    let new_path = dir.path().join("New_Name.vmacro.json");
+    let tmp_blocker = dir.path().join("Old_Name.vmacro.json.tmp");
+    std::fs::create_dir_all(&tmp_blocker).unwrap();
+
+    let err = match rename_scene_inner(&app, "Old Name".to_string(), "New Name".to_string()) {
+        Err(e) => e,
+        Ok(_) => panic!("rename must fail when its temp file can't be written"),
+    };
+    assert!(!err.is_empty());
+    assert!(old_path.is_file(), "old scene file must remain at its path");
+    assert_eq!(
+        crate::input_macro::Macro::load(&old_path).unwrap().name,
+        "Old Name"
+    );
+    assert!(
+        !new_path.exists(),
+        "failed rename must not create the new file"
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    // Once the blocker is gone the rename succeeds and the new name sticks.
+    std::fs::remove_dir_all(&tmp_blocker).unwrap();
+    rename_scene_inner(&app, "Old Name".to_string(), "New Name".to_string()).unwrap();
+    assert!(!old_path.exists());
+    assert_eq!(
+        crate::input_macro::Macro::load(&new_path).unwrap().name,
+        "New Name"
+    );
+}
+
 // ── Scene deletion ───────────────────────────────────────────────────────
 
 #[test]

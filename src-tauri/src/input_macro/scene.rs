@@ -193,7 +193,7 @@ impl Macro {
         std::fs::create_dir_all(dir)?;
         let path = dir.join(format!("{}.vmacro.json", sanitize_filename(&self.name)));
         let text = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, text)?;
+        crate::persist::write_atomic(&path, text.as_bytes())?;
         Ok(())
     }
 
@@ -325,6 +325,51 @@ mod tests {
                 .vehicle_model_key,
             None
         );
+    }
+
+    /// `Macro::save` must land the `.vmacro.json` via temp-then-rename: a
+    /// blocked temp write fails without touching the scene already on disk, and
+    /// a successful save/overwrite leaves no `.tmp` sibling. Before the fix the
+    /// direct write ignored the blocked `.tmp` path, silently overwrote the
+    /// scene and returned `Ok`.
+    #[test]
+    fn save_is_atomic_and_preserves_the_previous_scene_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "Beach Patrol".to_string(),
+            duration_ms: 1500,
+            ..Default::default()
+        };
+        scene.save(dir.path()).unwrap();
+
+        let path = dir.path().join("Beach_Patrol.vmacro.json");
+        assert_eq!(Macro::load(&path).unwrap().duration_ms, 1500);
+        assert!(
+            !dir.path().join("Beach_Patrol.vmacro.json.tmp").exists(),
+            "successful save must not leave a temp file"
+        );
+
+        // Block the sibling temp path with a directory so staging fails.
+        let tmp_blocker = dir.path().join("Beach_Patrol.vmacro.json.tmp");
+        std::fs::create_dir_all(&tmp_blocker).unwrap();
+
+        let mut changed = scene.clone();
+        changed.duration_ms = 9999;
+        assert!(
+            changed.save(dir.path()).is_err(),
+            "save must fail when its temp file can't be written"
+        );
+        let after = Macro::load(&path).expect("old scene must survive");
+        assert_eq!(
+            after.duration_ms, 1500,
+            "failed save must not touch the scene"
+        );
+
+        // Remove the blocker: overwriting still works and leaves no temp.
+        std::fs::remove_dir_all(&tmp_blocker).unwrap();
+        changed.save(dir.path()).unwrap();
+        assert_eq!(Macro::load(&path).unwrap().duration_ms, 9999);
+        assert!(!tmp_blocker.exists(), "rename must consume the temp file");
     }
 
     /// Loading a malformed scene file surfaces as `Err`, never a panic: a
