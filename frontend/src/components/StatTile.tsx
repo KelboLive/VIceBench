@@ -1,10 +1,11 @@
-import { memo, type ReactElement } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import type { SparkMode } from '../state';
 import { Sparkline } from './Sparkline';
 
 /**
  * One stat tile — the React port of the mockup's `renderStatCards()`:
- * label + delta chip on top, value (+ unit) and a sparkline on the bottom.
+ * label + delta chip on top, value (+ unit) below it, and the sparkline
+ * stacked at the bottom at the tile's own content width.
  *
  * Delta semantics: the arrow/sign follows the delta's own sign, while the
  * `.up`/`.down` tone follows whether the change is *good* — flipped by
@@ -21,6 +22,9 @@ function fmtDelta(delta: number): string {
   if (delta === 0) return `±${text}`;
   return `${delta < 0 ? '▼ −' : '▲ +'}${text}`;
 }
+
+/** Sparkline width fallback when measurement isn't available (jsdom / SSR). */
+const SPARK_W = 132;
 
 // Memoized: the dashboard re-renders on every live batch, but a tile only
 // redraws when its own label/value/delta/data actually change.
@@ -47,6 +51,27 @@ export const StatTile = memo(function StatTile({
   const flat = delta === 0;
   const good = deltaGoodWhenNegative ? (delta ?? 0) < 0 : (delta ?? 0) >= 0;
 
+  // The sparkline sits below the value at the tile's content width instead of
+  // beside it: values change width on every live batch ("87.0" → "105.2"), so
+  // a sparkline sharing the value's row would squeeze and stretch with them
+  // and jitter on every tick. Measuring the wrapper ties the sparkline's width
+  // to the tile's width (window resize only), never to the data.
+  const sparkWrap = useRef<HTMLDivElement>(null);
+  const [sparkW, setSparkW] = useState(SPARK_W);
+  useLayoutEffect(() => {
+    const el = sparkWrap.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      if (w > 0) setSparkW(w);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [data]);
+
   return (
     <div className="tile" title={title}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -55,16 +80,15 @@ export const StatTile = memo(function StatTile({
           <span className={`delta ${flat ? 'flat' : good ? 'up' : 'down'}`}>{fmtDelta(delta ?? 0)}</span>
         ) : null}
       </div>
-      <div
-        className="row"
-        style={{ justifyContent: 'space-between', marginTop: 6, alignItems: 'flex-end' }}
-      >
-        <div className="value" style={{ margin: 0 }}>
-          {value}
-          {unit ? <small>{unit}</small> : null}
-        </div>
-        {data ? <Sparkline data={data} mode={mode} /> : null}
+      <div className="value" style={{ margin: 0, marginTop: 6 }}>
+        {value}
+        {unit ? <small>{unit}</small> : null}
       </div>
+      {data ? (
+        <div ref={sparkWrap} style={{ marginTop: 8 }}>
+          <Sparkline data={data} mode={mode} width={sparkW} />
+        </div>
+      ) : null}
     </div>
   );
 });
