@@ -24,6 +24,7 @@ pub mod hud_config;
 pub mod input_macro;
 pub mod kerosene_addon_plugin;
 pub mod metrics;
+mod persist;
 pub mod plugin_install;
 pub mod presentmon;
 pub mod process_util;

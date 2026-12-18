@@ -18,6 +18,7 @@ use crate::{
     build_identity::BuildIdentity,
     hardware::HardwareInfo,
     metrics::{FrameSourceKind, Hitch, Snapshot},
+    persist::write_atomic,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -195,20 +196,6 @@ pub struct RunRecord {
     #[serde(default)]
     pub arm_id: Option<String>,
     pub stats: Stats,
-}
-
-/// Writes `bytes` to `path` so a crash mid-write can never leave a truncated
-/// file behind: the payload lands in a sibling `.tmp` first, then one atomic
-/// rename moves it into place. `run.json` is what History reads to rebuild the
-/// run list, so a half-written one would silently drop a finished run — the
-/// temp-then-rename keeps the previous file intact until the new one is whole.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
-    let tmp = PathBuf::from(tmp_os);
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))?;
-    Ok(())
 }
 
 #[derive(Clone)]

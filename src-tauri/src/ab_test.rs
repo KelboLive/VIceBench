@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     hardware::HardwareInfo,
+    persist::write_atomic,
     run_record::{self, RunRecord},
     settings_ini::Values,
 };
@@ -122,7 +123,10 @@ impl AbTestStore {
     pub fn save(&self, test: &AbTest) -> Result<PathBuf> {
         let dir = self.test_dir(&test.id)?;
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        std::fs::write(dir.join("ab.json"), serde_json::to_string_pretty(test)?)?;
+        write_atomic(
+            &dir.join("ab.json"),
+            serde_json::to_string_pretty(test)?.as_bytes(),
+        )?;
         Ok(dir)
     }
 
@@ -968,6 +972,48 @@ mod tests {
         store.delete(&test.id).unwrap();
         assert!(store.list().is_empty());
         assert!(store.load(&test.id).is_none());
+    }
+
+    /// `save` must land `ab.json` via temp-then-rename: a blocked temp write
+    /// fails without touching the session already on disk, and a successful
+    /// save (including an overwrite) leaves no `.tmp` sibling behind. Before
+    /// the fix the direct write ignored the blocked `.tmp` path, overwrote the
+    /// old session and returned `Ok`.
+    #[test]
+    fn store_save_is_atomic_and_preserves_the_previous_session_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AbTestStore::new(dir.path().to_path_buf());
+        let test = session(AbAxis::Custom);
+        store.save(&test).unwrap();
+
+        let ab_json = dir.path().join(&test.id).join("ab.json");
+        assert!(ab_json.is_file());
+        assert!(
+            !dir.path().join(&test.id).join("ab.json.tmp").exists(),
+            "successful save must not leave a temp file"
+        );
+
+        // Block the sibling temp path with a directory so staging fails.
+        let tmp_blocker = dir.path().join(&test.id).join("ab.json.tmp");
+        std::fs::create_dir_all(&tmp_blocker).unwrap();
+
+        let mut changed = test.clone();
+        changed.repetitions = 7;
+        changed.scene_name = "Replaced".to_string();
+        assert!(
+            store.save(&changed).is_err(),
+            "save must fail when its temp file can't be written"
+        );
+        let after = store.load(&test.id).expect("old session must survive");
+        assert_eq!(after.repetitions, 2, "failed save must not touch ab.json");
+        assert_eq!(after.scene_name, "Downtown Drive");
+
+        // Remove the blocker: an overwrite still works via rename and leaves
+        // no temp sibling.
+        std::fs::remove_dir_all(&tmp_blocker).unwrap();
+        store.save(&changed).unwrap();
+        assert_eq!(store.load(&test.id).unwrap().repetitions, 7);
+        assert!(!tmp_blocker.exists(), "rename must consume the temp file");
     }
 
     #[test]
