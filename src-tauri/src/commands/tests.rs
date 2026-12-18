@@ -52,6 +52,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         pending_checkpoint_apply: None,
         checkpoint_gen: 0,
         checkpoint_apply_in_flight: false,
+        checkpoint_apply_epoch: None,
         checkpoint_settle_until: None,
         suite_queue: std::collections::VecDeque::new(),
         suite_active: false,

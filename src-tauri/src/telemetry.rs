@@ -200,8 +200,8 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 // Mark the upcoming unlocked teleport as in-flight so a Confirm
                 // landing during the round-trip is refused instead of starting a
                 // benchmark the teleport would then corrupt mid-run.
-                if apply.is_some() {
-                    app.checkpoint_apply_in_flight = true;
+                if let Some(apply) = &apply {
+                    app.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
                 (rows, apply)
             };

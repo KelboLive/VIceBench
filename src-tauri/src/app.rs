@@ -143,6 +143,12 @@ pub struct App {
     /// refuses while it's set: starting the benchmark now would let the
     /// in-flight teleport land mid-run and corrupt the recording.
     pub checkpoint_apply_in_flight: bool,
+    /// Epoch of the attempt that owns `checkpoint_apply_in_flight`, when set
+    /// through [`Self::mark_checkpoint_apply_in_flight`]. `checkpoint_finish`
+    /// clears the flag only for this epoch, so an older superseded apply
+    /// finishing while a newer one is still running can't make Confirm think
+    /// the teleport has landed.
+    pub checkpoint_apply_epoch: Option<u64>,
     /// When a verified checkpoint's auto-apply succeeded, the instant its
     /// settle window expires. `checkpoint_finish` sets this instead of leaving
     /// the manual gate for the person to confirm; the telemetry thread checks
@@ -255,6 +261,7 @@ impl App {
             pending_checkpoint_apply: None,
             checkpoint_gen: 0,
             checkpoint_apply_in_flight: false,
+            checkpoint_apply_epoch: None,
             checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
@@ -674,6 +681,7 @@ mod tests {
             pending_checkpoint_apply: None,
             checkpoint_gen: 0,
             checkpoint_apply_in_flight: false,
+            checkpoint_apply_epoch: None,
             checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,

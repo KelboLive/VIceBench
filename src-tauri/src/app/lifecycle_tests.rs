@@ -137,7 +137,7 @@ fn checkpoint_gate_race_confirm_refused_then_cancel_drops_the_result() {
             let apply = guard
                 .checkpoint_prepare()
                 .expect("scene has captured state and a plugin folder");
-            guard.checkpoint_apply_in_flight = true;
+            guard.mark_checkpoint_apply_in_flight(apply.epoch);
             apply
         };
         start_b1.wait(); // Confirm lands while the teleport is in flight.
@@ -191,6 +191,79 @@ fn checkpoint_gate_race_confirm_refused_then_cancel_drops_the_result() {
     assert!(guard.checkpoint_settle_until.is_none());
 }
 
+/// A Start landing while a checkpoint's unlocked teleport is still in flight
+/// must be refused: preparing another apply here would run two plugin
+/// sequences concurrently and let the older finish clear the in-flight marker
+/// while the newer teleport is still landing.
+#[test]
+fn start_is_refused_while_a_checkpoint_apply_is_in_flight() {
+    let mut app = checkpointed_epoch_app();
+    let apply = app.checkpoint_prepare().unwrap();
+    app.mark_checkpoint_apply_in_flight(apply.epoch);
+    let epoch_before = app.checkpoint_gen;
+    let shared = Arc::new(Mutex::new(app));
+
+    let _ = crate::commands::request_start_benchmark_inner(&shared);
+
+    let guard = shared.lock().unwrap();
+    assert_eq!(
+        guard.checkpoint_gen, epoch_before,
+        "a refused Start must not prepare another checkpoint apply"
+    );
+    assert!(guard.checkpoint_apply_in_flight);
+    assert_eq!(guard.checkpoint_apply_epoch, Some(apply.epoch));
+    assert!(guard.active_run.is_none());
+    assert!(
+        guard
+            .message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("Still setting up")),
+        "the refused Start should explain the teleport is still in flight"
+    );
+}
+
+/// An older superseded apply finishing while a newer attempt still owns the
+/// in-flight marker must not clear it — otherwise Confirm slips through and
+/// starts a benchmark while the newer teleport is still moving the player.
+#[test]
+fn stale_checkpoint_finish_does_not_clear_a_newer_attempts_in_flight_marker() {
+    let mut app = checkpointed_epoch_app();
+    let old = app.checkpoint_prepare().unwrap();
+    let new = app.checkpoint_prepare().unwrap();
+    app.mark_checkpoint_apply_in_flight(new.epoch);
+
+    app.checkpoint_finish(old.epoch, Err("stale".to_string()));
+
+    assert!(app.checkpoint_apply_in_flight);
+    assert_eq!(app.checkpoint_apply_epoch, Some(new.epoch));
+    assert!(app.scene_state_auto_apply_result.is_none());
+
+    app.checkpoint_finish(new.epoch, Ok(()));
+    assert!(!app.checkpoint_apply_in_flight);
+    assert_eq!(app.checkpoint_apply_epoch, None);
+    assert!(matches!(app.scene_state_auto_apply_result, Some(Ok(()))));
+}
+
+/// Queueing a reference suite while a checkpoint apply is in flight must be
+/// refused instead of preparing/replacing a second plan that would run
+/// concurrently with the first.
+#[test]
+fn queueing_a_suite_is_refused_while_a_checkpoint_apply_is_in_flight() {
+    let mut app = suite_app();
+    let apply = app.checkpoint_prepare().unwrap();
+    app.mark_checkpoint_apply_in_flight(apply.epoch);
+    let shared = Arc::new(Mutex::new(app));
+
+    let result = crate::commands::queue_reference_suite_inner(&shared);
+
+    assert!(result.is_err());
+    let guard = shared.lock().unwrap();
+    assert!(!guard.suite_active);
+    assert!(guard.suite_queue.is_empty());
+    assert!(guard.pending_checkpoint_apply.is_none());
+    assert!(guard.checkpoint_apply_in_flight);
+}
+
 /// A double Start (two prepares landing concurrently, each carrying its own
 /// epoch): even when the two unlocked round-trips complete out of order, the
 /// superseded attempt's result is dropped — only the latest epoch records.
@@ -214,7 +287,7 @@ fn double_start_supersession_under_concurrent_prepares() {
                     let apply = guard
                         .checkpoint_prepare()
                         .expect("scene has captured state and a plugin folder");
-                    guard.checkpoint_apply_in_flight = true;
+                    guard.mark_checkpoint_apply_in_flight(apply.epoch);
                     apply
                 };
                 epochs.lock().unwrap().push(apply.epoch);
@@ -663,8 +736,8 @@ fn concurrent_lifecycle_mutations_never_panic_poison_or_lose_epoch_bumps() {
                 let mut guard = t0_app.lock().unwrap();
                 let apply = guard.checkpoint_prepare();
                 t0_prepares.fetch_add(1, Ordering::SeqCst);
-                if apply.is_some() {
-                    guard.checkpoint_apply_in_flight = true;
+                if let Some(apply) = &apply {
+                    guard.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
                 apply
             };

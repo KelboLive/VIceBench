@@ -36,6 +36,16 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
                 MessageKind::Warn,
             );
             Plan::Busy
+        } else if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+            // A previous checkpoint's teleport is still running unlocked.
+            // Preparing a second apply would let both plugin sequences
+            // interleave, and a stale finish could clear the marker while the
+            // newer teleport is still landing.
+            guard.notify(
+                "Still setting up the scene — give it a moment, then confirm.",
+                MessageKind::Warn,
+            );
+            Plan::Busy
         } else {
             let checkpoint = guard
                 .selected_scene
@@ -50,8 +60,8 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
                 // Mark the upcoming unlocked teleport as in-flight so a Confirm
                 // landing during the round-trip is refused instead of starting a
                 // benchmark the teleport would then corrupt mid-run.
-                if apply.is_some() {
-                    guard.checkpoint_apply_in_flight = true;
+                if let Some(apply) = &apply {
+                    guard.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
                 Plan::Checkpoint(apply.map(Box::new))
             }
@@ -135,6 +145,7 @@ pub(crate) fn cancel_checkpoint_inner(app: &SharedApp) -> Result<AppState, Strin
         // `checkpoint_finish` clears it.
         if a.pending_checkpoint_apply.take().is_some() {
             a.checkpoint_apply_in_flight = false;
+            a.checkpoint_apply_epoch = None;
         }
         // Backing out also cancels any settle window a verified apply armed.
         a.checkpoint_settle_until = None;
@@ -176,6 +187,12 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
     if guard.active_run.is_some() || guard.input.is_playing() {
         return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        return Err(
+            "A checkpoint scene is still being set up - give it a moment, then try the suite again."
+                .to_string(),
+        );
     }
     guard.queue_reference_suite();
     Ok(snapshot(&guard))
