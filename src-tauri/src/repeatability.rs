@@ -1,19 +1,25 @@
 //! Run-to-run repeatability — the empirical foundation for trusting the
 //! benchmark's numbers.
 //!
-//! Every comparison this tool makes (History's Repeated-runs panel, the A/B
-//! noise-band call in [`crate::ab_test`]) rests on one empirical claim: that
+//! Every comparison this tool makes rests on one empirical claim: that
 //! replaying the same recording on the same machine lands in roughly the same
 //! place every time. This module measures that claim instead of assuming it.
+//! [`metric_variance`] is wired up today — the A/B noise band in
+//! [`crate::ab_test`] is built from its `std_dev` — but the higher-level
+//! aggregation here ([`assess_repeatability`]/[`RepeatabilityReport`]/
+//! [`SceneRepeatability`], which groups every run by the scene it replayed
+//! and reports per-scene variance across every metric) is an internal,
+//! future-facing measurement API: it has no `#[tauri::command]` and no
+//! frontend consumer yet. There is no "Repeated-runs panel" in the UI today;
+//! when one exists, this is what it would read from.
 //!
-//! It groups every run by the scene it replayed — name + content hash, the same
-//! key History's Repeated-runs panel uses — and for every scene run two or more
-//! times reports how much the headline metrics move run to run: mean, median,
-//! min/max spread, sample standard deviation (the A/B noise band is built from
-//! it), and the coefficient of variation. A low CV means the methodology is
-//! repeatable and a delta between builds or settings means something; a high CV
-//! means run-to-run noise is large enough that the noise-band call can't be
-//! trusted yet.
+//! It groups every run by the scene it replayed — name + content hash — and
+//! for every scene run two or more times reports how much the headline
+//! metrics move run to run: mean, median, min/max spread, sample standard
+//! deviation (the A/B noise band is built from it), and the coefficient of
+//! variation. A low CV means the methodology is repeatable and a delta
+//! between builds or settings means something; a high CV means run-to-run
+//! noise is large enough that the noise-band call can't be trusted yet.
 //!
 //! This is deliberately a measurement, not a verdict. It reports the observed
 //! noise floor and leaves the "is this repeatable enough?" call to whoever is
