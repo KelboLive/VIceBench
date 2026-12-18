@@ -1,7 +1,7 @@
 # VIceBench
 
 <p align="center">
-  <img src="assets/hero.gif" alt="VIceBench - neon city skyline and highway" width="640" height="360">
+  <img src="assets/hero.gif" alt="VIceBench animated emblem" width="235" height="234">
 </p>
 
 A standalone performance-benchmark companion for the community Xbox Series
