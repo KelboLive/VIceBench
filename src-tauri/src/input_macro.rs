@@ -664,14 +664,23 @@ impl Engine {
 
     /// Sets (or, with `None`, disables) the global start/stop hotkey.
     /// Takes a human-readable key name as used elsewhere in this module
-    /// (e.g. "F10", "F6") — silently disables the hotkey if the name
-    /// doesn't parse, rather than panicking on a bad config value.
-    pub fn set_hotkey(&self, key_name_str: Option<&str>) {
-        let resolved = key_name_str
-            .filter(|s| !s.trim().is_empty())
-            .and_then(|s| key_from_name(s.trim()))
-            .map(key_name);
+    /// (e.g. "F10", "F6"). A name that doesn't parse disables the hotkey
+    /// rather than panicking on a bad config value, and the returned
+    /// `Some(message)` lets the caller tell the person — the config value
+    /// is hand-editable, so a typo is easy to make and easy to miss. An
+    /// empty/whitespace/`None` value is a deliberate disable and returns
+    /// `None` (nothing to report).
+    pub fn set_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
+        let resolved = raw.and_then(key_from_name).map(key_name);
+        let message = match (raw, &resolved) {
+            (Some(name), None) => Some(format!(
+                "\"{name}\" isn't a key this app understands — the recording hotkey is off."
+            )),
+            _ => None,
+        };
         *self.hotkey_name.lock().unwrap_or_else(|e| e.into_inner()) = resolved;
+        message
     }
 
     pub fn hotkey_label(&self) -> Option<String> {
@@ -698,18 +707,24 @@ impl Engine {
     }
 
     /// Sets (or, with `None`, disables) the global HUD show/hide hotkey.
-    /// Same key-name rules and same silent-disable-on-bad-name as
+    /// Same key-name rules and same disable-on-bad-name as
     /// [`Self::set_hotkey`] — the config value is hand-editable, so it can
-    /// be anything.
-    pub fn set_hud_hotkey(&self, key_name_str: Option<&str>) {
-        let resolved = key_name_str
-            .filter(|s| !s.trim().is_empty())
-            .and_then(|s| key_from_name(s.trim()))
-            .map(key_name);
+    /// be anything. The returned `Some(message)` lets the caller report a
+    /// name that didn't parse.
+    pub fn set_hud_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
+        let resolved = raw.and_then(key_from_name).map(key_name);
+        let message = match (raw, &resolved) {
+            (Some(name), None) => Some(format!(
+                "\"{name}\" isn't a key this app understands — the HUD hotkey is off."
+            )),
+            _ => None,
+        };
         *self
             .hud_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = resolved;
+        message
     }
 
     pub fn hud_hotkey_label(&self) -> Option<String> {
@@ -1198,22 +1213,24 @@ mod tests {
 
     /// A bad hotkey name (unknown, empty, whitespace) disables the hotkey
     /// instead of panicking — the config value is hand-editable, so it can
-    /// be anything. `Engine::new` is the only way to get an `Engine`; its
+    /// be anything. An unparseable name reports a message so the caller can
+    /// tell the person; empty/whitespace/`None` are deliberate disables and
+    /// report nothing. `Engine::new` is the only way to get an `Engine`; its
     /// listener thread is harmless in a test binary (same reasoning as
     /// app.rs's `epoch_app` helper).
     #[test]
     fn bad_hotkey_names_disable_instead_of_panicking() {
         let engine = Engine::new();
-        engine.set_hotkey(Some("DefinitelyNotAKey"));
+        assert!(engine.set_hotkey(Some("DefinitelyNotAKey")).is_some());
         assert_eq!(engine.hotkey_label(), None);
-        engine.set_hotkey(Some(""));
+        assert_eq!(engine.set_hotkey(Some("")), None);
         assert_eq!(engine.hotkey_label(), None);
-        engine.set_hotkey(Some("   "));
+        assert_eq!(engine.set_hotkey(Some("   ")), None);
         assert_eq!(engine.hotkey_label(), None);
-        engine.set_hotkey(None);
+        assert_eq!(engine.set_hotkey(None), None);
         assert_eq!(engine.hotkey_label(), None);
         // A valid name round-trips through the same parse the listener uses.
-        engine.set_hotkey(Some("F10"));
+        assert_eq!(engine.set_hotkey(Some("F10")), None);
         assert_eq!(engine.hotkey_label().as_deref(), Some("F10"));
     }
 
@@ -1224,15 +1241,15 @@ mod tests {
     #[test]
     fn hud_hotkey_names_parse_and_toggles_drain_once() {
         let engine = Engine::new();
-        engine.set_hud_hotkey(Some("DefinitelyNotAKey"));
+        assert!(engine.set_hud_hotkey(Some("DefinitelyNotAKey")).is_some());
         assert_eq!(engine.hud_hotkey_label(), None);
-        engine.set_hud_hotkey(Some(""));
+        assert_eq!(engine.set_hud_hotkey(Some("")), None);
         assert_eq!(engine.hud_hotkey_label(), None);
-        engine.set_hud_hotkey(Some("   "));
+        assert_eq!(engine.set_hud_hotkey(Some("   ")), None);
         assert_eq!(engine.hud_hotkey_label(), None);
-        engine.set_hud_hotkey(None);
+        assert_eq!(engine.set_hud_hotkey(None), None);
         assert_eq!(engine.hud_hotkey_label(), None);
-        engine.set_hud_hotkey(Some("F9"));
+        assert_eq!(engine.set_hud_hotkey(Some("F9")), None);
         assert_eq!(engine.hud_hotkey_label().as_deref(), Some("F9"));
 
         // No presses yet: the drain reports nothing.

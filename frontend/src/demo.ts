@@ -2019,9 +2019,11 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
 
     // ── App settings ───────────────────────────────────────────────────
     case 'set_runner_pick': {
+      // The backend refuses mid-run with an Err (not a warn + Ok), so the
+      // demo rejects too — the frontend surfaces command-level errors as a
+      // toast.
       if (runActive() || demo.playing) {
-        notify('A benchmark or replay is running — change the runner once it finishes.', 'Warn');
-        return buildState();
+        throw new Error('A benchmark or replay is running — change the runner once it finishes.');
       }
       const runner =
         args.runner === 'vodka' || args.runner === 'larpmorebetter' || args.runner === 'larpcity'
@@ -2040,7 +2042,12 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
       // The real command persists the whole config and live-applies the HUD
       // overlay's appearance (geometry on the window, tiles/opacity via the
       // "hud-config" event). Demo: swap the in-memory config and emit the
-      // same event so a demo HUD window updates live too.
+      // same event so a demo HUD window updates live too. A benchmark or
+      // replay mid-flight refuses the save with the same Err the backend
+      // returns (the frontend would otherwise mark an unsaved draft saved).
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is running — save app settings once it finishes.');
+      }
       if (args.config !== undefined && typeof args.config === 'object') {
         Object.assign(CONFIG, args.config);
       }
@@ -2122,8 +2129,17 @@ export function installDemo(): void {
   lastHitchT = sim ? (sim.hitches.length > 0 ? sim.hitches[sim.hitches.length - 1].t_ms : -1) : -1;
 
   const internals = {
-    invoke: (cmd: string, args?: Record<string, unknown>) =>
-      Promise.resolve(handleInvoke(cmd, args ?? {})),
+    // The real backend rejects (not throws synchronously) when a command
+    // returns Err, so a demo handler that throws is converted to a rejected
+    // promise — otherwise a sync throw would escape the frontend's
+    // `.then/.catch` chains entirely.
+    invoke: (cmd: string, args?: Record<string, unknown>) => {
+      try {
+        return Promise.resolve(handleInvoke(cmd, args ?? {}));
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    },
     transformCallback: (fn: (event: unknown) => void, once = false) => {
       const id = ++callbackSeq;
       callbacks.set(id, { fn, once });

@@ -8,6 +8,7 @@
 //! deliberately absent from [`App`] — only the pieces the backend itself
 //! needs live here.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     sync::{Arc, Mutex},
     time::Instant,
@@ -1205,12 +1206,37 @@ fn apply_hud_geometry(win: &tauri::WebviewWindow, hud: &HudConfig) {
     let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
 }
 
+/// Re-entry guard for `toggle_hud`: opening/closing the overlay window is
+/// slow enough that two rapid toggles (Dashboard button + HUD hotkey, or a
+/// double-click) can interleave — both see "no window exists" and both try
+/// to build, the second failing on the duplicate label and rolling
+/// `hud_enabled` back to false while the first window is actually open. The
+/// flag makes the second caller a no-op that just returns the current state.
+static HUD_TOGGLE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Releases `HUD_TOGGLE_IN_FLIGHT` when the toggle finishes — a Drop guard
+/// so the `?` error paths can't leave the flag stuck (which would disable
+/// HUD toggling until restart).
+struct HudToggleGuard;
+impl Drop for HudToggleGuard {
+    fn drop(&mut self) {
+        HUD_TOGGLE_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
 /// Opens or closes the small always-on-top HUD window. Created on demand
 /// (the old egui version showed a second viewport the same way); the HUD
 /// page listens to the same "telemetry" events as the main window.
 #[tauri::command]
 pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
     let app = handle.state::<SharedApp>().inner().clone();
+    if HUD_TOGGLE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+        // A toggle is already building/closing the window — this one is a
+        // no-op; return the current snapshot so the caller stays in sync.
+        let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    }
+    let _in_flight = HudToggleGuard;
     let (enabled, hud_cfg) = {
         let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
         // Self-healing: if the window was dismissed through its own ✕ (the
@@ -1429,14 +1455,20 @@ pub fn set_runner_pick(
     app: State<'_, SharedApp>,
     runner: Option<Runner>,
 ) -> Result<AppState, String> {
-    mutate(&app, |a| {
+    // Refusing mid-run returns an Err (not a warn + Ok) so the caller knows
+    // the pick didn't apply — the frontend surfaces command-level errors as
+    // a toast. The check and the mutation share ONE lock (like
+    // `queue_reference_suite`): checking in a separate acquisition would let
+    // a concurrent Start slip a benchmark in between.
+    let mut refused: Option<String> = None;
+    let state = mutate(&app, |a| {
         // Switching the runner re-points the monitor at a new target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
         if a.active_run.is_some() || a.input.is_playing() {
-            a.notify(
-                "A benchmark or replay is running — change the runner once it finishes.",
-                MessageKind::Warn,
+            refused = Some(
+                "A benchmark or replay is running — change the runner once it finishes."
+                    .to_string(),
             );
             return;
         }
@@ -1456,16 +1488,30 @@ pub fn set_runner_pick(
         a.monitor.set_exe_name(a.config.target_exe.clone());
         a.settings_path = a.config.resolve_settings_ini_path();
         match (a.config.active_runner(), a.settings_path.as_deref()) {
-            (Some(r), Some(path)) => {
-                a.settings_values = settings_ini::load(r, path).unwrap_or_default();
-                a.settings_pending = a.settings_values.clone();
-            }
+            (Some(r), Some(path)) => match settings_ini::load(r, path) {
+                Ok(values) => {
+                    a.settings_values = values;
+                    a.settings_pending = a.settings_values.clone();
+                }
+                Err(e) => {
+                    a.settings_values = Values::new();
+                    a.settings_pending = a.settings_values.clone();
+                    a.notify(
+                        format!("Couldn't read the layer's settings.ini: {e:#}"),
+                        MessageKind::Warn,
+                    );
+                }
+            },
             _ => {
                 a.settings_values = Values::new();
                 a.settings_pending = a.settings_values.clone();
             }
         }
-    })
+    })?;
+    match refused {
+        Some(msg) => Err(msg),
+        None => Ok(state),
+    }
 }
 
 /// Replicates the old `apply_and_save` sequence exactly: re-resolve
@@ -1481,17 +1527,26 @@ pub fn save_app_config(
     // isn't touched by `sanitize`/`sync_target_exe_to_runner`, so probing the
     // incoming config's index up front is equivalent to probing the saved one.
     let hardware = crate::hardware::probe(config.vram_adapter_index);
+    // Refusing mid-run returns an Err (not a warn + Ok): the frontend's
+    // `.then` would otherwise mark an unsaved draft as saved and drop the
+    // edits. The check and the mutation share ONE lock (like
+    // `queue_reference_suite`).
+    let mut refused: Option<String> = None;
     let state = mutate(&app, |a| {
         // Saving re-points the monitor at the (possibly new) target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
         if a.active_run.is_some() || a.input.is_playing() {
-            a.notify(
-                "A benchmark or replay is running — save app settings once it finishes.",
-                MessageKind::Warn,
+            refused = Some(
+                "A benchmark or replay is running — save app settings once it finishes."
+                    .to_string(),
             );
             return;
         }
+        // One message slot per snapshot: collect everything that went wrong
+        // and report it once, so a warning isn't silently overwritten by the
+        // "saved" confirmation.
+        let mut warnings: Vec<String> = Vec::new();
         a.config = config;
         // The frontend supplies the whole config; clamp durations before they
         // can reach `Duration::from_secs_f64` (see `AppConfig::sanitize`).
@@ -1501,10 +1556,14 @@ pub fn save_app_config(
             a.monitor.set_caption_marker(runner.caption_marker());
         }
         if let Err(e) = a.config.save() {
-            a.notify(e, MessageKind::Error);
+            warnings.push(e);
         }
-        a.input.set_hotkey(a.config.recording_hotkey.as_deref());
-        a.input.set_hud_hotkey(a.config.hud_hotkey.as_deref());
+        if let Some(msg) = a.input.set_hotkey(a.config.recording_hotkey.as_deref()) {
+            warnings.push(msg);
+        }
+        if let Some(msg) = a.input.set_hud_hotkey(a.config.hud_hotkey.as_deref()) {
+            warnings.push(msg);
+        }
         a.input
             .set_mid_idle_trim_ms((a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
         a.monitor.set_exe_name(a.config.target_exe.clone());
@@ -1518,18 +1577,37 @@ pub fn save_app_config(
         a.refresh_scenes();
         a.settings_path = a.config.resolve_settings_ini_path();
         match (a.config.active_runner(), a.settings_path.as_deref()) {
-            (Some(runner), Some(path)) => {
-                a.settings_values = settings_ini::load(runner, path).unwrap_or_default();
-                a.settings_pending = a.settings_values.clone();
-            }
+            (Some(runner), Some(path)) => match settings_ini::load(runner, path) {
+                Ok(values) => {
+                    a.settings_values = values;
+                    a.settings_pending = a.settings_values.clone();
+                }
+                Err(e) => {
+                    a.settings_values = Values::new();
+                    a.settings_pending = a.settings_values.clone();
+                    warnings.push(format!("Couldn't read the layer's settings.ini: {e:#}"));
+                }
+            },
             _ => {
                 a.settings_values = Values::new();
                 a.settings_pending = a.settings_values.clone();
             }
         }
         a.hardware = hardware;
-        a.notify("App settings saved.", MessageKind::Info);
+        if warnings.is_empty() {
+            a.notify("App settings saved.", MessageKind::Info);
+        } else {
+            a.notify(
+                format!("App settings saved, but: {}", warnings.join(" ")),
+                MessageKind::Warn,
+            );
+        }
     })?;
+
+    // Refused mid-run: nothing was saved, so nothing gets live-applied.
+    if let Some(msg) = refused {
+        return Err(msg);
+    }
 
     // Live-apply the HUD overlay's appearance: geometry (size + corner) is
     // set directly on the window; tiles/opacity travel to the HUD page via

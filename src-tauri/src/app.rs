@@ -199,8 +199,16 @@ impl App {
         );
 
         let input = input_macro::Engine::new();
-        input.set_hotkey(config.recording_hotkey.as_deref());
-        input.set_hud_hotkey(config.hud_hotkey.as_deref());
+        // Anything that went wrong while reading the hand-editable config is
+        // collected here and reported once at the end (one message slot per
+        // snapshot — separate notifies would silently drop all but the last).
+        let mut startup_warnings: Vec<String> = Vec::new();
+        if let Some(msg) = input.set_hotkey(config.recording_hotkey.as_deref()) {
+            startup_warnings.push(msg);
+        }
+        if let Some(msg) = input.set_hud_hotkey(config.hud_hotkey.as_deref()) {
+            startup_warnings.push(msg);
+        }
         input.set_mid_idle_trim_ms((config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
 
         let run_store = RunStore::new(config.output_dir_abs());
@@ -210,7 +218,13 @@ impl App {
 
         let settings_path = config.resolve_settings_ini_path();
         let settings_values = match (config.active_runner(), settings_path.as_deref()) {
-            (Some(runner), Some(path)) => settings_ini::load(runner, path).unwrap_or_default(),
+            (Some(runner), Some(path)) => match settings_ini::load(runner, path) {
+                Ok(values) => values,
+                Err(e) => {
+                    startup_warnings.push(format!("Couldn't read the layer's settings.ini: {e:#}"));
+                    settings_ini::Values::new()
+                }
+            },
             _ => settings_ini::Values::new(),
         };
 
@@ -248,9 +262,13 @@ impl App {
             message: None,
         };
         // A corrupt config file reset everything to defaults — tell the person
-        // instead of letting them wonder where their settings went.
+        // instead of letting them wonder where their settings went. Bad
+        // hotkey names and an unreadable settings.ini join the same warning.
         if let Some(warning) = config_warning {
-            app.notify(warning, MessageKind::Warn);
+            startup_warnings.push(warning);
+        }
+        if !startup_warnings.is_empty() {
+            app.notify(startup_warnings.join(" "), MessageKind::Warn);
         }
         app
     }

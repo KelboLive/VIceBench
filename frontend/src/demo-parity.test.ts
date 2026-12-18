@@ -140,14 +140,23 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     // installDemo pre-seeds an active run, so the guard is live.
     expect(before.run, 'expected an active run to guard against').not.toBeNull();
 
-    const state = await invoke()('set_runner_pick', { runner: 'larpcity' });
-    expect(state.message?.text).toBe(
+    // The backend refuses with an Err (not a warn + Ok), so the demo rejects
+    // too — the frontend surfaces command-level errors as a toast.
+    await expect(invoke()('set_runner_pick', { runner: 'larpcity' })).rejects.toThrow(
       'A benchmark or replay is running — change the runner once it finishes.',
     );
-    expect(state.message?.kind).toBe('Warn');
     // The pick and config are untouched by a refused change.
-    expect(state.runner.pick).toBe('vodka');
-    expect(state.config.runner).toBe('vodka');
+    const after = await invoke()('get_state');
+    expect(after.runner.pick).toBe('vodka');
+    expect(after.config.runner).toBe('vodka');
+  });
+
+  it('save_app_config is refused mid-run with the backend warning', async () => {
+    // Same Err the backend returns: the frontend would otherwise mark an
+    // unsaved draft as saved and drop the edits.
+    await expect(invoke()('save_app_config', { config: {} })).rejects.toThrow(
+      'A benchmark or replay is running — save app settings once it finishes.',
+    );
   });
 
   it('set_setting_pending stages the raw token, and an empty token removes the key', async () => {

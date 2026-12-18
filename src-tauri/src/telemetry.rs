@@ -433,7 +433,16 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             if hud_toggle {
                 // The frontend listens for this and calls `toggle_hud` — the
                 // proven async path for creating/closing the overlay window.
-                let _ = handle.emit("hud-toggle", ());
+                if let Err(e) = handle.emit("hud-toggle", ()) {
+                    // The press is lost if the emit fails (no window to
+                    // receive it, or the bridge is gone) — tell the person
+                    // instead of swallowing the hotkey press silently.
+                    let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
+                    app.notify(
+                        format!("Couldn't reach the app for the HUD hotkey: {e}"),
+                        MessageKind::Warn,
+                    );
+                }
             }
 
             std::thread::sleep(poll);
