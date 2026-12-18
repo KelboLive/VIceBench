@@ -82,6 +82,27 @@ export function Dashboard(): ReactElement | null {
     [applyState, pushToast],
   );
 
+  /**
+   * Run a background draft-commit (a run-card field's `onBlur`) WITHOUT
+   * touching `busy`. Action buttons are disabled while `busy`, so if a
+   * blur-commit went through `run` it would flip `busy` on, re-render the
+   * buttons disabled, and swallow the very click that moved focus away from
+   * the field (type a driver, click Start → the Start click is lost).
+   * Draft-commits each set one independent field, so they never need the busy
+   * gate; Tauri serializes them.
+   */
+  const commit = useCallback(
+    async (fn: () => Promise<AppState>) => {
+      try {
+        applyState(await fn());
+      } catch (err) {
+        console.error('Dashboard commit failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      }
+    },
+    [applyState, pushToast],
+  );
+
   if (state === null) return null;
 
   const runStatus = live?.run ?? state.run;
@@ -218,7 +239,7 @@ export function Dashboard(): ReactElement | null {
                   if (durationMin === null) return;
                   const clamped = Math.min(60, Math.max(1, Math.round(durationMin)));
                   if (clamped * 60 !== state.config.benchmark_duration_s) {
-                    void run(() => api.setBenchmarkDuration(clamped * 60));
+                    void commit(() => api.setBenchmarkDuration(clamped * 60));
                   }
                 }}
               />
@@ -234,7 +255,7 @@ export function Dashboard(): ReactElement | null {
               style={{ width: 170, minWidth: 0 }}
               onChange={e => setBuildLabel(e.target.value)}
               onBlur={() => {
-                if (effBuild !== state.build_label) void run(() => api.setBuildLabel(effBuild));
+                if (effBuild !== state.build_label) void commit(() => api.setBuildLabel(effBuild));
               }}
             />
           </label>
@@ -247,7 +268,7 @@ export function Dashboard(): ReactElement | null {
               style={{ width: 190, minWidth: 0 }}
               onChange={e => setDriverLabel(e.target.value)}
               onBlur={() => {
-                if (effDriver !== state.driver_label) void run(() => api.setDriverLabel(effDriver));
+                if (effDriver !== state.driver_label) void commit(() => api.setDriverLabel(effDriver));
               }}
             />
           </label>

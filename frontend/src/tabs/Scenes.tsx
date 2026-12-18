@@ -308,7 +308,10 @@ export function Scenes() {
 
   /**
    * `api.updateSceneState` takes the WHOLE struct, so the manual fields merge
-   * their drafts with the patch and send everything at once.
+   * their drafts with the patch and send everything at once. Commits go through
+   * `commit` (not `run`) so the busy gate can't flip `busy` on mid-edit and
+   * swallow the blur/click that ends the field (see `commit`); each caller sets
+   * one independent field, so none needs the busy gate.
    */
   const commitSceneState = (patch: Partial<SceneState>) => {
     if (!pending || pending.scene_state === null) return;
@@ -320,7 +323,7 @@ export function Scenes() {
       invincible: godDraft,
       ...patch,
     };
-    void run(() => api.updateSceneState(merged));
+    void commit(() => api.updateSceneState(merged));
   };
 
   /**
