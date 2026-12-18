@@ -302,6 +302,7 @@
               "peak_ram_process_mb": 3072.0,
               "peak_vram_mb": 6144.0,
               "sample_count": 7200,
+              "vram_available": true,
               "worst_hitch_ms": 87.25
             },
             "target_exe": "game_scarlett_master.exe"
@@ -1194,6 +1195,7 @@
             "peak_ram_process_mb": 3072.0,
             "peak_vram_mb": 6144.0,
             "sample_count": 7200,
+            "vram_available": true,
             "worst_hitch_ms": 87.25
           },
           "target_exe": "game_scarlett_master.exe"

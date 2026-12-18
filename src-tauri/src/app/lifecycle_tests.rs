@@ -641,6 +641,43 @@ fn stop_benchmark_defers_the_save_until_published() {
     );
 }
 
+/// The VRAM silent-degradation fix, end to end: a VRAM monitor that fails to
+/// open must (a) surface a visible warning instead of silently reading 0, and
+/// (b) stamp the finished run's stats unavailable so the 0.0 VRAM fields are
+/// not persisted as real readings. Pre-fix neither signal existed — the
+/// failure vanished into `None` and the run saved a plausible-looking 0 VRAM.
+#[test]
+fn a_failed_vram_open_warns_and_marks_the_run_stats_unavailable() {
+    let mut app = epoch_app();
+    // A bogus adapter index fails deterministically (EnumAdapters1 →
+    // DXGI_ERROR_NOT_FOUND) whether or not the test machine has a GPU.
+    app.monitor.set_vram_adapter(u32::MAX);
+
+    // (a) The next poll surfaces the failure once, while it's actionable.
+    app.poll_monitor();
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("VRAM monitoring is unavailable")),
+        "a failed VRAM open must warn, got {:?}",
+        app.message
+    );
+
+    // (b) A finished run's stats are stamped unavailable.
+    app.run_store = temp_run_store();
+    app.active_run = Some(running_run("Mayhem", vec![sample(0), sample(1000)]));
+    let pending = app.stop_benchmark(true);
+    assert!(
+        pending.is_some(),
+        "a finished run with samples should hand back a pending save"
+    );
+    // `record` is private to `app`, reachable from this child module.
+    assert!(
+        !pending.unwrap().record.stats.vram_available,
+        "a run measured with VRAM down must not persist available VRAM stats"
+    );
+}
+
 // ── Recording status transitions ─────────────────────────────────────────
 
 /// The recording engine's status transitions and its double-start guard: a

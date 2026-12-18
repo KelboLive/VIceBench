@@ -108,7 +108,7 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
       sample_count: 0, duration_s: 0, avg_fps: 0, min_fps: 0, max_fps: 0,
       low_1pct_fps: 0, low_0_1pct_fps: 0, frame_ms_p50: 0, frame_ms_p95: 0, frame_ms_p99: 0,
       avg_cpu_process_percent: 0, peak_cpu_process_percent: 0, avg_cpu_system_percent: 0,
-      avg_vram_mb: 0, peak_vram_mb: 0, avg_ram_process_mb: 0, peak_ram_process_mb: 0,
+      avg_vram_mb: 0, peak_vram_mb: 0, vram_available: true, avg_ram_process_mb: 0, peak_ram_process_mb: 0,
       hitch_count: 0, hitch_total_extra_ms: 0, worst_hitch_ms: 0,
     };
   }
@@ -132,6 +132,7 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
     avg_cpu_system_percent: round1(mean((s) => s.cpu_system_percent)),
     avg_vram_mb: round1(mean((s) => s.vram_used_mb)),
     peak_vram_mb: round1(max((s) => s.vram_used_mb)),
+    vram_available: true,
     avg_ram_process_mb: round1(mean((s) => s.ram_process_mb)),
     peak_ram_process_mb: round1(max((s) => s.ram_process_mb)),
     hitch_count: hitches.length,

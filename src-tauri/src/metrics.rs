@@ -146,6 +146,12 @@ pub struct Monitor {
     /// warn about it exactly once instead of the run silently ending with
     /// no frame data.
     presentmon_child_exited: bool,
+    /// One-shot: latched when the VRAM monitor fails to open (a bad adapter
+    /// index, DXGI unavailable, driver hiccup); taken by
+    /// [`Self::take_vram_unavailable`] so `App::poll_monitor` can warn about
+    /// it exactly once instead of every sample silently carrying 0.0 VRAM.
+    /// Cleared when a later [`Self::set_vram_adapter`] opens successfully.
+    vram_unavailable: bool,
     start: std::time::Instant,
     min_interval: std::time::Duration,
     last_sample_at: std::time::Instant,
@@ -154,15 +160,20 @@ pub struct Monitor {
 impl Monitor {
     pub fn new(exe_name: impl Into<String>, caption_marker: impl Into<String>) -> Self {
         let now = std::time::Instant::now();
+        // A failed open latches the one-shot warning instead of vanishing
+        // into `None` — otherwise every sample silently carries 0.0 VRAM.
+        let vram = VramMonitor::open_default();
+        let vram_unavailable = vram.is_err();
         Self {
             process: ProcessWatch::new(exe_name),
             system: SystemWatch::new(),
-            vram: VramMonitor::open_default().ok(),
+            vram: vram.ok(),
             frame_source: None,
             presentmon_exe: None,
             presentmon_command_template: default_presentmon_template(),
             caption_marker: caption_marker.into(),
             presentmon_child_exited: false,
+            vram_unavailable,
             start: now,
             min_interval: std::time::Duration::from_millis(50),
             last_sample_at: now - std::time::Duration::from_secs(1),
@@ -178,7 +189,19 @@ impl Monitor {
     }
 
     pub fn set_vram_adapter(&mut self, index: u32) {
-        self.vram = crate::dxgi_vram::VramMonitor::open(index).ok();
+        match crate::dxgi_vram::VramMonitor::open(index) {
+            Ok(monitor) => {
+                self.vram = Some(monitor);
+                // VRAM is back — clear any stale failure latch so it can't
+                // toast later (e.g. a failed startup open the user fixed by
+                // picking an adapter here).
+                self.vram_unavailable = false;
+            }
+            Err(_) => {
+                self.vram = None;
+                self.vram_unavailable = true;
+            }
+        }
     }
 
     /// Updates the PresentMon executable and command template. Deliberately
@@ -197,6 +220,20 @@ impl Monitor {
     /// time instead of the run silently ending with no frame data.
     pub fn take_presentmon_child_exited(&mut self) -> bool {
         std::mem::take(&mut self.presentmon_child_exited)
+    }
+
+    /// `true` while a live VRAM monitor is attached. Stamped into run stats
+    /// at stop so a run measured with VRAM monitoring down isn't persisted
+    /// with its 0.0 VRAM fields as if they were real readings.
+    pub fn vram_available(&self) -> bool {
+        self.vram.is_some()
+    }
+
+    /// Takes the one-shot "the VRAM monitor failed to open" flag — `true`
+    /// exactly once, so `App::poll_monitor` can warn a single time instead of
+    /// every sample silently carrying 0.0 VRAM as if it were measured.
+    pub fn take_vram_unavailable(&mut self) -> bool {
+        std::mem::take(&mut self.vram_unavailable)
     }
 
     pub fn is_attached(&self) -> bool {
@@ -330,7 +367,7 @@ pub fn default_presentmon_template() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::HitchDetector;
+    use super::{HitchDetector, Monitor};
 
     /// Nothing to judge against yet: the first frame never hitches.
     #[test]
@@ -452,5 +489,54 @@ mod tests {
         detector.observe(2, 10.0);
         detector.observe(3, 10.0);
         assert_eq!(detector.rolling_median(), Some(10.0));
+    }
+
+    /// A failed VRAM adapter open must latch a one-shot "unavailable" signal
+    /// instead of silently degrading to 0.0 VRAM forever. Pre-fix the failure
+    /// vanished into `None` and every sample carried a plausible-looking 0 —
+    /// this test doesn't even compile against the old code (no latch, no
+    /// accessors), which is the point: the signal is the fix.
+    #[test]
+    fn a_failed_vram_open_latches_the_unavailable_signal_once() {
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        // A bogus adapter index fails deterministically (EnumAdapters1 →
+        // DXGI_ERROR_NOT_FOUND) whether or not the test machine has a GPU.
+        monitor.set_vram_adapter(u32::MAX);
+        assert!(
+            !monitor.vram_available(),
+            "a failed open must leave no live VRAM monitor"
+        );
+        assert!(
+            monitor.take_vram_unavailable(),
+            "the failed open must latch the one-shot warning"
+        );
+        assert!(
+            !monitor.take_vram_unavailable(),
+            "the warning must be one-shot, not repeated on every poll"
+        );
+    }
+
+    /// A successful adapter open clears the latch, so a failure the user
+    /// fixed (picking a working adapter after a failed startup open) can't
+    /// toast later.
+    #[test]
+    fn a_successful_vram_open_clears_the_unavailable_latch() {
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        monitor.set_vram_adapter(u32::MAX);
+        assert!(monitor.take_vram_unavailable(), "the failed open latches");
+        // DXGI enumerates at least one adapter on any machine with a display
+        // driver, so index 0 opens there; on a machine with none the open
+        // fails and the latch correctly stays set (nothing to clear against).
+        if crate::dxgi_vram::VramMonitor::open(0).is_ok() {
+            monitor.set_vram_adapter(0);
+            assert!(
+                monitor.vram_available(),
+                "index 0 must open on this machine"
+            );
+            assert!(
+                !monitor.take_vram_unavailable(),
+                "a successful open must clear the stale failure latch"
+            );
+        }
     }
 }

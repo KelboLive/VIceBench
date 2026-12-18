@@ -566,8 +566,10 @@ impl App {
 
         // Phase 1 (locked): snapshot everything the unlocked save needs. The
         // probe, config reads, and file writes all happen in
-        // `PendingRunSave::save` with the lock released.
-        let stats = Stats::compute(&run.samples, &run.hitches);
+        // `PendingRunSave::save` with the lock released. The VRAM availability
+        // flag keeps a run measured with the monitor down from persisting its
+        // 0.0 VRAM fields as if they were real readings.
+        let stats = Stats::compute(&run.samples, &run.hitches, self.monitor.vram_available());
         // VODKA's launcher writes a `launcher-config.json` to fold into the
         // record; larp-more-better and LARPCity have no equivalent — their
         // launch config IS the resolved `settings.ini`, so fall back to
@@ -676,6 +678,17 @@ impl App {
             self.notify(
                 "PresentMon exited unexpectedly — high-resolution frame timing has stopped \
                  until 'coming soon' is re-attached (restart it to resume it).",
+                MessageKind::Warn,
+            );
+        }
+        // A VRAM monitor that failed to open makes every sample carry a
+        // silent 0.0 — surface it once, while it's still actionable (pick a
+        // working adapter in App settings), instead of the dashboard showing
+        // a plausible-looking 0 and runs persisting misleading VRAM stats.
+        if self.monitor.take_vram_unavailable() {
+            self.notify(
+                "VRAM monitoring is unavailable — VRAM figures will read 0 until a working \
+                 adapter is picked in App settings.",
                 MessageKind::Warn,
             );
         }
@@ -1140,6 +1153,7 @@ mod tests {
                 avg_cpu_system_percent: 12.75,
                 avg_vram_mb: 4096.5,
                 peak_vram_mb: 6144.0,
+                vram_available: true,
                 avg_ram_process_mb: 2048.5,
                 peak_ram_process_mb: 3072.0,
                 hitch_count: 3,

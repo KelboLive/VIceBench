@@ -42,6 +42,12 @@ pub struct Stats {
     pub avg_cpu_system_percent: f32,
     pub avg_vram_mb: f64,
     pub peak_vram_mb: f64,
+    /// `false` when the run was measured with the VRAM monitor down: the two
+    /// VRAM fields above are then meaningless 0.0, not real readings. Old
+    /// `run.json` files predate this field and deserialize as `true` — they
+    /// were written when VRAM monitoring was assumed healthy.
+    #[serde(default = "vram_available_default")]
+    pub vram_available: bool,
     pub avg_ram_process_mb: f64,
     pub peak_ram_process_mb: f64,
     pub hitch_count: usize,
@@ -49,8 +55,17 @@ pub struct Stats {
     pub worst_hitch_ms: f64,
 }
 
+/// Old `run.json` files predate `vram_available`; they were written when
+/// VRAM monitoring was assumed healthy, so they deserialize as available.
+fn vram_available_default() -> bool {
+    true
+}
+
 impl Stats {
-    pub fn compute(samples: &[Snapshot], hitches: &[Hitch]) -> Self {
+    /// `vram_available` reflects whether the run's VRAM monitor was live:
+    /// when it wasn't, the VRAM fields below are meaningless 0.0 and the flag
+    /// says so instead of persisting a misleading reading.
+    pub fn compute(samples: &[Snapshot], hitches: &[Hitch], vram_available: bool) -> Self {
         if samples.is_empty() {
             return Self {
                 sample_count: 0,
@@ -68,6 +83,7 @@ impl Stats {
                 avg_cpu_system_percent: 0.0,
                 avg_vram_mb: 0.0,
                 peak_vram_mb: 0.0,
+                vram_available,
                 avg_ram_process_mb: 0.0,
                 peak_ram_process_mb: 0.0,
                 hitch_count: 0,
@@ -131,6 +147,7 @@ impl Stats {
             avg_cpu_system_percent: mean32(|s| s.cpu_system_percent) as f32,
             avg_vram_mb: mean(|s| s.vram_used_mb),
             peak_vram_mb: max(|s| s.vram_used_mb),
+            vram_available,
             avg_ram_process_mb: mean(|s| s.ram_process_mb),
             peak_ram_process_mb: max(|s| s.ram_process_mb),
             hitch_count: hitches.len(),
@@ -666,6 +683,7 @@ mod tests {
                 avg_cpu_system_percent: 10.0,
                 avg_vram_mb: 8000.0,
                 peak_vram_mb: 9000.0,
+                vram_available: true,
                 avg_ram_process_mb: 4000.0,
                 peak_ram_process_mb: 5000.0,
                 hitch_count: 3,
@@ -1033,7 +1051,7 @@ mod tests {
     /// any frame was sampled still has to produce a record).
     #[test]
     fn stats_of_no_samples_are_all_zero() {
-        let stats = Stats::compute(&[], &[]);
+        let stats = Stats::compute(&[], &[], true);
         assert_eq!(stats.sample_count, 0);
         assert_eq!(stats.duration_s, 0.0);
         assert_eq!(stats.avg_fps, 0.0);
@@ -1065,7 +1083,7 @@ mod tests {
     fn stats_of_a_single_sample_collapse_to_that_sample() {
         let frame_ms = 16.0;
         let samples = [snapshot(1000, 62.5, frame_ms)];
-        let stats = Stats::compute(&samples, &[]);
+        let stats = Stats::compute(&samples, &[], true);
         assert_eq!(stats.sample_count, 1);
         assert_eq!(stats.duration_s, 0.0);
         assert_eq!(stats.avg_fps, 62.5);
@@ -1089,7 +1107,7 @@ mod tests {
             snapshot(10, 100.0, 10.0),
             snapshot(20, 33.333_333_333_333_33, 30.0),
         ];
-        let stats = Stats::compute(&samples, &[]);
+        let stats = Stats::compute(&samples, &[], true);
         // 1000 · 3 / (10 + 10 + 30) = 60.0 exactly.
         assert_eq!(stats.avg_fps, 60.0);
     }
@@ -1103,7 +1121,42 @@ mod tests {
             snapshot(1500, 60.0, 16.6),
             snapshot(2500, 60.0, 16.6),
         ];
-        let stats = Stats::compute(&samples, &[]);
+        let stats = Stats::compute(&samples, &[], true);
         assert_eq!(stats.duration_s, 1.5);
+    }
+
+    /// A run measured with the VRAM monitor down must be stamped unavailable:
+    /// its 0.0 VRAM fields are then marked meaningless, not persisted as real
+    /// readings. Pre-fix there was no flag at all, so the 0.0 sailed into
+    /// `run.json` as if measured. Both the main path and the empty-samples
+    /// early return stamp the flag.
+    #[test]
+    fn stats_mark_vram_unavailable_when_the_monitor_was_down() {
+        let samples = [snapshot(0, 60.0, 16.6)];
+        let stats = Stats::compute(&samples, &[], false);
+        assert!(!stats.vram_available);
+        let empty = Stats::compute(&[], &[], false);
+        assert!(!empty.vram_available);
+    }
+
+    /// Old `run.json` files predate the flag; they must deserialize as
+    /// available (they were written when VRAM monitoring was assumed healthy)
+    /// rather than failing to parse or silently claiming unavailable.
+    #[test]
+    fn stats_without_the_flag_deserialize_as_available() {
+        let json = r#"{
+            "sample_count": 0, "duration_s": 0.0, "avg_fps": 0.0, "min_fps": 0.0,
+            "max_fps": 0.0, "low_1pct_fps": 0.0, "low_0_1pct_fps": 0.0,
+            "frame_ms_p50": 0.0, "frame_ms_p95": 0.0, "frame_ms_p99": 0.0,
+            "avg_cpu_process_percent": 0.0, "peak_cpu_process_percent": 0.0,
+            "avg_cpu_system_percent": 0.0, "avg_vram_mb": 0.0, "peak_vram_mb": 0.0,
+            "avg_ram_process_mb": 0.0, "peak_ram_process_mb": 0.0,
+            "hitch_count": 0, "hitch_total_extra_ms": 0.0, "worst_hitch_ms": 0.0
+        }"#;
+        let stats: Stats = serde_json::from_str(json).unwrap();
+        assert!(
+            stats.vram_available,
+            "a pre-flag record must default to available"
+        );
     }
 }

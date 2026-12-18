@@ -203,6 +203,7 @@ describe('computeVerdict — sample-size gate', () => {
         avg_cpu_system_percent: 10,
         avg_vram_mb: 8000,
         peak_vram_mb: 9000,
+        vram_available: true,
         avg_ram_process_mb: 4000,
         peak_ram_process_mb: 5000,
         hitch_count: 2,

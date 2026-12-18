@@ -543,7 +543,7 @@ fn the_run_stats_match_the_documented_math() {
             vram_used_mb: 30.0,
         },
     ];
-    let stats = Stats::compute(&samples, &[]);
+    let stats = Stats::compute(&samples, &[], true);
     // Harmonic mean: 1000·3 / (16.666… + 16.666… + 33.333…) = 3000/66.666… = 45.
     assert!(
         (stats.avg_fps - 45.0).abs() < 0.01,

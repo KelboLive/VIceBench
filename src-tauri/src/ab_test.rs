@@ -719,6 +719,7 @@ mod tests {
                 avg_cpu_system_percent: 10.0,
                 avg_vram_mb: 8000.0,
                 peak_vram_mb: 9000.0,
+                vram_available: true,
                 avg_ram_process_mb: 4000.0,
                 peak_ram_process_mb: 5000.0,
                 hitch_count: 2,
