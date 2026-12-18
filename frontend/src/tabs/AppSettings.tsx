@@ -79,8 +79,11 @@ function PathRow(props: {
  * (e.g. "0.5" in a min-1 field, or clearing the field to retype). The parsed +
  * clamped number is committed on blur or Enter; an empty/invalid draft reverts
  * to the last committed value. Re-syncs from the prop when the committed value
- * changes from outside (a config refresh) — safe because AppSettings only
- * re-seeds `draft` when there are no unsaved edits (`dirty` ref).
+ * changes from outside (a config refresh) — but ONLY while there is no
+ * in-progress edit to protect: the `editing` ref is set on the first keystroke
+ * and cleared on commit, so an external refresh that lands mid-edit can't wipe
+ * the text the user is still typing (the parent's `dirty` ref only flips on
+ * commit, so it can't guard this window on its own).
  */
 function NumberRow(props: {
   label: string;
@@ -93,12 +96,18 @@ function NumberRow(props: {
   onInput: (value: number) => void;
 }): ReactElement {
   const [draft, setDraft] = useState(() => String(props.value));
-  // Re-sync the text when the committed value changes externally.
+  // True while the user has typed something not yet committed. While true, an
+  // external change to `props.value` must not clobber the in-progress text.
+  const editing = useRef(false);
+
+  // Re-sync the text when the committed value changes externally — unless the
+  // user is mid-edit, in which case their draft wins until they commit.
   useEffect(() => {
-    setDraft(String(props.value));
+    if (!editing.current) setDraft(String(props.value));
   }, [props.value]);
 
   const commit = () => {
+    editing.current = false;
     const text = draft.trim();
     if (text === '') {
       setDraft(String(props.value)); // empty → revert to last committed value
@@ -131,7 +140,10 @@ function NumberRow(props: {
             max={props.max}
             step={props.step}
             style={{ maxWidth: 150 }}
-            onChange={e => setDraft(e.target.value)}
+            onChange={e => {
+              editing.current = true;
+              setDraft(e.target.value);
+            }}
             onBlur={commit}
             onKeyDown={e => {
               if (e.key === 'Enter') commit();
