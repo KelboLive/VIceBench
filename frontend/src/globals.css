@@ -702,12 +702,19 @@ input:focus {
 .spacer { flex: 1; }
 
 /* ---------- stat tiles ---------- */
+/* Wrapping flex, not grid: with `repeat(auto-fit, …)` an orphaned tile keeps
+   one track's width and leaves dead space beside it at awkward window widths
+   (e.g. 4 tiles in a 3-column grid). Flex items stretch to fill the last row
+   instead, so every width renders full rows — no gaps. The 220px basis keeps
+   five dashboard tiles on one row from ~1180px up. */
 .statgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 12px;
 }
+
+.statgrid > * { flex: 1 1 220px; }
 
 .tile {
   position: relative;
