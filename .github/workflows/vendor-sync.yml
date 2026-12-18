@@ -5,6 +5,9 @@ name: Vendor sync check
 # upstream runner-repo files with no pinned ref, so upstream changes are only
 # noticed by re-running tools/check-vendor-sync.mjs (which diffs each vendored
 # file against its upstream source; it exits 1 on drift, 2 on fetch errors).
+# The sync job below also regenerates the frontend registry-snapshot fixture
+# (frontend/src/test-vectors/registry-snapshot.json) after re-syncing, so its
+# PR carries both the vendored registries and the snapshot derived from them.
 # This is a scheduled/visibility job, NOT a required PR check — it never
 # blocks merges; a red run just means someone needs to re-sync manually.
 
@@ -39,6 +42,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Ensure a recent stable toolchain (the snapshot writer runs under cargo test)
+        run: rustup update stable
+
       - name: Set up Node (script uses only Node built-ins, no deps)
         uses: actions/setup-node@v4
         with:
@@ -46,6 +52,10 @@ jobs:
 
       - name: Re-sync vendored registries from upstream
         run: node tools/sync-vendor.mjs --apply
+
+      - name: Regenerate the registry snapshot fixture
+        working-directory: src-tauri
+        run: cargo test write_registry_snapshot_fixture -- --ignored
 
       - name: Commit and open or update the vendor-sync PR
         env:
@@ -71,7 +81,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git checkout -B vendor-sync/auto
-          git add -- src-tauri/src/vendor
+          git add -- src-tauri/src/vendor frontend/src/test-vectors/registry-snapshot.json
           git commit -m "Vendor: sync runner registries from upstream"
           git push --force origin HEAD:refs/heads/vendor-sync/auto
 
