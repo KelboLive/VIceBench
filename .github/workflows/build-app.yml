@@ -107,6 +107,18 @@ jobs:
         working-directory: frontend
         run: npm test
 
+      - name: Frontend coverage (informational)
+        working-directory: frontend
+        run: npm run test:coverage
+        continue-on-error: true
+
+      - name: Upload frontend coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build
@@ -114,6 +126,21 @@ jobs:
       - name: Run Rust tests
         working-directory: src-tauri
         run: cargo test
+
+      # Rust coverage (cargo-llvm-cov) is deliberately a LOCAL signal only —
+      # installing the tool takes ~2-3 min, which would bloat every build.
+      # See tools/README.md ("Test coverage") for the local command. If a CI
+      # coverage signal is ever wanted, add an informational step like:
+      #
+      # - name: Install cargo-llvm-cov
+      #   uses: taiki-e/install-action@v2
+      #   with:
+      #     tool: cargo-llvm-cov
+      #
+      # - name: Rust coverage (informational)
+      #   working-directory: src-tauri
+      #   run: cargo llvm-cov
+      #   continue-on-error: true
 
       - name: Install tauri-cli
         run: cargo install tauri-cli --version "^2" --locked

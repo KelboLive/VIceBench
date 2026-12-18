@@ -181,3 +181,28 @@ located (aborts before any write).
 
 `CHANGELOG.md` is deliberately **not** touched — the release date heading is a
 separate manual decision.
+
+## Test coverage
+
+Coverage is an **informational signal, never a merge gate** — nothing about it
+can block a PR.
+
+- **Frontend (vitest + V8)** — `npm run test:coverage` in `frontend/` runs the
+  suite with coverage and writes the report to `frontend/coverage/`. CI runs
+  the same command as an informational step ("Frontend coverage
+  (informational)" in `.github/workflows/build-app.yml`,
+  `continue-on-error: true`) and uploads the report as the `frontend-coverage`
+  artifact.
+- **Rust backend** — there is deliberately **no CI coverage step**: installing
+  `cargo-llvm-cov` takes ~2-3 minutes and would bloat every build. For a local
+  report, install the tool once and run it from `src-tauri/`:
+
+  ```powershell
+  cargo install cargo-llvm-cov
+  cd src-tauri
+  cargo llvm-cov          # per-function table; add --html for a browsable report
+  ```
+
+  `cargo llvm-cov --html` writes an HTML report to
+  `src-tauri/target/llvm-cov/html/index.html`. Like the frontend signal, it is
+  a local-only check and never gates a merge.
