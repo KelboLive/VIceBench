@@ -32,6 +32,7 @@ pub mod run_record;
 pub mod runner;
 pub mod scene_templates;
 pub mod settings_ini;
+pub(crate) mod store_util;
 pub mod telemetry;
 pub mod vehicle_catalog;
 pub mod vendor;

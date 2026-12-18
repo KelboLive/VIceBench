@@ -6,6 +6,7 @@
 
 use std::{
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -176,7 +177,12 @@ pub struct App {
     pub build_label: String,
     pub driver_label: String,
 
-    pub history: Vec<RunRecord>,
+    /// Shared behind an `Arc` so `commands::snapshot`'s `history.clone()`
+    /// (run unconditionally on *every* command dispatch, not just
+    /// history-related ones) is a refcount bump instead of a deep copy of
+    /// every saved run's metadata — which only grows as more runs pile up.
+    /// Only [`Self::refresh_history`] ever replaces the pointee.
+    pub history: Arc<Vec<RunRecord>>,
 
     pub settings_values: settings_ini::Values,
     pub settings_pending: settings_ini::Values,
@@ -220,7 +226,13 @@ impl App {
 
         let run_store = RunStore::new(config.output_dir_abs());
         let ab_store = AbTestStore::new(config.output_dir_abs().join("ab-tests"));
-        let history = run_store.list();
+        let (history_list, history_failed) = run_store.list_with_failures();
+        let history = Arc::new(history_list);
+        if history_failed > 0 {
+            startup_warnings.push(format!(
+                "{history_failed} saved run(s) couldn't be read (a corrupt run.json) and are missing from History."
+            ));
+        }
         let scenes = input_macro::Macro::list(&config.scenes_dir_abs());
 
         let settings_path = config.resolve_settings_ini_path();
@@ -314,7 +326,16 @@ impl App {
     }
 
     pub fn refresh_history(&mut self) {
-        self.history = self.run_store.list();
+        let (records, failed) = self.run_store.list_with_failures();
+        self.history = Arc::new(records);
+        if failed > 0 {
+            self.notify(
+                format!(
+                    "{failed} saved run(s) couldn't be read (a corrupt run.json) and are missing from History."
+                ),
+                MessageKind::Warn,
+            );
+        }
     }
 
     pub fn start_benchmark(&mut self) {
@@ -670,7 +691,7 @@ mod tests {
             plugin_overlay_on: false,
             build_label: String::new(),
             driver_label: String::new(),
-            history: Vec::new(),
+            history: Arc::new(Vec::new()),
             settings_values: crate::settings_ini::Values::new(),
             settings_pending: crate::settings_ini::Values::new(),
             settings_path: None,
@@ -1124,8 +1145,9 @@ mod tests {
             pending: None,
             selected_template: None,
             templates: vec![wire_template_row()],
-            history: Vec::new(),
+            history: Arc::new(Vec::new()),
             ab_tests: Vec::new(),
+            ab_tests_unreadable: 0,
             active_ab: None,
             settings: crate::commands::SettingsState {
                 path: None,
@@ -1190,8 +1212,9 @@ mod tests {
             pending: None,
             selected_template: Some(1),
             templates: vec![wire_template_row()],
-            history: vec![wire_run_record(false)],
+            history: Arc::new(vec![wire_run_record(false)]),
             ab_tests: Vec::new(),
+            ab_tests_unreadable: 0,
             active_ab: None,
             settings: crate::commands::SettingsState {
                 path: Some("C:\\Games\\VODKA\\settings.ini".to_string()),
@@ -1270,7 +1293,7 @@ mod tests {
             pending: None,
             selected_template: None,
             templates: vec![wire_template_row()],
-            history: Vec::new(),
+            history: Arc::new(Vec::new()),
             ab_tests: vec![
                 wire_ab_test(
                     crate::ab_test::AbAxis::Settings,
@@ -1278,6 +1301,7 @@ mod tests {
                 ),
                 wire_ab_test(crate::ab_test::AbAxis::Custom, None),
             ],
+            ab_tests_unreadable: 0,
             active_ab: Some(crate::ab_test::ActiveAb {
                 test_id: "2026-12-17_140512_build-compare".to_string(),
                 arm_id: "build-b".to_string(),

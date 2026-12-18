@@ -74,9 +74,14 @@ pub struct AppState {
     pub pending: Option<PendingSummary>,
     pub selected_template: Option<usize>,
     pub templates: Vec<TemplateRow>,
-    pub history: Vec<RunRecord>,
+    pub history: Arc<Vec<RunRecord>>,
     /// Every persisted A/B session, newest first (see [`crate::ab_test`]).
     pub ab_tests: Vec<AbTest>,
+    /// How many A/B session folders exist with an `ab.json` that couldn't be
+    /// read or parsed (a crash mid-write, or a hand-edited file) — `0` when
+    /// everything readable loaded. The frontend shows a warning instead of
+    /// the list silently coming back shorter than it should.
+    pub ab_tests_unreadable: usize,
     /// The session + arm runs started from now on are tagged with, if any —
     /// the Dashboard shows it and the verdict card aggregates under it.
     pub active_ab: Option<ActiveAb>,
@@ -343,6 +348,8 @@ fn snapshot(app: &App) -> AppState {
         },
     };
 
+    let (ab_tests, ab_tests_unreadable) = app.ab_store.list_with_failures();
+
     AppState {
         config: app.config.clone(),
         hardware: app.hardware.clone(),
@@ -358,7 +365,8 @@ fn snapshot(app: &App) -> AppState {
         selected_template: app.selected_template,
         templates,
         history: app.history.clone(),
-        ab_tests: app.ab_store.list(),
+        ab_tests,
+        ab_tests_unreadable,
         active_ab: app.active_ab.clone(),
         settings,
         onboarding: app.onboarding_visible().then(|| OnboardingState {

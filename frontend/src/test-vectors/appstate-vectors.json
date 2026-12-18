@@ -5,6 +5,7 @@
       "description": "First launch: no layer picked, no scenes, no history, nothing running. Pins the empty/None shape of every AppState field.",
       "expected": {
         "ab_tests": [],
+        "ab_tests_unreadable": 0,
         "active_ab": null,
         "attached": false,
         "auto_apply": null,
@@ -167,6 +168,7 @@
       "description": "A benchmark run in progress under a manual VODKA pick with PresentMon frame timing: one recorded scene, one finished run in History, a populated settings registry, and the onboarding checklist showing.",
       "expected": {
         "ab_tests": [],
+        "ab_tests_unreadable": 0,
         "active_ab": null,
         "attached": true,
         "auto_apply": null,
@@ -615,6 +617,7 @@
             "target_setting": null
           }
         ],
+        "ab_tests_unreadable": 0,
         "active_ab": {
           "arm_id": "build-b",
           "test_id": "2026-12-17_140512_build-compare"

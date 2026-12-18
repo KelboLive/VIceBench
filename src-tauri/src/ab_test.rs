@@ -19,6 +19,7 @@ use crate::{
     hardware::HardwareInfo,
     run_record::{self, RunRecord},
     settings_ini::Values,
+    store_util::{list_json, write_atomic},
 };
 
 // ── Session ──────────────────────────────────────────────────────────────
@@ -122,25 +123,31 @@ impl AbTestStore {
     pub fn save(&self, test: &AbTest) -> Result<PathBuf> {
         let dir = self.test_dir(&test.id)?;
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        std::fs::write(dir.join("ab.json"), serde_json::to_string_pretty(test)?)?;
+        write_atomic(
+            &dir.join("ab.json"),
+            serde_json::to_string_pretty(test)?.as_bytes(),
+        )?;
         Ok(dir)
     }
 
-    /// Every test, newest first. Cheap: reads only `ab.json` per folder. A
-    /// folder without a parseable `ab.json` is skipped, not an error — the
-    /// store root may hold stray folders.
+    /// Every test, newest first. Cheap: reads only `ab.json` per folder.
+    /// Equivalent to [`Self::list_with_failures`] without the failure count,
+    /// for callers that don't need to report it.
     pub fn list(&self) -> Vec<AbTest> {
-        let Ok(entries) = std::fs::read_dir(&self.root) else {
-            return Vec::new();
-        };
-        let mut tests: Vec<AbTest> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path().join("ab.json"))
-            .filter_map(|p| std::fs::read_to_string(p).ok())
-            .filter_map(|text| serde_json::from_str(&text).ok())
-            .collect();
+        self.list_with_failures().0
+    }
+
+    /// Like [`Self::list`], but also reports how many session folders exist
+    /// with an `ab.json` that couldn't be read or parsed — a crash mid-write
+    /// before `save` used [`write_atomic`], or a hand-edited file. A folder
+    /// with no `ab.json` at all is not a failure (the store root may hold
+    /// stray folders); only one that exists and is unreadable/unparseable
+    /// counts, so a caller can tell "no sessions yet" apart from "something
+    /// is corrupt and needs attention".
+    pub fn list_with_failures(&self) -> (Vec<AbTest>, usize) {
+        let (mut tests, failed) = list_json::<AbTest>(&self.root, "ab.json");
         tests.sort_by(|a: &AbTest, b: &AbTest| b.created_at.cmp(&a.created_at));
-        tests
+        (tests, failed)
     }
 
     pub fn load(&self, id: &str) -> Option<AbTest> {
@@ -968,6 +975,40 @@ mod tests {
         store.delete(&test.id).unwrap();
         assert!(store.list().is_empty());
         assert!(store.load(&test.id).is_none());
+    }
+
+    /// A corrupt `ab.json` must not just silently shrink the list: `list`
+    /// drops it like before (for callers that don't care), but
+    /// `list_with_failures` reports it instead of losing the signal that a
+    /// session is missing from the picture. This is the regression guard
+    /// for the C2 fix — before it, `AbTestStore` had no way to tell "no
+    /// sessions" apart from "one session's file is corrupt".
+    #[test]
+    fn list_with_failures_reports_unparseable_sessions_separately() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AbTestStore::new(dir.path().to_path_buf());
+        let test = session(AbAxis::Custom);
+        store.save(&test).unwrap();
+
+        // A second, corrupt session folder: a truncated `ab.json`, as a
+        // crash mid-write (before `save` used an atomic tmp+rename) would
+        // leave behind.
+        let corrupt_dir = dir.path().join("2026-12-17_130000_corrupt");
+        std::fs::create_dir_all(&corrupt_dir).unwrap();
+        std::fs::write(
+            corrupt_dir.join("ab.json"),
+            r#"{"id":"2026-12-17_130000_cor"#,
+        )
+        .unwrap();
+
+        // `list` keeps its old shape: just the readable sessions.
+        assert_eq!(store.list().len(), 1);
+
+        // `list_with_failures` surfaces the corrupt one as a count instead
+        // of letting it vanish with no signal.
+        let (tests, failed) = store.list_with_failures();
+        assert_eq!(tests.len(), 1);
+        assert_eq!(failed, 1, "the truncated ab.json must count as a failure");
     }
 
     #[test]

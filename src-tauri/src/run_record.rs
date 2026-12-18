@@ -18,6 +18,7 @@ use crate::{
     build_identity::BuildIdentity,
     hardware::HardwareInfo,
     metrics::{FrameSourceKind, Hitch, Snapshot},
+    store_util::{list_json, write_atomic},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -197,20 +198,6 @@ pub struct RunRecord {
     pub stats: Stats,
 }
 
-/// Writes `bytes` to `path` so a crash mid-write can never leave a truncated
-/// file behind: the payload lands in a sibling `.tmp` first, then one atomic
-/// rename moves it into place. `run.json` is what History reads to rebuild the
-/// run list, so a half-written one would silently drop a finished run — the
-/// temp-then-rename keeps the previous file intact until the new one is whole.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
-    let tmp = PathBuf::from(tmp_os);
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))?;
-    Ok(())
-}
-
 #[derive(Clone)]
 pub struct RunStore {
     root: PathBuf,
@@ -262,19 +249,23 @@ impl RunStore {
     }
 
     /// Every run's summary, newest first. Cheap: reads only `run.json`
-    /// per folder, never the sample CSVs.
+    /// per folder, never the sample CSVs. Equivalent to
+    /// [`Self::list_with_failures`] without the failure count, for callers
+    /// that don't need to report it.
     pub fn list(&self) -> Vec<RunRecord> {
-        let Ok(entries) = std::fs::read_dir(&self.root) else {
-            return Vec::new();
-        };
-        let mut records: Vec<RunRecord> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path().join("run.json"))
-            .filter_map(|p| std::fs::read_to_string(p).ok())
-            .filter_map(|text| serde_json::from_str(&text).ok())
-            .collect();
+        self.list_with_failures().0
+    }
+
+    /// Like [`Self::list`], but also reports how many run folders exist with
+    /// a `run.json` that couldn't be read or parsed — a crash mid-write
+    /// before `save` used [`write_atomic`], or a hand-edited file. `list`
+    /// silently dropping such a run from History would hide real data loss;
+    /// callers that can surface a warning (see [`crate::app::App::refresh_history`])
+    /// should use this instead.
+    pub fn list_with_failures(&self) -> (Vec<RunRecord>, usize) {
+        let (mut records, failed) = list_json::<RunRecord>(&self.root, "run.json");
         records.sort_by(|a: &RunRecord, b: &RunRecord| b.started_at.cmp(&a.started_at));
-        records
+        (records, failed)
     }
 
     pub fn load_samples(&self, id: &str) -> Result<Vec<Snapshot>> {
@@ -715,6 +706,41 @@ mod tests {
         let dir2 = store.save(&record, &[], &[]).unwrap();
         assert_eq!(dir, dir2);
         assert!(run_json.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A corrupt `run.json` must not just silently shrink History: `list`
+    /// drops it like before (for callers that don't care), but
+    /// `list_with_failures` reports it instead of a finished run vanishing
+    /// with no signal. Regression guard for the C2 fix.
+    #[test]
+    fn list_with_failures_reports_unparseable_runs_separately() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-listfail-{}-{n}", std::process::id()));
+        let store = RunStore::new(root.clone());
+        store.save(&sample_record(), &[], &[]).unwrap();
+
+        // A second, corrupt run folder: a truncated `run.json`, as a crash
+        // mid-write would leave behind if it landed between `write_atomic`'s
+        // temp-file write and its rename (or before that guard existed).
+        let corrupt_dir = root.join("2026-12-16_190000_corrupt");
+        std::fs::create_dir_all(&corrupt_dir).unwrap();
+        std::fs::write(
+            corrupt_dir.join("run.json"),
+            r#"{"id":"2026-12-16_190000_cor"#,
+        )
+        .unwrap();
+
+        // `list` keeps its old shape: just the readable runs.
+        assert_eq!(store.list().len(), 1);
+
+        // `list_with_failures` surfaces the corrupt one as a count.
+        let (records, failed) = store.list_with_failures();
+        assert_eq!(records.len(), 1);
+        assert_eq!(failed, 1, "the truncated run.json must count as a failure");
 
         let _ = std::fs::remove_dir_all(&root);
     }
