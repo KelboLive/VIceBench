@@ -120,7 +120,7 @@
       },
       {
         "name": "validate-digit-prefix",
-        "description": "A leading digit is not a drive prefix — only ASCII letters followed by ':' are rejected.",
+        "description": "A leading digit is fine — the id is not a drive prefix (and contains no ':').",
         "input": "1abc",
         "expected": true
       },
@@ -150,9 +150,45 @@
       },
       {
         "name": "validate-drive-prefix",
-        "description": "A Windows drive prefix is rejected.",
+        "description": "A Windows drive prefix is rejected — any ':' is, not just the drive form.",
         "input": "C:\\Windows",
         "expected": false
+      },
+      {
+        "name": "validate-colon-anywhere",
+        "description": "Any ':' is rejected, not just a leading drive prefix — NTFS alternate data streams (foo:bar) resolve against foo, not to a directory named foo:bar.",
+        "input": "foo:bar",
+        "expected": false
+      },
+      {
+        "name": "validate-trailing-dot",
+        "description": "Win32 strips trailing dots per path component, so 'run.' and 'run' are the same directory — two ids, one target.",
+        "input": "run.",
+        "expected": false
+      },
+      {
+        "name": "validate-trailing-space",
+        "description": "Win32 also strips trailing spaces — same collision as a trailing dot.",
+        "input": "run ",
+        "expected": false
+      },
+      {
+        "name": "validate-reserved-name",
+        "description": "Windows reserved device names are not directories — rejected.",
+        "input": "CON",
+        "expected": false
+      },
+      {
+        "name": "validate-reserved-with-ext",
+        "description": "The reserved name still refers to the device with an extension (CON.txt), case-insensitively.",
+        "input": "nul.txt",
+        "expected": false
+      },
+      {
+        "name": "validate-dot-extension-ok",
+        "description": "An ordinary extension is fine — only the reserved base names are rejected.",
+        "input": "run.txt",
+        "expected": true
       },
       {
         "name": "validate-backslash",

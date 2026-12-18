@@ -473,7 +473,12 @@ pub fn make_run_id(scene_name: &str) -> String {
 /// this, a crafted `"..\x"` or absolute id would make `run_dir` point
 /// outside the store, and `delete`'s `remove_dir_all` would wipe whatever
 /// it landed on. Rejected: empty, `.`/any `..` substring, `/` or `\`,
-/// control characters, and a Windows drive prefix (`C:`).
+/// control characters, any `:` (drive prefixes AND NTFS alternate data
+/// streams — `foo:bar` resolves against `foo`, not to a directory named
+/// `foo:bar`), trailing `.`/space (Win32 strips them per path component,
+/// so `foo.` and `foo` are the same directory — two ids, one target), and
+/// Windows reserved device names (`CON`, `NUL`, `COM1`…, with or without
+/// an extension — those aren't directories at all).
 ///
 /// `pub(crate)` so [`crate::ab_test::AbTestStore`] can reuse the exact same
 /// chokepoint for A/B session ids — one validation rule, not two.
@@ -490,10 +495,48 @@ pub(crate) fn validate_run_id(id: &str) -> Result<(), String> {
     if id.chars().any(|c| c.is_control()) {
         return Err("run id may not contain control characters".to_string());
     }
-    if id.len() >= 2 && id.as_bytes()[0].is_ascii_alphabetic() && id.as_bytes()[1] == b':' {
-        return Err("run id may not be an absolute (drive) path".to_string());
+    if id.contains(':') {
+        return Err("run id may not contain ':'".to_string());
+    }
+    if id.ends_with('.') || id.ends_with(' ') {
+        return Err("run id may not end with '.' or a space".to_string());
+    }
+    if is_reserved_device_name(id) {
+        return Err("run id may not be a Windows reserved device name".to_string());
     }
     Ok(())
+}
+
+/// Windows reserved device names — case-insensitive, and the name still
+/// refers to the device when an extension follows (`CON.txt`). The id's
+/// extension part is everything after the first `.`.
+fn is_reserved_device_name(id: &str) -> bool {
+    let base = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    matches!(
+        base.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
 }
 
 #[cfg(test)]
@@ -667,9 +710,14 @@ mod tests {
             "/etc",        // absolute POSIX
             "C:\\Windows", // absolute Windows
             "C:foo",       // drive-relative Windows
+            "foo:bar",     // NTFS alternate data stream
             "a\\b",        // backslash separator
             "a\nb",        // control char (newline)
             "a\0b",        // NUL
+            "run.",        // trailing dot — Win32 strips it, collides with "run"
+            "run ",        // trailing space — same collision
+            "CON",         // reserved device name
+            "nul.txt",     // reserved name with extension
         ] {
             assert!(
                 validate_run_id(bad).is_err(),

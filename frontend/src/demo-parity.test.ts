@@ -159,6 +159,25 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     expect(state.settings.pending.hdr).toBeUndefined();
   });
 
+  it('set_setting_pending refuses unknown keys and non-choice tokens', async () => {
+    // The backend validates against the active runner's registry; the demo
+    // mirrors that. A crafted key or value is refused (rejected promise)
+    // instead of staged — save_settings could otherwise write it into the
+    // game's settings.ini.
+    // Snapshot pending first: demo state is shared across tests, so compare
+    // before/after rather than assuming a specific starting map.
+    const before = await invoke()('get_state');
+    await expect(invoke()('set_setting_pending', { key: 'evil_key', token: 'x' })).rejects.toThrow(
+      '"evil_key" isn\'t a setting this layer ships.',
+    );
+    await expect(invoke()('set_setting_pending', { key: 'hdr', token: 'banana' })).rejects.toThrow(
+      '"banana" isn\'t one of hdr\'s choices.',
+    );
+    // Nothing was staged by the refused calls.
+    const after = await invoke()('get_state');
+    expect(after.settings.pending).toEqual(before.settings.pending);
+  });
+
   it('clear_settings_pending drops every staged edit', async () => {
     await invoke()('set_setting_pending', { key: 'gamma', token: '20' });
     const state = await invoke()('clear_settings_pending');

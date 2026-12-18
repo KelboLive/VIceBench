@@ -1374,19 +1374,43 @@ pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// "Default" — the key is removed from the pending map, so nothing is written
 /// for it on save. The token is the raw ini token (`Choice.text`), never the
 /// numeric `Choice.value`.
+///
+/// The key and token are validated against the active runner's registry at
+/// this boundary: the editor must never stage — and `save_settings` would
+/// then write — a key or value the layer wouldn't recognize (settings_ini's
+/// own docs promise exactly that). The frontend only ever sends the raw
+/// `Choice.text` from the dropdowns, so this rejects crafted calls without
+/// touching real use; refusals come back as `Err` like the other guards.
 #[tauri::command]
 pub fn set_setting_pending(
     app: State<'_, SharedApp>,
     key: String,
     token: String,
 ) -> Result<AppState, String> {
-    mutate(&app, |a| {
+    let mut refused: Option<String> = None;
+    let state = mutate(&app, |a| {
+        let Some(runner) = a.config.active_runner() else {
+            refused =
+                Some("Pick a runner in App settings before editing game settings.".to_string());
+            return;
+        };
+        let settings = settings_ini::ini_settings(runner);
+        let Some(setting) = settings.iter().find(|s| s.key == key) else {
+            refused = Some(format!("\"{key}\" isn't a setting this layer ships."));
+            return;
+        };
         if token.is_empty() {
             a.settings_pending.remove(&key);
-        } else {
+        } else if setting.choices.iter().any(|c| c.text == token) {
             a.settings_pending.insert(key, token);
+        } else {
+            refused = Some(format!("\"{token}\" isn't one of {key}'s choices."));
         }
-    })
+    })?;
+    match refused {
+        Some(msg) => Err(msg),
+        None => Ok(state),
+    }
 }
 
 /// "Reset to Defaults": drop every staged edit so all settings read Default.
@@ -1629,6 +1653,17 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
         let path = std::path::Path::new(&path);
         match Macro::load(path) {
             Ok(scene) => {
+                // An empty/whitespace name would save as the hidden
+                // ".vmacro.json" (sanitize_filename of "" is "") and show up
+                // as a nameless ghost in the list — reject it like
+                // `rename_scene` rejects an empty new name.
+                if scene.name.trim().is_empty() {
+                    a.notify(
+                        "That scene file has no name — it can't be imported.",
+                        MessageKind::Error,
+                    );
+                    return;
+                }
                 let name = scene.name.clone();
                 if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
                     a.notify(

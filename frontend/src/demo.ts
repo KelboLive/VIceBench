@@ -151,7 +151,12 @@ export function isValidAbId(id: string): boolean {
   if (id.includes('/') || id.includes('\\')) return false;
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f-\u009f]/.test(id)) return false;
-  if (/^[A-Za-z]:/.test(id)) return false;
+  // Any ':' — drive prefixes and NTFS alternate data streams alike.
+  if (id.includes(':')) return false;
+  // Win32 strips trailing '.'/space per path component, so they collide.
+  if (id.endsWith('.') || id.endsWith(' ')) return false;
+  // Reserved device names (case-insensitive, extension included).
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i.test(id)) return false;
   return true;
 }
 
@@ -1980,12 +1985,24 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
 
     // ── Game settings ──────────────────────────────────────────────────
     case 'set_setting_pending': {
+      // The backend validates the key/token against the active runner's
+      // registry at the command boundary (a crafted call can't stage a key
+      // or value the layer wouldn't recognize). The demo mirrors that with
+      // its single registry: unknown keys and tokens that aren't one of the
+      // setting's choices are refused — a rejected promise, like the
+      // backend's Err. An empty token still means "Default".
       const key = typeof args.key === 'string' ? args.key : '';
       const token = typeof args.token === 'string' ? args.token : '';
-      if (key !== '') {
-        // An empty token means "Default" — the key leaves the pending map.
-        if (token === '') delete SETTINGS_STATE.pending[key];
-        else SETTINGS_STATE.pending[key] = token;
+      const setting = SETTINGS_REGISTRY.find((s) => s.key === key);
+      if (!setting) {
+        throw new Error(`"${key}" isn't a setting this layer ships.`);
+      }
+      if (token === '') {
+        delete SETTINGS_STATE.pending[key];
+      } else if (setting.choices.some((c) => c.text === token)) {
+        SETTINGS_STATE.pending[key] = token;
+      } else {
+        throw new Error(`"${token}" isn't one of ${key}'s choices.`);
       }
       return buildState();
     }

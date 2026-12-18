@@ -58,13 +58,23 @@ impl PresentMonSession {
         if !exe.is_file() {
             bail!("PresentMon executable not found at {}", exe.display());
         }
-        let out_path = std::env::temp_dir().join(format!("vicebench-presentmon-{pid}.csv"));
+        // The CSV path carries a nonce alongside the pid: the pid alone is
+        // public (tasklist), so a predictable name in the shared temp dir
+        // could be pre-created by another local process and PresentMon's
+        // output (or ours) would land on attacker-chosen bytes. The nonce
+        // makes the name effectively unguessable; the remove_file stays as
+        // a best-effort safety net for a (practically impossible) nonce
+        // collision.
+        let nonce = temp_csv_nonce(pid);
+        let out_path = std::env::temp_dir().join(format!("vicebench-presentmon-{pid}-{nonce}.csv"));
         let _ = std::fs::remove_file(&out_path);
 
-        let filled = template
-            .replace("{exe}", &exe.display().to_string())
-            .replace("{pid}", &pid.to_string())
-            .replace("{out}", &out_path.display().to_string());
+        let filled = fill_template(
+            template,
+            &exe.display().to_string(),
+            &pid.to_string(),
+            &out_path.display().to_string(),
+        );
         let mut parts = shell_split(&filled);
         if parts.is_empty() {
             bail!("the PresentMon command template is empty");
@@ -196,6 +206,55 @@ fn shell_split(s: &str) -> Vec<String> {
     out
 }
 
+/// Substitutes `{exe}`, `{pid}` and `{out}` in ONE pass over the template:
+/// substituted text is never re-scanned, so a value that happens to contain
+/// one of the placeholder strings (a path with a literal `{out}` in it)
+/// can't cascade into the next replacement the way chained `.replace` calls
+/// would. Unknown `{...}` groups and stray braces pass through untouched.
+fn fill_template(template: &str, exe: &str, pid: &str, out: &str) -> String {
+    let mut filled = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        filled.push_str(&rest[..open]);
+        rest = &rest[open + 1..];
+        let Some(close) = rest.find('}') else {
+            // No closing brace — the rest is literal.
+            filled.push('{');
+            filled.push_str(rest);
+            return filled;
+        };
+        match &rest[..close] {
+            "exe" => filled.push_str(exe),
+            "pid" => filled.push_str(pid),
+            "out" => filled.push_str(out),
+            other => {
+                filled.push('{');
+                filled.push_str(other);
+                filled.push('}');
+            }
+        }
+        rest = &rest[close + 1..];
+    }
+    filled.push_str(rest);
+    filled
+}
+
+/// A short, effectively unguessable suffix for the session's temp CSV path
+/// (see [`PresentMonSession::start`]): a blake3 tag over the pid and the
+/// current nanosecond clock — unpredictable to anything that can't see the
+/// exact launch instant, and stable enough that a collision needs two
+/// launches within the same nanosecond on the same pid.
+fn temp_csv_nonce(pid: u32) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&pid.to_le_bytes());
+    hasher.update(&nanos.to_le_bytes());
+    hasher.finalize().to_hex()[..12].to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,5 +274,48 @@ mod tests {
                 r"C:\temp\out.csv"
             ]
         );
+    }
+
+    #[test]
+    fn template_substitution_is_single_pass() {
+        // A value containing a placeholder string must NOT be re-substituted
+        // (chained .replace calls would cascade here): the exe path's literal
+        // {out} survives untouched.
+        let filled = fill_template(
+            "{exe} --out {out}",
+            r"C:\tools\{out}\PresentMon.exe",
+            "4242",
+            r"C:\temp\out.csv",
+        );
+        assert_eq!(
+            filled,
+            r"C:\tools\{out}\PresentMon.exe --out C:\temp\out.csv"
+        );
+        // Same for {pid} inside the exe value.
+        let filled2 = fill_template("{exe} {pid} {out}", r"C:\a\{pid}.exe", "7", r"C:\b.csv");
+        assert_eq!(filled2, r"C:\a\{pid}.exe 7 C:\b.csv");
+    }
+
+    #[test]
+    fn template_unknown_groups_and_stray_braces_pass_through() {
+        // An unknown {group} passes through literally (known ones still fill).
+        assert_eq!(fill_template("{exe}{unknown}", "E", "1", "O"), "E{unknown}");
+        // An empty {} group is unknown and passes through.
+        assert_eq!(fill_template("{exe}{}", "E", "1", "O"), "E{}");
+        // A stray unclosed brace: everything from the '{' on is literal.
+        assert_eq!(fill_template("a{b", "E", "1", "O"), "a{b");
+        // No braces at all: unchanged.
+        assert_eq!(fill_template("100%", "E", "1", "O"), "100%");
+    }
+
+    #[test]
+    fn temp_csv_nonce_is_short_hex_and_varies() {
+        let a = temp_csv_nonce(1234);
+        let b = temp_csv_nonce(1234);
+        assert_eq!(a.len(), 12);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        // Two calls in the same nanosecond are practically impossible; the
+        // nanosecond clock differs, so the tags differ.
+        assert_ne!(a, b);
     }
 }
