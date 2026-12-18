@@ -27,6 +27,7 @@ pub mod metrics;
 pub mod plugin_install;
 pub mod presentmon;
 pub mod process_util;
+pub mod repeatability;
 pub mod run_record;
 pub mod runner;
 pub mod scene_templates;
