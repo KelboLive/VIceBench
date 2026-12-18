@@ -37,12 +37,55 @@ namespace {
 HMODULE g_module = nullptr;
 bool g_overlayOn = false;  // off by default -- vicebench turns it on only while its own capture UI is open
 
+// GetModuleFileNameA returns the string length written to `path` (excluding
+// the terminator) on success, 0 on failure, and on a too-small buffer returns
+// `capacity` with the buffer truncated but NOT guaranteed null-terminated
+// (pre-Vista behavior; harmless here since MAX_PATH is the buffer size, but
+// cheap to guard anyway). Any of those failure/truncation cases must not
+// fall through to building a path from a garbage or truncated buffer -- an
+// empty folder would make every file this plugin touches resolve against the
+// process's current working directory instead of next to the .asi, which is
+// a silent wrong-location bug, not a crash, so it's worth logging.
 std::string ownFolder() {
     char path[MAX_PATH] = {};
-    GetModuleFileNameA(g_module, path, sizeof path);
-    const std::string s(path);
+    const DWORD len = GetModuleFileNameA(g_module, path, sizeof path);
+    if (len == 0 || len >= sizeof path) {
+        OutputDebugStringA(
+            "ViceBenchNatives: GetModuleFileNameA failed or truncated the module path; "
+            "command/result/ack files will not be found next to the .asi\n");
+        return std::string();
+    }
+    const std::string s(path, len);
     const size_t slash = s.find_last_of("\\/");
     return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
+}
+
+// Escape a string for embedding inside a hand-built JSON string literal:
+// `action` (and other fields echoed back into vicebench-result.json) come
+// from the external command file, so a stray quote, backslash, or control
+// character must not be allowed to produce malformed JSON or splice extra
+// keys into the result.
+std::string jsonEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (const unsigned char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    snprintf(buf, sizeof buf, "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    return out;
 }
 
 // A tiny, deliberately narrow JSON field reader -- just enough for this
@@ -89,7 +132,7 @@ void writeResult(const std::string& path, bool ok, const std::string& message) {
     const std::string tmp = path + ".tmp";
     FILE* f = fopen(tmp.c_str(), "wb");
     if (!f) return;
-    fprintf(f, "{\"ok\":%s,\"message\":\"%s\"}\n", ok ? "true" : "false", message.c_str());
+    fprintf(f, "{\"ok\":%s,\"message\":\"%s\"}\n", ok ? "true" : "false", jsonEscape(message).c_str());
     fclose(f);
     remove(path.c_str());
     rename(tmp.c_str(), path.c_str());
