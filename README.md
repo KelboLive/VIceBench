@@ -1,6 +1,8 @@
 # VIceBench
 
-<img src="assets/hero.gif" alt="VIceBench - neon city skyline and highway" width="640" height="360">
+<p align="center">
+  <img src="assets/hero.gif" alt="VIceBench - neon city skyline and highway" width="640" height="360">
+</p>
 
 A standalone performance-benchmark companion for the community Xbox Series
 compatibility layers that run the game that keeps getting 'next year' — **VODKA**,
