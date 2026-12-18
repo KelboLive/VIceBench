@@ -401,6 +401,7 @@ const appStateShape: AppState = {
   templates: [templateRowShape],
   history: [runRecordShape],
   ab_tests: [abTestShape],
+  ab_tests_unreadable: 0,
   active_ab: activeAbShape,
   settings: settingsStateShape,
   onboarding: onboardingStateShape,

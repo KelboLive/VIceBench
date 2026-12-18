@@ -115,6 +115,7 @@ export interface AppState {
   templates: TemplateRow[];
   history: RunRecord[];
   ab_tests: AbTest[];
+  ab_tests_unreadable: number;
   active_ab: ActiveAb | null;
   settings: SettingsState;
   onboarding: OnboardingState | null;
@@ -261,6 +262,7 @@ export interface PendingSummary {
 export interface PluginRowStatus {
   installed: boolean;
   asi_path: string | null;
+  verified: boolean | null;
 }
 
 export interface RecordingStatus {
