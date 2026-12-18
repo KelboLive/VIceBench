@@ -67,8 +67,14 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
     let command_path = plugin_dir.join(COMMAND_FILE);
     let result_path = plugin_dir.join(RESULT_FILE);
     let ack_path = plugin_dir.join(ACK_FILE);
-    let _ = std::fs::remove_file(&result_path); // a stale result from an earlier, unrelated call
-    let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
+    // A stale result/ack from an earlier, unrelated call would otherwise
+    // masquerade as this command's own answer -- confirm removal actually
+    // took rather than ignoring a transient failure (e.g. antivirus briefly
+    // holding the file open).
+    crate::store_util::clear_stale_file(&result_path, Duration::from_millis(200))
+        .context("clearing a stale result from an earlier call")?;
+    crate::store_util::clear_stale_file(&ack_path, Duration::from_millis(200))
+        .context("clearing a stale ack from an earlier call")?;
 
     std::fs::write(&command_path, serde_json::to_vec(command)?)
         .with_context(|| format!("writing {}", command_path.display()))?;
@@ -383,6 +389,28 @@ mod tests {
         );
         // The result file is consumed; a stale one must not survive the call.
         assert!(!dir.path().join(RESULT_FILE).exists());
+    }
+
+    /// A result file left over from an earlier, unrelated call must never be
+    /// returned as this call's answer: `send_command` has to actually clear
+    /// it (not just attempt to and move on) before it starts polling.
+    #[test]
+    fn send_command_ignores_a_stale_result_left_from_an_earlier_call() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(RESULT_FILE), r#"{"ok":true,"x":999.0}"#).unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true,"x":1.5}"#);
+        let value = send_command(
+            dir.path(),
+            &json!({"action": "get_position"}),
+            DEFAULT_TIMEOUT,
+        )
+        .unwrap();
+        assert_eq!(
+            value.get("x").and_then(Value::as_f64),
+            Some(1.5),
+            "must return the fresh result, not the stale leftover"
+        );
+        plugin.join().unwrap();
     }
 
     #[test]

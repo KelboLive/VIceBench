@@ -5,9 +5,12 @@
 //! tells the caller when something couldn't be read instead of just
 //! quietly coming back shorter than expected.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
 
 /// Writes `bytes` to `path` so a crash mid-write can never leave a truncated
@@ -54,6 +57,37 @@ pub(crate) fn list_json<T: DeserializeOwned>(root: &Path, filename: &str) -> (Ve
         }
     }
     (items, failed)
+}
+
+/// Removes `path` if it exists, then confirms it's actually gone, retrying
+/// for up to `timeout`. A plain best-effort `remove_file` can fail
+/// transiently (the file briefly locked by another process — antivirus
+/// scanning a file another process just wrote is the common real-world
+/// case) and a caller that ignores that failure and goes straight on to
+/// poll for a *fresh* file at the same path would then silently read the
+/// stale leftover as if it were the new answer. Shared by
+/// [`crate::vicehook_plugin`] and [`crate::kerosene_addon_plugin`], which
+/// both clear a previous call's result/ack file before sending a new
+/// command. Returns an error — a loud, clear failure instead of a silently
+/// wrong answer — if the file still exists once `timeout` has elapsed.
+pub(crate) fn clear_stale_file(path: &Path, timeout: Duration) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        if !path.exists() {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(path);
+        if !path.exists() {
+            return Ok(());
+        }
+        if started.elapsed() >= timeout {
+            bail!(
+                "a stale file at {} could not be removed (it may be locked by another process) — refusing to risk reading it as this call's answer",
+                path.display()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[cfg(test)]
@@ -114,5 +148,46 @@ mod tests {
         let (items, failed) = list_json::<Item>(&missing, "item.json");
         assert!(items.is_empty());
         assert_eq!(failed, 0);
+    }
+
+    #[test]
+    fn clear_stale_file_is_a_no_op_when_nothing_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.json");
+        clear_stale_file(&path, Duration::from_millis(50)).unwrap();
+    }
+
+    #[test]
+    fn clear_stale_file_removes_an_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stale.json");
+        std::fs::write(&path, b"stale").unwrap();
+        clear_stale_file(&path, Duration::from_millis(50)).unwrap();
+        assert!(!path.exists());
+    }
+
+    /// A file that genuinely can't be removed (simulated here with a
+    /// read-only parent directory, which makes `remove_file` fail on both
+    /// Unix and Windows) must surface a loud error once the timeout elapses
+    /// — never be silently left in place for the next poll to misread as a
+    /// fresh answer.
+    #[test]
+    #[cfg(unix)]
+    fn clear_stale_file_errors_when_removal_keeps_failing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stuck.json");
+        std::fs::write(&path, b"stuck").unwrap();
+        let readonly = std::fs::Permissions::from_mode(0o555);
+        std::fs::set_permissions(dir.path(), readonly).unwrap();
+
+        let result = clear_stale_file(&path, Duration::from_millis(50));
+
+        // Restore write permission so tempdir cleanup can delete it.
+        let writable = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.path(), writable).unwrap();
+
+        assert!(result.is_err(), "removal was blocked, so this must error");
     }
 }

@@ -105,8 +105,14 @@ pub fn spawn_vehicle(
     let command_path = addon_dir.join(COMMAND_FILE);
     let result_path = addon_dir.join(RESULT_FILE);
     let ack_path = addon_dir.join(ACK_FILE);
-    let _ = std::fs::remove_file(&result_path);
-    let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
+    // A stale result/ack from an earlier, unrelated call would otherwise
+    // masquerade as this command's own answer -- confirm removal actually
+    // took rather than ignoring a transient failure (e.g. antivirus briefly
+    // holding the file open).
+    crate::store_util::clear_stale_file(&result_path, Duration::from_millis(200))
+        .context("clearing a stale result from an earlier call")?;
+    crate::store_util::clear_stale_file(&ack_path, Duration::from_millis(200))
+        .context("clearing a stale ack from an earlier call")?;
 
     let command = json!({"model_key": model_key, "x": x, "y": y, "z": z, "heading": heading});
     std::fs::write(&command_path, serde_json::to_vec(&command)?)
