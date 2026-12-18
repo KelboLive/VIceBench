@@ -8,7 +8,44 @@
  * fails here the moment the wire shape changes — and each test only spells out
  * the fields it cares about via `overrides`.
  */
-import type { AppState } from './lib/api';
+import type { AppState, RunStatus, Telemetry } from './lib/api';
+
+/** Minimal-but-complete RunStatus; tsc fails if a wire field is missing. */
+export function makeRunStatus(overrides?: Partial<RunStatus>): RunStatus {
+  return {
+    scene_name: 'Test Scene',
+    scene_starting_checkpoint: '',
+    scene_requires_mods: [],
+    elapsed_s: 0,
+    target_s: 30,
+    progress: 0,
+    sample_count: 0,
+    hitch_count: 0,
+    ...overrides,
+  };
+}
+
+/** Minimal-but-complete Telemetry batch; tsc fails if a wire field is missing. */
+export function makeTelemetry(overrides?: Partial<Telemetry>): Telemetry {
+  return {
+    attached: false,
+    run: null,
+    latest: null,
+    new_samples: [],
+    new_hitches: [],
+    recording: { active: false, elapsed_s: 0, event_count: 0 },
+    playing: false,
+    pending: null,
+    toast: null,
+    onboarding: null,
+    finished_run_id: null,
+    checkpoint_pending: false,
+    auto_apply: null,
+    checkpoint_settle_remaining_s: null,
+    suite: { active: false, remaining: 0, total: 0, current_scene: null },
+    ...overrides,
+  };
+}
 
 /** Minimal-but-complete AppState; tsc fails if a wire field is missing. */
 export function makeAppState(overrides?: Partial<AppState>): AppState {

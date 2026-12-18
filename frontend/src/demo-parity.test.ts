@@ -71,6 +71,21 @@ function invoke(): Invoke {
   return internals.invoke;
 }
 
+/** The demo's raw internals — invoke plus transformCallback, for wiring an
+ * event listener by hand (the invoke() helper is typed to AppState returns). */
+function demoInternals() {
+  const i = (window as unknown as {
+    __TAURI_INTERNALS__?: {
+      invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+      transformCallback: (fn: (event: unknown) => void, once?: boolean) => number;
+    };
+  }).__TAURI_INTERNALS__;
+  if (i === undefined) {
+    throw new Error('demo backend not installed — call installDemo() first');
+  }
+  return i;
+}
+
 // installDemo is idempotent and pre-seeds an active run, so one install serves
 // every test in the file; the module-level demo state is shared across them.
 beforeAll(() => {
@@ -216,9 +231,75 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     expect(state.config.runner).toBeNull();
     // KNOWN DIVERGENCE (demo.ts, not fixable here): the backend stores
     // pick = config.runner directly, so an auto-detect pick is null. The demo
-    // maps null to 'vodka' for pick/auto (demo.ts:2009-2010). This test locks
-    // what the demo actually does.
+    // maps null to 'vodka' for pick/auto (see its set_runner_pick handler).
+    // This test locks what the demo actually does.
     expect(state.runner.pick).toBe('vodka');
     expect(state.runner.auto).toBe('vodka');
+  });
+});
+
+describe('demo HUD hotkey parity — the configured key drives hud-toggle and the label', () => {
+  /** Register a hud-toggle listener the way the real frontend does:
+   * transformCallback hands back a callback id, plugin:event|listen binds it
+   * and returns the event id needed to unlisten later. */
+  async function listenForHudToggle(): Promise<{ received: unknown[]; eventId: number }> {
+    const i = demoInternals();
+    const received: unknown[] = [];
+    const cbId = i.transformCallback((event: unknown) => {
+      received.push(event);
+    });
+    // plugin:event|listen returns the event id (a number).
+    const eventId = (await i.invoke('plugin:event|listen', {
+      event: 'hud-toggle',
+      handler: cbId,
+    })) as number;
+    return { received, eventId };
+  }
+
+  it('pressing the configured hotkey emits hud-toggle; other keys do not', async () => {
+    // save_app_config is refused mid-run; make sure nothing is running.
+    await invoke()('stop_benchmark');
+
+    const { received, eventId } = await listenForHudToggle();
+    const i = demoInternals();
+
+    // Configure the hotkey through the same command the UI uses; the label
+    // reflects the configured key (backend: resolved key's name, demo: as-is).
+    const saved = await invoke()('save_app_config', { config: { hud_hotkey: 'F9' } });
+    expect(saved.hud_hotkey_label).toBe('F9');
+
+    // The configured key fires the event the real backend surfaces.
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F9' }));
+    expect(received).toHaveLength(1);
+    const ev = received[0] as { event: string; payload: unknown } | undefined;
+    expect(ev?.event).toBe('hud-toggle');
+    expect(ev?.payload).toBeNull();
+
+    // A different key does not.
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F10' }));
+    expect(received).toHaveLength(1);
+
+    // Clean up: unlisten and reset the hotkey (demo state is shared).
+    await i.invoke('plugin:event|unlisten', { event: 'hud-toggle', eventId });
+    await invoke()('save_app_config', { config: { hud_hotkey: null } });
+    const after = await invoke()('get_state');
+    expect(after.hud_hotkey_label).toBeNull();
+  });
+
+  it('a blank hotkey stays disabled: no label, no event', async () => {
+    await invoke()('stop_benchmark');
+
+    const { received, eventId } = await listenForHudToggle();
+    const i = demoInternals();
+
+    // A whitespace-only hotkey is treated as unset — no label, no trigger.
+    const saved = await invoke()('save_app_config', { config: { hud_hotkey: '   ' } });
+    expect(saved.hud_hotkey_label).toBeNull();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F9' }));
+    expect(received).toHaveLength(0);
+
+    await i.invoke('plugin:event|unlisten', { event: 'hud-toggle', eventId });
+    await invoke()('save_app_config', { config: { hud_hotkey: null } });
   });
 });

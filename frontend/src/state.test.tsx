@@ -11,9 +11,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import type { Hitch, Snapshot } from './lib/api';
+import type { Hitch, Snapshot, Telemetry } from './lib/api';
 import { StoreProvider, useStore } from './state';
-import { makeAppState } from './test-fixtures';
+import { makeAppState, makeRunStatus, makeTelemetry } from './test-fixtures';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
   apiMock: { getState: vi.fn(), toggleHud: vi.fn() },
@@ -100,11 +100,13 @@ beforeEach(() => {
   listenMock.mockResolvedValue(() => {});
 });
 
-/** The registered handler for one listen stream, by event name. */
+/** The registered handler for one listen stream, by event name. The telemetry
+ * handler receives an event payload; the hud-toggle handler takes none — the
+ * optional param covers both. */
 function listenerFor(event: string) {
   const call = listenMock.mock.calls.find(([name]) => name === event);
   if (!call) throw new Error(`no listener registered for ${event}`);
-  return call[1] as () => void;
+  return call[1] as (ev?: { payload: Telemetry }) => void;
 }
 
 describe('useStore', () => {
@@ -143,6 +145,70 @@ describe('StoreProvider bootstrap', () => {
     expect(screen.getByTestId('ready')).toHaveTextContent('false');
     expect(screen.getByTestId('error')).toHaveTextContent('no backend');
     errorSpy.mockRestore();
+  });
+});
+
+describe('StoreProvider telemetry stream', () => {
+  it('appends a fresh run\'s new samples and hitches to the rolling buffers', async () => {
+    // Bootstrap carries no run and an empty tail, so the buffers start empty.
+    renderProvider();
+    await flushBootstrap();
+    expect(screen.getByTestId('samples')).toHaveTextContent('0');
+    // A fresh run (run null -> some) plus a batch carrying one sample and one
+    // hitch: the listener appends both to the capped buffers.
+    await act(async () => {
+      listenerFor('telemetry')({
+        payload: makeTelemetry({
+          run: makeRunStatus({ sample_count: 1 }),
+          new_samples: [makeSnapshot(16.6)],
+          new_hitches: [makeHitch(0, 40)],
+        }),
+      });
+    });
+    expect(screen.getByTestId('samples')).toHaveTextContent('1');
+    expect(screen.getByTestId('hitches')).toHaveTextContent('1');
+  });
+
+  it('a restart clears the buffers before appending the new run\'s samples', async () => {
+    // Bootstrap already has a run with a two-sample tail seeded into the
+    // buffers.
+    apiMock.getState.mockResolvedValue(
+      makeAppState({
+        run: makeRunStatus({ sample_count: 5 }),
+        run_tail: { samples: [makeSnapshot(16.6), makeSnapshot(16.7)], hitches: [] },
+      }),
+    );
+    renderProvider();
+    await flushBootstrap();
+    expect(screen.getByTestId('samples')).toHaveTextContent('2');
+    // A restart (sample_count regressed 5 -> 0) clears the old run's samples,
+    // then the batch's single sample lands — old data must not bleed through.
+    await act(async () => {
+      listenerFor('telemetry')({
+        payload: makeTelemetry({
+          run: makeRunStatus({ sample_count: 0 }),
+          new_samples: [makeSnapshot(17)],
+        }),
+      });
+    });
+    expect(screen.getByTestId('samples')).toHaveTextContent('1');
+  });
+
+  it('a finished run keeps its data on screen (no clear)', async () => {
+    apiMock.getState.mockResolvedValue(
+      makeAppState({
+        run: makeRunStatus({ sample_count: 3 }),
+        run_tail: { samples: [makeSnapshot(16.6), makeSnapshot(16.7)], hitches: [] },
+      }),
+    );
+    renderProvider();
+    await flushBootstrap();
+    // The run finishes (run some -> null): the buffers are NOT cleared, so the
+    // graph and stat tiles keep the last run's data until the next run starts.
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ run: null }) });
+    });
+    expect(screen.getByTestId('samples')).toHaveTextContent('2');
   });
 });
 

@@ -1331,6 +1331,20 @@ function recordingStatus(): RecordingStatus {
   return { active: true, elapsed_s: round2(elapsedS), event_count: Math.floor(elapsedS) };
 }
 
+/**
+ * The HUD-toggle hotkey's display label, derived from CONFIG.hud_hotkey the
+ * way the backend derives it from the resolved key: a set key shows its name,
+ * an unset or blank one shows no label (the Rust default ships disabled). The
+ * demo has no key parser, so a configured name is shown as-is — the App
+ * settings input only ever produces a key name the backend would accept.
+ */
+function hudHotkeyLabel(): string | null {
+  const raw = CONFIG.hud_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
 function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
   const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
@@ -1427,8 +1441,9 @@ function buildState(): AppState {
     frame_source: 'PresentMon',
     frame_time_column_missing: false,
     hotkey_label: 'F10',
-    // CONFIG.hud_hotkey ships null (mirrors the Rust default), so no label.
-    hud_hotkey_label: null,
+    // Derived from CONFIG.hud_hotkey (null by default, mirroring the Rust
+    // default) — see hudHotkeyLabel().
+    hud_hotkey_label: hudHotkeyLabel(),
     listener_error: null,
     hud_enabled: demo.hudEnabled,
     plugin_overlay_on: demo.pluginOverlayOn,
@@ -2117,6 +2132,31 @@ function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
 }
 
 /**
+ * Demo-only mirror of the real global HUD hotkey. The real app's input
+ * listener captures the configured HUD hotkey and the telemetry thread
+ * surfaces a press as a `hud-toggle` event; the demo has no global hook, so
+ * this listens in-page instead. When a HUD hotkey is configured and its key
+ * is pressed, emit the same event — making the hotkey-driven toggle path
+ * exercisable (and testable) in demo mode. Matching uses `event.code` (rdev
+ * names like "F9", "KeyA", "Space") or the plain `event.key`; the DOM's
+ * "ArrowUp"/"Enter" don't match the rdev "UpArrow"/"Return", a demo-only
+ * limitation.
+ */
+function onDemoKeydown(event: KeyboardEvent): void {
+  const hotkey = CONFIG.hud_hotkey;
+  if (hotkey === null) return;
+  const name = hotkey.trim();
+  if (name === '') return;
+  if (
+    event.code === name ||
+    event.key === name ||
+    event.key.toLowerCase() === name.toLowerCase()
+  ) {
+    emitToListeners('hud-toggle', null);
+  }
+}
+
+/**
  * Install the fake backend. Call once, before the app renders.
  * Idempotent: a second call is a no-op.
  */
@@ -2163,6 +2203,10 @@ export function installDemo(): void {
     emitToListeners('telemetry', payload);
   };
 
+  // Demo-only HUD-hotkey trigger (see onDemoKeydown): pressing the configured
+  // key emits the same `hud-toggle` event the real backend surfaces.
+  window.addEventListener('keydown', onDemoKeydown);
+
   // Start the pump; the first batch also fires when the first telemetry
   // listener registers (see `plugin:event|listen` above), so nothing is lost.
   startPump();
@@ -2171,5 +2215,6 @@ export function installDemo(): void {
   window.addEventListener('beforeunload', () => {
     if (pumpTimer !== null) window.clearInterval(pumpTimer);
     if (firstBatchTimer !== null) window.clearTimeout(firstBatchTimer);
+    window.removeEventListener('keydown', onDemoKeydown);
   });
 }
