@@ -49,10 +49,11 @@ static COMMAND_LOCK: Mutex<()> = Mutex::new(());
 /// Writes `command` as `vicebench-command.json` in `plugin_dir`, polls for
 /// `vicebench-result.json` to appear, parses and returns it, then deletes
 /// both files. An error here means the plugin reported `"ok": false` itself
-/// (its own `message` field is included), or nothing came back within
-/// `timeout` -- in which case the plugin's `vicebench-ack.json` stamp says
-/// whether it never saw the command (not loaded / game not running) or saw
-/// it but never returned a result (loaded but stuck).
+/// (its own `message` field is included), returned a malformed result (no
+/// boolean `"ok"` flag), or nothing came back within `timeout` -- in which
+/// case the plugin's `vicebench-ack.json` stamp says whether it never saw
+/// the command (not loaded / game not running) or saw it but never returned
+/// a result (loaded but stuck).
 fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result<Value> {
     // Serialize round-trips (see COMMAND_LOCK). Recover from poisoning so a
     // panic in one call doesn't brick every later call.
@@ -82,14 +83,21 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
             let _ = std::fs::remove_file(&result_path);
             let value: Value = serde_json::from_str(&text)
                 .with_context(|| format!("parsing {}", result_path.display()))?;
-            if value.get("ok").and_then(Value::as_bool) == Some(false) {
-                let message = value
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("the plugin reported failure");
-                bail!("{message}");
+            // Require an explicit `"ok": true` — the plugin always stamps the
+            // flag (its writeResult writes `ok: true|false` plus a message),
+            // so a result missing it, or carrying a non-boolean, is malformed;
+            // treating that as success would hide a truncated or broken answer.
+            match value.get("ok").and_then(Value::as_bool) {
+                Some(true) => return Ok(value),
+                Some(false) => {
+                    let message = value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("the plugin reported failure");
+                    bail!("{message}");
+                }
+                _ => bail!("the plugin returned a result without a boolean \"ok\" flag"),
             }
-            return Ok(value);
         }
         if started.elapsed() > timeout {
             let _ = std::fs::remove_file(&command_path);
@@ -400,6 +408,24 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert_eq!(err, "the plugin reported failure");
+        plugin.join().unwrap();
+    }
+
+    /// A result with no boolean `"ok"` flag is malformed, not a success: the
+    /// plugin always stamps the flag, so a missing one means a truncated or
+    /// broken answer that must not read as "the command worked".
+    #[test]
+    fn send_command_rejects_result_without_ok_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"x":1.5}"#);
+        let err = send_command(
+            dir.path(),
+            &json!({"action": "get_position"}),
+            DEFAULT_TIMEOUT,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("without a boolean"), "unexpected error: {err}");
         plugin.join().unwrap();
     }
 

@@ -121,14 +121,22 @@ pub fn spawn_vehicle(
             let _ = std::fs::remove_file(&result_path);
             let value: Value = serde_json::from_str(&text)
                 .with_context(|| format!("parsing {}", result_path.display()))?;
-            if value.get("ok").and_then(Value::as_bool) == Some(false) {
-                let message = value
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("the addon reported failure");
-                bail!("{message}");
+            // Require an explicit `"ok": true` — the addon always stamps the
+            // flag (its writeSpawnResult writes `ok: true` or `ok: false` plus
+            // a message), so a result missing it, or carrying a non-boolean,
+            // is malformed; treating that as success would hide a truncated
+            // or broken answer.
+            match value.get("ok").and_then(Value::as_bool) {
+                Some(true) => return Ok(()),
+                Some(false) => {
+                    let message = value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("the addon reported failure");
+                    bail!("{message}");
+                }
+                _ => bail!("the addon returned a result without a boolean \"ok\" flag"),
             }
-            return Ok(());
         }
         if started.elapsed() > SPAWN_TIMEOUT {
             let _ = std::fs::remove_file(&command_path);
@@ -355,6 +363,20 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert_eq!(err, "the addon reported failure");
+        addon.join().unwrap();
+    }
+
+    /// A result with no boolean `"ok"` flag is malformed, not a success: the
+    /// addon always stamps the flag, so a missing one means a truncated or
+    /// broken answer that must not read as "the spawn worked".
+    #[test]
+    fn spawn_rejects_result_without_ok_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let addon = fake_addon(dir.path().to_path_buf(), 1, r#"{}"#);
+        let err = spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("without a boolean"), "unexpected error: {err}");
         addon.join().unwrap();
     }
 
