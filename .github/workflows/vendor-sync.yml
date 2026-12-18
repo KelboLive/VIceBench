@@ -32,7 +32,11 @@ jobs:
         run: node tools/check-vendor-sync.mjs
 
   sync:
-    runs-on: ubuntu-latest
+    # The snapshot writer compiles the Tauri crate, and generate_context!
+    # embeds frontend/dist at compile time (untracked), so this job mirrors
+    # build-app.yml's runner and builds the frontend before cargo test.
+    # Tauri's Linux system deps are not installed on ubuntu-latest.
+    runs-on: windows-latest
     permissions:
       contents: write
       pull-requests: write
@@ -45,19 +49,44 @@ jobs:
       - name: Ensure a recent stable toolchain (the snapshot writer runs under cargo test)
         run: rustup update stable
 
-      - name: Set up Node (script uses only Node built-ins, no deps)
+      - name: Set up Node (sync scripts plus the frontend build)
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Re-sync vendored registries from upstream
         run: node tools/sync-vendor.mjs --apply
 
+      - name: Check whether the registries changed
+        id: changes
+        shell: bash
+        run: |
+          if git diff --quiet -- src-tauri/src/vendor; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Vendored registries already in sync; skipping the snapshot rebuild."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install frontend dependencies (generate_context! embeds frontend/dist)
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend (required before cargo test compiles generate_context!)
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: frontend
+        run: npm run build
+
       - name: Regenerate the registry snapshot fixture
+        if: steps.changes.outputs.changed == 'true'
         working-directory: src-tauri
         run: cargo test write_registry_snapshot_fixture -- --ignored
 
       - name: Commit and open or update the vendor-sync PR
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
