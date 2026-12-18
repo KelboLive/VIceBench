@@ -27,7 +27,9 @@ const LOW_1PCT_TIP =
   'The average frame rate of the slowest 1% of the most recent frames — a better stutter indicator than average FPS, since a high average can hide frequent dips. The whole-run figure lands in History once the run is saved.';
 const CPU_TIP = 'Left: just the benchmarked process. Right: the whole system, all processes.';
 const VRAM_TIP =
-  'VRAM is system-wide for the local memory segment (not strictly per-process) — treat it as an upper bound if anything else is using the GPU. RAM (right) is total system memory used.';
+  'VRAM is the GPU memory in use, system-wide for the local memory segment (not strictly per-process) — treat it as an upper bound if anything else is using the GPU.';
+const RAM_TIP =
+  'System RAM is the total memory in use across the whole machine — browser, game, everything — not just ViceBench or the benchmarked process.';
 
 /** A `.status-hero` with its dot toned good / warn / hollow-bad. */
 function StatusHero({ label, tone }: { label: string; tone: 'good' | 'warn' | 'bad' }): ReactElement {
@@ -97,6 +99,7 @@ export function Dashboard(): ReactElement | null {
   const fpsSeries = samples.map(s => s.fps);
   const cpuSeries = samples.map(s => s.cpu_process_percent);
   const vramSeries = samples.map(s => s.vram_used_mb);
+  const ramSeries = samples.map(s => s.ram_system_used_mb);
 
   // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
   // Computed over the rolling ≤600-sample buffer (the live tile's data source),
@@ -452,15 +455,20 @@ export function Dashboard(): ReactElement | null {
           title={CPU_TIP}
         />
         <StatTile
-          label="VRAM / RAM"
-          value={
-            latest === null
-              ? '—'
-              : `${(latest.vram_used_mb / 1024).toFixed(1)} / ${(latest.ram_system_used_mb / 1024).toFixed(1)} GB`
-          }
+          label="VRAM"
+          value={latest === null ? '—' : (latest.vram_used_mb / 1024).toFixed(1)}
+          unit="GB"
           data={vramSeries}
           mode={sparkMode}
           title={VRAM_TIP}
+        />
+        <StatTile
+          label="RAM"
+          value={latest === null ? '—' : (latest.ram_system_used_mb / 1024).toFixed(1)}
+          unit="GB"
+          data={ramSeries}
+          mode={sparkMode}
+          title={RAM_TIP}
         />
       </div>
 
