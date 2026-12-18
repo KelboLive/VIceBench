@@ -98,10 +98,22 @@ impl Stats {
         let first_t_ms = samples.first().map_or(0, |s| s.t_ms);
         let last_t_ms = samples.last().map_or(0, |s| s.t_ms);
 
+        // Avg FPS is total frames over total frame time — the harmonic mean
+        // of the per-frame rates (1000·n / Σ frame_ms). The arithmetic mean
+        // of per-frame FPS overstates the true rate whenever frame times
+        // vary (mean of 1/x is >= 1/mean(x)), which would bias A/B deltas
+        // toward whichever arm jitters more.
+        let total_frame_ms = samples.iter().map(|s| s.frame_ms).sum::<f64>();
+        let avg_fps = if total_frame_ms > 0.0 {
+            1000.0 * n as f64 / total_frame_ms
+        } else {
+            0.0
+        };
+
         Self {
             sample_count: n,
             duration_s: last_t_ms.saturating_sub(first_t_ms) as f64 / 1000.0,
-            avg_fps: mean(|s| s.fps),
+            avg_fps,
             min_fps: fps_sorted.first().copied().unwrap_or(0.0),
             max_fps: fps_sorted.last().copied().unwrap_or(0.0),
             low_1pct_fps: percentile_low(&fps_sorted, 0.01),
@@ -878,20 +890,39 @@ mod tests {
     /// One sample: duration is zero (first == last timestamp) and every
     /// stat collapses to that single sample — avg == min == max, and all
     /// percentiles (1% low, 0.1% low, p50/p95/p99) equal the sample too.
+    /// The fixture's fps and frame_ms are exact reciprocals (and binary-
+    /// exact), so the harmonic-mean avg_fps lands on exactly 62.5.
     #[test]
     fn stats_of_a_single_sample_collapse_to_that_sample() {
-        let samples = [snapshot(1000, 60.0, 16.6)];
+        let frame_ms = 16.0;
+        let samples = [snapshot(1000, 62.5, frame_ms)];
         let stats = Stats::compute(&samples, &[]);
         assert_eq!(stats.sample_count, 1);
         assert_eq!(stats.duration_s, 0.0);
+        assert_eq!(stats.avg_fps, 62.5);
+        assert_eq!(stats.min_fps, 62.5);
+        assert_eq!(stats.max_fps, 62.5);
+        assert_eq!(stats.low_1pct_fps, 62.5);
+        assert_eq!(stats.low_0_1pct_fps, 62.5);
+        assert_eq!(stats.frame_ms_p50, frame_ms);
+        assert_eq!(stats.frame_ms_p95, frame_ms);
+        assert_eq!(stats.frame_ms_p99, frame_ms);
+    }
+
+    /// Avg FPS is the harmonic mean of per-frame rates, not the arithmetic
+    /// one: frames [100, 100, 33.3] fps (10, 10, 30 ms) average 77.8 fps
+    /// arithmetically but only 60 fps by total-frames-over-total-time.
+    /// The arithmetic mean would overstate the rate by ~25% here.
+    #[test]
+    fn avg_fps_is_harmonic_not_arithmetic_mean() {
+        let samples = [
+            snapshot(0, 100.0, 10.0),
+            snapshot(10, 100.0, 10.0),
+            snapshot(20, 33.333_333_333_333_33, 30.0),
+        ];
+        let stats = Stats::compute(&samples, &[]);
+        // 1000 · 3 / (10 + 10 + 30) = 60.0 exactly.
         assert_eq!(stats.avg_fps, 60.0);
-        assert_eq!(stats.min_fps, 60.0);
-        assert_eq!(stats.max_fps, 60.0);
-        assert_eq!(stats.low_1pct_fps, 60.0);
-        assert_eq!(stats.low_0_1pct_fps, 60.0);
-        assert_eq!(stats.frame_ms_p50, 16.6);
-        assert_eq!(stats.frame_ms_p95, 16.6);
-        assert_eq!(stats.frame_ms_p99, 16.6);
     }
 
     /// `duration_s` spans first→last sample timestamps in seconds — pinned
