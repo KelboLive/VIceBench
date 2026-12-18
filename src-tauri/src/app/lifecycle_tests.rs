@@ -518,6 +518,100 @@ fn recording_start_stop_transitions_and_the_double_start_guard() {
     assert!(app.pending_macro.is_none());
 }
 
+/// The global hotkey must not start a recording while an unsaved pending
+/// scene exists: its stop would otherwise overwrite `pending_macro` and
+/// silently destroy the previous recording. The block is synced from the
+/// pending state on every mutation, the listener refuses the start, and the
+/// next poll surfaces a warning instead of ignoring the key.
+#[test]
+fn hotkey_recording_cannot_overwrite_an_unsaved_pending_scene() {
+    let mut app = epoch_app();
+    app.pending_macro = Some(Macro {
+        name: "Existing scene".to_string(),
+        ..Default::default()
+    });
+    let shared = Arc::new(Mutex::new(app));
+    // A real mutation runs the same sync every command does.
+    let _ = crate::commands::set_pending_category_inner(&shared, "Driving".to_string());
+    {
+        let guard = shared.lock().unwrap();
+        assert!(guard.input.recording_blocked());
+        // The listener path does not hold the App lock in real life; calling
+        // the exact toggle helper here pins the refusal behavior.
+        guard.input.hotkey_toggle_for_test();
+        assert!(
+            !guard.input.is_recording(),
+            "hotkey must not start a recording over an unsaved pending scene"
+        );
+    }
+    {
+        let mut guard = shared.lock().unwrap();
+        guard.poll_hotkey();
+        assert_eq!(
+            guard.pending_macro.as_ref().map(|m| m.name.as_str()),
+            Some("Existing scene"),
+            "the pending scene must survive the refused hotkey press"
+        );
+        assert!(
+            guard
+                .message
+                .as_ref()
+                .is_some_and(|(text, _, _)| text.contains("Finish or discard")),
+            "the refused hotkey should explain why it did nothing"
+        );
+    }
+}
+
+/// A hotkey stop sits in `hotkey_stopped` until the telemetry thread drains
+/// it. A manual Start in that window must be refused, otherwise it begins a
+/// new recording that the drained hotkey macro later overwrites.
+#[test]
+fn a_hotkey_stop_blocks_a_new_start_until_telemetry_drains_it() {
+    let shared = Arc::new(Mutex::new(epoch_app()));
+    {
+        let guard = shared.lock().unwrap();
+        guard.input.hotkey_toggle_for_test();
+        assert!(guard.input.is_recording());
+        guard.input.push_recorded_event_for_test();
+        guard.input.hotkey_toggle_for_test();
+        assert!(!guard.input.is_recording());
+        assert!(guard.input.has_pending_hotkey_stop());
+        assert!(
+            !guard.input.start_recording(),
+            "the engine itself must refuse a start while the hotkey stop is undrained"
+        );
+    }
+    let _ = crate::commands::start_recording_inner(&shared);
+    {
+        let guard = shared.lock().unwrap();
+        assert!(
+            !guard.input.is_recording(),
+            "manual Start must wait until the hotkey-stopped macro is drained"
+        );
+        assert!(guard.pending_macro.is_none());
+        assert!(
+            guard
+                .message
+                .as_ref()
+                .is_some_and(|(text, _, _)| text.contains("Finish or discard")),
+            "the refused Start should explain the pending scene"
+        );
+        assert!(guard.input.has_pending_hotkey_stop());
+    }
+    {
+        let mut guard = shared.lock().unwrap();
+        guard.poll_hotkey();
+        assert!(guard.pending_macro.is_some());
+        assert!(guard.input.recording_blocked());
+    }
+    let _ = crate::commands::discard_pending_inner(&shared);
+    {
+        let guard = shared.lock().unwrap();
+        assert!(!guard.input.recording_blocked());
+        assert!(guard.input.start_recording());
+    }
+}
+
 /// A just-stopped recording is stamped from the selected template — its
 /// category/requires — but a name the user already typed is never clobbered.
 #[test]

@@ -605,6 +605,12 @@ impl App {
         if self.input.take_hotkey_started() {
             self.notify("Recording started (hotkey).", MessageKind::Info);
         }
+        if self.input.take_hotkey_blocked() {
+            self.notify(
+                "Finish or discard the pending scene before starting a new recording (hotkey).",
+                MessageKind::Warn,
+            );
+        }
         if let Some(macro_) = self.input.take_hotkey_stop() {
             if macro_.events.is_empty() {
                 self.notify(
@@ -620,6 +626,11 @@ impl App {
                 );
             }
         }
+        // The drain above (or an empty stop) is the point where the block
+        // stops being a hotkey-stop guard and becomes the pending-scene guard.
+        self.input.set_recording_blocked(
+            self.pending_macro.is_some() || self.input.has_pending_hotkey_stop(),
+        );
     }
 }
 

@@ -231,6 +231,11 @@ pub struct AdapterRow {
 fn mutate<R>(app: &SharedApp, f: impl FnOnce(&mut App) -> R) -> Result<AppState, String> {
     let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
     f(&mut guard);
+    // Keep the global recording hotkey from starting a new capture while a
+    // pending scene (or an undrained hotkey stop) would be overwritten.
+    guard.input.set_recording_blocked(
+        guard.pending_macro.is_some() || guard.input.has_pending_hotkey_stop(),
+    );
     Ok(snapshot(&guard))
 }
 

@@ -251,11 +251,15 @@ pub fn set_pending_requires(
 pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
         // A pending scene waiting on a name/save would be silently overwritten
-        // by `stop_recording` (which assigns `pending_macro` outright). The UI
-        // hides the Start button while a pending exists, but the global hotkey
-        // and a stale-snapshot race can still land here — refuse instead of
-        // destroying the recording.
-        if a.pending_macro.is_some() {
+        // by `stop_recording` (which assigns `pending_macro` outright), and a
+        // hotkey-stopped recording awaiting the next telemetry poll is about to
+        // become one. The UI hides the Start button while a pending exists, but
+        // the global hotkey and a stale-snapshot race can still land here —
+        // refuse instead of destroying the recording.
+        if a.pending_macro.is_some()
+            || a.input.recording_blocked()
+            || a.input.has_pending_hotkey_stop()
+        {
             a.notify(
                 "Finish or discard the pending scene before starting a new recording.",
                 MessageKind::Warn,
@@ -284,6 +288,11 @@ pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 
 pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
+        // Block a concurrent hotkey start before releasing the recorder lock,
+        // so the stop-to-pending gap can't start a second capture on top of
+        // the one being stopped. The mutate wrapper re-syncs after this
+        // closure (clears it again when the stop captured no events).
+        a.input.set_recording_blocked(true);
         let macro_ = a.input.stop_recording(String::new());
         if macro_.events.is_empty() {
             a.notify(

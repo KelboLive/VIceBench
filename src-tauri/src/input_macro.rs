@@ -32,12 +32,69 @@ use codec::{key_from_name, key_name, to_kind};
 use playback::player_loop;
 use timeline::{trim_leading_idle, trim_mid_idle};
 
+/// Shared recorder state: the listener callback records into `events` and the
+/// hotkey toggles start/stop through the same lock the command paths use, so
+/// a hotkey press and a button click can't both pass the "not recording yet"
+/// check and reset each other's capture.
+#[derive(Default)]
+struct RecorderState {
+    active: bool,
+    started: Option<Instant>,
+    events: Vec<TimedEvent>,
+}
+
+/// Toggles recording from the global hotkey listener. Must do the active
+/// check and the start/stop transition under the recorder lock: a manual
+/// Start/Stop can land at the same instant. A stop leaves `blocked` set until
+/// telemetry drains the stopped macro into `pending_macro` (or clears it for
+/// an empty capture), so a new recording can't start on top of an undrained
+/// macro. A start is refused while `blocked` is set — in particular while an
+/// unsaved pending scene exists — and latches `hotkey_blocked` so the next
+/// telemetry poll can tell the person instead of silently ignoring the key.
+fn toggle_recording_hotkey(
+    recorder: &Mutex<RecorderState>,
+    blocked: &AtomicBool,
+    hotkey_stopped: &Mutex<Option<Macro>>,
+    hotkey_started: &AtomicBool,
+    hotkey_blocked: &AtomicBool,
+    mid_idle_trim_ms: &AtomicU64,
+) {
+    let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
+    if state.active {
+        state.active = false;
+        state.started = None;
+        blocked.store(true, Ordering::Release);
+        let events = std::mem::take(&mut state.events);
+        let events = trim_leading_idle(events);
+        let events = trim_mid_idle(events, mid_idle_trim_ms.load(Ordering::Relaxed));
+        let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
+        *hotkey_stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(Macro {
+            name: String::new(),
+            created_at: chrono::Local::now().to_rfc3339(),
+            duration_ms,
+            events,
+            ..Macro::default()
+        });
+        return;
+    }
+    if blocked.load(Ordering::Acquire) {
+        hotkey_blocked.store(true, Ordering::Release);
+        return;
+    }
+    state.events.clear();
+    state.started = Some(Instant::now());
+    state.active = true;
+    hotkey_started.store(true, Ordering::Release);
+}
+
 /// Owns the one persistent global input hook for the app's lifetime, plus
 /// whatever recording/playback is active right now.
 pub struct Engine {
-    recording: Arc<AtomicBool>,
-    record_start: Arc<Mutex<Option<Instant>>>,
-    buffer: Arc<Mutex<Vec<TimedEvent>>>,
+    recorder: Arc<Mutex<RecorderState>>,
+    /// True while a pending scene (or an undrained hotkey stop) must keep a
+    /// new hotkey recording from starting and overwriting it. The App keeps
+    /// this in sync with its `pending_macro` state.
+    recording_blocked: Arc<AtomicBool>,
     playback_stop: Arc<AtomicBool>,
     playback_active: Arc<AtomicBool>,
     /// Bumped by every `play()` call. Each player thread captures the
@@ -59,6 +116,9 @@ pub struct Engine {
     hotkey_name: Arc<Mutex<Option<String>>>,
     hotkey_stopped: Arc<Mutex<Option<Macro>>>,
     hotkey_started: Arc<AtomicBool>,
+    /// One-shot: a hotkey start was refused because a pending scene (or an
+    /// undrained stop) blocked it; `poll_hotkey` tells the person why.
+    hotkey_blocked: Arc<AtomicBool>,
     /// A second global key (e.g. "F9") that shows/hides the HUD overlay
     /// without needing vicebench focused — so the overlay can be toggled
     /// mid-drive without alt-tabbing out of the game. `None` disables it.
@@ -86,24 +146,24 @@ impl Engine {
     // `Default` impl — allow the lint.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        let recording = Arc::new(AtomicBool::new(false));
-        let record_start = Arc::new(Mutex::new(None));
-        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::new(Mutex::new(RecorderState::default()));
+        let recording_blocked = Arc::new(AtomicBool::new(false));
         let listener_error = Arc::new(Mutex::new(None));
 
-        let recording_cb = recording.clone();
-        let record_start_cb = record_start.clone();
-        let buffer_cb = buffer.clone();
+        let recorder_cb = recorder.clone();
+        let recording_blocked_cb = recording_blocked.clone();
         let listener_error_cb = listener_error.clone();
         let hotkey_name = Arc::new(Mutex::new(None));
         let hotkey_stopped = Arc::new(Mutex::new(None));
         let hotkey_started = Arc::new(AtomicBool::new(false));
+        let hotkey_blocked = Arc::new(AtomicBool::new(false));
         let hud_hotkey_name = Arc::new(Mutex::new(None));
         let hud_toggles = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let hotkey_name_cb = hotkey_name.clone();
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
+        let hotkey_blocked_cb = hotkey_blocked.clone();
         let hud_hotkey_cb = hud_hotkey_name.clone();
         let hud_toggles_cb = hud_toggles.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
@@ -121,20 +181,14 @@ impl Engine {
                     if let EventType::KeyPress(k) = event.event_type {
                         let wants = hotkey_name_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         if let Some(wants) = wants && key_name(k) == wants {
-                            if recording_cb.load(Ordering::Relaxed) {
-                                recording_cb.store(false, Ordering::Relaxed);
-                                let events = std::mem::take(&mut *buffer_cb.lock().unwrap_or_else(|e| e.into_inner()));
-                                let events = trim_leading_idle(events);
-                                let events = trim_mid_idle(events, mid_idle_trim_ms_cb.load(Ordering::Relaxed));
-                                let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
-                                *hotkey_stopped_cb.lock().unwrap_or_else(|e| e.into_inner()) =
-                                    Some(Macro { name: String::new(), created_at: chrono::Local::now().to_rfc3339(), duration_ms, events, ..Macro::default() });
-                            } else {
-                                buffer_cb.lock().unwrap_or_else(|e| e.into_inner()).clear();
-                                *record_start_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-                                recording_cb.store(true, Ordering::Relaxed);
-                                hotkey_started_cb.store(true, Ordering::Relaxed);
-                            }
+                            toggle_recording_hotkey(
+                                &recorder_cb,
+                                &recording_blocked_cb,
+                                &hotkey_stopped_cb,
+                                &hotkey_started_cb,
+                                &hotkey_blocked_cb,
+                                &mid_idle_trim_ms_cb,
+                            );
                             return;
                         }
                         // The HUD-toggle hotkey gets the same treatment: a
@@ -146,14 +200,14 @@ impl Engine {
                             return;
                         }
                     }
-                    if !recording_cb.load(Ordering::Relaxed) {
+                    let mut state = recorder_cb.lock().unwrap_or_else(|e| e.into_inner());
+                    if !state.active {
                         return;
                     }
                     let Some(kind) = to_kind(&event.event_type) else { return };
-                    let start = { *record_start_cb.lock().unwrap_or_else(|e| e.into_inner()) };
-                    let Some(start) = start else { return };
+                    let Some(start) = state.started else { return };
                     let t_ms = start.elapsed().as_millis() as u64;
-                    buffer_cb.lock().unwrap_or_else(|e| e.into_inner()).push(TimedEvent { t_ms, kind });
+                    state.events.push(TimedEvent { t_ms, kind });
                 };
                 if let Err(e) = rdev::listen(callback) {
                     *listener_error_cb.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -166,9 +220,8 @@ impl Engine {
         }
 
         Self {
-            recording,
-            record_start,
-            buffer,
+            recorder,
+            recording_blocked,
             playback_stop: Arc::new(AtomicBool::new(false)),
             playback_active: Arc::new(AtomicBool::new(false)),
             playback_gen: Arc::new(AtomicU64::new(0)),
@@ -177,6 +230,7 @@ impl Engine {
             hotkey_name,
             hotkey_stopped,
             hotkey_started,
+            hotkey_blocked,
             hud_hotkey_name,
             hud_toggles,
             mid_idle_trim_ms,
@@ -188,6 +242,27 @@ impl Engine {
     /// this makes before turning it on.
     pub fn set_mid_idle_trim_ms(&self, ms: u64) {
         self.mid_idle_trim_ms.store(ms, Ordering::Relaxed);
+    }
+
+    /// Keeps the global recording hotkey from starting a new capture while an
+    /// unsaved pending scene (or an undrained hotkey stop) would be
+    /// overwritten. The App syncs this from its `pending_macro` on every
+    /// mutation and after draining the hotkey.
+    pub fn set_recording_blocked(&self, blocked: bool) {
+        self.recording_blocked.store(blocked, Ordering::Release);
+    }
+
+    pub fn recording_blocked(&self) -> bool {
+        self.recording_blocked.load(Ordering::Acquire)
+    }
+
+    /// True while a hotkey-stopped recording is waiting for the telemetry
+    /// thread to drain it into the App's pending slot.
+    pub fn has_pending_hotkey_stop(&self) -> bool {
+        self.hotkey_stopped
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 
     /// Sets (or, with `None`, disables) the global start/stop hotkey.
@@ -231,7 +306,14 @@ impl Engine {
     /// True once, the first time this is called after the hotkey started
     /// a recording — for a one-shot "recording started" toast.
     pub fn take_hotkey_started(&self) -> bool {
-        self.hotkey_started.swap(false, Ordering::Relaxed)
+        self.hotkey_started.swap(false, Ordering::Acquire)
+    }
+
+    /// True once after a hotkey start was refused because a pending scene (or
+    /// undrained stop) blocked it — for a one-shot warning instead of a
+    /// silently ignored press.
+    pub fn take_hotkey_blocked(&self) -> bool {
+        self.hotkey_blocked.swap(false, Ordering::Acquire)
     }
 
     /// Sets (or, with `None`, disables) the global HUD show/hide hotkey.
@@ -292,30 +374,50 @@ impl Engine {
     /// click, a stale snapshot, or the global hotkey already having started
     /// one). `true` means a fresh recording has begun.
     pub fn start_recording(&self) -> bool {
-        if self.recording.load(Ordering::Relaxed) {
+        let mut state = self.recorder.lock().unwrap_or_else(|e| e.into_inner());
+        if state.active {
             return false;
         }
-        self.buffer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-        *self.record_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-        self.recording.store(true, Ordering::Relaxed);
+        // A hotkey stop waiting for its telemetry drain is about to become the
+        // pending scene; starting now would create a second recording the
+        // drained macro would overwrite. Check under the recorder lock so a
+        // stop that lands during this call either precedes us (and refuses the
+        // start) or stops the recording we just began.
+        if self.recording_blocked.load(Ordering::Acquire)
+            || self
+                .hotkey_stopped
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+        {
+            return false;
+        }
+        state.events.clear();
+        state.started = Some(Instant::now());
+        state.active = true;
         true
     }
 
     pub fn is_recording(&self) -> bool {
-        self.recording.load(Ordering::Relaxed)
+        self.recorder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .active
     }
 
     pub fn recorded_event_count(&self) -> usize {
-        self.buffer.lock().unwrap_or_else(|e| e.into_inner()).len()
+        self.recorder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .events
+            .len()
     }
 
     pub fn recording_elapsed(&self) -> Duration {
-        self.record_start
+        self.recorder
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .started
             .map(|s| s.elapsed())
             .unwrap_or_default()
     }
@@ -323,8 +425,12 @@ impl Engine {
     /// Stops recording and returns the captured macro (empty name — the
     /// caller fills that in before saving).
     pub fn stop_recording(&self, name: String) -> Macro {
-        self.recording.store(false, Ordering::Relaxed);
-        let events = std::mem::take(&mut *self.buffer.lock().unwrap_or_else(|e| e.into_inner()));
+        let events = {
+            let mut state = self.recorder.lock().unwrap_or_else(|e| e.into_inner());
+            state.active = false;
+            state.started = None;
+            std::mem::take(&mut state.events)
+        };
         let events = trim_leading_idle(events);
         let events = trim_mid_idle(events, self.mid_idle_trim_ms.load(Ordering::Relaxed));
         let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
@@ -335,6 +441,34 @@ impl Engine {
             events,
             ..Macro::default()
         }
+    }
+
+    /// Drives the exact hotkey-listener toggle path for tests.
+    #[cfg(test)]
+    pub(crate) fn hotkey_toggle_for_test(&self) {
+        toggle_recording_hotkey(
+            &self.recorder,
+            &self.recording_blocked,
+            &self.hotkey_stopped,
+            &self.hotkey_started,
+            &self.hotkey_blocked,
+            &self.mid_idle_trim_ms,
+        );
+    }
+
+    /// Appends one event through the recorder's buffer for tests that need a
+    /// non-empty recording without a live OS input hook.
+    #[cfg(test)]
+    pub(crate) fn push_recorded_event_for_test(&self) {
+        let mut state = self.recorder.lock().unwrap_or_else(|e| e.into_inner());
+        let t_ms = state
+            .started
+            .map(|s| s.elapsed().as_millis() as u64)
+            .unwrap_or(0);
+        state.events.push(TimedEvent {
+            t_ms,
+            kind: scene::MacroEventKind::KeyDown("KeyA".to_string()),
+        });
     }
 
     pub fn is_playing(&self) -> bool {
