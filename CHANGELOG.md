@@ -8,8 +8,8 @@ every release is tagged `vX.Y.Z` and published on
 ## [Unreleased]
 
 The VIceBench rebrand, plus two headline features — **A/B testing** and
-**HUD overlay customization** — and a quality pass that grew the test
-harness and put CI gates behind it.
+**HUD overlay customization** — alongside a security/robustness hardening
+pass and a quality pass that grew the test harness and put CI gates behind it.
 
 ### Added
 
@@ -28,6 +28,13 @@ harness and put CI gates behind it.
   the compatibility layer (Auto-detect, VODKA, larp-more-better, LARPCity)
   from any tab, without opening App settings; it stays inert while a
   benchmark or replay is running.
+- **Buy Me a Coffee** — a "support the project" button in the Dashboard and
+  App settings footers opens the donation page in the system browser (via
+  `tauri-plugin-opener`, so the app's own webview is never navigated away).
+- **Vendor registry sync-check** — `tools/check-vendor-sync.mjs` fetches an
+  upstream settings registry at a repo/ref you supply and diffs it against the
+  vendored copy, so you can tell whether a layer's registry has drifted without
+  re-copying by hand (an on-demand check, not a CI gate).
 
 ### Fixed
 
@@ -43,6 +50,32 @@ harness and put CI gates behind it.
 - The settings search field keeps its icon clearance on wide screens: the
   ≥1500px scale pass no longer clobbers the input's left padding, so the
   magnifier stops sitting under the placeholder.
+- Game-setting edits are validated against the active runner's registry: a key
+  or value the layer doesn't ship is refused at the boundary instead of being
+  staged and written into `settings.ini`.
+- A scene file with no name is rejected on import instead of saving as a
+  nameless ghost; run ids are validated harder (no `:`, trailing `.`/space, or
+  Windows reserved device names); and PresentMon's temp CSV path carries a
+  nonce with a single-pass template fill, closing predictable-name and
+  placeholder-cascade holes.
+- Startup problems are reported, not swallowed: a bad hand-edited hotkey name
+  or an unreadable `settings.ini` surfaces as a warning instead of silently
+  resetting to defaults.
+- Toggling the HUD twice in quick succession can't interleave into a
+  duplicate-window error that leaves the overlay state wrong; switching the
+  runner mid-run now returns an error so the picker knows the change didn't
+  apply.
+- Kerosene spawn round-trips are locked, so concurrent spawns can't interleave
+  their command/result files.
+- Each companion `.asi` is downloaded against a pinned SHA-256 and verified
+  before it's written into the game.
+- A scene-playback injection failure is surfaced instead of silently dropping
+  every event.
+- Settings checkboxes stay compact instead of stretching to the full value
+  column.
+- The scene-rename field gets an accessible label, and the onboarding banner
+  can navigate to the A/B tab.
+- `npm ci` works on CI again (the `@typescript/native` alias peer range).
 
 ### Changed
 
@@ -73,6 +106,27 @@ harness and put CI gates behind it.
 - The Game settings restart banner names the process plainly — a **Runner**
   restart — so the joke stand-in doesn't read like "a restart that's
   coming soon".
+- A performance pass: the frame graph and sparklines are memoized so the
+  dashboard doesn't redraw them on every live batch, playback uses absolute
+  deadlines, the rolling median updates incrementally, and the detached-process
+  poll backs off when idle.
+- The newest sparkline bar pops into place on each live update, so the chart
+  reads as live.
+- The HUD recording blink honors `prefers-reduced-motion` (the dot and REC text
+  still carry the recording state).
+- Public scene copy no longer leaks game names — demo scenes and the vehicle
+  placeholder use generic names.
+- The frontend is lint-gated: ESLint runs in CI, with a TypeScript alias so
+  `typescript-eslint` parses.
+- Releases are version-synced: CI checks that Cargo.toml, package.json, and
+  tauri.conf.json agree before building, and a published release attaches the
+  installers automatically; the Kerosene commit is pinned for reproducible
+  plugin builds.
+- The vendored registries carry provenance headers, and LARPCity's registry is
+  sourced via its Gitea mirror.
+- The demo/backend contract is documented and the parity tests grew to cover
+  the opener no-op, the HUD hotkey, and the telemetry stream; a shared AppState
+  fixture replaces duplicated literals across the frontend tests.
 
 ## [0.3.1] - 2026-12-17
 

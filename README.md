@@ -217,7 +217,9 @@ VODKA's, larp-more-better's and LARPCity's own `crates/larp-game/src/settings.rs
 every settings.ini option each layer understands, including internal detail about exactly where each
 setting lives in 'coming soon's own settings memory block. They're included so the settings.ini editor keeps
 working with zero build dependency on any layer's engine tree, at the cost of needing a manual re-copy
-if that layer's own registry changes. See each file's own header before relying on it being current.
+if that layer's own registry changes. See each file's own header before relying on it being current; to
+check whether an upstream registry has drifted since the copy, run
+`node tools/check-vendor-sync.mjs` (see [tools/README.md](tools/README.md)).
 
 ## Contributing
 
