@@ -1,18 +1,16 @@
 //! VENDORED from the LARPCity repo — upstream source path
 //! `crates/larp-game/src/settings.rs`. Hand-copied, point-in-time: the
-//! upstream commit/ref is NOT pinned anywhere in this repo, so this copy
-//! never updates on its own and re-sync is manual. ViceBench is a
-//! standalone repo with no build dependency on LARPCity's engine tree,
-//! and this is the one place that would otherwise have needed one. To
-//! check whether upstream has drifted since this copy, run
-//! `node tools/check-vendor-sync.mjs larp_settings_registry` (it fetches
-//! the upstream file at a repo/ref you supply and diffs it against this
-//! file). If it has, re-copy the upstream file over this one and update
-//! this note.
+//! upstream commit/ref is NOT pinned anywhere in this repo. ViceBench is a
+//! standalone repo with no build dependency on LARPCity's engine tree, and
+//! this is the one place that would otherwise have needed one.
 //!
-//! The only edit from the original: the `locale_tests` module at the end
-//! was dropped (it checks LARPCity's own i18n catalogues, which don't
-//! exist here). Everything else is byte-for-byte the upstream file.
+//! The only edit from the original: the `locale_tests` module at the end was
+//! dropped (LARPCity i18n catalogues don't exist here); everything else is byte-for-byte upstream.
+//!
+//! Drift check: `node tools/check-vendor-sync.mjs larp_settings_registry`.
+//! Re-sync: `node tools/sync-vendor.mjs` (dry run) or `--apply`. The weekly
+//! scheduled `.github/workflows/vendor-sync.yml` opens/updates a PR on
+//! `vendor-sync/auto` (no auto-merge). Do not hand-edit the data below; use the sync tool.
 //!
 //! The title's graphics settings the layer offers the player (the
 //! settings file and the menu over the game, `larp_hle::settings`):
