@@ -89,6 +89,21 @@ fn write_command_file(command_path: &Path, command: &Value) -> Result<()> {
     crate::persist::write_atomic(command_path, &serde_json::to_vec(command)?)
 }
 
+/// Clears a stale addon file (result/ack) before a new spawn command lands. A
+/// missing file is fine — nothing stale to clear. A real I/O failure is fatal
+/// for this call: the protocol has no sequence number, so proceeding could
+/// read a leftover result/ack from an earlier call as this command's answer.
+fn remove_stale_plugin_file(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(anyhow::Error::new(e).context(format!(
+            "couldn't clear a stale plugin file at {}",
+            path.display()
+        ))),
+    }
+}
+
 /// Spawns a vehicle by its captured model key at (x, y, z, heading) --
 /// used to recreate a scene's staged vehicle automatically before a later
 /// run, the same way `vicehook_plugin::apply_scene_state` recreates
@@ -113,8 +128,11 @@ pub fn spawn_vehicle(
     let command_path = addon_dir.join(COMMAND_FILE);
     let result_path = addon_dir.join(RESULT_FILE);
     let ack_path = addon_dir.join(ACK_FILE);
-    let _ = std::fs::remove_file(&result_path);
-    let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
+    // A stale result/ack from an earlier call would masquerade as this
+    // command's answer (no sequence number to reject it), so a removal that
+    // fails for a real reason bails instead of proceeding.
+    remove_stale_plugin_file(&result_path)?;
+    remove_stale_plugin_file(&ack_path)?;
 
     let command = json!({"model_key": model_key, "x": x, "y": y, "z": z, "heading": heading});
     write_command_file(&command_path, &command)?;
@@ -438,6 +456,28 @@ mod tests {
         let addon = fake_addon(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
         spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0).unwrap();
         addon.join().unwrap();
+    }
+
+    /// A stale result that can't be removed for a real reason (not "missing")
+    /// must fail the call instead of proceeding — the protocol has no sequence
+    /// number, so a leftover result from an earlier call could be read as this
+    /// command's answer. A directory at the result path makes removal fail
+    /// deterministically (deleting a directory is not NotFound). Pre-fix the
+    /// removal was best-effort (`let _ =`), so the call proceeded and timed
+    /// out instead.
+    #[test]
+    fn spawn_bails_when_a_stale_file_cannot_be_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(RESULT_FILE)).unwrap();
+        let err = spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("couldn't clear a stale plugin file"),
+            "unexpected error: {err}"
+        );
+        // The call bailed before landing the command — nothing was written.
+        assert!(!dir.path().join(COMMAND_FILE).exists());
     }
 
     #[test]

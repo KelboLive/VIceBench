@@ -62,6 +62,21 @@ fn write_command_file(command_path: &Path, command: &Value) -> Result<()> {
     crate::persist::write_atomic(command_path, &serde_json::to_vec(command)?)
 }
 
+/// Clears a stale plugin file (result/ack) before a new command lands. A
+/// missing file is fine — nothing stale to clear. A real I/O failure is fatal
+/// for this call: the protocol has no sequence number, so proceeding could
+/// read a leftover result/ack from an earlier call as this command's answer.
+fn remove_stale_plugin_file(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(anyhow::Error::new(e).context(format!(
+            "couldn't clear a stale plugin file at {}",
+            path.display()
+        ))),
+    }
+}
+
 fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result<Value> {
     // Serialize round-trips (see COMMAND_LOCK). Recover from poisoning so a
     // panic in one call doesn't brick every later call.
@@ -75,8 +90,11 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
     let command_path = plugin_dir.join(COMMAND_FILE);
     let result_path = plugin_dir.join(RESULT_FILE);
     let ack_path = plugin_dir.join(ACK_FILE);
-    let _ = std::fs::remove_file(&result_path); // a stale result from an earlier, unrelated call
-    let _ = std::fs::remove_file(&ack_path); // a stale ack would masquerade as this command's
+    // A stale result/ack from an earlier call would masquerade as this
+    // command's answer (no sequence number to reject it), so a removal that
+    // fails for a real reason bails instead of proceeding.
+    remove_stale_plugin_file(&result_path)?;
+    remove_stale_plugin_file(&ack_path)?;
 
     write_command_file(&command_path, command)?;
 
@@ -542,6 +560,32 @@ mod tests {
         assert!(err.contains("never received"), "unexpected error: {err}");
         assert!(!dir.path().join(RESULT_FILE).exists());
         assert!(!dir.path().join(ACK_FILE).exists());
+    }
+
+    /// A stale result/ack that can't be removed for a real reason (not
+    /// "missing") must fail the call instead of proceeding — the protocol has
+    /// no sequence number, so a leftover result from an earlier call could be
+    /// read as this command's answer. A directory at the result path makes
+    /// removal fail deterministically (deleting a directory is not NotFound).
+    /// Pre-fix the removal was best-effort (`let _ =`), so the call proceeded,
+    /// wrote the command, and timed out with "never received" instead.
+    #[test]
+    fn send_command_bails_when_a_stale_file_cannot_be_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(RESULT_FILE)).unwrap();
+        let err = send_command(
+            dir.path(),
+            &json!({"action": "teleport"}),
+            Duration::from_millis(150),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("couldn't clear a stale plugin file"),
+            "unexpected error: {err}"
+        );
+        // The call bailed before landing the command — nothing was written.
+        assert!(!dir.path().join(COMMAND_FILE).exists());
     }
 
     #[test]
