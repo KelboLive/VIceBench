@@ -15,7 +15,10 @@ name: Build vicebench.exe
 # include_str!), so a change to any of those must trigger a rebuild. The
 # rehearsal harness is watched too: a change under tools/stub-layer/ or to
 # tools/rehearsal.mjs triggers the build, because the stub stands in for the
-# game layer and its own tests pin the same contracts (docs/rehearsal.md).
+# game layer and its own tests pin the same contracts (docs/rehearsal.md). The
+# app smoke test is watched for the same reason: tools/smoke-app.mjs is the
+# build's own smoke-test step (run against the release exe below), so a breaking
+# edit to it must re-trigger the build instead of leaving the gate stale.
 # Quality gates run before bundling so regressions fail fast: `node tools/gen-api.mjs
 # --check` (the generated frontend API matches the Rust command surface),
 # `cargo fmt --check` (rustfmt-clean tree, vendor files skipped), `cargo clippy
@@ -43,6 +46,7 @@ on:
       - "tools/gen-api.mjs"
       - "tools/stub-layer/**"
       - "tools/rehearsal.mjs"
+      - "tools/smoke-app.mjs"
       - ".github/workflows/build-app.yml"
   pull_request:
     paths:
@@ -51,6 +55,7 @@ on:
       - "tools/gen-api.mjs"
       - "tools/stub-layer/**"
       - "tools/rehearsal.mjs"
+      - "tools/smoke-app.mjs"
       - ".github/workflows/build-app.yml"
   release:
     types: [published]
