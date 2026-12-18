@@ -3,9 +3,10 @@
 // re-running when that script changes. build-app.yml invoking
 // tools/smoke-app.mjs without listing it in `paths:` was exactly this bug.
 //
-// This is a narrow, regex/indentation-based scan (matching the rest of
-// tools/'s dependency-free, hand-rolled-parser style) — not a general YAML
-// or GitHub-Actions-expression engine. For every `.github/workflows/*.yml`
+// This is a narrow, regex/indentation-based scan (shares its `paths:`
+// extractor, workflow-yaml-lite.mjs's pathsUnder(), with the other
+// tools/check-workflow-*.mjs scripts) — not a general YAML or GitHub-
+// Actions-expression engine. For every `.github/workflows/*.yml`
 // file that has `push:`/`pull_request:` triggers with a `paths:` list, it:
 //   1. collects every `node tools/<name>.mjs` invocation in the file
 //      (ignoring comment lines),
@@ -23,6 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathsUnder } from './workflow-yaml-lite.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -40,38 +42,6 @@ function invokedScripts(lines) {
     }
   }
   return found;
-}
-
-// Pull the `paths:` list nested directly under a top-level trigger key
-// (`push:` or `pull_request:`), by indentation — returns null if that
-// trigger or its `paths:` isn't present at all.
-function pathsUnder(lines, triggerKey) {
-  let triggerIndent = null;
-  let pathsIndent = null;
-  let inPaths = false;
-  const paths = [];
-  for (const raw of lines) {
-    if (!raw.trim()) continue;
-    const indent = raw.length - raw.trimStart().length;
-    const trimmed = raw.trim();
-
-    if (triggerIndent === null) {
-      if (new RegExp(`^${triggerKey}:\\s*$`).test(trimmed)) triggerIndent = indent;
-      continue;
-    }
-    if (indent <= triggerIndent) break; // left the trigger block
-    if (!inPaths) {
-      if (/^paths:\s*$/.test(trimmed)) {
-        inPaths = true;
-        pathsIndent = indent;
-      }
-      continue;
-    }
-    if (indent <= pathsIndent) break; // left the paths list
-    const m = /^-\s*["'](.+)["']\s*$/.exec(trimmed);
-    if (m) paths.push(m[1]);
-  }
-  return triggerIndent === null ? null : paths;
 }
 
 function checkFile(file) {

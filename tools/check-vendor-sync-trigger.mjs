@@ -7,51 +7,21 @@
 // diffs, so a regression in the tooling is caught on the PR that introduced
 // it.
 //
-// Narrow, regex/indentation-based check (same style as the other
-// tools/check-workflow-*.mjs scripts) — not a general YAML parser. Plain
-// Node, no dependencies. Usage:
+// Narrow, regex/indentation-based check (shares workflow-yaml-lite.mjs's
+// pathsUnder() with the other tools/check-workflow-*.mjs scripts) — not a
+// general YAML parser. Plain Node, no dependencies. Usage:
 //   node tools/check-vendor-sync-trigger.mjs
 // Exit 0: clean. Exit 1: the trigger or a required path is missing.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathsUnder } from './workflow-yaml-lite.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 const FILE = path.join(repoRoot, '.github', 'workflows', 'vendor-sync.yml');
 const REQUIRED_PATHS = ['tools/sync-vendor.mjs', 'tools/check-vendor-sync.mjs', 'src-tauri/src/vendor/**'];
-
-// Same small indentation-based `paths:` extractor used by
-// check-workflow-path-filters.mjs.
-function pathsUnder(lines, triggerKey) {
-  let triggerIndent = null;
-  let pathsIndent = null;
-  let inPaths = false;
-  const paths = [];
-  for (const raw of lines) {
-    if (!raw.trim()) continue;
-    const indent = raw.length - raw.trimStart().length;
-    const trimmed = raw.trim();
-
-    if (triggerIndent === null) {
-      if (new RegExp(`^${triggerKey}:\\s*$`).test(trimmed)) triggerIndent = indent;
-      continue;
-    }
-    if (indent <= triggerIndent) break;
-    if (!inPaths) {
-      if (/^paths:\s*$/.test(trimmed)) {
-        inPaths = true;
-        pathsIndent = indent;
-      }
-      continue;
-    }
-    if (indent <= pathsIndent) break;
-    const m = /^-\s*["'](.+)["']\s*$/.exec(trimmed);
-    if (m) paths.push(m[1]);
-  }
-  return triggerIndent === null ? null : paths;
-}
 
 function main() {
   if (!fs.existsSync(FILE)) {
