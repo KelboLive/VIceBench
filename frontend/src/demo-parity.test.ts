@@ -410,6 +410,36 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
   });
 });
 
+describe('demo handler guards — run history (commands.rs parity)', () => {
+  it('get_run_detail refuses an unknown/stale id with the backend Err', async () => {
+    // Backend (get_run_detail_inner, runs.rs): a run not found by id is
+    // Err("That run is no longer in History."), never a substitute run and
+    // never the wrong (AppState) shape.
+    await expect(invoke()('get_run_detail', { id: 'no-such-run' })).rejects.toThrow(
+      'That run is no longer in History.',
+    );
+  });
+
+  it('get_run_detail returns the matching run, not an unrelated one', async () => {
+    const before = await invoke()('get_state');
+    const target = before.history[before.history.length - 1];
+    expect(target, 'expected at least one seeded run').toBeDefined();
+    const demoInvoke = demoInternals().invoke;
+    const detail = (await demoInvoke('get_run_detail', { id: target.id })) as { record: { id: string } };
+    expect(detail.record.id).toBe(target.id);
+  });
+
+  it('delete_run notifies an error for an unknown id instead of a silent no-op', async () => {
+    // Backend: `run_store.delete` fails to remove a folder that doesn't
+    // exist, which the command surfaces via `a.notify(..., Error)` — not
+    // nothing. History must also be unchanged.
+    const before = await invoke()('get_state');
+    const state = await invoke()('delete_run', { id: 'no-such-run' });
+    expect(state.history.length).toBe(before.history.length);
+    expect(state.message?.kind).toBe('Error');
+  });
+});
+
 describe('demo handler guards — benchmark control (commands.rs parity)', () => {
   it('request_start_benchmark is refused mid-run with the backend warning', async () => {
     const state = await ensureRunActive();

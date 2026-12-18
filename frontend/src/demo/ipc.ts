@@ -259,8 +259,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       };
     case 'get_run_detail': {
       const id = typeof args.id === 'string' ? args.id : '';
-      const entry = history.find((e) => e.record.id === id) ?? history[0];
-      if (!entry) return buildState();
+      const entry = history.find((e) => e.record.id === id);
+      // Backend: a run not found in history (deleted elsewhere, or a stale
+      // id) is Err("That run is no longer in History."), not a substitute.
+      if (entry === undefined) {
+        throw new Error('That run is no longer in History.');
+      }
       const detail: RunDetail = {
         record: entry.record,
         samples: entry.samples,
@@ -568,7 +572,15 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     // ── History ────────────────────────────────────────────────────────
     case 'delete_run': {
       const id = typeof args.id === 'string' ? args.id : '';
+      const before = history.length;
       setHistory(history.filter((e) => e.record.id !== id));
+      // Backend: deleting a run id with no backing folder fails the
+      // filesystem remove and notifies an error (not a silent no-op).
+      if (history.length === before) {
+        notify(`Couldn't delete the run: run ${id} not found.`, 'Error');
+      } else {
+        notify(`Deleted run ${id}.`, 'Info');
+      }
       return buildState();
     }
 
