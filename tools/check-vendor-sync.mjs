@@ -44,6 +44,11 @@ the raw hosts serve LF) and ignores the ViceBench provenance note at the top of
 each vendored file; it checks that the upstream file's own header block is
 present verbatim in the local copy, then diffs the code bodies.
 
+It also tolerates the known deviation that sync-vendor.mjs re-injects
+\`#![allow(clippy::unwrap_used)]\` into the vendored test modules that call
+\`.unwrap()\` (upstream carries no such allow): that line is stripped from the
+local body before the diff, so it never counts as drift.
+
 Exit codes:
   0  every checked file is in sync with its upstream ref
   1  drift found in at least one file
@@ -87,6 +92,43 @@ function parseArgs(argv) {
   return opts;
 }
 
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Known deviation mirrored from sync-vendor.mjs: after a sync, these test
+// modules carry a re-injected `#![allow(clippy::unwrap_used)]` line that the
+// upstream file does not have (the crate-level `#![deny(clippy::unwrap_used)]`
+// in src-tauri/src/main.rs is re-allowed locally so the vendored tests pass
+// the CI clippy gate). The line is stripped from the local body before the
+// diff so it is not reported as unexpected drift.
+const ALLOW_LINE = '#![allow(clippy::unwrap_used)]';
+const ALLOW_REINJECT = {
+  settings_registry: ['tests'],
+  larp_settings_registry: ['renamed_tests'],
+};
+
+// Remove the re-injected allow line from the first line of each named test
+// module in bodyLines. Returns { lines, found } where `found` lists the
+// modules the line was actually removed from.
+function stripReinjectedAllows(bodyLines, moduleNames) {
+  const out = [];
+  const found = [];
+  for (let i = 0; i < bodyLines.length; i++) {
+    out.push(bodyLines[i]);
+    const modName = moduleNames.find((name) =>
+      new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?mod\\s+${escapeRegExp(name)}\\b`).test(bodyLines[i]),
+    );
+    if (modName === undefined) continue;
+    const next = bodyLines[i + 1];
+    if (next !== undefined && next.trim() === ALLOW_LINE) {
+      found.push(modName);
+      i++; // skip the allow line that follows the module opening
+    }
+  }
+  return { lines: out, found };
+}
+
 async function checkOne(name, cfg, opts) {
   const localPath = path.resolve(repoRoot, cfg.local);
   const host = cfg.host || 'github';
@@ -118,8 +160,23 @@ async function checkOne(name, cfg, opts) {
 
   // 2. Body check: strip the leading `//!` block from both sides (local's
   //    provenance note + upstream header vs upstream header) and diff the
-  //    code bodies.
-  const localBody = localLines.slice(headerBlock(localLines).length);
+  //    code bodies. The re-injected `#![allow(clippy::unwrap_used)]` known
+  //    deviation (see ALLOW_REINJECT above) is stripped from the local body
+  //    first so it does not count as drift.
+  let localBody = localLines.slice(headerBlock(localLines).length);
+  const allowModules = ALLOW_REINJECT[name] ?? [];
+  let allowFound = [];
+  if (allowModules.length > 0) {
+    const stripped = stripReinjectedAllows(localBody, allowModules);
+    localBody = stripped.lines;
+    allowFound = stripped.found;
+    if (allowFound.length > 0) {
+      console.log(
+        `  note:    known deviation: stripped re-injected ${ALLOW_LINE} from mod ` +
+          `${allowFound.join(', ')} before diffing (sync-vendor.mjs adds it; upstream has none)`,
+      );
+    }
+  }
   const upBody = upLines.slice(upHeader.length);
   const ops = diffLines(localBody, upBody);
   const { hunks, added, removed } = buildHunks(ops, localBody, upBody, 3);

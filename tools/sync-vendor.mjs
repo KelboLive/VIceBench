@@ -12,9 +12,15 @@ Reconstructs each vendored file under src-tauri/src/vendor/ as:
 
   [existing ViceBench provenance //! note] + [upstream header block + body]
 
-with known deviations applied (for larp_settings_registry: strip the upstream
-locale_tests module, from the #[cfg(test)] line immediately preceding
-\`mod locale_tests\` through EOF).
+with known deviations applied:
+
+  - larp_settings_registry: strip the upstream locale_tests module, from the
+    #[cfg(test)] line immediately preceding \`mod locale_tests\` through EOF.
+  - settings_registry and larp_settings_registry: re-inject
+    \`#![allow(clippy::unwrap_used)]\` as the first line of the test module(s)
+    that call \`.unwrap()\` (upstream carries no such allow; the crate-level
+    \`#![deny(clippy::unwrap_used)]\` in src-tauri/src/main.rs is re-allowed
+    locally so the vendored tests pass the CI clippy gate).
 
 By default this is a DRY RUN: it prints, per registry, the +/- line counts and
 a short unified diff of what would change, and writes nothing. Pass --apply to
@@ -126,6 +132,64 @@ function stripModuleToEof(upLf, upLines, upHeader, moduleName) {
   return { text: upLf.slice(0, offset), strippedFrom: cfgIdx + 1 };
 }
 
+// Known deviation (mirror of the locale_tests strip above): the crate-level
+// `#![deny(clippy::unwrap_used)]` in src-tauri/src/main.rs is re-allowed
+// locally inside the vendored test modules that call `.unwrap()`. Upstream
+// carries no such allow, so a verbatim sync would drop it and the vendored
+// tests would trip the crate-level deny under `cargo clippy --all-targets --
+// -D warnings`. Re-inject the allow as the first line of each configured test
+// module. Mirrored in check-vendor-sync.mjs, which tolerates the same line.
+const ALLOW_LINE = '#![allow(clippy::unwrap_used)]';
+const ALLOW_REINJECT = {
+  settings_registry: ['tests'],
+  larp_settings_registry: ['renamed_tests'],
+};
+
+// Insert ALLOW_LINE as the first line of each named test module in bodyLf
+// (LF-normalized text). Returns { text, inserted } where `inserted` lists
+// { moduleName, already } per module (already = the allow was already there,
+// so nothing was inserted — keeps the sync idempotent if upstream ever adds
+// the allow itself).
+function injectAllow(bodyLf, moduleNames) {
+  const lines = bodyLf.split('\n');
+  const inserted = [];
+  for (const moduleName of moduleNames) {
+    const modRe = new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?mod\\s+${escapeRegExp(moduleName)}\\b`);
+    const matches = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (modRe.test(lines[i])) matches.push(i);
+    }
+    if (matches.length === 0) {
+      throw new Error(
+        `known-deviation marker not found: no line matching "mod ${moduleName}" in the upstream body; ` +
+          `update ALLOW_REINJECT before syncing`,
+      );
+    }
+    if (matches.length > 1) {
+      throw new Error(
+        `known-deviation marker is ambiguous: found ${matches.length} lines matching "mod ${moduleName}" ` +
+          `(lines ${matches.map((i) => i + 1).join(', ')}); refusing to guess where to insert the allow`,
+      );
+    }
+    const modIdx = matches[0];
+    if (!/\{\s*$/.test(lines[modIdx])) {
+      throw new Error(
+        `known-deviation marker "mod ${moduleName}" found at line ${modIdx + 1}, but its line does not ` +
+          `open a block with "{" (got ${JSON.stringify(lines[modIdx])}); refusing to guess where to ` +
+          `insert the allow`,
+      );
+    }
+    const next = lines[modIdx + 1];
+    if (next !== undefined && next.trim() === ALLOW_LINE) {
+      inserted.push({ moduleName, already: true });
+      continue;
+    }
+    lines.splice(modIdx + 1, 0, `    ${ALLOW_LINE}`);
+    inserted.push({ moduleName, already: false });
+  }
+  return { text: lines.join('\n'), inserted };
+}
+
 async function reconstructOne(name, cfg, opts) {
   const localPath = path.resolve(repoRoot, cfg.local);
   const host = cfg.host || 'github';
@@ -171,6 +235,19 @@ async function reconstructOne(name, cfg, opts) {
       `  deviation: stripped mod ${cfg.stripModule} from upstream line ${strippedFrom} to EOF ` +
         `(${upLines.length - strippedFrom + 1} lines; known deviation)`,
     );
+  }
+
+  const allowModules = ALLOW_REINJECT[name] ?? [];
+  if (allowModules.length > 0) {
+    const { text, inserted } = injectAllow(upBodyText, allowModules);
+    upBodyText = text;
+    for (const ins of inserted) {
+      console.log(
+        ins.already
+          ? `  deviation: mod ${ins.moduleName} already carries ${ALLOW_LINE} — nothing to re-inject`
+          : `  deviation: re-injected ${ALLOW_LINE} into mod ${ins.moduleName} (known deviation)`,
+      );
+    }
   }
 
   const prefix = provenanceLines.length > 0 ? provenanceLines.join('\n') + '\n' : '';
