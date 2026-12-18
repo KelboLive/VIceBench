@@ -9,11 +9,11 @@
 //! It groups every run by the scene it replayed — name + content hash, the same
 //! key History's Repeated-runs panel uses — and for every scene run two or more
 //! times reports how much the headline metrics move run to run: mean, median,
-//! min/max spread (the same "spread" the A/B noise band compares), sample
-//! standard deviation, and the coefficient of variation. A low CV means the
-//! methodology is repeatable and a delta between builds or settings means
-//! something; a high CV means run-to-run noise is large enough that the
-//! noise-band call can't be trusted yet.
+//! min/max spread, sample standard deviation (the A/B noise band is built from
+//! it), and the coefficient of variation. A low CV means the methodology is
+//! repeatable and a delta between builds or settings means something; a high CV
+//! means run-to-run noise is large enough that the noise-band call can't be
+//! trusted yet.
 //!
 //! This is deliberately a measurement, not a verdict. It reports the observed
 //! noise floor and leaves the "is this repeatable enough?" call to whoever is
@@ -35,7 +35,8 @@ pub struct MetricVariance {
     pub median: f64,
     pub min: f64,
     pub max: f64,
-    /// `max - min` — the same spread the A/B noise band compares.
+    /// `max - min` — descriptive observed range; the A/B noise band uses
+    /// `std_dev`, not this (a range grows with run count, a std dev doesn't).
     pub spread: f64,
     /// Sample standard deviation (Bessel-corrected: divides by `n - 1`).
     pub std_dev: f64,
@@ -88,8 +89,10 @@ fn median(values: &[f64]) -> f64 {
 
 /// Variance of one metric's values across a scene's runs. Only ever called with
 /// 2+ values (a single run has no spread to measure); the `n == 0` / `n == 1`
-/// guards keep it panic-free and NaN-free if that ever changes.
-fn metric_variance(values: &[f64]) -> MetricVariance {
+/// guards keep it panic-free and NaN-free if that ever changes. `pub(crate)`
+/// so the A/B verdict ([`crate::ab_test`]) builds its noise band from the same
+/// Bessel-corrected std dev instead of a second copy of the formula.
+pub(crate) fn metric_variance(values: &[f64]) -> MetricVariance {
     let n = values.len();
     if n == 0 {
         return MetricVariance {

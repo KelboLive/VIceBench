@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AbTest, RunRecord } from './api';
-import { computeVerdict, median, settingsDiff, spreadsOverlap } from './verdict';
+import { computeVerdict, median, noiseBand, settingsDiff, stdDev } from './verdict';
 
 interface ExpectedArm {
   arm_id: string;
@@ -115,8 +115,141 @@ describe('verdict helpers', () => {
     expect(settingsDiff({ a: '1' }, { b: '2' }, null)).toEqual(['a', 'b']);
   });
 
-  it('spreadsOverlap: touching bands count as overlapping', () => {
-    expect(spreadsOverlap(0, 10, 10, 20)).toBe(true);
-    expect(spreadsOverlap(0, 9, 10, 20)).toBe(false);
+  it('stdDev: Bessel-corrected sample std dev; <2 values → 0', () => {
+    expect(stdDev([])).toBe(0);
+    expect(stdDev([60])).toBe(0);
+    // [60, 62, 64]: mean 62, Σ(x-mean)² = 8, /(3-1) = 4 → sqrt(4) = 2.
+    expect(Math.abs(stdDev([60, 62, 64]) - 2)).toBeLessThan(1e-12);
+    // [60, 64]: mean 62, Σ = 8, /(2-1) = 8 → sqrt(8).
+    expect(Math.abs(stdDev([60, 64]) - Math.sqrt(8))).toBeLessThan(1e-12);
+  });
+
+  it('noiseBand: std devs combined in quadrature', () => {
+    expect(noiseBand(3, 4)).toBe(5);
+    expect(noiseBand(0, 0)).toBe(0);
+  });
+});
+
+describe('computeVerdict — sample-size gate', () => {
+  // Minimal eligible session: control + one arm, repetitions=2.
+  const test = {
+    id: '2026-12-17_120000_build-compare',
+    axis: 'Build',
+    scene_name: 'Downtown Drive',
+    scene_macro_hash: '9f2c7ab1',
+    scene_starting_checkpoint: 'Downtown bookmark',
+    settings_snapshot: { resolution: '1920x1080' },
+    hardware: {
+      cpu_name: 'Test CPU',
+      logical_cores: 16,
+      physical_cores: 8,
+      ram_total_mb: 32768,
+      os: 'Windows 11',
+      gpu_name: 'Test GPU',
+      gpu_vram_total_mb: 16384,
+      tool_version: '1.0',
+    },
+    driver_version: 'GeForce 566.36',
+    arms: [
+      { arm_id: 'a', label: 'Build A' },
+      { arm_id: 'b', label: 'Build B' },
+    ],
+    control_arm_id: 'a',
+    repetitions: 2,
+    created_at: '2026-12-17T12:00:00-05:00',
+    target_setting: null,
+  } as AbTest;
+
+  const run = (id: string, armId: string, avgFps: number): RunRecord =>
+    ({
+      id,
+      scene_name: 'Downtown Drive',
+      scene_starting_checkpoint: 'Downtown bookmark',
+      scene_requires_mods: [],
+      scene_macro_hash: '9f2c7ab1',
+      runner: 'vodka',
+      started_at: '2026-12-17T12:00:00-05:00',
+      duration_s: 60,
+      frame_source: 'PresentMon',
+      target_exe: 'game_scarlett_master.exe',
+      build: {
+        git_describe: null,
+        git_commit: null,
+        git_dirty: false,
+        exe_blake3: null,
+        exe_size_bytes: null,
+        exe_modified: null,
+        label: null,
+      },
+      hardware: test.hardware,
+      driver_version: 'GeForce 566.36',
+      settings_snapshot: { resolution: '1920x1080' },
+      launch_summary: null,
+      ab_test_id: test.id,
+      arm_id: armId,
+      stats: {
+        sample_count: 600,
+        duration_s: 60,
+        avg_fps: avgFps,
+        min_fps: 50,
+        max_fps: 80,
+        low_1pct_fps: 42,
+        low_0_1pct_fps: 35,
+        frame_ms_p50: 14,
+        frame_ms_p95: 16,
+        frame_ms_p99: 20,
+        avg_cpu_process_percent: 30,
+        peak_cpu_process_percent: 55,
+        avg_cpu_system_percent: 10,
+        avg_vram_mb: 8000,
+        peak_vram_mb: 9000,
+        avg_ram_process_mb: 4000,
+        peak_ram_process_mb: 5000,
+        hitch_count: 2,
+        hitch_total_extra_ms: 30,
+        worst_hitch_ms: 15,
+      },
+    }) as RunRecord;
+
+  it('a delta that exceeds the band is still InsufficientData below 3 runs per arm', () => {
+    // a: [56, 64] median 60, b: [68, 76] median 72 → delta +12, band ≈ 8.
+    // The gate (max(repetitions, 3) = 3) blocks the call on 2 runs each.
+    const runs = [run('r1', 'a', 56), run('r2', 'a', 64), run('r3', 'b', 68), run('r4', 'b', 76)];
+    const verdict = computeVerdict(test, runs);
+    const deltaB = verdict.deltas.find((d) => d.arm_id === 'b');
+    expect(deltaB?.call).toBe('InsufficientData');
+    expect(deltaB?.summary).toContain('2 of 3');
+    expect(deltaB?.summary).toContain('keep collecting');
+  });
+
+  it('the session repetitions gate applies above the floor', () => {
+    const strict = { ...test, repetitions: 4 } as AbTest;
+    const runs = [
+      run('r1', 'a', 56),
+      run('r2', 'a', 60),
+      run('r3', 'a', 64),
+      run('r4', 'b', 68),
+      run('r5', 'b', 72),
+      run('r6', 'b', 76),
+    ];
+    const verdict = computeVerdict(strict, runs);
+    const deltaB = verdict.deltas.find((d) => d.arm_id === 'b');
+    expect(deltaB?.call).toBe('InsufficientData');
+    expect(deltaB?.summary).toContain('3 of 4');
+  });
+
+  it('with enough runs the same data calls LikelyReal', () => {
+    const runs = [
+      run('r1', 'a', 56),
+      run('r2', 'a', 60),
+      run('r3', 'a', 64),
+      run('r4', 'b', 68),
+      run('r5', 'b', 72),
+      run('r6', 'b', 76),
+    ];
+    const verdict = computeVerdict(test, runs);
+    const deltaB = verdict.deltas.find((d) => d.arm_id === 'b');
+    expect(deltaB?.call).toBe('LikelyReal');
+    expect(deltaB?.summary).toContain('likely real');
   });
 });

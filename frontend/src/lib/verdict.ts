@@ -32,9 +32,24 @@ export function settingsDiff(
   return [...keys].sort().filter((k) => k !== ignore && a[k] !== b[k]);
 }
 
-/** `ab_test::spreads_overlap` — touching bands count as overlapping. */
-export function spreadsOverlap(aMin: number, aMax: number, bMin: number, bMax: number): boolean {
-  return aMin <= bMax && bMin <= aMax;
+/** `ab_test::MIN_RUNS_PER_ARM` — hard floor before any call, regardless of
+ * the session's repetitions: a Bessel-corrected std dev from fewer than
+ * three runs is too noisy to justify a call, and a single run has no band. */
+export const MIN_RUNS_PER_ARM = 3;
+
+/** `repeatability::metric_variance`'s std_dev — Bessel-corrected sample
+ * standard deviation; fewer than two values → 0 (no sample spread). */
+export function stdDev(values: number[]): number {
+  const n = values.length;
+  if (n < 2) return 0;
+  const mean = values.reduce((s, v) => s + v, 0) / n;
+  const variance = values.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (n - 1);
+  return Math.sqrt(variance);
+}
+
+/** `ab_test::noise_band` — the two arms' std devs combined in quadrature. */
+export function noiseBand(aStd: number, bStd: number): number {
+  return Math.sqrt(aStd * aStd + bStd * bStd);
 }
 
 /**
@@ -133,31 +148,43 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
   }
 
   // ── Per-arm aggregation ──────────────────────────────────────────────
-  const arms: ArmSummary[] = test.arms.map((arm) => {
+  // Each arm carries its Bessel-corrected avg-FPS std dev alongside the
+  // serialized summary: the verdict's noise band is built from it, while
+  // the min–max spread stays on the wire as descriptive range only.
+  const armStats: Array<{ summary: ArmSummary; stdDev: number }> = test.arms.map((arm) => {
     const mine = eligible.filter((r) => r.arm_id === arm.arm_id);
     const avg = mine.map((r) => r.stats.avg_fps);
     const low = mine.map((r) => r.stats.low_1pct_fps);
     const p95 = mine.map((r) => r.stats.frame_ms_p95);
     const hitches = mine.map((r) => r.stats.hitch_count);
     return {
-      arm_id: arm.arm_id,
-      label: arm.label,
-      is_control: arm.arm_id === test.control_arm_id,
-      run_count: mine.length,
-      avg_fps_median: median(avg),
-      avg_fps_min: avg.length === 0 ? 0 : Math.min(...avg),
-      avg_fps_max: avg.length === 0 ? 0 : Math.max(...avg),
-      low_1pct_median: median(low),
-      frame_ms_p95_median: median(p95),
-      hitch_count_median: median(hitches),
-      below_repetitions: mine.length < test.repetitions,
+      summary: {
+        arm_id: arm.arm_id,
+        label: arm.label,
+        is_control: arm.arm_id === test.control_arm_id,
+        run_count: mine.length,
+        avg_fps_median: median(avg),
+        avg_fps_min: avg.length === 0 ? 0 : Math.min(...avg),
+        avg_fps_max: avg.length === 0 ? 0 : Math.max(...avg),
+        low_1pct_median: median(low),
+        frame_ms_p95_median: median(p95),
+        hitch_count_median: median(hitches),
+        below_repetitions: mine.length < test.repetitions,
+      },
+      stdDev: stdDev(avg),
     };
   });
+  const arms: ArmSummary[] = armStats.map((a) => a.summary);
 
   // ── Deltas vs the control + noise-band calls ─────────────────────────
-  const control = arms.find((a) => a.is_control);
+  // A call needs both arms at max(repetitions, MIN_RUNS_PER_ARM) runs:
+  // below that the std-dev band is too noisy to trust, and a single run
+  // has no band at all — so the delta stays InsufficientData instead of
+  // being called LikelyReal on one sample.
+  const need = Math.max(test.repetitions, MIN_RUNS_PER_ARM);
+  const control = armStats.find((a) => a.summary.is_control);
   const signed = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
-  const deltas: ArmDelta[] = arms.map((arm) => {
+  const deltas: ArmDelta[] = armStats.map(({ summary: arm, stdDev: armStd }) => {
     if (arm.is_control) {
       return {
         arm_id: arm.arm_id,
@@ -184,7 +211,7 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
         summary: 'No control arm in this session — add one to get deltas.',
       };
     }
-    if (control.run_count === 0 || arm.run_count === 0) {
+    if (control.summary.run_count === 0 || arm.run_count === 0) {
       return {
         arm_id: arm.arm_id,
         label: arm.label,
@@ -200,11 +227,28 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
             : 'The control arm has no runs yet — nothing to compare against.',
       };
     }
-    const delta = arm.avg_fps_median - control.avg_fps_median;
-    const pct = control.avg_fps_median > 0 ? (delta / control.avg_fps_median) * 100 : 0;
-    const low = arm.low_1pct_median - control.low_1pct_median;
-    const p95 = arm.frame_ms_p95_median - control.frame_ms_p95_median;
-    const overlap = spreadsOverlap(arm.avg_fps_min, arm.avg_fps_max, control.avg_fps_min, control.avg_fps_max);
+    if (control.summary.run_count < need || arm.run_count < need) {
+      return {
+        arm_id: arm.arm_id,
+        label: arm.label,
+        is_control: false,
+        avg_fps_delta: 0,
+        avg_fps_delta_pct: 0,
+        low_1pct_delta: 0,
+        frame_ms_p95_delta: 0,
+        call: 'InsufficientData' as VerdictCall,
+        summary:
+          arm.run_count < need
+            ? `Only ${arm.run_count} of ${need} runs collected for this arm — keep collecting before a call.`
+            : `The control arm has only ${control.summary.run_count} of ${need} runs — keep collecting before a call.`,
+      };
+    }
+    const delta = arm.avg_fps_median - control.summary.avg_fps_median;
+    const pct = control.summary.avg_fps_median > 0 ? (delta / control.summary.avg_fps_median) * 100 : 0;
+    const low = arm.low_1pct_median - control.summary.low_1pct_median;
+    const p95 = arm.frame_ms_p95_median - control.summary.frame_ms_p95_median;
+    const band = noiseBand(armStd, control.stdDev);
+    const likelyReal = Math.abs(delta) > band;
     return {
       arm_id: arm.arm_id,
       label: arm.label,
@@ -213,9 +257,11 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
       avg_fps_delta_pct: pct,
       low_1pct_delta: low,
       frame_ms_p95_delta: p95,
-      call: overlap ? ('WithinNoise' as VerdictCall) : ('LikelyReal' as VerdictCall),
-      summary: `${arm.label} vs ${control.label}: ${signed(delta)} avg FPS (${signed(pct)}%) — ${
-        overlap ? 'within noise (spreads overlap).' : "likely real (spreads don't overlap)."
+      call: likelyReal ? ('LikelyReal' as VerdictCall) : ('WithinNoise' as VerdictCall),
+      summary: `${arm.label} vs ${control.summary.label}: ${signed(delta)} avg FPS (${signed(pct)}%) — ${
+        likelyReal
+          ? `likely real (beyond the ±${band.toFixed(1)} FPS noise band).`
+          : `within noise (±${band.toFixed(1)} FPS band).`
       }`,
     };
   });

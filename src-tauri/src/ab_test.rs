@@ -5,9 +5,9 @@
 //! started while a session is active are stamped with its id and arm, and
 //! [`crate::app::App::start_benchmark`] refuses — or warns about — anything
 //! that would make the comparison unfair. The verdict (per-arm medians,
-//! spread-vs-control noise bands, fairness checklist, shareable summary) is
-//! computed here so it's unit-testable without a running game; the frontend
-//! only renders it.
+//! std-dev noise bands, fairness checklist, shareable summary) is computed
+//! here so it's unit-testable without a running game; the frontend only
+//! renders it.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -160,13 +160,15 @@ impl AbTestStore {
 pub enum VerdictCall {
     /// The control arm itself — there's nothing to call.
     Control,
-    /// The arm's avg-FPS spread (min–max across its runs) doesn't overlap
-    /// the control's: the difference is likely real, not run-to-run noise.
+    /// The arm's median avg-FPS differs from the control's by more than the
+    /// combined run-to-run noise band (the two arms' std devs in quadrature):
+    /// the difference is likely real, not run-to-run noise.
     LikelyReal,
-    /// The spreads overlap: the difference is within run-to-run noise.
+    /// The difference is within the combined run-to-run noise band.
     WithinNoise,
-    /// No runs recorded for this arm (or none for the control yet) — no
-    /// call is possible.
+    /// No runs recorded for this arm (or none for the control yet), or either
+    /// arm is below the minimum runs a noise-band call needs — no call is
+    /// possible.
     InsufficientData,
 }
 
@@ -179,7 +181,9 @@ pub struct ArmSummary {
     pub run_count: usize,
     /// Median avg-FPS across the arm's runs — the headline number.
     pub avg_fps_median: f64,
-    /// The arm's avg-FPS spread (min–max across runs) — the noise band.
+    /// The arm's observed avg-FPS range (min–max across runs) — descriptive
+    /// only; the verdict's noise band comes from the runs' std dev, not this
+    /// range (a range grows as runs accumulate, a std dev doesn't).
     pub avg_fps_min: f64,
     pub avg_fps_max: f64,
     pub low_1pct_median: f64,
@@ -262,10 +266,20 @@ pub(crate) fn settings_diff(a: &Values, b: &Values, ignore: Option<&str>) -> Vec
         .collect()
 }
 
-/// True when two avg-FPS spreads [min, max] overlap (touching counts as
-/// overlapping — the bands share an edge, so the difference isn't clean).
-fn spreads_overlap(a_min: f64, a_max: f64, b_min: f64, b_max: f64) -> bool {
-    a_min <= b_max && b_min <= a_max
+/// Minimum runs per arm before the verdict will make a call, regardless of
+/// the session's `repetitions`: a Bessel-corrected std dev from fewer than
+/// three runs is too noisy to justify a LikelyReal/WithinNoise call, and a
+/// single run has no band at all.
+const MIN_RUNS_PER_ARM: usize = 3;
+
+/// Combined run-to-run noise band for a delta: the two arms' avg-FPS std
+/// devs combined in quadrature — the std dev of the difference of two
+/// independent sample means, left unnormalized by n so the band stays
+/// conservative at small sample sizes. Unlike a min–max range (which grows
+/// ~σ√(2 ln n) as runs accumulate), this is a consistent estimate of the
+/// noise, so the verdict doesn't drift backwards as data piles up.
+fn noise_band(a_std: f64, b_std: f64) -> f64 {
+    (a_std * a_std + b_std * b_std).sqrt()
 }
 
 /// Computes the verdict for one session from all known runs. Runs tagged
@@ -451,43 +465,56 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
     }
 
     // ── Per-arm aggregation ──────────────────────────────────────────────
-    let arm_summary = |arm: &AbArm| -> ArmSummary {
-        let mine = eligible
-            .iter()
-            .filter(|r| r.arm_id.as_deref() == Some(arm.arm_id.as_str()))
-            .collect::<Vec<_>>();
-        let avg: Vec<f64> = mine.iter().map(|r| r.stats.avg_fps).collect();
-        let low: Vec<f64> = mine.iter().map(|r| r.stats.low_1pct_fps).collect();
-        let p95: Vec<f64> = mine.iter().map(|r| r.stats.frame_ms_p95).collect();
-        let hitches: Vec<f64> = mine.iter().map(|r| r.stats.hitch_count as f64).collect();
-        ArmSummary {
-            arm_id: arm.arm_id.clone(),
-            label: arm.label.clone(),
-            is_control: arm.arm_id == test.control_arm_id,
-            run_count: mine.len(),
-            avg_fps_median: median(&avg),
-            avg_fps_min: if avg.is_empty() {
-                0.0
-            } else {
-                avg.iter().cloned().fold(f64::INFINITY, f64::min)
-            },
-            avg_fps_max: if avg.is_empty() {
-                0.0
-            } else {
-                avg.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
-            },
-            low_1pct_median: median(&low),
-            frame_ms_p95_median: median(&p95),
-            hitch_count_median: median(&hitches),
-            below_repetitions: (mine.len() as u32) < test.repetitions,
-        }
-    };
-    let arms: Vec<ArmSummary> = test.arms.iter().map(arm_summary).collect();
+    // Each arm carries its Bessel-corrected avg-FPS std dev alongside the
+    // serialized summary: the verdict's noise band is built from it, while
+    // the min–max spread stays on the wire as descriptive range only.
+    let arm_stats: Vec<(ArmSummary, f64)> = test
+        .arms
+        .iter()
+        .map(|arm| {
+            let mine = eligible
+                .iter()
+                .filter(|r| r.arm_id.as_deref() == Some(arm.arm_id.as_str()))
+                .collect::<Vec<_>>();
+            let avg: Vec<f64> = mine.iter().map(|r| r.stats.avg_fps).collect();
+            let low: Vec<f64> = mine.iter().map(|r| r.stats.low_1pct_fps).collect();
+            let p95: Vec<f64> = mine.iter().map(|r| r.stats.frame_ms_p95).collect();
+            let hitches: Vec<f64> = mine.iter().map(|r| r.stats.hitch_count as f64).collect();
+            let summary = ArmSummary {
+                arm_id: arm.arm_id.clone(),
+                label: arm.label.clone(),
+                is_control: arm.arm_id == test.control_arm_id,
+                run_count: mine.len(),
+                avg_fps_median: median(&avg),
+                avg_fps_min: if avg.is_empty() {
+                    0.0
+                } else {
+                    avg.iter().cloned().fold(f64::INFINITY, f64::min)
+                },
+                avg_fps_max: if avg.is_empty() {
+                    0.0
+                } else {
+                    avg.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                },
+                low_1pct_median: median(&low),
+                frame_ms_p95_median: median(&p95),
+                hitch_count_median: median(&hitches),
+                below_repetitions: (mine.len() as u32) < test.repetitions,
+            };
+            (summary, crate::repeatability::metric_variance(&avg).std_dev)
+        })
+        .collect();
+    let arms: Vec<ArmSummary> = arm_stats.iter().map(|(s, _)| s.clone()).collect();
 
     // ── Deltas vs the control + noise-band calls ─────────────────────────
-    let control = arms.iter().find(|a| a.is_control);
+    // A call needs both arms at max(repetitions, MIN_RUNS_PER_ARM) runs:
+    // below that the std-dev band is too noisy to trust, and a single run
+    // has no band at all — so the delta stays InsufficientData instead of
+    // being called LikelyReal on one sample.
+    let need = (test.repetitions as usize).max(MIN_RUNS_PER_ARM);
+    let control = arm_stats.iter().find(|(s, _)| s.is_control);
     let mut deltas: Vec<ArmDelta> = Vec::new();
-    for arm in &arms {
+    for (arm, arm_std) in &arm_stats {
         if arm.is_control {
             deltas.push(ArmDelta {
                 arm_id: arm.arm_id.clone(),
@@ -503,7 +530,7 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             continue;
         }
         let (call, avg_delta, pct, low_delta, p95_delta, summary) = match (control, arm.run_count) {
-            (Some(c), n) if c.run_count == 0 || n == 0 => (
+            (Some((c, _)), n) if c.run_count == 0 || n == 0 => (
                 VerdictCall::InsufficientData,
                 0.0,
                 0.0,
@@ -515,7 +542,24 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                     "The control arm has no runs yet — nothing to compare against.".to_string()
                 },
             ),
-            (Some(c), _) => {
+            (Some((c, _)), n) if c.run_count < need || n < need => (
+                VerdictCall::InsufficientData,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                if n < need {
+                    format!(
+                        "Only {n} of {need} runs collected for this arm — keep collecting before a call."
+                    )
+                } else {
+                    format!(
+                        "The control arm has only {} of {need} runs — keep collecting before a call.",
+                        c.run_count
+                    )
+                },
+            ),
+            (Some((c, c_std)), _) => {
                 let delta = arm.avg_fps_median - c.avg_fps_median;
                 let pct = if c.avg_fps_median > 0.0 {
                     delta / c.avg_fps_median * 100.0
@@ -524,24 +568,8 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                 };
                 let low = arm.low_1pct_median - c.low_1pct_median;
                 let p95 = arm.frame_ms_p95_median - c.frame_ms_p95_median;
-                if spreads_overlap(
-                    arm.avg_fps_min,
-                    arm.avg_fps_max,
-                    c.avg_fps_min,
-                    c.avg_fps_max,
-                ) {
-                    (
-                        VerdictCall::WithinNoise,
-                        delta,
-                        pct,
-                        low,
-                        p95,
-                        format!(
-                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (spreads overlap).",
-                            arm.label, c.label, delta, pct
-                        ),
-                    )
-                } else {
+                let band = noise_band(*arm_std, *c_std);
+                if delta.abs() > band {
                     (
                         VerdictCall::LikelyReal,
                         delta,
@@ -549,8 +577,20 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                         low,
                         p95,
                         format!(
-                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (spreads don't overlap).",
-                            arm.label, c.label, delta, pct
+                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (beyond the ±{:.1} FPS noise band).",
+                            arm.label, c.label, delta, pct, band
+                        ),
+                    )
+                } else {
+                    (
+                        VerdictCall::WithinNoise,
+                        delta,
+                        pct,
+                        low,
+                        p95,
+                        format!(
+                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (±{:.1} FPS band).",
+                            arm.label, c.label, delta, pct, band
                         ),
                     )
                 }
@@ -739,19 +779,24 @@ mod tests {
     }
 
     #[test]
-    fn verdict_calls_likely_real_when_spreads_do_not_overlap() {
+    fn verdict_calls_likely_real_beyond_noise_band() {
         let test = session(AbAxis::Build);
+        // a: [56, 60, 64] → median 60, std dev 4; b: [68, 72, 76] → median 72,
+        // std dev 4. Band = sqrt(4² + 4²) ≈ 5.66; the +12 delta exceeds it.
         let runs = vec![
+            tagged_run(&test, "a", 56.0, 54.0, 58.0),
             tagged_run(&test, "a", 60.0, 58.0, 62.0),
-            tagged_run(&test, "a", 61.0, 59.0, 63.0),
-            tagged_run(&test, "b", 70.0, 68.0, 72.0),
-            tagged_run(&test, "b", 71.0, 69.0, 73.0),
+            tagged_run(&test, "a", 64.0, 62.0, 66.0),
+            tagged_run(&test, "b", 68.0, 66.0, 70.0),
+            tagged_run(&test, "b", 72.0, 70.0, 74.0),
+            tagged_run(&test, "b", 76.0, 74.0, 78.0),
         ];
         let verdict = compute_verdict(&test, &runs);
         let delta_b = verdict.deltas.iter().find(|d| d.arm_id == "b").unwrap();
         assert_eq!(delta_b.call, super::VerdictCall::LikelyReal);
-        assert!((delta_b.avg_fps_delta - 10.0).abs() < 0.01);
+        assert!((delta_b.avg_fps_delta - 12.0).abs() < 0.01);
         assert!(delta_b.summary.contains("likely real"));
+        assert!(delta_b.summary.contains("noise band"));
         assert!(verdict.summary.contains("beyond run-to-run noise"));
         // Control delta is the baseline.
         let delta_a = verdict.deltas.iter().find(|d| d.arm_id == "a").unwrap();
@@ -759,21 +804,58 @@ mod tests {
     }
 
     #[test]
-    fn verdict_calls_within_noise_when_spreads_overlap() {
+    fn verdict_calls_within_noise_band() {
         let test = session(AbAxis::Build);
-        // The noise band is the spread of each arm's per-run avg-FPS values:
-        // arm A spans [60, 65], arm B spans [62, 68] — they overlap, so the
-        // medians' difference isn't clean.
+        // a: [40, 50, 60] → median 50, std dev 10; b: [50, 60, 70] → median 60,
+        // std dev 10. Band = sqrt(10² + 10²) ≈ 14.14; the +10 delta is inside.
         let runs = vec![
-            tagged_run(&test, "a", 60.0, 55.0, 65.0),
-            tagged_run(&test, "a", 65.0, 60.0, 70.0),
-            tagged_run(&test, "b", 62.0, 57.0, 67.0),
-            tagged_run(&test, "b", 68.0, 63.0, 73.0),
+            tagged_run(&test, "a", 40.0, 38.0, 42.0),
+            tagged_run(&test, "a", 50.0, 48.0, 52.0),
+            tagged_run(&test, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test, "b", 50.0, 48.0, 52.0),
+            tagged_run(&test, "b", 60.0, 58.0, 62.0),
+            tagged_run(&test, "b", 70.0, 68.0, 72.0),
         ];
         let verdict = compute_verdict(&test, &runs);
         let delta_b = verdict.deltas.iter().find(|d| d.arm_id == "b").unwrap();
         assert_eq!(delta_b.call, super::VerdictCall::WithinNoise);
         assert!(delta_b.summary.contains("within noise"));
+    }
+
+    #[test]
+    fn verdict_gates_calls_until_enough_runs() {
+        let test = session(AbAxis::Build);
+        // Two runs per arm with a delta that would exceed the noise band
+        // (median delta +12, band ≈ 8) — still no call until the 3-run
+        // minimum is met. This is the regression guard for calling a
+        // difference LikelyReal on one or two samples.
+        let runs = vec![
+            tagged_run(&test, "a", 56.0, 54.0, 58.0),
+            tagged_run(&test, "a", 64.0, 62.0, 66.0),
+            tagged_run(&test, "b", 68.0, 66.0, 70.0),
+            tagged_run(&test, "b", 76.0, 74.0, 78.0),
+        ];
+        let verdict = compute_verdict(&test, &runs);
+        let delta_b = verdict.deltas.iter().find(|d| d.arm_id == "b").unwrap();
+        assert_eq!(delta_b.call, super::VerdictCall::InsufficientData);
+        assert!(delta_b.summary.contains("2 of 3"));
+        assert!(delta_b.summary.contains("keep collecting"));
+
+        // The session's own repetitions gate too: 4 required, 3 collected.
+        let mut test4 = session(AbAxis::Build);
+        test4.repetitions = 4;
+        let runs3 = vec![
+            tagged_run(&test4, "a", 56.0, 54.0, 58.0),
+            tagged_run(&test4, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test4, "a", 64.0, 62.0, 66.0),
+            tagged_run(&test4, "b", 68.0, 66.0, 70.0),
+            tagged_run(&test4, "b", 72.0, 70.0, 74.0),
+            tagged_run(&test4, "b", 76.0, 74.0, 78.0),
+        ];
+        let verdict4 = compute_verdict(&test4, &runs3);
+        let delta_b4 = verdict4.deltas.iter().find(|d| d.arm_id == "b").unwrap();
+        assert_eq!(delta_b4.call, super::VerdictCall::InsufficientData);
+        assert!(delta_b4.summary.contains("3 of 4"));
     }
 
     #[test]
