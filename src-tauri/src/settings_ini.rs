@@ -319,8 +319,17 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
             }
             Some((key, raw_value)) if managed_keys.contains(key) => {
                 if let Some(new_value) = values.get(key) {
-                    lines.push(format!("{key}={new_value}"));
-                    written.insert(key.to_string());
+                    if written.contains(key) {
+                        // A hand-edited file can carry the same managed key
+                        // on two lines; whichever the layer's own parser
+                        // honors (first or last), leaving both around after
+                        // a save just re-asserts the ambiguity. The first
+                        // occurrence above already carries the new value —
+                        // drop this duplicate instead of rewriting it too.
+                    } else {
+                        lines.push(format!("{key}={new_value}"));
+                        written.insert(key.to_string());
+                    }
                 } else if is_default_value(runner, key, raw_value)
                     || settings
                         .iter()
@@ -396,6 +405,31 @@ mod tests {
         assert!(text.contains("unknown_future_key=7"));
         assert!(!text.contains("hdr="));
         assert!(text.contains("display_mode=windowed"));
+    }
+
+    /// A hand-edited file can carry the same managed key on two lines
+    /// (a stray duplicate from a bad merge, a mod, manual editing). `save`
+    /// must collapse that to one line with the new value -- rewriting both
+    /// occurrences re-asserts the exact ambiguity a managed key is supposed
+    /// to resolve, and some engines honor whichever one they parse last.
+    #[test]
+    fn save_collapses_a_duplicate_managed_key_to_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(&path, "[Settings]\nhdr=on\nhdr=off\n").unwrap();
+
+        let mut values = load(Runner::Vodka, &path).unwrap();
+        values.insert("hdr".into(), "on".into());
+        save(Runner::Vodka, &path, &values).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        let hdr_lines: Vec<&str> = text.lines().filter(|l| l.starts_with("hdr=")).collect();
+        assert_eq!(
+            hdr_lines.len(),
+            1,
+            "expected exactly one hdr= line, got: {text:?}"
+        );
+        assert_eq!(hdr_lines[0], "hdr=on");
     }
 
     #[test]
