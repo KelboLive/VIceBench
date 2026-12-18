@@ -32,10 +32,12 @@ async function shot(name) {
   console.log('captured', name);
 }
 
+let failures = 0;
 async function tryShot(name, fn) {
   try {
     await fn();
   } catch (err) {
+    failures += 1;
     console.error('FAILED', name, err.message);
   }
 }
@@ -86,4 +88,8 @@ await tryShot('hud', async () => {
 });
 
 await browser.close();
+if (failures > 0) {
+  console.error(`${failures} capture(s) failed`);
+  process.exit(1);
+}
 console.log('done');

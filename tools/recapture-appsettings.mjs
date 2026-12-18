@@ -1,4 +1,5 @@
 import puppeteer from 'puppeteer-core';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +9,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:5173';
 const OUT = process.env.OUT_DIR ||
   path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'screenshots');
 
+mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await puppeteer.launch({
@@ -33,10 +35,10 @@ const info = await page.evaluate(() => {
   const h3s = [...document.querySelectorAll('h3')];
   const hud = h3s.find((h) => h.textContent.trim() === 'HUD overlay');
   const card = hud && hud.closest('.card');
-  if (!card) return { found: false };
+  if (!card) throw new Error('HUD overlay card not found in App settings');
   card.scrollIntoView({ block: 'start' });
   const r = card.getBoundingClientRect();
-  return { found: true, top: Math.round(r.top), height: Math.round(r.height) };
+  return { top: Math.round(r.top), height: Math.round(r.height) };
 });
 console.log('hud card:', JSON.stringify(info));
 await sleep(500);

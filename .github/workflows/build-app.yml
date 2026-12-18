@@ -31,11 +31,36 @@ on:
       - "src-tauri/**"
       - "frontend/**"
       - ".github/workflows/build-app.yml"
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
+  version-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ViceBench
+        uses: actions/checkout@v4
+
+      - name: Verify the version matches across Cargo.toml, package.json and tauri.conf.json
+        shell: bash
+        run: |
+          cargo=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          npm=$(node -p "require('./frontend/package.json').version")
+          tauri=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "Cargo.toml:      $cargo"
+          echo "package.json:    $npm"
+          echo "tauri.conf.json: $tauri"
+          if [ "$cargo" != "$npm" ] || [ "$cargo" != "$tauri" ]; then
+            echo "::error::Version mismatch — Cargo.toml=$cargo, package.json=$npm, tauri.conf.json=$tauri"
+            exit 1
+          fi
+
   build:
     runs-on: windows-latest
+    needs: version-sync
+    permissions:
+      contents: write
     defaults:
       run:
         shell: pwsh
@@ -92,3 +117,14 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            src-tauri/target/release/bundle/msi/*.msi \
+            src-tauri/target/release/bundle/nsis/*-setup.exe \
+            --clobber

@@ -36,6 +36,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ACDevkit/kerosene
+          # Pinned to the commit this integration was written against (Kerosene 0.13.0),
+          # so a plugin build is reproducible and an upstream SDK change can't silently
+          # break it. Bump deliberately when the plugins need a newer SDK.
+          ref: 04aca3f47dc6538de3790174d2b1a9810e328604
           path: kerosene-sdk
 
       - name: Build ViceBenchNatives.asi (ViceHook plugin)
