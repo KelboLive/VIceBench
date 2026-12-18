@@ -558,7 +558,35 @@ function resolveType(raw, ctx) {
   // CompanionPluginStatus; std::collections::BTreeMap<...> → BTreeMap<...>.
   t = t.replace(/^(?:crate|std|tauri|super|self)(?:::\w+)*::/, '');
 
-  if (/^(?:BTreeMap|HashMap)\s*</.test(t)) return { ts: 'Record<string, string>', refs: [] };
+  let mapMatch = /^(?:BTreeMap|HashMap)\s*<([\s\S]+)>$/.exec(t);
+  if (mapMatch) {
+    // Only a string-keyed, string-valued map renders as Record<string, string>.
+    // Parsing (rather than assuming) both generic args means a future
+    // BTreeMap<String, SomeOtherType> fails loudly here instead of silently
+    // emitting the wrong TypeScript (the same failure mode the serde-rename
+    // guards above exist to prevent for struct/enum attributes).
+    const args = splitTopLevel(mapMatch[1]);
+    if (args.length !== 2) {
+      fail(`unsupported map type "${raw}": expected exactly two generic arguments (key, value), got ${args.length}`);
+    }
+    const [keyRaw, valueRaw] = args;
+    const key = keyRaw.trim();
+    if (key !== 'String' && key !== '&str' && key !== "&'static str") {
+      fail(
+        `unsupported map key type "${key}" in "${raw}" — gen-api.mjs only renders string-keyed ` +
+          `maps as Record<string, ...>; extend resolveType before using a non-string key type`,
+      );
+    }
+    const value = resolveType(valueRaw, ctx);
+    if (value.ts !== 'string') {
+      fail(
+        `unsupported map value type "${valueRaw.trim()}" in "${raw}" — gen-api.mjs only renders ` +
+          `Record<string, string> for BTreeMap/HashMap; extend resolveType before using a ` +
+          `non-string value type`,
+      );
+    }
+    return { ts: 'Record<string, string>', refs: value.refs };
+  }
   if (t === "&'static [&'static str]" || t === '&[&str]') return { ts: 'string[]', refs: [] };
   if (t === "&'static str" || t === '&str' || t === 'String') return { ts: 'string', refs: [] };
   if (PRIMITIVES[t]) return { ts: PRIMITIVES[t], refs: [] };
