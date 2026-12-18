@@ -294,8 +294,19 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'rename_scene': {
       const oldName = typeof args.oldName === 'string' ? args.oldName : '';
       const newName = typeof args.newName === 'string' ? args.newName.trim() : '';
+      if (newName === '') return buildState();
       const scene = SCENES.find((s) => s.name === oldName);
-      if (scene !== undefined && newName !== '') scene.name = newName;
+      // Backend: a stale snapshot (scene deleted elsewhere) lands here as
+      // "not found" rather than renaming the wrong file.
+      if (scene === undefined) {
+        throw new Error('That scene is no longer in your scenes folder.');
+      }
+      // Backend: the new file name must not already exist — mirrored here as
+      // a collision on the display name, the demo's closest equivalent.
+      if (SCENES.some((s) => s !== scene && s.name === newName)) {
+        throw new Error(`A scene named ${newName} already exists.`);
+      }
+      scene.name = newName;
       return buildState();
     }
     case 'select_template': {

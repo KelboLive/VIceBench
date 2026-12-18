@@ -361,6 +361,32 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
     expect(state.scenes.length).toBe(beforeCount);
   });
 
+  it('rename_scene refuses a name that already exists, same as the backend Err', async () => {
+    // Backend (rename_scene_inner, scenes.rs): the destination file existing
+    // is an Err("A scene named {new_name} already exists."), not a silent
+    // overwrite — two scenes must never end up sharing a display name.
+    const before = await invoke()('get_state');
+    const [first, second] = before.scenes;
+    expect(first, 'expected at least two seeded scenes').toBeDefined();
+    expect(second, 'expected at least two seeded scenes').toBeDefined();
+    await expect(
+      invoke()('rename_scene', { oldName: second.name, newName: first.name }),
+    ).rejects.toThrow(`A scene named ${first.name} already exists.`);
+    const after = await invoke()('get_state');
+    expect(after.scenes.map((s) => s.name)).toEqual(before.scenes.map((s) => s.name));
+  });
+
+  it('rename_scene refuses a stale/unknown old name, same as the backend Err', async () => {
+    // Backend: the old name not matching any scene (deleted elsewhere) is
+    // Err("That scene is no longer in your scenes folder."), not a no-op.
+    const before = await invoke()('get_state');
+    await expect(
+      invoke()('rename_scene', { oldName: 'Scene That Does Not Exist', newName: 'Whatever' }),
+    ).rejects.toThrow('That scene is no longer in your scenes folder.');
+    const after = await invoke()('get_state');
+    expect(after.scenes.map((s) => s.name)).toEqual(before.scenes.map((s) => s.name));
+  });
+
   it('start_recording refuses a second recording; stop_recording warns when nothing was captured', async () => {
     // Backend: start_recording warns (not Err) when a recording is already in
     // progress; stop_recording warns when the buffer is empty. Both texts
