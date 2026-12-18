@@ -573,6 +573,12 @@ function resolveType(raw, ctx) {
     const inner = resolveType(m[1], ctx);
     return { ts: `${inner.ts}[]`, refs: inner.refs };
   }
+  // Arc<T>/Box<T>/Rc<T> are transparent on the wire (serde's "rc" feature
+  // serializes Arc/Rc exactly like their inner T; Box always has been
+  // transparent), so they resolve to whatever T resolves to — same as
+  // Option<T>/Vec<T> above, just without wrapping the TS type.
+  m = /^(?:Arc|Box|Rc)\s*<([\s\S]+)>$/.exec(t);
+  if (m) return resolveType(m[1], ctx);
 
   if (ctx.aliases.has(t)) return resolveType(ctx.aliases.get(t), ctx);
 
@@ -813,4 +819,11 @@ function main() {
   process.exit(0);
 }
 
-main();
+// Only run when invoked directly (`node tools/gen-api.mjs ...`) — not when
+// imported as a module (e.g. by gen-api.test.mjs), so resolveType can be
+// unit-tested without re-running the whole generator.
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main();
+}
+
+export { resolveType };
