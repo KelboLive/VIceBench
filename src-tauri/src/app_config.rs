@@ -165,8 +165,36 @@ fn duration_or(secs: f64, min: f64, max: f64, fallback: f64) -> Duration {
     Duration::try_from_secs_f64(s).unwrap_or(Duration::from_secs_f64(fallback))
 }
 
+/// Test-only override for [`AppConfig::config_path`], set once per test binary
+/// by [`set_test_config_path`]. `None` in production and in any test that
+/// hasn't asked for isolation, so the real path derivation is untouched.
+#[cfg(test)]
+static TEST_CONFIG_PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+fn test_config_path() -> Option<PathBuf> {
+    TEST_CONFIG_PATH.get().cloned()
+}
+
+/// Point `config_path()` at an isolated file for this test binary, so a command
+/// that persists (dismiss_onboarding, set_benchmark_duration, save_app_config)
+/// writes to a temp file instead of next to the test executable — and no test
+/// ever reads a stale `vicebench-config.json` left by a real run. Set once per
+/// binary; later calls are no-ops (the first caller's path wins, which is fine:
+/// every persisting test shares that one isolated file).
+#[cfg(test)]
+pub(crate) fn set_test_config_path(path: PathBuf) {
+    let _ = TEST_CONFIG_PATH.set(path);
+}
+
 impl AppConfig {
     fn config_path() -> PathBuf {
+        // Isolated path for tests (see `set_test_config_path`); never set in
+        // production, so the real derivation below is what ships.
+        #[cfg(test)]
+        if let Some(path) = test_config_path() {
+            return path;
+        }
         std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|p| p.join("vicebench-config.json")))

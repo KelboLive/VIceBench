@@ -2,7 +2,15 @@
 //!
 //! Each command is split into an `_inner` function (taking `&SharedApp`) and a
 //! thin `#[tauri::command]` wrapper. These tests call the inner functions
-//! directly, bypassing the Tauri runtime.
+//! directly, bypassing the Tauri runtime, and assert the returned [`AppState`]
+//! actually reflects the mutation — not merely that the call returned `Ok`.
+//!
+//! The `App` is built hermetically (field-by-field, mirroring `app.rs`'s
+//! `epoch_app`) so no test pays for `App::new`'s startup side effects (config
+//! load, hardware/GPU probe, process enumeration) or reads a stale config from
+//! a real run. Commands that persist point the config at an isolated temp file
+//! (see [`crate::app_config::set_test_config_path`]) so nothing is written next
+//! to the test binary.
 
 #![allow(clippy::unwrap_used)]
 
@@ -10,78 +18,187 @@ use crate::app::App;
 use crate::commands::*;
 use std::sync::{Arc, Mutex};
 
-/// Create a test App with minimal state.
-fn test_app() -> Arc<Mutex<App>> {
-    let app = App::new();
+/// A hermetic `App` behind the shared-state mutex, built field-by-field so it
+/// skips `App::new`'s startup side effects. Mirrors `app.rs`'s `epoch_app`;
+/// both are compile-checked against `App`'s fields, so a field added or removed
+/// fails the build here rather than drifting silently.
+fn hermetic_app() -> Arc<Mutex<App>> {
+    let app = App {
+        config: crate::app_config::AppConfig::default(),
+        monitor: crate::metrics::Monitor::new("vicebench-test.exe", "test"),
+        input: crate::input_macro::Engine::new(),
+        hardware: crate::hardware::HardwareInfo {
+            cpu_name: String::new(),
+            logical_cores: 0,
+            physical_cores: 0,
+            ram_total_mb: 0.0,
+            os: String::new(),
+            gpu_name: String::new(),
+            gpu_vram_total_mb: 0.0,
+            tool_version: String::new(),
+        },
+        run_store: crate::run_record::RunStore::new(std::path::PathBuf::new()),
+        ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
+        active_run: None,
+        last_finished_run: None,
+        active_ab: None,
+        scenes: Vec::new(),
+        selected_scene: None,
+        recording_name: String::new(),
+        pending_macro: None,
+        selected_template: None,
+        checkpoint_confirm_pending: false,
+        scene_state_auto_apply_result: None,
+        pending_checkpoint_apply: None,
+        checkpoint_gen: 0,
+        checkpoint_apply_in_flight: false,
+        checkpoint_settle_until: None,
+        suite_queue: std::collections::VecDeque::new(),
+        suite_active: false,
+        hud_enabled: false,
+        plugin_overlay_on: false,
+        build_label: String::new(),
+        driver_label: String::new(),
+        history: Vec::new(),
+        settings_values: crate::settings_ini::Values::new(),
+        settings_pending: crate::settings_ini::Values::new(),
+        settings_path: None,
+        message: None,
+    };
     Arc::new(Mutex::new(app))
 }
 
+/// Point the config at an isolated temp file for commands that persist, so the
+/// write lands outside the test binary's directory. Set once per test binary
+/// (the first caller's path wins); every persisting test shares that file.
+fn isolated_config() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("vicebench-cmd-tests-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::app_config::set_test_config_path(dir.join("vicebench-config.json"));
+}
+
+// ── Selection ────────────────────────────────────────────────────────────
+
 #[test]
-fn test_select_scene_inner() {
-    let app = test_app();
-    let result = select_scene_inner(&app, Some(0));
-    assert!(result.is_ok());
+fn select_scene_moves_the_selection() {
+    let app = hermetic_app();
+    let state = select_scene_inner(&app, Some(2)).unwrap();
+    assert_eq!(state.selected_scene, Some(2));
+    // The mutation stuck in the shared state, not just the snapshot.
+    assert_eq!(app.lock().unwrap().selected_scene, Some(2));
 }
 
 #[test]
-fn test_select_template_inner() {
-    let app = test_app();
-    let result = select_template_inner(&app, Some(0));
-    assert!(result.is_ok());
+fn select_template_moves_the_selection() {
+    let app = hermetic_app();
+    let state = select_template_inner(&app, Some(1)).unwrap();
+    assert_eq!(state.selected_template, Some(1));
+    assert_eq!(app.lock().unwrap().selected_template, Some(1));
+}
+
+// ── Read-only snapshot ───────────────────────────────────────────────────
+
+#[test]
+fn get_state_snapshots_the_current_app() {
+    let app = hermetic_app();
+    // Seed a known field so the snapshot has something to prove it read state.
+    app.lock().unwrap().build_label = "seeded".to_string();
+    let state = get_state_inner(&app).unwrap();
+    assert_eq!(state.build_label, "seeded");
+    // A fresh app has no selection, no pending scene, no active A/B tag.
+    assert_eq!(state.selected_scene, None);
+    assert!(state.pending.is_none());
+    assert!(state.active_ab.is_none());
+}
+
+// ── Labels ───────────────────────────────────────────────────────────────
+
+#[test]
+fn set_build_label_stamps_the_label() {
+    let app = hermetic_app();
+    let state = set_build_label_inner(&app, "test-build".to_string()).unwrap();
+    assert_eq!(state.build_label, "test-build");
+    assert_eq!(app.lock().unwrap().build_label, "test-build");
 }
 
 #[test]
-fn test_get_state_inner() {
-    let app = test_app();
-    let result = get_state_inner(&app);
-    assert!(result.is_ok());
+fn set_driver_label_stamps_the_label() {
+    let app = hermetic_app();
+    let state = set_driver_label_inner(&app, "test-driver".to_string()).unwrap();
+    assert_eq!(state.driver_label, "test-driver");
+    assert_eq!(app.lock().unwrap().driver_label, "test-driver");
 }
 
-#[test]
-fn test_dismiss_onboarding_inner() {
-    let app = test_app();
-    let result = dismiss_onboarding_inner(&app);
-    assert!(result.is_ok());
-}
+// ── Benchmark duration (clamps + persists) ───────────────────────────────
 
 #[test]
-fn test_set_build_label_inner() {
-    let app = test_app();
-    let result = set_build_label_inner(&app, "test-build".to_string());
-    assert!(result.is_ok());
+fn set_benchmark_duration_clamps_to_the_valid_range() {
+    isolated_config();
+    let app = hermetic_app();
+    // In-range value passes through untouched.
+    let state = set_benchmark_duration_inner(&app, 30.0).unwrap();
+    assert_eq!(state.config.benchmark_duration_s, 30.0);
+    // Below the floor is clamped up to 1s.
+    let state = set_benchmark_duration_inner(&app, 0.5).unwrap();
+    assert_eq!(state.config.benchmark_duration_s, 1.0);
+    // Above the ceiling is clamped down to 86400s.
+    let state = set_benchmark_duration_inner(&app, 1_000_000.0).unwrap();
+    assert_eq!(state.config.benchmark_duration_s, 86400.0);
+    // A non-finite value falls back to the 120s default rather than poisoning
+    // the `Duration::from_secs_f64` downstream.
+    let state = set_benchmark_duration_inner(&app, f64::NAN).unwrap();
+    assert_eq!(state.config.benchmark_duration_s, 120.0);
 }
 
-#[test]
-fn test_set_driver_label_inner() {
-    let app = test_app();
-    let result = set_driver_label_inner(&app, "test-driver".to_string());
-    assert!(result.is_ok());
-}
+// ── Onboarding (persists the dismissal) ──────────────────────────────────
 
 #[test]
-fn test_set_benchmark_duration_inner() {
-    let app = test_app();
-    let result = set_benchmark_duration_inner(&app, 30.0);
-    assert!(result.is_ok());
+fn dismiss_onboarding_hides_the_banner() {
+    isolated_config();
+    let app = hermetic_app();
+    // A fresh app shows the banner.
+    assert!(get_state_inner(&app).unwrap().onboarding.is_some());
+    let state = dismiss_onboarding_inner(&app).unwrap();
+    assert!(state.config.onboarding_dismissed);
+    // The banner is gone from the snapshot once dismissed.
+    assert!(state.onboarding.is_none());
 }
 
-#[test]
-fn test_clear_active_ab_inner() {
-    let app = test_app();
-    let result = clear_active_ab_inner(&app);
-    assert!(result.is_ok());
-}
+// ── A/B tag ──────────────────────────────────────────────────────────────
 
 #[test]
-fn test_discard_pending_inner() {
-    let app = test_app();
-    let result = discard_pending_inner(&app);
-    assert!(result.is_ok());
+fn clear_active_ab_drops_the_tag() {
+    let app = hermetic_app();
+    app.lock().unwrap().active_ab = Some(crate::ab_test::ActiveAb {
+        test_id: "test".to_string(),
+        arm_id: "arm".to_string(),
+    });
+    let state = clear_active_ab_inner(&app).unwrap();
+    assert!(state.active_ab.is_none());
+    assert!(app.lock().unwrap().active_ab.is_none());
 }
 
+// ── Pending scene ────────────────────────────────────────────────────────
+
 #[test]
-fn test_hud_closed_inner() {
-    let app = test_app();
-    let result = hud_closed_inner(&app);
-    assert!(result.is_ok());
+fn discard_pending_drops_the_captured_scene() {
+    let app = hermetic_app();
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro::default());
+    let state = discard_pending_inner(&app).unwrap();
+    assert!(state.pending.is_none());
+    assert!(app.lock().unwrap().pending_macro.is_none());
+}
+
+// ── HUD ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn hud_closed_turns_the_flag_off() {
+    let app = hermetic_app();
+    app.lock().unwrap().hud_enabled = true;
+    let state = hud_closed_inner(&app).unwrap();
+    assert!(!state.hud_enabled);
+    assert!(!app.lock().unwrap().hud_enabled);
 }
