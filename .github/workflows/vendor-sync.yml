@@ -1,0 +1,29 @@
+name: Vendor sync check
+
+# Weekly drift check for the three vendored settings registries under
+# src-tauri/src/vendor/. They are hand-copied, point-in-time snapshots of
+# upstream runner-repo files with no pinned ref, so upstream changes are only
+# noticed by re-running tools/check-vendor-sync.mjs (which diffs each vendored
+# file against its upstream source; it exits 1 on drift, 2 on fetch errors).
+# This is a scheduled/visibility job, NOT a required PR check — it never
+# blocks merges; a red run just means someone needs to re-sync manually.
+
+on:
+  schedule:
+    - cron: '0 12 * * 1' # Mondays at 12:00 UTC
+  workflow_dispatch:
+
+jobs:
+  vendor-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ViceBench
+        uses: actions/checkout@v4
+
+      - name: Set up Node (script uses only Node built-ins, no deps)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check vendored registries against upstream
+        run: node tools/check-vendor-sync.mjs
