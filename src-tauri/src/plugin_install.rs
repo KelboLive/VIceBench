@@ -378,10 +378,10 @@ mod tests {
     }
 
     #[test]
-    fn every_plugin_asset_has_a_lowercase_sha256_pin() {
+    fn every_plugin_asset_has_a_lowercase_sha256_pin() -> Result<(), String> {
         for plugin in [CompanionPlugin::Natives, CompanionPlugin::Control] {
             let pin = pinned_sha256(plugin.asset())
-                .unwrap_or_else(|| panic!("{} has no pinned checksum", plugin.asset()));
+                .ok_or_else(|| format!("{} has no pinned checksum", plugin.asset()))?;
             assert_eq!(
                 pin.len(),
                 64,
@@ -395,6 +395,7 @@ mod tests {
                 plugin.asset()
             );
         }
+        Ok(())
     }
 
     #[test]

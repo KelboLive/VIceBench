@@ -115,7 +115,13 @@ impl PresentMonSession {
             };
             self.reader = Some(BufReader::new(file));
         }
-        let reader = self.reader.as_mut().expect("just set");
+        // The block above always sets the reader when it falls through, so
+        // this can't be None — but `let ... else` keeps the poll panic-free
+        // regardless: this runs on the telemetry thread, where a panic would
+        // stop telemetry for good.
+        let Some(reader) = self.reader.as_mut() else {
+            return Vec::new();
+        };
 
         let mut out = Vec::new();
         let mut line = String::new();

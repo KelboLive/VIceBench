@@ -178,9 +178,20 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
         // Every lock below is poison-tolerant (`into_inner()`): a panic in some
         // other thread must not take the telemetry thread down with it — this is
         // the app's only data source, and killing it blanks the UI for good.
+        // Poisoning means a thread panicked while holding the lock, so the
+        // guarded state may be mid-update; recovering it keeps telemetry alive,
+        // but the recovery must not be silent — `warn_poisoned` says so.
+        let warn_poisoned = || {
+            eprintln!(
+                "telemetry: app state lock was poisoned — continuing with the recovered state"
+            );
+        };
         loop {
             let (rows, pending_apply) = {
-                let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
+                let mut app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
                 let rows = app.poll_monitor();
                 // A suite auto-advance that just finished a scene may have
                 // armed a checkpoint during poll_monitor's auto-stop; take
@@ -202,7 +213,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // (B-1). Phase 3 (locked): record the outcome for the confirm row.
             if let Some(apply) = pending_apply {
                 let result = apply_checkpoint(&apply);
-                let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
+                let mut app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
                 // Only record if this attempt's epoch is still current — a
                 // Cancel (or a newer Start) during the unlocked round-trip
                 // bumped `checkpoint_gen` past the epoch the apply carries.
@@ -220,7 +234,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // scene starts inside the same poll and `active_run` is already
             // `Some` again by the time we look.
             {
-                let app = app.lock().unwrap_or_else(|e| e.into_inner());
+                let app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
 
                 if let Some(finished) = app.last_finished_run.as_ref()
                     && last_flushed_finished.as_deref() != Some(finished.id.as_str())
@@ -285,7 +302,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // the wire never shows a stale "starting in 0s". A no-op unless the
             // gate is still armed (a confirm/cancel in between disarms it).
             {
-                let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
+                let mut app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
                 if app.checkpoint_settle_due() {
                     app.settle_complete_start();
                 }
@@ -294,7 +314,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             if last_emit.elapsed() >= emit_every {
                 last_emit = Instant::now();
 
-                let app = app.lock().unwrap_or_else(|e| e.into_inner());
+                let app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
                 for row in &samples {
                     latest = Some(*row);
                 }
@@ -412,7 +435,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // can be emitted after it's released.
             let hud_toggle;
             {
-                let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
+                let mut app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
                 app.poll_hotkey();
                 // A HUD-toggle hotkey press can't create/close the overlay
                 // window here — this thread has no message pump for WebView2
@@ -437,7 +463,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     // The press is lost if the emit fails (no window to
                     // receive it, or the bridge is gone) — tell the person
                     // instead of swallowing the hotkey press silently.
-                    let mut app = app.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut app = app.lock().unwrap_or_else(|e| {
+                        warn_poisoned();
+                        e.into_inner()
+                    });
                     app.notify(
                         format!("Couldn't reach the app for the HUD hotkey: {e}"),
                         MessageKind::Warn,
