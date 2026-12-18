@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppState, CompanionPluginStatus } from '../lib/api';
+import { Toasts } from '../components/Toasts';
 import { StoreProvider } from '../state';
 import { makeAppState } from '../test-fixtures';
 import { AppSettings } from './AppSettings';
@@ -63,6 +64,8 @@ async function renderAppSettings(overrides?: Partial<AppState>) {
   const result = render(
     <StoreProvider>
       <AppSettings />
+      {/* Mounted alongside the tab so command-failure toasts are observable. */}
+      <Toasts />
     </StoreProvider>,
   );
   await flush();
@@ -146,6 +149,30 @@ describe('AppSettings paths card', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
     await flush();
     expect(input).toHaveValue('');
+  });
+
+  it('surfaces a failed Browse (pick_folder) as an error toast instead of going silent', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pickFolder.mockRejectedValue(new Error('dialog plugin unavailable'));
+    await renderAppSettings();
+    const row = kvRow('VODKA folder');
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(screen.getByText('dialog plugin unavailable')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+
+  it('surfaces a failed Browse (pick_file) as an error toast instead of going silent', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pickFile.mockRejectedValue(new Error('dialog plugin unavailable'));
+    await renderAppSettings();
+    const row = kvRow('Target exe');
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(screen.getByText('dialog plugin unavailable')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
   });
 });
 
@@ -241,6 +268,16 @@ describe('AppSettings companion plugins', () => {
     // Both rows report the missing folder; neither offers an install button.
     expect(screen.getAllByText('Game Folder Not Found')).toHaveLength(2);
     expect(screen.queryAllByRole('button', { name: 'Download & Install' })).toHaveLength(0);
+  });
+
+  it('surfaces a failed plugin_status fetch as an error toast instead of going silent', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pluginStatus.mockRejectedValue(new Error('status check failed'));
+    await renderAppSettings();
+    await flush();
+    expect(screen.getByText('status check failed')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
   });
 });
 
