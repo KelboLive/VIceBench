@@ -134,17 +134,46 @@ impl AbTestStore {
     /// folder without a parseable `ab.json` is skipped, not an error — the
     /// store root may hold stray folders.
     pub fn list(&self) -> Vec<AbTest> {
+        self.list_with_skipped().0
+    }
+
+    /// Like [`Self::list`], but also reports how many entries were skipped
+    /// because their `ab.json` is missing, unreadable, or unparseable. Each
+    /// skip is announced on stderr — the app's diagnostic channel — so a
+    /// corrupt session never vanishes from the A/B list without a trace. The
+    /// count lets a caller (or a test) see how many entries were dropped.
+    pub fn list_with_skipped(&self) -> (Vec<AbTest>, usize) {
         let Ok(entries) = std::fs::read_dir(&self.root) else {
-            return Vec::new();
+            return (Vec::new(), 0);
         };
-        let mut tests: Vec<AbTest> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path().join("ab.json"))
-            .filter_map(|p| std::fs::read_to_string(p).ok())
-            .filter_map(|text| serde_json::from_str(&text).ok())
-            .collect();
+        let mut tests: Vec<AbTest> = Vec::new();
+        let mut skipped = 0usize;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    skipped += 1;
+                    eprintln!(
+                        "a/b tests: skipping an unreadable entry under {}: {e}",
+                        self.root.display()
+                    );
+                    continue;
+                }
+            };
+            let path = entry.path().join("ab.json");
+            let loaded = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|text| serde_json::from_str::<AbTest>(&text).map_err(|e| e.to_string()));
+            match loaded {
+                Ok(test) => tests.push(test),
+                Err(e) => {
+                    skipped += 1;
+                    eprintln!("a/b tests: skipping {}: {e}", path.display());
+                }
+            }
+        }
         tests.sort_by(|a: &AbTest, b: &AbTest| b.created_at.cmp(&a.created_at));
-        tests
+        (tests, skipped)
     }
 
     pub fn load(&self, id: &str) -> Option<AbTest> {
@@ -973,6 +1002,29 @@ mod tests {
         store.delete(&test.id).unwrap();
         assert!(store.list().is_empty());
         assert!(store.load(&test.id).is_none());
+    }
+
+    /// A corrupt `ab.json` must not vanish from the A/B list without a trace:
+    /// `list()` still skips it, but `list_with_skipped()` counts it. Before
+    /// the fix a `filter_map` chain dropped the entry with no diagnostic and
+    /// no count.
+    #[test]
+    fn store_list_counts_skipped_corrupt_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AbTestStore::new(dir.path().to_path_buf());
+        let test = session(AbAxis::Custom);
+        store.save(&test).unwrap();
+
+        // A folder with a corrupt `ab.json`.
+        let corrupt_dir = dir.path().join("2026-12-17_130000_corrupt");
+        std::fs::create_dir_all(&corrupt_dir).unwrap();
+        std::fs::write(corrupt_dir.join("ab.json"), "{ not json at all").unwrap();
+
+        let (tests, skipped) = store.list_with_skipped();
+        assert_eq!(tests.len(), 1, "the healthy session must still be listed");
+        assert_eq!(tests[0].id, test.id);
+        assert_eq!(skipped, 1, "the corrupt ab.json must be counted");
+        assert_eq!(store.list().len(), 1, "list() keeps skipping it");
     }
 
     /// `save` must land `ab.json` via temp-then-rename: a blocked temp write

@@ -268,17 +268,49 @@ impl RunStore {
     /// Every run's summary, newest first. Cheap: reads only `run.json`
     /// per folder, never the sample CSVs.
     pub fn list(&self) -> Vec<RunRecord> {
+        self.list_with_skipped().0
+    }
+
+    /// Like [`Self::list`], but also reports how many entries were skipped
+    /// because their `run.json` is missing, unreadable, or unparseable. Each
+    /// skip is announced on stderr — the app's diagnostic channel (the same
+    /// one the telemetry thread uses for lock poisoning) — so a corrupt run
+    /// never vanishes from History without a trace. The count lets a caller
+    /// (or a test) see how many entries were dropped.
+    pub fn list_with_skipped(&self) -> (Vec<RunRecord>, usize) {
         let Ok(entries) = std::fs::read_dir(&self.root) else {
-            return Vec::new();
+            return (Vec::new(), 0);
         };
-        let mut records: Vec<RunRecord> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path().join("run.json"))
-            .filter_map(|p| std::fs::read_to_string(p).ok())
-            .filter_map(|text| serde_json::from_str(&text).ok())
-            .collect();
+        let mut records: Vec<RunRecord> = Vec::new();
+        let mut skipped = 0usize;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    skipped += 1;
+                    eprintln!(
+                        "run history: skipping an unreadable entry under {}: {e}",
+                        self.root.display()
+                    );
+                    continue;
+                }
+            };
+            let path = entry.path().join("run.json");
+            let loaded = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|text| {
+                    serde_json::from_str::<RunRecord>(&text).map_err(|e| e.to_string())
+                });
+            match loaded {
+                Ok(record) => records.push(record),
+                Err(e) => {
+                    skipped += 1;
+                    eprintln!("run history: skipping {}: {e}", path.display());
+                }
+            }
+        }
         records.sort_by(|a: &RunRecord, b: &RunRecord| b.started_at.cmp(&a.started_at));
-        records
+        (records, skipped)
     }
 
     pub fn load_samples(&self, id: &str) -> Result<Vec<Snapshot>> {
@@ -820,6 +852,38 @@ mod tests {
             store.list().is_empty(),
             "the interrupted run must not appear in History"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A corrupt or missing `run.json` must not vanish from History without
+    /// a trace: `list()` still skips it (un-loadable entries stay out of the
+    /// UI), but `list_with_skipped()` counts it — the signal that accompanies
+    /// the stderr announcement. Before the fix a `filter_map` chain dropped
+    /// the entry with no diagnostic and no count.
+    #[test]
+    fn run_store_list_counts_skipped_corrupt_runs() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-run-skip-{n}-{}", std::process::id()));
+        let store = RunStore::new(root.clone());
+
+        // One healthy run, one corrupt `run.json`, one folder with no
+        // `run.json` at all (an interrupted save).
+        let good = sample_record();
+        store.save(&good, &[], &[]).unwrap();
+        let corrupt = store.run_dir("2026-12-16_193046_corrupt").unwrap();
+        std::fs::create_dir_all(&corrupt).unwrap();
+        std::fs::write(corrupt.join("run.json"), "{ not json at all").unwrap();
+        let missing = store.run_dir("2026-12-16_193047_missing").unwrap();
+        std::fs::create_dir_all(&missing).unwrap();
+
+        let (records, skipped) = store.list_with_skipped();
+        assert_eq!(records.len(), 1, "the healthy run must still be listed");
+        assert_eq!(records[0].id, good.id);
+        assert_eq!(skipped, 2, "corrupt and missing run.json must be counted");
+        assert_eq!(store.list().len(), 1, "list() keeps skipping them");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 
