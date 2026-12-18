@@ -1,5 +1,7 @@
 use super::*;
 
+use std::sync::Arc;
+
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
@@ -148,37 +150,46 @@ pub fn hud_closed(app: State<'_, SharedApp>) -> Result<AppState, String> {
 // ── Game settings ───────────────────────────────────────────────────────
 
 pub(crate) fn save_settings_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
-        let Some(path) = a.settings_path.clone() else {
-            a.notify(
+    // Phase 1 (locked): validate and snapshot the write target. The ini write
+    // itself is real file I/O, so it runs OFF the lock (phase 2) — a slow disk
+    // must not freeze telemetry and every other command.
+    let plan = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let Some(path) = guard.settings_path.clone() else {
+            guard.notify(
                 "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
                 MessageKind::Warn,
             );
-            return;
+            return Ok(snapshot(&guard));
         };
-        let Some(runner) = a.config.active_runner() else {
-            a.notify(
+        let Some(runner) = guard.config.active_runner() else {
+            guard.notify(
                 "Can't save game settings — pick a runner in App settings first.",
                 MessageKind::Warn,
             );
-            return;
+            return Ok(snapshot(&guard));
         };
-        match settings_ini::save(runner, &path, &a.settings_pending) {
-            Ok(()) => {
-                a.settings_values = a.settings_pending.clone();
-                a.notify(
-                    format!(
-                        "Saved. Changes marked \u{201c}needs restart\u{201d} apply next time {} launches.",
-                        runner.display_name()
-                    ),
-                    MessageKind::Info,
-                );
-            }
-            Err(e) => a.notify(
-                format!("Couldn't save your game settings: {e:#}"),
-                MessageKind::Error,
-            ),
+        (runner, path, guard.settings_pending.clone())
+    };
+    // Phase 2 (UNLOCKED): the blocking ini write.
+    let (runner, path, pending) = plan;
+    let result = settings_ini::save(runner, &path, &pending);
+    // Phase 3 (locked): apply the outcome.
+    mutate(app, move |a| match result {
+        Ok(()) => {
+            a.settings_values = pending;
+            a.notify(
+                format!(
+                    "Saved. Changes marked \u{201c}needs restart\u{201d} apply next time {} launches.",
+                    runner.display_name()
+                ),
+                MessageKind::Info,
+            );
         }
+        Err(e) => a.notify(
+            format!("Couldn't save your game settings: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 
@@ -264,57 +275,67 @@ pub(crate) fn set_runner_pick_inner(
     // `queue_reference_suite`): checking in a separate acquisition would let
     // a concurrent Start slip a benchmark in between.
     let mut refused: Option<String> = None;
-    let state = mutate(app, |a| {
+    // Phase 1 (locked): apply the pick and the runner-dependent derived state,
+    // and snapshot what the settings.ini re-read needs. The ini parse is real
+    // file I/O, so it runs OFF the lock (phase 2).
+    let ini_read = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
         // Switching the runner re-points the monitor at a new target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
-        if a.active_run.is_some() || a.input.is_playing() {
+        if guard.active_run.is_some() || guard.input.is_playing() {
             refused = Some(
                 "A benchmark or replay is running — change the runner once it finishes."
                     .to_string(),
             );
-            return;
-        }
-        a.config.runner = runner;
-        a.config.autodetect_picked_root();
-        // A runner change moves the target exe, the caption marker and the
-        // settings.ini path all at once. Refresh the runner-dependent derived
-        // state right away so the Game Settings tab always reflects the layer
-        // in effect — otherwise a Save there would write the new runner's keys
-        // into the old runner's ini (cross-layer corruption). This mirrors the
-        // settings half of `save_app_config`; the persisting / re-probe / history
-        // parts stay on "Save App Settings", which is what makes the pick durable.
-        a.config.sync_target_exe_to_runner();
-        if let Some(r) = a.config.active_runner() {
-            a.monitor.set_caption_marker(r.caption_marker());
-        }
-        a.monitor.set_exe_name(a.config.target_exe.clone());
-        a.settings_path = a.config.resolve_settings_ini_path();
-        match (a.config.active_runner(), a.settings_path.as_deref()) {
-            (Some(r), Some(path)) => match settings_ini::load(r, path) {
-                Ok(values) => {
-                    a.settings_values = values;
-                    a.settings_pending = a.settings_values.clone();
-                }
-                Err(e) => {
-                    a.settings_values = Values::new();
-                    a.settings_pending = a.settings_values.clone();
-                    a.notify(
-                        format!("Couldn't read the layer's settings.ini: {e:#}"),
-                        MessageKind::Warn,
-                    );
-                }
-            },
-            _ => {
-                a.settings_values = Values::new();
-                a.settings_pending = a.settings_values.clone();
+            None
+        } else {
+            guard.config.runner = runner;
+            guard.config.autodetect_picked_root();
+            // A runner change moves the target exe, the caption marker and the
+            // settings.ini path all at once. Refresh the runner-dependent derived
+            // state right away so the Game Settings tab always reflects the layer
+            // in effect — otherwise a Save there would write the new runner's keys
+            // into the old runner's ini (cross-layer corruption). This mirrors the
+            // settings half of `save_app_config`; the persisting / re-probe / history
+            // parts stay on "Save App Settings", which is what makes the pick durable.
+            guard.config.sync_target_exe_to_runner();
+            if let Some(r) = guard.config.active_runner() {
+                guard.monitor.set_caption_marker(r.caption_marker());
+            }
+            let target_exe = guard.config.target_exe.clone();
+            guard.monitor.set_exe_name(target_exe);
+            guard.settings_path = guard.config.resolve_settings_ini_path();
+            match (guard.config.active_runner(), guard.settings_path.as_deref()) {
+                (Some(r), Some(path)) => Some((r, path.to_path_buf())),
+                _ => None,
             }
         }
-    })?;
-    match refused {
-        Some(msg) => Err(msg),
-        None => Ok(state),
+    };
+    if let Some(msg) = refused {
+        return Err(msg);
     }
+    // Phase 2 (UNLOCKED): the blocking settings.ini read.
+    let loaded = ini_read.map(|(r, path)| settings_ini::load(r, &path));
+    // Phase 3 (locked): apply the parsed values (or the failure warning).
+    mutate(app, move |a| match loaded {
+        Some(Ok(values)) => {
+            a.settings_values = values;
+            a.settings_pending = a.settings_values.clone();
+        }
+        Some(Err(e)) => {
+            a.settings_values = Values::new();
+            a.settings_pending = a.settings_values.clone();
+            a.notify(
+                format!("Couldn't read the layer's settings.ini: {e:#}"),
+                MessageKind::Warn,
+            );
+        }
+        None => {
+            a.settings_values = Values::new();
+            a.settings_pending = a.settings_values.clone();
+        }
+    })
 }
 
 #[tauri::command]
@@ -343,63 +364,94 @@ pub fn save_app_config(
     // edits. The check and the mutation share ONE lock (like
     // `queue_reference_suite`).
     let mut refused: Option<String> = None;
-    let state = mutate(&app, |a| {
+    // Phase 1 (locked): apply the config and the in-memory derived state, and
+    // snapshot everything the blocking work needs. The config persist, history
+    // refresh, scene refresh, and settings.ini re-read are all real file I/O,
+    // so they run OFF the lock (phase 2).
+    let mut hotkey_warnings: Vec<String> = Vec::new();
+    let io = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
         // Saving re-points the monitor at the (possibly new) target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
-        if a.active_run.is_some() || a.input.is_playing() {
+        if guard.active_run.is_some() || guard.input.is_playing() {
             refused = Some(
                 "A benchmark or replay is running — save app settings once it finishes."
                     .to_string(),
             );
-            return;
+            None
+        } else {
+            guard.config = config;
+            // The frontend supplies the whole config; clamp durations before they
+            // can reach `Duration::from_secs_f64` (see `AppConfig::sanitize`).
+            guard.config.sanitize();
+            guard.config.sync_target_exe_to_runner();
+            if let Some(runner) = guard.config.active_runner() {
+                guard.monitor.set_caption_marker(runner.caption_marker());
+            }
+            if let Some(msg) = guard
+                .input
+                .set_hotkey(guard.config.recording_hotkey.as_deref())
+            {
+                hotkey_warnings.push(msg);
+            }
+            if let Some(msg) = guard
+                .input
+                .set_hud_hotkey(guard.config.hud_hotkey.as_deref())
+            {
+                hotkey_warnings.push(msg);
+            }
+            guard.input.set_mid_idle_trim_ms(
+                (guard.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
+            );
+            let target_exe = guard.config.target_exe.clone();
+            guard.monitor.set_exe_name(target_exe);
+            let vram_adapter_index = guard.config.vram_adapter_index;
+            guard.monitor.set_vram_adapter(vram_adapter_index);
+            let presentmon_exe = guard.config.presentmon_exe.clone();
+            let presentmon_template = guard.config.presentmon_template.clone();
+            guard
+                .monitor
+                .set_presentmon(presentmon_exe, presentmon_template);
+            guard.run_store = crate::run_record::RunStore::new(guard.config.output_dir_abs());
+            guard.settings_path = guard.config.resolve_settings_ini_path();
+            let ini_read = match (guard.config.active_runner(), guard.settings_path.as_deref()) {
+                (Some(runner), Some(path)) => Some((runner, path.to_path_buf())),
+                _ => None,
+            };
+            Some((guard.config.clone(), guard.run_store.clone(), ini_read))
         }
-        // One message slot per snapshot: collect everything that went wrong
-        // and report it once, so a warning isn't silently overwritten by the
-        // "saved" confirmation.
-        let mut warnings: Vec<String> = Vec::new();
-        a.config = config;
-        // The frontend supplies the whole config; clamp durations before they
-        // can reach `Duration::from_secs_f64` (see `AppConfig::sanitize`).
-        a.config.sanitize();
-        a.config.sync_target_exe_to_runner();
-        if let Some(runner) = a.config.active_runner() {
-            a.monitor.set_caption_marker(runner.caption_marker());
-        }
-        if let Err(e) = a.config.save() {
+    };
+    if let Some(msg) = refused {
+        return Err(msg);
+    }
+    let (config, run_store, ini_read) = io.expect("not refused, so the io plan exists");
+    // Phase 2 (UNLOCKED): the blocking persist + catalog refresh + ini read.
+    let save_result = config.save();
+    let history = run_store.list();
+    let scenes = crate::input_macro::Macro::list(&config.scenes_dir_abs());
+    let loaded = ini_read.map(|(r, path)| settings_ini::load(r, &path));
+    // Phase 3 (locked): apply the outcomes and report once. One message slot
+    // per snapshot: collect everything that went wrong and report it once, so
+    // a warning isn't silently overwritten by the "saved" confirmation.
+    let state = mutate(&app, move |a| {
+        let mut warnings = hotkey_warnings;
+        if let Err(e) = save_result {
             warnings.push(e);
         }
-        if let Some(msg) = a.input.set_hotkey(a.config.recording_hotkey.as_deref()) {
-            warnings.push(msg);
-        }
-        if let Some(msg) = a.input.set_hud_hotkey(a.config.hud_hotkey.as_deref()) {
-            warnings.push(msg);
-        }
-        a.input
-            .set_mid_idle_trim_ms((a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
-        a.monitor.set_exe_name(a.config.target_exe.clone());
-        a.monitor.set_vram_adapter(a.config.vram_adapter_index);
-        a.monitor.set_presentmon(
-            a.config.presentmon_exe.clone(),
-            a.config.presentmon_template.clone(),
-        );
-        a.run_store = crate::run_record::RunStore::new(a.config.output_dir_abs());
-        a.refresh_history();
-        a.refresh_scenes();
-        a.settings_path = a.config.resolve_settings_ini_path();
-        match (a.config.active_runner(), a.settings_path.as_deref()) {
-            (Some(runner), Some(path)) => match settings_ini::load(runner, path) {
-                Ok(values) => {
-                    a.settings_values = values;
-                    a.settings_pending = a.settings_values.clone();
-                }
-                Err(e) => {
-                    a.settings_values = Values::new();
-                    a.settings_pending = a.settings_values.clone();
-                    warnings.push(format!("Couldn't read the layer's settings.ini: {e:#}"));
-                }
-            },
-            _ => {
+        a.history = Arc::new(history);
+        a.scenes = scenes;
+        match loaded {
+            Some(Ok(values)) => {
+                a.settings_values = values;
+                a.settings_pending = a.settings_values.clone();
+            }
+            Some(Err(e)) => {
+                a.settings_values = Values::new();
+                a.settings_pending = a.settings_values.clone();
+                warnings.push(format!("Couldn't read the layer's settings.ini: {e:#}"));
+            }
+            None => {
                 a.settings_values = Values::new();
                 a.settings_pending = a.settings_values.clone();
             }
@@ -414,11 +466,6 @@ pub fn save_app_config(
             );
         }
     })?;
-
-    // Refused mid-run: nothing was saved, so nothing gets live-applied.
-    if let Some(msg) = refused {
-        return Err(msg);
-    }
 
     // Live-apply the HUD overlay's appearance: geometry (size + corner) is
     // set directly on the window; tiles/opacity travel to the HUD page via

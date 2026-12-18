@@ -164,26 +164,25 @@ pub struct Monitor {
     process: ProcessWatch,
     system: SystemWatch,
     vram: Option<VramMonitor>,
-    /// Set whenever the most recent attempt to open a VRAM monitor (at
-    /// construction, or from [`Self::set_vram_adapter`]) came back `None` --
-    /// no DXGI adapter, a pre-Windows-10 driver, or some other open
-    /// failure. Read once at startup (see `App::new`) to tell the person
-    /// "VRAM monitoring is unavailable" instead of the dashboard just
-    /// showing 0 MB with no explanation.
-    vram_unavailable: bool,
-    frame_source: Option<FrameSource>,
-    presentmon_exe: Option<std::path::PathBuf>,
-    presentmon_command_template: String,
     /// The live-stats marker of the layer in effect, so the caption
     /// parser knows which suffix to look for (see
     /// [`crate::Runner::caption_marker`]).
     caption_marker: String,
+    frame_source: Option<FrameSource>,
+    presentmon_exe: Option<std::path::PathBuf>,
+    presentmon_command_template: String,
     /// One-shot: latched when the live PresentMon child process exits
     /// mid-run (see [`PresentMonSession::take_child_exited`]); taken by
     /// [`Self::take_presentmon_child_exited`] so `App::poll_monitor` can
     /// warn about it exactly once instead of the run silently ending with
     /// no frame data.
     presentmon_child_exited: bool,
+    /// One-shot: latched when the VRAM monitor fails to open (a bad adapter
+    /// index, DXGI unavailable, driver hiccup); taken by
+    /// [`Self::take_vram_unavailable`] so `App::poll_monitor` can warn about
+    /// it exactly once instead of every sample silently carrying 0.0 VRAM.
+    /// Cleared when a later [`Self::set_vram_adapter`] opens successfully.
+    vram_unavailable: bool,
     start: std::time::Instant,
     min_interval: std::time::Duration,
     last_sample_at: std::time::Instant,
@@ -244,6 +243,20 @@ impl Monitor {
     /// time instead of the run silently ending with no frame data.
     pub fn take_presentmon_child_exited(&mut self) -> bool {
         std::mem::take(&mut self.presentmon_child_exited)
+    }
+
+    /// `true` while a live VRAM monitor is attached. Stamped into run stats
+    /// at stop so a run measured with VRAM monitoring down isn't persisted
+    /// with its 0.0 VRAM fields as if they were real readings.
+    pub fn vram_available(&self) -> bool {
+        self.vram.is_some()
+    }
+
+    /// Takes the one-shot "the VRAM monitor failed to open" flag — `true`
+    /// exactly once, so `App::poll_monitor` can warn a single time instead of
+    /// every sample silently carrying 0.0 VRAM as if it were measured.
+    pub fn take_vram_unavailable(&mut self) -> bool {
+        std::mem::take(&mut self.vram_unavailable)
     }
 
     pub fn is_attached(&self) -> bool {
@@ -565,5 +578,54 @@ mod tests {
         detector.observe(2, 10.0);
         detector.observe(3, 10.0);
         assert_eq!(detector.rolling_median(), Some(10.0));
+    }
+
+    /// A failed VRAM adapter open must latch a one-shot "unavailable" signal
+    /// instead of silently degrading to 0.0 VRAM forever. Pre-fix the failure
+    /// vanished into `None` and every sample carried a plausible-looking 0 —
+    /// this test doesn't even compile against the old code (no latch, no
+    /// accessors), which is the point: the signal is the fix.
+    #[test]
+    fn a_failed_vram_open_latches_the_unavailable_signal_once() {
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        // A bogus adapter index fails deterministically (EnumAdapters1 →
+        // DXGI_ERROR_NOT_FOUND) whether or not the test machine has a GPU.
+        monitor.set_vram_adapter(u32::MAX);
+        assert!(
+            !monitor.vram_available(),
+            "a failed open must leave no live VRAM monitor"
+        );
+        assert!(
+            monitor.take_vram_unavailable(),
+            "the failed open must latch the one-shot warning"
+        );
+        assert!(
+            !monitor.take_vram_unavailable(),
+            "the warning must be one-shot, not repeated on every poll"
+        );
+    }
+
+    /// A successful adapter open clears the latch, so a failure the user
+    /// fixed (picking a working adapter after a failed startup open) can't
+    /// toast later.
+    #[test]
+    fn a_successful_vram_open_clears_the_unavailable_latch() {
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        monitor.set_vram_adapter(u32::MAX);
+        assert!(monitor.take_vram_unavailable(), "the failed open latches");
+        // DXGI enumerates at least one adapter on any machine with a display
+        // driver, so index 0 opens there; on a machine with none the open
+        // fails and the latch correctly stays set (nothing to clear against).
+        if crate::dxgi_vram::VramMonitor::open(0).is_ok() {
+            monitor.set_vram_adapter(0);
+            assert!(
+                monitor.vram_available(),
+                "index 0 must open on this machine"
+            );
+            assert!(
+                !monitor.take_vram_unavailable(),
+                "a successful open must clear the stale failure latch"
+            );
+        }
     }
 }

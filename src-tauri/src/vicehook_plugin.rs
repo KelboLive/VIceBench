@@ -359,6 +359,45 @@ mod tests {
         })
     }
 
+    /// The command write goes through `store_util::write_atomic` (temp+rename):
+    /// a blocked temp write fails without touching the previous command file,
+    /// and a successful write leaves no `.tmp` sibling. Before the fix the
+    /// direct write ignored the blocked `.tmp` path, overwrote the old command
+    /// and returned `Ok`.
+    #[test]
+    fn command_write_is_atomic_and_preserves_the_previous_command_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let command_path = dir.path().join(COMMAND_FILE);
+        std::fs::write(&command_path, r#"{"action":"old"}"#).unwrap();
+
+        let blocker = dir.path().join(format!("{COMMAND_FILE}.tmp"));
+        std::fs::create_dir_all(&blocker).unwrap();
+        let err = crate::store_util::write_atomic(
+            &command_path,
+            &serde_json::to_vec(&json!({"action": "teleport"})).unwrap(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("writing") || err.contains("moving"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&command_path).unwrap(),
+            r#"{"action":"old"}"#,
+            "failed write must keep the previous command file untouched"
+        );
+
+        std::fs::remove_dir_all(&blocker).unwrap();
+        let new_command = json!({"action": "teleport", "x": 1.0});
+        crate::store_util::write_atomic(&command_path, &serde_json::to_vec(&new_command).unwrap())
+            .unwrap();
+        let on_disk: Value =
+            serde_json::from_str(&std::fs::read_to_string(&command_path).unwrap()).unwrap();
+        assert_eq!(on_disk, new_command);
+        assert!(!blocker.exists(), "rename must consume the temp file");
+    }
+
     #[test]
     fn send_command_errors_when_plugin_dir_missing() {
         let dir = tempfile::tempdir().unwrap();
@@ -552,6 +591,32 @@ mod tests {
         assert!(err.contains("never received"), "unexpected error: {err}");
         assert!(!dir.path().join(RESULT_FILE).exists());
         assert!(!dir.path().join(ACK_FILE).exists());
+    }
+
+    /// A stale result/ack that can't be removed for a real reason (not
+    /// "missing") must fail the call instead of proceeding — the protocol has
+    /// no sequence number, so a leftover result from an earlier call could be
+    /// read as this command's answer. A directory at the result path makes
+    /// removal fail deterministically (deleting a directory is not NotFound).
+    /// Pre-fix the removal was best-effort (`let _ =`), so the call proceeded,
+    /// wrote the command, and timed out with "never received" instead.
+    #[test]
+    fn send_command_bails_when_a_stale_file_cannot_be_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(RESULT_FILE)).unwrap();
+        let err = send_command(
+            dir.path(),
+            &json!({"action": "teleport"}),
+            Duration::from_millis(150),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("clearing a stale result from an earlier call"),
+            "unexpected error: {err}"
+        );
+        // The call bailed before landing the command - nothing was written.
+        assert!(!dir.path().join(COMMAND_FILE).exists());
     }
 
     #[test]

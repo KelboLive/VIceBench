@@ -165,6 +165,15 @@ fn duration_or(secs: f64, min: f64, max: f64, fallback: f64) -> Duration {
     Duration::try_from_secs_f64(s).unwrap_or(Duration::from_secs_f64(fallback))
 }
 
+/// The user-facing explanation shown whenever the config file exists but
+/// could not be loaded (parse failure OR any read error besides NotFound).
+fn config_corrupt_warning(reason: impl std::fmt::Display) -> String {
+    format!(
+        "vicebench-config.json couldn't be read ({reason}) — starting from default settings. \
+         Your previous settings may still be recoverable from that file."
+    )
+}
+
 /// Test-only override for [`AppConfig::config_path`], set once per test binary
 /// by [`set_test_config_path`]. `None` in production and in any test that
 /// hasn't asked for isolation, so the real path derivation is untouched.
@@ -207,20 +216,31 @@ impl AppConfig {
     /// a corrupt one silently resetting to defaults would lose the person's
     /// paths/hotkey/durations without explanation, so we surface it.
     pub fn load() -> (Self, Option<String>) {
+        Self::load_from(&Self::config_path())
+    }
+
+    /// The path-taking core of [`Self::load`]. Only `NotFound` is the normal
+    /// first-launch case; every other read error (invalid UTF-8 from a partial
+    /// write, permissions, a directory in the way) also warns instead of
+    /// silently resetting the user's settings.
+    fn load_from(path: &std::path::Path) -> (Self, Option<String>) {
         let mut corrupt_warning: Option<String> = None;
-        let mut config: Self = match std::fs::read_to_string(Self::config_path()) {
-            // No file yet — first launch; defaults are correct, nothing lost.
-            Err(_) => Self::default(),
+        let mut config: Self = match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(cfg) => cfg,
                 Err(e) => {
-                    corrupt_warning = Some(format!(
-                        "vicebench-config.json couldn't be read ({e}) — starting from default settings. \
-                         Your previous settings may still be recoverable from that file."
-                    ));
+                    corrupt_warning = Some(config_corrupt_warning(e));
                     Self::default()
                 }
             },
+            // No file yet — first launch; defaults are correct, nothing lost.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            // The file is there but unreadable (invalid UTF-8, locked, denied):
+            // resetting silently would lose the person's settings with no clue.
+            Err(e) => {
+                corrupt_warning = Some(config_corrupt_warning(e));
+                Self::default()
+            }
         };
         // Each layer's folder is re-guessed while unset, so a deliberate
         // "none of the above" from the person always wins until the next
@@ -314,9 +334,17 @@ impl AppConfig {
     /// that `serde_json` can't represent) so callers can tell the user their
     /// settings didn't actually save — instead of silently pretending they did.
     pub fn save(&self) -> Result<(), String> {
+        self.save_to(&Self::config_path())
+    }
+
+    /// Path-taking core of [`Self::save`] (so tests can write into a tempdir).
+    /// Writes via temp+rename so a crash mid-save can't truncate the previous
+    /// hand-editable config; the temp is removed on failure and the old file
+    /// stays intact.
+    fn save_to(&self, path: &std::path::Path) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self)
             .map_err(|e| format!("Couldn't save settings: {e}"))?;
-        crate::store_util::write_atomic(&Self::config_path(), text.as_bytes())
+        crate::store_util::write_atomic(path, text.as_bytes())
             .map_err(|e| format!("Couldn't write the settings file: {e}"))?;
         Ok(())
     }
@@ -529,5 +557,84 @@ mod tests {
             let _ = config.pre_roll();
             let _ = config.checkpoint_settle();
         }
+    }
+
+    /// An existing config file that can't be read (here: invalid UTF-8, the
+    /// shape a partial write cut mid-character leaves) must produce the same
+    /// visible warning as a JSON parse failure, not the silent first-launch
+    /// default path. Only a missing file is silent.
+    #[test]
+    fn load_warns_when_an_existing_config_cannot_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // Missing file: normal first launch, no warning.
+        let missing = dir.path().join("missing-config.json");
+        let (cfg, warning) = AppConfig::load_from(&missing);
+        assert!(warning.is_none(), "missing config must be silent");
+        assert_eq!(cfg.benchmark_duration_s, 120.0);
+
+        // Existing file with invalid UTF-8 bytes: must warn.
+        let invalid = dir.path().join("vicebench-config.json");
+        std::fs::write(&invalid, [0xFF, 0xFE, 0x80]).unwrap();
+        let (cfg, warning) = AppConfig::load_from(&invalid);
+        let warning = warning.expect("unreadable config must produce a warning");
+        assert!(
+            warning.contains("vicebench-config.json"),
+            "warning should name the config file: {warning}"
+        );
+        assert_eq!(cfg.benchmark_duration_s, 120.0);
+
+        // A parse failure (corrupt but valid UTF-8) still warns as before.
+        std::fs::write(&invalid, "{ not json").unwrap();
+        let (_cfg, warning) = AppConfig::load_from(&invalid);
+        assert!(warning.is_some(), "corrupt JSON must produce a warning");
+    }
+
+    /// `save` must replace the config via temp+rename: a blocked temp write
+    /// fails without touching the config already on disk, and a successful
+    /// save/overwrite leaves no `.tmp` sibling. Before the fix the direct write
+    /// ignored the blocked `.tmp` path, overwrote the old config and returned
+    /// `Ok`.
+    #[test]
+    fn save_is_atomic_and_preserves_the_previous_config_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vicebench-config.json");
+        let mut config = AppConfig {
+            benchmark_duration_s: 60.0,
+            ..Default::default()
+        };
+        config.save_to(&path).unwrap();
+
+        let on_disk: AppConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(on_disk.benchmark_duration_s, 60.0);
+        assert!(
+            !dir.path().join("vicebench-config.json.tmp").exists(),
+            "successful save must not leave a temp file"
+        );
+
+        let tmp_blocker = dir.path().join("vicebench-config.json.tmp");
+        std::fs::create_dir_all(&tmp_blocker).unwrap();
+        config.benchmark_duration_s = 30.0;
+        let err = config
+            .save_to(&path)
+            .expect_err("save must fail when its temp file can't be written");
+        assert!(
+            err.contains("Couldn't write the settings file"),
+            "unexpected error: {err}"
+        );
+        let after: AppConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            after.benchmark_duration_s, 60.0,
+            "failed save must not touch the old config"
+        );
+
+        std::fs::remove_dir_all(&tmp_blocker).unwrap();
+        config.save_to(&path).unwrap();
+        let final_cfg: AppConfig =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(final_cfg.benchmark_duration_s, 30.0);
+        assert!(!tmp_blocker.exists(), "rename must consume the temp file");
     }
 }

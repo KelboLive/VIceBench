@@ -34,8 +34,10 @@ export function settingsDiff(
 
 /** `ab_test::MIN_RUNS_PER_ARM` — hard floor before any call, regardless of
  * the session's repetitions: a Bessel-corrected std dev from fewer than
- * three runs is too noisy to justify a call, and a single run has no band. */
-export const MIN_RUNS_PER_ARM = 3;
+ * three runs is too noisy to justify a call, and a single run has no band.
+ * Module-private: verdict.test.ts pins the floor through the shared vectors,
+ * not through this constant. */
+const MIN_RUNS_PER_ARM = 3;
 
 /** `repeatability::metric_variance`'s std_dev — Bessel-corrected sample
  * standard deviation; fewer than two values → 0 (no sample spread). */

@@ -48,6 +48,15 @@ impl App {
         })
     }
 
+    /// Marks the unlocked round-trip for `epoch` as in flight. The epoch is
+    /// remembered so a superseded older attempt finishing later cannot clear
+    /// the newer attempt's in-flight marker (which would let Confirm start a
+    /// benchmark while the newer teleport is still landing).
+    pub fn mark_checkpoint_apply_in_flight(&mut self, epoch: u64) {
+        self.checkpoint_apply_in_flight = true;
+        self.checkpoint_apply_epoch = Some(epoch);
+    }
+
     /// Records the outcome of the checkpoint plugin I/O. Only reached when
     /// [`Self::checkpoint_prepare`] returned `Some`, i.e. something was
     /// attempted. `epoch` is the one [`CheckpointApply`] carried through the
@@ -56,9 +65,16 @@ impl App {
     /// user backed out or superseded this attempt, and nothing is recorded.
     pub fn checkpoint_finish(&mut self, epoch: u64, result: Result<(), String>) {
         // The unlocked round-trip is over either way, so clear the in-flight
-        // marker first — `confirm_checkpoint` may proceed again even when this
-        // result turns out to be stale and is dropped below.
-        self.checkpoint_apply_in_flight = false;
+        // marker first when this finish owns it — but only then: a stale
+        // superseded attempt landing while a newer attempt still controls the
+        // marker must not clear it and let Confirm slip in mid-teleport.
+        // (`checkpoint_apply_epoch == None` is the direct-test/legacy path
+        // where any finish clears the flag.)
+        if self.checkpoint_apply_in_flight && self.checkpoint_apply_epoch.is_none_or(|e| e == epoch)
+        {
+            self.checkpoint_apply_in_flight = false;
+            self.checkpoint_apply_epoch = None;
+        }
         if epoch != self.checkpoint_gen {
             return;
         }

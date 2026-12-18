@@ -12,13 +12,21 @@ name: Build vicebench.exe
 # The path filters cover everything under src-tauri/ — not just src/ — because
 # the build also consumes Cargo.toml/lock, build.rs, tauri.conf.json,
 # capabilities/, icons/, and the embedded data/vehicles.txt (pulled in with
-# include_str!), so a change to any of those must trigger a rebuild. Quality
-# gates run before bundling so regressions fail fast: `node tools/gen-api.mjs
+# include_str!), so a change to any of those must trigger a rebuild. The
+# rehearsal harness is watched too: a change under tools/stub-layer/ or to
+# tools/rehearsal.mjs triggers the build, because the stub stands in for the
+# game layer and its own tests pin the same contracts (docs/rehearsal.md). The
+# app smoke test is watched for the same reason: tools/smoke-app.mjs is the
+# build's own smoke-test step (run against the release exe below), so a breaking
+# edit to it must re-trigger the build instead of leaving the gate stale.
+# Quality gates run before bundling so regressions fail fast: `node tools/gen-api.mjs
 # --check` (the generated frontend API matches the Rust command surface),
 # `cargo fmt --check` (rustfmt-clean tree, vendor files skipped), `cargo clippy
 # --all-targets -- -D warnings` (zero clippy findings), `npm run lint`
 # (ESLint), and `npm test` (vitest); Rust tests then run before bundling so a
-# test regression fails the build, not just the link.
+# test regression fails the build, not just the link. After bundling, the app
+# smoke test and the rehearsal driver both run against the release exe, so a
+# boot or attach regression fails the build before the installers upload.
 #
 # Reproducibility: the Rust toolchain is pinned by src-tauri/rust-toolchain.toml
 # (CI installs exactly that version), and every cargo step runs with --locked
@@ -36,6 +44,8 @@ on:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/stub-layer/**"
+      - "tools/rehearsal.mjs"
       - "tools/smoke-app.mjs"
       - ".github/workflows/build-app.yml"
   pull_request:
@@ -43,6 +53,8 @@ on:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/stub-layer/**"
+      - "tools/rehearsal.mjs"
       - "tools/smoke-app.mjs"
       - ".github/workflows/build-app.yml"
   release:
@@ -111,7 +123,11 @@ jobs:
       - name: Cache Rust build artifacts and cargo binaries
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          # Two cargo workspaces: the app, and the standalone stub crate the
+          # rehearsal harness builds and runs.
+          workspaces: |
+            src-tauri
+            tools/stub-layer
 
       # Fail fast if Cargo.lock is stale (a dependency changed without committing
       # the lockfile): later cargo steps run with --locked and would refuse to
@@ -187,6 +203,18 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      # The rehearsal harness (docs/rehearsal.md): the stub crate stands in for
+      # the game layer, so its own tests run and its binary is built with
+      # --locked BEFORE the Rust tests — src-tauri/tests/rehearsal.rs drives the
+      # real pipeline against it and reuses the built exe instead of invoking
+      # cargo itself. Run from src-tauri/ so rust-toolchain.toml pins the
+      # toolchain (the stub crate has no toolchain file of its own).
+      - name: Stub layer tests and build (rehearsal harness)
+        working-directory: src-tauri
+        run: |
+          cargo test --locked --manifest-path ../tools/stub-layer/Cargo.toml
+          cargo build --locked --manifest-path ../tools/stub-layer/Cargo.toml
+
       - name: Run Rust tests
         working-directory: src-tauri
         run: cargo test --locked
@@ -229,6 +257,17 @@ jobs:
           if (-not $setup) { Write-Host '::error::no NSIS setup exe found under src-tauri/target/release/bundle/nsis/'; exit 1 }
           node tools/smoke-app.mjs src-tauri/target/release/vicebench.exe $setup.FullName
 
+      # The shipped-binary half of the rehearsal harness: launches a stub
+      # process under the configured target name with a fake VODKA world, then
+      # checks via UI Automation that the UI renders "Monitor Attached — Window
+      # Found" — proving config load → process watch → window-caption source →
+      # frontend against the real exe. The stub exe was built above; the script
+      # builds it only if missing. Exit 2 means the exe path moved — fix the
+      # path below, don't delete the step.
+      - name: Rehearsal (stub attach through the shipped exe)
+        timeout-minutes: 5
+        run: node tools/rehearsal.mjs src-tauri/target/release/vicebench.exe
+
       - name: Upload ViceBench installers
         uses: actions/upload-artifact@v4
         with:
@@ -257,11 +296,24 @@ jobs:
             src-tauri/target/release/bundle/nsis/*-setup.exe \
             --clobber
 
-      # If anything above failed on a release run, mark the release so nobody
-      # mistakes the missing installers for "assets coming soon". The warning is
-      # prepended to the release body (the original notes stay below it).
+  # Mark the release as failed when the build didn't produce installers. This is
+  # a SEPARATE job — not a step inside `build` — so it also covers a
+  # `version-sync` failure: `build` has `needs: version-sync` and no job-level
+  # `if`, so a version-sync failure SKIPS `build` entirely and a step-level
+  # `if: failure()` inside it never runs, which used to leave the release
+  # unmarked (mistaken for "assets coming soon"). With `needs: [version-sync,
+  # build]` and `if: always()`, this job runs regardless of the upstream
+  # outcomes and marks the release only when one of them failed (cancelled runs
+  # stay unmarked, matching the old step-level `if: failure()` semantics). The
+  # warning is prepended to the release body (the original notes stay below it).
+  mark-release-failed:
+    runs-on: ubuntu-latest
+    needs: [version-sync, build]
+    if: always() && github.event_name == 'release' && (needs.version-sync.result == 'failure' || needs.build.result == 'failure')
+    permissions:
+      contents: write
+    steps:
       - name: Mark release as failed (release runs only)
-        if: failure() && github.event_name == 'release'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

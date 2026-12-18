@@ -356,3 +356,40 @@ describe('AppSettings save', () => {
     expect(screen.getByText('Test CPU')).toBeInTheDocument();
   });
 });
+
+describe('AppSettings command failures', () => {
+  // Command-level `Err` never reaches the telemetry toast slot, so each
+  // catch must surface its own toast — otherwise the failure is silent.
+  it('surfaces a failed plugin_status refresh as an error toast', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pluginStatus.mockRejectedValue(new Error('plugin status boom'));
+    await renderAppSettings();
+    expect(screen.getByText('plugin status boom')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+
+  it('surfaces a failed pick_folder as an error toast', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pickFolder.mockRejectedValue(new Error('folder picker boom'));
+    await renderAppSettings();
+    const row = kvRow('VODKA folder');
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(screen.getByText('folder picker boom')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+
+  it('surfaces a failed pick_file as an error toast', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.pickFile.mockRejectedValue(new Error('file picker boom'));
+    await renderAppSettings();
+    const row = kvRow('Target exe');
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(screen.getByText('file picker boom')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+});

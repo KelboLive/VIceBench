@@ -383,6 +383,7 @@ export interface Stats {
   avg_cpu_system_percent: number;
   avg_vram_mb: number;
   peak_vram_mb: number;
+  vram_available: boolean;
   avg_ram_process_mb: number;
   peak_ram_process_mb: number;
   hitch_count: number;

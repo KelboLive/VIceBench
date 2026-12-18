@@ -12,7 +12,10 @@ import { makeRunId, toLocalRfc3339 } from './runid';
 
 // ── History — four finished runs, each with a real sample series ────────
 
-export interface HistoryEntry {
+// Module-private: only this file's exported functions reference it in their
+// signatures, and no consumer imports the type (tsc -b is noEmit, so a
+// non-exported type in an exported signature is fine).
+interface HistoryEntry {
   record: RunRecord;
   samples: Snapshot[];
   hitches: Hitch[];

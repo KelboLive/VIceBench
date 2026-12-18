@@ -113,7 +113,7 @@ pub(crate) fn rename_scene_inner(
     let mut macro_ = Macro::load(&old_path).map_err(|e| format!("{e:#}"))?;
     macro_.name = new_name.clone();
     let text = serde_json::to_string_pretty(&macro_).map_err(|e| e.to_string())?;
-    std::fs::write(&old_path, text).map_err(|e| format!("{e:#}"))?;
+    crate::store_util::write_atomic(&old_path, text.as_bytes()).map_err(|e| format!("{e:#}"))?;
     std::fs::rename(&old_path, &new_path).map_err(|e| format!("{e:#}"))?;
     // A rename keeps the scene at the SAME index — the list is ordered by
     // `created_at`, which the rename doesn't touch — so `selected_scene` and
@@ -148,6 +148,34 @@ pub fn select_template(
     select_template_inner(&app, index)
 }
 
+/// Collision guard shared by scene save and import: `sanitize_filename` maps
+/// distinct names to one stem ("Beach Patrol" and "Beach_Patrol" both →
+/// "Beach_Patrol"), so saving a scene whose sanitized name matches an existing
+/// scene's file would silently replace it. Refuse when the
+/// target file exists under a DIFFERENT stored scene name (mirroring
+/// `rename_scene_inner`'s `new_path.exists()` guard); allow the overwrite only
+/// when the stored name matches, i.e. a re-save of the scene already there.
+fn scene_name_collision(a: &App, name: &str) -> Option<String> {
+    let target = a.config.scenes_dir_abs().join(format!(
+        "{}.vmacro.json",
+        crate::input_macro::sanitize_filename(name)
+    ));
+    if !target.exists() {
+        return None;
+    }
+    match Macro::load(&target) {
+        Ok(existing) if existing.name == name => None,
+        Ok(existing) => Some(format!(
+            "A scene named \"{}\" already exists — \"{}\" would replace it. Pick a different name.",
+            existing.name, name
+        )),
+        Err(_) => Some(format!(
+            "A scene file for \"{}\" already exists but can't be read — pick a different name.",
+            name
+        )),
+    }
+}
+
 pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -157,7 +185,16 @@ pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<
         let Some(mut to_save) = a.pending_macro.clone() else {
             return;
         };
-        to_save.name = name;
+        to_save.name = name.clone();
+        // Two distinct names can sanitize to the same file name; saving one
+        // over an existing scene's file would silently destroy that scene.
+        // Refuse when the target file belongs to a different scene (a
+        // same-name re-save is allowed) and keep the pending scene so the
+        // user can rename and retry.
+        if let Some(collision) = scene_name_collision(a, &name) {
+            a.notify(collision, MessageKind::Error);
+            return;
+        }
         match to_save.save(&a.config.scenes_dir_abs()) {
             Ok(()) => {
                 a.pending_macro = None;
@@ -249,13 +286,15 @@ pub fn set_pending_requires(
 
 pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
-        // A benchmark run or a scene preview/replay injects synthetic input
-        // (`Engine::play`) through the exact same global input hook that
-        // feeds a recording's buffer — `rdev` can't tell a real keypress
-        // from one `play()` just injected. Recording at the same time would
-        // silently capture the replay's own synthetic input mixed into the
-        // new recording, corrupting it. Same busy-gate as `preview_pending`
-        // and the benchmark-start guards.
+        // A benchmark or replay is driving the game right now: its scene macro
+        // is injected via `rdev::simulate` (SendInput on Windows), and the
+        // recording hook is a low-level listener that sees injected events too.
+        // A recording started here would capture the replay's synthetic input
+        // instead of the user's. Every other game-driving mutation refuses while
+        // a run/replay is active (benchmark start, scene preview, scene rename,
+        // the settings/hardware paths) - this was the exception. The UI hides
+        // the Start button while a run is active, but the global hotkey (always
+        // reachable) and a stale-snapshot race can still land here, so refuse.
         if a.active_run.is_some() || a.input.is_playing() {
             a.notify(
                 "A benchmark or replay is already running — let it finish first.",
@@ -264,11 +303,15 @@ pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String>
             return;
         }
         // A pending scene waiting on a name/save would be silently overwritten
-        // by `stop_recording` (which assigns `pending_macro` outright). The UI
-        // hides the Start button while a pending exists, but the global hotkey
-        // and a stale-snapshot race can still land here — refuse instead of
-        // destroying the recording.
-        if a.pending_macro.is_some() {
+        // by `stop_recording` (which assigns `pending_macro` outright), and a
+        // hotkey-stopped recording awaiting the next telemetry poll is about to
+        // become one. The UI hides the Start button while a pending exists, but
+        // the global hotkey and a stale-snapshot race can still land here —
+        // refuse instead of destroying the recording.
+        if a.pending_macro.is_some()
+            || a.input.recording_blocked()
+            || a.input.has_pending_hotkey_stop()
+        {
             a.notify(
                 "Finish or discard the pending scene before starting a new recording.",
                 MessageKind::Warn,
@@ -297,6 +340,11 @@ pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 
 pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
+        // Block a concurrent hotkey start before releasing the recorder lock,
+        // so the stop-to-pending gap can't start a second capture on top of
+        // the one being stopped. The mutate wrapper re-syncs after this
+        // closure (clears it again when the stop captured no events).
+        a.input.set_recording_blocked(true);
         let macro_ = a.input.stop_recording(String::new());
         if macro_.events.is_empty() {
             a.notify(
@@ -522,16 +570,15 @@ pub fn resolve_vehicle_name(name: String) -> Result<String, String> {
 
 // ── Scene dialogs (combined: pick + act + notify) ───────────────────────
 
-#[tauri::command]
-pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
-    let state = app.state::<SharedApp>().inner().clone();
-    let picked = pick_file(app).await?;
-    let Some(path) = picked else {
-        let guard = crate::commands::lock_app(&state);
-        return Ok(snapshot(&guard));
-    };
-    mutate(&state, |a| {
-        let path = std::path::Path::new(&path);
+/// The act half of `import_scene_dialog` (pick + act + notify), split out so
+/// the import path is testable without a Tauri runtime: load the picked file,
+/// refuse a nameless scene or one whose sanitized name collides with an
+/// existing scene's file, then save it into the scenes folder.
+pub(crate) fn import_scene_inner(
+    app: &SharedApp,
+    path: &std::path::Path,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
         match Macro::load(path) {
             Ok(scene) => {
                 // An empty/whitespace name would save as the hidden
@@ -546,6 +593,13 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
                     return;
                 }
                 let name = scene.name.clone();
+                // Same collision guard as save: an imported scene whose name
+                // sanitizes to an existing scene's file must not silently
+                // replace that scene.
+                if let Some(collision) = scene_name_collision(a, &name) {
+                    a.notify(collision, MessageKind::Error);
+                    return;
+                }
                 if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
                     a.notify(
                         format!("Couldn't import the scene: {e:#}"),
@@ -562,4 +616,17 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
             ),
         }
     })
+}
+
+#[tauri::command]
+pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_file(app).await?;
+    let Some(path) = picked else {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    };
+    import_scene_inner(&state, std::path::Path::new(&path))
 }

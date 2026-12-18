@@ -137,7 +137,7 @@ fn checkpoint_gate_race_confirm_refused_then_cancel_drops_the_result() {
             let apply = guard
                 .checkpoint_prepare()
                 .expect("scene has captured state and a plugin folder");
-            guard.checkpoint_apply_in_flight = true;
+            guard.mark_checkpoint_apply_in_flight(apply.epoch);
             apply
         };
         start_b1.wait(); // Confirm lands while the teleport is in flight.
@@ -191,6 +191,79 @@ fn checkpoint_gate_race_confirm_refused_then_cancel_drops_the_result() {
     assert!(guard.checkpoint_settle_until.is_none());
 }
 
+/// A Start landing while a checkpoint's unlocked teleport is still in flight
+/// must be refused: preparing another apply here would run two plugin
+/// sequences concurrently and let the older finish clear the in-flight marker
+/// while the newer teleport is still landing.
+#[test]
+fn start_is_refused_while_a_checkpoint_apply_is_in_flight() {
+    let mut app = checkpointed_epoch_app();
+    let apply = app.checkpoint_prepare().unwrap();
+    app.mark_checkpoint_apply_in_flight(apply.epoch);
+    let epoch_before = app.checkpoint_gen;
+    let shared = Arc::new(Mutex::new(app));
+
+    let _ = crate::commands::request_start_benchmark_inner(&shared);
+
+    let guard = shared.lock().unwrap();
+    assert_eq!(
+        guard.checkpoint_gen, epoch_before,
+        "a refused Start must not prepare another checkpoint apply"
+    );
+    assert!(guard.checkpoint_apply_in_flight);
+    assert_eq!(guard.checkpoint_apply_epoch, Some(apply.epoch));
+    assert!(guard.active_run.is_none());
+    assert!(
+        guard
+            .message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("Still setting up")),
+        "the refused Start should explain the teleport is still in flight"
+    );
+}
+
+/// An older superseded apply finishing while a newer attempt still owns the
+/// in-flight marker must not clear it — otherwise Confirm slips through and
+/// starts a benchmark while the newer teleport is still moving the player.
+#[test]
+fn stale_checkpoint_finish_does_not_clear_a_newer_attempts_in_flight_marker() {
+    let mut app = checkpointed_epoch_app();
+    let old = app.checkpoint_prepare().unwrap();
+    let new = app.checkpoint_prepare().unwrap();
+    app.mark_checkpoint_apply_in_flight(new.epoch);
+
+    app.checkpoint_finish(old.epoch, Err("stale".to_string()));
+
+    assert!(app.checkpoint_apply_in_flight);
+    assert_eq!(app.checkpoint_apply_epoch, Some(new.epoch));
+    assert!(app.scene_state_auto_apply_result.is_none());
+
+    app.checkpoint_finish(new.epoch, Ok(()));
+    assert!(!app.checkpoint_apply_in_flight);
+    assert_eq!(app.checkpoint_apply_epoch, None);
+    assert!(matches!(app.scene_state_auto_apply_result, Some(Ok(()))));
+}
+
+/// Queueing a reference suite while a checkpoint apply is in flight must be
+/// refused instead of preparing/replacing a second plan that would run
+/// concurrently with the first.
+#[test]
+fn queueing_a_suite_is_refused_while_a_checkpoint_apply_is_in_flight() {
+    let mut app = suite_app();
+    let apply = app.checkpoint_prepare().unwrap();
+    app.mark_checkpoint_apply_in_flight(apply.epoch);
+    let shared = Arc::new(Mutex::new(app));
+
+    let result = crate::commands::queue_reference_suite_inner(&shared);
+
+    assert!(result.is_err());
+    let guard = shared.lock().unwrap();
+    assert!(!guard.suite_active);
+    assert!(guard.suite_queue.is_empty());
+    assert!(guard.pending_checkpoint_apply.is_none());
+    assert!(guard.checkpoint_apply_in_flight);
+}
+
 /// A double Start (two prepares landing concurrently, each carrying its own
 /// epoch): even when the two unlocked round-trips complete out of order, the
 /// superseded attempt's result is dropped — only the latest epoch records.
@@ -214,7 +287,7 @@ fn double_start_supersession_under_concurrent_prepares() {
                     let apply = guard
                         .checkpoint_prepare()
                         .expect("scene has captured state and a plugin folder");
-                    guard.checkpoint_apply_in_flight = true;
+                    guard.mark_checkpoint_apply_in_flight(apply.epoch);
                     apply
                 };
                 epochs.lock().unwrap().push(apply.epoch);
@@ -469,8 +542,10 @@ fn cancel_suite_discards_the_queue_and_stops_an_unsaved_run() {
     );
 }
 
-/// Stopping a run with frame data saves it to the store, stamps it as the last
-/// finished run, refreshes History, and — mid-suite — advances to completion.
+/// Stopping a run with frame data hands back a pending save (phase 1, locked),
+/// which — completed off the lock (phase 2) and published (phase 3) — stamps it
+/// as the last finished run, refreshes History, and — mid-suite — advances to
+/// completion.
 #[test]
 fn stop_benchmark_saves_the_run_and_completes_the_suite() {
     let mut app = epoch_app();
@@ -481,7 +556,25 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
     app.suite_active = true;
     app.suite_queue.clear();
 
-    app.stop_benchmark(true);
+    // Phase 1 (locked): the run is taken and the save handed back pending —
+    // nothing is written to the store yet, and the suite has not advanced.
+    let pending = app.stop_benchmark(true);
+    assert!(
+        pending.is_some(),
+        "a finished run with samples should hand back a pending save"
+    );
+    assert!(app.active_run.is_none());
+    assert!(
+        app.suite_active,
+        "the suite must not advance until the save is published"
+    );
+
+    // Phase 2 (unlocked): the blocking save.
+    let (record, result) = pending.unwrap().save();
+    assert!(result.is_ok(), "the run should save: {result:?}");
+
+    // Phase 3 (locked): publish the outcome.
+    app.publish_run_save(record, result);
 
     assert!(app.last_finished_run.is_some());
     assert_eq!(app.history.len(), 1);
@@ -492,6 +585,96 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
             .as_ref()
             .is_some_and(|(text, _, _)| text.contains("Reference suite complete")),
         "the suite should complete once the queue drains"
+    );
+}
+
+/// The run-save deferral: phase 1 (locked) must NOT touch the store or advance
+/// the suite — the blocking save (exe hash / git probe / file writes) is deferred
+/// to phase 2 (unlocked) and published in phase 3 (locked). This is the property
+/// the three-phase split exists for: the global lock is released while the heavy
+/// work runs, so telemetry and commands keep flowing.
+///
+/// Pre-fix this test would fail: the old `stop_benchmark(true)` saved inline
+/// (run.json existed immediately) and advanced the suite immediately. Post-fix,
+/// nothing is written until `pending.save()` + `publish_run_save`.
+#[test]
+fn stop_benchmark_defers_the_save_until_published() {
+    let mut app = epoch_app();
+    let store = temp_run_store();
+    app.run_store = store.clone();
+    app.active_run = Some(running_run("Mayhem", vec![sample(0), sample(1000)]));
+    app.suite_active = true;
+    app.suite_queue.clear();
+
+    // Phase 1 (locked): the run is taken, but nothing is written and the suite
+    // has not advanced.
+    let pending = app.stop_benchmark(true);
+    assert!(
+        pending.is_some(),
+        "a finished run with samples should hand back a pending save"
+    );
+    assert!(
+        app.run_store.list().is_empty(),
+        "phase 1 must not write to the store — the save is deferred"
+    );
+    assert!(
+        app.suite_active,
+        "the suite must not advance until the save is published"
+    );
+    assert!(app.last_finished_run.is_none());
+
+    // Phase 2 (unlocked): the blocking save.
+    let (record, result) = pending.unwrap().save();
+    assert!(result.is_ok(), "the run should save: {result:?}");
+    assert!(
+        !app.run_store.list().is_empty(),
+        "phase 2 must write the run to the store"
+    );
+
+    // Phase 3 (locked): publish the outcome.
+    app.publish_run_save(record, result);
+    assert!(app.last_finished_run.is_some());
+    assert_eq!(app.history.len(), 1);
+    assert!(
+        !app.suite_active,
+        "the suite should complete once the queue drains"
+    );
+}
+
+/// The VRAM silent-degradation fix, end to end: a VRAM monitor that fails to
+/// open must (a) surface a visible warning instead of silently reading 0, and
+/// (b) stamp the finished run's stats unavailable so the 0.0 VRAM fields are
+/// not persisted as real readings. Pre-fix neither signal existed — the
+/// failure vanished into `None` and the run saved a plausible-looking 0 VRAM.
+#[test]
+fn a_failed_vram_open_warns_and_marks_the_run_stats_unavailable() {
+    let mut app = epoch_app();
+    // A bogus adapter index fails deterministically (EnumAdapters1 →
+    // DXGI_ERROR_NOT_FOUND) whether or not the test machine has a GPU.
+    app.monitor.set_vram_adapter(u32::MAX);
+
+    // (a) The next poll surfaces the failure once, while it's actionable.
+    app.poll_monitor();
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("VRAM monitoring is unavailable")),
+        "a failed VRAM open must warn, got {:?}",
+        app.message
+    );
+
+    // (b) A finished run's stats are stamped unavailable.
+    app.run_store = temp_run_store();
+    app.active_run = Some(running_run("Mayhem", vec![sample(0), sample(1000)]));
+    let pending = app.stop_benchmark(true);
+    assert!(
+        pending.is_some(),
+        "a finished run with samples should hand back a pending save"
+    );
+    // `record` is private to `app`, reachable from this child module.
+    assert!(
+        !pending.unwrap().record.stats.vram_available,
+        "a run measured with VRAM down must not persist available VRAM stats"
     );
 }
 
@@ -516,6 +699,129 @@ fn recording_start_stop_transitions_and_the_double_start_guard() {
     app.poll_hotkey();
     assert!(app.message.is_none());
     assert!(app.pending_macro.is_none());
+}
+
+/// The global hotkey must not start a recording while an unsaved pending
+/// scene exists: its stop would otherwise overwrite `pending_macro` and
+/// silently destroy the previous recording. The block is synced from the
+/// pending state on every mutation, the listener refuses the start, and the
+/// next poll surfaces a warning instead of ignoring the key.
+#[test]
+fn hotkey_recording_cannot_overwrite_an_unsaved_pending_scene() {
+    let mut app = epoch_app();
+    app.pending_macro = Some(Macro {
+        name: "Existing scene".to_string(),
+        ..Default::default()
+    });
+    let shared = Arc::new(Mutex::new(app));
+    // A real mutation runs the same sync every command does.
+    let _ = crate::commands::set_pending_category_inner(&shared, "Driving".to_string());
+    {
+        let guard = shared.lock().unwrap();
+        assert!(guard.input.recording_blocked());
+        // The listener path does not hold the App lock in real life; calling
+        // the exact toggle helper here pins the refusal behavior.
+        guard.input.hotkey_toggle_for_test();
+        assert!(
+            !guard.input.is_recording(),
+            "hotkey must not start a recording over an unsaved pending scene"
+        );
+    }
+    {
+        let mut guard = shared.lock().unwrap();
+        guard.poll_hotkey();
+        assert_eq!(
+            guard.pending_macro.as_ref().map(|m| m.name.as_str()),
+            Some("Existing scene"),
+            "the pending scene must survive the refused hotkey press"
+        );
+        assert!(
+            guard
+                .message
+                .as_ref()
+                .is_some_and(|(text, _, _)| text.contains("Finish or discard")),
+            "the refused hotkey should explain why it did nothing"
+        );
+    }
+}
+
+/// A hotkey stop sits in `hotkey_stopped` until the telemetry thread drains
+/// it. A manual Start in that window must be refused, otherwise it begins a
+/// new recording that the drained hotkey macro later overwrites.
+#[test]
+fn a_hotkey_stop_blocks_a_new_start_until_telemetry_drains_it() {
+    let shared = Arc::new(Mutex::new(epoch_app()));
+    {
+        let guard = shared.lock().unwrap();
+        guard.input.hotkey_toggle_for_test();
+        assert!(guard.input.is_recording());
+        guard.input.push_recorded_event_for_test();
+        guard.input.hotkey_toggle_for_test();
+        assert!(!guard.input.is_recording());
+        assert!(guard.input.has_pending_hotkey_stop());
+        assert!(
+            !guard.input.start_recording(),
+            "the engine itself must refuse a start while the hotkey stop is undrained"
+        );
+    }
+    let _ = crate::commands::start_recording_inner(&shared);
+    {
+        let guard = shared.lock().unwrap();
+        assert!(
+            !guard.input.is_recording(),
+            "manual Start must wait until the hotkey-stopped macro is drained"
+        );
+        assert!(guard.pending_macro.is_none());
+        assert!(
+            guard
+                .message
+                .as_ref()
+                .is_some_and(|(text, _, _)| text.contains("Finish or discard")),
+            "the refused Start should explain the pending scene"
+        );
+        assert!(guard.input.has_pending_hotkey_stop());
+    }
+    {
+        let mut guard = shared.lock().unwrap();
+        guard.poll_hotkey();
+        assert!(guard.pending_macro.is_some());
+        assert!(guard.input.recording_blocked());
+    }
+    let _ = crate::commands::discard_pending_inner(&shared);
+    {
+        let guard = shared.lock().unwrap();
+        assert!(!guard.input.recording_blocked());
+        assert!(guard.input.start_recording());
+    }
+}
+
+/// `start_recording` was the only game-driving mutation without the busy-gate:
+/// during a benchmark or replay the scene macro is injected via SendInput, and
+/// the recording hook sees injected events too, so a recording started here
+/// would capture the replay's synthetic input instead of the user's. The busy
+/// gate must refuse — leaving `is_recording()` false and announcing why — the
+/// same way every sibling gate does. Before the fix it started a garbage
+/// recording on top of the running benchmark/replay.
+#[test]
+fn start_recording_is_refused_while_a_benchmark_or_replay_is_running() {
+    let mut app = epoch_app();
+    app.active_run = Some(running_run("Mayhem", vec![sample(0)]));
+    let shared = Arc::new(Mutex::new(app));
+
+    let _ = crate::commands::start_recording_inner(&shared);
+
+    let guard = shared.lock().unwrap();
+    assert!(
+        !guard.input.is_recording(),
+        "a recording must not start while a benchmark is running"
+    );
+    assert!(
+        guard
+            .message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("A benchmark or replay is already running")),
+        "the refused Start should explain the busy gate"
+    );
 }
 
 /// A just-stopped recording is stamped from the selected template — its
@@ -569,8 +875,8 @@ fn concurrent_lifecycle_mutations_never_panic_poison_or_lose_epoch_bumps() {
                 let mut guard = t0_app.lock().unwrap();
                 let apply = guard.checkpoint_prepare();
                 t0_prepares.fetch_add(1, Ordering::SeqCst);
-                if apply.is_some() {
-                    guard.checkpoint_apply_in_flight = true;
+                if let Some(apply) = &apply {
+                    guard.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
                 apply
             };

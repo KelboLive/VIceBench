@@ -36,6 +36,16 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
                 MessageKind::Warn,
             );
             Plan::Busy
+        } else if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+            // A previous checkpoint's teleport is still running unlocked.
+            // Preparing a second apply would let both plugin sequences
+            // interleave, and a stale finish could clear the marker while the
+            // newer teleport is still landing.
+            guard.notify(
+                "Still setting up the scene — give it a moment, then confirm.",
+                MessageKind::Warn,
+            );
+            Plan::Busy
         } else {
             let checkpoint = guard
                 .selected_scene
@@ -50,8 +60,8 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
                 // Mark the upcoming unlocked teleport as in-flight so a Confirm
                 // landing during the round-trip is refused instead of starting a
                 // benchmark the teleport would then corrupt mid-run.
-                if apply.is_some() {
-                    guard.checkpoint_apply_in_flight = true;
+                if let Some(apply) = &apply {
+                    guard.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
                 Plan::Checkpoint(apply.map(Box::new))
             }
@@ -135,6 +145,7 @@ pub(crate) fn cancel_checkpoint_inner(app: &SharedApp) -> Result<AppState, Strin
         // `checkpoint_finish` clears it.
         if a.pending_checkpoint_apply.take().is_some() {
             a.checkpoint_apply_in_flight = false;
+            a.checkpoint_apply_epoch = None;
         }
         // Backing out also cancels any settle window a verified apply armed.
         a.checkpoint_settle_until = None;
@@ -152,9 +163,23 @@ pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> 
 }
 
 pub(crate) fn stop_benchmark_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
-        a.stop_benchmark(true);
-    })
+    // Phase 1 (locked): take the finished run and snapshot what the save needs.
+    let pending = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        guard.stop_benchmark(true)
+    };
+    // Phase 2 (UNLOCKED): the blocking save — the git/exe-hash probe, the
+    // config reads, and the file writes. Telemetry keeps streaming and every
+    // other command stays responsive while a ~100 MB executable is hashed.
+    // Phase 3 (locked): publish the outcome (toast, last-finished-run, History,
+    // suite advance) — same three-phase split as `request_start_benchmark`.
+    match pending {
+        None => snapshot_only(app),
+        Some(pending) => {
+            let (record, result) = pending.save();
+            mutate(app, |a| a.publish_run_save(record, result))
+        }
+    }
 }
 
 #[tauri::command]
@@ -176,6 +201,12 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     let mut guard = crate::commands::lock_app(app);
     if guard.active_run.is_some() || guard.input.is_playing() {
         return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        return Err(
+            "A checkpoint scene is still being set up - give it a moment, then try the suite again."
+                .to_string(),
+        );
     }
     guard.queue_reference_suite();
     Ok(snapshot(&guard))
@@ -307,17 +338,27 @@ pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
         let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
-    mutate(&state, |a| {
-        match a.run_store.import(std::path::Path::new(&dir)) {
-            Ok(id) => {
-                a.refresh_history();
-                a.notify(format!("Imported run {id}."), MessageKind::Info);
-            }
-            Err(e) => a.notify(
-                format!("Couldn't import the run: {e:#}"),
-                MessageKind::Error,
-            ),
+    // Phase 1 (locked): clone the store handle, then release — the import's
+    // recursive read + CSV copies are real file I/O and must not freeze
+    // telemetry and every other command (same split as `get_run_detail`).
+    let store = {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        guard.run_store.clone()
+    };
+    // Phase 2 (UNLOCKED): the blocking import.
+    let result = store.import(std::path::Path::new(&dir));
+    // Phase 3 (locked): apply the outcome.
+    mutate(&state, move |a| match result {
+        Ok(id) => {
+            a.refresh_history();
+            a.notify(format!("Imported run {id}."), MessageKind::Info);
         }
+        Err(e) => a.notify(
+            format!("Couldn't import the run: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 
@@ -329,25 +370,35 @@ pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, Strin
         let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
-    mutate(&state, |a| {
-        match a.run_store.import_many(std::path::Path::new(&dir)) {
-            Ok((count, skipped)) => {
-                a.refresh_history();
-                if skipped.is_empty() {
-                    a.notify(format!("Imported {count} run(s)."), MessageKind::Info);
-                } else {
-                    let names: Vec<String> = skipped.iter().map(|(name, _)| name.clone()).collect();
-                    a.notify(
-                        format!("Imported {count} run(s); skipped: {}.", names.join(", ")),
-                        MessageKind::Info,
-                    );
-                }
+    // Phase 1 (locked): clone the store handle, then release — the batch
+    // import's directory traversal + CSV copies are real file I/O and must
+    // not freeze telemetry and every other command.
+    let store = {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        guard.run_store.clone()
+    };
+    // Phase 2 (UNLOCKED): the blocking batch import.
+    let result = store.import_many(std::path::Path::new(&dir));
+    // Phase 3 (locked): apply the outcome.
+    mutate(&state, move |a| match result {
+        Ok((count, skipped)) => {
+            a.refresh_history();
+            if skipped.is_empty() {
+                a.notify(format!("Imported {count} run(s)."), MessageKind::Info);
+            } else {
+                let names: Vec<String> = skipped.iter().map(|(name, _)| name.clone()).collect();
+                a.notify(
+                    format!("Imported {count} run(s); skipped: {}.", names.join(", ")),
+                    MessageKind::Info,
+                );
             }
-            Err(e) => a.notify(
-                format!("Couldn't import the runs: {e:#}"),
-                MessageKind::Error,
-            ),
         }
+        Err(e) => a.notify(
+            format!("Couldn't import the runs: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 
@@ -360,7 +411,7 @@ pub async fn export_all_csv_dialog(app: AppHandle) -> Result<AppState, String> {
         return Ok(snapshot(&guard));
     };
     // Phase 1 (locked): clone the history handle (an Arc, so this is cheap)
-    // and release — writing a CSV row per run under the lock would freeze
+    // and release - writing a CSV row per run under the lock would freeze
     // telemetry and every other command for however long History has grown
     // to, same reasoning as `get_run_detail_inner` (B-3).
     let history = extract(&state, |a| a.history.clone())?;

@@ -187,12 +187,12 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             );
         };
         loop {
-            let (rows, pending_apply) = {
+            let (rows, run_save, pending_apply) = {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
                 });
-                let rows = app.poll_monitor();
+                let (rows, run_save) = app.poll_monitor();
                 // A suite auto-advance that just finished a scene may have
                 // armed a checkpoint during poll_monitor's auto-stop; take
                 // the plan out so the blocking round-trip runs unlocked.
@@ -200,18 +200,40 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 // Mark the upcoming unlocked teleport as in-flight so a Confirm
                 // landing during the round-trip is refused instead of starting a
                 // benchmark the teleport would then corrupt mid-run.
-                if apply.is_some() {
-                    app.checkpoint_apply_in_flight = true;
+                if let Some(apply) = &apply {
+                    app.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
-                (rows, apply)
+                (rows, run_save, apply)
             };
             samples.extend(rows);
+
+            // The auto-stop inside poll_monitor may have handed back a finished
+            // run to save. Complete it with the lock RELEASED — the exe hash /
+            // git probe / file writes are the blocking part — then re-lock to
+            // publish. The suite advance inside publish can arm a checkpoint;
+            // take it here (when nothing else is already pending) so it is
+            // applied in this same tick, matching the old synchronous path.
+            let mut checkpoint_apply = pending_apply;
+            if let Some(run_save) = run_save {
+                let (record, result) = run_save.save();
+                let mut app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
+                app.publish_run_save(record, result);
+                if checkpoint_apply.is_none() {
+                    checkpoint_apply = app.pending_checkpoint_apply.take();
+                    if let Some(apply) = &checkpoint_apply {
+                        app.mark_checkpoint_apply_in_flight(apply.epoch);
+                    }
+                }
+            }
 
             // Phase 2 (UNLOCKED): the blocking plugin round-trip — same
             // three-phase split as `request_start_benchmark`, so up to ~33 s
             // of plugin I/O no longer freezes telemetry and every command
             // (B-1). Phase 3 (locked): record the outcome for the confirm row.
-            if let Some(apply) = pending_apply {
+            if let Some(apply) = checkpoint_apply {
                 let result = apply_checkpoint(&apply);
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();

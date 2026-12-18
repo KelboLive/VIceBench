@@ -85,6 +85,66 @@ impl ActiveRun {
     }
 }
 
+/// The heavy, unlocked half of finishing a run: everything [`App::stop_benchmark`]
+/// captured under the lock (the record skeleton, the samples/hitches, and the
+/// inputs the build probe and launch summary need). [`Self::save`] runs the
+/// blocking work — the git/exe-hash probe, the config reads, and the file
+/// writes — OFF the global state lock, so telemetry and every command keep
+/// flowing while a ~100 MB executable is hashed or a slow repo is queried. The
+/// caller then re-locks and calls [`App::publish_run_save`] to publish the
+/// outcome. This mirrors the checkpoint three-phase lock pattern.
+pub struct PendingRunSave {
+    record: RunRecord,
+    samples: Vec<Snapshot>,
+    hitches: Vec<Hitch>,
+    /// VODKA's `launcher-config.json`, when the active layer is VODKA — the
+    /// primary launch-summary source. `None` for the other layers.
+    launcher_config_path: Option<PathBuf>,
+    /// The active layer + its install root, snapshotted so the settings.ini
+    /// fallback (which does real file I/O inside `resolve_settings_ini`) can
+    /// run unlocked.
+    launcher_runner: Option<Runner>,
+    launcher_root: Option<PathBuf>,
+    probe_exe: Option<PathBuf>,
+    build_label: Option<String>,
+    store: RunStore,
+}
+
+impl PendingRunSave {
+    /// Phase 2 of the run save: the blocking probe + config reads + file
+    /// writes. MUST be called with the global state lock RELEASED — that is the
+    /// whole point of the split. Returns the completed record (build identity
+    /// and launch summary filled in) and the save outcome, so the caller can
+    /// re-lock and hand both to [`App::publish_run_save`].
+    pub fn save(mut self) -> (RunRecord, Result<PathBuf, String>) {
+        let launch_summary = self
+            .launcher_config_path
+            .as_deref()
+            .and_then(config_snapshot::read)
+            .and_then(|c| config_snapshot::summarize_launch_options(&c.launch))
+            .or_else(|| {
+                self.launcher_runner
+                    .and_then(|r| {
+                        self.launcher_root
+                            .as_ref()
+                            .and_then(|root| r.resolve_settings_ini(root))
+                    })
+                    .and_then(|p| config_snapshot::summarize_settings_ini(&p))
+            });
+        self.record.launch_summary = launch_summary;
+        self.record.build = build_identity::probe(
+            self.launcher_root.as_deref(),
+            self.probe_exe.as_deref(),
+            self.build_label.clone(),
+        );
+        let result = self
+            .store
+            .save(&self.record, &self.samples, &self.hitches)
+            .map_err(|e| format!("{e:#}"));
+        (self.record, result)
+    }
+}
+
 pub struct App {
     pub config: AppConfig,
     pub monitor: metrics::Monitor,
@@ -144,6 +204,12 @@ pub struct App {
     /// refuses while it's set: starting the benchmark now would let the
     /// in-flight teleport land mid-run and corrupt the recording.
     pub checkpoint_apply_in_flight: bool,
+    /// Epoch of the attempt that owns `checkpoint_apply_in_flight`, when set
+    /// through [`Self::mark_checkpoint_apply_in_flight`]. `checkpoint_finish`
+    /// clears the flag only for this epoch, so an older superseded apply
+    /// finishing while a newer one is still running can't make Confirm think
+    /// the teleport has landed.
+    pub checkpoint_apply_epoch: Option<u64>,
     /// When a verified checkpoint's auto-apply succeeded, the instant its
     /// settle window expires. `checkpoint_finish` sets this instead of leaving
     /// the manual gate for the person to confirm; the telemetry thread checks
@@ -272,6 +338,7 @@ impl App {
             pending_checkpoint_apply: None,
             checkpoint_gen: 0,
             checkpoint_apply_in_flight: false,
+            checkpoint_apply_epoch: None,
             checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
@@ -500,11 +567,16 @@ impl App {
         self.notify("Benchmark started.", MessageKind::Info);
     }
 
-    pub fn stop_benchmark(&mut self, save: bool) {
+    /// Ends the active run. With `save`, the heavy completion work (build
+    /// probe, launch summary, file writes) is split off: this locked phase
+    /// takes the run and snapshots everything the unlocked save needs,
+    /// returning a [`PendingRunSave`] the caller finishes OFF the lock and
+    /// publishes via [`App::publish_run_save`]. Without `save` (or with no
+    /// frame data) there is nothing to persist, so it notifies and advances the
+    /// suite right here and returns `None`.
+    pub fn stop_benchmark(&mut self, save: bool) -> Option<PendingRunSave> {
         self.input.stop_playback();
-        let Some(run) = self.active_run.take() else {
-            return;
-        };
+        let run = self.active_run.take()?;
         if !save || run.samples.is_empty() {
             let message = if run.samples.is_empty() && self.monitor.frame_time_column_missing() {
                 "Benchmark stopped (not saved) — PresentMon ran, but its output didn't include a frame-time column \
@@ -515,10 +587,15 @@ impl App {
             };
             self.notify(message, MessageKind::Warn);
             self.advance_suite_if_active();
-            return;
+            return None;
         }
 
-        let stats = Stats::compute(&run.samples, &run.hitches);
+        // Phase 1 (locked): snapshot everything the unlocked save needs. The
+        // probe, config reads, and file writes all happen in
+        // `PendingRunSave::save` with the lock released. The VRAM availability
+        // flag keeps a run measured with the monitor down from persisting its
+        // 0.0 VRAM fields as if they were real readings.
+        let stats = Stats::compute(&run.samples, &run.hitches, self.monitor.vram_available());
         // VODKA's launcher writes a `launcher-config.json` to fold into the
         // record; larp-more-better and LARPCity have no equivalent — their
         // launch config IS the resolved `settings.ini`, so fall back to
@@ -534,26 +611,6 @@ impl App {
                 .map(|r| r.join("launcher-config.json")),
             _ => None,
         };
-        let launch_summary = launcher_config_path
-            .as_deref()
-            .and_then(config_snapshot::read)
-            .and_then(|c| config_snapshot::summarize_launch_options(&c.launch))
-            .or_else(|| {
-                self.config
-                    .active_runner()
-                    .and_then(|r| {
-                        self.config
-                            .active_root()
-                            .and_then(|root| r.resolve_settings_ini(root))
-                    })
-                    .and_then(|p| config_snapshot::summarize_settings_ini(&p))
-            });
-        let build: BuildIdentity = build_identity::probe(
-            self.config.active_root(),
-            self.monitor.exe_path().as_deref(),
-            (!self.build_label.trim().is_empty()).then(|| self.build_label.trim().to_string()),
-        );
-
         let record = RunRecord {
             id: run_record::make_run_id(&run.scene_name),
             scene_name: run.scene_name.clone(),
@@ -565,18 +622,49 @@ impl App {
             duration_s: run.elapsed().as_secs_f64(),
             frame_source: self.monitor.frame_source_kind(),
             target_exe: self.config.target_exe.clone(),
-            build,
+            // Filled in by `PendingRunSave::save` (unlocked): both the probe
+            // and the launch summary do blocking I/O.
+            build: BuildIdentity {
+                git_describe: None,
+                git_commit: None,
+                git_dirty: false,
+                exe_blake3: None,
+                exe_size_bytes: None,
+                exe_modified: None,
+                label: None,
+            },
             driver_version: (!self.driver_label.trim().is_empty())
                 .then(|| self.driver_label.trim().to_string()),
             hardware: self.hardware.clone(),
             settings_snapshot: self.settings_values.clone(),
-            launch_summary,
+            launch_summary: None,
             ab_test_id: self.active_ab.as_ref().map(|ab| ab.test_id.clone()),
             arm_id: self.active_ab.as_ref().map(|ab| ab.arm_id.clone()),
             stats,
         };
 
-        match self.run_store.save(&record, &run.samples, &run.hitches) {
+        Some(PendingRunSave {
+            record,
+            samples: run.samples,
+            hitches: run.hitches,
+            launcher_config_path,
+            launcher_runner: self.config.active_runner(),
+            launcher_root: self.config.active_root().map(|p| p.to_path_buf()),
+            probe_exe: self.monitor.exe_path(),
+            build_label: (!self.build_label.trim().is_empty())
+                .then(|| self.build_label.trim().to_string()),
+            store: self.run_store.clone(),
+        })
+    }
+
+    /// Phase 3 of the run save (locked): publish the outcome of the unlocked
+    /// save — the toast, the "last finished run" the Dashboard/HUD read, and
+    /// the refreshed History — then advance the suite if one is still driving.
+    /// The suite only advances when nothing else took the run slot during the
+    /// unlocked save; a manual Start that slipped in would otherwise get a
+    /// second scene started on top of it.
+    pub fn publish_run_save(&mut self, record: RunRecord, result: Result<PathBuf, String>) {
+        match result {
             Ok(dir) => {
                 self.notify(format!("Run saved to {}", dir.display()), MessageKind::Info);
                 self.last_finished_run = Some(record);
@@ -584,7 +672,9 @@ impl App {
             }
             Err(e) => self.notify(format!("Couldn't save the run: {e:#}"), MessageKind::Error),
         }
-        self.advance_suite_if_active();
+        if self.active_run.is_none() && !self.input.is_playing() {
+            self.advance_suite_if_active();
+        }
     }
 
     /// Toggles the plugin's in-game position readout flag and hands back the
@@ -601,8 +691,10 @@ impl App {
     /// Polls the monitor once and feeds whatever it produced into the
     /// active run (auto-stopping it when the target duration is reached).
     /// Returns the rows this poll produced, so the telemetry thread can
-    /// stream them to the frontend even while no run is active.
-    pub fn poll_monitor(&mut self) -> Vec<Snapshot> {
+    /// stream them to the frontend even while no run is active, plus — when
+    /// the auto-stop finished a run — the [`PendingRunSave`] the caller
+    /// completes OFF the lock and publishes via [`App::publish_run_save`].
+    pub fn poll_monitor(&mut self) -> (Vec<Snapshot>, Option<PendingRunSave>) {
         let rows = self.monitor.poll();
         // A PresentMon child that died mid-run stops producing rows but the
         // session stays attached (it's only replaced when the game process
@@ -615,13 +707,25 @@ impl App {
                 MessageKind::Warn,
             );
         }
+        // A VRAM monitor that failed to open makes every sample carry a
+        // silent 0.0 — surface it once, while it's still actionable (pick a
+        // working adapter in App settings), instead of the dashboard showing
+        // a plausible-looking 0 and runs persisting misleading VRAM stats.
+        if self.monitor.take_vram_unavailable() {
+            self.notify(
+                "VRAM monitoring is unavailable — VRAM figures will read 0 until a working \
+                 adapter is picked in App settings.",
+                MessageKind::Warn,
+            );
+        }
+        let mut pending = None;
         if let Some(run) = &mut self.active_run {
             run.ingest(rows.clone());
             if run.is_finished() {
-                self.stop_benchmark(true);
+                pending = self.stop_benchmark(true);
             }
         }
-        rows
+        (rows, pending)
     }
 
     /// Picks up a recording the global hotkey (rather than the Scenes
@@ -630,6 +734,12 @@ impl App {
     pub fn poll_hotkey(&mut self) {
         if self.input.take_hotkey_started() {
             self.notify("Recording started (hotkey).", MessageKind::Info);
+        }
+        if self.input.take_hotkey_blocked() {
+            self.notify(
+                "Finish or discard the pending scene before starting a new recording (hotkey).",
+                MessageKind::Warn,
+            );
         }
         if let Some(macro_) = self.input.take_hotkey_stop() {
             if macro_.events.is_empty() {
@@ -646,6 +756,11 @@ impl App {
                 );
             }
         }
+        // The drain above (or an empty stop) is the point where the block
+        // stops being a hotkey-stop guard and becomes the pending-scene guard.
+        self.input.set_recording_blocked(
+            self.pending_macro.is_some() || self.input.has_pending_hotkey_stop(),
+        );
     }
 }
 
@@ -689,6 +804,7 @@ mod tests {
             pending_checkpoint_apply: None,
             checkpoint_gen: 0,
             checkpoint_apply_in_flight: false,
+            checkpoint_apply_epoch: None,
             checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
@@ -1063,6 +1179,7 @@ mod tests {
                 avg_cpu_system_percent: 12.75,
                 avg_vram_mb: 4096.5,
                 peak_vram_mb: 6144.0,
+                vram_available: true,
                 avg_ram_process_mb: 2048.5,
                 peak_ram_process_mb: 3072.0,
                 hitch_count: 3,

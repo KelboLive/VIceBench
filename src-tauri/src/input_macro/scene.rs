@@ -230,18 +230,48 @@ impl Macro {
 
     /// Every saved scene in a folder, newest first.
     pub fn list(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Macro)> {
+        Self::list_with_skipped(dir).0
+    }
+
+    /// Like [`Self::list`], but also reports how many scene files were
+    /// skipped because they're missing, unreadable, or unparseable. Each
+    /// skip is announced on stderr — the app's diagnostic channel — so a
+    /// corrupt scene never vanishes from the Scenes tab without a trace.
+    /// Files that aren't `.vmacro.json` aren't scene candidates and don't
+    /// count as skips. The count lets a caller (or a test) see how many
+    /// entries were dropped.
+    pub fn list_with_skipped(dir: &std::path::Path) -> (Vec<(std::path::PathBuf, Macro)>, usize) {
         let Ok(entries) = std::fs::read_dir(dir) else {
-            return Vec::new();
+            return (Vec::new(), 0);
         };
-        let mut found: Vec<_> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| {
-                p.extension().is_some_and(|e| e == "json")
-                    && p.to_string_lossy().ends_with(".vmacro.json")
-            })
-            .filter_map(|p| Macro::load(&p).ok().map(|m| (p, m)))
-            .collect();
+        let mut found: Vec<(std::path::PathBuf, Macro)> = Vec::new();
+        let mut skipped = 0usize;
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    skipped += 1;
+                    eprintln!(
+                        "scenes: skipping an unreadable entry under {}: {e}",
+                        dir.display()
+                    );
+                    continue;
+                }
+            };
+            let path = entry.path();
+            let is_scene_file = path.extension().is_some_and(|e| e == "json")
+                && path.to_string_lossy().ends_with(".vmacro.json");
+            if !is_scene_file {
+                continue;
+            }
+            match Macro::load(&path) {
+                Ok(m) => found.push((path, m)),
+                Err(e) => {
+                    skipped += 1;
+                    eprintln!("scenes: skipping {}: {e:#}", path.display());
+                }
+            }
+        }
         // Sort newest first by REAL time, not by the raw RFC3339 string: two
         // scenes saved in different UTC offsets (e.g. a scene imported from
         // another person's machine) would otherwise sort by their offset text
@@ -259,7 +289,7 @@ impl Macro {
                 (None, None) => Ordering::Equal,
             }
         });
-        found
+        (found, skipped)
     }
 }
 
@@ -431,6 +461,51 @@ mod tests {
         );
     }
 
+    /// `Macro::save` must land the `.vmacro.json` via temp-then-rename: a
+    /// blocked temp write fails without touching the scene already on disk, and
+    /// a successful save/overwrite leaves no `.tmp` sibling. Before the fix the
+    /// direct write ignored the blocked `.tmp` path, silently overwrote the
+    /// scene and returned `Ok`.
+    #[test]
+    fn save_is_atomic_and_preserves_the_previous_scene_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "Beach Patrol".to_string(),
+            duration_ms: 1500,
+            ..Default::default()
+        };
+        scene.save(dir.path()).unwrap();
+
+        let path = dir.path().join("Beach_Patrol.vmacro.json");
+        assert_eq!(Macro::load(&path).unwrap().duration_ms, 1500);
+        assert!(
+            !dir.path().join("Beach_Patrol.vmacro.json.tmp").exists(),
+            "successful save must not leave a temp file"
+        );
+
+        // Block the sibling temp path with a directory so staging fails.
+        let tmp_blocker = dir.path().join("Beach_Patrol.vmacro.json.tmp");
+        std::fs::create_dir_all(&tmp_blocker).unwrap();
+
+        let mut changed = scene.clone();
+        changed.duration_ms = 9999;
+        assert!(
+            changed.save(dir.path()).is_err(),
+            "save must fail when its temp file can't be written"
+        );
+        let after = Macro::load(&path).expect("old scene must survive");
+        assert_eq!(
+            after.duration_ms, 1500,
+            "failed save must not touch the scene"
+        );
+
+        // Remove the blocker: overwriting still works and leaves no temp.
+        std::fs::remove_dir_all(&tmp_blocker).unwrap();
+        changed.save(dir.path()).unwrap();
+        assert_eq!(Macro::load(&path).unwrap().duration_ms, 9999);
+        assert!(!tmp_blocker.exists(), "rename must consume the temp file");
+    }
+
     /// Loading a malformed scene file surfaces as `Err`, never a panic: a
     /// missing file, garbage JSON, and a JSON document with the wrong shape
     /// all fail cleanly (the Scenes list skips unloadable files the same way).
@@ -450,5 +525,31 @@ mod tests {
 
         // A directory where a file is expected also fails cleanly.
         assert!(Macro::load(dir.path()).is_err());
+    }
+
+    /// A corrupt `.vmacro.json` must not vanish from the Scenes tab without
+    /// a trace: `list()` still skips it, but `list_with_skipped()` counts it.
+    /// Files that aren't scene files aren't scene candidates and don't count.
+    /// Before the fix a `filter_map` chain dropped the entry with no
+    /// diagnostic and no count.
+    #[test]
+    fn scene_list_counts_skipped_corrupt_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = Macro {
+            name: "Beach Patrol".to_string(),
+            duration_ms: 1500,
+            ..Default::default()
+        };
+        good.save(dir.path()).unwrap();
+
+        std::fs::write(dir.path().join("Broken.vmacro.json"), "{ not json at all").unwrap();
+        // A non-scene file is not a scene candidate: it must not count.
+        std::fs::write(dir.path().join("notes.txt"), "hello").unwrap();
+
+        let (scenes, skipped) = Macro::list_with_skipped(dir.path());
+        assert_eq!(scenes.len(), 1, "the healthy scene must still be listed");
+        assert_eq!(scenes[0].1.name, "Beach Patrol");
+        assert_eq!(skipped, 1, "only the corrupt scene file counts as a skip");
+        assert_eq!(Macro::list(dir.path()).len(), 1, "list() keeps skipping it");
     }
 }

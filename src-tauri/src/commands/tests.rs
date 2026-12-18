@@ -52,6 +52,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         pending_checkpoint_apply: None,
         checkpoint_gen: 0,
         checkpoint_apply_in_flight: false,
+        checkpoint_apply_epoch: None,
         checkpoint_settle_until: None,
         suite_queue: std::collections::VecDeque::new(),
         suite_active: false,
@@ -99,6 +100,61 @@ fn select_template_moves_the_selection() {
     assert_eq!(app.lock().unwrap().selected_template, Some(1));
 }
 
+// ── Scene rename ─────────────────────────────────────────────────────────
+
+/// Renaming rewrites the scene JSON at its old path before moving the file
+/// to the new name. That rewrite must go through temp+rename: a blocked temp
+/// write fails without corrupting the original scene (old path still holds the
+/// old JSON under the old name). Before the fix the direct write succeeded,
+/// overwrote the original and renamed it, so the error assertion fails.
+#[test]
+fn rename_scene_preserves_the_original_when_the_atomic_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    let old = crate::input_macro::Macro {
+        name: "Old Name".to_string(),
+        duration_ms: 1200,
+        ..Default::default()
+    };
+    old.save(dir.path()).unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    let old_path = dir.path().join("Old_Name.vmacro.json");
+    let new_path = dir.path().join("New_Name.vmacro.json");
+    let tmp_blocker = dir.path().join("Old_Name.vmacro.json.tmp");
+    std::fs::create_dir_all(&tmp_blocker).unwrap();
+
+    let err = match rename_scene_inner(&app, "Old Name".to_string(), "New Name".to_string()) {
+        Err(e) => e,
+        Ok(_) => panic!("rename must fail when its temp file can't be written"),
+    };
+    assert!(!err.is_empty());
+    assert!(old_path.is_file(), "old scene file must remain at its path");
+    assert_eq!(
+        crate::input_macro::Macro::load(&old_path).unwrap().name,
+        "Old Name"
+    );
+    assert!(
+        !new_path.exists(),
+        "failed rename must not create the new file"
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    // Once the blocker is gone the rename succeeds and the new name sticks.
+    std::fs::remove_dir_all(&tmp_blocker).unwrap();
+    rename_scene_inner(&app, "Old Name".to_string(), "New Name".to_string()).unwrap();
+    assert!(!old_path.exists());
+    assert_eq!(
+        crate::input_macro::Macro::load(&new_path).unwrap().name,
+        "New Name"
+    );
+}
+
 // ── Scene deletion ───────────────────────────────────────────────────────
 
 #[test]
@@ -136,6 +192,187 @@ fn delete_scene_reports_a_failed_file_removal() {
     };
     assert!(err.contains("Couldn't delete"), "unexpected error: {err}");
     // The scene stays in the list since its file was never removed.
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
+// ── Scene save/import collision guard ────────────────────────────────────
+
+/// `sanitize_filename` maps distinct names to one stem ("Beach Patrol" and
+/// "Beach_Patrol" both → "Beach_Patrol"), so saving a second scene whose name
+/// sanitizes onto an existing scene's file would silently replace it. The
+/// guard must refuse, keep the pending scene so the user can rename and retry,
+/// and leave the existing scene untouched. Before the fix the second save
+/// overwrote the first scene's file with no error.
+#[test]
+fn save_refuses_a_name_that_sanitizes_onto_an_existing_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    // First scene: "Beach Patrol" → Beach_Patrol.vmacro.json.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    });
+    save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    let first = dir.path().join("Beach_Patrol.vmacro.json");
+    assert!(first.is_file(), "the first save must land on disk");
+    assert_eq!(
+        crate::input_macro::Macro::load(&first).unwrap().name,
+        "Beach Patrol"
+    );
+
+    // Second scene: "Beach_Patrol" sanitizes to the same file — refused.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach_Patrol".to_string(),
+        ..Default::default()
+    });
+    let state = save_pending_scene_inner(&app, "Beach_Patrol".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a collision must report an error toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Error);
+    assert!(
+        msg.text.contains("already exists"),
+        "unexpected message: {}",
+        msg.text
+    );
+    // The pending scene survives so the user can rename and retry.
+    {
+        let guard = app.lock().unwrap();
+        assert!(
+            guard.pending_macro.is_some(),
+            "a refused save keeps the pending scene"
+        );
+        assert_eq!(guard.scenes.len(), 1);
+    }
+    // The existing scene is untouched.
+    assert_eq!(
+        crate::input_macro::Macro::load(&first).unwrap().name,
+        "Beach Patrol"
+    );
+
+    // A dot variant sanitizes to the same stem — also refused.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach.Patrol".to_string(),
+        ..Default::default()
+    });
+    let state = save_pending_scene_inner(&app, "Beach.Patrol".to_string()).unwrap();
+    assert_eq!(
+        state
+            .message
+            .expect("a collision must report an error toast")
+            .kind,
+        crate::app::MessageKind::Error
+    );
+    assert_eq!(
+        crate::input_macro::Macro::load(&first).unwrap().name,
+        "Beach Patrol"
+    );
+}
+
+/// The guard must not break the legitimate re-save: a scene saved again under
+/// its own name overwrites its own file (duration/events change) and the list
+/// stays at one entry.
+#[test]
+fn save_allows_resaving_a_scene_under_its_own_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        duration_ms: 1000,
+        ..Default::default()
+    });
+    save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    let path = dir.path().join("Beach_Patrol.vmacro.json");
+    assert_eq!(
+        crate::input_macro::Macro::load(&path).unwrap().duration_ms,
+        1000
+    );
+
+    // Re-record the same name with a longer duration: must overwrite, not refuse.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        duration_ms: 5000,
+        ..Default::default()
+    });
+    let state = save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    assert_eq!(
+        state.message.expect("a re-save must report success").kind,
+        crate::app::MessageKind::Info
+    );
+    assert_eq!(
+        crate::input_macro::Macro::load(&path).unwrap().duration_ms,
+        5000
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
+/// Import goes through the same guard: a picked scene file whose name
+/// sanitizes onto an existing scene's file must be refused instead of
+/// silently replacing that scene. Before the fix the import overwrote it.
+#[test]
+fn import_refuses_a_scene_whose_name_sanitizes_onto_an_existing_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let incoming_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    // Existing scene "Beach Patrol" on disk.
+    crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    }
+    .save(dir.path())
+    .unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.refresh_scenes();
+    }
+    let existing = dir.path().join("Beach_Patrol.vmacro.json");
+    assert_eq!(
+        crate::input_macro::Macro::load(&existing).unwrap().name,
+        "Beach Patrol"
+    );
+
+    // Incoming file: a scene named "Beach_Patrol" (same sanitized stem).
+    let incoming = incoming_dir.path().join("Beach_Patrol.vmacro.json");
+    crate::input_macro::Macro {
+        name: "Beach_Patrol".to_string(),
+        ..Default::default()
+    }
+    .save(incoming_dir.path())
+    .unwrap();
+
+    let state = import_scene_inner(&app, &incoming).unwrap();
+    let msg = state
+        .message
+        .expect("a collision must report an error toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Error);
+    assert!(
+        msg.text.contains("already exists"),
+        "unexpected message: {}",
+        msg.text
+    );
+    // The existing scene is untouched and the list is unchanged.
+    assert_eq!(
+        crate::input_macro::Macro::load(&existing).unwrap().name,
+        "Beach Patrol"
+    );
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
@@ -354,4 +591,96 @@ fn the_in_flight_marker_claims_once_and_releases_on_drop() {
     assert!(!marker.try_begin()); // released by Drop
     marker.release(); // idempotent
     assert!(!marker.try_begin());
+}
+
+// ── Settings save: file I/O off the lock ─────────────────────────────────
+
+/// Saving game settings writes `settings.ini` — real file I/O. That write must
+/// run OFF the shared-state lock: holding it across the write freezes the
+/// telemetry thread and every other command for as long as the disk takes.
+///
+/// This pins the invariant by polling the lock from a second thread WHILE the
+/// save runs. A large existing `settings.ini` makes the read+parse+rewrite
+/// window long enough to observe. The poller only counts an acquisition while
+/// the save's staged temp file (`settings_ini::save` writes
+/// `<path>.ini.vicebench-tmp` before the atomic rename) exists — that file is
+/// the observable "the write is in flight" marker. Gating on it excludes the
+/// window before the save even starts (no temp file yet), which a bare
+/// lock-free check would count in BOTH versions and let the test pass pre-fix.
+///
+/// Before the fix the lock is held for the entire save, so the poller can never
+/// acquire it while the temp file exists and the count stays 0; the assertion
+/// fails. After the fix the lock is free during the ini write, so the poller
+/// observes it and the count is >= 1.
+#[test]
+fn save_settings_releases_the_lock_during_the_ini_write() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let app = hermetic_app();
+    // A big existing settings.ini widens the unlocked write window so the
+    // poller reliably observes the lock being free mid-save.
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+    let mut content = String::with_capacity(300_000 * 16);
+    for i in 0..300_000u32 {
+        content.push_str("# filler ");
+        content.push_str(&i.to_string());
+        content.push('\n');
+    }
+    std::fs::write(&ini_path, content).unwrap();
+    // settings_ini::save stages the new content here before the atomic rename;
+    // its existence marks "the write is in flight" (same path the save uses).
+    let tmp_path = ini_path.with_extension("ini.vicebench-tmp");
+
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.runner = Some(crate::runner::Runner::Vodka);
+        guard.settings_path = Some(ini_path);
+        // `hdr` is a valid Vodka key and non-default, so it applies on save.
+        guard
+            .settings_pending
+            .insert("hdr".to_string(), "on".to_string());
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if let Ok(guard) = app2.try_lock() {
+                // Count only while the staged write is in flight AND the pending
+                // value hasn't been applied yet. The temp-file gate excludes the
+                // pre-save window (no temp file yet) that a bare lock-free check
+                // would count in both versions.
+                if tmp_path.exists() && !guard.settings_values.contains_key("hdr") {
+                    count2.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let result = save_settings_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    assert!(result.is_ok(), "save_settings_inner should succeed");
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the staged ini write was in \
+         flight — it is still held across the whole save (the pre-fix behavior \
+         this regression pins)"
+    );
+    // The save genuinely applied the pending value.
+    assert!(app.lock().unwrap().settings_values.contains_key("hdr"));
 }

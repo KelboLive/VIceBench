@@ -265,6 +265,45 @@ mod tests {
         })
     }
 
+    /// The command file write goes through `store_util::write_atomic`
+    /// (temp+rename): a blocked temp write fails without touching the
+    /// previous command file, and a successful write leaves no `.tmp`
+    /// sibling. Before the fix the direct write ignored the blocked `.tmp`
+    /// path, overwrote the old command and returned `Ok`.
+    #[test]
+    fn command_write_is_atomic_and_preserves_the_previous_command_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let command_path = dir.path().join(COMMAND_FILE);
+        std::fs::write(&command_path, r#"{"model_key":1}"#).unwrap();
+
+        let blocker = dir.path().join(format!("{COMMAND_FILE}.tmp"));
+        std::fs::create_dir_all(&blocker).unwrap();
+        let err = crate::store_util::write_atomic(
+            &command_path,
+            &serde_json::to_vec(&json!({"model_key": 5_000_000_000u64, "x": 1.0})).unwrap(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("writing") || err.contains("moving"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&command_path).unwrap(),
+            r#"{"model_key":1}"#,
+            "failed write must keep the previous command file untouched"
+        );
+
+        std::fs::remove_dir_all(&blocker).unwrap();
+        let command = json!({"model_key": 5_000_000_000u64, "x": 1.0});
+        crate::store_util::write_atomic(&command_path, &serde_json::to_vec(&command).unwrap())
+            .unwrap();
+        let on_disk: Value =
+            serde_json::from_str(&std::fs::read_to_string(&command_path).unwrap()).unwrap();
+        assert_eq!(on_disk, command);
+        assert!(!blocker.exists(), "rename must consume the temp file");
+    }
+
     #[test]
     fn capture_vehicle_errors_when_file_missing() {
         let dir = tempfile::tempdir().unwrap();
@@ -417,6 +456,28 @@ mod tests {
         let addon = fake_addon(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
         spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0).unwrap();
         addon.join().unwrap();
+    }
+
+    /// A stale result that can't be removed for a real reason (not "missing")
+    /// must fail the call instead of proceeding — the protocol has no sequence
+    /// number, so a leftover result from an earlier call could be read as this
+    /// command's answer. A directory at the result path makes removal fail
+    /// deterministically (deleting a directory is not NotFound). Pre-fix the
+    /// removal was best-effort (`let _ =`), so the call proceeded and timed
+    /// out instead.
+    #[test]
+    fn spawn_bails_when_a_stale_file_cannot_be_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(RESULT_FILE)).unwrap();
+        let err = spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("clearing a stale result from an earlier call"),
+            "unexpected error: {err}"
+        );
+        // The call bailed before landing the command - nothing was written.
+        assert!(!dir.path().join(COMMAND_FILE).exists());
     }
 
     #[test]

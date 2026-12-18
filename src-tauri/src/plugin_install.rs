@@ -8,7 +8,7 @@
 //! releases, no manual copying.
 //!
 //! Network work is deliberately kept off the Tauri main thread: the command
-//! in `commands.rs` runs it through `spawn_blocking`, and every failure
+//! in `commands/settings.rs` runs it through `spawn_blocking`, and every failure
 //! degrades to a clear message pointing at the manual route (the releases
 //! page), never a crash.
 
@@ -286,14 +286,14 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
             && sha256_hex(on_disk) != expected
         {
             anyhow::bail!(
-                "{asset} didn't match its pinned checksum after being written to disk — the write may have been corrupted. Nothing was installed. Try again."
+                "{asset} didn't match its pinned checksum after being written to disk - the write may have been corrupted. Nothing was installed. Try again."
             );
         }
         Ok(())
     })
     .map_err(|e| {
         format!(
-            "Couldn't install {asset} into {}: {e:#} — if 'coming soon' is running, close it first so the file isn't locked.",
+            "Couldn't install {asset} into {}: {e:#} - if 'coming soon' is running, close it first so the file isn't locked.",
             asi_path.display()
         )
     })?;
@@ -492,6 +492,41 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    /// The `.asi` write must stage a temp file and atomically rename it over
+    /// the target: a blocked temp write fails with the existing user-facing
+    /// error and leaves a previously working `.asi` untouched, while a
+    /// successful write replaces the bytes and leaves no `.tmp` sibling.
+    /// Before the fix the direct `std::fs::write` ignored the blocked `.tmp`
+    /// path, overwrote the old plugin and returned `Ok`.
+    #[test]
+    fn write_is_atomic_and_preserves_an_existing_asi_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        let asi = mods.join("ViceBenchNatives.asi");
+        std::fs::write(&asi, b"old working plugin").unwrap();
+
+        let blocker = mods.join("ViceBenchNatives.asi.tmp");
+        std::fs::create_dir_all(&blocker).unwrap();
+        let err = crate::store_util::write_atomic_verified(&asi, b"new plugin bytes", |_| Ok(()))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("writing") && err.contains("ViceBenchNatives.asi"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            std::fs::read(&asi).unwrap(),
+            b"old working plugin",
+            "failed write must preserve the existing .asi"
+        );
+
+        std::fs::remove_dir_all(&blocker).unwrap();
+        crate::store_util::write_atomic_verified(&asi, b"new plugin bytes", |_| Ok(())).unwrap();
+        assert_eq!(std::fs::read(&asi).unwrap(), b"new plugin bytes");
+        assert!(!blocker.exists(), "rename must consume the temp file");
     }
 
     #[test]

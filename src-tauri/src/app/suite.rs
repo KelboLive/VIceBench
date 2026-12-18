@@ -92,8 +92,8 @@ impl App {
             // Confirm landing during the stash window (before the telemetry
             // thread picks the plan up) is refused instead of starting a
             // benchmark the teleport would then corrupt mid-run.
-            if apply.is_some() {
-                self.checkpoint_apply_in_flight = true;
+            if let Some(apply) = &apply {
+                self.mark_checkpoint_apply_in_flight(apply.epoch);
             }
             self.pending_checkpoint_apply = apply;
             return;
