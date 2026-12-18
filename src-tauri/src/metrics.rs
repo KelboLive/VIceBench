@@ -324,7 +324,13 @@ impl Monitor {
         let mut rows = Vec::new();
         match &mut self.frame_source {
             Some(FrameSource::PresentMon(session)) => {
-                for sample in session.poll() {
+                let samples = session.poll();
+                // A single poll can flush several buffered PresentMon rows
+                // at once; stamping all of them with this poll's `t_ms`
+                // would collapse their real timing onto one instant.
+                let frame_times: Vec<f64> = samples.iter().map(|s| s.frame_ms).collect();
+                let stamped = stamp_batch_times(&frame_times, t_ms);
+                for (sample, t_ms) in samples.into_iter().zip(stamped) {
                     rows.push(Snapshot {
                         t_ms,
                         fps: 1000.0 / sample.frame_ms.max(0.001),
@@ -369,6 +375,23 @@ impl Monitor {
     }
 }
 
+/// Assigns each sample in one PresentMon poll batch its own timestamp
+/// instead of collapsing the whole batch onto `latest_t_ms`: walks
+/// backward from the newest sample (which gets `latest_t_ms` itself,
+/// since that's "now") subtracting each sample's own `frame_ms` to land on
+/// the one before it, so a flush of several buffered rows keeps its
+/// intra-batch timing resolution instead of every row reporting the exact
+/// same instant.
+fn stamp_batch_times(frame_times_ms: &[f64], latest_t_ms: u64) -> Vec<u64> {
+    let mut running_t_ms = latest_t_ms;
+    let mut stamped = vec![0u64; frame_times_ms.len()];
+    for (i, frame_ms) in frame_times_ms.iter().enumerate().rev() {
+        stamped[i] = running_t_ms;
+        running_t_ms = running_t_ms.saturating_sub(frame_ms.round() as u64);
+    }
+    stamped
+}
+
 pub fn default_presentmon_template() -> String {
     // PresentMon 2.x's console build. If you're on PresentMon 1.x, change
     // this to the older single-dash flags (see App Settings' help text).
@@ -377,7 +400,38 @@ pub fn default_presentmon_template() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HitchDetector, Monitor, force_vram_open_failure_for_test};
+    use super::{HitchDetector, Monitor, force_vram_open_failure_for_test, stamp_batch_times};
+
+    /// A single poll can flush several buffered PresentMon rows at once;
+    /// each must get its own backward-interpolated timestamp (newest =
+    /// `latest_t_ms`, each earlier one `frame_ms` before the next) instead
+    /// of every row in the batch reporting the identical instant.
+    #[test]
+    fn stamp_batch_times_spreads_a_batch_across_its_own_frame_times() {
+        // Oldest first, as `session.poll()` returns them: three frames of
+        // 10ms, 20ms, 16ms, flushed together at t=1000ms (the newest one).
+        let stamped = stamp_batch_times(&[10.0, 20.0, 16.0], 1000);
+        assert_eq!(stamped, vec![1000 - 20 - 16, 1000 - 16, 1000]);
+    }
+
+    #[test]
+    fn stamp_batch_times_on_a_single_sample_is_just_latest_t_ms() {
+        assert_eq!(stamp_batch_times(&[16.7], 500), vec![500]);
+    }
+
+    #[test]
+    fn stamp_batch_times_on_an_empty_batch_is_empty() {
+        assert!(stamp_batch_times(&[], 500).is_empty());
+    }
+
+    /// `saturating_sub` must stop at zero rather than underflowing/panicking
+    /// when a batch's total frame time exceeds how long the monitor has
+    /// been running (e.g. right after attach, with a backlog of samples).
+    #[test]
+    fn stamp_batch_times_saturates_instead_of_underflowing() {
+        let stamped = stamp_batch_times(&[1000.0, 1000.0], 500);
+        assert_eq!(stamped, vec![0, 500]);
+    }
 
     /// A failed VRAM-monitor open must be surfaced, not silently degrade to
     /// "always 0 MB" with no explanation. Real DXGI can't be forced to fail
