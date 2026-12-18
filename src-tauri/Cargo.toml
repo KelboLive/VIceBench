@@ -19,6 +19,9 @@ path = "src/main.rs"
 tauri = { version = "2.13", features = [] }
 # Native "choose a folder / file" dialogs for a friendlier first-run setup.
 tauri-plugin-dialog = "2.9"
+# Open URLs (the Buy Me a Coffee link) in the system browser, so the app's own
+# webview is never navigated away (see frontend/src/components/DonateLink.tsx).
+tauri-plugin-opener = "2.7"
 
 anyhow = "1.0.104"
 # Fingerprints exactly which build a run was taken against (see

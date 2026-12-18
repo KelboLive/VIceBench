@@ -37,6 +37,7 @@ import {
 import { useStore } from '../state';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
+import { DonateLink } from '../components/DonateLink';
 import { mbToGb } from '../lib/format';
 
 // ── Row primitives (existing `.kv` grid: key / val / about) ──────────────
@@ -874,6 +875,13 @@ export function AppSettings() {
         <button type="button" className="btn teal" disabled={busy} onClick={onSave}>
           Save App Settings
         </button>
+      </div>
+
+      {/* ── Support ──────────────────────────────────────────────────── */}
+      <div className="subbar">
+        <span className="meta-fine">VIceBench is free — if it helps, fuel the next release.</span>
+        <span className="spacer" />
+        <DonateLink />
       </div>
     </>
  );

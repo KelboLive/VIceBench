@@ -16,6 +16,7 @@ import { FrameGraph } from '../components/FrameGraph';
 import { HitchTimeline } from '../components/HitchTimeline';
 import { Pill } from '../components/Pill';
 import { Dropdown, type DDOption } from '../components/Dropdown';
+import { DonateLink } from '../components/DonateLink';
 
 /** Hover tips carried over from the egui UI (dashboard.rs / mockup). */
 const RUNNER_TIP =
@@ -505,6 +506,13 @@ export function Dashboard(): ReactElement | null {
               : ''}
           </span>
         </div>
+      </div>
+
+      {/* ── Footer ───────────────────────────────────────────────────── */}
+      <div className="subbar">
+        <span className="meta-fine">VIceBench is free — if it helps, fuel the next release.</span>
+        <span className="spacer" />
+        <DonateLink />
       </div>
     </>
   );

@@ -43,6 +43,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(state.clone())
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
