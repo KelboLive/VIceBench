@@ -1,0 +1,183 @@
+use super::*;
+
+use tauri::State;
+
+use crate::{
+    ab_test::{AbArm, AbAxis, AbTest, AbVerdict, ActiveAb},
+    app::MessageKind,
+};
+
+/// Creates a session: pins the selected scene (name + content hash +
+/// starting checkpoint) and the current settings/hardware/driver, labels
+/// the arms, and remembers how many runs per arm the person intends to
+/// take. Pinning by hash — not just name — means a re-recorded scene with
+/// the same name doesn't silently count toward the verdict.
+#[tauri::command]
+pub fn create_ab_test(
+    app: State<'_, SharedApp>,
+    scene_index: usize,
+    axis: AbAxis,
+    arms: Vec<AbArmInput>,
+    control_arm_id: String,
+    repetitions: u32,
+    target_setting: Option<String>,
+) -> Result<AppState, String> {
+    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+
+    let Some((_, scene)) = guard.scenes.get(scene_index) else {
+        return Err(
+            "Pick a scene to pin first — the session replays exactly this recording.".to_string(),
+        );
+    };
+    if arms.is_empty() {
+        return Err("An A/B session needs at least one option.".to_string());
+    }
+    let control = control_arm_id.trim().to_string();
+    let mut seen = std::collections::BTreeSet::new();
+    for arm in &arms {
+        let id = arm.arm_id.trim();
+        if id.is_empty() {
+            return Err("Every option needs an id.".to_string());
+        }
+        // Same id rules as runs: the store's path chokepoint rejects whatever
+        // this accepts, so validate here to fail with a useful message.
+        crate::run_record::validate_run_id(id).map_err(|e| format!("Option id \"{id}\": {e}"))?;
+        if !seen.insert(id.to_string()) {
+            return Err(format!("Option id \"{id}\" is used twice."));
+        }
+    }
+    if !arms.iter().any(|a| a.arm_id.trim() == control) {
+        return Err("The baseline must be one of the options.".to_string());
+    }
+
+    let test = AbTest {
+        id: crate::ab_test::make_ab_id(&scene.name),
+        axis,
+        scene_name: scene.name.clone(),
+        scene_macro_hash: scene.content_hash(),
+        scene_starting_checkpoint: scene.starting_checkpoint.clone(),
+        settings_snapshot: guard.settings_values.clone(),
+        hardware: guard.hardware.clone(),
+        driver_version: (!guard.driver_label.trim().is_empty())
+            .then(|| guard.driver_label.trim().to_string()),
+        arms: arms
+            .iter()
+            .map(|a| AbArm {
+                arm_id: a.arm_id.trim().to_string(),
+                label: {
+                    let label = a.label.trim();
+                    if label.is_empty() {
+                        a.arm_id.trim().to_string()
+                    } else {
+                        label.to_string()
+                    }
+                },
+            })
+            .collect(),
+        control_arm_id: control,
+        repetitions: repetitions.clamp(1, 20),
+        created_at: chrono::Local::now().to_rfc3339(),
+        // Only the Settings axis has a target setting; anything else gets None.
+        target_setting: match axis {
+            AbAxis::Settings => target_setting
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            _ => None,
+        },
+    };
+
+    match guard.ab_store.save(&test) {
+        Ok(_) => {
+            guard.notify(
+                format!("A/B session created — pinned to \"{}\". Runs from now on are tagged with the baseline.", test.scene_name),
+                MessageKind::Info,
+            );
+            // Tag the next runs with the control arm, so the first repetition
+            // is one click away on the Dashboard.
+            guard.active_ab = Some(ActiveAb {
+                test_id: test.id.clone(),
+                arm_id: test.control_arm_id.clone(),
+            });
+        }
+        Err(e) => guard.notify(
+            format!("Couldn't save the A/B session: {e:#}"),
+            MessageKind::Error,
+        ),
+    }
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn delete_ab_test(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        match a.ab_store.delete(&id) {
+            Ok(()) => {
+                // Runs tagged with this session keep their (now dangling) tag —
+                // the verdict simply can't be computed for a deleted session.
+                if a.active_ab.as_ref().is_some_and(|ab| ab.test_id == id) {
+                    a.active_ab = None;
+                }
+                a.notify(format!("Deleted A/B session {id}."), MessageKind::Info);
+            }
+            Err(e) => a.notify(
+                format!("Couldn't delete the A/B session: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    })
+}
+
+/// Tags runs started from now on with this session + arm. Persists across
+/// runs until cleared or the session is deleted — repetitions of the same
+/// arm accumulate without re-picking.
+#[tauri::command]
+pub fn set_active_ab(
+    app: State<'_, SharedApp>,
+    test_id: String,
+    arm_id: String,
+) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        let Some(test) = a.ab_store.load(&test_id) else {
+            a.notify(
+                format!("A/B session {test_id} doesn't exist."),
+                MessageKind::Error,
+            );
+            return;
+        };
+        if !test.arms.iter().any(|arm| arm.arm_id == arm_id) {
+            a.notify(
+                format!("Option \"{arm_id}\" isn't part of that session."),
+                MessageKind::Error,
+            );
+            return;
+        }
+        a.active_ab = Some(ActiveAb { test_id, arm_id });
+        a.notify(
+            "Runs from now on are tagged with this A/B session.",
+            MessageKind::Info,
+        );
+    })
+}
+
+#[tauri::command]
+pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.active_ab = None;
+        a.notify(
+            "A/B tag cleared — runs won't be attributed.",
+            MessageKind::Info,
+        );
+    })
+}
+
+/// The verdict for one session, computed from the runs tagged with it.
+/// On demand (like [`get_run_detail`]) — not part of every snapshot.
+#[tauri::command]
+pub fn ab_verdict(app: State<'_, SharedApp>, test_id: String) -> Result<AbVerdict, String> {
+    let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    let test = guard
+        .ab_store
+        .load(&test_id)
+        .ok_or_else(|| format!("A/B session {test_id} doesn't exist."))?;
+    Ok(crate::ab_test::compute_verdict(&test, &guard.history))
+}

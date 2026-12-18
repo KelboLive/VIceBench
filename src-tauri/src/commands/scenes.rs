@@ -1,0 +1,455 @@
+use super::*;
+
+use tauri::{AppHandle, Manager, State};
+
+use crate::{
+    app::MessageKind,
+    input_macro::{Macro, SceneState},
+};
+
+// ── Scenes ──────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn select_scene(app: State<'_, SharedApp>, index: Option<usize>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.selected_scene = index;
+    })
+}
+
+#[tauri::command]
+pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        if index >= a.scenes.len() {
+            return;
+        }
+        let (path, _) = a.scenes[index].clone();
+        if std::fs::remove_file(&path).is_ok() {
+            // Keep the selection pointing at the SAME scene: removing an entry
+            // shifts every later scene down by one, so a selection past the
+            // deleted index must follow it down (and one that IS the deleted
+            // index clears). Without this, the highlight jumps to a different
+            // scene — or past the end of the list.
+            if a.selected_scene == Some(index) {
+                a.selected_scene = None;
+            } else if let Some(sel) = a.selected_scene
+                && sel > index
+            {
+                a.selected_scene = Some(sel - 1);
+            }
+            // A queued reference suite holds scene INDICES too, so it goes
+            // The suite queue stores scene names (not indices), so it survives
+            // the re-sort from refresh_scenes. If the deleted scene was in the
+            // queue, advance_suite_if_active will skip it and notify the user.
+            a.refresh_scenes();
+        }
+    })
+}
+
+/// Renames a saved scene: updates the stored name (the display name lives in
+/// the JSON's `name` field, not the file name), moves the `.vmacro.json` to its
+/// new file-name form, and refreshes the list. Refuses while a benchmark,
+/// replay or recording is driving the game, and when the old scene is gone or
+/// the new name is already taken. The frontend sends `{ oldName, newName }`
+/// (Tauri maps camelCase → snake_case); refusals come back as `Err` so the
+/// Scenes tab's `commit` helper surfaces them as an error toast.
+#[tauri::command]
+pub fn rename_scene(
+    app: State<'_, SharedApp>,
+    old_name: String,
+    new_name: String,
+) -> Result<AppState, String> {
+    let new_name = new_name.trim().to_string();
+    if new_name.is_empty() {
+        return Err("Name it before renaming.".to_string());
+    }
+    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    // Renaming swaps the file out from under the scene list, so don't do it
+    // while a benchmark, replay or recording is driving the game (same busy
+    // gate as the preview/start guards above).
+    if guard.active_run.is_some() || guard.input.is_playing() || guard.input.is_recording() {
+        return Err(
+            "A benchmark, replay or recording is in progress — let it finish first.".to_string(),
+        );
+    }
+    // Locate the scene by its current name; the frontend sends the name it
+    // rendered, so a stale snapshot (scene deleted elsewhere) lands here as
+    // "not found" rather than renaming the wrong file.
+    let Some(idx) = guard.scenes.iter().position(|(_, m)| m.name == old_name) else {
+        return Err("That scene is no longer in your scenes folder.".to_string());
+    };
+    let old_path = guard.scenes[idx].0.clone();
+    if !old_path.exists() {
+        return Err("That scene is no longer in your scenes folder.".to_string());
+    }
+    // Same sanitizing rules `Macro::save` uses, so the new file name can't
+    // escape the scenes folder or carry path-unsafe characters.
+    let new_stem = crate::input_macro::sanitize_filename(&new_name);
+    let new_path = guard
+        .config
+        .scenes_dir_abs()
+        .join(format!("{new_stem}.vmacro.json"));
+    if new_path.exists() {
+        return Err(format!("A scene named {new_name} already exists."));
+    }
+    // The display name is the JSON's `name` field, not the file name, so update
+    // it in place first, then move the file to its new name. Doing the content
+    // update before the rename means a failed rename leaves the file at its old
+    // path (recoverable) rather than a file at the new path still carrying the
+    // old name.
+    let mut macro_ = Macro::load(&old_path).map_err(|e| format!("{e:#}"))?;
+    macro_.name = new_name.clone();
+    let text = serde_json::to_string_pretty(&macro_).map_err(|e| e.to_string())?;
+    std::fs::write(&old_path, text).map_err(|e| format!("{e:#}"))?;
+    std::fs::rename(&old_path, &new_path).map_err(|e| format!("{e:#}"))?;
+    // A rename keeps the scene at the SAME index — the list is ordered by
+    // `created_at`, which the rename doesn't touch — so `selected_scene` and
+    // `suite_queue` stay valid and need no repair (unlike `delete_scene`).
+    guard.refresh_scenes();
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn select_template(
+    app: State<'_, SharedApp>,
+    index: Option<usize>,
+) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.selected_template = index;
+    })
+}
+
+#[tauri::command]
+pub fn save_pending_scene(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("Name it before saving.".to_string());
+    }
+    mutate(&app, |a| {
+        let Some(mut to_save) = a.pending_macro.clone() else {
+            return;
+        };
+        to_save.name = name;
+        match to_save.save(&a.config.scenes_dir_abs()) {
+            Ok(()) => {
+                a.pending_macro = None;
+                a.recording_name.clear();
+                a.refresh_scenes();
+                a.notify("Scene saved.", MessageKind::Info);
+            }
+            Err(e) => a.notify(
+                format!("Couldn't save the scene: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    })
+}
+
+#[tauri::command]
+pub fn discard_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.pending_macro = None;
+    })
+}
+
+// ── Scenes: pending-scene metadata ─────────────────────────────────────
+
+/// Stage the pending scene's category label (free text, e.g. "Driving").
+#[tauri::command]
+pub fn set_pending_category(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        if let Some(pending) = &mut a.pending_macro {
+            pending.category = name;
+        }
+    })
+}
+
+/// Stage the pending scene's starting checkpoint (free text describing where
+/// the scene must start from).
+#[tauri::command]
+pub fn set_pending_checkpoint(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        if let Some(pending) = &mut a.pending_macro {
+            pending.starting_checkpoint = name;
+        }
+    })
+}
+
+/// Stage the pending scene's required third-party tools (the frontend splits
+/// the comma-joined field and drops empties; e.g. ["Kerosene"]).
+#[tauri::command]
+pub fn set_pending_requires(
+    app: State<'_, SharedApp>,
+    mods: Vec<String>,
+) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        if let Some(pending) = &mut a.pending_macro {
+            pending.requires_mods = mods;
+        }
+    })
+}
+
+#[tauri::command]
+pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        // A pending scene waiting on a name/save would be silently overwritten
+        // by `stop_recording` (which assigns `pending_macro` outright). The UI
+        // hides the Start button while a pending exists, but the global hotkey
+        // and a stale-snapshot race can still land here — refuse instead of
+        // destroying the recording.
+        if a.pending_macro.is_some() {
+            a.notify(
+                "Finish or discard the pending scene before starting a new recording.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        // A recording already in progress would be silently thrown away —
+        // `start_recording` clears the buffer and re-stamps the start time.
+        // The UI hides the Start button while recording, but the global
+        // hotkey and a stale-snapshot race can still land here, so refuse
+        // instead of clobbering the running recording (same busy-gate style
+        // as the benchmark/replay guards above).
+        if !a.input.start_recording() {
+            a.notify(
+                "A recording is already in progress — stop it first.",
+                MessageKind::Warn,
+            );
+        }
+    })
+}
+
+#[tauri::command]
+pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        let macro_ = a.input.stop_recording(String::new());
+        if macro_.events.is_empty() {
+            a.notify(
+                "No input was captured — make sure 'coming soon' (or any window) had focus while recording.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        a.pending_macro = Some(macro_);
+        a.apply_selected_template();
+        a.notify(
+            "Recording stopped — name and save it here.",
+            MessageKind::Info,
+        );
+    })
+}
+
+#[tauri::command]
+pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        let Some(pending) = a.pending_macro.clone() else {
+            return;
+        };
+        // Re-entry guard: don't replay into a game that's already being driven
+        // by a benchmark or another preview — two player threads would inject
+        // the same keys at once.
+        if a.active_run.is_some() || a.input.is_playing() {
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        if a.monitor.is_attached() {
+            let hwnd = a
+                .monitor
+                .pid()
+                .and_then(crate::window_util::find_window_for_pid);
+            if let Err(e) = a.input.play(pending, a.config.pre_roll(), None, hwnd) {
+                a.notify(
+                    format!("Could not start the preview replay: {e:#}"),
+                    MessageKind::Error,
+                );
+                return;
+            }
+            a.notify(
+                "Replaying the recording once — watch it, then come back here to save or discard.",
+                MessageKind::Info,
+            );
+        } else {
+            a.notify(
+                "Launch 'coming soon' first — Preview replays the recording into it, same as a real run.",
+                MessageKind::Warn,
+            );
+        }
+    })
+}
+
+#[tauri::command]
+pub fn stop_preview(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.input.stop_playback();
+    })
+}
+
+#[tauri::command]
+pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    let dir = extract(&app, |a| a.config.vicehook_plugin_dir.clone())?;
+    let Some(dir) = dir else {
+        return snapshot_only(&app);
+    };
+    // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
+    let captured = crate::vicehook_plugin::get_position(&dir);
+    mutate(&app, |a| match captured {
+        Ok((x, y, z, heading)) => {
+            if let Some(pending) = &mut a.pending_macro {
+                let state = pending.scene_state.get_or_insert_with(Default::default);
+                state.x = x;
+                state.y = y;
+                state.z = z;
+                state.heading = heading;
+            }
+            a.notify("Position captured.", MessageKind::Info);
+        }
+        Err(e) => a.notify(
+            format!("Couldn't capture position: {e:#}"),
+            MessageKind::Error,
+        ),
+    })
+}
+
+#[tauri::command]
+pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    let dir = extract(&app, |a| a.config.vicehook_plugin_dir.clone())?;
+    let Some(dir) = dir else {
+        // Notify and return the snapshot in one lock acquisition.
+        return mutate(&app, |a| {
+            a.notify(
+                "Can't capture weapon — no ViceHook plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    let captured = crate::vicehook_plugin::get_weapon(&dir);
+    mutate(&app, |a| match captured {
+        Ok(hash) => {
+            if let Some(pending) = &mut a.pending_macro {
+                pending
+                    .scene_state
+                    .get_or_insert_with(Default::default)
+                    .weapon_hash = Some(hash);
+            }
+            a.notify("Weapon captured.", MessageKind::Info);
+        }
+        Err(e) => a.notify(
+            format!("Couldn't capture weapon: {e:#}"),
+            MessageKind::Error,
+        ),
+    })
+}
+
+#[tauri::command]
+pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        let Some(dir) = a.config.kerosene_addon_dir.clone() else {
+            a.notify(
+                "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        match crate::kerosene_addon_plugin::capture_vehicle(&dir) {
+            Ok(key) => {
+                if let Some(pending) = &mut a.pending_macro {
+                    pending
+                        .scene_state
+                        .get_or_insert_with(Default::default)
+                        .vehicle_model_key = Some(key);
+                }
+                a.notify("Vehicle captured.", MessageKind::Info);
+            }
+            Err(e) => a.notify(
+                format!("Couldn't capture vehicle: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    })
+}
+
+#[tauri::command]
+pub fn clear_scene_state(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        if let Some(pending) = &mut a.pending_macro {
+            pending.scene_state = None;
+        }
+    })
+}
+
+/// Edits the pending scene's captured starting state by hand (weather id,
+/// frozen weather, clear wanted level, god mode) — everything "Capture"
+/// can't read back from the game.
+#[tauri::command]
+pub fn update_scene_state(
+    app: State<'_, SharedApp>,
+    state: SceneState,
+) -> Result<AppState, String> {
+    mutate(&app, |a| match &mut a.pending_macro {
+        Some(pending) => pending.scene_state = Some(state),
+        None => a.notify(
+            "Nothing to edit — start a recording first, then set its starting state.",
+            MessageKind::Warn,
+        ),
+    })
+}
+
+/// Resolves a typed vehicle display name to its 64-bit model key via the
+/// verified catalog, so the frontend's vehicle picker can confirm a name
+/// before saving it into a scene's `vehicle_name`. Errors for unknown names
+/// or names without a verified key. The key comes back as a decimal string:
+/// it's a 64-bit value that JavaScript numbers can't hold exactly, and the
+/// frontend only needs it to confirm the name resolves (the scene stores the
+/// name and the backend re-resolves it at apply time).
+#[tauri::command]
+pub fn resolve_vehicle_name(name: String) -> Result<String, String> {
+    crate::vehicle_catalog::resolve(&name).map(|key| key.to_string())
+}
+
+// ── Scene dialogs (combined: pick + act + notify) ───────────────────────
+
+#[tauri::command]
+pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_file(app).await?;
+    let Some(path) = picked else {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    };
+    mutate(&state, |a| {
+        let path = std::path::Path::new(&path);
+        match Macro::load(path) {
+            Ok(scene) => {
+                // An empty/whitespace name would save as the hidden
+                // ".vmacro.json" (sanitize_filename of "" is "") and show up
+                // as a nameless ghost in the list — reject it like
+                // `rename_scene` rejects an empty new name.
+                if scene.name.trim().is_empty() {
+                    a.notify(
+                        "That scene file has no name — it can't be imported.",
+                        MessageKind::Error,
+                    );
+                    return;
+                }
+                let name = scene.name.clone();
+                if let Err(e) = scene.save(&a.config.scenes_dir_abs()) {
+                    a.notify(
+                        format!("Couldn't import the scene: {e:#}"),
+                        MessageKind::Error,
+                    );
+                    return;
+                }
+                a.refresh_scenes();
+                a.notify(format!("Imported scene \"{name}\"."), MessageKind::Info);
+            }
+            Err(e) => a.notify(
+                format!("Couldn't read the scene file: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    })
+}

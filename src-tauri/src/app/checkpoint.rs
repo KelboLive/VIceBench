@@ -1,0 +1,113 @@
+use super::*;
+
+use std::time::Instant;
+
+use crate::checkpoint::{CheckpointApply, resolve_checkpoint_vehicle};
+
+impl App {
+    /// Arms the "in position?" gate and returns whatever plugin I/O the start
+    /// needs, or `None` when there's no captured scene state or no plugin folder
+    /// configured (nothing to attempt). Runs under the lock; the caller does the
+    /// blocking round-trip via [`crate::checkpoint::apply_checkpoint`] and then
+    /// [`Self::checkpoint_finish`], so the lock is free while the game is set up.
+    pub fn checkpoint_prepare(&mut self) -> Option<CheckpointApply> {
+        self.checkpoint_confirm_pending = true;
+        self.scene_state_auto_apply_result = None;
+        // A fresh attempt supersedes any settle window a previous one armed.
+        self.checkpoint_settle_until = None;
+        // Start a fresh checkpoint epoch and carry it inside the apply, so a
+        // cancel landing during the unlocked plugin round-trip can invalidate
+        // it (see `checkpoint_finish`). Bumping here (not just on cancel) also
+        // makes a double-Start keep only the latest attempt's outcome: the
+        // superseded attempt carries the OLD epoch, which no longer matches.
+        self.checkpoint_gen += 1;
+        let state = self
+            .selected_scene
+            .and_then(|i| self.scenes.get(i))
+            .and_then(|(_, m)| m.scene_state.clone())?;
+        let vicehook_dir = self.config.vicehook_plugin_dir.clone();
+        let addon_dir = self.config.kerosene_addon_dir.clone();
+
+        // Resolve the scene's vehicle and pair it with the addon folder (see
+        // `resolve_checkpoint_vehicle`); the result feeds the apply below.
+        let (vehicle, vehicle_unavailable) = resolve_checkpoint_vehicle(&state, addon_dir);
+
+        // Nothing to attempt at all: no plugin folder, no vehicle, and no
+        // vehicle problem to report. (A scene that declares an unspawnable
+        // vehicle still returns `Some` so `apply_checkpoint` surfaces the
+        // explicit warning rather than silently skipping it.)
+        if vicehook_dir.is_none() && vehicle.is_none() && vehicle_unavailable.is_none() {
+            return None;
+        }
+        Some(CheckpointApply {
+            epoch: self.checkpoint_gen,
+            vicehook_dir,
+            scene_state: state,
+            vehicle,
+            vehicle_unavailable,
+        })
+    }
+
+    /// Records the outcome of the checkpoint plugin I/O. Only reached when
+    /// [`Self::checkpoint_prepare`] returned `Some`, i.e. something was
+    /// attempted. `epoch` is the one [`CheckpointApply`] carried through the
+    /// unlocked round-trip: a Cancel (or a newer Start) landing in between has
+    /// bumped [`Self::checkpoint_gen`] past it, so the result is stale — the
+    /// user backed out or superseded this attempt, and nothing is recorded.
+    pub fn checkpoint_finish(&mut self, epoch: u64, result: Result<(), String>) {
+        // The unlocked round-trip is over either way, so clear the in-flight
+        // marker first — `confirm_checkpoint` may proceed again even when this
+        // result turns out to be stale and is dropped below.
+        self.checkpoint_apply_in_flight = false;
+        if epoch != self.checkpoint_gen {
+            return;
+        }
+        // A verified landing auto-confirms: instead of leaving the manual
+        // "in position?" gate armed for a click, arm a settle window. The world
+        // streams in around the teleport during it and those samples are never
+        // scored (no `active_run` exists yet), so post-teleport asset loading
+        // can't skew the results; the telemetry thread then starts the measured
+        // run on its own once the window expires. A failed apply leaves the
+        // manual gate so the person can set the scene up by hand. Captured
+        // before the move so `result` isn't borrowed after it's stored.
+        let landed = matches!(result, Ok(()));
+        self.scene_state_auto_apply_result = Some(result);
+        if landed {
+            self.checkpoint_settle_until = Some(Instant::now() + self.config.checkpoint_settle());
+        }
+    }
+
+    /// True when a verified checkpoint's settle window has expired and the gate
+    /// is still armed — i.e. the moment the auto-confirm path should start the
+    /// measured run. The telemetry thread checks this each tick. False when no
+    /// settle is pending, the gate was already confirmed/cancelled, or the
+    /// window hasn't elapsed yet.
+    pub fn checkpoint_settle_due(&self) -> bool {
+        self.checkpoint_confirm_pending
+            && self
+                .checkpoint_settle_until
+                .is_some_and(|t| Instant::now() >= t)
+    }
+
+    /// The auto-confirm half of a checkpointed Start, driven by the telemetry
+    /// thread once the settle window expires: starts the measured run on its
+    /// own, mirroring [`crate::commands::confirm_checkpoint`]'s start path
+    /// (same re-entry guard, same suite bookkeeping). A no-op if the gate isn't
+    /// armed or a benchmark/replay is already going, so a stale tick can never
+    /// double-start.
+    pub fn settle_complete_start(&mut self) {
+        if !self.checkpoint_confirm_pending {
+            return;
+        }
+        if self.active_run.is_some() || self.input.is_playing() {
+            return;
+        }
+        self.checkpoint_settle_until = None;
+        self.checkpoint_confirm_pending = false;
+        // `start_benchmark` raises its own "Benchmark started." toast, so no
+        // separate notify here — the countdown banner disappearing and the run
+        // appearing is the feedback.
+        self.start_benchmark();
+        self.fail_suite_if_start_failed();
+    }
+}

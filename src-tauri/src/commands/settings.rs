@@ -1,0 +1,456 @@
+use super::*;
+
+use std::sync::atomic::Ordering;
+
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::{
+    app::MessageKind,
+    app_config::AppConfig,
+    runner::Runner,
+    settings_ini::{self, Values},
+};
+
+#[tauri::command]
+pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppState, String> {
+    // Set the flag and read the plugin dir under one lock, then release it so
+    // the blocking round-trip doesn't freeze telemetry (H1).
+    let dir = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        guard.set_plugin_overlay(on)
+    };
+    if let Some(dir) = dir
+        && let Err(e) = crate::vicehook_plugin::set_overlay(&dir, on)
+    {
+        let _ = mutate(&app, |a| {
+            a.notify(
+                format!("Couldn't reach ViceBenchNatives: {e:#}"),
+                MessageKind::Error,
+            )
+        });
+    }
+    snapshot_only(&app)
+}
+
+/// Opens or closes the small always-on-top HUD window. Created on demand
+/// (the old egui version showed a second viewport the same way); the HUD
+/// page listens to the same "telemetry" events as the main window.
+#[tauri::command]
+pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
+    let app = handle.state::<SharedApp>().inner().clone();
+    if HUD_TOGGLE_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+        // A toggle is already building/closing the window — this one is a
+        // no-op; return the current snapshot so the caller stays in sync.
+        let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    }
+    let _in_flight = HudToggleGuard;
+    let (enabled, hud_cfg) = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        // Self-healing: if the window was dismissed through its own ✕ (the
+        // OS title bar, which can't run a command), treat the toggle as
+        // "open" again instead of desyncing the flag from reality.
+        let exists = handle.get_webview_window("hud").is_some();
+        guard.hud_enabled = !exists;
+        (guard.hud_enabled, guard.config.hud.clone())
+    };
+    let scale = hud_cfg.scale.clamp(
+        crate::hud_config::HUD_SCALE_MIN,
+        crate::hud_config::HUD_SCALE_MAX,
+    );
+
+    if enabled {
+        if let Some(existing) = handle.get_webview_window("hud") {
+            // Re-apply the persisted geometry on re-open, in case the config
+            // changed while the window was closed.
+            apply_hud_geometry(&existing, &hud_cfg);
+            let _ = existing.show();
+            let _ = existing.set_focus();
+        } else {
+            // Creating a window on Windows deadlocks if `build()` runs on the
+            // main thread from a synchronous command (the Webview2 issue); this
+            // is an async command, so `build()` runs on the async runtime's
+            // thread instead.
+            let builder = tauri::WebviewWindowBuilder::new(
+                &handle,
+                "hud",
+                tauri::WebviewUrl::App("hud.html".into()),
+            )
+            .title("VIceBench — live")
+            // 228 tall: the stat grid grew a sixth row (RAM) alongside FPS /
+            // Frame / CPU / VRAM / Hitches, and the window is fixed-size with
+            // overflow:hidden, so it needs the extra room to avoid clipping the
+            // progress bar. Scaled by the configured factor (see
+            // `apply_hud_geometry`).
+            .inner_size(HUD_BASE_WIDTH * scale, HUD_BASE_HEIGHT * scale)
+            .resizable(false)
+            .always_on_top(true)
+            // Transparent so the configured opacity can show the game through
+            // the overlay; `no_redirection_bitmap` avoids the white flash this
+            // causes on Windows at creation.
+            .transparent(true)
+            .no_redirection_bitmap(true);
+            if let Err(e) = builder.build() {
+                // Opening failed: roll the flag back so it matches reality (no
+                // window exists) and tell the user, rather than leaving
+                // `hud_enabled = true` pointing at a window that never appeared.
+                // Rolling back (not just notifying) keeps the snapshot honest —
+                // the next toggle then retries from a clean "off" state.
+                let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+                guard.hud_enabled = false;
+                guard.notify(
+                    format!("Couldn't open the HUD window: {e}"),
+                    MessageKind::Error,
+                );
+            } else if let Some(win) = handle.get_webview_window("hud") {
+                apply_hud_geometry(&win, &hud_cfg);
+            }
+        }
+    } else if let Some(existing) = handle.get_webview_window("hud") {
+        let _ = existing.close();
+    }
+
+    let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    Ok(snapshot(&guard))
+}
+
+/// The HUD window's own close button (✕) — tells the backend so the
+/// toggle state stays in sync.
+#[tauri::command]
+pub fn hud_closed(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.hud_enabled = false;
+    })
+}
+
+// ── Game settings ───────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        let Some(path) = a.settings_path.clone() else {
+            a.notify(
+                "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        let Some(runner) = a.config.active_runner() else {
+            a.notify(
+                "Can't save game settings — pick a runner in App settings first.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        match settings_ini::save(runner, &path, &a.settings_pending) {
+            Ok(()) => {
+                a.settings_values = a.settings_pending.clone();
+                a.notify(
+                    format!(
+                        "Saved. Changes marked \u{201c}needs restart\u{201d} apply next time {} launches.",
+                        runner.display_name()
+                    ),
+                    MessageKind::Info,
+                );
+            }
+            Err(e) => a.notify(
+                format!("Couldn't save your game settings: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    })
+}
+
+/// Stage a single game-setting edit, mirroring egui's direct mutation of
+/// `settings_pending` (game_settings.rs:166-172). An empty token means
+/// "Default" — the key is removed from the pending map, so nothing is written
+/// for it on save. The token is the raw ini token (`Choice.text`), never the
+/// numeric `Choice.value`.
+///
+/// The key and token are validated against the active runner's registry at
+/// this boundary: the editor must never stage — and `save_settings` would
+/// then write — a key or value the layer wouldn't recognize (settings_ini's
+/// own docs promise exactly that). The frontend only ever sends the raw
+/// `Choice.text` from the dropdowns, so this rejects crafted calls without
+/// touching real use; refusals come back as `Err` like the other guards.
+#[tauri::command]
+pub fn set_setting_pending(
+    app: State<'_, SharedApp>,
+    key: String,
+    token: String,
+) -> Result<AppState, String> {
+    let mut refused: Option<String> = None;
+    let state = mutate(&app, |a| {
+        let Some(runner) = a.config.active_runner() else {
+            refused =
+                Some("Pick a runner in App settings before editing game settings.".to_string());
+            return;
+        };
+        let settings = settings_ini::ini_settings(runner);
+        let Some(setting) = settings.iter().find(|s| s.key == key) else {
+            refused = Some(format!("\"{key}\" isn't a setting this layer ships."));
+            return;
+        };
+        if token.is_empty() {
+            a.settings_pending.remove(&key);
+        } else if setting.choices.iter().any(|c| c.text == token) {
+            a.settings_pending.insert(key, token);
+        } else {
+            refused = Some(format!("\"{token}\" isn't one of {key}'s choices."));
+        }
+    })?;
+    match refused {
+        Some(msg) => Err(msg),
+        None => Ok(state),
+    }
+}
+
+/// "Reset to Defaults": drop every staged edit so all settings read Default.
+/// Nothing is written to the file until Save is pressed.
+#[tauri::command]
+pub fn clear_settings_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.settings_pending.clear();
+    })
+}
+
+// ── App settings ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn set_runner_pick(
+    app: State<'_, SharedApp>,
+    runner: Option<Runner>,
+) -> Result<AppState, String> {
+    // Refusing mid-run returns an Err (not a warn + Ok) so the caller knows
+    // the pick didn't apply — the frontend surfaces command-level errors as
+    // a toast. The check and the mutation share ONE lock (like
+    // `queue_reference_suite`): checking in a separate acquisition would let
+    // a concurrent Start slip a benchmark in between.
+    let mut refused: Option<String> = None;
+    let state = mutate(&app, |a| {
+        // Switching the runner re-points the monitor at a new target exe, which
+        // detaches it from whatever game is being benchmarked right now and
+        // would silently stop collecting frame data mid-run.
+        if a.active_run.is_some() || a.input.is_playing() {
+            refused = Some(
+                "A benchmark or replay is running — change the runner once it finishes."
+                    .to_string(),
+            );
+            return;
+        }
+        a.config.runner = runner;
+        a.config.autodetect_picked_root();
+        // A runner change moves the target exe, the caption marker and the
+        // settings.ini path all at once. Refresh the runner-dependent derived
+        // state right away so the Game Settings tab always reflects the layer
+        // in effect — otherwise a Save there would write the new runner's keys
+        // into the old runner's ini (cross-layer corruption). This mirrors the
+        // settings half of `save_app_config`; the persisting / re-probe / history
+        // parts stay on "Save App Settings", which is what makes the pick durable.
+        a.config.sync_target_exe_to_runner();
+        if let Some(r) = a.config.active_runner() {
+            a.monitor.set_caption_marker(r.caption_marker());
+        }
+        a.monitor.set_exe_name(a.config.target_exe.clone());
+        a.settings_path = a.config.resolve_settings_ini_path();
+        match (a.config.active_runner(), a.settings_path.as_deref()) {
+            (Some(r), Some(path)) => match settings_ini::load(r, path) {
+                Ok(values) => {
+                    a.settings_values = values;
+                    a.settings_pending = a.settings_values.clone();
+                }
+                Err(e) => {
+                    a.settings_values = Values::new();
+                    a.settings_pending = a.settings_values.clone();
+                    a.notify(
+                        format!("Couldn't read the layer's settings.ini: {e:#}"),
+                        MessageKind::Warn,
+                    );
+                }
+            },
+            _ => {
+                a.settings_values = Values::new();
+                a.settings_pending = a.settings_values.clone();
+            }
+        }
+    })?;
+    match refused {
+        Some(msg) => Err(msg),
+        None => Ok(state),
+    }
+}
+
+/// Replicates the old `apply_and_save` sequence exactly: re-resolve
+/// everything from the layer in effect, persist, and re-probe.
+#[tauri::command]
+pub fn save_app_config(
+    handle: AppHandle,
+    app: State<'_, SharedApp>,
+    config: AppConfig,
+) -> Result<AppState, String> {
+    // Probe hardware OUTSIDE the lock — `hardware::probe` enumerates every
+    // process and the DXGI adapters, which blocks (H1-class). `vram_adapter_index`
+    // isn't touched by `sanitize`/`sync_target_exe_to_runner`, so probing the
+    // incoming config's index up front is equivalent to probing the saved one.
+    let hardware = crate::hardware::probe(config.vram_adapter_index);
+    // Refusing mid-run returns an Err (not a warn + Ok): the frontend's
+    // `.then` would otherwise mark an unsaved draft as saved and drop the
+    // edits. The check and the mutation share ONE lock (like
+    // `queue_reference_suite`).
+    let mut refused: Option<String> = None;
+    let state = mutate(&app, |a| {
+        // Saving re-points the monitor at the (possibly new) target exe, which
+        // detaches it from whatever game is being benchmarked right now and
+        // would silently stop collecting frame data mid-run.
+        if a.active_run.is_some() || a.input.is_playing() {
+            refused = Some(
+                "A benchmark or replay is running — save app settings once it finishes."
+                    .to_string(),
+            );
+            return;
+        }
+        // One message slot per snapshot: collect everything that went wrong
+        // and report it once, so a warning isn't silently overwritten by the
+        // "saved" confirmation.
+        let mut warnings: Vec<String> = Vec::new();
+        a.config = config;
+        // The frontend supplies the whole config; clamp durations before they
+        // can reach `Duration::from_secs_f64` (see `AppConfig::sanitize`).
+        a.config.sanitize();
+        a.config.sync_target_exe_to_runner();
+        if let Some(runner) = a.config.active_runner() {
+            a.monitor.set_caption_marker(runner.caption_marker());
+        }
+        if let Err(e) = a.config.save() {
+            warnings.push(e);
+        }
+        if let Some(msg) = a.input.set_hotkey(a.config.recording_hotkey.as_deref()) {
+            warnings.push(msg);
+        }
+        if let Some(msg) = a.input.set_hud_hotkey(a.config.hud_hotkey.as_deref()) {
+            warnings.push(msg);
+        }
+        a.input
+            .set_mid_idle_trim_ms((a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
+        a.monitor.set_exe_name(a.config.target_exe.clone());
+        a.monitor.set_vram_adapter(a.config.vram_adapter_index);
+        a.monitor.set_presentmon(
+            a.config.presentmon_exe.clone(),
+            a.config.presentmon_template.clone(),
+        );
+        a.run_store = crate::run_record::RunStore::new(a.config.output_dir_abs());
+        a.refresh_history();
+        a.refresh_scenes();
+        a.settings_path = a.config.resolve_settings_ini_path();
+        match (a.config.active_runner(), a.settings_path.as_deref()) {
+            (Some(runner), Some(path)) => match settings_ini::load(runner, path) {
+                Ok(values) => {
+                    a.settings_values = values;
+                    a.settings_pending = a.settings_values.clone();
+                }
+                Err(e) => {
+                    a.settings_values = Values::new();
+                    a.settings_pending = a.settings_values.clone();
+                    warnings.push(format!("Couldn't read the layer's settings.ini: {e:#}"));
+                }
+            },
+            _ => {
+                a.settings_values = Values::new();
+                a.settings_pending = a.settings_values.clone();
+            }
+        }
+        a.hardware = hardware;
+        if warnings.is_empty() {
+            a.notify("App settings saved.", MessageKind::Info);
+        } else {
+            a.notify(
+                format!("App settings saved, but: {}", warnings.join(" ")),
+                MessageKind::Warn,
+            );
+        }
+    })?;
+
+    // Refused mid-run: nothing was saved, so nothing gets live-applied.
+    if let Some(msg) = refused {
+        return Err(msg);
+    }
+
+    // Live-apply the HUD overlay's appearance: geometry (size + corner) is
+    // set directly on the window; tiles/opacity travel to the HUD page via
+    // the "hud-config" event. Only while the overlay is open — a closed one
+    // reads the persisted config when it next opens.
+    if let Some(win) = handle.get_webview_window("hud") {
+        apply_hud_geometry(&win, &state.config.hud);
+        let _ = handle.emit("hud-config", &state.config.hud);
+    }
+
+    Ok(state)
+}
+
+// ── Companion plugins ────────────────────────────────────────────────────
+
+/// Local-only status for the App-settings "Companion plugins" card: where
+/// the game folder was found, and whether each plugin's `.asi` is in place.
+/// No network, so it's safe to call on every tab mount.
+#[tauri::command]
+pub fn plugin_status(
+    app: State<'_, SharedApp>,
+) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
+    extract(&app, crate::plugin_install::status)
+}
+
+/// Downloads + installs one companion plugin from the latest GitHub release
+/// into the game's mods folder, and fills in the matching plugin-dir config
+/// field. The network + file work runs off the main thread (`spawn_blocking`)
+/// so the UI keeps streaming telemetry while it's in flight.
+#[tauri::command]
+pub async fn install_companion_plugin(
+    app: State<'_, SharedApp>,
+    plugin: String,
+) -> Result<AppState, String> {
+    let plugin = crate::plugin_install::CompanionPlugin::parse(&plugin)
+        .ok_or_else(|| format!("unknown companion plugin '{plugin}'"))?;
+
+    // Busy gate + game-dir detection, both under one short lock hold.
+    let (game_dir, busy) = extract(&app, |a| {
+        (
+            crate::plugin_install::detect_game_dir(a).map(|(dir, _)| dir),
+            a.active_run.is_some() || a.input.is_playing(),
+        )
+    })?;
+    if busy {
+        return Err(
+            "A benchmark or replay is running — install companion plugins once it finishes."
+                .to_string(),
+        );
+    }
+    let Some(game_dir) = game_dir else {
+        return Err(
+            "Couldn't find 'coming soon's folder — launch it through the layer first, or set the plugin dirs by hand in Paths."
+                .to_string(),
+        );
+    };
+
+    // Network + file I/O off the main thread — the UI keeps responding.
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        crate::plugin_install::install(plugin, &game_dir)
+    })
+    .await
+    .map_err(|_| "the install task failed to start".to_string())?;
+    let outcome = outcome?;
+
+    // Apply the config fill-in under the lock, persist, notify, and hand the
+    // frontend a fresh state (its draft re-syncs from the new config).
+    mutate(&app, |a| {
+        if let Some(dir) = outcome.vicehook_plugin_dir {
+            a.config.vicehook_plugin_dir = Some(dir);
+        }
+        if let Some(dir) = outcome.kerosene_addon_dir {
+            a.config.kerosene_addon_dir = Some(dir);
+        }
+        if let Err(e) = a.config.save() {
+            a.notify(e, MessageKind::Error);
+        }
+        a.notify(outcome.message, MessageKind::Info);
+    })
+}

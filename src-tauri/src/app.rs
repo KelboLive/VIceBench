@@ -15,13 +15,17 @@ use crate::{
     ab_test::{self, AbAxis, AbTestStore, ActiveAb},
     app_config::AppConfig,
     build_identity::{self, BuildIdentity},
-    checkpoint::{CheckpointApply, resolve_checkpoint_vehicle},
+    checkpoint::CheckpointApply,
     config_snapshot, hardware, input_macro, metrics,
     metrics::{Hitch, Snapshot},
     run_record::{self, RunRecord, RunStore, Stats},
     runner::Runner,
     settings_ini,
 };
+
+mod checkpoint;
+mod onboarding;
+mod suite;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum MessageKind {
@@ -554,159 +558,6 @@ impl App {
         self.advance_suite_if_active();
     }
 
-    /// Starts all three `scene_templates::SCENE_TEMPLATES` scenes back to
-    /// back, by exact saved name, as one tracked suite — so a full
-    /// standardized performance profile is a single click instead of
-    /// three manual Start/wait/Start cycles. Does nothing (and says why)
-    /// if any of the three hasn't been recorded yet. The
-    /// `queue_reference_suite` command gates this at QUEUE time (it refuses
-    /// mid-run/mid-preview, since the advance path bypasses the Start gate);
-    /// between scenes the suite still advances normally.
-    pub fn queue_reference_suite(&mut self) {
-        let mut queue = std::collections::VecDeque::new();
-        for tpl in crate::scene_templates::SCENE_TEMPLATES {
-            // Check that the scene exists, but queue the name (not the index)
-            // so the queue survives a refresh_scenes re-sort.
-            if !self.scenes.iter().any(|(_, m)| m.name == tpl.name) {
-                self.notify(
-                    format!(
-                        "Can't start the reference suite — no saved scene named \"{}\" yet.",
-                        tpl.name
-                    ),
-                    MessageKind::Warn,
-                );
-                return;
-            }
-            queue.push_back(tpl.name.to_string());
-        }
-        self.suite_queue = queue;
-        self.suite_active = true;
-        self.advance_suite_if_active();
-    }
-
-    /// Fully aborts an in-progress suite: clears the remaining queue and
-    /// discards whatever scene is currently running, rather than saving
-    /// a run the person no longer wants. Distinct from the ordinary Stop
-    /// button, which ends only the current scene and — mid-suite — lets
-    /// the suite continue to the next one.
-    pub fn cancel_suite(&mut self) {
-        self.suite_queue.clear();
-        self.suite_active = false;
-        self.checkpoint_confirm_pending = false;
-        self.checkpoint_settle_until = None;
-        if self.active_run.is_some() {
-            self.stop_benchmark(false);
-        }
-        self.notify("Reference suite cancelled.", MessageKind::Info);
-    }
-
-    /// Advances to the next queued scene, if any — but doesn't start it
-    /// blind. If that scene declares a starting checkpoint, this arms the
-    /// same confirmation gate a manual Start uses (`checkpoint_confirm_pending`)
-    /// instead of replaying its input from wherever the previous scene
-    /// left you: between scenes is exactly when you need a moment to
-    /// reposition in Kerosene before the next recording plays back.
-    fn advance_suite_if_active(&mut self) {
-        if !self.suite_active {
-            return;
-        }
-        let Some(name) = self.suite_queue.pop_front() else {
-            self.suite_active = false;
-            self.notify(
-                "Reference suite complete — all three scenes recorded in History.",
-                MessageKind::Info,
-            );
-            return;
-        };
-        // Resolve the name to the current index (the list may have re-sorted
-        // since the suite was queued). If the scene was deleted mid-suite,
-        // skip it and try the next one.
-        let Some(i) = self.scenes.iter().position(|(_, m)| m.name == name) else {
-            self.notify(
-                format!("Scene \"{name}\" was deleted mid-suite — skipping."),
-                MessageKind::Warn,
-            );
-            self.advance_suite_if_active(); // recurse to try the next scene
-            return;
-        };
-        self.selected_scene = Some(i);
-        let needs_checkpoint = self
-            .scenes
-            .get(i)
-            .is_some_and(|(_, m)| !m.starting_checkpoint.trim().is_empty());
-        if needs_checkpoint {
-            // Split path (B-1): arm the gate and stash the plugin I/O as a
-            // plan; the telemetry thread applies it with the lock released.
-            self.pending_checkpoint_apply = self.checkpoint_prepare();
-            return;
-        }
-        self.start_benchmark();
-        self.fail_suite_if_start_failed();
-    }
-
-    /// Call right after a Start that might be mid-suite — clears the
-    /// queue if it didn't actually produce a run, so a suite doesn't spin
-    /// through its remaining scenes pointlessly after e.g. the game
-    /// process disappeared partway through.
-    pub fn fail_suite_if_start_failed(&mut self) {
-        if self.suite_active && self.active_run.is_none() {
-            self.suite_queue.clear();
-            self.suite_active = false;
-        }
-    }
-
-    /// Copies any bundled reference scenes (see
-    /// `reference-scenes/README.md`) into the user's own scenes folder,
-    /// alongside whatever they've already recorded themselves — the two
-    /// are meant to coexist, not replace one another.
-    pub fn install_reference_pack(&mut self) {
-        // Two places a bundled pack could live: next to the running exe
-        // (the convention for a packaged release — see
-        // `reference_scenes_dir_abs`) or, for anyone running straight
-        // from a repo checkout via `cargo run`, `reference-scenes` at
-        // the repo root pointed to by the layer's folder in App settings.
-        // The exe-relative one wins if both happen to exist.
-        let exe_relative = self.config.reference_scenes_dir_abs();
-        let repo_relative = self
-            .config
-            .active_root()
-            .map(|root| root.join(&self.config.reference_scenes_dir));
-        let pack_dir = if exe_relative.is_dir() {
-            exe_relative
-        } else if let Some(repo_dir) = repo_relative.filter(|d| d.is_dir()) {
-            repo_dir
-        } else {
-            exe_relative
-        };
-        match crate::scene_templates::install_reference_pack(
-            &pack_dir,
-            &self.config.scenes_dir_abs(),
-        ) {
-            Ok((0, skipped)) if skipped.is_empty() => {
-                self.notify(
-                    "No reference scenes are bundled with this build yet — see reference-scenes/README.md to add some.",
-                    MessageKind::Info,
-                );
-            }
-            Ok((installed, skipped)) => {
-                self.scenes = input_macro::Macro::list(&self.config.scenes_dir_abs());
-                let msg = if skipped.is_empty() {
-                    format!("Installed {installed} reference scene(s).")
-                } else {
-                    format!(
-                        "Installed {installed} reference scene(s); kept your own version of: {}.",
-                        skipped.join(", ")
-                    )
-                };
-                self.notify(msg, MessageKind::Info);
-            }
-            Err(e) => self.notify(
-                format!("Couldn't install the reference scene pack: {e:#}"),
-                MessageKind::Error,
-            ),
-        }
-    }
-
     /// Toggles the plugin's in-game position readout flag and hands back the
     /// plugin folder so the caller can do the (blocking) round-trip OFF the
     /// state lock — holding the lock across it would freeze telemetry (H1).
@@ -716,112 +567,6 @@ impl App {
     pub fn set_plugin_overlay(&mut self, on: bool) -> Option<PathBuf> {
         self.plugin_overlay_on = on;
         self.config.vicehook_plugin_dir.clone()
-    }
-
-    /// Arms the "in position?" gate and returns whatever plugin I/O the start
-    /// needs, or `None` when there's no captured scene state or no plugin folder
-    /// configured (nothing to attempt). Runs under the lock; the caller does the
-    /// blocking round-trip via [`crate::checkpoint::apply_checkpoint`] and then
-    /// [`Self::checkpoint_finish`], so the lock is free while the game is set up.
-    pub fn checkpoint_prepare(&mut self) -> Option<CheckpointApply> {
-        self.checkpoint_confirm_pending = true;
-        self.scene_state_auto_apply_result = None;
-        // A fresh attempt supersedes any settle window a previous one armed.
-        self.checkpoint_settle_until = None;
-        // Start a fresh checkpoint epoch and carry it inside the apply, so a
-        // cancel landing during the unlocked plugin round-trip can invalidate
-        // it (see `checkpoint_finish`). Bumping here (not just on cancel) also
-        // makes a double-Start keep only the latest attempt's outcome: the
-        // superseded attempt carries the OLD epoch, which no longer matches.
-        self.checkpoint_gen += 1;
-        let state = self
-            .selected_scene
-            .and_then(|i| self.scenes.get(i))
-            .and_then(|(_, m)| m.scene_state.clone())?;
-        let vicehook_dir = self.config.vicehook_plugin_dir.clone();
-        let addon_dir = self.config.kerosene_addon_dir.clone();
-
-        // Resolve the scene's vehicle and pair it with the addon folder (see
-        // `resolve_checkpoint_vehicle`); the result feeds the apply below.
-        let (vehicle, vehicle_unavailable) = resolve_checkpoint_vehicle(&state, addon_dir);
-
-        // Nothing to attempt at all: no plugin folder, no vehicle, and no
-        // vehicle problem to report. (A scene that declares an unspawnable
-        // vehicle still returns `Some` so `apply_checkpoint` surfaces the
-        // explicit warning rather than silently skipping it.)
-        if vicehook_dir.is_none() && vehicle.is_none() && vehicle_unavailable.is_none() {
-            return None;
-        }
-        Some(CheckpointApply {
-            epoch: self.checkpoint_gen,
-            vicehook_dir,
-            scene_state: state,
-            vehicle,
-            vehicle_unavailable,
-        })
-    }
-
-    /// Records the outcome of the checkpoint plugin I/O. Only reached when
-    /// [`Self::checkpoint_prepare`] returned `Some`, i.e. something was
-    /// attempted. `epoch` is the one [`CheckpointApply`] carried through the
-    /// unlocked round-trip: a Cancel (or a newer Start) landing in between has
-    /// bumped [`Self::checkpoint_gen`] past it, so the result is stale — the
-    /// user backed out or superseded this attempt, and nothing is recorded.
-    pub fn checkpoint_finish(&mut self, epoch: u64, result: Result<(), String>) {
-        // The unlocked round-trip is over either way, so clear the in-flight
-        // marker first — `confirm_checkpoint` may proceed again even when this
-        // result turns out to be stale and is dropped below.
-        self.checkpoint_apply_in_flight = false;
-        if epoch != self.checkpoint_gen {
-            return;
-        }
-        // A verified landing auto-confirms: instead of leaving the manual
-        // "in position?" gate armed for a click, arm a settle window. The world
-        // streams in around the teleport during it and those samples are never
-        // scored (no `active_run` exists yet), so post-teleport asset loading
-        // can't skew the results; the telemetry thread then starts the measured
-        // run on its own once the window expires. A failed apply leaves the
-        // manual gate so the person can set the scene up by hand. Captured
-        // before the move so `result` isn't borrowed after it's stored.
-        let landed = matches!(result, Ok(()));
-        self.scene_state_auto_apply_result = Some(result);
-        if landed {
-            self.checkpoint_settle_until = Some(Instant::now() + self.config.checkpoint_settle());
-        }
-    }
-
-    /// True when a verified checkpoint's settle window has expired and the gate
-    /// is still armed — i.e. the moment the auto-confirm path should start the
-    /// measured run. The telemetry thread checks this each tick. False when no
-    /// settle is pending, the gate was already confirmed/cancelled, or the
-    /// window hasn't elapsed yet.
-    pub fn checkpoint_settle_due(&self) -> bool {
-        self.checkpoint_confirm_pending
-            && self
-                .checkpoint_settle_until
-                .is_some_and(|t| Instant::now() >= t)
-    }
-
-    /// The auto-confirm half of a checkpointed Start, driven by the telemetry
-    /// thread once the settle window expires: starts the measured run on its
-    /// own, mirroring [`crate::commands::confirm_checkpoint`]'s start path
-    /// (same re-entry guard, same suite bookkeeping). A no-op if the gate isn't
-    /// armed or a benchmark/replay is already going, so a stale tick can never
-    /// double-start.
-    pub fn settle_complete_start(&mut self) {
-        if !self.checkpoint_confirm_pending {
-            return;
-        }
-        if self.active_run.is_some() || self.input.is_playing() {
-            return;
-        }
-        self.checkpoint_settle_until = None;
-        self.checkpoint_confirm_pending = false;
-        // `start_benchmark` raises its own "Benchmark started." toast, so no
-        // separate notify here — the countdown banner disappearing and the run
-        // appearing is the feedback.
-        self.start_benchmark();
-        self.fail_suite_if_start_failed();
     }
 
     /// Polls the monitor once and feeds whatever it produced into the
@@ -871,74 +616,6 @@ impl App {
                     MessageKind::Info,
                 );
             }
-        }
-    }
-
-    // ── Onboarding ──────────────────────────────────────────────────────
-    // The thin, three-step "getting started" strip: point at the layer,
-    // get a scene, run a benchmark. The frontend renders it as a banner;
-    // navigation is frontend-owned, so steps carry tab-id strings rather
-    // than a Rust enum.
-
-    /// The three steps, each with its done-flag and the tab id a click
-    /// should jump to.
-    pub fn onboarding_steps(&self) -> Vec<OnboardingStep> {
-        let layer = self
-            .config
-            .active_runner()
-            .map(|r| r.display_name())
-            .unwrap_or("'coming soon'");
-        vec![
-            OnboardingStep {
-                label: format!("Point VIceBench at your {layer} folder"),
-                done: self.config.active_root().is_some(),
-                tab: "app",
-            },
-            OnboardingStep {
-                label: "Record or install a scene".to_string(),
-                done: !self.scenes.is_empty(),
-                tab: "scenes",
-            },
-            OnboardingStep {
-                label: "Run a benchmark".to_string(),
-                done: !self.history.is_empty(),
-                tab: "dashboard",
-            },
-        ]
-    }
-
-    /// Whether the banner has anything to show — the frontend checks this
-    /// first so it never renders an empty strip once setup is done.
-    pub fn onboarding_visible(&self) -> bool {
-        !self.config.onboarding_dismissed
-    }
-
-    /// The tab the banner's "Next step" should jump to: the first
-    /// unfinished step, if any.
-    pub fn onboarding_next_tab(&self) -> Option<&'static str> {
-        self.onboarding_steps()
-            .iter()
-            .find(|s| !s.done)
-            .map(|s| s.tab)
-    }
-
-    /// Locks in a permanent dismissal the moment all three steps are done,
-    /// so the banner never flickers back on later (e.g. if history were
-    /// ever cleared). Called by the telemetry thread each tick.
-    pub fn onboarding_tick(&mut self) {
-        if !self.config.onboarding_dismissed && self.onboarding_steps().iter().all(|s| s.done) {
-            self.config.onboarding_dismissed = true;
-            if let Err(e) = self.config.save() {
-                self.notify(e, MessageKind::Error);
-            }
-        }
-    }
-
-    /// The banner's ✕: hide it for good.
-    pub fn dismiss_onboarding(&mut self) {
-        self.config.onboarding_dismissed = true;
-        if let Err(e) = self.config.save() {
-            self.notify(e, MessageKind::Error);
         }
     }
 }

@@ -1,0 +1,327 @@
+use super::*;
+
+use tauri::{AppHandle, Manager, State};
+
+use crate::{
+    app::MessageKind,
+    checkpoint::{CheckpointApply, apply_checkpoint},
+};
+
+// ── Dashboard: benchmark control ────────────────────────────────────────
+
+/// The Start button: a scene with no starting checkpoint starts right
+/// away; one that declares a checkpoint arms the "in position?" gate
+/// instead (auto-applying its captured state first, if possible).
+#[tauri::command]
+pub fn request_start_benchmark(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    // Phase 1 (locked): the re-entry guard, then decide how this start proceeds.
+    // A benchmark or replay already injecting input would be doubled by a second
+    // player thread, corrupting the run — so refuse. (The reference suite starts
+    // its next scene by calling `App::start_benchmark` directly, so it isn't
+    // subject to this gate.) A non-checkpointed scene starts right away; a
+    // checkpointed one arms the gate and, if there's a captured state, hands back
+    // the plugin I/O to run outside the lock.
+    enum Plan {
+        Busy,
+        Begin,
+        // Boxed: CheckpointApply carries a whole scene state, and the other
+        // variants are trivial; this enum is short-lived control flow, so
+        // boxing keeps it small at no real cost.
+        Checkpoint(Option<Box<CheckpointApply>>),
+    }
+    let plan = {
+        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        if guard.active_run.is_some() || guard.input.is_playing() {
+            guard.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            Plan::Busy
+        } else {
+            let checkpoint = guard
+                .selected_scene
+                .and_then(|i| guard.scenes.get(i))
+                .map(|(_, m)| m.starting_checkpoint.clone())
+                .unwrap_or_default();
+            if checkpoint.trim().is_empty() {
+                guard.start_benchmark();
+                Plan::Begin
+            } else {
+                let apply = guard.checkpoint_prepare();
+                // Mark the upcoming unlocked teleport as in-flight so a Confirm
+                // landing during the round-trip is refused instead of starting a
+                // benchmark the teleport would then corrupt mid-run.
+                if apply.is_some() {
+                    guard.checkpoint_apply_in_flight = true;
+                }
+                Plan::Checkpoint(apply.map(Box::new))
+            }
+        }
+    };
+    match plan {
+        // Phase 2 (UNLOCKED): the blocking plugin round-trip — telemetry keeps
+        // streaming and other commands stay responsive while the game is set up.
+        Plan::Checkpoint(Some(apply)) => {
+            let result = apply_checkpoint(&apply);
+            // Phase 3 (locked): record the outcome for the confirm row, but
+            // only if this attempt's epoch is still the current one (a Cancel
+            // or a newer Start during the unlocked round-trip moved it past).
+            mutate(&app, |a| a.checkpoint_finish(apply.epoch, result))
+        }
+        // Nothing further to do; phase 1 already released the lock.
+        Plan::Busy | Plan::Begin | Plan::Checkpoint(None) => snapshot_only(&app),
+    }
+}
+
+#[tauri::command]
+pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        // Same re-entry guard as `request_start_benchmark` — this is the
+        // "Yes, Start" half of a checkpointed Start (manual or mid-suite). By
+        // the time a person clicks it, the previous scene's player thread has
+        // exited, so the suite's checkpointed path still passes the gate.
+        if a.active_run.is_some() || a.input.is_playing() {
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        // Only meaningful while the "in position?" gate is actually armed — a
+        // stale or double click must not start a benchmark on its own.
+        if !a.checkpoint_confirm_pending {
+            return;
+        }
+        // The scene's captured state may still be teleporting in (the unlocked
+        // plugin round-trip). Starting now would let that teleport land mid-run
+        // and corrupt the recording — wait for it to finish first.
+        if a.checkpoint_apply_in_flight {
+            a.notify(
+                "Still setting up the scene — give it a moment, then confirm.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        a.checkpoint_confirm_pending = false;
+        // A stray confirm during a settle window starts now; drop the deadline
+        // so the telemetry thread's auto-start doesn't fire a second time.
+        a.checkpoint_settle_until = None;
+        a.start_benchmark();
+        a.fail_suite_if_start_failed();
+    })
+}
+
+#[tauri::command]
+pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        // Bump the checkpoint epoch so any in-flight attempt's `checkpoint_finish`
+        // (which runs after the unlocked plugin round-trip) sees its stamp as
+        // stale and drops the result instead of recording one for a checkpoint
+        // the user just backed out of.
+        a.checkpoint_gen += 1;
+        // A cancel landing between prepare and apply must not leave a stale
+        // plan that the telemetry thread still applies — drop it either way.
+        a.pending_checkpoint_apply = None;
+        // Backing out also cancels any settle window a verified apply armed.
+        a.checkpoint_settle_until = None;
+        if a.suite_active {
+            a.cancel_suite();
+        } else {
+            a.checkpoint_confirm_pending = false;
+        }
+    })
+}
+
+#[tauri::command]
+pub fn stop_benchmark(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.stop_benchmark(true);
+    })
+}
+
+#[tauri::command]
+pub fn queue_reference_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    // Gate at QUEUE time, like the H2 fixes: a suite queued mid-run or
+    // mid-preview would have its first scene start on top of whatever is
+    // already injecting input (the advance path bypasses the Start gate).
+    // Between scenes `active_run` is None and `is_playing()` is false, so
+    // the suite still advances normally.
+    //
+    // The busy check and the queueing happen under ONE lock: checking in a
+    // separate acquisition and queueing in another would let a concurrent
+    // Start slip a benchmark in between, and the suite's first scene would
+    // then start on top of it.
+    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    if guard.active_run.is_some() || guard.input.is_playing() {
+        return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    guard.queue_reference_suite();
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn cancel_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.cancel_suite();
+    })
+}
+
+#[tauri::command]
+pub fn set_build_label(app: State<'_, SharedApp>, label: String) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.build_label = label;
+    })
+}
+
+#[tauri::command]
+pub fn set_driver_label(app: State<'_, SharedApp>, label: String) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        a.driver_label = label;
+    })
+}
+
+/// Sets the benchmark duration (seconds) the dashboard's Duration field
+/// controls. The old UI mutated `config.benchmark_duration_s` in place via a
+/// DragValue; this is the lightweight bridge for that — it only touches this
+/// one field and persists it, unlike the full `save_app_config` sequence.
+#[tauri::command]
+pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result<AppState, String> {
+    mutate(&app, |a| {
+        // Clamp both bounds and reject non-finite values — `seconds.max(1.0)`
+        // alone lets infinity through, and a huge value would overflow
+        // `Duration::from_secs_f64`.
+        a.config.benchmark_duration_s = if seconds.is_finite() {
+            seconds.clamp(1.0, 86400.0)
+        } else {
+            120.0
+        };
+        if let Err(e) = a.config.save() {
+            a.notify(e, MessageKind::Error);
+        }
+    })
+}
+
+// ── History ─────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn delete_run(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
+    mutate(&app, |a| match a.run_store.delete(&id) {
+        Ok(()) => {
+            a.refresh_history();
+            a.notify(format!("Deleted run {id}."), MessageKind::Info);
+        }
+        Err(e) => {
+            a.notify(
+                format!("Couldn't delete the run: {e:#}"),
+                MessageKind::Error,
+            );
+        }
+    })
+}
+
+#[tauri::command]
+pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail, String> {
+    // Phase 1 (locked): find the record and clone the store handle (a
+    // PathBuf), then release — parsing a long run's samples.csv under the
+    // lock would freeze telemetry and every other command (B-3).
+    let (record, store) = extract(&app, |a| {
+        (
+            a.history.iter().find(|r| r.id == id).cloned(),
+            a.run_store.clone(),
+        )
+    })?;
+    let Some(record) = record else {
+        return Err("That run is no longer in History.".to_string());
+    };
+    // Phase 2 (UNLOCKED): CSV parsing.
+    let samples = store.load_samples(&id).map_err(|e| format!("{e:#}"))?;
+    let hitches = store.load_hitches(&id).map_err(|e| format!("{e:#}"))?;
+    Ok(RunDetail {
+        record,
+        samples,
+        hitches,
+    })
+}
+
+// ── History dialogs (combined: pick + act + notify) ─────────────────────
+
+#[tauri::command]
+pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_folder_inner(app).await?;
+    let Some(dir) = picked else {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    };
+    mutate(&state, |a| {
+        match a.run_store.import(std::path::Path::new(&dir)) {
+            Ok(id) => {
+                a.refresh_history();
+                a.notify(format!("Imported run {id}."), MessageKind::Info);
+            }
+            Err(e) => a.notify(
+                format!("Couldn't import the run: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    })
+}
+
+#[tauri::command]
+pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_folder_inner(app).await?;
+    let Some(dir) = picked else {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    };
+    mutate(&state, |a| {
+        match a.run_store.import_many(std::path::Path::new(&dir)) {
+            Ok((count, skipped)) => {
+                a.refresh_history();
+                if skipped.is_empty() {
+                    a.notify(format!("Imported {count} run(s)."), MessageKind::Info);
+                } else {
+                    let names: Vec<String> = skipped.iter().map(|(name, _)| name.clone()).collect();
+                    a.notify(
+                        format!("Imported {count} run(s); skipped: {}.", names.join(", ")),
+                        MessageKind::Info,
+                    );
+                }
+            }
+            Err(e) => a.notify(
+                format!("Couldn't import the runs: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    })
+}
+
+#[tauri::command]
+pub async fn export_all_csv_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_save_file_inner(app).await?;
+    let Some(file) = picked else {
+        let guard = state
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        return Ok(snapshot(&guard));
+    };
+    mutate(
+        &state,
+        |a| match crate::run_record::RunStore::export_all_csv(
+            &a.history,
+            std::path::Path::new(&file),
+        ) {
+            Ok(()) => a.notify(format!("Every run exported to {file}"), MessageKind::Info),
+            Err(e) => a.notify(
+                format!("Couldn't export the CSV: {e:#}"),
+                MessageKind::Error,
+            ),
+        },
+    )
+}
