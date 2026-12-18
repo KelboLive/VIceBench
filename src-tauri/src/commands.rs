@@ -49,6 +49,9 @@ pub use runs::*;
 pub use scenes::*;
 pub use settings::*;
 
+#[cfg(test)]
+mod tests;
+
 /// The shared application state, behind a mutex: every command locks it,
 /// mutates, and snapshots.
 pub type SharedApp = Arc<Mutex<App>>;

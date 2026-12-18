@@ -9,16 +9,19 @@ use crate::{
 
 // ── Scenes ──────────────────────────────────────────────────────────────
 
-#[tauri::command]
-pub fn select_scene(app: State<'_, SharedApp>, index: Option<usize>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub(crate) fn select_scene_inner(app: &SharedApp, index: Option<usize>) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.selected_scene = index;
     })
 }
 
 #[tauri::command]
-pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn select_scene(app: State<'_, SharedApp>, index: Option<usize>) -> Result<AppState, String> {
+    select_scene_inner(&app, index)
+}
+
+pub(crate) fn delete_scene_inner(app: &SharedApp, index: usize) -> Result<AppState, String> {
+    mutate(app, |a| {
         if index >= a.scenes.len() {
             return;
         }
@@ -45,6 +48,11 @@ pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState,
     })
 }
 
+#[tauri::command]
+pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
+    delete_scene_inner(&app, index)
+}
+
 /// Renames a saved scene: updates the stored name (the display name lives in
 /// the JSON's `name` field, not the file name), moves the `.vmacro.json` to its
 /// new file-name form, and refreshes the list. Refuses while a benchmark,
@@ -52,9 +60,8 @@ pub fn delete_scene(app: State<'_, SharedApp>, index: usize) -> Result<AppState,
 /// the new name is already taken. The frontend sends `{ oldName, newName }`
 /// (Tauri maps camelCase → snake_case); refusals come back as `Err` so the
 /// Scenes tab's `commit` helper surfaces them as an error toast.
-#[tauri::command]
-pub fn rename_scene(
-    app: State<'_, SharedApp>,
+pub(crate) fn rename_scene_inner(
+    app: &SharedApp,
     old_name: String,
     new_name: String,
 ) -> Result<AppState, String> {
@@ -109,22 +116,37 @@ pub fn rename_scene(
 }
 
 #[tauri::command]
-pub fn select_template(
+pub fn rename_scene(
     app: State<'_, SharedApp>,
+    old_name: String,
+    new_name: String,
+) -> Result<AppState, String> {
+    rename_scene_inner(&app, old_name, new_name)
+}
+
+pub(crate) fn select_template_inner(
+    app: &SharedApp,
     index: Option<usize>,
 ) -> Result<AppState, String> {
-    mutate(&app, |a| {
+    mutate(app, |a| {
         a.selected_template = index;
     })
 }
 
 #[tauri::command]
-pub fn save_pending_scene(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+pub fn select_template(
+    app: State<'_, SharedApp>,
+    index: Option<usize>,
+) -> Result<AppState, String> {
+    select_template_inner(&app, index)
+}
+
+pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("Name it before saving.".to_string());
     }
-    mutate(&app, |a| {
+    mutate(app, |a| {
         let Some(mut to_save) = a.pending_macro.clone() else {
             return;
         };
@@ -145,43 +167,59 @@ pub fn save_pending_scene(app: State<'_, SharedApp>, name: String) -> Result<App
 }
 
 #[tauri::command]
-pub fn discard_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn save_pending_scene(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    save_pending_scene_inner(&app, name)
+}
+
+pub(crate) fn discard_pending_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.pending_macro = None;
     })
+}
+
+#[tauri::command]
+pub fn discard_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    discard_pending_inner(&app)
 }
 
 // ── Scenes: pending-scene metadata ─────────────────────────────────────
 
 /// Stage the pending scene's category label (free text, e.g. "Driving").
-#[tauri::command]
-pub fn set_pending_category(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub(crate) fn set_pending_category_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
+    mutate(app, |a| {
         if let Some(pending) = &mut a.pending_macro {
             pending.category = name;
         }
     })
 }
 
+#[tauri::command]
+pub fn set_pending_category(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    set_pending_category_inner(&app, name)
+}
+
 /// Stage the pending scene's starting checkpoint (free text describing where
 /// the scene must start from).
-#[tauri::command]
-pub fn set_pending_checkpoint(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub(crate) fn set_pending_checkpoint_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
+    mutate(app, |a| {
         if let Some(pending) = &mut a.pending_macro {
             pending.starting_checkpoint = name;
         }
     })
 }
 
+#[tauri::command]
+pub fn set_pending_checkpoint(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    set_pending_checkpoint_inner(&app, name)
+}
+
 /// Stage the pending scene's required third-party tools (the frontend splits
 /// the comma-joined field and drops empties; e.g. ["Kerosene"]).
-#[tauri::command]
-pub fn set_pending_requires(
-    app: State<'_, SharedApp>,
+pub(crate) fn set_pending_requires_inner(
+    app: &SharedApp,
     mods: Vec<String>,
 ) -> Result<AppState, String> {
-    mutate(&app, |a| {
+    mutate(app, |a| {
         if let Some(pending) = &mut a.pending_macro {
             pending.requires_mods = mods;
         }
@@ -189,8 +227,15 @@ pub fn set_pending_requires(
 }
 
 #[tauri::command]
-pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn set_pending_requires(
+    app: State<'_, SharedApp>,
+    mods: Vec<String>,
+) -> Result<AppState, String> {
+    set_pending_requires_inner(&app, mods)
+}
+
+pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         // A pending scene waiting on a name/save would be silently overwritten
         // by `stop_recording` (which assigns `pending_macro` outright). The UI
         // hides the Start button while a pending exists, but the global hotkey
@@ -219,8 +264,12 @@ pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 #[tauri::command]
-pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    start_recording_inner(&app)
+}
+
+pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         let macro_ = a.input.stop_recording(String::new());
         if macro_.events.is_empty() {
             a.notify(
@@ -239,8 +288,12 @@ pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 #[tauri::command]
-pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    stop_recording_inner(&app)
+}
+
+pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         let Some(pending) = a.pending_macro.clone() else {
             return;
         };
@@ -280,21 +333,29 @@ pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 #[tauri::command]
-pub fn stop_preview(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    preview_pending_inner(&app)
+}
+
+pub(crate) fn stop_preview_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.input.stop_playback();
     })
 }
 
 #[tauri::command]
-pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    let dir = extract(&app, |a| a.config.vicehook_plugin_dir.clone())?;
+pub fn stop_preview(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    stop_preview_inner(&app)
+}
+
+pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
     let Some(dir) = dir else {
-        return snapshot_only(&app);
+        return snapshot_only(app);
     };
     // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
     let captured = crate::vicehook_plugin::get_position(&dir);
-    mutate(&app, |a| match captured {
+    mutate(app, |a| match captured {
         Ok((x, y, z, heading)) => {
             if let Some(pending) = &mut a.pending_macro {
                 let state = pending.scene_state.get_or_insert_with(Default::default);
@@ -313,11 +374,15 @@ pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 #[tauri::command]
-pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    let dir = extract(&app, |a| a.config.vicehook_plugin_dir.clone())?;
+pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    capture_position_inner(&app)
+}
+
+pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
     let Some(dir) = dir else {
         // Notify and return the snapshot in one lock acquisition.
-        return mutate(&app, |a| {
+        return mutate(app, |a| {
             a.notify(
                 "Can't capture weapon — no ViceHook plugin folder configured. Set one in App settings.",
                 MessageKind::Warn,
@@ -325,7 +390,7 @@ pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
         });
     };
     let captured = crate::vicehook_plugin::get_weapon(&dir);
-    mutate(&app, |a| match captured {
+    mutate(app, |a| match captured {
         Ok(hash) => {
             if let Some(pending) = &mut a.pending_macro {
                 pending
@@ -343,8 +408,12 @@ pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 #[tauri::command]
-pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    capture_weapon_inner(&app)
+}
+
+pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         let Some(dir) = a.config.kerosene_addon_dir.clone() else {
             a.notify(
                 "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.",
@@ -371,29 +440,45 @@ pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 #[tauri::command]
-pub fn clear_scene_state(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    capture_vehicle_inner(&app)
+}
+
+pub(crate) fn clear_scene_state_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         if let Some(pending) = &mut a.pending_macro {
             pending.scene_state = None;
         }
     })
 }
 
+#[tauri::command]
+pub fn clear_scene_state(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    clear_scene_state_inner(&app)
+}
+
 /// Edits the pending scene's captured starting state by hand (weather id,
 /// frozen weather, clear wanted level, god mode) — everything "Capture"
 /// can't read back from the game.
-#[tauri::command]
-pub fn update_scene_state(
-    app: State<'_, SharedApp>,
+pub(crate) fn update_scene_state_inner(
+    app: &SharedApp,
     state: SceneState,
 ) -> Result<AppState, String> {
-    mutate(&app, |a| match &mut a.pending_macro {
+    mutate(app, |a| match &mut a.pending_macro {
         Some(pending) => pending.scene_state = Some(state),
         None => a.notify(
             "Nothing to edit — start a recording first, then set its starting state.",
             MessageKind::Warn,
         ),
     })
+}
+
+#[tauri::command]
+pub fn update_scene_state(
+    app: State<'_, SharedApp>,
+    state: SceneState,
+) -> Result<AppState, String> {
+    update_scene_state_inner(&app, state)
 }
 
 /// Resolves a typed vehicle display name to its 64-bit model key via the

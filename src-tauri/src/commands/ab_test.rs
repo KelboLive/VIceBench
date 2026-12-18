@@ -12,9 +12,8 @@ use crate::{
 /// the arms, and remembers how many runs per arm the person intends to
 /// take. Pinning by hash — not just name — means a re-recorded scene with
 /// the same name doesn't silently count toward the verdict.
-#[tauri::command]
-pub fn create_ab_test(
-    app: State<'_, SharedApp>,
+pub(crate) fn create_ab_test_inner(
+    app: &SharedApp,
     scene_index: usize,
     axis: AbAxis,
     arms: Vec<AbArmInput>,
@@ -108,8 +107,20 @@ pub fn create_ab_test(
 }
 
 #[tauri::command]
-pub fn delete_ab_test(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn create_ab_test(
+    app: State<'_, SharedApp>,
+    scene_index: usize,
+    axis: AbAxis,
+    arms: Vec<AbArmInput>,
+    control_arm_id: String,
+    repetitions: u32,
+    target_setting: Option<String>,
+) -> Result<AppState, String> {
+    create_ab_test_inner(&app, scene_index, axis, arms, control_arm_id, repetitions, target_setting)
+}
+
+pub(crate) fn delete_ab_test_inner(app: &SharedApp, id: String) -> Result<AppState, String> {
+    mutate(app, |a| {
         match a.ab_store.delete(&id) {
             Ok(()) => {
                 // Runs tagged with this session keep their (now dangling) tag —
@@ -127,16 +138,20 @@ pub fn delete_ab_test(app: State<'_, SharedApp>, id: String) -> Result<AppState,
     })
 }
 
+#[tauri::command]
+pub fn delete_ab_test(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
+    delete_ab_test_inner(&app, id)
+}
+
 /// Tags runs started from now on with this session + arm. Persists across
 /// runs until cleared or the session is deleted — repetitions of the same
 /// arm accumulate without re-picking.
-#[tauri::command]
-pub fn set_active_ab(
-    app: State<'_, SharedApp>,
+pub(crate) fn set_active_ab_inner(
+    app: &SharedApp,
     test_id: String,
     arm_id: String,
 ) -> Result<AppState, String> {
-    mutate(&app, |a| {
+    mutate(app, |a| {
         let Some(test) = a.ab_store.load(&test_id) else {
             a.notify(
                 format!("A/B session {test_id} doesn't exist."),
@@ -160,8 +175,16 @@ pub fn set_active_ab(
 }
 
 #[tauri::command]
-pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn set_active_ab(
+    app: State<'_, SharedApp>,
+    test_id: String,
+    arm_id: String,
+) -> Result<AppState, String> {
+    set_active_ab_inner(&app, test_id, arm_id)
+}
+
+pub(crate) fn clear_active_ab_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.active_ab = None;
         a.notify(
             "A/B tag cleared — runs won't be attributed.",
@@ -170,14 +193,23 @@ pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
     })
 }
 
+#[tauri::command]
+pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    clear_active_ab_inner(&app)
+}
+
 /// The verdict for one session, computed from the runs tagged with it.
 /// On demand (like [`get_run_detail`]) — not part of every snapshot.
-#[tauri::command]
-pub fn ab_verdict(app: State<'_, SharedApp>, test_id: String) -> Result<AbVerdict, String> {
+pub(crate) fn ab_verdict_inner(app: &SharedApp, test_id: String) -> Result<AbVerdict, String> {
     let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
     let test = guard
         .ab_store
         .load(&test_id)
         .ok_or_else(|| format!("A/B session {test_id} doesn't exist."))?;
     Ok(crate::ab_test::compute_verdict(&test, &guard.history))
+}
+
+#[tauri::command]
+pub fn ab_verdict(app: State<'_, SharedApp>, test_id: String) -> Result<AbVerdict, String> {
+    ab_verdict_inner(&app, test_id)
 }

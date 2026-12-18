@@ -5,25 +5,37 @@ use tauri_plugin_dialog::DialogExt;
 
 // ── State ───────────────────────────────────────────────────────────────
 
-#[tauri::command]
-pub fn get_state(app: State<'_, SharedApp>) -> Result<AppState, String> {
+pub(crate) fn get_state_inner(app: &SharedApp) -> Result<AppState, String> {
     let guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
     Ok(snapshot(&guard))
 }
 
-/// The onboarding banner's ✕: hide it for good and persist the dismissal.
 #[tauri::command]
-pub fn dismiss_onboarding(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn get_state(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    get_state_inner(&app)
+}
+
+/// The onboarding banner's ✕: hide it for good and persist the dismissal.
+pub(crate) fn dismiss_onboarding_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.dismiss_onboarding();
     })
 }
 
 #[tauri::command]
-pub fn install_reference_pack(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn dismiss_onboarding(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    dismiss_onboarding_inner(&app)
+}
+
+pub(crate) fn install_reference_pack_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.install_reference_pack();
     })
+}
+
+#[tauri::command]
+pub fn install_reference_pack(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    install_reference_pack_inner(&app)
 }
 
 // ── Native dialogs ──────────────────────────────────────────────────────

@@ -12,8 +12,7 @@ use crate::{
 /// The Start button: a scene with no starting checkpoint starts right
 /// away; one that declares a checkpoint arms the "in position?" gate
 /// instead (auto-applying its captured state first, if possible).
-#[tauri::command]
-pub fn request_start_benchmark(app: State<'_, SharedApp>) -> Result<AppState, String> {
+pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState, String> {
     // Phase 1 (locked): the re-entry guard, then decide how this start proceeds.
     // A benchmark or replay already injecting input would be doubled by a second
     // player thread, corrupting the run — so refuse. (The reference suite starts
@@ -66,16 +65,20 @@ pub fn request_start_benchmark(app: State<'_, SharedApp>) -> Result<AppState, St
             // Phase 3 (locked): record the outcome for the confirm row, but
             // only if this attempt's epoch is still the current one (a Cancel
             // or a newer Start during the unlocked round-trip moved it past).
-            mutate(&app, |a| a.checkpoint_finish(apply.epoch, result))
+            mutate(app, |a| a.checkpoint_finish(apply.epoch, result))
         }
         // Nothing further to do; phase 1 already released the lock.
-        Plan::Busy | Plan::Begin | Plan::Checkpoint(None) => snapshot_only(&app),
+        Plan::Busy | Plan::Begin | Plan::Checkpoint(None) => snapshot_only(app),
     }
 }
 
 #[tauri::command]
-pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn request_start_benchmark(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    request_start_benchmark_inner(&app)
+}
+
+pub(crate) fn confirm_checkpoint_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         // Same re-entry guard as `request_start_benchmark` — this is the
         // "Yes, Start" half of a checkpointed Start (manual or mid-suite). By
         // the time a person clicks it, the previous scene's player thread has
@@ -112,8 +115,12 @@ pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String>
 }
 
 #[tauri::command]
-pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    confirm_checkpoint_inner(&app)
+}
+
+pub(crate) fn cancel_checkpoint_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         // Bump the checkpoint epoch so any in-flight attempt's `checkpoint_finish`
         // (which runs after the unlocked plugin round-trip) sees its stamp as
         // stale and drops the result instead of recording one for a checkpoint
@@ -133,14 +140,22 @@ pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> 
 }
 
 #[tauri::command]
-pub fn stop_benchmark(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    cancel_checkpoint_inner(&app)
+}
+
+pub(crate) fn stop_benchmark_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.stop_benchmark(true);
     })
 }
 
 #[tauri::command]
-pub fn queue_reference_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
+pub fn stop_benchmark(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    stop_benchmark_inner(&app)
+}
+
+pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, String> {
     // Gate at QUEUE time, like the H2 fixes: a suite queued mid-run or
     // mid-preview would have its first scene start on top of whatever is
     // already injecting input (the advance path bypasses the Start gate).
@@ -160,33 +175,49 @@ pub fn queue_reference_suite(app: State<'_, SharedApp>) -> Result<AppState, Stri
 }
 
 #[tauri::command]
-pub fn cancel_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn queue_reference_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    queue_reference_suite_inner(&app)
+}
+
+pub(crate) fn cancel_suite_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.cancel_suite();
     })
 }
 
 #[tauri::command]
-pub fn set_build_label(app: State<'_, SharedApp>, label: String) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn cancel_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    cancel_suite_inner(&app)
+}
+
+pub(crate) fn set_build_label_inner(app: &SharedApp, label: String) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.build_label = label;
     })
 }
 
 #[tauri::command]
-pub fn set_driver_label(app: State<'_, SharedApp>, label: String) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub fn set_build_label(app: State<'_, SharedApp>, label: String) -> Result<AppState, String> {
+    set_build_label_inner(&app, label)
+}
+
+pub(crate) fn set_driver_label_inner(app: &SharedApp, label: String) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.driver_label = label;
     })
+}
+
+#[tauri::command]
+pub fn set_driver_label(app: State<'_, SharedApp>, label: String) -> Result<AppState, String> {
+    set_driver_label_inner(&app, label)
 }
 
 /// Sets the benchmark duration (seconds) the dashboard's Duration field
 /// controls. The old UI mutated `config.benchmark_duration_s` in place via a
 /// DragValue; this is the lightweight bridge for that — it only touches this
 /// one field and persists it, unlike the full `save_app_config` sequence.
-#[tauri::command]
-pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub(crate) fn set_benchmark_duration_inner(app: &SharedApp, seconds: f64) -> Result<AppState, String> {
+    mutate(app, |a| {
         // Clamp both bounds and reject non-finite values — `seconds.max(1.0)`
         // alone lets infinity through, and a huge value would overflow
         // `Duration::from_secs_f64`.
@@ -201,11 +232,15 @@ pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result
     })
 }
 
+#[tauri::command]
+pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result<AppState, String> {
+    set_benchmark_duration_inner(&app, seconds)
+}
+
 // ── History ─────────────────────────────────────────────────────────────
 
-#[tauri::command]
-pub fn delete_run(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
-    mutate(&app, |a| match a.run_store.delete(&id) {
+pub(crate) fn delete_run_inner(app: &SharedApp, id: String) -> Result<AppState, String> {
+    mutate(app, |a| match a.run_store.delete(&id) {
         Ok(()) => {
             a.refresh_history();
             a.notify(format!("Deleted run {id}."), MessageKind::Info);
@@ -220,11 +255,15 @@ pub fn delete_run(app: State<'_, SharedApp>, id: String) -> Result<AppState, Str
 }
 
 #[tauri::command]
-pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail, String> {
+pub fn delete_run(app: State<'_, SharedApp>, id: String) -> Result<AppState, String> {
+    delete_run_inner(&app, id)
+}
+
+pub(crate) fn get_run_detail_inner(app: &SharedApp, id: String) -> Result<RunDetail, String> {
     // Phase 1 (locked): find the record and clone the store handle (a
     // PathBuf), then release — parsing a long run's samples.csv under the
     // lock would freeze telemetry and every other command (B-3).
-    let (record, store) = extract(&app, |a| {
+    let (record, store) = extract(app, |a| {
         (
             a.history.iter().find(|r| r.id == id).cloned(),
             a.run_store.clone(),
@@ -241,6 +280,11 @@ pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail
         samples,
         hitches,
     })
+}
+
+#[tauri::command]
+pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail, String> {
+    get_run_detail_inner(&app, id)
 }
 
 // ── History dialogs (combined: pick + act + notify) ─────────────────────

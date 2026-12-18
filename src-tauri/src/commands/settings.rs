@@ -11,8 +11,7 @@ use crate::{
     settings_ini::{self, Values},
 };
 
-#[tauri::command]
-pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppState, String> {
+pub(crate) fn set_plugin_overlay_inner(app: &SharedApp, on: bool) -> Result<AppState, String> {
     // Set the flag and read the plugin dir under one lock, then release it so
     // the blocking round-trip doesn't freeze telemetry (H1).
     let dir = {
@@ -22,14 +21,19 @@ pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppStat
     if let Some(dir) = dir
         && let Err(e) = crate::vicehook_plugin::set_overlay(&dir, on)
     {
-        let _ = mutate(&app, |a| {
+        let _ = mutate(app, |a| {
             a.notify(
                 format!("Couldn't reach ViceBenchNatives: {e:#}"),
                 MessageKind::Error,
             )
         });
     }
-    snapshot_only(&app)
+    snapshot_only(app)
+}
+
+#[tauri::command]
+pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppState, String> {
+    set_plugin_overlay_inner(&app, on)
 }
 
 /// Opens or closes the small always-on-top HUD window. Created on demand
@@ -116,18 +120,21 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
 
 /// The HUD window's own close button (✕) — tells the backend so the
 /// toggle state stays in sync.
-#[tauri::command]
-pub fn hud_closed(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub(crate) fn hud_closed_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.hud_enabled = false;
     })
 }
 
+#[tauri::command]
+pub fn hud_closed(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    hud_closed_inner(&app)
+}
+
 // ── Game settings ───────────────────────────────────────────────────────
 
-#[tauri::command]
-pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub(crate) fn save_settings_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         let Some(path) = a.settings_path.clone() else {
             a.notify(
                 "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
@@ -161,6 +168,11 @@ pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
     })
 }
 
+#[tauri::command]
+pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    save_settings_inner(&app)
+}
+
 /// Stage a single game-setting edit, mirroring egui's direct mutation of
 /// `settings_pending` (game_settings.rs:166-172). An empty token means
 /// "Default" — the key is removed from the pending map, so nothing is written
@@ -173,14 +185,13 @@ pub fn save_settings(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// own docs promise exactly that). The frontend only ever sends the raw
 /// `Choice.text` from the dropdowns, so this rejects crafted calls without
 /// touching real use; refusals come back as `Err` like the other guards.
-#[tauri::command]
-pub fn set_setting_pending(
-    app: State<'_, SharedApp>,
+pub(crate) fn set_setting_pending_inner(
+    app: &SharedApp,
     key: String,
     token: String,
 ) -> Result<AppState, String> {
     let mut refused: Option<String> = None;
-    let state = mutate(&app, |a| {
+    let state = mutate(app, |a| {
         let Some(runner) = a.config.active_runner() else {
             refused =
                 Some("Pick a runner in App settings before editing game settings.".to_string());
@@ -205,20 +216,32 @@ pub fn set_setting_pending(
     }
 }
 
+#[tauri::command]
+pub fn set_setting_pending(
+    app: State<'_, SharedApp>,
+    key: String,
+    token: String,
+) -> Result<AppState, String> {
+    set_setting_pending_inner(&app, key, token)
+}
+
 /// "Reset to Defaults": drop every staged edit so all settings read Default.
 /// Nothing is written to the file until Save is pressed.
-#[tauri::command]
-pub fn clear_settings_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    mutate(&app, |a| {
+pub(crate) fn clear_settings_pending_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
         a.settings_pending.clear();
     })
 }
 
+#[tauri::command]
+pub fn clear_settings_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    clear_settings_pending_inner(&app)
+}
+
 // ── App settings ────────────────────────────────────────────────────────
 
-#[tauri::command]
-pub fn set_runner_pick(
-    app: State<'_, SharedApp>,
+pub(crate) fn set_runner_pick_inner(
+    app: &SharedApp,
     runner: Option<Runner>,
 ) -> Result<AppState, String> {
     // Refusing mid-run returns an Err (not a warn + Ok) so the caller knows
@@ -227,7 +250,7 @@ pub fn set_runner_pick(
     // `queue_reference_suite`): checking in a separate acquisition would let
     // a concurrent Start slip a benchmark in between.
     let mut refused: Option<String> = None;
-    let state = mutate(&app, |a| {
+    let state = mutate(app, |a| {
         // Switching the runner re-points the monitor at a new target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
@@ -278,6 +301,14 @@ pub fn set_runner_pick(
         Some(msg) => Err(msg),
         None => Ok(state),
     }
+}
+
+#[tauri::command]
+pub fn set_runner_pick(
+    app: State<'_, SharedApp>,
+    runner: Option<Runner>,
+) -> Result<AppState, String> {
+    set_runner_pick_inner(&app, runner)
 }
 
 /// Replicates the old `apply_and_save` sequence exactly: re-resolve
@@ -392,11 +423,15 @@ pub fn save_app_config(
 /// Local-only status for the App-settings "Companion plugins" card: where
 /// the game folder was found, and whether each plugin's `.asi` is in place.
 /// No network, so it's safe to call on every tab mount.
+pub(crate) fn plugin_status_inner(app: &SharedApp) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
+    extract(app, crate::plugin_install::status)
+}
+
 #[tauri::command]
 pub fn plugin_status(
     app: State<'_, SharedApp>,
 ) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
-    extract(&app, crate::plugin_install::status)
+    plugin_status_inner(&app)
 }
 
 /// Downloads + installs one companion plugin from the latest GitHub release
