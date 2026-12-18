@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SOURCES, lines, headerBlock, diffLines, buildHunks, fetchUpstream, applyCopyScrub } from './vendor-sources.mjs';
+import { SOURCES, lines, headerBlock, diffLines, buildHunks, fetchUpstream, applyCopyScrub, escapeRegExp, findModuleStripStart, textOffsetAt } from './vendor-sources.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -55,6 +55,11 @@ say "'coming soon" instead of "the game") to the upstream body before the diff,
 so the scrub in the local copy never counts as drift — the same scrub
 sync-vendor.mjs re-applies when it writes.
 
+It also applies the known-deviation module strip that sync-vendor.mjs performs
+for larp_settings_registry (the vendored copy drops the upstream \`locale_tests\`
+module): the same span is stripped from the upstream body before the diff, so
+the intentionally-dropped module never counts as drift.
+
 Exit codes:
   0  every checked file is in sync with its upstream ref
   1  drift found in at least one file
@@ -96,10 +101,6 @@ function parseArgs(argv) {
     }
   }
   return opts;
-}
-
-function escapeRegExp(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // Mirrored from sync-vendor.mjs: true when `needle` is exactly the trailing
@@ -205,10 +206,29 @@ async function checkOne(name, cfg, opts) {
       );
     }
   }
+  // Apply the known-deviation module strip (cfg.stripModule — larp_settings_registry
+  // drops the upstream `locale_tests` module) to the upstream body, mirroring
+  // sync-vendor.mjs's stripModuleToEof, so the intentionally-dropped module never
+  // reads as drift. Both tools locate the strip point with the shared
+  // findModuleStripStart, so they cannot disagree about where it starts.
+  let upBodyLines = upLines.slice(upHeader.length);
+  if (cfg.stripModule) {
+    const cfgIdx = findModuleStripStart(upLines, upHeader.length, cfg.stripModule);
+    // Mirror sync-vendor.mjs's stripModuleToEof: slice the normalized upstream
+    // text at the byte offset where the #[cfg(test)] line begins, so the kept
+    // span retains the terminating newline of its last line. Re-joining a line
+    // slice would drop that newline and read as a spurious one-line drift.
+    const upLf = upText.replace(/\r\n/g, '\n');
+    upBodyLines = lines(upLf.slice(0, textOffsetAt(upLines, cfgIdx))).slice(upHeader.length);
+    console.log(
+      `  note:    known deviation: stripped mod ${cfg.stripModule} from upstream line ` +
+        `${cfgIdx + 1} to EOF before diffing (sync-vendor.mjs drops it; the vendored copy omits it)`,
+    );
+  }
   // Apply the copy-scrub deviation (commit 4fe4372) to the upstream body so
   // the "'coming soon" scrub in the local copy never counts as drift — the
   // same scrub sync-vendor.mjs re-applies when it writes.
-  const upBody = lines(applyCopyScrub(upLines.slice(upHeader.length).join('\n')));
+  const upBody = lines(applyCopyScrub(upBodyLines.join('\n')));
   const ops = diffLines(localBody, upBody);
   const { hunks, added, removed } = buildHunks(ops, localBody, upBody, 3);
 

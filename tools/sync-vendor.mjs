@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SOURCES, headerBlock, diffLines, buildHunks, fetchUpstream, applyCopyScrub } from './vendor-sources.mjs';
+import { SOURCES, headerBlock, diffLines, buildHunks, fetchUpstream, applyCopyScrub, escapeRegExp, findModuleStripStart, textOffsetAt } from './vendor-sources.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -97,43 +97,15 @@ function endsWithLines(haystack, needle) {
   return true;
 }
 
-function escapeRegExp(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 // Apply a known deviation that drops a module that runs to EOF: strip from
 // the `#[cfg(test)]` line immediately preceding `mod <module>` through EOF.
+// The strip point is located with the shared findModuleStripStart (in
+// vendor-sources.mjs) so this tool and check-vendor-sync.mjs can never
+// disagree about where the deviation starts.
 function stripModuleToEof(upLf, upLines, upHeader, moduleName) {
-  const modRe = new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?mod\\s+${escapeRegExp(moduleName)}\\b`);
-  const matches = [];
-  for (let i = upHeader.length; i < upLines.length; i++) {
-    if (modRe.test(upLines[i])) matches.push(i);
-  }
-  if (matches.length === 0) {
-    throw new Error(
-      `known-deviation marker not found: upstream has no line matching "mod ${moduleName}"; ` +
-        `update SOURCES or the deviation handling before syncing`,
-    );
-  }
-  if (matches.length > 1) {
-    throw new Error(
-      `known-deviation marker is ambiguous: found ${matches.length} lines matching "mod ${moduleName}" ` +
-        `(lines ${matches.map((i) => i + 1).join(', ')}); refusing to guess which to strip`,
-    );
-  }
-  const modIdx = matches[0];
-  const cfgIdx = modIdx - 1;
-  if (cfgIdx < upHeader.length || !/^\s*#\[cfg\(test\)\]\s*$/.test(upLines[cfgIdx])) {
-    const prev = cfgIdx >= 0 ? JSON.stringify(upLines[cfgIdx]) : '(none)';
-    throw new Error(
-      `known-deviation marker "mod ${moduleName}" found at upstream line ${modIdx + 1}, but the ` +
-        `preceding line is not #[cfg(test)] (got ${prev}); refusing to guess where to strip`,
-    );
-  }
+  const cfgIdx = findModuleStripStart(upLines, upHeader.length, moduleName);
   // Slice the normalized upstream text at the start of the #[cfg(test)] line.
-  let offset = 0;
-  for (let i = 0; i < cfgIdx; i++) offset += upLines[i].length + 1;
-  return { text: upLf.slice(0, offset), strippedFrom: cfgIdx + 1 };
+  return { text: upLf.slice(0, textOffsetAt(upLines, cfgIdx)), strippedFrom: cfgIdx + 1 };
 }
 
 // Known deviation (mirror of the locale_tests strip above): the crate-level

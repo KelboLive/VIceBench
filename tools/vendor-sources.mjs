@@ -54,6 +54,70 @@ export function headerBlock(ls) {
   return ls.slice(0, n);
 }
 
+// Escape a string for safe interpolation into a RegExp.
+export function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// ---------------------------------------------------------------------------
+// Known deviation: a module that runs to EOF is dropped from the vendored copy
+// (larp_settings_registry drops the upstream `locale_tests` module — see the
+// file header). sync-vendor.mjs strips that span from the upstream body when it
+// reconstructs the file; check-vendor-sync.mjs must strip the SAME span from the
+// upstream body before diffing, or the intentionally-dropped module reads as
+// drift. Both tools locate the strip point with this shared helper so they can
+// never disagree about where the deviation starts (that disagreement is exactly
+// the bug this helper exists to prevent).
+//
+// Returns the 0-based index of the `#[cfg(test)]` line immediately preceding
+// `mod <moduleName>`, searching only the body (from `headerLen` onward). Throws
+// when the marker is missing, ambiguous, or not preceded by `#[cfg(test)]` —
+// the same strictness sync-vendor.mjs applies, so a restructured upstream fails
+// loudly in both tools instead of silently mis-stripping.
+// ---------------------------------------------------------------------------
+export function findModuleStripStart(lines, headerLen, moduleName) {
+  const modRe = new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?mod\\s+${escapeRegExp(moduleName)}\\b`);
+  const matches = [];
+  for (let i = headerLen; i < lines.length; i++) {
+    if (modRe.test(lines[i])) matches.push(i);
+  }
+  if (matches.length === 0) {
+    throw new Error(
+      `known-deviation marker not found: no line matching "mod ${moduleName}"; ` +
+        `update SOURCES or the deviation handling`,
+    );
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `known-deviation marker is ambiguous: found ${matches.length} lines matching "mod ${moduleName}" ` +
+        `(lines ${matches.map((i) => i + 1).join(', ')}); refusing to guess which to strip`,
+    );
+  }
+  const modIdx = matches[0];
+  const cfgIdx = modIdx - 1;
+  if (cfgIdx < headerLen || !/^\s*#\[cfg\(test\)\]\s*$/.test(lines[cfgIdx])) {
+    const prev = cfgIdx >= 0 ? JSON.stringify(lines[cfgIdx]) : '(none)';
+    throw new Error(
+      `known-deviation marker "mod ${moduleName}" found at line ${modIdx + 1}, but the ` +
+        `preceding line is not #[cfg(test)] (got ${prev}); refusing to guess where to strip`,
+    );
+  }
+  return cfgIdx;
+}
+
+// Byte offset in the LF-normalized upstream text where the line at 0-based
+// index `idx` begins: each preceding line contributes its length plus one
+// newline. Shared so sync-vendor.mjs and check-vendor-sync.mjs slice the SAME
+// byte span when they strip a known-deviation module, and can never disagree
+// about where the stripped span ends (a line-array slice re-joined with '\n'
+// drops the terminating newline of the last kept line; slicing the text does
+// not — that mismatch read as a spurious one-line drift).
+export function textOffsetAt(lines, idx) {
+  let offset = 0;
+  for (let i = 0; i < idx; i++) offset += lines[i].length + 1;
+  return offset;
+}
+
 // ---------------------------------------------------------------------------
 // Copy scrub (known deviation, commit 4fe4372): user-facing strings say
 // "'coming soon" instead of "the game". The scrub touches only non-comment
