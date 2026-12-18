@@ -24,31 +24,36 @@ pub fn select_scene(app: State<'_, SharedApp>, index: Option<usize>) -> Result<A
 }
 
 pub(crate) fn delete_scene_inner(app: &SharedApp, index: usize) -> Result<AppState, String> {
-    mutate(app, |a| {
-        if index >= a.scenes.len() {
-            return;
-        }
-        let (path, _) = a.scenes[index].clone();
-        if std::fs::remove_file(&path).is_ok() {
-            // Keep the selection pointing at the SAME scene: removing an entry
-            // shifts every later scene down by one, so a selection past the
-            // deleted index must follow it down (and one that IS the deleted
-            // index clears). Without this, the highlight jumps to a different
-            // scene — or past the end of the list.
-            if a.selected_scene == Some(index) {
-                a.selected_scene = None;
-            } else if let Some(sel) = a.selected_scene
-                && sel > index
-            {
-                a.selected_scene = Some(sel - 1);
-            }
-            // A queued reference suite holds scene INDICES too, so it goes
-            // The suite queue stores scene names (not indices), so it survives
-            // the re-sort from refresh_scenes. If the deleted scene was in the
-            // queue, advance_suite_if_active will skip it and notify the user.
-            a.refresh_scenes();
-        }
-    })
+    let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+    // A stale snapshot's index (scene deleted elsewhere) lands here as a silent
+    // no-op rather than an error — the frontend just re-renders the unchanged
+    // list. (Pinned by the demo-parity contract.)
+    if index >= guard.scenes.len() {
+        return Ok(snapshot(&guard));
+    }
+    let (path, _) = guard.scenes[index].clone();
+    // Report a failed delete instead of silently doing nothing: if the file
+    // can't be removed (locked, permissions, gone), the scene stays in the list
+    // and the user hears why, rather than the click appearing to work.
+    std::fs::remove_file(&path).map_err(|e| format!("Couldn't delete the scene file: {e}"))?;
+    // Keep the selection pointing at the SAME scene: removing an entry
+    // shifts every later scene down by one, so a selection past the
+    // deleted index must follow it down (and one that IS the deleted
+    // index clears). Without this, the highlight jumps to a different
+    // scene — or past the end of the list.
+    if guard.selected_scene == Some(index) {
+        guard.selected_scene = None;
+    } else if let Some(sel) = guard.selected_scene
+        && sel > index
+    {
+        guard.selected_scene = Some(sel - 1);
+    }
+    // A queued reference suite holds scene INDICES too, so it goes
+    // The suite queue stores scene names (not indices), so it survives
+    // the re-sort from refresh_scenes. If the deleted scene was in the
+    // queue, advance_suite_if_active will skip it and notify the user.
+    guard.refresh_scenes();
+    Ok(snapshot(&guard))
 }
 
 #[tauri::command]

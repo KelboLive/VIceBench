@@ -99,6 +99,46 @@ fn select_template_moves_the_selection() {
     assert_eq!(app.lock().unwrap().selected_template, Some(1));
 }
 
+// ── Scene deletion ───────────────────────────────────────────────────────
+
+#[test]
+fn delete_scene_out_of_range_is_a_silent_noop() {
+    let app = hermetic_app();
+    // A stale snapshot's index (scene deleted elsewhere) must not error and must
+    // not change the list — the frontend just re-renders. (Pinned by the
+    // demo-parity contract.)
+    let state = delete_scene_inner(&app, 5).unwrap();
+    assert!(state.scenes.is_empty());
+    assert!(app.lock().unwrap().scenes.is_empty());
+}
+
+#[test]
+fn delete_scene_reports_a_failed_file_removal() {
+    let app = hermetic_app();
+    // A scene whose file is gone: the removal fails, so the command must report
+    // it rather than silently doing nothing (the old `is_ok()` swallow).
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::from("no/such/scene.vmacro.json"),
+        crate::input_macro::Macro {
+            name: "Ghost".to_string(),
+            created_at: String::new(),
+            duration_ms: 0,
+            events: vec![],
+            scene_state: None,
+            starting_checkpoint: String::new(),
+            requires_mods: vec![],
+            category: String::new(),
+        },
+    ));
+    let err = match delete_scene_inner(&app, 0) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a failed delete to report an error"),
+    };
+    assert!(err.contains("Couldn't delete"), "unexpected error: {err}");
+    // The scene stays in the list since its file was never removed.
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
 // ── Read-only snapshot ───────────────────────────────────────────────────
 
 #[test]
