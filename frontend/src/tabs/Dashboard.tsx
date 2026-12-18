@@ -8,7 +8,7 @@
  */
 import { useCallback, useRef, useState, type ReactElement } from 'react';
 import { api, type AppState } from '../lib/api';
-import { fmtMmSs } from '../lib/format';
+import { fmtMmSs, mbToGb } from '../lib/format';
 import { useStore } from '../state';
 import { SparkToggle } from '../components/SparkToggle';
 import { StatTile } from '../components/StatTile';
@@ -503,7 +503,7 @@ export function Dashboard(): ReactElement | null {
         />
         <StatTile
           label="VRAM"
-          value={latest === null ? '—' : (latest.vram_used_mb / 1024).toFixed(1)}
+          value={latest === null ? '—' : mbToGb(latest.vram_used_mb).toFixed(1)}
           unit="GB"
           data={vramSeries}
           mode={sparkMode}
@@ -511,7 +511,7 @@ export function Dashboard(): ReactElement | null {
         />
         <StatTile
           label="RAM"
-          value={latest === null ? '—' : (latest.ram_system_used_mb / 1024).toFixed(1)}
+          value={latest === null ? '—' : mbToGb(latest.ram_system_used_mb).toFixed(1)}
           unit="GB"
           data={ramSeries}
           mode={sparkMode}

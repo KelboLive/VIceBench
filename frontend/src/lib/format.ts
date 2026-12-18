@@ -35,7 +35,7 @@ export function fmtMmSs(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-/** Milliseconds to whole GB with one decimal (VRAM/RAM tiles). */
+/** Megabytes to GB with one decimal (VRAM/RAM tiles). */
 export function mbToGb(mb: number): number {
   return mb / 1024;
 }
