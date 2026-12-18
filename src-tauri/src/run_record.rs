@@ -197,6 +197,20 @@ pub struct RunRecord {
     pub stats: Stats,
 }
 
+/// Writes `bytes` to `path` so a crash mid-write can never leave a truncated
+/// file behind: the payload lands in a sibling `.tmp` first, then one atomic
+/// rename moves it into place. `run.json` is what History reads to rebuild the
+/// run list, so a half-written one would silently drop a finished run — the
+/// temp-then-rename keeps the previous file intact until the new one is whole.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut tmp_os = path.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp = PathBuf::from(tmp_os);
+    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))?;
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct RunStore {
     root: PathBuf,
@@ -227,7 +241,10 @@ impl RunStore {
         let dir = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
-        std::fs::write(dir.join("run.json"), serde_json::to_string_pretty(record)?)?;
+        write_atomic(
+            &dir.join("run.json"),
+            serde_json::to_string_pretty(record)?.as_bytes(),
+        )?;
 
         let mut samples_csv = csv::Writer::from_path(dir.join("samples.csv"))?;
         for s in samples {
@@ -306,9 +323,9 @@ impl RunStore {
         }
         let dest = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dest)?;
-        std::fs::write(
-            dest.join("run.json"),
-            serde_json::to_string_pretty(&record)?,
+        write_atomic(
+            &dest.join("run.json"),
+            serde_json::to_string_pretty(&record)?.as_bytes(),
         )?;
         for file in ["samples.csv", "hitches.csv"] {
             let from = src_dir.join(file);
@@ -554,7 +571,11 @@ fn is_reserved_device_name(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::{RunRecord, Stats, build_run_id, make_run_id, run_id_slug, validate_run_id};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::{
+        RunRecord, RunStore, Stats, build_run_id, make_run_id, run_id_slug, validate_run_id,
+    };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
     use crate::metrics::{FrameSourceKind, Snapshot};
@@ -662,6 +683,40 @@ mod tests {
         assert_eq!(back.settings_snapshot, record.settings_snapshot);
         assert_eq!(back.ab_test_id, record.ab_test_id);
         assert_eq!(back.arm_id, record.arm_id);
+    }
+
+    /// `save` must land `run.json` via temp-then-rename: the file is whole
+    /// or absent, and no `.tmp` sibling is left behind. Re-saving the same
+    /// id (an overwrite) must also succeed — the rename replaces the old
+    /// file rather than failing on an existing target.
+    #[test]
+    fn run_store_save_writes_atomically_and_leaves_no_temp_file() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-atomic-{}-{n}", std::process::id()));
+        let store = RunStore::new(root.clone());
+
+        let record = sample_record();
+        let dir = store.save(&record, &[], &[]).unwrap();
+        let run_json = dir.join("run.json");
+        assert!(run_json.exists(), "run.json should exist after save");
+        let back: RunRecord =
+            serde_json::from_str(&std::fs::read_to_string(&run_json).unwrap()).unwrap();
+        assert_eq!(back.id, record.id);
+
+        // No `.tmp` sibling may survive a successful save.
+        assert!(
+            !dir.join("run.json.tmp").exists(),
+            "temp file must be renamed away, not left behind"
+        );
+
+        // Overwrite the same id: rename must replace, not error.
+        let dir2 = store.save(&record, &[], &[]).unwrap();
+        assert_eq!(dir, dir2);
+        assert!(run_json.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A run.json saved before `scene_macro_hash` / `runner` existed omits
