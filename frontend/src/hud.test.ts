@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RunStatus, Snapshot } from './lib/api';
-import { tileRender } from './hud';
+import { DEFAULT_HUD, HUD_BASE_HEIGHT, HUD_BASE_WIDTH, tileRender } from './hud';
 
 function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -35,6 +35,34 @@ function runStatus(overrides: Partial<RunStatus> = {}): RunStatus {
     ...overrides,
   };
 }
+
+describe('hand-mirrored HUD constants — backend parity guard', () => {
+  // These mirror backend constants BY HAND. The backend values live in
+  // src-tauri/src/commands.rs (HUD_BASE_WIDTH / HUD_BASE_HEIGHT) and
+  // src-tauri/src/hud_config.rs (HudConfig::default()). If a backend change
+  // requires a mirror update, update both sides deliberately and update these
+  // pins in the same review — an unreviewed change to the mirror fails here.
+  it('HUD_BASE_WIDTH / HUD_BASE_HEIGHT match commands.rs', () => {
+    expect(HUD_BASE_WIDTH).toBe(220);
+    expect(HUD_BASE_HEIGHT).toBe(228);
+  });
+
+  it('DEFAULT_HUD matches HudConfig::default() in hud_config.rs', () => {
+    expect(DEFAULT_HUD).toEqual({
+      corner: 'TopLeft',
+      opacity: 1,
+      scale: 1,
+      tiles: [
+        { id: 'Fps', visible: true },
+        { id: 'Frame', visible: true },
+        { id: 'Cpu', visible: true },
+        { id: 'Vram', visible: true },
+        { id: 'Ram', visible: true },
+        { id: 'Hitches', visible: true },
+      ],
+    });
+  });
+});
 
 describe('tileRender with no data (null latest/run)', () => {
   it('every tile falls back to zero', () => {

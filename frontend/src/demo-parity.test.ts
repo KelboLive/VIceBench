@@ -685,14 +685,14 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
   });
 });
 
-describe('demo default branch — unmatched commands are harmless no-ops', () => {
+describe('demo unmatched commands — inert passthroughs are explicit, unknown commands throw', () => {
   it('plugin:opener|open_url resolves to AppState and changes nothing', async () => {
     // DonateLink.tsx (the donate button) fires openUrl(...) fire-and-forget.
     // The plugin-opener package invokes 'plugin:opener|open_url' through the
-    // same __TAURI_INTERNALS__ the demo installs, and handleInvoke's default
-    // branch answers with the current AppState — resolving (never rejecting)
-    // and mutating nothing. Pinned so the demo can't grow a throwing stub for
-    // it and break the button in demo mode.
+    // same __TAURI_INTERNALS__ the demo installs, and handleInvoke's explicit
+    // passthrough case answers with the current AppState — resolving (never
+    // rejecting) and mutating nothing. Pinned so the demo can't grow a
+    // throwing stub for it and break the button in demo mode.
     const before = await invoke()('get_state');
     const result = await invoke()('plugin:opener|open_url', {
       url: 'https://buymeacoffee.com/kelbolive',
@@ -715,11 +715,20 @@ describe('demo default branch — unmatched commands are harmless no-ops', () =>
     expect(after.config.benchmark_duration_s).toBe(before.config.benchmark_duration_s);
   });
 
-  it('any unmatched command returns the current AppState', async () => {
+  it('install_companion_plugin is an explicit inert no-op returning AppState', async () => {
     // install_companion_plugin is a real backend command the demo doesn't
-    // implement (noted at its plugin_status handler) — it falls through the
-    // same default branch: an inert mutation that answers with the snapshot.
+    // implement (noted at its plugin_status handler) — handled by an explicit
+    // case: an inert mutation that answers with the snapshot.
     const result = await invoke()('install_companion_plugin');
     expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
+  });
+
+  it('an unmirrored command throws instead of silently succeeding', async () => {
+    // The default branch rejects with a descriptive error, so a command the
+    // demo doesn't mirror surfaces loudly (error toast) instead of looking
+    // like success.
+    await expect(invoke()('some_command_the_demo_does_not_mirror')).rejects.toThrow(
+      "demo: unmirrored command 'some_command_the_demo_does_not_mirror'",
+    );
   });
 });

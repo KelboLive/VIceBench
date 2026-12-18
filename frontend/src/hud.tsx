@@ -16,13 +16,16 @@ import './hud.css'
 
 /** Base layout size (logical px) — must match the backend's HUD_BASE_* in
  * commands.rs; the window is resized to `base × scale` and this content is
- * CSS-scaled to match, so the two stay in lockstep. */
-const HUD_BASE_WIDTH = 220
-const HUD_BASE_HEIGHT = 228
+ * CSS-scaled to match, so the two stay in lockstep. Exported and pinned by
+ * hud.test.ts: these are a hand-mirrored copy of backend constants, so any
+ * change here must be deliberate and reviewed on both sides. */
+export const HUD_BASE_WIDTH = 220
+export const HUD_BASE_HEIGHT = 228
 
 /** Fallback appearance used until the first config lands (a fresh config or
- * a `hud-config` event). Mirrors `HudConfig::default()` in app.rs. */
-const DEFAULT_HUD: HudConfig = {
+ * a `hud-config` event). Mirrors `HudConfig::default()` in hud_config.rs —
+ * exported and pinned by hud.test.ts (hand-mirrored backend constant). */
+export const DEFAULT_HUD: HudConfig = {
   corner: 'TopLeft',
   opacity: 1,
   scale: 1,

@@ -416,7 +416,7 @@ export function AppSettings() {
       })
       .catch(err => {
         console.error('save_app_config failed', err);
-        pushToast(err.message ?? 'Could not save app settings.', 'Error');
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
       })
       .finally(() => {
         busyRef.current = false;

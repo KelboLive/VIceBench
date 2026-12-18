@@ -5,6 +5,7 @@
  * time, so the mockup's `.view` show/hide is not needed.
  */
 import { StoreProvider, useStore, type TabId } from './state';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingBanner } from './components/OnboardingBanner';
 import { RunnerPicker } from './components/RunnerPicker';
 import { SetupHint } from './components/SetupHint';
@@ -117,12 +118,16 @@ function Shell() {
             </button>
           </div>
         )}
-        {tab === 'dashboard' && <Dashboard />}
-        {tab === 'scenes' && <Scenes />}
-        {tab === 'history' && <History />}
-        {tab === 'ab' && <AbTest />}
-        {tab === 'game' && <GameSettings />}
-        {tab === 'app' && <AppSettings />}
+        {/* A render throw in any tab lands here instead of blanking the whole
+            webview — the boundary shows an error panel with a reset button. */}
+        <ErrorBoundary>
+          {tab === 'dashboard' && <Dashboard />}
+          {tab === 'scenes' && <Scenes />}
+          {tab === 'history' && <History />}
+          {tab === 'ab' && <AbTest />}
+          {tab === 'game' && <GameSettings />}
+          {tab === 'app' && <AppSettings />}
+        </ErrorBoundary>
       </main>
       <Toasts />
     </>

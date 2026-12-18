@@ -212,10 +212,12 @@ export function unregisterCallback(id: number): void {
  *   refusals of Start/preview/queue, "pick a scene first"). The frontend
  *   surfaces both as toasts, so the user-visible text matches either way.
  * - Every guard the demo implements is pinned by frontend/src/demo-parity.test.ts.
- * - The default branch answers unmatched commands (plugin passthroughs like
- *   `plugin:opener|open_url`, backend commands the demo doesn't mirror such as
- *   `install_companion_plugin`) with the current AppState — an inert mutation,
- *   never a throw.
+ * - The default branch throws for commands the demo doesn't mirror, so an
+ *   unmirrored command surfaces loudly (a rejected promise → an error toast)
+ *   instead of silently looking like success. The deliberate inert
+ *   passthroughs — plugin commands and backend commands the demo answers
+ *   with the current AppState — are explicit cases, pinned by
+ *   frontend/src/demo-parity.test.ts.
  *
  * Known divergences (deliberate; documented at each handler):
  * - set_active_ab throws on an unknown session/arm; the backend notifies
@@ -242,8 +244,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       return 'C:\\Program Files\\PresentMon\\PresentMon.exe';
     case 'plugin_status':
       // Demo: one plugin installed, one not — exercises both pill states.
-      // `install_companion_plugin` falls through to the default branch (an
-      // inert mutation).
+      // `install_companion_plugin` is an explicit inert case below.
       return {
         game_dir: 'C:\\Games\\OpenWorld',
         game_dir_source: 'running process',
@@ -780,10 +781,29 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
       }
       return buildState();
-    default:
-      // Every other command returns the current AppState, like the real
-      // surface does for mutations.
+    // ── Deliberate inert passthroughs ──────────────────────────────────
+    // These commands are NOT mirrored, but the demo answers them with the
+    // current state on purpose — pinned by demo-parity.test.ts. They're
+    // explicit cases so the throwing default branch can't swallow them.
+    case 'plugin:opener|open_url':
+      // Plugin passthrough: the donate button fires openUrl(...)
+      // fire-and-forget through the same __TAURI_INTERNALS__ the demo
+      // installs. The demo has no browser to open — resolve with the current
+      // state, mutate nothing, never reject (a throw would break the button
+      // in demo mode).
       return buildState();
+    case 'install_companion_plugin':
+      // A real backend command the demo doesn't implement (noted at the
+      // plugin_status handler): an inert mutation that answers with the
+      // snapshot, like the real surface does for mutations.
+      return buildState();
+
+    default:
+      // Anything else is unmirrored: throw instead of silently answering
+      // with the current state, so a command the demo doesn't implement
+      // surfaces loudly (rejected promise → error toast) rather than looking
+      // like success.
+      throw new Error(`demo: unmirrored command '${cmd}'`);
   }
 }
 
