@@ -77,4 +77,36 @@ describe('StatTile sparkline slot', () => {
     rerender(<StatTile label="FPS" value="59.9" data={[58, 60, 59]} mode="dots" />);
     expect(document.querySelector('svg')).toBeInTheDocument();
   });
+
+  it('observes the wrapper once and never tears it down on a new data array', () => {
+    // jsdom has no ResizeObserver of its own, so the component's measurement
+    // effect is otherwise unreachable in tests — stub one that counts
+    // construction/disconnect, standing in for live telemetry re-renders
+    // (a fresh `data` array ~10x/sec).
+    let constructed = 0;
+    let disconnected = 0;
+    class FakeResizeObserver {
+      constructor() {
+        constructed++;
+      }
+      observe() {}
+      disconnect() {
+        disconnected++;
+      }
+    }
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const { rerender } = render(<StatTile label="FPS" value="59.9" data={[1, 2, 3]} />);
+      expect(constructed).toBe(1);
+      // A live telemetry batch hands a brand-new array reference every tick,
+      // same or different values — the observer must survive all of them.
+      rerender(<StatTile label="FPS" value="60.1" data={[2, 3, 4]} />);
+      rerender(<StatTile label="FPS" value="61.0" data={[3, 4, 5]} />);
+      expect(constructed).toBe(1);
+      expect(disconnected).toBe(0);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
 });

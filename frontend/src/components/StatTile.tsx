@@ -70,7 +70,12 @@ export const StatTile = memo(function StatTile({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [data]);
+    // Mount-once: this only tracks the wrapper's own size (window resize),
+    // never the data — a `[data]` dependency would tear down and recreate the
+    // observer on every live telemetry batch (new array reference ~10x/sec)
+    // for no benefit, since ResizeObserver already reacts to size changes on
+    // its own.
+  }, []);
 
   return (
     <div className="tile" title={title}>
