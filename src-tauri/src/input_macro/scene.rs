@@ -1,0 +1,350 @@
+use anyhow::{Context, Result};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum MacroEventKind {
+    KeyDown(String),
+    KeyUp(String),
+    MouseMove { x: f64, y: f64 },
+    MouseDown(String),
+    MouseUp(String),
+    Wheel { dx: i64, dy: i64 },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TimedEvent {
+    pub t_ms: u64,
+    pub kind: MacroEventKind,
+}
+
+/// `vehicle_model_key` is a 64-bit hash, but the Tauri wire deserializes
+/// numbers into JavaScript's `number` (an IEEE-754 double), which only
+/// represents integers up to 2^53 exactly. A key like `0x96F79E5E3405B7E9`
+/// would silently lose its low bits crossing that boundary and spawn the
+/// wrong vehicle, so the key crosses the wire — and is written to disk — as a
+/// decimal string. Deserialization still accepts a plain integer, so
+/// `.vmacro.json` scenes recorded before this change keep loading.
+fn serialize_vehicle_model_key<S: Serializer>(
+    key: &Option<u64>,
+    ser: S,
+) -> Result<S::Ok, S::Error> {
+    match key {
+        Some(k) => ser.serialize_str(&k.to_string()),
+        None => ser.serialize_none(),
+    }
+}
+
+/// Accepts either encoding of `vehicle_model_key`: a decimal string (what we
+/// now write, so the 64-bit value survives JavaScript untouched) or a plain
+/// integer (what older `.vmacro.json` scenes and the wire hold).
+struct VehicleKeyVisitor;
+
+impl serde::de::Visitor<'_> for VehicleKeyVisitor {
+    type Value = Option<u64>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a vehicle model key: a decimal string or an integer")
+    }
+
+    // New format: a decimal string, so no precision is lost in JS.
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+        v.trim().parse::<u64>().map(Some).map_err(E::custom)
+    }
+
+    // Old format (and any plain integer): a u64/i64 on disk or the wire.
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(Some(v))
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+        u64::try_from(v).map(Some).map_err(E::custom)
+    }
+
+    fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+}
+
+fn deserialize_vehicle_model_key<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    deserializer.deserialize_any(VehicleKeyVisitor)
+}
+
+/// What used to be a manual "teleport here, set this weather, clear your
+/// stars" checklist before a scene's recorded input could start making
+/// sense, captured once and reapplied automatically by the
+/// `vicehook-plugin` companion plugin. Optional and additive: a scene with
+/// none of this still works exactly as it always has, just with the old
+/// manual "in position?" confirmation instead of an automatic one.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SceneState {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub heading: f32,
+    /// A weather type id from the game's own weather list (e.g. `"am_clear"`,
+    /// `"am_rain"`) -- empty leaves the current weather alone.
+    pub weather: String,
+    pub weather_frozen: bool,
+    pub clear_wanted_level: bool,
+    /// The 64-bit model key of a vehicle to spawn at (x, y, z, heading)
+    /// before the recorded input plays, captured from Kerosene's own
+    /// `KEROSENE_EVENT_ENTITY_SPAWNED` the moment you spawn one with its
+    /// Vehicle Spawner -- not a name, since there's no reliable way to turn
+    /// a model key back into one; `None` spawns nothing. Encoded as a decimal
+    /// string on the wire and on disk (see [`serialize_vehicle_model_key`]) so
+    /// the 64-bit value survives the trip through JavaScript untouched.
+    #[serde(
+        default,
+        serialize_with = "serialize_vehicle_model_key",
+        deserialize_with = "deserialize_vehicle_model_key"
+    )]
+    pub vehicle_model_key: Option<u64>,
+    /// The vehicle's display name, when the scene author picked one by name.
+    /// This is the authoring alternative to a captured [`Self::vehicle_model_key`]:
+    /// a name-only scene leaves the key `None` and the backend resolves it
+    /// through the verified catalog at apply time (see `apply_checkpoint`), so
+    /// the raw key never has to cross the wire for a name-authored vehicle.
+    /// `None` when the scene captured a key directly or has no vehicle.
+    #[serde(default)]
+    pub vehicle_name: Option<String>,
+    /// The 32-bit hash of a weapon to re-equip, captured from whichever
+    /// weapon is selected in your hands at the moment you click "Capture
+    /// weapon" -- only the one weapon, not a full loadout or ammo count.
+    /// `None` gives nothing.
+    pub weapon_hash: Option<u32>,
+    /// Whether the player should be made invincible before the recording
+    /// plays. Unlike the fields above this can't be read back from the
+    /// game -- there's no native or addon call that reports whether god
+    /// mode is currently on -- so it's a plain checkbox you set by hand,
+    /// not something "Capture" can discover on its own.
+    pub invincible: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Macro {
+    pub name: String,
+    pub created_at: String,
+    pub duration_ms: u64,
+    pub events: Vec<TimedEvent>,
+    /// Captured once via the `vicehook-plugin` companion's "Capture
+    /// position" action; `None` for a scene recorded the old way, or one
+    /// where the plugin wasn't running at capture time. Doesn't change
+    /// `content_hash` -- it's about getting to the start of the recording,
+    /// not about what the recording itself replays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scene_state: Option<SceneState>,
+    /// Free text describing where the scene must start from (an in-game
+    /// save, a trainer bookmark name, etc.) — shown to anyone who loads
+    /// this scene so a cross-user comparison starts from the same place.
+    /// `#[serde(default)]` on the whole struct keeps older `.vmacro.json`
+    /// scenes (recorded before this field existed) loading fine with it
+    /// left empty.
+    pub starting_checkpoint: String,
+    /// Third-party tools this recording depends on, e.g. a trainer used
+    /// mid-recording to teleport between legs or set up weather/traffic
+    /// (`"Kerosene"`). Purely informational — vicebench itself only
+    /// ever replays ordinary keyboard/mouse input either way, whether
+    /// that input happens to open a trainer's menu or not; this field
+    /// just tells a future user (including a different person importing
+    /// the scene) what else needs to be installed for it to work.
+    pub requires_mods: Vec<String>,
+    /// A short free-text label grouping what this scene is meant to
+    /// stress — e.g. "Driving (CPU+GPU)", "Mayhem (CPU-heavy)", "Crowd
+    /// (GPU-heavy)". Purely for display/grouping in Scenes and History;
+    /// nothing parses it.
+    pub category: String,
+}
+
+impl Macro {
+    /// A stable identity for *what this recording actually does*,
+    /// independent of its name, category or metadata — two `.vmacro.json`
+    /// files with the same events hash the same even if renamed; two
+    /// scenes that happen to share a name (the common case for an
+    /// imported "Mayhem" from someone else) hash differently the moment
+    /// their actual input differs. Used to warn in Compare when runs
+    /// claiming the same scene name didn't actually replay the same
+    /// input, rather than silently treating them as comparable.
+    pub fn content_hash(&self) -> String {
+        // Hash a compact, deterministic encoding of just the timed
+        // events — not the whole struct via serde_json, since field
+        // order there isn't guaranteed stable across serde/serde_json
+        // versions, and not including name/category/metadata, which are
+        // allowed to differ (a renamed copy of the same recording should
+        // still hash identically).
+        let mut hasher = blake3::Hasher::new();
+        for event in &self.events {
+            hasher.update(&event.t_ms.to_le_bytes());
+            let kind_bytes = format!("{:?}", event.kind);
+            hasher.update(&(kind_bytes.len() as u32).to_le_bytes());
+            hasher.update(kind_bytes.as_bytes());
+        }
+        hasher.finalize().to_hex().to_string()
+    }
+
+    pub fn save(&self, dir: &std::path::Path) -> Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("{}.vmacro.json", sanitize_filename(&self.name)));
+        let text = serde_json::to_string_pretty(self)?;
+        std::fs::write(path, text)?;
+        Ok(())
+    }
+
+    pub fn load(path: &std::path::Path) -> Result<Self> {
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        Ok(serde_json::from_str(&text)?)
+    }
+
+    /// Every saved scene in a folder, newest first.
+    pub fn list(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Macro)> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut found: Vec<_> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension().is_some_and(|e| e == "json")
+                    && p.to_string_lossy().ends_with(".vmacro.json")
+            })
+            .filter_map(|p| Macro::load(&p).ok().map(|m| (p, m)))
+            .collect();
+        // Sort newest first by REAL time, not by the raw RFC3339 string: two
+        // scenes saved in different UTC offsets (e.g. a scene imported from
+        // another person's machine) would otherwise sort by their offset text
+        // instead of when they actually happened. Older scenes have an empty
+        // `created_at` and fall back to the file's mtime; anything with no
+        // usable timestamp sorts last.
+        found.sort_by(|a, b| {
+            let ta = scene_sort_time(&a.0, &a.1);
+            let tb = scene_sort_time(&b.0, &b.1);
+            use std::cmp::Ordering;
+            match (ta, tb) {
+                (Some(x), Some(y)) => y.cmp(&x),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        });
+        found
+    }
+}
+
+/// The moment a scene was recorded, for [`Macro::list`]'s ordering: the
+/// parsed `created_at` when present (so a different UTC offset still compares
+/// by real time), else the file's mtime, else `None` (sorts last).
+fn scene_sort_time(path: &std::path::Path, m: &Macro) -> Option<chrono::DateTime<chrono::Local>> {
+    if !m.created_at.is_empty()
+        && let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&m.created_at)
+    {
+        return Some(dt.with_timezone(&chrono::Local));
+    }
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .map(chrono::DateTime::<chrono::Local>::from)
+}
+
+/// The file-name form of a scene name: anything that isn't alphanumeric,
+/// `-` or `_` becomes `_`. Shared by [`Macro::save`] (so a saved scene's
+/// file name always matches its name) and the rename command (so a rename
+/// validates against the same rules and can't escape the scenes folder).
+pub(crate) fn sanitize_filename(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::{Macro, SceneState, sanitize_filename};
+
+    /// Both `Macro::save` and the rename command derive a scene's file name
+    /// through this, so nothing path-unsafe may survive: separators and dots
+    /// become `_` (a traversal like `..\..\evil` can't escape the scenes
+    /// folder), while letters, digits, `-` and `_` pass through untouched.
+    #[test]
+    fn sanitize_filename_neutralizes_path_unsafe_characters() {
+        assert_eq!(sanitize_filename("Beach Patrol"), "Beach_Patrol");
+        assert_eq!(sanitize_filename("race-01_final"), "race-01_final");
+        assert_eq!(sanitize_filename("..\\..\\evil"), "______evil");
+        assert_eq!(sanitize_filename("a/b\\c.d:e"), "a_b_c_d_e");
+        assert_eq!(sanitize_filename(""), "");
+    }
+
+    /// The 64-bit `vehicle_model_key` is larger than JavaScript's safe-integer
+    /// range (2^53), so it must cross the wire and the disk as a decimal string
+    /// and come back as the exact same u64 — a bare number would silently drop
+    /// the low bits and spawn the wrong vehicle. Older scenes stored it as a
+    /// plain integer and must still load.
+    #[test]
+    fn vehicle_model_key_round_trips_as_a_string_and_reads_old_integers() {
+        let key: u64 = 0x96F79E5E3405B7E9; // > 2^53: the case that lost precision
+        let state = SceneState {
+            vehicle_model_key: Some(key),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(
+            json.contains(&format!("\"{}\"", key)),
+            "key should be encoded as a decimal string, got {json}"
+        );
+
+        let back: SceneState = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.vehicle_model_key, Some(key));
+
+        // Old format: a plain integer still deserializes to the same key.
+        let old = format!(r#"{{"vehicle_model_key": {key}}}"#);
+        let old_state: SceneState = serde_json::from_str(&old).unwrap();
+        assert_eq!(old_state.vehicle_model_key, Some(key));
+
+        // `None` encodes as null and round-trips back to `None`.
+        let none_json = serde_json::to_string(&SceneState::default()).unwrap();
+        assert!(
+            none_json.contains("\"vehicle_model_key\":null"),
+            "None should be null, got {none_json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<SceneState>(&none_json)
+                .unwrap()
+                .vehicle_model_key,
+            None
+        );
+    }
+
+    /// Loading a malformed scene file surfaces as `Err`, never a panic: a
+    /// missing file, garbage JSON, and a JSON document with the wrong shape
+    /// all fail cleanly (the Scenes list skips unloadable files the same way).
+    #[test]
+    fn malformed_scene_files_load_as_err() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.vmacro.json");
+        assert!(Macro::load(&missing).is_err());
+
+        let garbage = dir.path().join("garbage.vmacro.json");
+        std::fs::write(&garbage, "{ not json at all").unwrap();
+        assert!(Macro::load(&garbage).is_err());
+
+        let wrong_shape = dir.path().join("wrong_shape.vmacro.json");
+        std::fs::write(&wrong_shape, r#"{"name": 42}"#).unwrap();
+        assert!(Macro::load(&wrong_shape).is_err());
+
+        // A directory where a file is expected also fails cleanly.
+        assert!(Macro::load(dir.path()).is_err());
+    }
+}
