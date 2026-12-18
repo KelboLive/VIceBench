@@ -13,15 +13,25 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { makeAppState } from './test-fixtures';
 import App from './App';
 
-const { apiMock, listenMock } = vi.hoisted(() => ({
+const { apiMock, listenMock, onboardingThrows } = vi.hoisted(() => ({
   apiMock: { getState: vi.fn(), pluginStatus: vi.fn(), listAdapters: vi.fn() },
   listenMock: vi.fn(),
+  // Flipped by the error-boundary test below; false renders exactly what the
+  // real component renders for a null `onboarding` (nothing), so every other
+  // test here is unaffected.
+  onboardingThrows: { value: false },
 }));
 
 vi.mock('./lib/api', () => ({ api: apiMock }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
 // The dashboard/app-settings footers render DonateLink; stub the opener.
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
+vi.mock('./components/OnboardingBanner', () => ({
+  OnboardingBanner: () => {
+    if (onboardingThrows.value) throw new Error('onboarding banner exploded');
+    return null;
+  },
+}));
 
 /** Flush pending promise chains (bootstrap, mount fetches) under act. */
 async function flush() {
@@ -112,6 +122,20 @@ describe('App shell', () => {
     expect(apiMock.getState).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    errorSpy.mockRestore();
+  });
+
+  it('a throw in the topbar/onboarding area shows its own fallback without blanking the tab content', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onboardingThrows.value = true;
+    render(<App />);
+    await flush();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+    // The tab content (main) is a separate boundary — still live.
+    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    onboardingThrows.value = false;
     errorSpy.mockRestore();
   });
 });

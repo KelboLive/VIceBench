@@ -99,8 +99,13 @@ function Shell() {
   const { tab, setTab, ready, detected, layerName, bootstrapError, retryBootstrap } = useStore();
   return (
     <>
-      <Topbar />
-      <OnboardingBanner />
+      {/* A throw here would otherwise blank the whole webview before `main`
+          even renders — its own boundary keeps a crash here from taking the
+          tab content down with it. */}
+      <ErrorBoundary>
+        <Topbar />
+        <OnboardingBanner />
+      </ErrorBoundary>
       {ready && !detected && <SetupHint layerName={layerName} onOpenApp={() => setTab('app')} />}
       {/* Only one tab renders at a time, so <main> doubles as the active
           tabpanel (mockup: each `.view` is a `role="tabpanel"` labelled by
