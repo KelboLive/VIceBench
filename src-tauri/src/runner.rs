@@ -519,9 +519,14 @@ mod tests {
     /// crate reads it, so no other test needs this lock).
     static LOCALAPPDATA_LOCK: Mutex<()> = Mutex::new(());
 
-    /// Edition 2024 makes the env setters `unsafe` (they can race other
-    /// threads); the lock above is what makes this particular use safe.
     fn set_localappdata(dir: &Path) {
+        // SAFETY: Edition 2024 marks the env setters `unsafe` because mutating
+        // the process environment can race a concurrent environment access on
+        // another thread. `LOCALAPPDATA_LOCK` (above) serializes the only two
+        // tests that read or write `LOCALAPPDATA` — the sole reader being
+        // `resolve_settings_ini` via `std::env::var_os` — so those two never
+        // overlap. This helper is test-only: no production code path calls it,
+        // so the shipped app never mutates the environment.
         unsafe { std::env::set_var("LOCALAPPDATA", dir) };
     }
 

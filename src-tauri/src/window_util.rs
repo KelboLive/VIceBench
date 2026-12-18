@@ -20,12 +20,31 @@ struct FindState {
     found: Option<isize>,
 }
 
+/// EnumWindows callback: records the first top-level window owned by
+/// `state.pid` and stops enumeration.
+///
+/// # Safety
+/// `lparam` must be either null (handled defensively below) or the address
+/// of a live, un-aliased `FindState` that outlives the callback invocation.
+/// `hwnd` is supplied by EnumWindows and is always a valid top-level window
+/// handle for the duration of the call.
 unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: `lparam` was set from a live `&mut FindState` just below and
-    // the callback only runs for the duration of `EnumWindows`.
+    // Defensive: the only caller (`find_window_for_pid` below) always passes
+    // the address of a live stack `FindState`, so `lparam` is never zero in
+    // practice. Guard anyway so a stray null can't be dereferenced; continuing
+    // the enumeration is the safe, contract-preserving choice.
+    if lparam.0 == 0 {
+        return BOOL(1);
+    }
+    // SAFETY: `lparam` is the non-null address of the caller's live `&mut
+    // FindState` (guarded above), and EnumWindows invokes this callback only
+    // for the duration of that call, so the pointer is valid and un-aliased
+    // for the whole deref.
     let state = unsafe { &mut *(lparam.0 as *mut FindState) };
     let mut window_pid = 0u32;
-    // SAFETY: `hwnd` is a window handle EnumWindows just gave us.
+    // SAFETY: `hwnd` is a window handle EnumWindows just handed us, and
+    // `window_pid` is a live `u32` out-parameter; `GetWindowThreadProcessId`
+    // only writes through it.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut window_pid)) };
     if window_pid == state.pid {
         state.found = Some(hwnd.0 as isize);
@@ -39,9 +58,10 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// secondary windows may need a more specific match in a future version.
 pub fn find_window_for_pid(pid: u32) -> Option<isize> {
     let mut state = FindState { pid, found: None };
-    // SAFETY: `enum_proc` only reads/writes `state` through the raw
-    // pointer we pass as `lparam`, and does so only while this call is on
-    // the stack.
+    // SAFETY: `&mut state` is a live, non-null stack pointer passed as
+    // `lparam`; `enum_proc` reads/writes it only synchronously while this
+    // `EnumWindows` call is on the stack, and EnumWindows returns before
+    // `state` can be touched again, so there is no aliasing or lifetime gap.
     unsafe {
         let _ = EnumWindows(
             Some(enum_proc),
@@ -54,8 +74,10 @@ pub fn find_window_for_pid(pid: u32) -> Option<isize> {
 pub fn window_title(hwnd: isize) -> Option<String> {
     let hwnd = HWND(hwnd as *mut core::ffi::c_void);
     let mut buf = [0u16; 512];
-    // SAFETY: `buf` is a live, appropriately sized buffer for the duration
-    // of the call.
+    // SAFETY: `buf` is a live 512-element UTF-16 buffer; `GetWindowTextW`
+    // writes at most `buf.len()` characters into it and returns the length,
+    // so the `..len` slice below is always in bounds and the call cannot
+    // overflow the buffer.
     let len = unsafe { GetWindowTextW(hwnd, &mut buf) };
     if len <= 0 {
         return None;
@@ -68,7 +90,10 @@ pub fn window_title(hwnd: isize) -> Option<String> {
 /// input) reaches the game instead of this tool.
 pub fn bring_to_foreground(hwnd: isize) {
     let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-    // SAFETY: plain handle-taking Win32 call.
+    // SAFETY: `SetForegroundWindow` is a plain handle-taking Win32 call; it
+    // only reads the handle and never dereferences a caller buffer, and its
+    // failure (e.g. a stale hwnd) is ignored via `let _`, matching the
+    // best-effort contract.
     unsafe {
         let _ = SetForegroundWindow(hwnd);
     }
@@ -103,7 +128,9 @@ pub fn parse_caption_stats(title: &str, marker: &str) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    use super::enum_proc;
     use super::*;
+    use windows::Win32::Foundation::{HWND, LPARAM};
 
     #[test]
     fn parses_the_vodka_caption_suffix() {
@@ -141,5 +168,35 @@ mod tests {
     fn missing_marker_is_none() {
         assert!(parse_caption_stats("Some other window", "| larp ").is_none());
         assert!(parse_caption_stats("Some other window", "| LarpCity ").is_none());
+    }
+
+    /// The raw-pointer callback path: `enum_proc` must tolerate a null
+    /// `lparam` — which the real caller never passes, since it always hands
+    /// over the address of a live `FindState` — by declining to match and
+    /// asking EnumWindows to keep going, instead of dereferencing null.
+    #[test]
+    fn enum_proc_declines_a_null_lparam_without_dereferencing() {
+        // SAFETY: `lparam` is null, so the guard in `enum_proc` returns
+        // before any dereference; the null `HWND` is never touched either.
+        let result = unsafe { enum_proc(HWND(std::ptr::null_mut()), LPARAM(0)) };
+        assert_eq!(result.0, 1); // BOOL(1): continue enumerating.
+    }
+
+    /// The full enumeration path through `find_window_for_pid`: a pid that
+    /// cannot own any window must come back as `None` gracefully. This drives
+    /// `EnumWindows` + the `FindState` callback for every top-level window that
+    /// exists; a headless box with zero windows simply matches nothing.
+    #[test]
+    fn find_window_for_a_nonexistent_pid_is_none() {
+        assert!(find_window_for_pid(u32::MAX).is_none());
+    }
+
+    /// Enumerating for the current test process must not panic. A console test
+    /// binary owns no top-level window, so `None` is the expected result, but
+    /// any outcome is acceptable — the point is that the callback path runs to
+    /// completion without panicking. Tolerant of zero matches by design.
+    #[test]
+    fn find_window_for_the_current_pid_does_not_panic() {
+        let _found = find_window_for_pid(std::process::id());
     }
 }
