@@ -166,7 +166,7 @@ function scanBalanced(text, openIdx) {
       if (depth === 0) return i + 1;
     }
   }
-  throw new Error('unbalanced signature');
+  fail('unbalanced signature');
 }
 
 // Split on top-level commas (depth 0 for (), <>, []), so generic types with
@@ -193,7 +193,7 @@ function splitTopLevel(s) {
 function parseCommand(text, attrIdx, file) {
   const head = /pub\s+(async\s+)?fn\s+(\w+)\s*\(/.exec(text.slice(attrIdx));
   if (!head || head.index > 200) {
-    throw new Error(`${file}: no fn signature right after #[tauri::command]`);
+    fail(`${file}: no fn signature right after #[tauri::command]`);
   }
   const isAsync = Boolean(head[1]);
   const name = head[2];
@@ -203,24 +203,24 @@ function parseCommand(text, attrIdx, file) {
   // `) -> Result<T, String> {` — T may itself be generic (Option<String>,
   // Vec<AdapterRow>) or fully qualified (crate::plugin_install::X).
   const arrow = /^\s*->\s*Result\s*</.exec(text.slice(paramsEnd));
-  if (!arrow) throw new Error(`${file}: ${name} doesn't return Result<T, String>`);
+  if (!arrow) fail(`${file}: ${name} doesn't return Result<T, String>`);
   const retOpen = paramsEnd + arrow.index + arrow[0].length - 1; // the '<'
   const retEnd = scanBalanced(text, retOpen);
   if (!/^\s*\{/.test(text.slice(retEnd))) {
-    throw new Error(`${file}: unexpected text after ${name}'s return type`);
+    fail(`${file}: unexpected text after ${name}'s return type`);
   }
   // Result<T, String>: strip the trailing error type (greedy, so a T that
   // itself ends in `, String` — Option<String> — still parses right).
   const full = text.slice(retOpen + 1, retEnd - 1).trim();
   const retMatch = /^(.*),\s*String$/.exec(full);
   if (!retMatch) {
-    throw new Error(`${file}: ${name} returns Result<..., String>, got "${full}"`);
+    fail(`${file}: ${name} returns Result<..., String>, got "${full}"`);
   }
   const returnRust = retMatch[1].trim();
 
   const params = splitTopLevel(text.slice(openIdx + 1, paramsEnd - 1)).map((p) => {
     const m = /^(\w+)\s*:\s*([\s\S]+)$/.exec(p);
-    if (!m) throw new Error(`${file}: unparsable param "${p}" in ${name}`);
+    if (!m) fail(`${file}: unparsable param "${p}" in ${name}`);
     const rustType = m[2].trim();
     // Tauri-injected params never appear on the JS side.
     const injected = /^State\s*</.test(rustType) || rustType === 'AppHandle';
@@ -344,7 +344,7 @@ function readAttrBlock(ls, i, file) {
       return { text: parts.join(' ').replace(/\s+/g, ' ').trim(), next: j + 1 };
     }
   }
-  throw new Error(`${file}:${i + 1}: unterminated attribute block`);
+  fail(`${file}:${i + 1}: unterminated attribute block`);
 }
 
 // Parse `#[serde(...)]` into a Map of key -> raw value (null for bare keys).
@@ -355,7 +355,7 @@ function parseSerde(attrText) {
   const keys = new Map();
   for (const part of splitTopLevel(m[1])) {
     const kv = /^(\w+)\s*(?:=\s*(.+))?$/.exec(part);
-    if (!kv) throw new Error(`unparsable serde entry in attribute: "${part}"`);
+    if (!kv) fail(`unparsable serde entry in attribute: "${part}"`);
     keys.set(kv[1], kv[2] ?? null);
   }
   return keys;
@@ -492,7 +492,7 @@ function parseDef(index, name) {
         continue;
       }
       const m = /^pub\s+(\w+)\s*:\s*(.+?)\s*,\s*$/.exec(line);
-      if (!m) throw new Error(`${def.file}:${i + 1}: unparsable field in ${name}: "${line}"`);
+      if (!m) fail(`${def.file}:${i + 1}: unparsable field in ${name}: "${line}"`);
       fields.push({ name: m[1], rustType: m[2] });
       i++;
     }
@@ -523,7 +523,7 @@ function parseDef(index, name) {
       continue;
     }
     const m = /^(\w+)\s*,\s*$/.exec(line);
-    if (!m) throw new Error(`${def.file}:${i + 1}: unsupported enum variant in ${name}: "${line}"`);
+    if (!m) fail(`${def.file}:${i + 1}: unsupported enum variant in ${name}: "${line}"`);
     variants.push(m[1]);
     i++;
   }
@@ -587,7 +587,7 @@ function resolveType(raw, ctx) {
     return { ts: t, refs: [] };
   }
   if (ctx.index.has(t)) return { ts: t, refs: [t] };
-  throw new Error(`unknown type "${raw}" (not a primitive, alias, external type, or indexed definition)`);
+  fail(`unknown type "${raw}" (not a primitive, alias, external type, or indexed definition)`);
 }
 
 // Walk the closure of every signature: resolve each param/return type, then
@@ -826,4 +826,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   main();
 }
 
-export { resolveType };
+export { resolveType, fail };

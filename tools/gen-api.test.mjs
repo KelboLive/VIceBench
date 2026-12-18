@@ -10,7 +10,14 @@
 // field that happens to exercise it.
 
 import assert from 'node:assert/strict';
-import { resolveType } from './gen-api.mjs';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveType, fail } from './gen-api.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const genApiPath = path.join(here, 'gen-api.mjs');
 
 let failures = 0;
 function test(name, fn) {
@@ -39,6 +46,29 @@ test('Rc<T> unwraps transparently to whatever T resolves to', () => {
 
 test('Arc<Option<T>> composes with the existing Option<T> unwrap', () => {
   assert.deepEqual(resolveType('Arc<Option<String>>', emptyCtx()), { ts: 'string | null', refs: [] });
+});
+
+test('an unresolvable type exits 2 (the documented "error" code), not 1 ("drift") or an uncaught throw', () => {
+  const script = `
+    import { resolveType } from ${JSON.stringify(genApiPath)};
+    resolveType('TotallyBogusType<Nope>', { aliases: new Map(), index: new Map(), externals: new Set() });
+  `;
+  assert.throws(
+    () => execFileSync(process.execPath, ['--input-type=module', '-e', script], { stdio: 'pipe' }),
+    (err) => {
+      assert.equal(err.status, 2, `expected exit code 2, got ${err.status}`);
+      assert.match(String(err.stderr), /^error: unknown type "TotallyBogusType<Nope>"/m);
+      return true;
+    },
+  );
+});
+
+test('fail() itself is the single exit(2) path (no bare throw bypasses it)', () => {
+  // Guards against a future raw `throw new Error(...)` creeping back in:
+  // every error in gen-api.mjs's own source must route through fail().
+  const src = fs.readFileSync(genApiPath, 'utf8');
+  assert.doesNotMatch(src, /throw new Error\(/, "found a raw `throw new Error(...)` that bypasses fail()'s exit(2) contract");
+  assert.equal(typeof fail, 'function');
 });
 
 if (failures > 0) {
