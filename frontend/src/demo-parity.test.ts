@@ -30,6 +30,7 @@
  * rendered, but the node environment has no `window` for it to attach to.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { openUrl } from '@tauri-apps/plugin-opener';
 
 import { installDemo } from './demo';
 import type { AppState } from './lib/api';
@@ -69,6 +70,20 @@ function invoke(): Invoke {
     throw new Error('demo backend not installed — call installDemo() first');
   }
   return internals.invoke;
+}
+
+/**
+ * Leave a benchmark run active — the precondition for the mid-run guards.
+ * `stop_benchmark` makes any prior state idle (idempotent: a no-op while
+ * already idle), then the checkpointed Start path the UI drives: request arms
+ * the gate (every demo scene declares a starting checkpoint), confirm starts
+ * the run. Returns the state with the run live.
+ */
+async function ensureRunActive(): Promise<AppState> {
+  await invoke()('stop_benchmark');
+  await invoke()('select_scene', { index: 0 });
+  await invoke()('request_start_benchmark');
+  return invoke()('confirm_checkpoint');
 }
 
 /** The demo's raw internals — invoke plus transformCallback, for wiring an
@@ -301,5 +316,406 @@ describe('demo HUD hotkey parity — the configured key drives hud-toggle and th
 
     await i.invoke('plugin:event|unlisten', { event: 'hud-toggle', eventId });
     await invoke()('save_app_config', { config: { hud_hotkey: null } });
+  });
+});
+
+describe('demo handler guards — scenes & recording (commands.rs parity)', () => {
+  it('save_pending_scene refuses an empty name with the backend Err', async () => {
+    // Backend: save_pending_scene trims the name and returns
+    // Err("Name it before saving.") before touching the pending macro. The
+    // demo throws the same text (rejected promise); neither side records.
+    // buildState hands back the live SCENES array, so capture the count
+    // before the calls — a refused save must not add a scene.
+    const beforeCount = (await invoke()('get_state')).scenes.length;
+    await expect(invoke()('save_pending_scene', { name: '' })).rejects.toThrow(
+      'Name it before saving.',
+    );
+    await expect(invoke()('save_pending_scene', { name: '   ' })).rejects.toThrow(
+      'Name it before saving.',
+    );
+    const after = await invoke()('get_state');
+    expect(after.scenes.length).toBe(beforeCount);
+    expect(after.pending).toBeNull();
+  });
+
+  it('save_pending_scene with no pending scene is a silent no-op', async () => {
+    // Backend: with no pending macro the command returns early — no notify,
+    // no scene added. The demo mirrors that: a named save just resolves.
+    const before = await invoke()('get_state');
+    expect(before.pending, 'expected no pending scene').toBeNull();
+    const beforeCount = before.scenes.length;
+    const state = await invoke()('save_pending_scene', { name: 'Ghost Scene' });
+    expect(state.scenes.length).toBe(beforeCount);
+    expect(state.pending).toBeNull();
+  });
+
+  it('delete_scene ignores an out-of-range index', async () => {
+    // Backend: `if index >= a.scenes.len() { return; }` — the demo guards the
+    // same range, so a stale snapshot's index deletes nothing.
+    const beforeCount = (await invoke()('get_state')).scenes.length;
+    const state = await invoke()('delete_scene', { index: beforeCount + 5 });
+    expect(state.scenes.length).toBe(beforeCount);
+  });
+
+  it('start_recording refuses a second recording; stop_recording warns when nothing was captured', async () => {
+    // Backend: start_recording warns (not Err) when a recording is already in
+    // progress; stop_recording warns when the buffer is empty. Both texts
+    // match exactly. Stopping within the first second yields zero events —
+    // the demo's recording counter is one event per second.
+    const started = await invoke()('start_recording');
+    expect(started.recording.active).toBe(true);
+
+    const second = await invoke()('start_recording');
+    expect(second.message?.text).toBe('A recording is already in progress — stop it first.');
+    expect(second.message?.kind).toBe('Warn');
+    expect(second.recording.active).toBe(true);
+
+    const stopped = await invoke()('stop_recording');
+    expect(stopped.message?.text).toBe(
+      "No input was captured — make sure 'coming soon' (or any window) had focus while recording.",
+    );
+    expect(stopped.message?.kind).toBe('Warn');
+    expect(stopped.recording.active).toBe(false);
+    expect(stopped.pending).toBeNull();
+  });
+});
+
+describe('demo handler guards — benchmark control (commands.rs parity)', () => {
+  it('request_start_benchmark is refused mid-run with the backend warning', async () => {
+    const state = await ensureRunActive();
+    expect(state.run, 'expected an active run to guard against').not.toBeNull();
+
+    // Backend: Plan::Busy — warn + Ok (not Err), and the gate stays disarmed.
+    const refused = await invoke()('request_start_benchmark');
+    expect(refused.message?.text).toBe(
+      'A benchmark or replay is already running — let it finish first.',
+    );
+    expect(refused.message?.kind).toBe('Warn');
+    expect(refused.checkpoint_pending).toBe(false);
+    expect(refused.run).not.toBeNull();
+  });
+
+  it('request_start_benchmark warns when no scene is selected', async () => {
+    // Backend: App::start_benchmark notifies "Pick a scene first…" when
+    // selected_scene is None (or out of range) — warn + Ok, no run starts.
+    await invoke()('stop_benchmark');
+    await invoke()('select_scene', { index: null });
+    const state = await invoke()('request_start_benchmark');
+    expect(state.message?.text).toBe(
+      "Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.",
+    );
+    expect(state.message?.kind).toBe('Warn');
+    expect(state.checkpoint_pending).toBe(false);
+    expect(state.run).toBeNull();
+  });
+
+  it('confirm_checkpoint with a stale gate is a no-op', async () => {
+    // Backend: `if !a.checkpoint_confirm_pending { return; }` — a stale or
+    // double click must not start a benchmark on its own. The demo mirrors
+    // that: cancel disarms the gate, and the confirm resolves without
+    // starting anything.
+    await invoke()('stop_benchmark');
+    await invoke()('cancel_checkpoint');
+    const state = await invoke()('confirm_checkpoint');
+    expect(state.checkpoint_pending).toBe(false);
+    expect(state.run).toBeNull();
+  });
+
+  it('confirm_checkpoint with an armed gate starts the run', async () => {
+    // The checkpointed Start path: scene 1 carries no captured state, so the
+    // gate is manual (no auto-apply, no settle window). Confirm starts the
+    // run — the backend's `checkpoint_confirm_pending` arm.
+    await invoke()('stop_benchmark');
+    const before = await invoke()('get_state');
+    const sceneName = before.scenes[1].name;
+    await invoke()('select_scene', { index: 1 });
+
+    const armed = await invoke()('request_start_benchmark');
+    expect(armed.checkpoint_pending).toBe(true);
+    expect(armed.auto_apply).toBeNull();
+    expect(armed.checkpoint_settle_remaining_s).toBeNull();
+
+    const started = await invoke()('confirm_checkpoint');
+    expect(started.checkpoint_pending).toBe(false);
+    expect(started.run?.scene_name).toBe(sceneName);
+    expect(started.message?.text).toBe('Benchmark started.');
+    expect(started.message?.kind).toBe('Info');
+
+    // Leave the demo idle for the next test.
+    await invoke()('stop_benchmark');
+  });
+
+  it('queue_reference_suite is refused mid-run with the backend Err', async () => {
+    // Backend: queue_reference_suite returns Err mid-run — the gate is at
+    // QUEUE time, because the suite's advance path bypasses the Start gate.
+    // The demo throws the same text.
+    await ensureRunActive();
+    await expect(invoke()('queue_reference_suite')).rejects.toThrow(
+      'A benchmark or replay is already running — let it finish first.',
+    );
+    const after = await invoke()('get_state');
+    expect(after.suite.active).toBe(false);
+  });
+
+  it('queue_reference_suite queues the demo stand-in suite when idle', async () => {
+    // KNOWN DIVERGENCE (deliberate curation, documented in demo.ts): the real
+    // backend matches template names exactly and would refuse this demo's
+    // templates; the demo queues the three scenes that stand in for them so
+    // the suite is explorable end to end. The queue shape is demo-specific —
+    // what's pinned here is the suite state the UI reads (active/remaining/
+    // total) and that the first hop arms the checkpoint gate.
+    await invoke()('stop_benchmark');
+    const queued = await invoke()('queue_reference_suite');
+    expect(queued.suite.active).toBe(true);
+    expect(queued.suite.remaining).toBe(2);
+    expect(queued.suite.total).toBe(3);
+    // The first queued scene declares a checkpoint, so the hop arms the gate
+    // instead of starting blind.
+    expect(queued.checkpoint_pending).toBe(true);
+    expect(queued.selected_scene).toBe(0);
+
+    // Cancel leaves nothing armed.
+    const cancelled = await invoke()('cancel_suite');
+    expect(cancelled.suite.active).toBe(false);
+    expect(cancelled.suite.remaining).toBe(0);
+    expect(cancelled.checkpoint_pending).toBe(false);
+  });
+
+  it('set_benchmark_duration clamps both bounds and rejects non-finite values', async () => {
+    // Backend: `seconds.clamp(1.0, 86400.0)` when finite, 120.0 otherwise —
+    // `seconds.max(1.0)` alone would let infinity through, and a huge value
+    // would overflow Duration::from_secs_f64. The demo mirrors both arms.
+    // (Real IPC serializes args as JSON, so Infinity can't cross the wire in
+    // the real app; the test passes it raw to pin the non-finite fallback the
+    // backend code also carries.)
+    await invoke()('stop_benchmark');
+    expect(
+      (await invoke()('set_benchmark_duration', { seconds: 0 })).config.benchmark_duration_s,
+    ).toBe(1);
+    expect(
+      (await invoke()('set_benchmark_duration', { seconds: -5 })).config.benchmark_duration_s,
+    ).toBe(1);
+    expect(
+      (await invoke()('set_benchmark_duration', { seconds: 999999 })).config.benchmark_duration_s,
+    ).toBe(86400);
+    expect(
+      (await invoke()('set_benchmark_duration', { seconds: 45 })).config.benchmark_duration_s,
+    ).toBe(45);
+    expect(
+      (await invoke()('set_benchmark_duration', { seconds: Infinity })).config.benchmark_duration_s,
+    ).toBe(120);
+    // Restore the default so the pump's natural-end target stays sane.
+    expect(
+      (await invoke()('set_benchmark_duration', { seconds: 120 })).config.benchmark_duration_s,
+    ).toBe(120);
+  });
+});
+
+describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
+  /** Create a two-arm Build-axis session on scene 0; returns its state. */
+  async function createSession(): Promise<AppState> {
+    return invoke()('create_ab_test', {
+      sceneIndex: 0,
+      axis: 'Build',
+      arms: [
+        { arm_id: 'baseline', label: 'Baseline' },
+        { arm_id: 'tuned', label: 'Tuned' },
+      ],
+      controlArmId: 'baseline',
+      repetitions: 2,
+    });
+  }
+
+  it('create_ab_test refuses invalid input with the backend Errs', async () => {
+    // Every refusal is an Err (rejected promise) — the backend validates at
+    // the command boundary, and the demo mirrors each check.
+    // buildState hands back the live ab_tests array, so capture the count
+    // before the calls — a refused create must not add a session.
+    const beforeCount = (await invoke()('get_state')).ab_tests.length;
+    await expect(
+      invoke()('create_ab_test', {
+        sceneIndex: 99,
+        axis: 'Build',
+        arms: [{ arm_id: 'a', label: 'A' }],
+        controlArmId: 'a',
+        repetitions: 1,
+      }),
+    ).rejects.toThrow('Pick a scene to pin first — the session replays exactly this recording.');
+    await expect(
+      invoke()('create_ab_test', {
+        sceneIndex: 0,
+        axis: 'Build',
+        arms: [],
+        controlArmId: 'a',
+        repetitions: 1,
+      }),
+    ).rejects.toThrow('An A/B session needs at least one option.');
+    await expect(
+      invoke()('create_ab_test', {
+        sceneIndex: 0,
+        axis: 'Build',
+        arms: [{ arm_id: '  ', label: 'A' }],
+        controlArmId: 'a',
+        repetitions: 1,
+      }),
+    ).rejects.toThrow('Every option needs an id.');
+    // KNOWN DIVERGENCE (message text): the backend formats validate_run_id's
+    // per-case message (`Option id "a..b": run id may not be '.' or contain
+    // '..'`); the demo collapses every rule into one summary. Same rejection,
+    // different wording — the demo's text is pinned here.
+    await expect(
+      invoke()('create_ab_test', {
+        sceneIndex: 0,
+        axis: 'Build',
+        arms: [{ arm_id: 'a..b', label: 'A' }],
+        controlArmId: 'a',
+        repetitions: 1,
+      }),
+    ).rejects.toThrow(
+      'Option id "a..b": may not be \'.\' or contain \'..\', path separators, control characters, or a drive prefix.',
+    );
+    await expect(
+      invoke()('create_ab_test', {
+        sceneIndex: 0,
+        axis: 'Build',
+        arms: [
+          { arm_id: 'a', label: 'A' },
+          { arm_id: 'a', label: 'B' },
+        ],
+        controlArmId: 'a',
+        repetitions: 1,
+      }),
+    ).rejects.toThrow('Option id "a" is used twice.');
+    await expect(
+      invoke()('create_ab_test', {
+        sceneIndex: 0,
+        axis: 'Build',
+        arms: [{ arm_id: 'a', label: 'A' }],
+        controlArmId: 'ghost',
+        repetitions: 1,
+      }),
+    ).rejects.toThrow('The baseline must be one of the options.');
+    // Nothing was created by the refused calls.
+    const after = await invoke()('get_state');
+    expect(after.ab_tests.length).toBe(beforeCount);
+    expect(after.active_ab).toBeNull();
+  });
+
+  it('create_ab_test pins the scene, clamps repetitions, and auto-tags the control arm', async () => {
+    const before = await invoke()('get_state');
+    // Capture the count before creating: buildState hands back the live
+    // ab_tests array, so `before.ab_tests` mutates with the demo state.
+    const beforeCount = before.ab_tests.length;
+    const scene = before.scenes[0];
+    const state = await invoke()('create_ab_test', {
+      sceneIndex: 0,
+      axis: 'Build',
+      arms: [
+        { arm_id: 'baseline', label: '' }, // empty label falls back to the id
+        { arm_id: 'tuned', label: 'Tuned' },
+      ],
+      controlArmId: 'baseline',
+      repetitions: 99, // clamped to the backend's 1..20 range
+      targetSetting: 'hdr', // ignored: only the Settings axis carries one
+    });
+    const test = state.ab_tests[0];
+    expect(test.scene_name).toBe(scene.name);
+    expect(test.scene_macro_hash).toBe(scene.content_hash);
+    expect(test.arms).toEqual([
+      { arm_id: 'baseline', label: 'baseline' },
+      { arm_id: 'tuned', label: 'Tuned' },
+    ]);
+    expect(test.control_arm_id).toBe('baseline');
+    expect(test.repetitions).toBe(20);
+    expect(test.target_setting).toBeNull();
+    expect(test.driver_version).toBe(before.driver_label);
+    // Auto-tag: the next runs carry the control arm (backend parity).
+    expect(state.active_ab).toEqual({ test_id: test.id, arm_id: 'baseline' });
+    expect(state.message?.text).toBe(
+      `A/B session created — pinned to "${scene.name}". Runs from now on are tagged with the baseline.`,
+    );
+    expect(state.message?.kind).toBe('Info');
+
+    // Clean up: demo state is shared across tests.
+    await invoke()('clear_active_ab');
+    const deleted = await invoke()('delete_ab_test', { id: test.id });
+    expect(deleted.ab_tests.length).toBe(beforeCount);
+    expect(deleted.active_ab).toBeNull();
+  });
+
+  it('set_active_ab refuses unknown sessions and arms — demo rejects, backend notifies', async () => {
+    // KNOWN DIVERGENCE (promise semantics): the backend's set_active_ab
+    // notifies the error (MessageKind::Error) and returns Ok — the message
+    // slot surfaces it as a toast. The demo throws instead, so the promise
+    // rejects. The frontend's run() helper toasts either path, so the
+    // user-visible text is the same; only the delivery channel differs.
+    const created = await createSession();
+    const id = created.ab_tests[0].id;
+    await expect(
+      invoke()('set_active_ab', { testId: 'no-such-session', armId: 'baseline' }),
+    ).rejects.toThrow("A/B session no-such-session doesn't exist.");
+    await expect(invoke()('set_active_ab', { testId: id, armId: 'ghost' })).rejects.toThrow(
+      'Option "ghost" isn\'t part of that session.',
+    );
+
+    // Happy path: tag runs with a session arm (backend parity — same notify).
+    const tagged = await invoke()('set_active_ab', { testId: id, armId: 'tuned' });
+    expect(tagged.active_ab).toEqual({ test_id: id, arm_id: 'tuned' });
+    expect(tagged.message?.text).toBe('Runs from now on are tagged with this A/B session.');
+    expect(tagged.message?.kind).toBe('Info');
+
+    const cleared = await invoke()('clear_active_ab');
+    expect(cleared.active_ab).toBeNull();
+    expect(cleared.message?.text).toBe("A/B tag cleared — runs won't be attributed.");
+
+    // Clean up.
+    await invoke()('delete_ab_test', { id });
+  });
+
+  it('ab_verdict refuses an unknown session with the backend Err', async () => {
+    // Backend: ab_store.load(...).ok_or_else — an Err with the same text.
+    // The demo throws the identical message (rejected promise).
+    await expect(invoke()('ab_verdict', { testId: 'no-such-session' })).rejects.toThrow(
+      "A/B session no-such-session doesn't exist.",
+    );
+  });
+});
+
+describe('demo default branch — unmatched commands are harmless no-ops', () => {
+  it('plugin:opener|open_url resolves to AppState and changes nothing', async () => {
+    // DonateLink.tsx (the donate button) fires openUrl(...) fire-and-forget.
+    // The plugin-opener package invokes 'plugin:opener|open_url' through the
+    // same __TAURI_INTERNALS__ the demo installs, and handleInvoke's default
+    // branch answers with the current AppState — resolving (never rejecting)
+    // and mutating nothing. Pinned so the demo can't grow a throwing stub for
+    // it and break the button in demo mode.
+    const before = await invoke()('get_state');
+    const result = await invoke()('plugin:opener|open_url', {
+      url: 'https://buymeacoffee.com/kelbolive',
+      with: undefined,
+    });
+    // The reply is an AppState snapshot, not undefined/null.
+    expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
+
+    // The real plugin path end to end: openUrl resolves to void.
+    await expect(openUrl('https://buymeacoffee.com/kelbolive')).resolves.toBeUndefined();
+
+    // Nothing about the demo state changed. buildState hands back live
+    // references (SCENES, CONFIG, demo.abTests), so compare counts and
+    // primitives — a whole-snapshot toEqual would compare a reference to
+    // itself and pass even if the command had mutated state.
+    const after = await invoke()('get_state');
+    expect(after.selected_scene).toBe(before.selected_scene);
+    expect(after.scenes.length).toBe(before.scenes.length);
+    expect(after.ab_tests.length).toBe(before.ab_tests.length);
+    expect(after.config.benchmark_duration_s).toBe(before.config.benchmark_duration_s);
+  });
+
+  it('any unmatched command returns the current AppState', async () => {
+    // install_companion_plugin is a real backend command the demo doesn't
+    // implement (noted at its plugin_status handler) — it falls through the
+    // same default branch: an inert mutation that answers with the snapshot.
+    const result = await invoke()('install_companion_plugin');
+    expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
   });
 });

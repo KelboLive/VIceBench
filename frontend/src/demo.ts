@@ -1574,6 +1574,33 @@ const callbacks = new Map<number, { fn: (event: unknown) => void; once: boolean 
 let callbackSeq = 0;
 let eventSeq = 0;
 
+/**
+ * Contract with the real backend (src-tauri/src/commands.rs), mirrored here:
+ *
+ * - Error style: a handler that throws becomes a rejected promise (see
+ *   installDemo's invoke wrapper), mirroring the backend's `Err(...)`; a guard
+ *   that notifies and returns Ok mirrors the backend's warn paths (mid-run
+ *   refusals of Start/preview/queue, "pick a scene first"). The frontend
+ *   surfaces both as toasts, so the user-visible text matches either way.
+ * - Every guard the demo implements is pinned by frontend/src/demo-parity.test.ts.
+ * - The default branch answers unmatched commands (plugin passthroughs like
+ *   `plugin:opener|open_url`, backend commands the demo doesn't mirror such as
+ *   `install_companion_plugin`) with the current AppState — an inert mutation,
+ *   never a throw.
+ *
+ * Known divergences (deliberate; documented at each handler):
+ * - set_active_ab throws on an unknown session/arm; the backend notifies
+ *   (MessageKind::Error) and returns Ok. Same text, different delivery channel.
+ * - rename_scene carries none of the backend's guards (empty name, busy,
+ *   missing scene, duplicate name) — it silently no-ops instead.
+ * - delete_scene clamps the selection to 0 after the list shrinks; the backend
+ *   clears it when the deleted index was selected and decrements past it.
+ * - queue_reference_suite queues the three demo scenes standing in for the
+ *   reference templates; the backend matches template names exactly and would
+ *   refuse them here.
+ * - set_runner_pick maps a null (auto-detect) pick to 'vodka'; the backend
+ *   stores null.
+ */
 function handleInvoke(cmd: string, args: Record<string, unknown>): unknown {
   switch (cmd) {
     case 'get_state':
