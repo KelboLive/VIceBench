@@ -258,6 +258,44 @@ fn discard_pending_drops_the_captured_scene() {
     assert!(app.lock().unwrap().pending_macro.is_none());
 }
 
+// ── Recording vs. a live benchmark/replay ────────────────────────────────
+
+/// A benchmark/replay injects synthetic input through the exact same
+/// global hook a recording captures from -- starting a recording while one
+/// is live would silently capture the replay's own injected keys mixed
+/// into the new recording. `start_recording_inner` must refuse instead.
+#[test]
+fn start_recording_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+
+    let state = start_recording_inner(&app).unwrap();
+
+    assert!(
+        !app.lock().unwrap().input.is_recording(),
+        "recording must not have started while a replay was active"
+    );
+    assert!(
+        state
+            .message
+            .is_some_and(|toast| toast.text.contains("already running")),
+        "expected a busy-gate warning"
+    );
+}
+
+#[test]
+fn start_recording_succeeds_once_no_replay_is_active() {
+    let app = hermetic_app();
+    app.lock()
+        .unwrap()
+        .input
+        .set_playback_active_for_test(false);
+
+    start_recording_inner(&app).unwrap();
+
+    assert!(app.lock().unwrap().input.is_recording());
+}
+
 // ── HUD ──────────────────────────────────────────────────────────────────
 
 #[test]

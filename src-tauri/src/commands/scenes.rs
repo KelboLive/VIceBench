@@ -249,6 +249,20 @@ pub fn set_pending_requires(
 
 pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
+        // A benchmark run or a scene preview/replay injects synthetic input
+        // (`Engine::play`) through the exact same global input hook that
+        // feeds a recording's buffer — `rdev` can't tell a real keypress
+        // from one `play()` just injected. Recording at the same time would
+        // silently capture the replay's own synthetic input mixed into the
+        // new recording, corrupting it. Same busy-gate as `preview_pending`
+        // and the benchmark-start guards.
+        if a.active_run.is_some() || a.input.is_playing() {
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
         // A pending scene waiting on a name/save would be silently overwritten
         // by `stop_recording` (which assigns `pending_macro` outright). The UI
         // hides the Start button while a pending exists, but the global hotkey

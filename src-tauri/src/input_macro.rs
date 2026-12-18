@@ -103,11 +103,13 @@ impl Engine {
         let record_start = Arc::new(Mutex::new(None));
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let listener_error = Arc::new(Mutex::new(None));
+        let playback_active = Arc::new(AtomicBool::new(false));
 
         let recording_cb = recording.clone();
         let record_start_cb = record_start.clone();
         let buffer_cb = buffer.clone();
         let listener_error_cb = listener_error.clone();
+        let playback_active_cb = playback_active.clone();
         let hotkey_name = Arc::new(Mutex::new(None));
         let hotkey_stopped = Arc::new(Mutex::new(None));
         let hotkey_started = Arc::new(AtomicBool::new(false));
@@ -149,7 +151,15 @@ impl Engine {
                                 let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
                                 *hotkey_stopped_cb.lock().unwrap_or_else(|e| e.into_inner()) =
                                     Some(Macro { name: String::new(), created_at: chrono::Local::now().to_rfc3339(), duration_ms, events, ..Macro::default() });
-                            } else {
+                            } else if !playback_active_cb.load(Ordering::Relaxed) {
+                                // A benchmark/replay injects synthetic input through
+                                // this exact same hook (see `record_transition`'s
+                                // doc comment on the button path's identical guard);
+                                // starting a recording on top of it would capture
+                                // the replay's own injected keys. Silently refused
+                                // here (there's no toast channel from this thread
+                                // to the UI) -- the button path shows a message for
+                                // the same case.
                                 buffer_cb.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 *record_start_cb.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                                 recording_cb.store(true, Ordering::Relaxed);
@@ -190,7 +200,7 @@ impl Engine {
             record_start,
             buffer,
             playback_stop: Arc::new(AtomicBool::new(false)),
-            playback_active: Arc::new(AtomicBool::new(false)),
+            playback_active,
             playback_gen: Arc::new(AtomicU64::new(0)),
             listener_error,
             playback_error: Arc::new(Mutex::new(None)),
@@ -376,6 +386,15 @@ impl Engine {
 
     pub fn is_playing(&self) -> bool {
         self.playback_active.load(Ordering::Relaxed)
+    }
+
+    /// Test-only seam: flips `playback_active` without actually spawning a
+    /// player thread or injecting any input, so a test can exercise the
+    /// "don't record over a live replay" guard (see `start_recording_inner`
+    /// and the hotkey branch in `new`'s listener closure) deterministically.
+    #[cfg(test)]
+    pub(crate) fn set_playback_active_for_test(&self, active: bool) {
+        self.playback_active.store(active, Ordering::Relaxed);
     }
 
     pub fn stop_playback(&self) {
