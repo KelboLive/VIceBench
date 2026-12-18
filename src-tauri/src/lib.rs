@@ -1,0 +1,38 @@
+//! ViceBench — automated performance benchmark GUI for the VODKA,
+//! larp-more-better, and LARPCity compatibility layers. This library
+//! owns the state machine, the monitor, the input engine and the run
+//! store; the Tauri v2 binary (see `main.rs`) hosts the window, and the
+//! React frontend (in `frontend/`) renders it and drives it through the
+//! commands in [`crate::commands`].
+
+#![deny(clippy::unwrap_used)]
+// Panics crash the whole app, so production code must never `unwrap()`:
+// fallible operations propagate errors, or `expect()` with a message that
+// names what went wrong. Test modules re-allow the lint locally, where a
+// panic is a loud test failure rather than a user-facing crash.
+
+pub mod ab_test;
+pub mod app;
+pub mod app_config;
+pub mod build_identity;
+pub mod checkpoint;
+pub mod commands;
+pub mod config_snapshot;
+pub mod dxgi_vram;
+pub mod hardware;
+pub mod hud_config;
+pub mod input_macro;
+pub mod kerosene_addon_plugin;
+pub mod metrics;
+pub mod plugin_install;
+pub mod presentmon;
+pub mod process_util;
+pub mod run_record;
+pub mod runner;
+pub mod scene_templates;
+pub mod settings_ini;
+pub mod telemetry;
+pub mod vehicle_catalog;
+pub mod vendor;
+pub mod vicehook_plugin;
+pub mod window_util;

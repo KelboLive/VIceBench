@@ -1,42 +1,12 @@
-//! ViceBench — automated performance benchmark GUI for the VODKA,
-//! larp-more-better, and LARPCity compatibility layers. Tauri v2
-//! host: this binary
-//! owns the state machine, the monitor, the input engine and the run
-//! store; the React frontend (in `frontend/`) renders it and drives it
-//! through the commands in [`crate::commands`].
+//! ViceBench — Tauri v2 host binary. The state machine, monitor, input
+//! engine and run store live in the `vicebench` library (see `lib.rs`);
+//! this binary owns the window, the plugins, and the command wiring, and
+//! the React frontend (in `frontend/`) drives it through
+//! [`vicebench::commands`].
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Panics crash the whole app, so production code must never `unwrap()`:
-// fallible operations propagate errors, or `expect()` with a message that
-// names what went wrong. Test modules re-allow the lint locally, where a
-// panic is a loud test failure rather than a user-facing crash.
-#![deny(clippy::unwrap_used)]
 
-mod ab_test;
-mod app;
-mod app_config;
-mod build_identity;
-mod checkpoint;
-mod commands;
-mod config_snapshot;
-mod dxgi_vram;
-mod hardware;
-mod hud_config;
-mod input_macro;
-mod kerosene_addon_plugin;
-mod metrics;
-mod plugin_install;
-mod presentmon;
-mod process_util;
-mod run_record;
-mod runner;
-mod scene_templates;
-mod settings_ini;
-mod telemetry;
-mod vehicle_catalog;
-mod vendor;
-mod vicehook_plugin;
-mod window_util;
+use vicebench::{app, commands, telemetry};
 
 fn main() {
     let state = std::sync::Arc::new(std::sync::Mutex::new(app::App::new()));

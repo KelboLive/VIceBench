@@ -82,6 +82,9 @@ impl Engine {
     /// records the failure in [`Self::listener_error`], the same channel a
     /// failed `rdev::listen` uses — see the spawn site for why it doesn't
     /// return `Result`.
+    // Spawning the listener thread in `Default` would be a footgun, so no
+    // `Default` impl — allow the lint.
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let recording = Arc::new(AtomicBool::new(false));
         let record_start = Arc::new(Mutex::new(None));

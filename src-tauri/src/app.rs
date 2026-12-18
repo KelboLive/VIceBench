@@ -186,6 +186,9 @@ pub struct App {
 }
 
 impl App {
+    // `new()` runs real startup work (config load, GPU probe, monitor and
+    // store setup), so a `Default` impl would be misleading — allow the lint.
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let (config, config_warning) = AppConfig::load();
         let hardware = hardware::probe(config.vram_adapter_index);

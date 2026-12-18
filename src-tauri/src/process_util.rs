@@ -144,6 +144,9 @@ pub struct SystemWatch {
 }
 
 impl SystemWatch {
+    // `new()` refreshes CPU/memory immediately; a `Default` impl would be
+    // misleading — allow the lint.
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let mut sys = System::new();
         sys.refresh_memory();

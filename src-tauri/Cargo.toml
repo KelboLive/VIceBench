@@ -10,6 +10,10 @@ publish = false
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[lib]
+name = "vicebench"
+path = "src/lib.rs"
+
 [[bin]]
 name = "vicebench"
 path = "src/main.rs"
