@@ -48,7 +48,7 @@ ships prebuilt `.asi` downloads.
 There are `#[cfg(test)]` unit tests in the Rust backend — window_util,
 settings_ini, presentmon, app, input_macro, run_record and the vendored
 settings registries — and `cargo test` from `src-tauri/` runs them
-(currently 130 tests). What they can't cover is the hardware-in-the-loop side: this is a
+(currently 329 unit tests plus a 3-test end-to-end rehearsal). What they can't cover is the hardware-in-the-loop side: this is a
 Windows app that talks to real hardware and a real game process, which
 doesn't lend itself to unit tests. A PR that touches benchmark capture, the
 input macro recorder, or either plugin is easiest to review with a short

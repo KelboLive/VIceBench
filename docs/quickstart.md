@@ -88,7 +88,8 @@ show a manual "in position?" gate before Start.
 They are **not part of the app**: they load into the *game* process, and
 VIceBench talks to them over small JSON files in their folders. Both are
 attached to every release as ready-built downloads (CI builds them from
-source), so no C++ toolchain is needed.
+source and signs them with ed25519; the app verifies the signature at
+install), so no C++ toolchain is needed.
 
 ### Installing them
 

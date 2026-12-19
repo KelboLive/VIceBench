@@ -169,7 +169,9 @@ Don't want a C++ toolchain just for two optional `.asi` files? Every
 [release](https://github.com/KelboLive/VIceBench/releases) has both prebuilt and attached
 as downloads — CI builds them from source on every release (see
 [`.github/workflows/build-plugins.yml`](.github/workflows/build-plugins.yml)), so what you
-download is exactly what's in this repo. The app can fetch them for you too:
+download is exactly what's in this repo. Each download is signed (ed25519), and the
+app verifies that signature before installing it — falling back to a pinned
+SHA-256 only for releases published before signing landed. The app can fetch them for you too:
 **App settings → Companion plugins** finds 'coming soon's folder, shows whether each plugin
 is already in place, and installs either one straight from the latest release with a single
 click — filling in the matching Paths field on the way.
