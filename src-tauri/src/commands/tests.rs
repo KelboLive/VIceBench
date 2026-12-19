@@ -403,6 +403,100 @@ fn save_scene_persists_the_bundled_draft_metadata() {
     assert_eq!(saved.requires_mods, vec!["Kerosene".to_string()]);
 }
 
+// ── Save scene: creator-settings capture off the lock ───────────────────
+
+/// Regression for the `save_scene_inner` lock split. The creator-settings
+/// capture it added reads `settings.ini` — real file I/O with the same
+/// lock-held-over-I/O shape as `save_settings_inner`'s ini write and
+/// `capture_vehicle_inner`'s file read. Before the fix the whole save ran
+/// inside one `mutate`, holding the shared lock across that read; this pins
+/// it onto the extract-then-unlocked-then-mutate split.
+///
+/// Mirrors `save_settings_releases_the_lock_during_the_ini_write`: a big
+/// existing `settings.ini` widens the read window so a 1ms-interval poller
+/// reliably observes the lock free mid-read even under the parallel suite's
+/// CPU contention. Pre-fix the lock is held for the entire call (count stays
+/// 0); post-fix it's free while the capture reads the file (count >= 1).
+#[test]
+fn save_scene_releases_the_lock_during_the_settings_capture() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let ini_dir = tempfile::tempdir().unwrap();
+    let ini_path = ini_dir.path().join("settings.ini");
+    let filler_line = format!("# {}", "0123456789abcdef".repeat(12));
+    let mut content = String::with_capacity(30 * 1024 * 1024);
+    while content.len() < 30 * 1024 * 1024 {
+        content.push_str(&filler_line);
+        content.push('\n');
+    }
+    std::fs::write(&ini_path, content).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        guard.config.runner = Some(crate::runner::Runner::Vodka);
+        guard.config.settings_ini_override = Some(ini_path.clone());
+        guard.refresh_scenes();
+        guard.pending_macro = Some(crate::input_macro::Macro {
+            name: "Beach Patrol".to_string(),
+            ..Default::default()
+        });
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if app2.try_lock().is_ok() {
+                count2.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let state = save_scene_inner(
+        &app,
+        "Beach Patrol".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    );
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    let state = state.unwrap();
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the settings.ini capture was \
+         in flight — the whole save still runs under one lock hold (the \
+         pre-fix behavior this regression pins)"
+    );
+    assert_eq!(
+        state.message.expect("a save must report success").kind,
+        crate::app::MessageKind::Info
+    );
+    let saved =
+        crate::input_macro::Macro::load(&scenes_dir.path().join("Beach_Patrol.vmacro.json"))
+            .unwrap();
+    assert!(
+        saved.creator_settings.is_some(),
+        "the captured settings must still land on the saved scene"
+    );
+}
+
 /// `capture_scene_state` bundles position/weapon/vehicle into one call. With
 /// both plugin dirs unset, no plugin I/O runs: position skips silently (exactly
 /// like the single `capture_position`), while weapon and vehicle warn with the
