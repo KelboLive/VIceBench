@@ -594,6 +594,92 @@ fn queue_reference_suite_installs_a_missing_pack_before_queueing() {
     );
 }
 
+// ── Install reference pack: file copy off the lock ───────────────────────
+
+/// Regression for the `install_reference_pack` command path's lock split.
+/// Unlike its sibling — the suite's own auto-install inside
+/// `queue_reference_suite_inner`, which already phases the file copy
+/// UNLOCKED — the standalone `install_reference_pack` command used to run
+/// the whole copy inside one `mutate`, holding the shared lock across real
+/// file I/O. Mirrors `capture_vehicle_releases_the_lock_during_the_file_read`:
+/// a poller thread tries to acquire the lock while the install runs, and a
+/// padded bundled scene (many events, like the other lock-release tests pad
+/// their target file) widens the read+write window enough for a 1ms-interval
+/// poller to reliably catch it. Pre-fix the lock is held for the whole call
+/// (count stays 0); post-fix it's free during the copy (count >= 1).
+#[test]
+fn install_reference_pack_releases_the_lock_during_the_file_copy() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let pack_dir = tempfile::tempdir().unwrap();
+
+    // A scene padded with a large `requires_mods` list, so the pack's
+    // `Macro::load` (install read) and `Macro::save` (install write) both
+    // take long enough for the poller to reliably observe the lock free
+    // mid-copy — same "pad the file wide" reasoning as the other lock-release
+    // tests' 30 MiB filler files.
+    let filler = "0123456789abcdef".repeat(12);
+    let requires_mods: Vec<String> = (0..200_000).map(|_| filler.clone()).collect();
+    let bundled = crate::input_macro::Macro {
+        name: "Bundled Scene".to_string(),
+        requires_mods,
+        ..Default::default()
+    };
+    bundled.save(pack_dir.path()).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        // Absolute, so `reference_pack_dir()` resolves straight to it.
+        guard.config.reference_scenes_dir = pack_dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if app2.try_lock().is_ok() {
+                count2.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let state = install_reference_pack_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    let state = state.unwrap();
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the reference pack copy was \
+         in flight — the whole install still runs under one lock hold (the \
+         pre-fix behavior this regression pins)"
+    );
+    assert!(
+        state
+            .message
+            .expect("the install must report")
+            .text
+            .contains("Installed 1 reference scene(s)")
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
 /// Import goes through the same guard: a picked scene file whose name
 /// sanitizes onto an existing scene's file must be refused instead of
 /// silently replacing that scene. Before the fix the import overwrote it.
