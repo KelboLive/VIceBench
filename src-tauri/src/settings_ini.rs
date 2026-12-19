@@ -456,6 +456,14 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
         }
     }
 
+    write_ini(path, &lines)
+}
+
+/// Writes `lines` into the file at `path`, atomically: the content lands in a
+/// sibling tmp first, then one rename moves it into place, so a crash
+/// mid-write can never leave a half-written `settings.ini`. Shared by [`save`]
+/// and [`apply_creator`], the two writers of this file.
+fn write_ini(path: &Path, lines: &[String]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -464,6 +472,98 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
         .with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
     Ok(())
+}
+
+/// Writes the creator's effective settings picture into the file at `path`,
+/// so the layer resolves exactly those values for the run — the apply half
+/// of the creator-settings feature (see [`crate::input_macro::CreatorSettings`],
+/// and [`crate::settings_apply`] for how a run uses it).
+///
+/// Unlike [`save`], which edits the runner's own file and protects values the
+/// editor can't represent, this reproduces one specific picture: every key in
+/// `values` whose value is a literal gets that line written — updated in place
+/// if one exists, appended under a generated `[ViceBench]` section if not —
+/// and every key whose value is [`NO_DEFAULT_TEXT`] (the creator's file
+/// carried nothing for it, so the layer's own default is in effect) has its
+/// existing line dropped, so the runner's file resolves the same default for
+/// the run. Lines for keys the creator's picture doesn't cover at all — a
+/// registry key the creator's didn't have, foreign keys, comments, section
+/// headers — are preserved byte-for-byte. A renamed-away (old) LARPCity key
+/// is dropped, its value living under the current key exactly as [`load`]
+/// folds it.
+///
+/// `values` is the creator's whole picture — what [`capture_effective`]
+/// records — so launch-only settings (VODKA's Resolution) carry
+/// [`NO_DEFAULT_TEXT`] and are never written: the layer passes them at
+/// launch, not from the file. A file that doesn't exist yet is created.
+pub fn apply_creator(runner: Runner, path: &Path, values: &Values) -> Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+
+    let renamed_away: std::collections::HashSet<String> = match runner {
+        Runner::Vodka | Runner::LarpMoreBetter => std::collections::HashSet::new(),
+        Runner::LarpCity => {
+            if let Some(ovr) = registry_update::override_for(runner) {
+                ovr.renamed_keys
+                    .iter()
+                    .map(|(old, _)| old.clone())
+                    .collect()
+            } else {
+                larp_settings_registry::RENAMED_KEYS
+                    .iter()
+                    .map(|&(old, _)| old.to_string())
+                    .collect()
+            }
+        }
+    };
+
+    let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut lines: Vec<String> = Vec::new();
+
+    for line in existing.trim_start_matches('\u{feff}').lines() {
+        match parsed_entry(line) {
+            Some((key, _)) if renamed_away.contains(key) => {
+                // A renamed-away key: dropped, its value lives under the
+                // current key (handled below / appended if needed).
+            }
+            Some((key, _)) if values.contains_key(key) => {
+                let value = &values[key];
+                if value == NO_DEFAULT_TEXT {
+                    // The creator's file carried nothing for this key — the
+                    // layer's own default is in effect. Drop the runner's
+                    // line so the run resolves the same default, whether it
+                    // names a choice or a custom value.
+                } else if written.contains(key) {
+                    // A duplicate line for the same key: the first carries
+                    // the value; drop this one rather than re-asserting the
+                    // ambiguity (see [`save`]).
+                } else {
+                    lines.push(format!("{key}={value}"));
+                    written.insert(key.to_string());
+                }
+            }
+            _ => lines.push(line.to_string()),
+        }
+    }
+
+    let remaining: Vec<_> = values
+        .iter()
+        .filter(|(k, v)| !written.contains(k.as_str()) && v.as_str() != NO_DEFAULT_TEXT)
+        .collect();
+    if !remaining.is_empty() {
+        if !lines.is_empty() && !lines.last().is_some_and(|l| l.trim().is_empty()) {
+            lines.push(String::new());
+        }
+        lines.push("[ViceBench]".to_string());
+        for (key, value) in remaining {
+            lines.push(format!("{key}={value}"));
+        }
+    }
+
+    write_ini(path, &lines)
 }
 
 /// Captures the settings in effect for one run, for reproducibility: every
@@ -736,6 +836,118 @@ mod tests {
             text.lines().any(|l| l.trim() == "hdr=banana"),
             "unrecognized value must be preserved, got {text:?}"
         );
+    }
+
+    // ── apply_creator (the creator-settings apply half) ──────────────────
+    //
+    // `apply_creator` reproduces one specific settings picture — the scene
+    // creator's — into a file: literal values get their line written,
+    // `NO_DEFAULT_TEXT` keys have their line dropped (the creator's file
+    // carried nothing for them, so the layer's own default is in effect),
+    // and everything the picture doesn't cover is preserved byte-for-byte.
+
+    #[test]
+    fn apply_creator_writes_literals_in_place_drops_no_default_lines_and_preserves_foreign_content()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(
+            &path,
+            "; a user comment\r\n[Settings]\r\nhdr=off\r\nresolution=1920x1080\r\nunknown_future_key=7\r\n",
+        )
+        .unwrap();
+
+        let mut values = Values::new();
+        values.insert("hdr".into(), "on".into());
+        values.insert("display_mode".into(), "windowed".into());
+        // Launch-only in the creator's picture: the layer passes it at
+        // launch, never from the file.
+        values.insert("resolution".into(), NO_DEFAULT_TEXT.to_string());
+
+        apply_creator(Runner::Vodka, &path, &values).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("; a user comment"));
+        assert!(text.contains("[Settings]"));
+        assert!(text.contains("unknown_future_key=7"));
+        assert!(text.contains("hdr=on"));
+        assert!(!text.contains("hdr=off"));
+        assert!(
+            !text.contains("resolution="),
+            "a no-default (launch-only) key's line must be dropped, got {text:?}"
+        );
+        // display_mode wasn't in the file: appended under the generated section.
+        assert!(text.contains("[ViceBench]\r\ndisplay_mode=windowed"));
+    }
+
+    #[test]
+    fn apply_creator_creates_a_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini"); // never created
+
+        let mut values = Values::new();
+        values.insert("hdr".into(), "on".into());
+
+        apply_creator(Runner::Vodka, &path, &values).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[ViceBench]\r\nhdr=on\r\n"
+        );
+    }
+
+    #[test]
+    fn apply_creator_drops_a_renamed_away_key_for_larp_city() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(&path, "lod_scale=0.5\r\n").unwrap();
+
+        // The creator's picture folds the old key under the current one
+        // (exactly as `load`/`capture_effective` do).
+        let mut values = Values::new();
+        values.insert("object_detail_distance".into(), "0.5".into());
+
+        apply_creator(Runner::LarpCity, &path, &values).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("lod_scale="));
+        assert!(text.contains("object_detail_distance=0.5"));
+    }
+
+    #[test]
+    fn applying_the_creator_picture_reproduces_it_exactly() {
+        // The round-trip the feature rests on: capture a file's picture,
+        // apply it into a file, capture again — the second picture must be
+        // the first, or the run wouldn't resolve what the creator ran. Driven
+        // through the pure resolution helpers (no process-global override
+        // store), the same path `capture_effective` takes with the vendored
+        // registry.
+        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.ini");
+            std::fs::write(
+                &path,
+                "; a user comment\r\nhdr=on\r\nframe_rate=30\r\nlod_scale=0.5\r\nunknown_future_key=7\r\n",
+            )
+            .unwrap();
+
+            let first = resolve_effective_values(
+                runner,
+                &read_raw_settings(runner, Some(&path)).unwrap(),
+                None,
+            );
+            apply_creator(runner, &path, &first).unwrap();
+            let second = resolve_effective_values(
+                runner,
+                &read_raw_settings(runner, Some(&path)).unwrap(),
+                None,
+            );
+
+            assert_eq!(
+                first, second,
+                "{runner:?}: applying the creator's picture must reproduce it exactly"
+            );
+        }
     }
 
     // ── Effective-settings capture (reproducibility) ─────────────────────

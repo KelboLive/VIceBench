@@ -34,7 +34,12 @@ use crate::config_snapshot;
 /// observes processes they spawn — so there are no launch-argument contracts
 /// here; the only process ViceBench spawns is PresentMon (see
 /// [`crate::presentmon`]).
-mod contracts {
+///
+/// Crate-visible (not just `runner`-private) because the settings-apply
+/// machinery in [`crate::settings_apply`] builds the same file layouts
+/// (`data\`, the placeholder title id) and must read them from this one
+/// place, never re-spell them.
+pub(crate) mod contracts {
     // -- Process names ---------------------------------------------------------
     //
     // The executable ViceBench watches for each layer
