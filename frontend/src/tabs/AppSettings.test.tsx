@@ -357,6 +357,59 @@ describe('AppSettings save', () => {
   });
 });
 
+describe('AppSettings unsaved-changes chip', () => {
+  it('shows the chip while the draft differs from the saved config', async () => {
+    await renderAppSettings();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
+      target: { value: 'C:/typed' },
+    });
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  });
+
+  it('clears the chip once the save lands', async () => {
+    await renderAppSettings();
+    fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
+      target: { value: 'C:/typed' },
+    });
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
+    await flush();
+    expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+});
+
+describe('AppSettings internal deep-links', () => {
+  it('the runner card links to the Paths card when no layer is detected', async () => {
+    // Default fixture: runner.auto null → "No layer detected yet" branch.
+    await renderAppSettings();
+    expect(
+      screen.getByText(/No layer detected yet — point VIceBench at a folder in/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Paths' }));
+    await flush();
+    // Already on the app tab: the jump lands on the Paths card with a flash.
+    const card = document.querySelector('[data-focus-card="paths"]');
+    expect(card).not.toBeNull();
+    expect(card).toHaveClass('focus-flash');
+  });
+
+  it('the plugins card links to the Paths card when the game folder is not found', async () => {
+    apiMock.pluginStatus.mockResolvedValue(
+      makePluginStatus({ game_dir: null, game_dir_source: null }),
+    );
+    // A detected layer keeps the runner card's link out, so the only "Paths"
+    // link is the plugins card's.
+    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } });
+    fireEvent.click(screen.getByRole('button', { name: 'Paths' }));
+    await flush();
+    const card = document.querySelector('[data-focus-card="paths"]');
+    expect(card).not.toBeNull();
+    expect(card).toHaveClass('focus-flash');
+  });
+});
+
 describe('AppSettings command failures', () => {
   // Command-level `Err` never reaches the telemetry toast slot, so each
   // catch must surface its own toast — otherwise the failure is silent.

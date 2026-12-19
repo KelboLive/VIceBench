@@ -20,6 +20,7 @@ interface ToastFixture {
 const store = vi.hoisted(() => ({
   toasts: [] as ToastFixture[],
   dismissToast: vi.fn(),
+  focusAppSettings: vi.fn(),
 }));
 
 vi.mock('../state', () => ({ useStore: () => store }));
@@ -28,6 +29,7 @@ describe('Toasts', () => {
   beforeEach(() => {
     store.toasts = [];
     store.dismissToast.mockClear();
+    store.focusAppSettings.mockClear();
   });
 
   it('renders nothing when the queue is empty', () => {
@@ -69,5 +71,35 @@ describe('Toasts', () => {
     fireEvent.keyDown(toast, { key: ' ' });
     expect(store.dismissToast).toHaveBeenCalledWith(4);
     expect(store.dismissToast).toHaveBeenCalledTimes(2);
+  });
+
+  it('only error toasts carry the Details link', () => {
+    store.toasts = [
+      { id: 1, text: 'Saved the scene.', kind: 'Info', out: false },
+      { id: 2, text: 'Heads up.', kind: 'Warn', out: false },
+      { id: 3, text: 'It broke.', kind: 'Error', out: false },
+    ];
+    render(<Toasts />);
+    expect(screen.getAllByRole('button', { name: 'Details' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveClass('toast-details');
+  });
+
+  it('Details jumps to the error-log card without dismissing the toast', () => {
+    store.toasts = [{ id: 5, text: 'It broke.', kind: 'Error', out: false }];
+    render(<Toasts />);
+    // The whole toast is a dismiss button; the nested link must stop the click
+    // so it belongs to the link, not the dismiss.
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(store.focusAppSettings).toHaveBeenCalledWith('errorlog');
+    expect(store.dismissToast).not.toHaveBeenCalled();
+  });
+
+  it('Enter on Details belongs to the link, not the toast dismiss', () => {
+    store.toasts = [{ id: 6, text: 'It broke.', kind: 'Error', out: false }];
+    render(<Toasts />);
+    // Enter on a nested button fires click AND bubbles keydown to the toast's
+    // dismiss handler unless stopped — both paths must stay on the link.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Details' }), { key: 'Enter' });
+    expect(store.dismissToast).not.toHaveBeenCalled();
   });
 });

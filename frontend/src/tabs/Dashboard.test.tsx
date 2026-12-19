@@ -12,8 +12,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { AppState, Hitch, SceneRow, Snapshot } from '../lib/api';
 import { Toasts } from '../components/Toasts';
-import { StoreProvider } from '../state';
-import { makeAppState, makeRunStatus } from '../test-fixtures';
+import { StoreProvider, useStore } from '../state';
+import { makeAppState, makeRunStatus, makeTemplate } from '../test-fixtures';
 import { Dashboard } from './Dashboard';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
@@ -80,6 +80,12 @@ async function flush() {
   });
 }
 
+/** Exposes the store's current tab so tab-jumping wiring is observable. */
+function TabProbe() {
+  const { tab } = useStore();
+  return <div data-testid="tab">{tab}</div>;
+}
+
 /** Render the tab inside a real store and flush the bootstrap fetch. */
 async function renderDashboard(overrides?: Partial<AppState>) {
   apiMock.getState.mockResolvedValue(makeAppState(overrides));
@@ -88,6 +94,7 @@ async function renderDashboard(overrides?: Partial<AppState>) {
       <Dashboard />
       {/* Mounted alongside the tab so command-failure toasts are observable. */}
       <Toasts />
+      <TabProbe />
     </StoreProvider>,
   );
   await flush();
@@ -374,6 +381,46 @@ describe('Dashboard reference suite', () => {
     await flush();
     expect(apiMock.queueReferenceSuite).toHaveBeenCalledTimes(1);
   });
+
+  it('disables the button and names the missing scenes when not all are recorded', async () => {
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 3, current_scene: null },
+      templates: [
+        makeTemplate('Fast Highway Driving'),
+        makeTemplate('Mayhem'),
+        makeTemplate('Crowded City Walkthrough'),
+      ],
+      // Only one of the three reference scenes is recorded.
+      scenes: [makeScene('Mayhem')],
+    });
+    expect(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' })).toBeDisabled();
+    expect(
+      screen.getByText(/Not recorded yet: Fast Highway Driving, Crowded City Walkthrough/),
+    ).toBeInTheDocument();
+    // The refusal mirrors the backend's queue_reference_suite — and the jump
+    // goes straight to Scenes to record the missing ones.
+    fireEvent.click(screen.getByRole('button', { name: 'Record them' }));
+    expect(screen.getByTestId('tab')).toHaveTextContent('scenes');
+    expect(apiMock.queueReferenceSuite).not.toHaveBeenCalled();
+  });
+
+  it('enables the button once all three reference scenes are recorded', async () => {
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 3, current_scene: null },
+      templates: [
+        makeTemplate('Fast Highway Driving'),
+        makeTemplate('Mayhem'),
+        makeTemplate('Crowded City Walkthrough'),
+      ],
+      scenes: [
+        makeScene('Fast Highway Driving'),
+        makeScene('Mayhem'),
+        makeScene('Crowded City Walkthrough'),
+      ],
+    });
+    expect(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' })).toBeEnabled();
+    expect(screen.queryByText(/Not recorded yet/)).toBeNull();
+  });
 });
 
 describe('Dashboard duration + labels', () => {
@@ -412,6 +459,18 @@ describe('Dashboard duration + labels', () => {
     expect(apiMock.setBenchmarkDuration).toHaveBeenCalledTimes(3);
   });
 
+  it('flashes "✓ saved" when a duration blur-commit lands', async () => {
+    // 120 s config → the field shows "2" minutes.
+    await renderDashboard({ config: { ...makeAppState().config, benchmark_duration_s: 120 } });
+    const input = screen.getByDisplayValue('2');
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setBenchmarkDuration).toHaveBeenLastCalledWith(180);
+    // The silent background commit is now visible.
+    expect(screen.getByText('✓ saved')).toBeInTheDocument();
+  });
+
   it('commits the build tag only when it actually changed', async () => {
     await renderDashboard();
     const input = screen.getByPlaceholderText('optional, e.g. v0.4.0');
@@ -426,6 +485,7 @@ describe('Dashboard duration + labels', () => {
     fireEvent.blur(input);
     await flush();
     expect(apiMock.setBuildLabel).toHaveBeenCalledWith('v9.9.9');
+    expect(screen.getByText('✓ saved')).toBeInTheDocument();
   });
 });
 

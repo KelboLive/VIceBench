@@ -116,6 +116,29 @@ describe('App shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open App settings' }));
     expect(screen.getByRole('tab', { name: 'App settings' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Your hardware')).toBeInTheDocument();
+    // The deep-link lands on the Paths card with a one-shot flash. No layer is
+    // detected, so there's no row to focus — the card itself is the target.
+    const card = document.querySelector('[data-focus-card="paths"]');
+    expect(card).not.toBeNull();
+    expect(card).toHaveClass('focus-flash');
+  });
+
+  it('the setup hint focuses the detected layer\'s own folder row', async () => {
+    // A layer is detected (auto = vodka) but its settings.ini isn't found yet,
+    // so the hint is up and the jump is layer-aware: vodka's row.
+    apiMock.getState.mockResolvedValue(
+      makeAppState({
+        runner: { pick: null, auto: 'vodka', options: [{ id: 'vodka', display_name: 'VODKA', blurb: '' }] },
+      }),
+    );
+    render(<App />);
+    await flush();
+    expect(screen.getByRole('button', { name: 'Open App settings' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open App settings' }));
+    const row = document.querySelector('[data-focus-row="vodka"]');
+    expect(row).not.toBeNull();
+    // The row's input is focused so the folder can be typed/pasted straight in.
+    expect(row?.querySelector('input')).toBe(document.activeElement);
   });
 
   it('surfaces a failed bootstrap with a working Retry', async () => {

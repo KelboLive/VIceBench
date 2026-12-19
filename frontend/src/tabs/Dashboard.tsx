@@ -6,7 +6,7 @@
  * frame-time graph, and the hitch timeline. Only existing globals.css
  * classes; no native <select>.
  */
-import { useCallback, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { api, type AppState } from '../lib/api';
 import { fmtMmSs, mbToGb } from '../lib/format';
 import { useStore } from '../state';
@@ -20,7 +20,7 @@ import { DonateLink } from '../components/DonateLink';
 
 /** Hover tips carried over from the egui UI (dashboard.rs / mockup). */
 const RUNNER_TIP =
-  'Active benchmark runner — VODKA runs the title as its own game process; larp-more-better and LARPCity map it in-process into larp.exe. Switch in App settings.';
+  'Active benchmark runner — VODKA runs the title as its own game process; larp-more-better and LARPCity map it in-process into larp.exe. Switch with the Runner picker in the top bar.';
 const HUD_TIP =
   'Opens a small always-on-top window with live FPS/frame-time/CPU, so you never have to alt-tab here to check progress.';
 const LOW_1PCT_TIP =
@@ -49,7 +49,8 @@ function StatusHero({ label, tone }: { label: string; tone: 'good' | 'warn' | 'b
 }
 
 export function Dashboard(): ReactElement | null {
-  const { state, live, samples, hitches, sparkMode, detected, layerName, applyState, pushToast } = useStore();
+  const { state, live, samples, hitches, sparkMode, detected, layerName, applyState, pushToast, setTab } =
+    useStore();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   // Local edits for the run-card fields; `null` = not edited, so the server
@@ -57,6 +58,24 @@ export function Dashboard(): ReactElement | null {
   const [durationMin, setDurationMin] = useState<number | null>(null);
   const [buildLabel, setBuildLabel] = useState<string | null>(null);
   const [driverLabel, setDriverLabel] = useState<string | null>(null);
+  /** Which blur-commit field just landed — drives the brief "✓ saved" flash so
+   * the silent background commit is visible. `null` = no flash pending. */
+  const [savedFlash, setSavedFlash] = useState<'duration' | 'build' | 'driver' | null>(null);
+  const flashTimer = useRef<number | null>(null);
+
+  // Clear the flash timer on unmount so it can't fire against a torn-down
+  // component; repeat flashes replace the pending timer instead of stacking.
+  useEffect(() => {
+    return () => {
+      if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
+    };
+  }, []);
+
+  const flashSaved = useCallback((field: 'duration' | 'build' | 'driver') => {
+    setSavedFlash(field);
+    if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setSavedFlash(null), 1600);
+  }, []);
 
   /** Run one mutation command, then apply the fresh AppState it returns. */
   const run = useCallback(
@@ -177,6 +196,12 @@ export function Dashboard(): ReactElement | null {
 
   const selectedScene = state.selected_scene === null ? null : state.scenes[state.selected_scene] ?? null;
 
+  // The reference suite needs all three template scenes recorded under their
+  // exact names — the backend refuses the queue otherwise (`queue_reference_suite`).
+  // Mirror that refusal here so the button never looks clickable when it isn't,
+  // and name what's missing instead of hiding it behind a toast.
+  const missingScenes = state.templates.filter(t => !state.scenes.some(s => s.name === t.name));
+
   // ── Metabar values ─────────────────────────────────────────────────────
   const runnerValue =
     state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? '—';
@@ -273,12 +298,16 @@ export function Dashboard(): ReactElement | null {
                     // value again — a stale draft would otherwise shadow a later
                     // config refresh (a finished run / pending re-sync).
                     void commit(() => api.setBenchmarkDuration(clamped * 60)).then(ok => {
-                      if (ok) setDurationMin(null);
+                      if (ok) {
+                        setDurationMin(null);
+                        flashSaved('duration');
+                      }
                     });
                   }
                 }}
               />
               <span className="muted">min</span>
+              {savedFlash === 'duration' && <span className="save-flash">✓ saved</span>}
             </span>
           </label>
           <label className="field">
@@ -295,11 +324,15 @@ export function Dashboard(): ReactElement | null {
                   // value again — a stale draft would otherwise shadow a later
                   // config refresh (a finished run / pending re-sync).
                   void commit(() => api.setBuildLabel(effBuild)).then(ok => {
-                    if (ok) setBuildLabel(null);
+                    if (ok) {
+                      setBuildLabel(null);
+                      flashSaved('build');
+                    }
                   });
                 }
               }}
             />
+            {savedFlash === 'build' && <span className="save-flash">✓ saved</span>}
           </label>
           <label className="field">
             Driver
@@ -315,11 +348,15 @@ export function Dashboard(): ReactElement | null {
                   // value again — a stale draft would otherwise shadow a later
                   // config refresh (a finished run / pending re-sync).
                   void commit(() => api.setDriverLabel(effDriver)).then(ok => {
-                    if (ok) setDriverLabel(null);
+                    if (ok) {
+                      setDriverLabel(null);
+                      flashSaved('driver');
+                    }
                   });
                 }
               }}
             />
+            {savedFlash === 'driver' && <span className="save-flash">✓ saved</span>}
           </label>
           <span className="spacer" />
           {runStatus !== null && (
@@ -479,17 +516,28 @@ export function Dashboard(): ReactElement | null {
             <button
               type="button"
               className="btn"
-              disabled={busy}
+              disabled={busy || missingScenes.length > 0}
+              title={missingScenes.length > 0 ? 'Record the missing reference scenes first.' : undefined}
               onClick={() => {
                 void run(() => api.queueReferenceSuite());
               }}
             >
               Run Full Reference Suite ({suite.total} scenes)
             </button>
-            <span className="meta-fine">
-              Runs the three reference scenes (Fast Highway Driving → Mayhem → Crowded City Walkthrough)
-              back to back; needs all three recorded under exactly those names.
-            </span>
+            {missingScenes.length > 0 ? (
+              <span className="meta-fine">
+                Not recorded yet: {missingScenes.map(t => t.name).join(', ')} — the suite needs all
+                three under exactly those names.{' '}
+                <button type="button" className="settings-link" onClick={() => setTab('scenes')}>
+                  Record them
+                </button>
+              </span>
+            ) : (
+              <span className="meta-fine">
+                Runs the three reference scenes (Fast Highway Driving → Mayhem → Crowded City Walkthrough)
+                back to back; needs all three recorded under exactly those names.
+              </span>
+            )}
           </div>
         )}
       </div>

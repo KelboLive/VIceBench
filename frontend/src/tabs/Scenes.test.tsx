@@ -48,8 +48,15 @@ async function flush() {
 
 /** Renders the store's current tab so the setup-jump wiring is observable. */
 function TabProbe() {
-  const { tab } = useStore();
-  return <div data-testid="tab">{tab}</div>;
+  const { tab, focus } = useStore();
+  return (
+    <div>
+      <div data-testid="tab">{tab}</div>
+      <div data-testid="focus">
+        {focus === null ? '' : `${focus.card}|${focus.row ?? ''}|${focus.nonce}`}
+      </div>
+    </div>
+  );
 }
 
 async function renderScenes(overrides?: Partial<AppState>) {
@@ -131,6 +138,9 @@ describe('Scenes setup affordance', () => {
     expect(screen.getByTestId('tab')).toHaveTextContent('dashboard');
     fireEvent.click(screen.getByRole('button', { name: 'Set up LARPCity' }));
     expect(screen.getByTestId('tab')).toHaveTextContent('app');
+    // The jump is layer-aware: it targets the scene's own layer row, not a
+    // fixed one (LARPCity → the 'larp' row).
+    expect(screen.getByTestId('focus').textContent).toBe('paths|larp|1');
   });
 
   it('is absent when the scene layer is the one in effect', async () => {
@@ -150,5 +160,63 @@ describe('Scenes setup affordance', () => {
     });
     expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
     expect(screen.getByText('Runs on LARPCity')).toBeInTheDocument();
+  });
+});
+
+const pendingScene = {
+  duration_s: 30,
+  event_count: 12,
+  category: '',
+  requires_mods: [],
+  starting_checkpoint: '',
+  scene_state: null,
+};
+
+describe('Scenes pending editor surfacing', () => {
+  it('shows the starting checkpoint outside the collapsed Advanced group', async () => {
+    await renderScenes({ pending: pendingScene });
+    // The Advanced group starts collapsed — a visible checkpoint input proves
+    // it lives outside the disclosure now.
+    expect(screen.getByRole('button', { name: 'Advanced setup' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByPlaceholderText('e.g. Kerosene bookmark: Highway Loop Start')).toBeInTheDocument();
+  });
+
+  it('prompts visibly (with deep-links) when a capture plugin dir is unset', async () => {
+    // Default config: both plugin dirs are null, so both prompts render.
+    await renderScenes({ pending: pendingScene });
+    expect(
+      screen.getByText(/Capture Position and Capture Weapon need the ViceBenchNatives plugin dir/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Capture Vehicle needs a Kerosene addon dir/)).toBeInTheDocument();
+    // The buttons themselves are disabled — the prompts are the way through.
+    expect(screen.getByRole('button', { name: 'Capture Position' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeDisabled();
+
+    const links = screen.getAllByRole('button', { name: 'set it in App settings' });
+    expect(links).toHaveLength(2);
+    // First prompt → natives row, second → kerosene row; each jump is layer-
+    // row aware and bumps the nonce.
+    fireEvent.click(links[0]);
+    expect(screen.getByTestId('focus').textContent).toBe('paths|natives|1');
+    fireEvent.click(links[1]);
+    expect(screen.getByTestId('focus').textContent).toBe('paths|kerosene|2');
+  });
+
+  it('keeps the prompts away once both plugin dirs are set', async () => {
+    await renderScenes({
+      pending: pendingScene,
+      config: {
+        ...makeAppState().config,
+        vicehook_plugin_dir: 'C:/plugins/natives',
+        kerosene_addon_dir: 'C:/addons/control',
+      },
+    });
+    expect(screen.queryByText(/need the ViceBenchNatives plugin dir/)).toBeNull();
+    expect(screen.queryByText(/needs a Kerosene addon dir/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Capture Position' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeEnabled();
   });
 });

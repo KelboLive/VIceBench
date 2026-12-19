@@ -37,6 +37,8 @@ import { useStore } from '../state';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { EmptyNote, SearchIcon } from '../components/EmptyNote';
+import { FOCUS_CARDS, layerRow } from '../lib/focus';
+import { SettingsLink } from '../components/SettingsLink';
 import { dispVal } from '../lib/format';
 
 // ── Group definitions (egui render order: Picture, HDR tuning, Experimental) ─
@@ -580,15 +582,19 @@ export function GameSettings() {
       {runnerAuto === null ? (
         <div className="card">
           <p className="desc">
-            No compatibility layer picked yet. Choose one in App settings — once 'coming soon' has run at
-            least once, its settings.ini is found automatically.
+            No compatibility layer picked yet. Choose one in{' '}
+            <SettingsLink card={FOCUS_CARDS.runner}>App settings</SettingsLink> — once 'coming soon' has
+            run at least once, its settings.ini is found automatically.
           </p>
         </div>
       ) : settingsPath === null ? (
         <div className="card">
           <p className="desc">
-            {layerName}&apos;s settings.ini wasn&apos;t found yet. Set its folder in App settings —
-            once 'coming soon' has run at least once to create the file.
+            {layerName}&apos;s settings.ini wasn&apos;t found yet. Set its folder in{' '}
+            <SettingsLink card={FOCUS_CARDS.paths} row={layerRow(runnerAuto)}>
+              App settings
+            </SettingsLink>{' '}
+            — once 'coming soon' has run at least once to create the file.
           </p>
         </div>
       ) : (

@@ -8,7 +8,12 @@
  * fails here the moment the wire shape changes — and each test only spells out
  * the fields it cares about via `overrides`.
  */
-import type { AppState, RunStatus, Telemetry } from './lib/api';
+import type { AppState, RunStatus, TemplateRow, Telemetry } from './lib/api';
+
+/** Minimal-but-complete TemplateRow; tsc fails if a wire field is missing. */
+export function makeTemplate(name: string): TemplateRow {
+  return { name, category: '', requires: [], targets: '', checklist: [] };
+}
 
 /** Minimal-but-complete RunStatus; tsc fails if a wire field is missing. */
 export function makeRunStatus(overrides?: Partial<RunStatus>): RunStatus {

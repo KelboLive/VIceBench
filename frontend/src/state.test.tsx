@@ -53,6 +53,16 @@ function Probe() {
       <span data-testid="hitches">{store.hitches.length}</span>
       <span data-testid="detected">{String(store.detected)}</span>
       <span data-testid="layer">{store.layerName}</span>
+      <span data-testid="focus">
+        {store.focus === null ? '' : `${store.focus.card}|${store.focus.row ?? ''}|${store.focus.nonce}`}
+      </span>
+      <button type="button" onClick={() => store.focusAppSettings('paths', 'vodka')}>
+        focus-paths
+      </button>
+      <button type="button" onClick={() => store.focusAppSettings('runner')}>
+        focus-runner
+      </button>
+      <button type="button" onClick={() => store.clearFocus()}>clear-focus</button>
       <button type="button" onClick={() => store.setTab('history')}>
         go-history
       </button>
@@ -222,6 +232,42 @@ describe('StoreProvider navigation', () => {
     expect(screen.getByTestId('tab')).toHaveTextContent('history');
     fireEvent.click(screen.getByText('go-flow'));
     expect(screen.getByTestId('mode')).toHaveTextContent('flow');
+  });
+});
+
+describe('StoreProvider deep-link focus', () => {
+  it('focusAppSettings sets the target (card + row) and jumps to the app tab', async () => {
+    renderProvider();
+    await flushBootstrap();
+    expect(screen.getByTestId('focus').textContent).toBe('');
+    fireEvent.click(screen.getByText('focus-paths'));
+    expect(screen.getByTestId('tab')).toHaveTextContent('app');
+    expect(screen.getByTestId('focus').textContent).toBe('paths|vodka|1');
+  });
+
+  it('a row-less target carries a null row', async () => {
+    renderProvider();
+    await flushBootstrap();
+    fireEvent.click(screen.getByText('focus-runner'));
+    expect(screen.getByTestId('focus').textContent).toBe('runner||1');
+  });
+
+  it('re-jumping to the same target bumps the nonce so the jump re-fires', async () => {
+    renderProvider();
+    await flushBootstrap();
+    fireEvent.click(screen.getByText('focus-paths'));
+    fireEvent.click(screen.getByText('focus-paths'));
+    expect(screen.getByTestId('focus').textContent).toBe('paths|vodka|2');
+  });
+
+  it('clearFocus clears the target', async () => {
+    renderProvider();
+    await flushBootstrap();
+    fireEvent.click(screen.getByText('focus-paths'));
+    fireEvent.click(screen.getByText('clear-focus'));
+    expect(screen.getByTestId('focus').textContent).toBe('');
+    // Clearing the target doesn't move the tab — the jump already happened.
+    expect(screen.getByTestId('tab')).toHaveTextContent('app');
   });
 });
 

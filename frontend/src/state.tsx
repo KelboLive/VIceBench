@@ -43,6 +43,15 @@ import { appendCapped, seedCapped, shouldClearBuffers } from './lib/runBuffer';
 export type TabId = 'dashboard' | 'scenes' | 'history' | 'ab' | 'game' | 'app';
 export type SparkMode = 'flow' | 'bars' | 'dots';
 
+/** A pending deep-link into App settings: which card to scroll to, and
+ * (optionally) which row inside it to focus. `nonce` makes every jump unique
+ * so re-jumping to the same target re-fires the scroll/flash. */
+export interface FocusTarget {
+  card: string;
+  row: string | null;
+  nonce: number;
+}
+
 /** Rolling-buffer cap — mirrors the backend's `RUN_TAIL_LEN` (600). */
 const GRAPH_WINDOW = 600;
 
@@ -116,6 +125,15 @@ interface Store {
   sparkMode: SparkMode;
   setTab: (tab: TabId) => void;
   setSparkMode: (mode: SparkMode) => void;
+  /** Pending deep-link into App settings (null when none is pending). */
+  focus: FocusTarget | null;
+  /** Jump to App settings and focus a card (and optionally a row within it) —
+   * the single funnel every "in App settings" reference goes through, so no
+   * reference can be a dead end. */
+  focusAppSettings: (card: string, row?: string | null) => void;
+  /** Drop a consumed focus target (App settings calls this after it lands the
+   * scroll + row focus). */
+  clearFocus: () => void;
   /** Re-fetch the full snapshot (after a command, or on a finished run). */
   refresh: () => Promise<void>;
   /** Apply a command's returned `AppState` (keeps live fields in step). */
@@ -154,6 +172,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   /** Bumped by retryBootstrap so the bootstrap effect re-runs on demand. */
   const [bootstrapNonce, setBootstrapNonce] = useState(0);
+  const [focus, setFocus] = useState<FocusTarget | null>(null);
+  /** Monotonic counter so every jump gets a unique nonce (re-jumping to the
+   * same card/row must still re-fire the scroll + flash). */
+  const focusNonce = useRef(0);
 
   const toastSeq = useRef(0);
   const prevRun = useRef<RunStatus | null>(null);
@@ -300,6 +322,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBootstrapNonce(n => n + 1);
   }, []);
 
+  // Deep-link into App settings: set the focus target and switch to the tab.
+  // App settings consumes it (scroll + row focus) and clears it via
+  // `clearFocus`; if the tab isn't mounted when the jump fires, the target
+  // simply waits there until it is.
+  const focusAppSettings = useCallback((card: string, row?: string | null) => {
+    focusNonce.current += 1;
+    setFocus({ card, row: row ?? null, nonce: focusNonce.current });
+    setTab('app');
+  }, []);
+
+  const clearFocus = useCallback(() => setFocus(null), []);
+
   // Telemetry stream: 10 Hz batches of everything live.
   useEffect(() => {
     let cancelled = false;
@@ -428,6 +462,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sparkMode,
       setTab,
       setSparkMode,
+      focus,
+      focusAppSettings,
+      clearFocus,
       refresh,
       applyState,
       pushToast,
@@ -448,6 +485,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sparkMode,
       setTab,
       setSparkMode,
+      focus,
+      focusAppSettings,
+      clearFocus,
       refresh,
       applyState,
       pushToast,

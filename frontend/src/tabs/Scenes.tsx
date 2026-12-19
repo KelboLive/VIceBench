@@ -11,6 +11,8 @@ import { fmtClock, fmtRecordedDate } from '../lib/format';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { EmptyNote } from '../components/EmptyNote';
+import { FOCUS_CARDS, FOCUS_ROWS, layerRow } from '../lib/focus';
+import { SettingsLink } from '../components/SettingsLink';
 
 /**
  * The install folder a layer's root slot points at (null when unset) —
@@ -213,7 +215,7 @@ function SceneItem({
 }
 
 export function Scenes() {
-  const { state, live, applyState, pushToast, setTab } = useStore();
+  const { state, live, applyState, pushToast, focusAppSettings } = useStore();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
@@ -606,6 +608,30 @@ export function Scenes() {
             </label>
           </div>
 
+          {/* Surfaced out of the collapsed "Advanced setup" group: the
+              checkpoint is the one field that decides whether a later run
+              matches, so it shouldn't hide behind a disclosure. */}
+          <label
+            className="field"
+            style={{ marginTop: 10 }}
+            title={
+              'What has to be true right before you press Start, so a later run — yours or someone else\'s — matches. A short recipe for anything "Starting state" below doesn\'t capture.'
+            }
+          >
+            Starting checkpoint
+            <input
+              type="text"
+              value={checkpointDraft}
+              onChange={e => setCheckpointDraft(e.target.value)}
+              onBlur={() => {
+                void commit(() => api.setPendingCheckpoint(checkpointDraft));
+              }}
+              placeholder="e.g. Kerosene bookmark: Highway Loop Start"
+              disabled={busy}
+              style={{ width: '100%', minWidth: 0 }}
+            />
+          </label>
+
           <div
             className={advancedOpen ? 'group-card' : 'group-card collapsed'}
             style={{
@@ -647,26 +673,6 @@ export function Scenes() {
             <div className="group-body">
               <label
                 className="field"
-                title={
-                  'What has to be true right before you press Start, so a later run — yours or someone else\'s — matches. A short recipe for anything "Starting state" below doesn\'t capture.'
-                }
-              >
-                Starting checkpoint
-                <input
-                  type="text"
-                  value={checkpointDraft}
-                  onChange={e => setCheckpointDraft(e.target.value)}
-                  onBlur={() => {
-                    void commit(() => api.setPendingCheckpoint(checkpointDraft));
-                  }}
-                  placeholder="e.g. Kerosene bookmark: Highway Loop Start"
-                  disabled={busy}
-                  style={{ width: '100%', minWidth: 0 }}
-                />
-              </label>
-
-              <label
-                className="field"
                 style={{ marginTop: 10 }}
                 title="Third-party tools a later run of this scene depends on. Comma-separated — shown to anyone who loads this scene."
               >
@@ -701,11 +707,7 @@ export function Scenes() {
                   type="button"
                   className="btn small ghost"
                   disabled={busy || !hasVicehook}
-                  title={
-                    hasVicehook
-                      ? 'Stand where this scene should start, then click this.'
-                      : "Set 'coming soon's mods folder in App settings first."
-                  }
+                  title={hasVicehook ? 'Stand where this scene should start, then click this.' : undefined}
                   onClick={() => {
                     void run(() => api.capturePosition());
                   }}
@@ -716,11 +718,7 @@ export function Scenes() {
                   type="button"
                   className="btn small ghost"
                   disabled={busy || !hasVicehook}
-                  title={
-                    hasVicehook
-                      ? 'Equip the weapon this scene should start with, then click this.'
-                      : "Set 'coming soon's mods folder in App settings first."
-                  }
+                  title={hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined}
                   onClick={() => {
                     void run(() => api.captureWeapon());
                   }}
@@ -734,7 +732,7 @@ export function Scenes() {
                   title={
                     hasKerosene
                       ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
-                      : 'Set a Kerosene addon folder in App settings first.'
+                      : undefined
                   }
                   onClick={() => {
                     void run(() => api.captureVehicle());
@@ -754,6 +752,28 @@ export function Scenes() {
                   Clear
                 </button>
               </div>
+
+              {/* Visible prompts replace the old tooltip-only hints: a disabled
+                  button with a hover-only reason is a dead end — the prompt sits
+                  next to the buttons and deep-links to the exact row to fill. */}
+              {!hasVicehook && (
+                <p className="meta-fine" style={{ marginTop: 8 }}>
+                  Capture Position and Capture Weapon need the ViceBenchNatives plugin dir —{' '}
+                  <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
+                    set it in App settings
+                  </SettingsLink>
+                  .
+                </p>
+              )}
+              {!hasKerosene && (
+                <p className="meta-fine" style={{ marginTop: 8 }}>
+                  Capture Vehicle needs a Kerosene addon dir —{' '}
+                  <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.kerosene}>
+                    set it in App settings
+                  </SettingsLink>
+                  .
+                </p>
+              )}
 
               {sceneState !== null && (
                 <>
@@ -965,7 +985,9 @@ export function Scenes() {
               renameDraft={renameDraft}
               layerName={layerName}
               needsSetup={needsSetup}
-              onSetup={() => setTab('app')}
+              onSetup={() =>
+                focusAppSettings(FOCUS_CARDS.paths, layer !== null ? layerRow(layer) : null)
+              }
               onSelect={() => {
                 void run(() => api.selectScene(i));
               }}

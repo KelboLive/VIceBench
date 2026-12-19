@@ -8,6 +8,7 @@ import { StoreProvider, useStore, type TabId } from './state';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingBanner } from './components/OnboardingBanner';
 import { RunnerPicker } from './components/RunnerPicker';
+import { FOCUS_CARDS, layerRow } from './lib/focus';
 import { SetupHint } from './components/SetupHint';
 import { Toasts } from './components/Toasts';
 import { fmtClock } from './lib/format';
@@ -96,7 +97,12 @@ function Topbar() {
 }
 
 function Shell() {
-  const { tab, setTab, ready, detected, layerName, bootstrapError, retryBootstrap } = useStore();
+  const { tab, ready, detected, layerName, state, focusAppSettings, bootstrapError, retryBootstrap } =
+    useStore();
+  // The layer SetupHint points at: the one in effect when there is one, so the
+  // jump lands on that layer's folder row; card-only (no row) when none is
+  // detected yet, where all three layer rows sit side by side to pick from.
+  const autoRunner = state?.runner.auto ?? null;
   return (
     <>
       {/* A throw here would otherwise blank the whole webview before `main`
@@ -106,7 +112,14 @@ function Shell() {
         <Topbar />
         <OnboardingBanner />
       </ErrorBoundary>
-      {ready && !detected && <SetupHint layerName={layerName} onOpenApp={() => setTab('app')} />}
+      {ready && !detected && (
+        <SetupHint
+          layerName={layerName}
+          onOpenApp={() =>
+            focusAppSettings(FOCUS_CARDS.paths, autoRunner !== null ? layerRow(autoRunner) : null)
+          }
+        />
+      )}
       {/* Only one tab renders at a time, so <main> doubles as the active
           tabpanel (mockup: each `.view` is a `role="tabpanel"` labelled by
           its tab button). */}

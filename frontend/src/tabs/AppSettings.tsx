@@ -38,21 +38,26 @@ import { useStore } from '../state';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
+import { FOCUS_CARDS, FOCUS_ROWS } from '../lib/focus';
+import { SettingsLink } from '../components/SettingsLink';
 import { mbToGb } from '../lib/format';
 
 // ── Row primitives (existing `.kv` grid: key / val / about) ──────────────
 
-/** A path field: text input + a "Browse…" button inside `.path-wrap`. */
+/** A path field: text input + a "Browse…" button inside `.path-wrap`.
+ * `rowId` marks the row as a deep-link target (see lib/focus's FOCUS_ROWS);
+ * rows without one are never jumped to. */
 function PathRow(props: {
   label: string;
   about: string;
   value: string;
   placeholder?: string;
+  rowId?: string;
   onInput: (value: string) => void;
   onBrowse: () => void;
 }): ReactElement {
   return (
-    <div className="kv">
+    <div className="kv" data-focus-row={props.rowId}>
       <span className="key">{props.label}</span>
       <span className="val">
         <span className="path-wrap">
@@ -207,7 +212,7 @@ const PLUGIN_ROWS: { id: 'natives' | 'control'; name: string; blurb: string }[] 
 ];
 
 export function AppSettings() {
-  const { state, applyState, pushToast } = useStore();
+  const { state, applyState, pushToast, focus, clearFocus } = useStore();
 
   // Local editable copy of the config. Seeded from `state.config`; re-synced
   // when the backend config changes — unless the user has unsaved edits, in
@@ -217,6 +222,9 @@ export function AppSettings() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const dirty = useRef(false);
+  /** State mirror of `dirty` so the save subbar can show an "Unsaved changes"
+   * chip — the ref alone doesn't re-render. */
+  const [unsaved, setUnsaved] = useState(false);
 
   // Companion-plugin status card: local-only status (no network), refreshed
   // on mount and after each install. `installing` tracks which plugin's
@@ -267,8 +275,31 @@ export function AppSettings() {
     setDraft(prev => (prev === null || !dirty.current ? config : prev));
   }, [config]);
 
+  // Deep-link consumption: when a focus target is pending (some "in App
+  // settings" reference was clicked, possibly from another tab), scroll to the
+  // target card, flash it once, focus the target row's input, then clear the
+  // target. If the card isn't rendered yet, the target stays pending and this
+  // effect re-fires once it appears.
+  useEffect(() => {
+    if (focus === null) return;
+    const card = document.querySelector<HTMLElement>(`[data-focus-card="${focus.card}"]`);
+    if (card === null) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Restart the one-shot flash even when re-jumping to the same card: drop
+    // the class, force a reflow, re-add it.
+    card.classList.remove('focus-flash');
+    void card.offsetWidth;
+    card.classList.add('focus-flash');
+    if (focus.row !== null) {
+      const row = card.querySelector<HTMLElement>(`[data-focus-row="${focus.row}"]`);
+      row?.querySelector('input')?.focus();
+    }
+    clearFocus();
+  }, [focus, clearFocus]);
+
   const patch = useCallback((partial: Partial<AppConfig>) => {
     dirty.current = true;
+    setUnsaved(true);
     setDraft(prev => (prev ? { ...prev, ...partial } : prev));
   }, []);
 
@@ -441,6 +472,7 @@ export function AppSettings() {
         applyState(fresh);
         setDraft(fresh.config);
         dirty.current = false;
+        setUnsaved(false);
       })
       .catch(err => {
         console.error('save_app_config failed', err);
@@ -490,7 +522,7 @@ export function AppSettings() {
       </div>
 
       {/* ── Runner ───────────────────────────────────────────────────── */}
-      <div className="card">
+      <div className="card" data-focus-card={FOCUS_CARDS.runner}>
         <h3>Runner</h3>
         <p className="desc" style={{ marginBottom: 10 }}>
           Which compatibility layer to benchmark. Auto-detect picks VODKA, larp-more-better, or LARPCity from the
@@ -508,19 +540,27 @@ export function AppSettings() {
             />
           </span>
           <span className="about">
-            {autoName !== null ? `Detected: ${autoName}` : 'No layer detected yet — point VIceBench at a folder in Paths.'}
+            {autoName !== null ? (
+              `Detected: ${autoName}`
+            ) : (
+              <>
+                No layer detected yet — point VIceBench at a folder in{' '}
+                <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.
+              </>
+            )}
           </span>
         </div>
       </div>
 
       {/* ── Paths ────────────────────────────────────────────────────── */}
-      <div className="card">
+      <div className="card" data-focus-card={FOCUS_CARDS.paths}>
         <h3>Paths</h3>
         <PathRow
           label="VODKA folder"
           about="Where vodka.exe lives. Used to auto-find settings.ini and, on a git checkout, tag each run with its commit."
           value={draft.vodka_root ?? ''}
           placeholder="not set"
+          rowId={FOCUS_ROWS.vodka}
           onInput={v => patch({ vodka_root: v === '' ? null : v })}
           onBrowse={() => pickFolderInto(v => patch({ vodka_root: v }))}
         />
@@ -529,6 +569,7 @@ export function AppSettings() {
           about="The folder whose bin\\larp.exe and bin\\settings-template.ini mark it. Used to auto-find settings.ini and tag runs with its commit."
           value={draft.larp_more_better_root ?? ''}
           placeholder="not set"
+          rowId={FOCUS_ROWS.larpMoreBetter}
           onInput={v => patch({ larp_more_better_root: v === '' ? null : v })}
           onBrowse={() => pickFolderInto(v => patch({ larp_more_better_root: v }))}
         />
@@ -537,6 +578,7 @@ export function AppSettings() {
           about="The Larp folder whose bin\\larp.exe is the runtime. Used to auto-find settings.ini and tag runs with its commit."
           value={draft.larp_root ?? ''}
           placeholder="not set"
+          rowId={FOCUS_ROWS.larpCity}
           onInput={v => patch({ larp_root: v === '' ? null : v })}
           onBrowse={() => pickFolderInto(v => patch({ larp_root: v }))}
         />
@@ -545,6 +587,7 @@ export function AppSettings() {
           about="Optional — where ViceBenchNatives.asi loads from, letting scenes auto-apply their starting position/weather/wanted level."
           value={draft.vicehook_plugin_dir ?? ''}
           placeholder="not set"
+          rowId={FOCUS_ROWS.natives}
           onInput={v => patch({ vicehook_plugin_dir: v === '' ? null : v })}
           onBrowse={() => pickFolderInto(v => patch({ vicehook_plugin_dir: v }))}
         />
@@ -553,6 +596,7 @@ export function AppSettings() {
           about="Optional — where ViceBenchControl.asi writes from, for capturing and respawning a Kerosene-spawned vehicle."
           value={draft.kerosene_addon_dir ?? ''}
           placeholder="not set"
+          rowId={FOCUS_ROWS.kerosene}
           onInput={v => patch({ kerosene_addon_dir: v === '' ? null : v })}
           onBrowse={() => pickFolderInto(v => patch({ kerosene_addon_dir: v }))}
         />
@@ -609,7 +653,7 @@ export function AppSettings() {
       </div>
 
       {/* ── Error log ─────────────────────────────────────────────────── */}
-      <div className="card">
+      <div className="card" data-focus-card={FOCUS_CARDS.errorlog}>
         <div className="row">
           <h3 style={{ margin: 0 }}>Error log</h3>
           <span className="spacer" />
@@ -631,7 +675,7 @@ export function AppSettings() {
       </div>
 
       {/* ── Companion plugins ────────────────────────────────────────── */}
-      <div className="card">
+      <div className="card" data-focus-card={FOCUS_CARDS.plugins}>
         <h3>Companion plugins</h3>
         <p className="desc" style={{ marginBottom: 12 }}>
           Optional in-game automation plugins. VIceBench finds 'coming soon's
@@ -657,7 +701,7 @@ export function AppSettings() {
                 ? pluginStatus.game_dir_source === 'running process'
                   ? "Found via the running 'coming soon' process."
                   : "Found via VODKA's launcher config."
-                : "Launch 'coming soon' through the layer first, or set the plugin dirs by hand in Paths."}
+                : <>Launch 'coming soon' through the layer first, or set the plugin dirs by hand in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
           </span>
         </div>
 
@@ -922,6 +966,7 @@ export function AppSettings() {
       <div className="subbar">
         <span className="meta-fine">Stored in your VIceBench config — the next benchmark run picks changes up.</span>
         <span className="spacer" />
+        {unsaved && <Pill tone="warn">Unsaved changes</Pill>}
         <button type="button" className="btn teal" disabled={busy} onClick={onSave}>
           Save App Settings
         </button>
