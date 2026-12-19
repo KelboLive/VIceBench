@@ -349,15 +349,20 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          body=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq .body 2>/dev/null) || body=''
-          if [ -z "$body" ]; then
-            echo "Could not fetch the release body for $TAG - nothing to mark."
+          # Distinguish "couldn't fetch the release" (nothing to mark) from "the
+          # release has an empty body" (still mark it). The old `-z "$body"` check
+          # conflated the two, so a release with no notes was left unmarked — the
+          # exact "assets coming soon" confusion this job exists to prevent.
+          if ! body=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq .body 2>/dev/null); then
+            echo "Could not fetch the release for $TAG - nothing to mark."
             exit 0
           fi
           {
             echo "**Automated build failed** - the Windows installers are NOT attached to this release."
             echo "See the failed run: $RUN_URL"
-            echo
-            echo "$body"
+            if [ -n "$body" ]; then
+              echo
+              echo "$body"
+            fi
           } > release-notes.md
           gh release edit "$TAG" --notes-file release-notes.md
