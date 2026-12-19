@@ -308,6 +308,7 @@ export function buildState(): AppState {
     checkpoint_pending: demo.checkpointPending,
     auto_apply: demo.autoApply,
     checkpoint_settle_remaining_s: settleRemainingS(),
+    creator_relaunch: null,
     run: runStatusOf(s),
     run_tail: { samples: tailSamples, hitches: tailHitches },
     recording: recordingStatus(),

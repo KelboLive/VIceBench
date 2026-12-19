@@ -20,11 +20,11 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     ab_test::{AbTest, ActiveAb},
-    app::App,
+    app::{App, CreatorRunPhase},
     app_config::AppConfig,
     hardware::HardwareInfo,
     hud_config::{HudConfig, HudCorner},
-    input_macro::{Macro, SceneState},
+    input_macro::{CreatorSettings, Macro, SceneState},
     metrics::{FrameSourceKind, Hitch, Snapshot},
     run_record::RunRecord,
     runner::Runner,
@@ -107,6 +107,12 @@ pub struct AppState {
     /// pending — the Dashboard renders this as the auto-start countdown. `None`
     /// when no settle is pending (manual gate, or nothing armed).
     pub checkpoint_settle_remaining_s: Option<f64>,
+    /// Where a creator-settings relaunch is in its lifecycle (see
+    /// [`crate::app::CreatorRunPhase`]), while one is in flight. `None` when
+    /// no relaunch is pending. The Dashboard renders `WaitGameClose` as a
+    /// "close the game" banner and `WaitAttach` as a "relaunching" banner, so
+    /// the status survives the toast's ~6 s life across the whole gap.
+    pub creator_relaunch: Option<CreatorRunPhase>,
     pub run: Option<RunStatus>,
     /// The active run's samples/hitches so far (capped), so the graph and
     /// stat tiles have data the moment the frontend mounts.
@@ -160,6 +166,12 @@ pub struct SceneRow {
     pub event_count: usize,
     pub content_hash: String,
     pub scene_state: Option<SceneState>,
+    /// The creator's captured settings picture, if the scene carries one
+    /// (see [`crate::input_macro::CreatorSettings`]). The Scenes tab renders
+    /// it as a pill; the Dashboard uses it (via the relaunch phase below) to
+    /// show the creator-settings flow. `None` for scenes recorded without
+    /// creator settings — those run with the runner's own settings, as always.
+    pub creator_settings: Option<CreatorSettings>,
     /// When the scene was recorded, RFC3339 local time (see
     /// [`scene_recorded_at`]); `None` only if neither the stored
     /// `created_at` nor the file's mtime is available. The frontend slices
@@ -384,6 +396,7 @@ fn snapshot(app: &App) -> AppState {
             event_count: m.events.len(),
             content_hash: m.content_hash(),
             scene_state: m.scene_state.clone(),
+            creator_settings: m.creator_settings.clone(),
             recorded_at: scene_recorded_at(path, m),
         })
         .collect();
@@ -483,6 +496,7 @@ fn snapshot(app: &App) -> AppState {
             },
         }),
         checkpoint_settle_remaining_s: checkpoint_settle_remaining(app),
+        creator_relaunch: app.pending_creator_run.as_ref().map(|p| p.phase),
         run: app.active_run.as_ref().map(run_status),
         run_tail,
         recording: RecordingStatus {

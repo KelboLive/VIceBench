@@ -167,6 +167,11 @@ export function Dashboard(): ReactElement | null {
   // Non-null only while a verified checkpoint's settle window is counting down
   // (the auto-confirm path). Null = the manual "in position?" gate.
   const settleRemaining = live?.checkpoint_settle_remaining_s ?? state.checkpoint_settle_remaining_s;
+  // Where a creator-settings relaunch is in its lifecycle, while one is in
+  // flight (null otherwise). The two gap phases get a persistent banner
+  // mirroring the backend toasts; 'Running' needs none — the run shows
+  // normally.
+  const creatorRelaunch = live?.creator_relaunch ?? state.creator_relaunch;
   const suite = live?.suite ?? state.suite;
   const latest = live?.latest ?? null;
 
@@ -411,6 +416,17 @@ export function Dashboard(): ReactElement | null {
                   </>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Creator-settings relaunch gap (mirrors the backend toasts) ── */}
+        {creatorRelaunch !== null && creatorRelaunch !== 'Running' && (
+          <div className="banner warn" style={{ marginTop: 12 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {creatorRelaunch === 'WaitGameClose'
+                ? `Close ${runnerValue} — ViceBench will relaunch it with the creator's settings for "${sceneName ?? 'the scene'}" as soon as it exits.`
+                : `Relaunching ${runnerValue} with the creator's settings for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}
             </div>
           </div>
         )}

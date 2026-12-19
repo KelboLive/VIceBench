@@ -42,6 +42,7 @@ export function makeTelemetry(overrides?: Partial<Telemetry>): Telemetry {
     checkpoint_pending: false,
     auto_apply: null,
     checkpoint_settle_remaining_s: null,
+    creator_relaunch: null,
     suite: { active: false, remaining: 0, total: 0, current_scene: null },
     ...overrides,
   };
@@ -104,6 +105,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     checkpoint_pending: false,
     auto_apply: null,
     checkpoint_settle_remaining_s: null,
+    creator_relaunch: null,
     run: null,
     run_tail: { samples: [], hitches: [] },
     recording: { active: false, elapsed_s: 0, event_count: 0 },

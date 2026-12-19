@@ -50,6 +50,7 @@ function makeScene(name: string, startingCheckpoint = 'Checkpoint A'): SceneRow 
     recorded_at: null,
     content_hash: 'deadbeef',
     scene_state: null,
+    creator_settings: null,
   };
 }
 
@@ -260,6 +261,55 @@ describe('Dashboard checkpoint gate', () => {
         'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Dashboard creator relaunch banner', () => {
+  const runnerVodka = {
+    pick: null,
+    auto: 'vodka' as const,
+    options: [{ id: 'vodka' as const, display_name: 'VODKA', blurb: '' }],
+  };
+
+  it('asks to close the game while the relaunch waits for exit', async () => {
+    await renderDashboard({
+      creator_relaunch: 'WaitGameClose',
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise')],
+      runner: runnerVodka,
+    });
+    expect(
+      screen.getByText(
+        "Close VODKA — ViceBench will relaunch it with the creator's settings for \"Downtown Cruise\" as soon as it exits.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the relaunch notice while the game is being detected', async () => {
+    await renderDashboard({
+      creator_relaunch: 'WaitAttach',
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise')],
+      runner: runnerVodka,
+    });
+    expect(
+      screen.getByText(
+        "Relaunching VODKA with the creator's settings for \"Downtown Cruise\" — the run starts as soon as the game is detected.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('stays away once the run is live', async () => {
+    await renderDashboard({
+      creator_relaunch: 'Running',
+      run: makeRunStatus({ elapsed_s: 5, target_s: 30 }),
+    });
+    expect(screen.queryByText(/creator's settings/)).toBeNull();
+  });
+
+  it('is absent when no relaunch is pending', async () => {
+    await renderDashboard();
+    expect(screen.queryByText(/creator's settings/)).toBeNull();
   });
 });
 

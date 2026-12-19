@@ -69,6 +69,7 @@
           "vodka_root": null,
           "vram_adapter_index": 0
         },
+        "creator_relaunch": null,
         "driver_label": "",
         "frame_source": null,
         "frame_time_column_missing": false,
@@ -232,6 +233,7 @@
           "vodka_root": null,
           "vram_adapter_index": 0
         },
+        "creator_relaunch": "Running",
         "driver_label": "GeForce 581.29",
         "frame_source": "PresentMon",
         "frame_time_column_missing": false,
@@ -420,6 +422,19 @@
           {
             "category": "Mayhem (CPU-heavy, riot+explosives)",
             "content_hash": "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
+            "creator_settings": {
+              "captured_at": "2026-12-10T18:25:00+01:00",
+              "registry": {
+                "fetched_at": null,
+                "kind": "vendored",
+                "source_url": null
+              },
+              "runner": "vodka",
+              "values": {
+                "display_mode": "1",
+                "hdr": "0"
+              }
+            },
             "duration_s": 12.5,
             "event_count": 37,
             "name": "Mayhem",
@@ -701,6 +716,7 @@
           "vodka_root": null,
           "vram_adapter_index": 0
         },
+        "creator_relaunch": null,
         "driver_label": "",
         "frame_source": "WindowCaption",
         "frame_time_column_missing": false,
@@ -786,6 +802,19 @@
           {
             "category": "Mayhem (CPU-heavy, riot+explosives)",
             "content_hash": "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
+            "creator_settings": {
+              "captured_at": "2026-12-10T18:25:00+01:00",
+              "registry": {
+                "fetched_at": null,
+                "kind": "vendored",
+                "source_url": null
+              },
+              "runner": "vodka",
+              "values": {
+                "display_mode": "1",
+                "hdr": "0"
+              }
+            },
             "duration_s": 12.5,
             "event_count": 37,
             "name": "Mayhem",
@@ -926,6 +955,7 @@
         },
         "checkpoint_pending": true,
         "checkpoint_settle_remaining_s": 3.5,
+        "creator_relaunch": null,
         "finished_run_id": "2026-12-17_140512_mayhem",
         "latest": {
           "cpu_process_percent": 25.5,

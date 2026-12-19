@@ -13,6 +13,7 @@
  */
 import type {
   AutoApply,
+  CreatorRunPhase,
   Hitch,
   OnboardingState,
   PendingSummary,
@@ -49,5 +50,9 @@ export interface Telemetry {
   /** Seconds left in a verified checkpoint's settle window (auto-confirm
    * countdown), or null when no settle is pending. */
   checkpoint_settle_remaining_s: number | null;
+  /** Where a creator-settings relaunch is in its lifecycle, while one is in
+   * flight — the Dashboard's relaunch banner keeps up across the gap. Null
+   * when no relaunch is pending. */
+  creator_relaunch: CreatorRunPhase | null;
   suite: SuiteStatus;
 }

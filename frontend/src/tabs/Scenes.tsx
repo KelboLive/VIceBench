@@ -56,6 +56,7 @@ function SceneItem({
   busy,
   renaming,
   renameDraft,
+  creatorLayerName,
   onSelect,
   onDelete,
   onStartRename,
@@ -70,6 +71,9 @@ function SceneItem({
   renaming: boolean;
   /** The inline editor's current draft text. */
   renameDraft: string;
+  /** Display name of the layer the scene's creator settings were captured
+   * on, or null when the scene carries no creator settings. */
+  creatorLayerName: string | null;
   onSelect: () => void;
   onDelete: () => void;
   onStartRename: () => void;
@@ -114,7 +118,7 @@ function SceneItem({
           {scene.event_count} events
           {recorded !== null && <> · recorded {recorded}</>}
         </div>
-        {(scene.starting_checkpoint !== '' || scene.requires_mods.length > 0) && (
+        {(scene.starting_checkpoint !== '' || scene.requires_mods.length > 0 || creatorLayerName !== null) && (
           <div className="row" style={{ marginTop: 6, gap: 6 }}>
             {scene.starting_checkpoint !== '' && (
               <Pill tone="accent">Starts at: {scene.starting_checkpoint}</Pill>
@@ -122,6 +126,14 @@ function SceneItem({
             {scene.requires_mods.map((m, i) => (
               <Pill key={`${i}:${m}`} tone="warn">Requires {m}</Pill>
             ))}
+            {creatorLayerName !== null && (
+              <Pill
+                tone="accent"
+                title="This scene carries the creator's graphical settings — running it applies them for that run only, then your own settings are restored."
+              >
+                Creator settings: {creatorLayerName}
+              </Pill>
+            )}
           </div>
         )}
       </div>
@@ -887,27 +899,39 @@ export function Scenes() {
       {state.scenes.length === 0 ? (
         <EmptyNote>No scenes yet — record one above.</EmptyNote>
       ) : (
-        state.scenes.map((scene, i) => (
-          <SceneItem
-            key={`${i}:${scene.name}`}
-            scene={scene}
-            selected={state.selected_scene === i}
-            busy={busy}
-            renaming={renamingIndex === i}
-            renameDraft={renameDraft}
-            onSelect={() => {
-              void run(() => api.selectScene(i));
-            }}
-            onDelete={() => {
-              if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;
-              void run(() => api.deleteScene(i));
-            }}
-            onStartRename={() => startRename(i)}
-            onCommitRename={(newName) => commitRename(i, newName)}
-            onCancelRename={cancelRename}
-            onRenameDraft={setRenameDraft}
-          />
-        ))
+        state.scenes.map((scene, i) => {
+          // Resolve the captured layer's display name once, outside the JSX —
+          // hoisted into a const so the narrowing survives into the lookup
+          // callback (a property access wouldn't).
+          const creator = scene.creator_settings;
+          const creatorLayerName =
+            creator === null
+              ? null
+              : (state.runner.options.find(o => o.id === creator.runner)?.display_name ??
+                creator.runner);
+          return (
+            <SceneItem
+              key={`${i}:${scene.name}`}
+              scene={scene}
+              selected={state.selected_scene === i}
+              busy={busy}
+              renaming={renamingIndex === i}
+              renameDraft={renameDraft}
+              creatorLayerName={creatorLayerName}
+              onSelect={() => {
+                void run(() => api.selectScene(i));
+              }}
+              onDelete={() => {
+                if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;
+                void run(() => api.deleteScene(i));
+              }}
+              onStartRename={() => startRename(i)}
+              onCommitRename={(newName) => commitRename(i, newName)}
+              onCancelRename={cancelRename}
+              onRenameDraft={setRenameDraft}
+            />
+          );
+        })
       )}
     </>
   );

@@ -36,6 +36,7 @@ function makeScene(name: string): SceneRow {
     recorded_at: null,
     content_hash: 'deadbeef',
     scene_state: null,
+    creator_settings: null,
   };
 }
 

@@ -27,6 +27,7 @@ import {
   api,
   type AppState,
   type AutoApply,
+  type CreatorRunPhase,
   type Hitch,
   type MessageKind,
   type OnboardingState,
@@ -67,6 +68,10 @@ interface LiveSlice {
   /** Seconds left in a verified checkpoint's settle window (auto-confirm
    * countdown), or null when no settle is pending. */
   checkpoint_settle_remaining_s: number | null;
+  /** Where a creator-settings relaunch is in its lifecycle, while one is in
+   * flight — the Dashboard's relaunch banner keeps up across the gap. Null
+   * when no relaunch is pending. */
+  creator_relaunch: CreatorRunPhase | null;
   suite: SuiteStatus;
 }
 
@@ -222,6 +227,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         checkpoint_pending: next.checkpoint_pending,
         auto_apply: next.auto_apply,
         checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
+        creator_relaunch: next.creator_relaunch,
         suite: next.suite,
       };
       // Keep the slice's identity stable when its values didn't change, so
@@ -269,6 +275,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           checkpoint_pending: next.checkpoint_pending,
           auto_apply: next.auto_apply,
           checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
+          creator_relaunch: next.creator_relaunch,
           suite: next.suite,
         }));
         // The message slot is sticky, so a toast already on screen before a
@@ -311,6 +318,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           checkpoint_pending: t.checkpoint_pending,
           auto_apply: t.auto_apply,
           checkpoint_settle_remaining_s: t.checkpoint_settle_remaining_s,
+          creator_relaunch: t.creator_relaunch,
           suite: t.suite,
         };
         // An idle batch re-sends identical values (the backend re-serializes

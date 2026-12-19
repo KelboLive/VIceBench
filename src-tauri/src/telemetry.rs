@@ -29,7 +29,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::{
-    app::{App, MessageKind, OnboardingStep},
+    app::{App, CreatorRunPhase, MessageKind, OnboardingStep},
     checkpoint::apply_checkpoint,
     metrics::{Hitch, Snapshot},
     scene_templates::SCENE_TEMPLATES,
@@ -71,6 +71,12 @@ pub struct Telemetry {
     /// pending — the Dashboard renders this as the auto-start countdown. `None`
     /// when no settle is pending (manual gate, or nothing armed).
     pub checkpoint_settle_remaining_s: Option<f64>,
+    /// Where a creator-settings relaunch is in its lifecycle (see
+    /// [`crate::app::CreatorRunPhase`]), while one is in flight — the same
+    /// projection [`crate::commands`] puts on `AppState`, so the Dashboard's
+    /// relaunch banner keeps up to date across the gap without a command
+    /// round-trip. `None` when no relaunch is pending.
+    pub creator_relaunch: Option<CreatorRunPhase>,
     /// Reference-suite progress.
     pub suite: SuiteStatus,
 }
@@ -428,6 +434,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                                 .map(|t| t.saturating_duration_since(Instant::now()).as_secs_f64())
                         })
                         .flatten(),
+                    creator_relaunch: app.pending_creator_run.as_ref().map(|p| p.phase),
                     suite: SuiteStatus {
                         active: app.suite_active,
                         remaining: app.suite_queue.len(),
@@ -512,7 +519,7 @@ mod tests {
         AutoApply, OnboardingState, PendingSummary, RecordingStatus, RunStatus, SuiteStatus,
         Telemetry, Toast,
     };
-    use crate::app::{MessageKind, OnboardingStep};
+    use crate::app::{CreatorRunPhase, MessageKind, OnboardingStep};
     use crate::input_macro::SceneState;
     use crate::metrics::{Hitch, Snapshot};
 
@@ -588,6 +595,7 @@ mod tests {
                 error: None,
             }),
             checkpoint_settle_remaining_s: Some(4.5),
+            creator_relaunch: Some(CreatorRunPhase::WaitAttach),
             suite: SuiteStatus {
                 active: true,
                 remaining: 2,
@@ -608,6 +616,7 @@ mod tests {
         assert_eq!(json["checkpoint_pending"], json!(false));
         assert_eq!(json["finished_run_id"], json!("run-1"));
         assert_eq!(json["checkpoint_settle_remaining_s"], json!(4.5));
+        assert_eq!(json["creator_relaunch"], json!("WaitAttach"));
 
         let run = &json["run"];
         assert_eq!(run["scene_name"], json!("test scene"));
@@ -690,6 +699,7 @@ mod tests {
             checkpoint_pending: false,
             auto_apply: None,
             checkpoint_settle_remaining_s: None,
+            creator_relaunch: None,
             suite: SuiteStatus {
                 active: false,
                 remaining: 0,
@@ -708,6 +718,7 @@ mod tests {
             "finished_run_id",
             "auto_apply",
             "checkpoint_settle_remaining_s",
+            "creator_relaunch",
         ] {
             assert!(
                 json[key].is_null(),

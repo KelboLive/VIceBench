@@ -30,6 +30,8 @@ import type {
   AutoApply,
   BuildIdentity,
   ChoiceRow,
+  CreatorRunPhase,
+  CreatorSettings,
   EffectiveSettings,
   FrameSourceKind,
   HardwareInfo,
@@ -215,6 +217,13 @@ const effectiveSettingsShape: EffectiveSettings = {
   registry: registrySourceShape,
 };
 
+const creatorSettingsShape: CreatorSettings = {
+  runner: 'vodka',
+  values: {},
+  registry: registrySourceShape,
+  captured_at: '',
+};
+
 const runRecordShape: RunRecord = {
   id: '',
   scene_name: '',
@@ -282,6 +291,7 @@ const sceneRowShape: SceneRow = {
   recorded_at: null,
   content_hash: '',
   scene_state: sceneStateShape,
+  creator_settings: creatorSettingsShape,
 };
 
 const templateRowShape: TemplateRow = {
@@ -427,6 +437,7 @@ const appStateShape: AppState = {
   checkpoint_pending: false,
   auto_apply: autoApplyShape,
   checkpoint_settle_remaining_s: null,
+  creator_relaunch: null,
   run: runStatusShape,
   run_tail: runTailShape,
   recording: recordingStatusShape,
@@ -460,6 +471,7 @@ const telemetryShape: Telemetry = {
   checkpoint_pending: false,
   auto_apply: autoApplyShape,
   checkpoint_settle_remaining_s: null,
+  creator_relaunch: null,
   suite: suiteStatusShape,
 };
 
@@ -469,6 +481,7 @@ const RUNNER_TOKENS: readonly Runner[] = ['vodka', 'larpmorebetter', 'larpcity']
 const MESSAGE_KIND_TOKENS: readonly MessageKind[] = ['Info', 'Warn', 'Error'];
 const FRAME_SOURCE_TOKENS: readonly FrameSourceKind[] = ['WindowCaption', 'PresentMon'];
 const AB_AXIS_TOKENS: readonly AbAxis[] = ['Build', 'Settings', 'Custom'];
+const CREATOR_PHASE_TOKENS: readonly CreatorRunPhase[] = ['WaitGameClose', 'WaitAttach', 'Running'];
 const WHEN_KIND_TOKENS = ['now', 'reset', 'start'] as const;
 const SETTING_PAGE_TOKENS = ['picture', 'untested'] as const;
 const HUD_CORNER_TOKENS: readonly HudCorner[] = ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'];
@@ -537,6 +550,19 @@ describe('wire enum tokens — hand-written TS lists vs the vectors', () => {
       expect(AB_AXIS_TOKENS).toContain(axis);
     }
     expect([...axes].sort()).toEqual(['Custom', 'Settings']);
+  });
+
+  it('CreatorRunPhase: PascalCase tokens verbatim; idle has none, run-active is Running', () => {
+    expect(idle.creator_relaunch).toBeNull();
+    expect(runActive.creator_relaunch).toBe('Running');
+    expect(CREATOR_PHASE_TOKENS).toContain(runActive.creator_relaunch!);
+  });
+
+  it('SceneRow.creator_settings: the run-active scene carries a VODKA capture', () => {
+    const captured = runActive.scenes[0]!.creator_settings!;
+    expect(captured.runner).toBe('vodka');
+    expect(Object.keys(captured.values).sort()).toEqual(['display_mode', 'hdr']);
+    expect(captured.registry.kind).toBe('vendored');
   });
 
   it('WhenRow.kind: now/reset/start all appear in the registry', () => {

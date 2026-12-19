@@ -160,6 +160,7 @@ function emitBatch(): void {
     checkpoint_pending: demo.checkpointPending,
     auto_apply: demo.autoApply,
     checkpoint_settle_remaining_s: settleRemainingS(),
+    creator_relaunch: null,
     suite: suiteStatus(),
   };
   emitToListeners('telemetry', batch);
@@ -378,6 +379,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         recorded_at: toLocalRfc3339(new Date()),
         content_hash: demoContentHash(name),
         scene_state: demo.pending.scene_state,
+        creator_settings: null,
       });
       demo.pending = null;
       demo.recordingName = '';
@@ -849,6 +851,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           recorded_at: '2026-12-15',
           content_hash: 'a'.repeat(64),
           scene_state: null,
+          creator_settings: null,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
       }

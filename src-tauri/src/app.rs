@@ -99,7 +99,11 @@ impl ActiveRun {
 /// not instantaneous — the game may need to be closed first, and the relaunch
 /// takes a moment to attach. Each phase is what [`App::poll_monitor`] waits
 /// for before advancing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// On the wire (see [`crate::commands`]) the variants serialize verbatim
+/// (PascalCase), like [`crate::ab_test::AbAxis`]: the Dashboard renders
+/// `WaitGameClose` as "close the game" and `WaitAttach` as "relaunching".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum CreatorRunPhase {
     /// The game is still running with the runner's own settings: waiting for
     /// the user to close it. ViceBench never closes it itself — once it's
@@ -2123,6 +2127,28 @@ mod tests {
         }
     }
 
+    /// A creator-settings picture carried on a scene: the whole VODKA registry
+    /// resolved to the creator's values, a vendored registry, and the capture
+    /// stamp. The vectors pin its shape (runner / values / registry /
+    /// captured_at) — the machine-specific paths are deliberately absent.
+    fn wire_creator_settings() -> crate::input_macro::CreatorSettings {
+        crate::input_macro::CreatorSettings {
+            runner: Runner::Vodka,
+            values: {
+                let mut v = std::collections::BTreeMap::new();
+                v.insert("display_mode".to_string(), "1".to_string());
+                v.insert("hdr".to_string(), "0".to_string());
+                v
+            },
+            registry: crate::run_record::RegistrySource {
+                kind: crate::run_record::RegistryKind::Vendored,
+                source_url: None,
+                fetched_at: None,
+            },
+            captured_at: "2026-12-10T18:25:00+01:00".to_string(),
+        }
+    }
+
     fn wire_scene_row() -> crate::commands::SceneRow {
         crate::commands::SceneRow {
             name: "Mayhem".to_string(),
@@ -2134,6 +2160,7 @@ mod tests {
             content_hash: "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3"
                 .to_string(),
             scene_state: Some(wire_scene_state()),
+            creator_settings: Some(wire_creator_settings()),
             recorded_at: Some("2026-12-10T18:30:00+01:00".to_string()),
         }
     }
@@ -2405,6 +2432,7 @@ mod tests {
             checkpoint_pending: false,
             auto_apply: None,
             checkpoint_settle_remaining_s: None,
+            creator_relaunch: None,
             run: None,
             run_tail: crate::commands::RunTail {
                 samples: Vec::new(),
@@ -2481,6 +2509,7 @@ mod tests {
             checkpoint_pending: false,
             auto_apply: None,
             checkpoint_settle_remaining_s: None,
+            creator_relaunch: Some(CreatorRunPhase::Running),
             run: Some(crate::telemetry::RunStatus {
                 scene_name: "Mayhem".to_string(),
                 scene_starting_checkpoint: "Downtown apartment".to_string(),
@@ -2566,6 +2595,7 @@ mod tests {
             checkpoint_pending: false,
             auto_apply: None,
             checkpoint_settle_remaining_s: None,
+            creator_relaunch: None,
             run: Some(crate::telemetry::RunStatus {
                 scene_name: "Fast Highway Driving".to_string(),
                 scene_starting_checkpoint: "Highway bookmark".to_string(),
@@ -2635,6 +2665,7 @@ mod tests {
                 error: Some("vicehook plugin is not responding".to_string()),
             }),
             checkpoint_settle_remaining_s: Some(3.5),
+            creator_relaunch: None,
             suite: crate::telemetry::SuiteStatus {
                 active: false,
                 remaining: 0,

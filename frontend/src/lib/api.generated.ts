@@ -123,6 +123,7 @@ export interface AppState {
   checkpoint_pending: boolean;
   auto_apply: AutoApply | null;
   checkpoint_settle_remaining_s: number | null;
+  creator_relaunch: CreatorRunPhase | null;
   run: RunStatus | null;
   run_tail: RunTail;
   recording: RecordingStatus;
@@ -192,6 +193,15 @@ export interface CompanionPluginStatus {
   game_dir_source: string | null;
   natives: PluginRowStatus;
   control: PluginRowStatus;
+}
+
+export type CreatorRunPhase = 'WaitGameClose' | 'WaitAttach' | 'Running';
+
+export interface CreatorSettings {
+  runner: Runner;
+  values: Record<string, string>;
+  registry: RegistrySource;
+  captured_at: string;
 }
 
 export interface EffectiveSettings {
@@ -396,6 +406,7 @@ export interface SceneRow {
   event_count: number;
   content_hash: string;
   scene_state: SceneState | null;
+  creator_settings: CreatorSettings | null;
   recorded_at: string | null;
 }
 
