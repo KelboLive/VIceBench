@@ -22,11 +22,12 @@ use crate::{
     presentmon,
     run_record::{self, EffectiveSettings, RunRecord, RunStore, Stats},
     runner::Runner,
-    settings_apply, settings_ini, wmi,
+    settings_ini, wmi,
 };
 
 mod checkpoint;
 mod onboarding;
+pub mod relaunch;
 mod suite;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -225,6 +226,17 @@ impl PendingRunSave {
     }
 }
 
+/// Everything [`App::poll_monitor_extract`] pulls out under the lock for
+/// [`App::poll_monitor`] (or the telemetry thread, with the lock released in
+/// between) to finish: the rows this poll produced, and whatever relaunch-
+/// lifecycle I/O ([`relaunch::apply_swap_recovery`] /
+/// [`relaunch::apply_relaunch_transition`]) is due this tick, if any.
+pub struct PollExtract {
+    pub rows: Vec<Snapshot>,
+    pub swap_sites: Option<Vec<relaunch::SwapRecoverySite>>,
+    pub transition: Option<relaunch::RelaunchTransition>,
+}
+
 pub struct App {
     pub config: AppConfig,
     pub monitor: metrics::Monitor,
@@ -242,6 +254,14 @@ pub struct App {
     /// on the game's exit to restore the runner's settings. `None` for runs
     /// with the runner's own settings.
     pub pending_creator_run: Option<PendingCreatorRun>,
+    /// True between [`Self::take_relaunch_transition`] taking
+    /// `pending_creator_run` out for the unlocked half of a phase transition
+    /// (see [`relaunch`]) and the matching [`Self::commit_relaunch_outcome`]
+    /// putting the result back. `pending_creator_run` is briefly `None` during
+    /// that window even though a relaunch is very much still in flight, so
+    /// [`Self::start_benchmark`]'s re-entry guard checks this flag too — same
+    /// role `checkpoint_apply_in_flight` plays for the checkpoint round-trip.
+    pub relaunch_transition_in_flight: bool,
     /// One-shot startup crash recovery for a settings swap left in flight by
     /// a previous run that died between the swap and the restore. Runs on the
     /// first telemetry poll (once the monitor's attach state is real), and is
@@ -421,6 +441,25 @@ impl App {
         );
 
         let input = input_macro::Engine::new();
+        // Sweep `-DataRoot` throwaway copies a crashed/killed previous session
+        // left behind under the OS temp dir (see
+        // `launch::sweep_orphaned_data_roots`'s doc comment) — the Job 2 half
+        // of the relaunch-lock audit, alongside `recover_pending_swaps`'
+        // marker-based recovery below for the other two layers' mechanism.
+        // Best-effort and silent beyond the error log: a person never asked
+        // for this folder, so there's nothing for them to act on.
+        let swept = crate::launch::sweep_orphaned_data_roots();
+        if !swept.is_empty() {
+            eprintln!(
+                "app: removed {} orphaned -DataRoot copy folder(s) left by a previous session: {}",
+                swept.len(),
+                swept
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         // Anything that went wrong while reading the hand-editable config is
         // collected here and reported once at the end (one message slot per
         // snapshot — separate notifies would silently drop all but the last).
@@ -480,6 +519,7 @@ impl App {
             ab_store,
             active_run: None,
             pending_creator_run: None,
+            relaunch_transition_in_flight: false,
             startup_swap_recovered: false,
             last_finished_run: None,
             active_ab: None,
@@ -620,7 +660,7 @@ impl App {
         // A scene-layer relaunch already in flight owns the settings file (or
         // the throwaway copy) and the watcher; starting another run now would
         // measure under the wrong label. Let it finish (close the game) first.
-        if self.pending_creator_run.is_some() {
+        if self.pending_creator_run.is_some() || self.relaunch_transition_in_flight {
             self.notify(
                 "A scene-layer relaunch is still in flight — close the game (or let the run finish) before starting another one.",
                 MessageKind::Warn,
@@ -887,40 +927,56 @@ impl App {
         Some(found)
     }
 
-    /// Begins a scene-layer run: if a game is still running, asks the user to
-    /// close it (ViceBench never closes it itself) and waits for the exit;
-    /// otherwise applies the creator's picture (when the scene carries one) and
-    /// relaunches the scene's layer right away. `watcher_switch` is true when
-    /// the scene's layer differs from the active pick, so the process watcher
-    /// must be pointed at the scene layer's exe + caption marker for the run and
-    /// restored afterwards.
+    /// Begins a scene-layer run: arms the `WaitGameClose` phase and returns —
+    /// cheap and lock-safe either way. If a game is still running, the person
+    /// is asked to close it (ViceBench never closes it itself); if it's
+    /// already closed, the phase is armed silently and the very next relaunch
+    /// tick ([`Self::take_relaunch_transition`] / [`relaunch`]) sees
+    /// `WaitGameClose` with nothing to wait for and proceeds straight to the
+    /// apply + relaunch, UNLOCKED — same as the "ask to close it, then it
+    /// exits" path converges on. This used to call straight into
+    /// `apply_and_relaunch` here when the game was already closed, which ran
+    /// the data-root copy / settings swap and the process spawn synchronously
+    /// inside whatever lock hold reached `start_benchmark` (H-Critical of the
+    /// relaunch-lock audit); unifying both cases onto the poll-driven path
+    /// means `start_benchmark` itself never does slow I/O. `watcher_switch` is
+    /// true when the scene's layer differs from the active pick, so the
+    /// process watcher must be pointed at the scene layer's exe + caption
+    /// marker for the run and restored afterwards — decided fresh at the
+    /// actual relaunch (the pick may change while this phase waits), so it's
+    /// not threaded through here.
     fn begin_layer_run(
         &mut self,
         scene: input_macro::Macro,
         runner: Runner,
         root: PathBuf,
         creator: Option<input_macro::CreatorSettings>,
-        watcher_switch: bool,
+        _watcher_switch: bool,
     ) {
-        if self.monitor.is_attached() {
-            // A game is running: ask the user to close it; the relaunch happens
-            // once it's gone. The running game is the layer in effect (that's
-            // what the watcher points at), which may differ from the scene's.
-            let scene_name = scene.name.clone();
+        let currently_attached = self.monitor.is_attached();
+        // Only needed for the "still running" notify below; grabbed before
+        // `scene` moves into the pending record so that doesn't need a full
+        // clone (it can carry a long recorded-input list).
+        let scene_name = scene.name.clone();
+        self.pending_creator_run = Some(PendingCreatorRun {
+            scene,
+            runner,
+            root,
+            creator,
+            phase: CreatorRunPhase::WaitGameClose,
+            applied_ini: None,
+            data_root: None,
+            restore_armed: false,
+            // Not switched yet — the relaunch (driven from poll) decides and
+            // records it, since the pick may still change while this waits.
+            watcher_switched: false,
+        });
+        if currently_attached {
+            // A game is running: ask the user to close it; the relaunch
+            // happens once it's gone. The running game is the layer in
+            // effect (that's what the watcher points at), which may differ
+            // from the scene's.
             let running = self.config.active_runner().unwrap_or(runner);
-            self.pending_creator_run = Some(PendingCreatorRun {
-                scene,
-                runner,
-                root,
-                creator,
-                phase: CreatorRunPhase::WaitGameClose,
-                applied_ini: None,
-                data_root: None,
-                restore_armed: false,
-                // Not switched yet — the relaunch (driven from poll) decides
-                // and records it.
-                watcher_switched: false,
-            });
             self.notify(
                 format!(
                     "Close {} — ViceBench will relaunch {} for \"{}\" as soon as it exits.",
@@ -930,201 +986,176 @@ impl App {
                 ),
                 MessageKind::Info,
             );
-            return;
         }
-
-        // Game closed: apply the creator's picture (if any) and relaunch now.
-        self.apply_and_relaunch(scene, runner, root, creator, watcher_switch);
+        // Already closed: silent — the relaunch tick's own "Relaunching..."
+        // notify (see `commit_relaunch_outcome`) is the one true toast, same
+        // as it already was for the "game exits" path.
     }
 
-    /// Applies the creator's picture for one run and returns where it landed:
-    /// `(applied settings.ini, throwaway -DataRoot folder)`. VODKA/LARPCity get
-    /// a transient swap of their fixed settings path (no folder); larp-more-better
-    /// gets a throwaway copy of the runner's `data\` (the folder is returned so
-    /// the run launches with `-DataRoot` and it's cleaned up afterwards). On
-    /// failure any partial state is cleaned up here, so the caller just reports
-    /// the error.
-    fn apply_creator_picture(
-        &mut self,
-        runner: Runner,
-        root: &std::path::Path,
-        creator: &input_macro::CreatorSettings,
-    ) -> anyhow::Result<(PathBuf, Option<PathBuf>)> {
-        match runner {
-            Runner::LarpMoreBetter => {
-                let dest = crate::launch::data_root_dest();
-                match settings_apply::prepare_data_root_copy(root, &dest, &creator.values) {
-                    Ok(ini) => Ok((ini, Some(dest))),
-                    Err(e) => {
-                        let _ = std::fs::remove_dir_all(&dest);
-                        Err(e)
-                    }
+    /// Locked, cheap: decides whether a relaunch-lifecycle phase transition is
+    /// due this tick, and if so takes `pending_creator_run` (and whatever else
+    /// the unlocked step needs) out of `self` so the caller can do the slow
+    /// I/O — [`relaunch::apply_relaunch_transition`]'s data-root copy / settings
+    /// swap / process spawn, `capture_effective`'s settings-in-effect read, or
+    /// the restore-on-exit's remove/rename — with the global lock RELEASED.
+    /// `None` when nothing is due this tick (still attached in
+    /// `WaitGameClose`, not yet attached in `WaitAttach`, no restore armed yet
+    /// in `Running`, or no relaunch pending at all) — `pending_creator_run` is
+    /// left untouched then. Sets `relaunch_transition_in_flight` so
+    /// `start_benchmark`'s re-entry guard still refuses a second run while the
+    /// record is briefly absent for the unlocked step; the matching
+    /// [`Self::commit_relaunch_outcome`] clears it and puts a result back.
+    pub fn take_relaunch_transition(&mut self) -> Option<relaunch::RelaunchTransition> {
+        let phase = self.pending_creator_run.as_ref()?.phase;
+        let attached = self.monitor.is_attached();
+        let transition = match phase {
+            CreatorRunPhase::WaitGameClose => {
+                if attached {
+                    return None; // still running; wait for the user to close it
+                }
+                let pending = self.pending_creator_run.take()?;
+                let PendingCreatorRun {
+                    scene,
+                    runner,
+                    root,
+                    creator,
+                    ..
+                } = pending;
+                // Whether the watcher must be pointed at the scene's layer is
+                // decided HERE, not at Start: the pick may have changed while
+                // the game was closing, and the watcher follows the pick.
+                let watcher_switch = self.config.active_runner() != Some(runner);
+                relaunch::RelaunchTransition::Relaunch {
+                    scene,
+                    runner,
+                    root,
+                    creator,
+                    watcher_switch,
+                    settings_ini_override: self.config.settings_ini_override.clone(),
                 }
             }
-            Runner::Vodka | Runner::LarpCity => {
-                // The override is a global pointer (see `settings_ini_override`),
-                // so it wins when set. Otherwise resolve the *scene layer's* own
-                // settings.ini — not the active layer's — so the picture lands in
-                // the layer the run actually launches (same resolution as
-                // `complete_layer_start`).
-                let ini = self
-                    .config
-                    .settings_ini_override
-                    .clone()
-                    .or_else(|| runner.resolve_settings_ini(root));
-                let Some(ini) = ini else {
-                    anyhow::bail!("couldn't resolve {}'s settings.ini", runner.display_name());
-                };
-                settings_apply::begin_swap(runner, &ini, &creator.values)?;
-                Ok((ini, None))
-            }
-        }
-    }
-
-    /// Applies the creator's picture (when present) and launches the scene's
-    /// layer, arming the wait-for-attach phase. On any failure the applied
-    /// settings are undone (swap restored / copy removed) and the error is
-    /// reported — the runner's file is never left carrying the creator's
-    /// picture with no run to restore it.
-    fn apply_and_relaunch(
-        &mut self,
-        scene: input_macro::Macro,
-        runner: Runner,
-        root: PathBuf,
-        creator: Option<input_macro::CreatorSettings>,
-        watcher_switch: bool,
-    ) {
-        let scene_name = scene.name.clone();
-        let (applied_ini, data_root) = match creator.as_ref() {
-            Some(creator) => match self.apply_creator_picture(runner, &root, creator) {
-                Ok((ini, data_root)) => (Some(ini), data_root),
-                Err(e) => {
-                    self.notify(
-                        format!("Couldn't apply the creator's settings: {e:#}"),
-                        MessageKind::Error,
-                    );
-                    return;
+            CreatorRunPhase::WaitAttach => {
+                if !attached {
+                    // Not up yet (slow launch, or a failed one) — never treated
+                    // as "the game exited": restore only arms after the first
+                    // attach.
+                    return None;
                 }
-            },
-            None => (None, None),
+                let pending = self.pending_creator_run.take()?;
+                relaunch::RelaunchTransition::CompleteStart { pending }
+            }
+            CreatorRunPhase::Running => {
+                if attached
+                    || !self
+                        .pending_creator_run
+                        .as_ref()
+                        .is_some_and(|p| p.restore_armed)
+                {
+                    return None;
+                }
+                // The game exited: restore the runner's settings and the watcher.
+                let pending = self.pending_creator_run.take()?;
+                relaunch::RelaunchTransition::Restore { pending }
+            }
         };
-        let cmd = match crate::launch::launch_command(runner, &root, data_root.as_deref()) {
-            Ok(c) => c,
-            Err(e) => {
-                self.undo_layer_run();
+        self.relaunch_transition_in_flight = true;
+        Some(transition)
+    }
+
+    /// Locked: applies the outcome [`relaunch::apply_relaunch_transition`]
+    /// (run UNLOCKED, in between) handed back — sets the new pending
+    /// record/phase, updates the watcher, starts the run when the relaunched
+    /// game just attached, and notifies. Clears
+    /// `relaunch_transition_in_flight`. Mirrors [`Self::checkpoint_finish`]'s
+    /// role for the checkpoint round-trip.
+    pub fn commit_relaunch_outcome(&mut self, outcome: relaunch::RelaunchOutcome) {
+        self.relaunch_transition_in_flight = false;
+        match outcome {
+            relaunch::RelaunchOutcome::Relaunched {
+                pending,
+                watcher_switch,
+            } => {
+                // Point the watcher at the scene layer's exe + caption marker
+                // for the run (only when it differs from the active pick), so
+                // attach/detach and frame timing track the layer actually
+                // being benchmarked.
+                if watcher_switch {
+                    self.monitor
+                        .set_exe_name(pending.runner.default_target_exe());
+                    self.monitor
+                        .set_caption_marker(pending.runner.caption_marker());
+                }
+                let scene_name = pending.scene.name.clone();
+                let runner = pending.runner;
+                self.pending_creator_run = Some(pending);
                 self.notify(
-                    format!("Couldn't build the launch command: {e:#}"),
-                    MessageKind::Error,
+                    format!(
+                        "Relaunching {} for \"{}\" — the run starts as soon as the game is detected.",
+                        runner.display_name(),
+                        scene_name
+                    ),
+                    MessageKind::Info,
                 );
-                return;
             }
-        };
-        // Arm the pending relaunch before spawning, so the exit hook and the
-        // wait-for-attach both have the restore record even if the spawn fails.
-        self.pending_creator_run = Some(PendingCreatorRun {
-            scene,
-            runner,
-            root,
-            creator,
-            phase: CreatorRunPhase::WaitAttach,
-            applied_ini,
-            data_root,
-            restore_armed: false,
-            watcher_switched: watcher_switch,
-        });
-        // Point the watcher at the scene layer's exe + caption marker for the
-        // run (only when it differs from the active pick), so attach/detach and
-        // frame timing track the layer actually being benchmarked.
-        if watcher_switch {
-            self.monitor.set_exe_name(runner.default_target_exe());
-            self.monitor.set_caption_marker(runner.caption_marker());
-        }
-        if let Err(e) = crate::launch::spawn_detached(&cmd) {
-            self.undo_layer_run();
-            self.notify(
-                format!("Couldn't start {}: {e:#}", runner.display_name()),
-                MessageKind::Error,
-            );
-            return;
-        }
-        self.notify(
-            format!(
-                "Relaunching {} for \"{}\" — the run starts as soon as the game is detected.",
-                runner.display_name(),
-                scene_name
-            ),
-            MessageKind::Info,
-        );
-    }
-
-    /// Undoes a scene-layer relaunch that hasn't produced a run (command-build
-    /// or spawn failure): restores the runner's settings and the watcher, and
-    /// clears the pending record.
-    fn undo_layer_run(&mut self) {
-        let Some(pending) = self.pending_creator_run.take() else {
-            return;
-        };
-        self.restore_layer_run(&pending);
-    }
-
-    /// Puts everything a scene-layer run changed back the way it was: the
-    /// runner's settings (swap backup moved over / throwaway copy removed) and
-    /// the process watcher (back to the layer in effect). Best-effort — a
-    /// failure is reported but never panics, since the startup crash recovery
-    /// is the backstop for the settings half.
-    fn restore_layer_run(&mut self, pending: &PendingCreatorRun) {
-        match pending.runner {
-            Runner::LarpMoreBetter => {
-                if let Some(dest) = &pending.data_root
-                    && let Err(e) = std::fs::remove_dir_all(dest)
-                {
-                    self.notify(
-                        format!(
-                            "Couldn't remove the temporary settings copy {}: {e:#}",
-                            dest.display()
-                        ),
-                        MessageKind::Warn,
-                    );
+            relaunch::RelaunchOutcome::RelaunchFailed {
+                message,
+                watcher_switch,
+            } => {
+                // Whatever was applied before the failure was already undone
+                // unlocked (see `relaunch::apply_relaunch_transition`); only
+                // the watcher — an `App`-owned field — is this caller's job,
+                // and only if it was actually switched before the failure.
+                if watcher_switch {
+                    self.restore_watcher();
                 }
+                self.notify(message, MessageKind::Error);
             }
-            Runner::Vodka | Runner::LarpCity => {
-                if let Some(ini) = &pending.applied_ini
-                    && let Err(e) = settings_apply::end_swap(ini)
-                {
-                    self.notify(
-                        format!(
-                            "Couldn't restore your settings.ini after the run: {e:#} — restart ViceBench so crash recovery runs."
-                        ),
-                        MessageKind::Error,
-                    );
+            relaunch::RelaunchOutcome::CompleteStartReady {
+                pending,
+                effective_settings,
+            } => {
+                self.finish_complete_layer_start(pending, effective_settings);
+            }
+            relaunch::RelaunchOutcome::Restored { pending, warn } => {
+                // Same "last write wins" message-slot behavior the old
+                // monolithic `poll_creator_relaunch` had: a restore failure's
+                // warn/error is overwritten by the unconditional "Run ended"
+                // below — the slot is one-shot by design (see the module
+                // docs), not a log; `notify` still durably logs non-Info
+                // messages either way.
+                if let Some((text, kind)) = warn {
+                    self.notify(text, kind);
                 }
+                if pending.watcher_switched {
+                    self.restore_watcher();
+                }
+                let detail = if pending.creator.is_some() {
+                    match pending.runner {
+                        Runner::LarpMoreBetter => "the temporary settings copy was removed.",
+                        Runner::Vodka | Runner::LarpCity => "your settings.ini was restored.",
+                    }
+                } else {
+                    "the layer in effect was restored."
+                };
+                self.notify(format!("Run ended — {detail}"), MessageKind::Info);
             }
         }
-        if pending.watcher_switched {
-            self.restore_watcher();
-        }
     }
 
-    /// Points the process watcher back at the layer in effect (after a
-    /// scene-layer run swapped it to the scene's layer). The watched exe name
-    /// is the config's (synced to the layer in effect); the caption marker
-    /// follows the active runner, mirroring [`App::new`].
-    fn restore_watcher(&mut self) {
-        let marker = self
-            .config
-            .active_runner()
-            .map(|r| r.caption_marker())
-            .unwrap_or(Runner::Vodka.caption_marker());
-        self.monitor.set_exe_name(self.config.target_exe.clone());
-        self.monitor.set_caption_marker(marker);
-    }
-
-    /// Completes a scene-layer start once the relaunched game is detected:
-    /// captures the settings in effect (the applied creator picture, or the
-    /// layer's own settings), creates the active run, and arms restore-on-exit
-    /// (the pending record stays, in the Running phase, so the runner's
-    /// settings and the watcher come back when the game exits).
-    fn complete_layer_start(&mut self, pending: PendingCreatorRun) {
+    /// The locked second half of [`relaunch::RelaunchOutcome::CompleteStartReady`]:
+    /// replays the scene (spawning the playback thread — not slow I/O, so this
+    /// stays locked, same as every other Start path) and, on success, builds
+    /// the active run from the settings-in-effect [`relaunch::apply_relaunch_transition`]
+    /// already captured unlocked. On a playback failure the pending record
+    /// stays (restore armed) so the runner's settings and the watcher still
+    /// come back when the game exits — mirrors the old `complete_layer_start`
+    /// exactly, just fed a pre-computed `effective_settings` instead of
+    /// capturing it here under the lock.
+    fn finish_complete_layer_start(
+        &mut self,
+        pending: PendingCreatorRun,
+        effective_settings: Result<EffectiveSettings, String>,
+    ) {
         let PendingCreatorRun {
             scene,
             runner,
@@ -1174,17 +1205,7 @@ impl App {
             return;
         }
 
-        // Capture the settings in effect at START — the applied creator picture
-        // when one was applied, else the layer's own settings.ini — so the run's
-        // reproducibility record reflects what was actually running.
-        let ini_path = applied_ini
-            .clone()
-            .or_else(|| runner.resolve_settings_ini(&root));
-        let effective_settings = match settings_ini::capture_effective(
-            runner,
-            ini_path.as_deref(),
-            Some(root.as_path()),
-        ) {
+        let effective_settings = match effective_settings {
             Ok(eff) => Some(eff),
             Err(e) => {
                 self.notify(
@@ -1238,72 +1259,19 @@ impl App {
         );
     }
 
-    /// Advances the pending scene-layer relaunch one telemetry tick: waits for
-    /// the game to close (then applies + relaunches), waits for the relaunched
-    /// game to attach (then starts the run), and — once the run is active —
-    /// restores the runner's settings and the watcher the moment the game exits.
-    fn poll_creator_relaunch(&mut self) {
-        let Some(phase) = self.pending_creator_run.as_ref().map(|p| p.phase) else {
-            return;
-        };
-        let attached = self.monitor.is_attached();
-        match phase {
-            CreatorRunPhase::WaitGameClose => {
-                if attached {
-                    return; // still running; wait for the user to close it
-                }
-                let Some(pending) = self.pending_creator_run.take() else {
-                    return;
-                };
-                let PendingCreatorRun {
-                    scene,
-                    runner,
-                    root,
-                    creator,
-                    ..
-                } = pending;
-                // Whether the watcher must be pointed at the scene's layer is
-                // decided HERE, not at Start: the pick may have changed while
-                // the game was closing, and the watcher follows the pick.
-                let watcher_switch = self.config.active_runner() != Some(runner);
-                self.apply_and_relaunch(scene, runner, root, creator, watcher_switch);
-            }
-            CreatorRunPhase::WaitAttach => {
-                if !attached {
-                    // Not up yet (slow launch, or a failed one) — never treated
-                    // as "the game exited": restore only arms after the first
-                    // attach.
-                    return;
-                }
-                let Some(pending) = self.pending_creator_run.take() else {
-                    return;
-                };
-                self.complete_layer_start(pending);
-            }
-            CreatorRunPhase::Running => {
-                if attached
-                    || !self
-                        .pending_creator_run
-                        .as_ref()
-                        .is_some_and(|p| p.restore_armed)
-                {
-                    return;
-                }
-                // The game exited: restore the runner's settings and the watcher.
-                let Some(pending) = self.pending_creator_run.take() else {
-                    return;
-                };
-                self.restore_layer_run(&pending);
-                let detail = if pending.creator.is_some() {
-                    match pending.runner {
-                        Runner::LarpMoreBetter => "the temporary settings copy was removed.",
-                        Runner::Vodka | Runner::LarpCity => "your settings.ini was restored.",
-                    }
-                } else {
-                    "the layer in effect was restored."
-                };
-                self.notify(format!("Run ended — {detail}"), MessageKind::Info);
-            }
+    /// Convenience, fully-synchronous wrapper around
+    /// [`Self::take_relaunch_transition`] / [`relaunch::apply_relaunch_transition`]
+    /// / [`Self::commit_relaunch_outcome`] — exactly equivalent to calling the
+    /// three in order with nothing else touching `self` in between, which is
+    /// what direct `App`-level tests (no `Mutex` in sight, so there's no lock
+    /// to hold) do implicitly by calling this. The telemetry thread (the only
+    /// place a real `Mutex<App>` is involved) does NOT call this — it calls
+    /// the three steps itself with the lock released across the middle one,
+    /// which is the actual fix (see `crate::telemetry`).
+    pub fn poll_creator_relaunch(&mut self) {
+        if let Some(transition) = self.take_relaunch_transition() {
+            let outcome = relaunch::apply_relaunch_transition(transition);
+            self.commit_relaunch_outcome(outcome);
         }
     }
 
@@ -1342,34 +1310,75 @@ impl App {
         }
     }
 
-    /// Startup crash recovery: a previous run died between the settings swap
-    /// and the restore, leaving a marker in flight. Puts the runner's file back
-    /// for every layer whose settings path carries a marker. Deferred while the
-    /// game process is still live (restoring then would let the game overwrite
-    /// the backup when it exits) — [`App::poll_monitor`] retries until it's gone.
-    fn recover_pending_swaps(&mut self) {
-        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
-            let Some(ini) = self.settings_ini_for(runner) else {
-                continue;
-            };
-            match settings_apply::recover_pending_swap(&ini) {
+    /// Locked, cheap: decides whether the one-shot startup crash recovery
+    /// (a previous run died between a settings swap and its restore, leaving a
+    /// marker in flight) is due, and if so claims it (`startup_swap_recovered`,
+    /// so it can never fire twice) and returns the per-layer settings.ini paths
+    /// to check — the actual read/write ([`crate::settings_apply::recover_pending_swap`])
+    /// is real file I/O, so the caller does it UNLOCKED via
+    /// [`relaunch::apply_swap_recovery`] and commits the result via
+    /// [`Self::commit_swap_recovery`]. Deferred while the game process is still
+    /// live — restoring then would let the game overwrite the backup when it
+    /// exits — and skipped while a creator-settings relaunch has its own swap
+    /// in flight: that marker belongs to the live run, not to a crash.
+    pub fn take_swap_recovery_sites(&mut self) -> Option<Vec<relaunch::SwapRecoverySite>> {
+        if self.startup_swap_recovered
+            || self.monitor.is_attached()
+            || self
+                .pending_creator_run
+                .as_ref()
+                .is_some_and(|p| p.applied_ini.is_some())
+        {
+            return None;
+        }
+        self.startup_swap_recovered = true;
+        Some(
+            [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity]
+                .into_iter()
+                .filter_map(|runner| {
+                    self.settings_ini_for(runner)
+                        .map(|ini| relaunch::SwapRecoverySite { runner, ini })
+                })
+                .collect(),
+        )
+    }
+
+    /// Locked: notifies the outcome of [`relaunch::apply_swap_recovery`] (run
+    /// UNLOCKED) for each site [`Self::take_swap_recovery_sites`] handed out.
+    pub fn commit_swap_recovery(&mut self, results: Vec<relaunch::SwapRecoveryResult>) {
+        for result in results {
+            match result.outcome {
                 Ok(true) => self.notify(
                     format!(
                         "Restored {}'s settings.ini — a previous run didn't finish restoring it.",
-                        runner.display_name()
+                        result.runner.display_name()
                     ),
                     MessageKind::Warn,
                 ),
                 Ok(false) => {}
                 Err(e) => self.notify(
                     format!(
-                        "Couldn't restore {}'s settings.ini after an interrupted run: {e:#}",
-                        runner.display_name()
+                        "Couldn't restore {}'s settings.ini after an interrupted run: {e}",
+                        result.runner.display_name()
                     ),
                     MessageKind::Error,
                 ),
             }
         }
+    }
+
+    /// Points the process watcher back at the layer in effect (after a
+    /// scene-layer run swapped it to the scene's layer). The watched exe name
+    /// is the config's (synced to the layer in effect); the caption marker
+    /// follows the active runner, mirroring [`App::new`].
+    fn restore_watcher(&mut self) {
+        let marker = self
+            .config
+            .active_runner()
+            .map(|r| r.caption_marker())
+            .unwrap_or(Runner::Vodka.caption_marker());
+        self.monitor.set_exe_name(self.config.target_exe.clone());
+        self.monitor.set_caption_marker(marker);
     }
 
     /// The resolved `settings.ini` for `runner`, if its install root is set and
@@ -1510,13 +1519,19 @@ impl App {
         self.config.vicehook_plugin_dir.clone()
     }
 
-    /// Polls the monitor once and feeds whatever it produced into the
-    /// active run (auto-stopping it when the target duration is reached).
-    /// Returns the rows this poll produced, so the telemetry thread can
-    /// stream them to the frontend even while no run is active, plus — when
-    /// the auto-stop finished a run — the [`PendingRunSave`] the caller
-    /// completes OFF the lock and publishes via [`App::publish_run_save`].
-    pub fn poll_monitor(&mut self) -> (Vec<Snapshot>, Option<PendingRunSave>) {
+    /// Locked half of [`Self::poll_monitor`]: polls the monitor, surfaces the
+    /// PresentMon/VRAM one-shot warnings, and extracts whatever relaunch-
+    /// lifecycle I/O is due this tick ([`Self::take_swap_recovery_sites`] /
+    /// [`Self::take_relaunch_transition`]) WITHOUT performing it — that's real
+    /// file I/O or a process spawn, so the caller does it UNLOCKED (see
+    /// [`relaunch::apply_swap_recovery`] / [`relaunch::apply_relaunch_transition`])
+    /// and commits the result via [`Self::poll_monitor_commit`]. Split out so
+    /// the telemetry thread (see `crate::telemetry`) can release the global
+    /// lock across that unlocked window; [`Self::poll_monitor`] itself just
+    /// calls this, then the unlocked step, then the commit, back to back, for
+    /// direct `App`-level callers (tests — there's no `Mutex` in sight there,
+    /// so there's no lock to hold open in the first place).
+    pub fn poll_monitor_extract(&mut self) -> PollExtract {
         let rows = self.monitor.poll();
         // A PresentMon child that died mid-run stops producing rows but the
         // session stays attached (it's only replaced when the game process
@@ -1540,33 +1555,64 @@ impl App {
                 MessageKind::Warn,
             );
         }
-        // Startup crash recovery: a previous run may have died between the
-        // settings swap and the restore, leaving a marker in flight. Runs once
-        // on the first telemetry tick where the attach state is real (after
-        // `monitor.poll()`), deferred while the game process is still live —
-        // restoring then would let the game overwrite the backup when it exits.
-        // Skipped while a creator-settings relaunch has its own swap in flight:
-        // that marker belongs to the live run, not to a crash.
-        if !self.startup_swap_recovered
-            && !self.monitor.is_attached()
-            && self
-                .pending_creator_run
-                .as_ref()
-                .is_none_or(|p| p.applied_ini.is_none())
-        {
-            self.startup_swap_recovered = true;
-            self.recover_pending_swaps();
+        let swap_sites = self.take_swap_recovery_sites();
+        let transition = self.take_relaunch_transition();
+        PollExtract {
+            rows,
+            swap_sites,
+            transition,
         }
-        // Advance a creator-settings relaunch (wait for game close → apply +
-        // relaunch → wait for attach → start; restore on exit).
-        self.poll_creator_relaunch();
+    }
+
+    /// Locked half 2 of [`Self::poll_monitor`]: applies the (unlocked) swap-
+    /// recovery and relaunch-transition results — in that order, matching the
+    /// original monolithic `poll_monitor`'s call order exactly, since a
+    /// relaunch transition can start a run this same tick's rows must still
+    /// reach — then ingests the rows into whatever `active_run` is current
+    /// and auto-stops it when the target duration is reached.
+    pub fn poll_monitor_commit(
+        &mut self,
+        rows: Vec<Snapshot>,
+        swap_results: Option<Vec<relaunch::SwapRecoveryResult>>,
+        relaunch_outcome: Option<relaunch::RelaunchOutcome>,
+    ) -> Option<PendingRunSave> {
+        if let Some(results) = swap_results {
+            self.commit_swap_recovery(results);
+        }
+        if let Some(outcome) = relaunch_outcome {
+            self.commit_relaunch_outcome(outcome);
+        }
         let mut pending = None;
         if let Some(run) = &mut self.active_run {
-            run.ingest(rows.clone());
+            run.ingest(rows);
             if run.is_finished() {
                 pending = self.stop_benchmark(true);
             }
         }
+        pending
+    }
+
+    /// Polls the monitor once and feeds whatever it produced into the
+    /// active run (auto-stopping it when the target duration is reached).
+    /// Returns the rows this poll produced, so the telemetry thread can
+    /// stream them to the frontend even while no run is active, plus — when
+    /// the auto-stop finished a run — the [`PendingRunSave`] the caller
+    /// completes OFF the lock and publishes via [`App::publish_run_save`].
+    ///
+    /// A fully-synchronous convenience wrapper around
+    /// [`Self::poll_monitor_extract`] / the relaunch module's unlocked apply
+    /// functions / [`Self::poll_monitor_commit`] — see
+    /// [`Self::poll_creator_relaunch`]'s doc comment for why that's safe to do
+    /// here (direct `App`-level callers) but not in the telemetry thread.
+    pub fn poll_monitor(&mut self) -> (Vec<Snapshot>, Option<PendingRunSave>) {
+        let PollExtract {
+            rows,
+            swap_sites,
+            transition,
+        } = self.poll_monitor_extract();
+        let swap_results = swap_sites.map(relaunch::apply_swap_recovery);
+        let relaunch_outcome = transition.map(relaunch::apply_relaunch_transition);
+        let pending = self.poll_monitor_commit(rows.clone(), swap_results, relaunch_outcome);
         (rows, pending)
     }
 
@@ -1610,6 +1656,7 @@ impl App {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::settings_apply;
 
     /// A minimal `App` for exercising the checkpoint epoch counter without
     /// `App::new`'s startup side effects (config load, hardware probe). The
@@ -1635,6 +1682,7 @@ mod tests {
             ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
             active_run: None,
             pending_creator_run: None,
+            relaunch_transition_in_flight: false,
             startup_swap_recovered: false,
             last_finished_run: None,
             active_ab: None,
@@ -1917,8 +1965,11 @@ mod tests {
         app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
         app.selected_scene = Some(0);
 
-        // Game closed: the creator's picture is applied and the layer relaunched.
+        // Game closed: Start arms WaitGameClose (cheap, no I/O); the very next
+        // relaunch tick sees it already closed and applies the creator's
+        // picture + relaunches the layer.
         app.start_benchmark();
+        app.poll_creator_relaunch();
         let pending = app.pending_creator_run.as_ref().unwrap();
         assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
         assert_eq!(pending.applied_ini.as_deref(), Some(ini.as_path()));
@@ -1988,6 +2039,7 @@ mod tests {
         app.selected_scene = Some(0);
 
         app.start_benchmark();
+        app.poll_creator_relaunch();
         let dest = app
             .pending_creator_run
             .as_ref()
@@ -2046,6 +2098,119 @@ mod tests {
         app.poll_creator_relaunch();
         assert!(app.pending_creator_run.is_none());
         assert!(!dest.exists());
+    }
+
+    /// Regression for the relaunch-lock audit's Critical finding: the
+    /// data-root copy (`settings_apply::prepare_data_root_copy` → `copy_tree`)
+    /// used to run synchronously while the global `Mutex<App>` was held —
+    /// driven straight out of `start_benchmark` when the game was already
+    /// closed, or out of the telemetry thread's own lock acquisition every
+    /// ~50 ms otherwise. This pins that the lock is free for the whole
+    /// UNLOCKED window between `take_relaunch_transition` and
+    /// `commit_relaunch_outcome` — the exact split the telemetry thread (see
+    /// `crate::telemetry`) now uses — by polling the lock from a second
+    /// thread WHILE a large data-root copy runs.
+    ///
+    /// Mirrors `commands::tests::save_settings_releases_the_lock_during_the_ini_write`
+    /// / `..._delete_run_releases_the_lock_during_the_history_rescan` /
+    /// `..._capture_vehicle_releases_the_lock_during_the_file_read`: a wide
+    /// copy source (here, enough saved-game files to make the recursive copy
+    /// take a perceptible moment) widens the unlocked window so the poller
+    /// reliably observes the lock free mid-copy, even under the ~300-test
+    /// parallel suite's scheduling noise.
+    ///
+    /// Before the fix the lock is held for the entire copy, so the poller can
+    /// never acquire it and the count stays 0; the assertion fails. After the
+    /// fix the lock is free during the copy, so the poller observes it and
+    /// the count is >= 1.
+    #[test]
+    fn relaunch_releases_the_lock_during_the_data_root_copy() {
+        use std::sync::Barrier;
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        force_vendored_registry();
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("lmb");
+        let title = root.join("data").join("abcd1234");
+        std::fs::create_dir_all(&title).unwrap();
+        // Enough saved-game files to widen the unlocked copy window — the
+        // margin `save_settings_releases_the_lock_during_the_ini_write` uses
+        // the same way, just with files instead of one big one (`copy_tree`
+        // copies file-by-file).
+        let filler = vec![0u8; 256 * 1024];
+        for i in 0..80 {
+            std::fs::write(title.join(format!("save{i}.bin")), &filler).unwrap();
+        }
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::LarpMoreBetter);
+        app.config.larp_more_better_root = Some(root.clone());
+        let scene = creator_scene(Runner::LarpMoreBetter, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+        // Arms WaitGameClose — cheap, no I/O (the game isn't attached, so the
+        // very next relaunch tick proceeds straight to the copy).
+        app.start_benchmark();
+        let app = Arc::new(Mutex::new(app));
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let count = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(Barrier::new(2));
+        let (stop2, count2, barrier2, app2) = (
+            Arc::clone(&stop),
+            Arc::clone(&count),
+            Arc::clone(&barrier),
+            Arc::clone(&app),
+        );
+        let poller = std::thread::spawn(move || {
+            barrier2.wait();
+            while !stop2.load(Ordering::SeqCst) {
+                if app2.try_lock().is_ok() {
+                    count2.fetch_add(1, Ordering::SeqCst);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+
+        barrier.wait();
+        // The exact three-step split the telemetry thread uses: locked
+        // extract, UNLOCKED apply (the poller should observe the lock free
+        // somewhere in here), locked commit.
+        let transition = {
+            let mut guard = app.lock().unwrap();
+            guard.take_relaunch_transition()
+        }
+        .expect("the game is already closed: a relaunch transition is due");
+        let outcome = relaunch::apply_relaunch_transition(transition);
+        {
+            let mut guard = app.lock().unwrap();
+            guard.commit_relaunch_outcome(outcome);
+        }
+
+        stop.store(true, Ordering::SeqCst);
+        poller.join().unwrap();
+
+        assert!(
+            count.load(Ordering::SeqCst) >= 1,
+            "the lock was never observed free during the data-root copy — it is \
+             still held across the whole relaunch (the pre-fix behavior this \
+             regression pins)"
+        );
+        let guard = app.lock().unwrap();
+        let pending = guard.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
+        let dest = pending.data_root.clone();
+        assert!(dest.as_ref().is_some_and(|d| d.exists()));
+        drop(guard);
+        // The throwaway copy lives under the system temp dir: remove it so a
+        // red test never leaves litter behind.
+        if let Some(dest) = dest {
+            let _ = std::fs::remove_dir_all(dest);
+        }
     }
 
     /// A scene recorded on another layer dictates that layer: the run asks the
@@ -2460,6 +2625,7 @@ mod tests {
         // relaunch (WaitAttach) instead of being refused.
         app.monitor.set_attached_for_test(false);
         app.start_benchmark();
+        app.poll_creator_relaunch();
         let pending = app.pending_creator_run.as_ref().unwrap();
         assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
     }
@@ -2489,6 +2655,7 @@ mod tests {
         // Game closed: the picture is applied and the layer relaunched — now
         // waiting on an attach that never comes.
         app.start_benchmark();
+        app.poll_creator_relaunch();
         let pending = app.pending_creator_run.as_ref().unwrap();
         assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
         assert_eq!(
@@ -2537,6 +2704,7 @@ mod tests {
         app.selected_scene = Some(0);
 
         app.start_benchmark();
+        app.poll_creator_relaunch(); // game already closed: relaunches straight to WaitAttach
         app.cancel_relaunch();
 
         // The game attaches late: no run starts (the start is suppressed).

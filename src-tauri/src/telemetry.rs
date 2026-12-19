@@ -29,7 +29,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::{
-    app::{App, CreatorRunPhase, MessageKind, OnboardingStep},
+    app::{App, CreatorRunPhase, MessageKind, OnboardingStep, relaunch},
     checkpoint::apply_checkpoint,
     metrics::{Hitch, Snapshot},
 };
@@ -201,14 +201,44 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             );
         };
         loop {
-            let (rows, run_save, pending_apply) = {
+            // Phase 1 (locked): poll the monitor and extract whatever
+            // relaunch-lifecycle transition (apply + relaunch / complete the
+            // start / restore on exit) or startup swap-recovery check is due
+            // this tick — WITHOUT performing it yet.
+            let extract = {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
                 });
-                let (rows, run_save) = app.poll_monitor();
+                app.poll_monitor_extract()
+            };
+
+            // Phase 2 (UNLOCKED): the relaunch lifecycle's real I/O — the
+            // data-root copy / settings swap / process spawn, the settings-
+            // in-effect file read, or the restore-on-exit remove/rename — and
+            // the startup crash recovery's settings.ini touches. This used to
+            // all run inside the lock held above (the relaunch-lock audit's
+            // Critical finding: a full recursive folder copy and a process
+            // spawn, driven from inside this thread's own lock acquisition
+            // every ~50 ms); now none of it runs with the global `Mutex<App>`
+            // held, matching the checkpoint round-trip's discipline below.
+            let swap_results = extract.swap_sites.map(relaunch::apply_swap_recovery);
+            let relaunch_outcome = extract.transition.map(relaunch::apply_relaunch_transition);
+
+            // Phase 3 (locked): commit the relaunch/swap outcome (may start a
+            // run), ingest this tick's rows into whatever run is now active,
+            // auto-stop it if finished, and take any checkpoint plan a suite
+            // advance just armed — same relative order the old monolithic
+            // `poll_monitor` + immediate take had.
+            let (run_save, pending_apply) = {
+                let mut app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
+                let run_save =
+                    app.poll_monitor_commit(extract.rows.clone(), swap_results, relaunch_outcome);
                 // A suite auto-advance that just finished a scene may have
-                // armed a checkpoint during poll_monitor's auto-stop; take
+                // armed a checkpoint during the commit's auto-stop; take
                 // the plan out so the blocking round-trip runs unlocked.
                 let apply = app.pending_checkpoint_apply.take();
                 // Mark the upcoming unlocked teleport as in-flight so a Confirm
@@ -217,9 +247,9 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 if let Some(apply) = &apply {
                     app.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
-                (rows, run_save, apply)
+                (run_save, apply)
             };
-            samples.extend(rows);
+            samples.extend(extract.rows);
 
             // The auto-stop inside poll_monitor may have handed back a finished
             // run to save. Complete it with the lock RELEASED — the exe hash /
