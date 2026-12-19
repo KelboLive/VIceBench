@@ -62,6 +62,8 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         build_label: String::new(),
         driver_label: String::new(),
         history: std::sync::Arc::new(Vec::new()),
+        ab_tests: Vec::new(),
+        ab_tests_unreadable: 0,
         settings_values: crate::settings_ini::Values::new(),
         settings_pending: crate::settings_ini::Values::new(),
         settings_path: None,
@@ -946,4 +948,151 @@ fn delete_run_releases_the_lock_during_the_history_rescan() {
         "the deleted run should be gone from history"
     );
     assert_eq!(guard.history.len(), FOLDERS - 1);
+}
+
+// ── A/B tests: cache on `App`, not a fresh disk read every snapshot ──────
+
+/// A minimal-but-valid [`crate::ab_test::AbTest`] for round-tripping through
+/// [`crate::ab_test::AbTestStore`] — mirrors `ab_test.rs`'s own private test
+/// helper (`session`), which isn't visible from here.
+fn minimal_ab_test(id: &str) -> crate::ab_test::AbTest {
+    crate::ab_test::AbTest {
+        id: id.to_string(),
+        axis: crate::ab_test::AbAxis::Custom,
+        scene_name: "Test Scene".to_string(),
+        scene_macro_hash: "deadbeef".to_string(),
+        scene_starting_checkpoint: String::new(),
+        settings_snapshot: Default::default(),
+        hardware: crate::hardware::HardwareInfo {
+            cpu_name: String::new(),
+            logical_cores: 0,
+            physical_cores: 0,
+            ram_total_mb: 0.0,
+            os: String::new(),
+            gpu_name: String::new(),
+            gpu_vram_total_mb: 0.0,
+            tool_version: String::new(),
+        },
+        driver_version: None,
+        arms: vec![crate::ab_test::AbArm {
+            arm_id: "a".to_string(),
+            label: "Build A".to_string(),
+        }],
+        control_arm_id: "a".to_string(),
+        repetitions: 1,
+        created_at: "2026-12-17T12:00:00-05:00".to_string(),
+        target_setting: None,
+    }
+}
+
+/// Regression for the `ab_tests` cache on `App`. `snapshot()` used to call
+/// `app.ab_store.list_with_failures()` fresh on every single command that
+/// returns `AppState` (~39 of the 58 commands) — a full directory scan +
+/// per-file read/parse of every saved A/B session, unbounded in the number
+/// of sessions, same shape `delete_run`'s history rescan had before it was
+/// fixed, except hit by the majority of the command surface instead of one
+/// delete flow. It's now cached on `App` and only refreshed explicitly
+/// (`App::refresh_ab_tests`, called by create/delete), mirroring
+/// `history`/`scenes`.
+///
+/// Proven here by deliberately desyncing the cache from disk: seed
+/// `app.ab_tests` with one session, then delete the on-disk `ab-tests` root
+/// entirely. A command that merely `mutate`s (no A/B change) and returns a
+/// fresh `AppState` must still report the cached session — a live re-read
+/// would instead see the now-empty directory and report none.
+#[test]
+fn snapshot_reads_ab_tests_from_the_cache_not_a_fresh_disk_read() {
+    let store_root = tempfile::tempdir().unwrap();
+    // Root exists only long enough to construct the store; removed below so
+    // a live re-read would find nothing.
+    let ab_store = crate::ab_test::AbTestStore::new(store_root.path().to_path_buf());
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.ab_store = ab_store;
+        guard.ab_tests = vec![minimal_ab_test("cached-only")];
+        guard.ab_tests_unreadable = 0;
+    }
+    std::fs::remove_dir_all(store_root.path()).unwrap();
+
+    // Any command that `mutate`s and returns `AppState` exercises `snapshot`;
+    // clearing the (already-unset) active A/B tag is the cheapest no-op one.
+    let state = clear_active_ab_inner(&app).unwrap();
+
+    assert_eq!(
+        state.ab_tests.len(),
+        1,
+        "snapshot's ab_tests should come from the cache (1 session), not a \
+         fresh disk read of the now-empty ab-tests folder (would be 0) — the \
+         pre-fix behavior this regression pins"
+    );
+    assert_eq!(state.ab_tests[0].id, "cached-only");
+}
+
+/// Regression for `create_ab_test_inner`/`delete_ab_test_inner` actually
+/// calling `App::refresh_ab_tests` (not just trusting a stale or
+/// hand-patched cache). Seeds the cache with a placeholder session that
+/// does NOT exist on disk before each operation; because `refresh_ab_tests`
+/// replaces the cache wholesale from a fresh disk read, the placeholder
+/// must vanish from the result either way — present after create would mean
+/// the new session was merely appended to the stale cache instead of a real
+/// refresh; present after delete would mean the cache was spliced in place
+/// instead of re-read.
+#[test]
+fn create_and_delete_ab_test_refresh_the_cache_from_disk() {
+    isolated_config();
+    let store_root = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.ab_store = crate::ab_test::AbTestStore::new(store_root.path().to_path_buf());
+        guard.scenes = vec![(
+            std::path::PathBuf::from("scene.vmacro.json"),
+            crate::input_macro::Macro {
+                name: "Downtown Drive".to_string(),
+                ..Default::default()
+            },
+        )];
+        // A placeholder the cache claims exists, but that was never saved —
+        // a real refresh must drop it.
+        guard.ab_tests = vec![minimal_ab_test("stale-placeholder")];
+    }
+
+    let state = create_ab_test_inner(
+        &app,
+        0,
+        crate::ab_test::AbAxis::Custom,
+        vec![crate::commands::AbArmInput {
+            arm_id: "a".to_string(),
+            label: "Build A".to_string(),
+        }],
+        "a".to_string(),
+        1,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        state.ab_tests.len(),
+        1,
+        "create should refresh the cache from disk (dropping the stale \
+         placeholder), not append onto it"
+    );
+    assert_ne!(state.ab_tests[0].id, "stale-placeholder");
+    let created_id = state.ab_tests[0].id.clone();
+
+    // Re-seed a different placeholder before the delete, so the same
+    // discriminator applies to it too.
+    {
+        let mut guard = app.lock().unwrap();
+        guard.ab_tests.push(minimal_ab_test("stale-placeholder-2"));
+    }
+    let state = delete_ab_test_inner(&app, created_id).unwrap();
+    assert!(
+        state.ab_tests.is_empty(),
+        "delete should refresh the cache from disk (dropping the stale \
+         placeholder and the deleted session), not splice the cache in \
+         place: got {:?}",
+        state.ab_tests
+    );
 }

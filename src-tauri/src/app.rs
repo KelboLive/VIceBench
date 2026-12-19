@@ -13,7 +13,7 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    ab_test::{self, AbAxis, AbTestStore, ActiveAb},
+    ab_test::{self, AbAxis, AbTest, AbTestStore, ActiveAb},
     app_config::AppConfig,
     build_identity::{self, BuildIdentity},
     checkpoint::CheckpointApply,
@@ -256,6 +256,19 @@ pub struct App {
     /// Only [`Self::refresh_history`] ever replaces the pointee.
     pub history: Arc<Vec<RunRecord>>,
 
+    /// Cached copy of every persisted A/B session, newest first — mirrors
+    /// `history`/`scenes`: read from disk once at startup and refreshed
+    /// explicitly by [`Self::refresh_ab_tests`] after a save or delete,
+    /// instead of `commands::snapshot` re-reading the whole `ab-tests`
+    /// folder (every session's `ab.json`) on *every* command dispatch, the
+    /// same unbounded-rescan-on-every-snapshot shape `delete_run`'s history
+    /// rescan had before it was fixed — except this one hit ~2/3 of the
+    /// command surface instead of one flow.
+    pub ab_tests: Vec<AbTest>,
+    /// How many A/B session folders had an unreadable/unparseable `ab.json`
+    /// at the last refresh — mirrors `ab_tests`.
+    pub ab_tests_unreadable: usize,
+
     pub settings_values: settings_ini::Values,
     pub settings_pending: settings_ini::Values,
     pub settings_path: Option<PathBuf>,
@@ -310,6 +323,12 @@ impl App {
                 "{history_failed} saved run(s) couldn't be read (a corrupt run.json) and are missing from History."
             ));
         }
+        let (ab_tests, ab_tests_unreadable) = ab_store.list_with_failures();
+        if ab_tests_unreadable > 0 {
+            startup_warnings.push(format!(
+                "{ab_tests_unreadable} saved A/B session(s) couldn't be read (a corrupt ab.json) and are missing."
+            ));
+        }
         let scenes = input_macro::Macro::list(&config.scenes_dir_abs());
 
         let settings_path = config.resolve_settings_ini_path();
@@ -354,6 +373,8 @@ impl App {
             build_label: String::new(),
             driver_label: String::new(),
             history,
+            ab_tests,
+            ab_tests_unreadable,
             settings_values: settings_values.clone(),
             settings_pending: settings_values,
             settings_path,
@@ -407,6 +428,16 @@ impl App {
     pub fn refresh_history(&mut self) {
         let (records, failed) = self.run_store.list_with_failures();
         self.publish_history(records, failed);
+    }
+
+    /// Re-reads the `ab-tests` folder and replaces the cached `ab_tests`/
+    /// `ab_tests_unreadable` — call after anything that adds or removes an
+    /// A/B session (`create_ab_test_inner`, `delete_ab_test_inner`). Nothing
+    /// else changes the on-disk set, so no other command needs to call this.
+    pub fn refresh_ab_tests(&mut self) {
+        let (tests, failed) = self.ab_store.list_with_failures();
+        self.ab_tests = tests;
+        self.ab_tests_unreadable = failed;
     }
 
     /// Publish a history snapshot that was read from disk. Split out of
@@ -830,6 +861,8 @@ mod tests {
             build_label: String::new(),
             driver_label: String::new(),
             history: Arc::new(Vec::new()),
+            ab_tests: Vec::new(),
+            ab_tests_unreadable: 0,
             settings_values: crate::settings_ini::Values::new(),
             settings_pending: crate::settings_ini::Values::new(),
             settings_path: None,

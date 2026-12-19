@@ -170,6 +170,8 @@ fn rehearsal_app(
         build_label: String::new(),
         driver_label: String::new(),
         history: Arc::new(Vec::new()),
+        ab_tests: Vec::new(),
+        ab_tests_unreadable: 0,
         settings_values: settings_values.clone(),
         settings_pending: settings_values,
         settings_path,

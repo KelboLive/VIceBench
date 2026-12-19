@@ -366,7 +366,11 @@ fn snapshot(app: &App) -> AppState {
         },
     };
 
-    let (ab_tests, ab_tests_unreadable) = app.ab_store.list_with_failures();
+    // Cached on `App` (see `App::refresh_ab_tests`) instead of re-reading the
+    // whole `ab-tests` folder here — this runs on every command dispatch
+    // that returns `AppState`, not just A/B ones.
+    let ab_tests = app.ab_tests.clone();
+    let ab_tests_unreadable = app.ab_tests_unreadable;
 
     AppState {
         config: app.config.clone(),

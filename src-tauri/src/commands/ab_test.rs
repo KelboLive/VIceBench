@@ -87,6 +87,7 @@ pub(crate) fn create_ab_test_inner(
 
     match guard.ab_store.save(&test) {
         Ok(_) => {
+            guard.refresh_ab_tests();
             guard.notify(
                 format!("A/B session created — pinned to \"{}\". Runs from now on are tagged with the baseline.", test.scene_name),
                 MessageKind::Info,
@@ -133,6 +134,7 @@ pub(crate) fn delete_ab_test_inner(app: &SharedApp, id: String) -> Result<AppSta
     mutate(app, |a| {
         match a.ab_store.delete(&id) {
             Ok(()) => {
+                a.refresh_ab_tests();
                 // Runs tagged with this session keep their (now dangling) tag —
                 // the verdict simply can't be computed for a deleted session.
                 if a.active_ab.as_ref().is_some_and(|ab| ab.test_id == id) {
