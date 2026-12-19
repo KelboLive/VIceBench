@@ -13,6 +13,8 @@
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
+          "auto_confirm_checkpoint": false,
+          "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
@@ -177,6 +179,8 @@
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
+          "auto_confirm_checkpoint": false,
+          "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
@@ -661,6 +665,8 @@
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
+          "auto_confirm_checkpoint": false,
+          "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,

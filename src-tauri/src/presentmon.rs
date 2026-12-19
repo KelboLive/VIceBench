@@ -35,6 +35,34 @@ const FRAME_TIME_COLUMNS: &[&str] = &[
     "MsBetweenDisplayChange",
 ];
 
+/// Searches for a PresentMon installation: every PATH entry first (a user
+/// who put it on PATH meant it to be found), then the common install dirs.
+/// Best-effort — `None` when nothing is found, so the caller leaves frame
+/// timing on the layer's summary line. This is the most fragile of the
+/// startup auto-detections: PresentMon is a separate tool with its own
+/// releases and no registry footprint to query.
+pub fn find_presentmon() -> Option<std::path::PathBuf> {
+    const EXE: &str = "PresentMon.exe";
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let candidate = dir.join(EXE);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    for dir in [
+        r"C:\Program Files\PresentMon",
+        r"C:\Program Files (x86)\PresentMon",
+    ] {
+        let candidate = std::path::Path::new(dir).join(EXE);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 pub struct PresentMonSession {
     child: Child,
     reader: Option<BufReader<File>>,

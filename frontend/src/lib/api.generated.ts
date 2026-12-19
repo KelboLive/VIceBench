@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 61 #[tauri::command]s in
+ * Scraped from the 62 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -107,7 +107,9 @@ export interface AppConfig {
   benchmark_duration_s: number;
   pre_roll_s: number;
   checkpoint_settle_s: number;
+  auto_confirm_checkpoint: boolean;
   vram_adapter_index: number;
+  auto_detect_vram_adapter: boolean;
   recording_hotkey: string | null;
   hud_hotkey: string | null;
   output_dir: string;
@@ -514,6 +516,7 @@ export const api = {
   deleteAbTest: (id: string) => invoke<AppState>('delete_ab_test', { id }),
   setActiveAb: (testId: string, armId: string) => invoke<AppState>('set_active_ab', { testId, armId }),
   clearActiveAb: () => invoke<AppState>('clear_active_ab'),
+  runAbSession: () => invoke<AppState>('run_ab_session'),
   abVerdict: (testId: string) => invoke<AbVerdict>('ab_verdict', { testId }),
   refreshHardware: () => invoke<AppState>('refresh_hardware'),
   listAdapters: () => invoke<AdapterRow[]>('list_adapters'),

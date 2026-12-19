@@ -17,11 +17,12 @@ use crate::{
     app_config::AppConfig,
     build_identity::{self, BuildIdentity},
     checkpoint::CheckpointApply,
-    config_snapshot, hardware, input_macro, metrics,
+    config_snapshot, dxgi_vram, hardware, input_macro, metrics,
     metrics::{Hitch, Snapshot},
+    presentmon,
     run_record::{self, EffectiveSettings, RunRecord, RunStore, Stats},
     runner::Runner,
-    settings_apply, settings_ini,
+    settings_apply, settings_ini, wmi,
 };
 
 mod checkpoint;
@@ -318,6 +319,17 @@ pub struct App {
     /// — distinct from `suite_queue` being momentarily empty between
     /// queuing and the first scene actually starting.
     pub suite_active: bool,
+    /// How many runs the active suite has in total — the reference suite is
+    /// always three, an A/B suite is the session's repetition count. The
+    /// wire's "scene X of Y" needs it (the queue only holds what's LEFT).
+    /// Set when the suite is queued, kept while it runs, cleared when it
+    /// ends or is cancelled.
+    pub suite_total: usize,
+    /// The A/B session the active suite belongs to, when it's an A/B suite
+    /// ("Run N×") rather than the reference suite. On completion the verdict
+    /// for this session is computed and notified instead of the
+    /// reference-suite line. Cleared when the suite ends or is cancelled.
+    pub ab_suite_test_id: Option<String>,
 
     /// Shows a small always-on-top window with live FPS/frame-time/CPU
     /// while a benchmark runs, so you never have to alt-tab back to this
@@ -372,7 +384,20 @@ impl App {
     // store setup), so a `Default` impl would be misleading — allow the lint.
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        let (config, config_warning) = AppConfig::load();
+        let (mut config, config_warning) = AppConfig::load();
+        // Auto-pick the GPU to probe (Wave 3): with the toggle on and no
+        // explicit choice yet (index 0 is the default), probe the largest-VRAM
+        // adapter so multi-GPU laptops measure the discrete card instead of
+        // the iGPU. A stored non-zero index is the user's explicit choice and
+        // wins over the auto-pick. The pick is written back into the runtime
+        // config — the UI shows it and the next settings save persists it —
+        // but nothing is written to disk at startup.
+        if config.auto_detect_vram_adapter
+            && config.vram_adapter_index == 0
+            && let Some(best) = dxgi_vram::largest_vram_adapter()
+        {
+            config.vram_adapter_index = best;
+        }
         let hardware = hardware::probe(config.vram_adapter_index);
         let mut monitor = metrics::Monitor::new(
             config.target_exe.clone(),
@@ -382,6 +407,14 @@ impl App {
                 .unwrap_or(Runner::Vodka.caption_marker()),
         );
         monitor.set_vram_adapter(config.vram_adapter_index);
+        // PresentMon auto-locate (Wave 3): no path configured yet → search
+        // PATH and the common install dirs. Best-effort; a miss just leaves
+        // frame timing on the layer's summary line. Same as the adapter pick:
+        // written back into the runtime config (the UI shows it, the next
+        // save persists it), never to disk at startup.
+        if config.presentmon_exe.is_none() {
+            config.presentmon_exe = presentmon::find_presentmon();
+        }
         monitor.set_presentmon(
             config.presentmon_exe.clone(),
             config.presentmon_template.clone(),
@@ -434,6 +467,10 @@ impl App {
             _ => settings_ini::Values::new(),
         };
 
+        // Driver version: read once at startup through WMI (best-effort —
+        // a failed query just leaves the label empty). Runtime-only; the
+        // next settings save persists it like any other field.
+        let driver_label = wmi::driver_version_label(&hardware.gpu_name);
         let mut app = Self {
             config,
             monitor,
@@ -460,11 +497,13 @@ impl App {
             checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
+            suite_total: 0,
+            ab_suite_test_id: None,
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
             build_label: String::new(),
-            driver_label: String::new(),
+            driver_label,
             history,
             ab_tests,
             ab_tests_unreadable,
@@ -1613,6 +1652,8 @@ mod tests {
             checkpoint_settle_until: None,
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
+            suite_total: 0,
+            ab_suite_test_id: None,
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
@@ -1672,6 +1713,49 @@ mod tests {
         assert!(app.checkpoint_confirm_pending);
         assert!(app.checkpoint_settle_until.is_none());
         assert!(!app.checkpoint_settle_due());
+    }
+
+    /// With the global auto-confirm toggle on, a failed apply no longer waits
+    /// on the manual gate: the settle window runs and the telemetry thread
+    /// starts the run on its own once it expires (the person opted into
+    /// skipping the gate).
+    #[test]
+    fn checkpoint_finish_arms_settle_on_a_failed_apply_when_auto_confirm_is_on() {
+        let mut app = checkpointed_epoch_app();
+        app.config.auto_confirm_checkpoint = true;
+        let apply = app.checkpoint_prepare().unwrap();
+        app.checkpoint_finish(apply.epoch, Err("plugin unreachable".into()));
+        assert!(matches!(app.scene_state_auto_apply_result, Some(Err(_))));
+        assert!(app.checkpoint_confirm_pending);
+        assert!(app.checkpoint_settle_until.is_some());
+    }
+
+    /// The toggle also converges both nothing-to-attempt prepare paths onto
+    /// the settle window: no captured scene state at all, and a captured state
+    /// with no plugin folder configured to act on it. Either way the gate stays
+    /// armed and the telemetry thread starts the run on its own.
+    #[test]
+    fn checkpoint_prepare_arms_settle_on_the_nothing_to_attempt_paths_when_auto_confirm_is_on() {
+        // No captured scene state at all.
+        let mut app = epoch_app();
+        app.config.auto_confirm_checkpoint = true;
+        let scene = crate::input_macro::Macro {
+            starting_checkpoint: "Downtown".to_string(),
+            ..Default::default()
+        };
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+        assert!(app.checkpoint_prepare().is_none());
+        assert!(app.checkpoint_confirm_pending);
+        assert!(app.checkpoint_settle_until.is_some());
+
+        // A captured state but no plugin folder configured to act on it.
+        let mut app = checkpointed_epoch_app();
+        app.config.auto_confirm_checkpoint = true;
+        app.config.vicehook_plugin_dir = None;
+        assert!(app.checkpoint_prepare().is_none());
+        assert!(app.checkpoint_confirm_pending);
+        assert!(app.checkpoint_settle_until.is_some());
     }
 
     /// The stale-result close: `cancel_checkpoint` bumps the epoch while the
@@ -2509,6 +2593,276 @@ mod tests {
         app.fail_suite_if_start_failed();
         assert!(app.suite_active);
         assert_eq!(app.suite_queue.len(), 1);
+    }
+
+    // ── A/B suite bookkeeping ("Run N×") ──────────────────────────────────
+
+    /// Empty hardware for the A/B-suite tests — the verdict's fairness checks
+    /// compare the run's hardware against the session's, and both-empty matches.
+    fn empty_hardware() -> crate::hardware::HardwareInfo {
+        crate::hardware::HardwareInfo {
+            cpu_name: String::new(),
+            logical_cores: 0,
+            physical_cores: 0,
+            ram_total_mb: 0.0,
+            os: String::new(),
+            gpu_name: String::new(),
+            gpu_vram_total_mb: 0.0,
+            tool_version: String::new(),
+        }
+    }
+
+    /// A two-arm session (control "a", challenger "b") pinned to a scene, for
+    /// driving the A/B-suite completion path. `repetitions` sets how many runs
+    /// per arm the verdict wants (the call needs `max(repetitions, 3)`).
+    fn verdict_session(repetitions: u32) -> AbTest {
+        AbTest {
+            id: "2026-12-17_140512_build-compare".to_string(),
+            axis: AbAxis::Custom,
+            scene_name: "Downtown Drive".to_string(),
+            scene_macro_hash: "9f2c7ab1".to_string(),
+            scene_starting_checkpoint: "Downtown bookmark".to_string(),
+            settings_snapshot: Default::default(),
+            hardware: empty_hardware(),
+            driver_version: None,
+            arms: vec![
+                crate::ab_test::AbArm {
+                    arm_id: "a".to_string(),
+                    label: "Build A".to_string(),
+                },
+                crate::ab_test::AbArm {
+                    arm_id: "b".to_string(),
+                    label: "Build B".to_string(),
+                },
+            ],
+            control_arm_id: "a".to_string(),
+            repetitions,
+            created_at: "2026-12-17T12:00:00-05:00".to_string(),
+            target_setting: None,
+        }
+    }
+
+    /// A run tagged with the session and arm, replaying the session's pinned
+    /// scene with the given avg-FPS — enough for `compute_verdict` to aggregate
+    /// it. Hardware/driver/settings mirror the session so the fairness checks
+    /// pass and only the run-count gate matters.
+    fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord {
+        RunRecord {
+            id: id.to_string(),
+            scene_name: test.scene_name.clone(),
+            scene_starting_checkpoint: test.scene_starting_checkpoint.clone(),
+            scene_requires_mods: Vec::new(),
+            scene_macro_hash: test.scene_macro_hash.clone(),
+            runner: None,
+            started_at: "2026-12-17T12:00:00-05:00".to_string(),
+            duration_s: 60.0,
+            frame_source: None,
+            target_exe: "test.exe".to_string(),
+            build: BuildIdentity {
+                git_describe: None,
+                git_commit: None,
+                git_dirty: false,
+                exe_blake3: None,
+                exe_size_bytes: None,
+                exe_modified: None,
+                label: None,
+            },
+            hardware: empty_hardware(),
+            driver_version: None,
+            settings_snapshot: test.settings_snapshot.clone(),
+            effective_settings: None,
+            ran_with_creator_settings: false,
+            launch_summary: None,
+            ab_test_id: Some(test.id.clone()),
+            arm_id: Some(arm_id.to_string()),
+            stats: Stats {
+                sample_count: 600,
+                duration_s: 60.0,
+                avg_fps,
+                min_fps: avg_fps,
+                max_fps: avg_fps,
+                low_1pct_fps: avg_fps * 0.7,
+                low_0_1pct_fps: avg_fps * 0.6,
+                frame_ms_p50: 1000.0 / avg_fps,
+                frame_ms_p95: 1000.0 / avg_fps * 1.4,
+                frame_ms_p99: 1000.0 / avg_fps * 1.6,
+                avg_cpu_process_percent: 30.0,
+                peak_cpu_process_percent: 55.0,
+                avg_cpu_system_percent: 10.0,
+                avg_vram_mb: 8000.0,
+                peak_vram_mb: 9000.0,
+                vram_available: true,
+                avg_ram_process_mb: 4000.0,
+                peak_ram_process_mb: 5000.0,
+                hitch_count: 2,
+                hitch_total_extra_ms: 30.0,
+                worst_hitch_ms: 15.0,
+            },
+        }
+    }
+
+    /// `queue_ab_suite` queues the session's repetitions of its pinned scene and
+    /// marks the suite as an A/B suite (`ab_suite_test_id`) so the completion
+    /// line is the verdict. The pinned scene carries a starting checkpoint, so
+    /// the first advance arms the gate instead of starting blind (the monitor is
+    /// never attached in a test binary) and the suite stays active.
+    #[test]
+    fn queue_ab_suite_queues_the_repetitions_and_marks_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = epoch_app();
+        app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+        let scene = crate::input_macro::Macro {
+            name: "Downtown Drive".to_string(),
+            starting_checkpoint: "Downtown bookmark".to_string(),
+            ..Default::default()
+        };
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        let test = verdict_session(3);
+
+        app.queue_ab_suite(&test);
+
+        assert!(
+            app.suite_active,
+            "the suite stays active — the checkpointed first scene armed the gate"
+        );
+        assert_eq!(app.suite_total, 3, "suite_total tracks the repetitions");
+        assert_eq!(
+            app.ab_suite_test_id.as_deref(),
+            Some("2026-12-17_140512_build-compare"),
+            "the session id marks this as an A/B suite"
+        );
+        // The first scene was popped and advanced; the remaining queue holds N-1.
+        assert_eq!(app.suite_queue.len(), 2);
+        assert!(
+            app.checkpoint_confirm_pending,
+            "the checkpointed first scene arms the gate"
+        );
+    }
+
+    /// An A/B suite's completion notifies the session's verdict, not the
+    /// reference-suite line. With enough runs per arm (the call needs
+    /// `max(repetitions, 3)`), the verdict is ready and its summary goes out as
+    /// an Info toast.
+    #[test]
+    fn an_ab_suite_completion_notifies_the_verdict_not_the_reference_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = epoch_app();
+        app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+        let test = verdict_session(2);
+        app.ab_store.save(&test).unwrap();
+        // need = max(2, 3) = 3 → give each arm 3 runs so the verdict is ready.
+        let mut runs = Vec::new();
+        for i in 0..3 {
+            runs.push(verdict_run(&test, "a", 80.0, &format!("run-a-{i}")));
+            runs.push(verdict_run(&test, "b", 80.0, &format!("run-b-{i}")));
+        }
+        app.publish_history(runs, 0);
+
+        // Drive the completion branch: empty queue + active suite + A/B id.
+        app.suite_active = true;
+        app.suite_queue = std::collections::VecDeque::new();
+        app.ab_suite_test_id = Some(test.id.clone());
+        app.advance_suite_if_active();
+
+        assert!(!app.suite_active);
+        assert_eq!(app.suite_total, 0);
+        assert!(
+            app.ab_suite_test_id.is_none(),
+            "the A/B id is taken on completion"
+        );
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Info);
+        assert_ne!(
+            text, "Reference suite complete — all three scenes recorded in History.",
+            "an A/B suite must not report the reference-suite line"
+        );
+        // Identical avg-FPS on both arms → within noise.
+        assert!(text.contains("noise"), "{text}");
+    }
+
+    /// When the verdict isn't ready yet (an arm is short of runs), the completion
+    /// line warns and names the arms still missing runs, instead of pretending a
+    /// call exists.
+    #[test]
+    fn an_ab_suite_completion_warns_which_arms_are_short_of_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = epoch_app();
+        app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+        let test = verdict_session(3);
+        app.ab_store.save(&test).unwrap();
+        // Only the control arm has runs; arm "b" has none → InsufficientData.
+        let mut runs = Vec::new();
+        for i in 0..3 {
+            runs.push(verdict_run(&test, "a", 80.0, &format!("run-a-{i}")));
+        }
+        app.publish_history(runs, 0);
+
+        app.suite_active = true;
+        app.suite_queue = std::collections::VecDeque::new();
+        app.ab_suite_test_id = Some(test.id.clone());
+        app.advance_suite_if_active();
+
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Warn);
+        assert!(text.contains("not enough runs"), "{text}");
+        // Arm "b" is short of runs and listed with its count (0 of 3).
+        assert!(text.contains("Build B (0/3)"), "{text}");
+    }
+
+    /// A session deleted out from under the suite: the completion line says the
+    /// session is gone (the runs are saved either way), not a verdict.
+    #[test]
+    fn an_ab_suite_completion_warns_when_the_session_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = epoch_app();
+        app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+        // No session saved → load_result returns Ok(None).
+        app.suite_active = true;
+        app.suite_queue = std::collections::VecDeque::new();
+        app.ab_suite_test_id = Some("2026-12-17_140512_gone".to_string());
+        app.advance_suite_if_active();
+
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Warn);
+        assert!(text.contains("no longer exists"), "{text}");
+        assert!(app.ab_suite_test_id.is_none());
+    }
+
+    /// Cancelling an A/B suite clears its bookkeeping (total + session id) so a
+    /// later reference suite doesn't inherit the verdict branch.
+    #[test]
+    fn cancel_suite_clears_the_ab_suite_bookkeeping() {
+        let mut app = epoch_app();
+        app.suite_active = true;
+        app.suite_total = 3;
+        app.ab_suite_test_id = Some("2026-12-17_140512_build-compare".to_string());
+        app.suite_queue = ["Scene".to_string()].into();
+
+        app.cancel_suite();
+
+        assert!(!app.suite_active);
+        assert_eq!(app.suite_total, 0);
+        assert!(app.ab_suite_test_id.is_none());
+        assert!(app.suite_queue.is_empty());
+    }
+
+    /// A suite whose Start failed is cleared along with its A/B bookkeeping — no
+    /// verdict is notified for a suite that never ran.
+    #[test]
+    fn fail_suite_if_start_failed_clears_the_ab_suite_bookkeeping() {
+        let mut app = epoch_app();
+        app.suite_active = true;
+        app.suite_total = 3;
+        app.ab_suite_test_id = Some("2026-12-17_140512_build-compare".to_string());
+        app.suite_queue = ["Scene".to_string()].into();
+        // No active_run, no pending_creator_run → the start "failed".
+
+        app.fail_suite_if_start_failed();
+
+        assert!(!app.suite_active);
+        assert_eq!(app.suite_total, 0);
+        assert!(app.ab_suite_test_id.is_none());
+        assert!(app.suite_queue.is_empty());
     }
 
     // ── Shared wire-shape vectors ─────────────────────────────────────────

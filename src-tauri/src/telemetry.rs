@@ -32,7 +32,6 @@ use crate::{
     app::{App, CreatorRunPhase, MessageKind, OnboardingStep},
     checkpoint::apply_checkpoint,
     metrics::{Hitch, Snapshot},
-    scene_templates::SCENE_TEMPLATES,
 };
 
 /// One batch of everything the frontend needs to redraw.
@@ -460,7 +459,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     suite: SuiteStatus {
                         active: app.suite_active,
                         remaining: app.suite_queue.len(),
-                        total: SCENE_TEMPLATES.len(),
+                        total: app.suite_total,
                         current_scene: app
                             .suite_active
                             .then(|| {
@@ -497,7 +496,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // Housekeeping that doesn't need to reach the wire every tick:
             // pick up hotkey-driven recording start/stop, drain a HUD-toggle
             // hotkey press, expire the message slot, and lock in the
-            // onboarding dismissal once all three steps are done on their own.
+            // onboarding dismissal once all four steps are done on their own.
             // `hud_toggle` carries the drain out past the lock so the event
             // can be emitted after it's released.
             let hud_toggle;

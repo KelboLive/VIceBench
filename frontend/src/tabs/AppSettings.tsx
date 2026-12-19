@@ -555,6 +555,12 @@ export function AppSettings() {
             <div className="value" style={{ fontSize: 16 }}>{Math.round(mbToGb(hw.ram_total_mb))} GB</div>
           </div>
         </div>
+        {state.driver_label !== '' && (
+          <p className="meta-fine" style={{ marginTop: 10, marginBottom: 0 }}>
+            GPU driver auto-detected: <span className="mono">{state.driver_label}</span> — stamped on
+            every run and pinned by new A/B sessions.
+          </p>
+        )}
       </div>
 
       {/* ── Runner ───────────────────────────────────────────────────── */}
@@ -873,6 +879,22 @@ export function AppSettings() {
           suffix="s"
           onInput={v => patch({ checkpoint_settle_s: v })}
         />
+        <div className="kv">
+          <span className="key">Auto-confirm checkpoint</span>
+          <span className="val">
+            <input
+              type="checkbox"
+              aria-label="Auto-confirm checkpoint"
+              checked={draft.auto_confirm_checkpoint}
+              onChange={e => patch({ auto_confirm_checkpoint: e.target.checked })}
+            />
+          </span>
+          <span className="about">
+            When on, a scene's starting state is applied and the run starts on its own after the
+            settle wait above — no “in position?” confirm. When off, you confirm each scene yourself
+            before it starts.
+          </span>
+        </div>
         <NumberRow
           label="Mid-recording idle trim"
           about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
@@ -904,10 +926,14 @@ export function AppSettings() {
               value={String(draft.vram_adapter_index)}
               options={adapterOptions}
               ariaLabel="GPU for VRAM readings"
-              onChange={v => patch({ vram_adapter_index: Number(v) })}
+              onChange={v => patch({ vram_adapter_index: Number(v), auto_detect_vram_adapter: false })}
             />
           </span>
-          <span className="about">Which graphics adapter's memory use is shown and recorded. Matters on a multi-GPU machine.</span>
+          <span className="about">
+            {draft.auto_detect_vram_adapter
+              ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at startup — choosing one here turns that off.'
+              : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts.'}
+          </span>
         </div>
         <TextRow
           label="Recording hotkey"

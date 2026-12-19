@@ -231,6 +231,10 @@ export function unregisterCallback(id: number): void {
  * - queue_reference_suite queues the three demo scenes standing in for the
  *   reference templates; the backend matches template names exactly and would
  *   refuse them here.
+ * - run_ab_session queues the active session's repetitions of its pinned
+ *   scene (scene index 0 stands in for the pin); the backend replays the
+ *   session's pinned scene by name. Its checkpoint gate stands in for the
+ *   backend's in-flight plugin round-trip, which the demo can't represent.
  * - set_runner_pick maps a null (auto-detect) pick to 'vodka'; the backend
  *   stores null.
  */
@@ -532,6 +536,8 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // Cancelling mid-suite aborts the whole suite, not just the gate.
         demo.suiteActive = false;
         demo.suiteQueue = [];
+        demo.suiteTotal = 0;
+        demo.abSuiteTestId = null;
         demo.checkpointPending = false;
         demo.autoApply = null;
         if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
@@ -560,6 +566,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // (crowd) — so the suite is explorable end to end.
       demo.suiteQueue = [0, 2, 3];
       demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = null;
       demo.suiteActive = true;
       advanceSuite();
       return buildState();
@@ -567,11 +574,51 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'cancel_suite': {
       demo.suiteActive = false;
       demo.suiteQueue = [];
+      demo.suiteTotal = 0;
+      demo.abSuiteTestId = null;
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;
       if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
       notify('Reference suite cancelled.', 'Info');
+      return buildState();
+    }
+    case 'run_ab_session': {
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      // The backend gates on the in-flight plugin round-trip
+      // (checkpoint_apply_in_flight / pending_checkpoint_apply), which the demo
+      // can't represent — apply resolves instantly. The pending gate stands in
+      // for it: refuse while a checkpoint is still pending. (autoApply is the
+      // last apply's display result, not a setup-in-progress marker — the
+      // backend never gates on it here, so the demo must not either.)
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up - give it a moment, then try again.',
+        );
+      }
+      if (demo.activeAb === null) {
+        throw new Error(
+          'Pick an option first (A/B tab) — the runs are tagged with the arm you select.',
+        );
+      }
+      const test = demo.abTests.find((t) => t.id === demo.activeAb?.test_id);
+      if (test === undefined) {
+        throw new Error(`A/B session ${demo.activeAb.test_id} doesn't exist.`);
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — let it finish or cancel it first.');
+      }
+      // Queue the session's repetitions of its pinned scene back to back —
+      // the arm comes from `activeAb` (each run is tagged at finish), so the
+      // suite just replays the scene N times. On completion the session's
+      // verdict is notified instead of the reference-suite line.
+      demo.suiteQueue = Array.from({ length: test.repetitions }, () => 0);
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = test.id;
+      demo.suiteActive = true;
+      advanceSuite();
       return buildState();
     }
     case 'cancel_relaunch': {

@@ -18,6 +18,7 @@ import type {
   SuiteStatus,
   Toast,
 } from '../lib/api';
+import { computeVerdict } from '../lib/verdict';
 import { IDLE_GAP_MS, TAIL_LEN } from './constants';
 import { CONFIG, HARDWARE, RUNNER_INFO, SCENES, SETTINGS_STATE, TEMPLATES } from './data';
 import type { DemoPendingCheck, DemoRegistryOverride } from './data';
@@ -100,6 +101,10 @@ interface DemoState {
   suiteActive: boolean;
   suiteQueue: number[];
   suiteTotal: number;
+  /** The A/B session the active suite belongs to (mirror of
+   * `App::ab_suite_test_id`): "Run N×" queues the session's repetitions of
+   * its pinned scene, and the completion line is the session's verdict. */
+  abSuiteTestId: string | null;
   /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
   recordingActive: boolean;
   recordingStartedAt: number;
@@ -136,6 +141,7 @@ export const demo: DemoState = {
   suiteActive: false,
   suiteQueue: [],
   suiteTotal: TEMPLATES.length,
+  abSuiteTestId: null,
   recordingActive: false,
   recordingStartedAt: 0,
   pending: null,
@@ -222,8 +228,13 @@ export function onboardingState(): OnboardingState | null {
   const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
   const steps = [
     { label: `Point VIceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
-    { label: 'Record or install a scene', done: SCENES.length > 0, tab: 'scenes' },
-    { label: 'Run a benchmark', done: history.length > 0, tab: 'dashboard' },
+    {
+      label: 'Install both companion plugins',
+      done: CONFIG.vicehook_plugin_dir !== null && CONFIG.kerosene_addon_dir !== null,
+      tab: 'app',
+    },
+    { label: 'Record or install the first scene', done: SCENES.length > 0, tab: 'scenes' },
+    { label: 'Run the first benchmark', done: history.length > 0, tab: 'dashboard' },
   ];
   const next = steps.find((s) => !s.done);
   return { steps, next_tab: next ? next.tab : null };
@@ -269,7 +280,19 @@ export function advanceSuite(): void {
   const next = demo.suiteQueue.shift();
   if (next === undefined) {
     demo.suiteActive = false;
-    notify('Reference suite complete — all three scenes recorded in History.', 'Info');
+    demo.suiteTotal = 0;
+    // An A/B suite ends with the session's verdict rather than the
+    // reference-suite line: compute it from the runs tagged with the session
+    // and notify its summary. When the verdict isn't ready yet (deltas still
+    // InsufficientData), say what's missing instead of pretending a call
+    // exists.
+    const testId = demo.abSuiteTestId;
+    demo.abSuiteTestId = null;
+    if (testId !== null) {
+      notifyAbSuiteVerdict(testId);
+    } else {
+      notify('Reference suite complete — all three scenes recorded in History.', 'Info');
+    }
     return;
   }
   demo.selectedScene = next;
@@ -280,6 +303,36 @@ export function advanceSuite(): void {
   }
   startRun(next, 0, 5000 + next);
   notify('Benchmark started.', 'Info');
+}
+
+/**
+ * The completion line for an A/B suite — mirrors
+ * `App::notify_ab_suite_verdict`: computes the session's verdict from the
+ * runs tagged with it and notifies its summary; when the verdict isn't ready
+ * yet (any delta still InsufficientData), the notify says how many runs are
+ * still missing.
+ */
+function notifyAbSuiteVerdict(testId: string): void {
+  const test = demo.abTests.find((t) => t.id === testId);
+  if (test === undefined) {
+    notify(
+      `A/B suite complete — session ${testId} no longer exists; the runs are saved in History.`,
+      'Warn',
+    );
+    return;
+  }
+  const verdict = computeVerdict(test, history.map((e) => e.record));
+  if (verdict.deltas.some((d) => d.call === 'InsufficientData')) {
+    const missing = verdict.arms
+      .filter((a) => a.below_repetitions)
+      .map((a) => `${a.label} (${a.run_count}/${test.repetitions})`);
+    notify(
+      `A/B suite complete — not enough runs for a call yet (${missing.join(', ')}). The verdict will fill in as you collect the rest.`,
+      'Warn',
+    );
+    return;
+  }
+  notify(verdict.summary, 'Info');
 }
 
 export function buildState(): AppState {

@@ -58,6 +58,8 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         checkpoint_settle_until: None,
         suite_queue: std::collections::VecDeque::new(),
         suite_active: false,
+        suite_total: 0,
+        ab_suite_test_id: None,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,
@@ -705,6 +707,170 @@ fn create_ab_test_reports_a_failed_save_and_pins_no_session() {
     );
     // A failed create must not pin an active session either.
     assert!(app.lock().unwrap().active_ab.is_none());
+}
+
+// ── Run N× (A/B suite) ───────────────────────────────────────────────────
+
+/// A session saved to disk and pinned as the active A/B tag, with a scene
+/// carrying a starting checkpoint so the queued suite's first advance arms the
+/// gate (the monitor is never attached in a test binary) instead of starting
+/// blind. Returns the session id and the store's tempdir — the caller must keep
+/// the tempdir alive for the session to stay on disk.
+fn seed_ab_session(app: &Arc<Mutex<App>>, repetitions: u32) -> (String, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let test = crate::ab_test::AbTest {
+        id: "2026-12-17_140512_build-compare".to_string(),
+        axis: crate::ab_test::AbAxis::Custom,
+        scene_name: "Downtown Drive".to_string(),
+        scene_macro_hash: "9f2c7ab1".to_string(),
+        scene_starting_checkpoint: "Downtown bookmark".to_string(),
+        settings_snapshot: Default::default(),
+        hardware: crate::hardware::HardwareInfo {
+            cpu_name: String::new(),
+            logical_cores: 0,
+            physical_cores: 0,
+            ram_total_mb: 0.0,
+            os: String::new(),
+            gpu_name: String::new(),
+            gpu_vram_total_mb: 0.0,
+            tool_version: String::new(),
+        },
+        driver_version: None,
+        arms: vec![crate::ab_test::AbArm {
+            arm_id: "a".to_string(),
+            label: "Build A".to_string(),
+        }],
+        control_arm_id: "a".to_string(),
+        repetitions,
+        created_at: "2026-12-17T12:00:00-05:00".to_string(),
+        target_setting: None,
+    };
+    {
+        let mut guard = app.lock().unwrap();
+        guard.ab_store = crate::ab_test::AbTestStore::new(dir.path().to_path_buf());
+        guard.ab_store.save(&test).unwrap();
+        guard.active_ab = Some(crate::ab_test::ActiveAb {
+            test_id: test.id.clone(),
+            arm_id: "a".to_string(),
+        });
+        guard.scenes = vec![(
+            std::path::PathBuf::from("scene.vmacro.json"),
+            crate::input_macro::Macro {
+                name: "Downtown Drive".to_string(),
+                starting_checkpoint: "Downtown bookmark".to_string(),
+                ..Default::default()
+            },
+        )];
+    }
+    (test.id, dir)
+}
+
+/// The busy gate: a replay in flight means the suite's first scene would start
+/// on top of whatever is already injecting input. Refused before anything is
+/// queued.
+#[test]
+fn run_ab_session_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let err = match run_ab_session_inner(&app) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a busy-gate refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+    assert!(
+        !app.lock().unwrap().suite_active,
+        "a refused queue must not activate a suite"
+    );
+}
+
+/// The checkpoint gate: a scene still being set up (the unlocked plugin
+/// round-trip in flight) must finish before a suite is queued on top of it.
+#[test]
+fn run_ab_session_refuses_while_a_checkpoint_is_in_flight() {
+    let app = hermetic_app();
+    app.lock().unwrap().checkpoint_apply_in_flight = true;
+    let err = match run_ab_session_inner(&app) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a checkpoint-gate refusal"),
+    };
+    assert!(err.contains("checkpoint"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// No active A/B tag: the runs need an arm to be tagged with, so the command
+/// refuses and points the person at the A/B tab.
+#[test]
+fn run_ab_session_refuses_without_an_active_ab_tag() {
+    let app = hermetic_app();
+    // active_ab is None by default.
+    let err = match run_ab_session_inner(&app) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a no-active-ab refusal"),
+    };
+    assert!(err.contains("Pick an option first"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// The tagged session was deleted out from under the tag: the command reports
+/// it doesn't exist rather than queueing a suite against a missing session.
+#[test]
+fn run_ab_session_refuses_when_the_tagged_session_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.ab_store = crate::ab_test::AbTestStore::new(dir.path().to_path_buf());
+        guard.active_ab = Some(crate::ab_test::ActiveAb {
+            test_id: "2026-12-17_140512_gone".to_string(),
+            arm_id: "a".to_string(),
+        });
+    }
+    let err = match run_ab_session_inner(&app) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a missing-session refusal"),
+    };
+    assert!(err.contains("doesn't exist"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// A suite already running: queueing another would interleave two queues. The
+/// command refuses and says to finish or cancel the first.
+#[test]
+fn run_ab_session_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    let (_id, _dir) = seed_ab_session(&app, 3);
+    // Mark the suite active directly — the gate is what's under test, not the
+    // queueing path (covered by the happy-path test below).
+    app.lock().unwrap().suite_active = true;
+    let err = match run_ab_session_inner(&app) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+}
+
+/// The happy path: with a saved session and an active tag, the command queues
+/// the session's repetitions as a tracked A/B suite and marks it as such.
+#[test]
+fn run_ab_session_queues_the_repetitions_as_an_ab_suite() {
+    let app = hermetic_app();
+    let (id, _dir) = seed_ab_session(&app, 3);
+    let state = run_ab_session_inner(&app).unwrap();
+    {
+        let guard = app.lock().unwrap();
+        assert!(
+            guard.suite_active,
+            "the suite must be active after queueing"
+        );
+        assert_eq!(guard.suite_total, 3, "suite_total tracks the repetitions");
+        assert_eq!(guard.ab_suite_test_id.as_deref(), Some(id.as_str()));
+        // The first scene was popped and advanced (gate armed); N-1 remain.
+        assert_eq!(guard.suite_queue.len(), 2);
+        assert!(guard.checkpoint_confirm_pending);
+    }
+    // The snapshot's suite status reflects the queued total.
+    assert_eq!(state.suite.total, 3);
+    assert!(state.suite.active);
 }
 
 // ── Pending scene ────────────────────────────────────────────────────────

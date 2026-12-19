@@ -1,8 +1,11 @@
 use super::*;
 
 impl App {
-    /// The three steps, each with its done-flag and the tab id a click
-    /// should jump to.
+    /// The four steps, each with its done-flag and the tab id a click
+    /// should jump to. The plugin step is done once BOTH companion plugins
+    /// are installed (the dirs are set on successful install in
+    /// `commands/settings.rs`) — checkpoint auto-apply needs the vicehook
+    /// plugin, vehicle capture/spawn needs the Kerosene addon.
     pub fn onboarding_steps(&self) -> Vec<OnboardingStep> {
         let layer = self
             .config
@@ -16,12 +19,18 @@ impl App {
                 tab: "app",
             },
             OnboardingStep {
-                label: "Record or install a scene".to_string(),
+                label: "Install both companion plugins".to_string(),
+                done: self.config.vicehook_plugin_dir.is_some()
+                    && self.config.kerosene_addon_dir.is_some(),
+                tab: "app",
+            },
+            OnboardingStep {
+                label: "Record or install the first scene".to_string(),
                 done: !self.scenes.is_empty(),
                 tab: "scenes",
             },
             OnboardingStep {
-                label: "Run a benchmark".to_string(),
+                label: "Run the first benchmark".to_string(),
                 done: !self.history.is_empty(),
                 tab: "dashboard",
             },
@@ -43,7 +52,7 @@ impl App {
             .map(|s| s.tab)
     }
 
-    /// Locks in a permanent dismissal the moment all three steps are done,
+    /// Locks in a permanent dismissal the moment all four steps are done,
     /// so the banner never flickers back on later (e.g. if history were
     /// ever cleared). Called by the telemetry thread each tick.
     pub fn onboarding_tick(&mut self) {

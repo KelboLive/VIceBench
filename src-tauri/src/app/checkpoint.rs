@@ -5,10 +5,22 @@ use std::time::Instant;
 use crate::checkpoint::{CheckpointApply, resolve_checkpoint_vehicle};
 
 impl App {
+    /// Arms the settle window for the auto-confirm path (the global
+    /// "auto-confirm checkpoint" toggle in App Settings): the gate stays armed
+    /// and the telemetry thread expires the window into a start. A no-op when
+    /// the toggle is off — the manual gate waits for a click.
+    fn arm_auto_confirm_settle(&mut self) {
+        if self.config.auto_confirm_checkpoint {
+            self.checkpoint_settle_until = Some(Instant::now() + self.config.checkpoint_settle());
+        }
+    }
+
     /// Arms the "in position?" gate and returns whatever plugin I/O the start
-    /// needs, or `None` when there's no captured scene state or no plugin folder
-    /// configured (nothing to attempt). Runs under the lock; the caller does the
-    /// blocking round-trip via [`crate::checkpoint::apply_checkpoint`] and then
+    /// needs, or `None` when there's nothing to attempt (no captured scene
+    /// state, or no plugin folder/vehicle to act on). With auto-confirm on,
+    /// both nothing-to-attempt paths arm the settle window instead of waiting
+    /// on a click. Runs under the lock; the caller does the blocking round-trip
+    /// via [`crate::checkpoint::apply_checkpoint`] and then
     /// [`Self::checkpoint_finish`], so the lock is free while the game is set up.
     pub fn checkpoint_prepare(&mut self) -> Option<CheckpointApply> {
         self.checkpoint_confirm_pending = true;
@@ -21,10 +33,18 @@ impl App {
         // makes a double-Start keep only the latest attempt's outcome: the
         // superseded attempt carries the OLD epoch, which no longer matches.
         self.checkpoint_gen += 1;
-        let state = self
+        let state = match self
             .selected_scene
             .and_then(|i| self.scenes.get(i))
-            .and_then(|(_, m)| m.scene_state.clone())?;
+            .and_then(|(_, m)| m.scene_state.clone())
+        {
+            Some(state) => state,
+            // No captured state at all — nothing to attempt.
+            None => {
+                self.arm_auto_confirm_settle();
+                return None;
+            }
+        };
         let vicehook_dir = self.config.vicehook_plugin_dir.clone();
         let addon_dir = self.config.kerosene_addon_dir.clone();
 
@@ -35,8 +55,12 @@ impl App {
         // Nothing to attempt at all: no plugin folder, no vehicle, and no
         // vehicle problem to report. (A scene that declares an unspawnable
         // vehicle still returns `Some` so `apply_checkpoint` surfaces the
-        // explicit warning rather than silently skipping it.)
+        // explicit warning rather than silently skipping it.) With auto-confirm
+        // on, the settle window runs and the telemetry thread starts the run on
+        // its own — the same convergence the failed-apply path in
+        // `checkpoint_finish` uses.
         if vicehook_dir.is_none() && vehicle.is_none() && vehicle_unavailable.is_none() {
+            self.arm_auto_confirm_settle();
             return None;
         }
         Some(CheckpointApply {
@@ -83,13 +107,17 @@ impl App {
         // streams in around the teleport during it and those samples are never
         // scored (no `active_run` exists yet), so post-teleport asset loading
         // can't skew the results; the telemetry thread then starts the measured
-        // run on its own once the window expires. A failed apply leaves the
-        // manual gate so the person can set the scene up by hand. Captured
-        // before the move so `result` isn't borrowed after it's stored.
+        // run on its own once the window expires. A failed apply normally leaves
+        // the manual gate so the person can set the scene up by hand — unless
+        // auto-confirm is on, in which case the settle window runs anyway and
+        // the run starts on its own (the person opted into skipping the gate).
+        // Captured before the move so `result` isn't borrowed after it's stored.
         let landed = matches!(result, Ok(()));
         self.scene_state_auto_apply_result = Some(result);
         if landed {
             self.checkpoint_settle_until = Some(Instant::now() + self.config.checkpoint_settle());
+        } else {
+            self.arm_auto_confirm_settle();
         }
     }
 

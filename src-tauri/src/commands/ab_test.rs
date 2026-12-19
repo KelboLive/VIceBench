@@ -230,6 +230,57 @@ pub(crate) fn ab_verdict_inner(app: &SharedApp, test_id: String) -> Result<AbVer
     Ok(crate::ab_test::compute_verdict(&test, &guard.history))
 }
 
+/// Queues the active A/B session's pinned scene N times back to back — the
+/// "Run N×" button on the A/B tab. The arm comes from `active_ab` (each run
+/// is tagged at start), so no per-entry arm state is needed; the suite just
+/// replays the pinned scene `repetitions` times. Between runs the suite's
+/// checkpoint gate applies as usual (and with auto-confirm on, it converges
+/// onto the settle auto-start). On completion the session's verdict is
+/// computed and notified instead of the reference-suite line.
+///
+/// Gated at QUEUE time like `queue_reference_suite_inner`: a suite queued
+/// mid-run or mid-preview would have its first scene start on top of
+/// whatever is already injecting input. Check-then-queue under the same lock
+/// hold, so a concurrent Start can't slip a benchmark in between.
+pub(crate) fn run_ab_session_inner(app: &SharedApp) -> Result<AppState, String> {
+    let mut guard = crate::commands::lock_app(app);
+    if guard.active_run.is_some() || guard.input.is_playing() {
+        return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        return Err(
+            "A checkpoint scene is still being set up - give it a moment, then try again."
+                .to_string(),
+        );
+    }
+    let Some(ab) = guard.active_ab.clone() else {
+        return Err(
+            "Pick an option first (A/B tab) — the runs are tagged with the arm you select."
+                .to_string(),
+        );
+    };
+    let test = match guard.ab_store.load_result(&ab.test_id) {
+        Ok(Some(test)) => test,
+        Ok(None) => {
+            return Err(format!("A/B session {} doesn't exist.", ab.test_id));
+        }
+        Err(e) => return Err(e),
+    };
+    if guard.suite_active {
+        return Err("A suite is already running — let it finish or cancel it first.".to_string());
+    }
+    // Re-check the suite gate under the queueing hold — same discipline as
+    // `queue_reference_suite_inner`'s phase 3 (no unlocked window here, but
+    // the check belongs next to the mutation).
+    guard.queue_ab_suite(&test);
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn run_ab_session(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    run_ab_session_inner(&app)
+}
+
 #[tauri::command]
 pub fn ab_verdict(app: State<'_, SharedApp>, test_id: String) -> Result<AbVerdict, String> {
     ab_verdict_inner(&app, test_id)

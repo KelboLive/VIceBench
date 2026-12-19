@@ -11,9 +11,10 @@ function asTabId(tab: string): TabId | null {
 }
 
 /**
- * The three-step "getting started" strip: point at the layer, get a scene,
- * run a benchmark. Steps come from the backend (`OnboardingState`); clicking
- * a step (or "Next step") jumps to its tab, and ✕ dismisses for good.
+ * The four-step "getting started" strip: point at the layer, install the
+ * plugins, get a scene, run a benchmark. Steps come from the backend
+ * (`OnboardingState`); clicking a step (or "Next step") jumps to its tab,
+ * and ✕ dismisses for good.
  */
 export function OnboardingBanner() {
   const { live, setTab, applyState, pushToast } = useStore();

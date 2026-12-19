@@ -192,6 +192,16 @@ export function Dashboard(): ReactElement | null {
   // normally.
   const creatorRelaunch = live?.creator_relaunch ?? state.creator_relaunch;
   const suite = live?.suite ?? state.suite;
+  // The wire's SuiteStatus carries no kind field (deliberate — the completion
+  // notify delivers the A/B verdict instead). Derive it for display: an active
+  // suite whose current scene is the tagged A/B session's pinned scene is that
+  // session's "Run N×" suite; anything else reads as the reference suite.
+  const activeAb = state.active_ab;
+  const activeAbTest =
+    activeAb !== null ? state.ab_tests.find(t => t.id === activeAb.test_id) ?? null : null;
+  const suiteIsAb =
+    suite.active && activeAbTest !== null && suite.current_scene === activeAbTest.scene_name;
+  const suiteLabel = suiteIsAb ? 'A/B suite' : 'Reference suite';
   const latest = live?.latest ?? null;
 
   const selectedScene = state.selected_scene === null ? null : state.scenes[state.selected_scene] ?? null;
@@ -410,13 +420,18 @@ export function Dashboard(): ReactElement | null {
                 <div style={{ marginBottom: 6, color: autoApply.applied ? 'var(--good)' : undefined }}>
                   {autoApply.applied
                     ? 'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.'
-                    : `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — set it up manually.`}
+                    : settleRemaining !== null
+                      ? // Auto-confirm converged onto the settle path even though the
+                        // apply failed — "set it up manually" would contradict the
+                        // countdown, so say the run starts anyway.
+                        `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — the run starts automatically anyway; adjust the scene afterwards if it landed wrong.`
+                      : `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — set it up manually.`}
                 </div>
               )}
               <div className="row">
                 <span>
                   {suite.active
-                    ? `Reference suite, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
+                    ? `${suiteLabel}, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
                     : ''}
                   {settleRemaining !== null
                     ? `Landed at ${selectedScene?.starting_checkpoint ?? ''} — starting in ${Math.max(1, Math.ceil(settleRemaining))}s…`
@@ -497,7 +512,7 @@ export function Dashboard(): ReactElement | null {
         {!checkpointPending && suite.active && (
           <div className="row" style={{ marginTop: 12 }}>
             <strong>
-              {`Reference suite: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
+              {`${suiteLabel}: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
             </strong>
             <button
               type="button"

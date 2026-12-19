@@ -75,7 +75,21 @@ pub struct AppConfig {
     /// scored (no active run exists yet), so post-teleport asset loading can't
     /// skew the results. `0.0` skips the wait and starts right away.
     pub checkpoint_settle_s: f64,
+    /// Global "auto-confirm checkpoint" toggle (App Settings). When on, the
+    /// "in position?" manual gate is skipped: after the captured state is
+    /// applied (or the apply fails), the settle window runs and the measured
+    /// run starts on its own — both failure paths converge onto the settle.
+    /// Off by default: the manual gate is the safe default, and this is an
+    /// explicit opt-in for people who trust their checkpoint setups.
+    pub auto_confirm_checkpoint: bool,
     pub vram_adapter_index: u32,
+    /// Auto-pick the GPU to probe on multi-GPU machines: while on and no
+    /// explicit choice has been stored (`vram_adapter_index == 0`, the
+    /// default), startup probes the largest-VRAM adapter. A stored non-zero
+    /// index is the user's explicit choice and always wins; the frontend
+    /// turns this off when the adapter dropdown is changed by hand. On by
+    /// default so hybrid laptops measure the discrete card out of the box.
+    pub auto_detect_vram_adapter: bool,
     /// Global key that starts/stops a recording without vicebench
     /// needing focus — `None` to disable. Must be a key name this
     /// crate's macro format understands (the same names shown when a
@@ -109,9 +123,9 @@ pub struct AppConfig {
     /// which stat tiles show (and in what order).
     pub hud: HudConfig,
     /// Set once the person dismisses the first-run setup checklist
-    /// (point at the layer → get a scene → run a benchmark), or once all
-    /// three are satisfied on their own. Never re-shown after that, even
-    /// if e.g. history is later cleared.
+    /// (point at the layer → install the plugins → get a scene → run a
+    /// benchmark), or once all four are satisfied on their own. Never
+    /// re-shown after that, even if e.g. history is later cleared.
     pub onboarding_dismissed: bool,
 }
 
@@ -133,7 +147,9 @@ impl Default for AppConfig {
             benchmark_duration_s: 120.0,
             pre_roll_s: 3.0,
             checkpoint_settle_s: 5.0,
+            auto_confirm_checkpoint: false,
             vram_adapter_index: 0,
+            auto_detect_vram_adapter: true,
             recording_hotkey: Some("F10".to_string()),
             hud_hotkey: None,
             output_dir: PathBuf::from("benchmark-runs"),

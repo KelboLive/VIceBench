@@ -49,6 +49,10 @@ windows = { version = "0.62.2", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# Driver-version lookup for the hardware snapshot (see src/wmi.rs). Its
+# `windows` range (>=0.59, <0.63) admits the 0.62.2 above, so no second
+# windows-rs is compiled.
+wmi = "0.18"
 
 # Input macro recording/playback (keyboard, mouse) for the scripted scene.
 rdev = "0.5"

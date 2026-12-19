@@ -340,10 +340,28 @@ export function AbTest(): ReactElement | null {
                   ariaLabel="Active option"
                   onChange={armId => void run(() => api.setActiveAb(activeTest.id, armId))}
                 />
+                <button
+                  type="button"
+                  className="btn small teal"
+                  disabled={busy || state.suite.active}
+                  title={
+                    state.suite.active
+                      ? 'A suite is already running — let it finish or cancel it first.'
+                      : `Queue ${activeTest.repetitions} runs of ${activeTest.scene_name} back to back`
+                  }
+                  onClick={() => void run(() => api.runAbSession())}
+                >
+                  Run {activeTest.repetitions}×
+                </button>
                 <button type="button" className="btn small ghost" disabled={busy} onClick={() => void run(() => api.clearActiveAb())}>
                   Stop tagging
                 </button>
               </div>
+              <p className="desc" style={{ marginBottom: 0 }}>
+                “Run {activeTest.repetitions}×” queues this session's repetitions of the pinned scene
+                back to back. Between arms, change the environment and restart the game, pick the next
+                option, and run again — the verdict is notified once every option has its runs.
+              </p>
             </>
           )}
         </div>

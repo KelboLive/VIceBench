@@ -877,6 +877,71 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
       "A/B session no-such-session doesn't exist.",
     );
   });
+
+  it('run_ab_session queues the session\'s repetitions as a tracked suite', async () => {
+    // Backend: run_ab_session_inner gates at QUEUE time (busy/replay,
+    // checkpoint in flight, no active tag, missing session, suite active),
+    // then queues the session's repetitions of its pinned scene back to back.
+    // The demo mirrors each gate with the same Err text.
+    await invoke()('stop_benchmark');
+
+    // No active tag: the runs need an arm to be tagged with.
+    await expect(invoke()('run_ab_session')).rejects.toThrow(
+      'Pick an option first (A/B tab) — the runs are tagged with the arm you select.',
+    );
+
+    // Busy gate: a run in flight means the suite's first scene would start on
+    // top of it. Same Err text as the backend.
+    await ensureRunActive();
+    await expect(invoke()('run_ab_session')).rejects.toThrow(
+      'A benchmark or replay is already running — let it finish first.',
+    );
+    await invoke()('stop_benchmark');
+
+    // Checkpoint gate: a scene still being set up must finish before a suite is
+    // queued on top of it. KNOWN DIVERGENCE: the backend's gate fires during
+    // the in-flight plugin round-trip (checkpoint_apply_in_flight /
+    // pending_checkpoint_apply), which the demo can't represent (apply resolves
+    // instantly) — the demo's pending gate stands in for it. Same Err text.
+    await invoke()('select_scene', { index: 0 });
+    await invoke()('request_start_benchmark'); // arms the pending gate
+    await expect(invoke()('run_ab_session')).rejects.toThrow(
+      'A checkpoint scene is still being set up - give it a moment, then try again.',
+    );
+    await invoke()('cancel_checkpoint'); // disarm
+
+    // Happy path: create a session (auto-tags its control arm), queue its
+    // repetitions. KNOWN DIVERGENCE (queue contents): the demo queues index-0
+    // stand-ins for the pinned scene (documented in demo.ts) — what's pinned
+    // here is the suite state the UI reads (active/remaining/total) and that
+    // the first hop arms the checkpoint gate.
+    const created = await createSession();
+    const id = created.ab_tests[0].id;
+    const queued = await invoke()('run_ab_session');
+    expect(queued.suite.active).toBe(true);
+    expect(queued.suite.total).toBe(2); // createSession's repetitions
+    expect(queued.suite.remaining).toBe(1);
+    // Scene 0 declares a checkpoint, so the first hop arms the gate instead
+    // of starting blind.
+    expect(queued.checkpoint_pending).toBe(true);
+    expect(queued.selected_scene).toBe(0);
+
+    // KNOWN DIVERGENCE (suite-active gate): unreachable via IPC in the demo —
+    // every demo scene declares a checkpoint, so the suite's first hop always
+    // arms the gate, and cancel_checkpoint mid-suite cancels the whole suite
+    // (backend parity). The backend test covers that gate directly.
+
+    // Cancel leaves nothing armed (and clears the A/B bookkeeping the
+    // completion branch reads — not on the wire).
+    const cancelled = await invoke()('cancel_suite');
+    expect(cancelled.suite.active).toBe(false);
+    expect(cancelled.suite.remaining).toBe(0);
+    expect(cancelled.checkpoint_pending).toBe(false);
+
+    // Clean up.
+    await invoke()('clear_active_ab');
+    await invoke()('delete_ab_test', { id });
+  });
 });
 
 describe('demo unmatched commands — inert passthroughs are explicit, unknown commands throw', () => {

@@ -658,7 +658,7 @@ fn suite_status(app: &App) -> SuiteStatus {
     SuiteStatus {
         active: app.suite_active,
         remaining: app.suite_queue.len(),
-        total: SCENE_TEMPLATES.len(),
+        total: app.suite_total,
         current_scene: app
             .suite_active
             .then(|| {

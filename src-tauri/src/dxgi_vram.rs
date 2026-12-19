@@ -89,6 +89,16 @@ pub fn list_adapters() -> Result<Vec<AdapterInfo>> {
     Ok(adapters)
 }
 
+/// The DXGI index of the adapter with the most dedicated VRAM — the
+/// auto-pick for the VRAM adapter setting on multi-GPU machines (the
+/// discrete card beats the iGPU). `None` when enumeration fails or no
+/// adapter is reported, so the caller keeps its configured default.
+pub fn largest_vram_adapter() -> Option<u32> {
+    list_adapters()
+        .ok()
+        .and_then(|adapters| adapters.into_iter().next().map(|a| a.index))
+}
+
 pub struct VramMonitor {
     adapter: IDXGIAdapter3,
     /// Not read back anywhere yet — `hardware::probe` gets the adapter name

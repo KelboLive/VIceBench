@@ -63,7 +63,13 @@ export const CONFIG: AppConfig = {
   benchmark_duration_s: 120,
   pre_roll_s: 3,
   checkpoint_settle_s: 5,
+  // Mirrors `AppConfig::default()` — the manual gate ships as the default;
+  // auto-confirm is an explicit opt-in in App settings.
+  auto_confirm_checkpoint: false,
   vram_adapter_index: 0,
+  // Mirrors `AppConfig::default()` — the largest-VRAM adapter is auto-picked
+  // out of the box on multi-GPU machines.
+  auto_detect_vram_adapter: true,
   recording_hotkey: 'F10',
   // Mirrors `AppConfig::default()` — the HUD-toggle hotkey ships disabled
   // until the person picks a key in App settings.

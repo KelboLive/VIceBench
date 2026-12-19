@@ -28,8 +28,28 @@ impl App {
             }
             queue.push_back(tpl.name.to_string());
         }
+        self.suite_total = queue.len();
         self.suite_queue = queue;
         self.suite_active = true;
+        self.advance_suite_if_active();
+    }
+
+    /// Queues a session's repetitions of its pinned scene back to back as one
+    /// tracked suite — the "Run N×" button on the A/B tab. The arm comes from
+    /// `active_ab` (each run is tagged at start), so no per-entry arm state is
+    /// needed; the suite just replays the pinned scene N times. `suite_total`
+    /// is set so the wire's "scene X of Y" reads right, and `ab_suite_test_id`
+    /// marks this as an A/B suite so the completion line is the session's
+    /// verdict rather than the reference-suite line.
+    pub fn queue_ab_suite(&mut self, test: &crate::ab_test::AbTest) {
+        let mut queue = std::collections::VecDeque::new();
+        for _ in 0..test.repetitions {
+            queue.push_back(test.scene_name.clone());
+        }
+        self.suite_total = queue.len();
+        self.suite_queue = queue;
+        self.suite_active = true;
+        self.ab_suite_test_id = Some(test.id.clone());
         self.advance_suite_if_active();
     }
 
@@ -41,6 +61,8 @@ impl App {
     pub fn cancel_suite(&mut self) {
         self.suite_queue.clear();
         self.suite_active = false;
+        self.suite_total = 0;
+        self.ab_suite_test_id = None;
         self.checkpoint_confirm_pending = false;
         self.checkpoint_settle_until = None;
         if self.active_run.is_some() {
@@ -80,10 +102,20 @@ impl App {
         }
         let Some(name) = self.suite_queue.pop_front() else {
             self.suite_active = false;
-            self.notify(
-                "Reference suite complete — all three scenes recorded in History.",
-                MessageKind::Info,
-            );
+            self.suite_total = 0;
+            // An A/B suite ends with the session's verdict rather than the
+            // reference-suite line: compute it from the runs tagged with the
+            // session and notify its summary. When the verdict isn't ready
+            // yet (deltas still `InsufficientData`), say what's missing
+            // instead of pretending a call exists.
+            if let Some(test_id) = self.ab_suite_test_id.take() {
+                self.notify_ab_suite_verdict(&test_id);
+            } else {
+                self.notify(
+                    "Reference suite complete — all three scenes recorded in History.",
+                    MessageKind::Info,
+                );
+            }
             return;
         };
         // Resolve the name to the current index (the list may have re-sorted
@@ -132,7 +164,57 @@ impl App {
         if self.suite_active && self.active_run.is_none() && self.pending_creator_run.is_none() {
             self.suite_queue.clear();
             self.suite_active = false;
+            self.suite_total = 0;
+            self.ab_suite_test_id = None;
         }
+    }
+
+    /// The completion line for an A/B suite: computes the session's verdict
+    /// from the runs tagged with it and notifies its summary. Ready means no
+    /// delta is still `InsufficientData` (every arm has enough runs for a
+    /// noise-band call); otherwise the notify says how many runs are still
+    /// missing. A missing/corrupt session falls back to a plain completion
+    /// line — the runs are saved either way.
+    fn notify_ab_suite_verdict(&mut self, test_id: &str) {
+        let test = match self.ab_store.load_result(test_id) {
+            Ok(Some(test)) => test,
+            Ok(None) => {
+                self.notify(
+                    format!("A/B suite complete — session {test_id} no longer exists; the runs are saved in History."),
+                    MessageKind::Warn,
+                );
+                return;
+            }
+            Err(e) => {
+                self.notify(
+                    format!("A/B suite complete — couldn't read the session ({e:#}); the runs are saved in History."),
+                    MessageKind::Warn,
+                );
+                return;
+            }
+        };
+        let verdict = crate::ab_test::compute_verdict(&test, &self.history);
+        if verdict
+            .deltas
+            .iter()
+            .any(|d| d.call == crate::ab_test::VerdictCall::InsufficientData)
+        {
+            let missing: Vec<String> = verdict
+                .arms
+                .iter()
+                .filter(|a| a.below_repetitions)
+                .map(|a| format!("{} ({}/{})", a.label, a.run_count, test.repetitions))
+                .collect();
+            self.notify(
+                format!(
+                    "A/B suite complete — not enough runs for a call yet ({}). The verdict will fill in as you collect the rest.",
+                    missing.join(", ")
+                ),
+                MessageKind::Warn,
+            );
+            return;
+        }
+        self.notify(verdict.summary, MessageKind::Info);
     }
 
     /// Where a bundled reference-scene pack would live, if it exists: next
