@@ -96,12 +96,16 @@ fn sample(t_ms: u64) -> Snapshot {
 
 /// A `RunStore` rooted in a unique temp dir, so the run-save path writes real
 /// files without colliding with other tests or the repo.
+///
+/// The dir name must be unpredictable. The old `{pid}-{counter}` scheme could
+/// collide ACROSS test runs: these dirs are never cleaned up, the OS reuses
+/// PIDs, and the counter restarts at 0 in every process — so a fresh run could
+/// land on a leftover dir from a previous one and read its stale `run.json` as
+/// an extra History entry (a flaky `history.len()` assertion). `tempfile` hands
+/// back a random name that can't collide. `keep()` leaks the dir (as the old
+/// scheme effectively did) so it outlives the store for the test's duration.
 fn temp_run_store() -> RunStore {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    RunStore::new(
-        std::env::temp_dir().join(format!("vicebench-lifecycle-{}-{n}", std::process::id())),
-    )
+    RunStore::new(tempfile::tempdir().unwrap().keep())
 }
 
 // ── Checkpoint gate races (finish vs confirm vs cancel) ──────────────────
