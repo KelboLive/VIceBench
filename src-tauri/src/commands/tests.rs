@@ -784,3 +784,166 @@ fn save_settings_releases_the_lock_during_the_ini_write() {
     // The save genuinely applied the pending value.
     assert!(app.lock().unwrap().settings_values.contains_key("hdr"));
 }
+
+// ── Delete: lock release across the history rescan ──────────────────────
+
+/// A minimal-but-valid [`crate::run_record::RunRecord`], enough for its
+/// `run.json` to parse back in a History rescan. Every field the struct
+/// requires (no `#[serde(default)]`) is filled; the optional ones are `None`.
+fn minimal_record(id: &str) -> crate::run_record::RunRecord {
+    crate::run_record::RunRecord {
+        id: id.to_string(),
+        scene_name: "Test Scene".to_string(),
+        scene_starting_checkpoint: String::new(),
+        scene_requires_mods: Vec::new(),
+        scene_macro_hash: String::new(),
+        runner: None,
+        started_at: "2026-12-16T19:30:45-05:00".to_string(),
+        duration_s: 1.0,
+        frame_source: None,
+        target_exe: "test.exe".to_string(),
+        build: crate::build_identity::BuildIdentity {
+            git_describe: None,
+            git_commit: None,
+            git_dirty: false,
+            exe_blake3: None,
+            exe_size_bytes: None,
+            exe_modified: None,
+            label: None,
+        },
+        hardware: crate::hardware::HardwareInfo {
+            cpu_name: String::new(),
+            logical_cores: 0,
+            physical_cores: 0,
+            ram_total_mb: 0.0,
+            os: String::new(),
+            gpu_name: String::new(),
+            gpu_vram_total_mb: 0.0,
+            tool_version: String::new(),
+        },
+        driver_version: None,
+        settings_snapshot: std::collections::BTreeMap::new(),
+        launch_summary: None,
+        ab_test_id: None,
+        arm_id: None,
+        stats: crate::run_record::Stats {
+            sample_count: 0,
+            duration_s: 0.0,
+            avg_fps: 0.0,
+            min_fps: 0.0,
+            max_fps: 0.0,
+            low_1pct_fps: 0.0,
+            low_0_1pct_fps: 0.0,
+            frame_ms_p50: 0.0,
+            frame_ms_p95: 0.0,
+            frame_ms_p99: 0.0,
+            avg_cpu_process_percent: 0.0,
+            peak_cpu_process_percent: 0.0,
+            avg_cpu_system_percent: 0.0,
+            avg_vram_mb: 0.0,
+            peak_vram_mb: 0.0,
+            vram_available: true,
+            avg_ram_process_mb: 0.0,
+            peak_ram_process_mb: 0.0,
+            hitch_count: 0,
+            hitch_total_extra_ms: 0.0,
+            worst_hitch_ms: 0.0,
+        },
+    }
+}
+
+/// Writes one run folder (`root/<id>/run.json`) from a serialized template,
+/// substituting the id. Used to seed many runs so a History rescan has real
+/// O(n) work to do.
+fn write_run_folder(root: &std::path::Path, id: &str, template: &str) {
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("run.json"), template.replace("__ID__", id)).unwrap();
+}
+
+/// Regression for the `delete_run_inner` lock split. The delete's
+/// `remove_dir_all` and the history rescan that follows used to run under the
+/// shared-state lock; the rescan is O(every saved run) and grows unboundedly,
+/// so holding the lock across it freezes the telemetry pump and every other
+/// command. Mirrors `save_settings_releases_the_lock_during_the_ini_write`: a
+/// poller thread tries to acquire the lock while the delete is in flight and
+/// counts how often it succeeds.
+///
+/// `delete` stages no temp file (unlike the ini save), so the marker is
+/// different: "the target folder is gone BUT the deleted run is still in
+/// `history`". That combination exists ONLY in the post-fix unlocked window —
+/// folder deleted, rescan running, history not yet republished. Pre-fix, the
+/// folder is removed and `history` refreshed under the SAME lock hold, so the
+/// poller can never observe it while holding the lock: it either can't acquire
+/// the lock (folder gone, lock still held) or sees `history` already refreshed
+/// (target gone). The count therefore stays 0 pre-fix and is >= 1 post-fix —
+/// self-gating, with no separate "operation started" flag needed.
+///
+/// The rescan is widened with many run folders so the poller reliably catches
+/// the unlocked window even under the parallel suite's CPU contention (same
+/// reasoning as the 30 MiB ini in the settings test).
+#[test]
+fn delete_run_releases_the_lock_during_the_history_rescan() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    const FOLDERS: usize = 1000;
+    const TARGET: &str = "run-0";
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // One valid run.json template; the id is substituted per folder.
+    let template = serde_json::to_string(&minimal_record("__ID__")).unwrap();
+    for i in 0..FOLDERS {
+        write_run_folder(root, &format!("run-{i}"), &template);
+    }
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.run_store = crate::run_record::RunStore::new(root.to_path_buf());
+        guard.refresh_history();
+    }
+    // Sanity: the target is listed before the delete, so the marker's
+    // "still in history" half has something to be true about.
+    assert!(app.lock().unwrap().history.iter().any(|r| r.id == TARGET));
+
+    let target_dir = root.join(TARGET);
+    let poller_target = target_dir.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let (stop2, count2, app2) = (Arc::clone(&stop), Arc::clone(&count), Arc::clone(&app));
+    let poller = std::thread::spawn(move || {
+        while !stop2.load(Ordering::SeqCst) {
+            if let Ok(guard) = app2.try_lock() {
+                // Count only while the target folder is gone but the deleted
+                // run is still in history — the post-fix unlocked window.
+                if !poller_target.exists() && guard.history.iter().any(|r| r.id == TARGET) {
+                    count2.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    let result = delete_run_inner(&app, TARGET.to_string());
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    assert!(result.is_ok(), "delete_run_inner should succeed");
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the target folder was gone and \
+         the deleted run was still in history — the delete + rescan are still \
+         under the lock (the pre-fix behavior this regression pins)"
+    );
+    // The delete genuinely removed the run and republished history.
+    assert!(!target_dir.exists(), "the run folder should be gone");
+    let guard = app.lock().unwrap();
+    assert!(
+        !guard.history.iter().any(|r| r.id == TARGET),
+        "the deleted run should be gone from history"
+    );
+    assert_eq!(guard.history.len(), FOLDERS - 1);
+}

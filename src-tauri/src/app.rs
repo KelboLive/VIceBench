@@ -406,6 +406,15 @@ impl App {
 
     pub fn refresh_history(&mut self) {
         let (records, failed) = self.run_store.list_with_failures();
+        self.publish_history(records, failed);
+    }
+
+    /// Publish a history snapshot that was read from disk. Split out of
+    /// [`Self::refresh_history`] so a caller that does the rescan OFF the
+    /// shared-state lock — e.g. `delete_run_inner`, whose rescan is
+    /// O(every saved run) and grows unboundedly — can re-lock only to assign,
+    /// instead of holding the lock across the whole read.
+    pub fn publish_history(&mut self, records: Vec<RunRecord>, failed: usize) {
         self.history = Arc::new(records);
         if failed > 0 {
             self.notify(

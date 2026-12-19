@@ -299,18 +299,29 @@ pub fn set_benchmark_duration(app: State<'_, SharedApp>, seconds: f64) -> Result
 // ── History ─────────────────────────────────────────────────────────────
 
 pub(crate) fn delete_run_inner(app: &SharedApp, id: String) -> Result<AppState, String> {
-    mutate(app, |a| match a.run_store.delete(&id) {
+    // Phase 1 (locked): clone the store handle, then release. The delete's
+    // remove_dir_all and the history rescan that follows are real file I/O, and
+    // the rescan is O(every saved run) and grows unboundedly — holding the lock
+    // across both freezes the telemetry pump and every other command (same
+    // split as `get_run_detail`).
+    let store = extract(app, |a| a.run_store.clone())?;
+    // Phase 2 (UNLOCKED): delete the run folder, then rescan history.
+    match store.delete(&id) {
         Ok(()) => {
-            a.refresh_history();
-            a.notify(format!("Deleted run {id}."), MessageKind::Info);
+            let (records, failed) = store.list_with_failures();
+            // Phase 3 (locked): publish the fresh history and notify.
+            mutate(app, move |a| {
+                a.publish_history(records, failed);
+                a.notify(format!("Deleted run {id}."), MessageKind::Info);
+            })
         }
-        Err(e) => {
+        Err(e) => mutate(app, move |a| {
             a.notify(
                 format!("Couldn't delete the run: {e:#}"),
                 MessageKind::Error,
             );
-        }
-    })
+        }),
+    }
 }
 
 #[tauri::command]
