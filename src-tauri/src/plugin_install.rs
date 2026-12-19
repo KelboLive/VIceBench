@@ -11,10 +11,19 @@
 //! in `commands/settings.rs` runs it through `spawn_blocking`, and every failure
 //! degrades to a clear message pointing at the manual route (the releases
 //! page), never a crash.
+//!
+//! Authenticity has two anchors. A release that ships an ed25519 signature
+//! (`<asset>.sig`, signed in CI by the PLUGIN_SIGNING_KEY secret) is verified
+//! against the baked [`PLUGIN_SIGNING_PUBLIC_KEY`] — the stronger anchor, since
+//! only the key holder could have produced it. A release without one (anything
+//! published before signing landed) falls back to the SHA-256 [`PINNED_SHA256`]
+//! pin. A signature that is present but does not verify is always a hard
+//! failure, never silently downgraded to the pin.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -58,6 +67,21 @@ const PINNED_SHA256: &[(&str, &str)] = &[
     ),
 ];
 
+/// The ed25519 public key (32 bytes, lowercase hex) that signs every companion
+/// plugin `.asi` on the releases. The matching private key lives only as the
+/// PLUGIN_SIGNING_KEY repository secret and signs each `.asi` in CI (see
+/// `.github/workflows/build-plugins.yml` and `tools/plugin-sign`), producing a
+/// `<asset>.sig` asset next to each `.asi`. When a release ships that
+/// signature, [`install`] verifies it against this key — the stronger anchor,
+/// since only the key holder could have produced it — and the SHA-256 pin above
+/// stays as the fallback for releases published before signing landed.
+///
+/// Rotating the key means generating a new keypair, updating this constant and
+/// the secret together, and re-signing; an app built against the old key will
+/// reject signatures made with the new one, so the two must change in lockstep.
+const PLUGIN_SIGNING_PUBLIC_KEY: &str =
+    "1428e3eb8fd764ec9ea784b90a6bbb391d670b87a99ea4ed16f8d731038b3339";
+
 /// The pinned checksum for one asset, if it has one.
 fn pinned_sha256(asset: &str) -> Option<&'static str> {
     PINNED_SHA256
@@ -72,6 +96,70 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// Decodes a hex string (either case) into bytes. Returns `None` on any
+/// malformed input — odd length or a non-hex character — so a truncated or
+/// corrupted signature reads as "not a valid signature" instead of panicking or
+/// silently producing wrong bytes.
+fn decode_hex(hex: &str) -> Option<Vec<u8>> {
+    let chars: Vec<char> = hex.chars().collect();
+    if !chars.len().is_multiple_of(2) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(chars.len() / 2);
+    for pair in chars.chunks(2) {
+        let hi = pair[0].to_digit(16)?;
+        let lo = pair[1].to_digit(16)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
+}
+
+/// Verifies an ed25519 signature over `bytes` against the baked
+/// [`PLUGIN_SIGNING_PUBLIC_KEY`]. `sig_hex` is the lowercase-hex signature (64
+/// bytes) from the release's `<asset>.sig`. Every failure mode — a malformed
+/// public key, malformed signature hex, wrong signature length, or a signature
+/// that simply doesn't match — is an `Err` with a clear message, so a bad or
+/// swapped signature is never treated as a pass.
+fn verify_plugin_signature(bytes: &[u8], sig_hex: &str, asset: &str) -> Result<(), String> {
+    verify_signature_with_key(bytes, sig_hex, PLUGIN_SIGNING_PUBLIC_KEY, asset)
+}
+
+/// The core of [`verify_plugin_signature`], taking the public key explicitly so
+/// tests can exercise the whole verify path against a test-local keypair (the
+/// baked key's private half is a secret and never enters the repo).
+fn verify_signature_with_key(
+    bytes: &[u8],
+    sig_hex: &str,
+    pub_key_hex: &str,
+    asset: &str,
+) -> Result<(), String> {
+    let key_bytes: [u8; 32] = decode_hex(pub_key_hex)
+        .and_then(|b| b.try_into().ok())
+        .ok_or_else(|| {
+            format!(
+                "the built-in signing key is malformed, so {asset} cannot be verified — update the app"
+            )
+        })?;
+    let verifying_key = VerifyingKey::from_bytes(&key_bytes).map_err(|_| {
+        format!(
+            "the built-in signing key is invalid, so {asset} cannot be verified — update the app"
+        )
+    })?;
+    let sig_bytes: [u8; 64] = decode_hex(sig_hex)
+        .and_then(|b| b.try_into().ok())
+        .ok_or_else(|| {
+            format!(
+                "{asset}'s signature is malformed — it was not installed. Try again, or download it manually from https://github.com/{REPO}/releases"
+            )
+        })?;
+    let signature = Signature::from_bytes(&sig_bytes);
+    verifying_key.verify(bytes, &signature).map_err(|_| {
+        format!(
+            "{asset}'s signature did not verify — the download may be corrupted or the artifact was swapped. Nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases"
+        )
+    })
 }
 
 /// Whether the file at `path` matches `asset`'s pinned checksum: `None` when
@@ -256,40 +344,70 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
     // 2. Download it.
     let bytes = download(&url, plugin.asset())?;
 
-    // 3. Verify the download matches the pinned SHA-256 for this release, so a
-    // corrupted transfer or a swapped artifact is never written into the game.
-    if let Some(expected) = pinned_sha256(plugin.asset()) {
-        let actual = sha256_hex(&bytes);
-        if actual != expected {
-            return Err(format!(
-                "{} didn't match its pinned checksum — the download may be corrupted or the release artifact changed. Nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases",
-                plugin.asset()
-            ));
+    let asset = plugin.asset();
+
+    // 3. Verify authenticity. Prefer the release's ed25519 signature when it
+    // ships one — the stronger anchor, since only the signing key could have
+    // produced it — and fall back to the SHA-256 pin for releases published
+    // before signing landed. A signature that is present but does not verify is
+    // a hard failure, never silently downgraded to the pin. The signature hex is
+    // kept so step 4 can re-verify it against the bytes that actually land on
+    // disk.
+    let signature_hex: Option<String> = match download_optional(&format!("{url}.sig")) {
+        Ok(Some(sig)) => {
+            let raw = String::from_utf8(sig).map_err(|_| {
+                format!(
+                    "{asset}'s signature is not valid text — it was not installed. Try again, or download it manually from https://github.com/{REPO}/releases"
+                )
+            })?;
+            let hex = raw.trim();
+            verify_plugin_signature(&bytes, hex, asset)?;
+            Some(hex.to_string())
         }
-    }
+        // A 404 (this release carries no signature) or a transfer error both
+        // fall back to the pin: the pin is still a valid integrity check, and a
+        // signature we simply couldn't fetch must not block the install.
+        Ok(None) | Err(_) => {
+            if let Some(expected) = pinned_sha256(asset) {
+                let actual = sha256_hex(&bytes);
+                if actual != expected {
+                    return Err(format!(
+                        "{} didn't match its pinned checksum — the download may be corrupted or the release artifact changed. Nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases",
+                        asset
+                    ));
+                }
+            }
+            None
+        }
+    };
 
     // 4. Write it into the mods folder (created if the game never made one),
     // through store_util's shared tmp + rename helper so an interrupted
     // write (crash, disk full, power loss) can never leave a truncated
     // `.asi` at the final path — the game would try to load it and fail
     // with no clue why, and `status()` would keep reporting it as
-    // installed. `write_atomic_verified` re-hashes the bytes actually on
-    // disk after the write (not just the in-memory download) before the
-    // rename, so a write that silently corrupted the data (a flaky disk, a
-    // race with antivirus) is caught here instead of shipping a broken
-    // file under the real name.
+    // installed. `write_atomic_verified` re-checks the bytes actually on disk
+    // (not just the in-memory download) before the rename, re-running the same
+    // anchor step 3 used — the signature when the release shipped one, else the
+    // pin — so a write that silently corrupted the data (a flaky disk, a race
+    // with antivirus) is caught here instead of shipping a broken file under
+    // the real name.
     std::fs::create_dir_all(&mods_dir)
         .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
-    let asset = plugin.asset();
     crate::store_util::write_atomic_verified(&asi_path, &bytes, |on_disk| {
-        if let Some(expected) = pinned_sha256(asset)
-            && sha256_hex(on_disk) != expected
-        {
-            anyhow::bail!(
-                "{asset} didn't match its pinned checksum after being written to disk - the write may have been corrupted. Nothing was installed. Try again."
-            );
+        match signature_hex.as_deref() {
+            Some(hex) => verify_plugin_signature(on_disk, hex, asset).map_err(anyhow::Error::msg),
+            None => {
+                if let Some(expected) = pinned_sha256(asset)
+                    && sha256_hex(on_disk) != expected
+                {
+                    anyhow::bail!(
+                        "{asset} didn't match its pinned checksum after being written to disk - the write may have been corrupted. Nothing was installed. Try again."
+                    );
+                }
+                Ok(())
+            }
         }
-        Ok(())
     })
     .map_err(|e| {
         format!(
@@ -412,6 +530,24 @@ fn download(url: &str, asset: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Couldn't download {asset}: {e}"))
 }
 
+/// Downloads one asset to memory, telling "the release doesn't carry it" (a 404)
+/// apart from a real transfer failure: `Ok(Some(bytes))` when it downloaded,
+/// `Ok(None)` when it isn't there, and `Err` for anything else. Used for the
+/// optional `<asset>.sig`, so a release that simply predates signing isn't a
+/// hard failure — the caller falls back to the SHA-256 pin instead.
+fn download_optional(url: &str) -> Result<Option<Vec<u8>>, String> {
+    let agent = agent();
+    match agent.get(url).call() {
+        Ok(mut response) => response
+            .body_mut()
+            .read_to_vec()
+            .map(Some)
+            .map_err(|e| format!("Couldn't download the signature: {e}")),
+        Err(ureq::Error::StatusCode(404)) => Ok(None),
+        Err(other) => Err(format!("Couldn't download the signature: {other}")),
+    }
+}
+
 /// A blocking agent with one shared timeout budget per request.
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -492,6 +628,155 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn decode_hex_accepts_valid_hex_and_rejects_malformed_input() {
+        assert_eq!(decode_hex(""), Some(Vec::new()));
+        assert_eq!(decode_hex("0a1b"), Some(vec![0x0a, 0x1b]));
+        assert_eq!(
+            decode_hex("0A1B"),
+            Some(vec![0x0a, 0x1b]),
+            "either case decodes"
+        );
+        assert_eq!(decode_hex("abc"), None, "odd length is malformed");
+        assert_eq!(decode_hex("zz"), None, "non-hex characters are malformed");
+        assert_eq!(decode_hex("0a 1b"), None, "stray whitespace is malformed");
+    }
+
+    /// The baked public key must be well-formed, or every signed release would
+    /// fail verification with a confusing "update the app" message. This is the
+    /// typo guard on the constant itself.
+    #[test]
+    fn the_baked_public_key_is_well_formed() {
+        assert_eq!(
+            PLUGIN_SIGNING_PUBLIC_KEY.len(),
+            64,
+            "the baked public key must be 64 hex chars"
+        );
+        assert!(
+            PLUGIN_SIGNING_PUBLIC_KEY
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+            "the baked public key must be lowercase hex"
+        );
+        let key_bytes: [u8; 32] = decode_hex(PLUGIN_SIGNING_PUBLIC_KEY)
+            .and_then(|b| b.try_into().ok())
+            .expect("the baked public key must decode to 32 bytes");
+        VerifyingKey::from_bytes(&key_bytes)
+            .expect("the baked public key must be a valid ed25519 key");
+    }
+
+    /// The full verify path against a test-local keypair (the baked key's
+    /// private half is a secret and never enters the repo): a real signature
+    /// verifies, and any tampering — with the bytes or the signature — fails.
+    #[test]
+    fn signature_verify_roundtrips_and_detects_tampering() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        // A deterministic, non-weak test key derived from a hash, not the
+        // production key.
+        let seed: [u8; 32] = Sha256::digest(b"plugin_install test keypair").into();
+        let signing_key = SigningKey::from_bytes(&seed);
+        let pub_hex: String = signing_key
+            .verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        let bytes = b"plugin bytes to sign";
+        let sig_hex: String = signing_key
+            .sign(bytes)
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        verify_signature_with_key(bytes, &sig_hex, &pub_hex, "Test.asi")
+            .expect("a real signature must verify");
+
+        let tampered = b"plugin bytes to sigN";
+        assert!(
+            verify_signature_with_key(tampered, &sig_hex, &pub_hex, "Test.asi").is_err(),
+            "tampered bytes must not verify"
+        );
+
+        // Flip one character of the signature itself.
+        let mut chars: Vec<char> = sig_hex.chars().collect();
+        chars[0] = if chars[0] == '0' { '1' } else { '0' };
+        let bad_sig: String = chars.into_iter().collect();
+        assert!(
+            verify_signature_with_key(bytes, &bad_sig, &pub_hex, "Test.asi").is_err(),
+            "a tampered signature must not verify"
+        );
+    }
+
+    /// A signature made with any key other than the baked one must fail: this
+    /// is the regression guard that the install path can't be fooled by an
+    /// artifact signed by an attacker's key.
+    #[test]
+    fn verify_plugin_signature_rejects_a_signature_from_a_foreign_key() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let seed: [u8; 32] = Sha256::digest(b"attacker key, not the baked one").into();
+        let signing_key = SigningKey::from_bytes(&seed);
+        let bytes = b"plugin bytes";
+        let sig_hex: String = signing_key
+            .sign(bytes)
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        let err = verify_plugin_signature(bytes, &sig_hex, "Test.asi")
+            .expect_err("a foreign signature must not verify against the baked key");
+        assert!(err.contains("did not verify"), "unexpected error: {err}");
+    }
+
+    /// Malformed signature hex — odd length, non-hex characters, or the wrong
+    /// length — must read as a clear failure, never as a pass.
+    #[test]
+    fn malformed_signature_hex_is_rejected() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let seed: [u8; 32] = Sha256::digest(b"plugin_install malformed-sig test").into();
+        let signing_key = SigningKey::from_bytes(&seed);
+        let bytes = b"plugin bytes";
+        let sig_hex: String = signing_key
+            .sign(bytes)
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        let odd = &sig_hex[..sig_hex.len() - 1];
+        assert!(
+            verify_signature_with_key(bytes, odd, &sig_hex_of(&signing_key), "Test.asi").is_err(),
+            "odd-length signature hex must be rejected"
+        );
+        let non_hex = "z".repeat(128);
+        assert!(
+            verify_signature_with_key(bytes, &non_hex, &sig_hex_of(&signing_key), "Test.asi")
+                .is_err(),
+            "non-hex signature must be rejected"
+        );
+        let short = &sig_hex[..64];
+        assert!(
+            verify_signature_with_key(bytes, short, &sig_hex_of(&signing_key), "Test.asi").is_err(),
+            "a 32-byte signature must be rejected"
+        );
+    }
+
+    /// Helper: the test keypair's public half as hex, for the malformed-hex
+    /// test (which needs a valid key to isolate the signature-side failure).
+    fn sig_hex_of(signing_key: &ed25519_dalek::SigningKey) -> String {
+        signing_key
+            .verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     /// The `.asi` write must stage a temp file and atomically rename it over

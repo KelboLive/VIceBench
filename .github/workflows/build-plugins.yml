@@ -25,6 +25,14 @@ name: Build companion plugins
 # backstop — and warns on push/PR runs. If a release ever does mismatch: update
 # PINNED_SHA256 to the hashes the failed run prints, then dispatch this workflow
 # with `release_tag` set to re-attach.
+#
+# Signing: on release runs (and release-attach dispatch), each .asi is signed
+# with an ed25519 key (the PLUGIN_SIGNING_KEY secret, via tools/plugin-sign) and
+# the matching <asset>.sig is attached alongside it. The app verifies that
+# signature at install time against the public key baked into plugin_install.rs
+# — the stronger anchor — and falls back to the SHA-256 pin for releases that
+# carry no signature. The signer's own tests run on every run so a regression
+# fails the workflow instead of shipping a bad signature.
 
 on:
   push:
@@ -32,11 +40,13 @@ on:
     paths:
       - "vicehook-plugin/**"
       - "kerosene-addon/**"
+      - "tools/plugin-sign/**"
       - ".github/workflows/build-plugins.yml"
   pull_request:
     paths:
       - "vicehook-plugin/**"
       - "kerosene-addon/**"
+      - "tools/plugin-sign/**"
       - ".github/workflows/build-plugins.yml"
   release:
     types: [published]
@@ -200,6 +210,41 @@ jobs:
           }
           Write-Host "::warning::$msg"
 
+      - name: Test the plugin signer
+        # The signer holds the release-signing key, so it is security-critical:
+        # its own tests run on every build-plugins run, and a regression fails
+        # the workflow instead of shipping a bad signature. Uses the runner's
+        # preinstalled Rust (no toolchain-install step here); ed25519 signatures
+        # are deterministic, so toolchain drift can't change what it produces,
+        # and --locked + the committed Cargo.lock pin the exact dalek version the
+        # app verifies with.
+        run: cargo test --locked --manifest-path tools/plugin-sign/Cargo.toml
+
+      - name: Sign plugin artifacts
+        # Produces <asset>.sig next to each .asi, signed with the ed25519 key
+        # (the PLUGIN_SIGNING_KEY secret) — the stronger anchor the app verifies
+        # at install time (src-tauri/src/plugin_install.rs). Only runs where
+        # signatures will be attached (release runs and release-attach dispatch);
+        # build-only runs skip it. If the secret is absent, it warns and skips —
+        # the release ships unsigned and the app falls back to the SHA-256 pin.
+        if: success() && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
+        shell: pwsh
+        env:
+          PLUGIN_SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
+        run: |
+          if (-not $env:PLUGIN_SIGNING_KEY) {
+            Write-Host '::warning::PLUGIN_SIGNING_KEY is not set — releasing unsigned .asi files; the app will fall back to the SHA-256 pin.'
+            exit 0
+          }
+          cargo build --locked --release --manifest-path tools/plugin-sign/Cargo.toml
+          $signer = 'tools/plugin-sign/target/release/plugin-sign.exe'
+          function Sign([string]$in, [string]$out) {
+            & $signer $in $out
+            if ($LASTEXITCODE -ne 0) { throw "signing $in failed (exit $LASTEXITCODE)" }
+          }
+          Sign 'vicehook-plugin/ViceBenchNatives.asi' 'vicehook-plugin/ViceBenchNatives.asi.sig'
+          Sign 'kerosene-addon/ViceBenchControl.asi' 'kerosene-addon/ViceBenchControl.asi.sig'
+
       - name: Attach to release
         # `success()` is required here, not implied: supplying any `if:` of
         # our own replaces GitHub Actions' default "skip after a prior
@@ -217,7 +262,17 @@ jobs:
             echo "No release tag (build-only dispatch run) — nothing to attach."
             exit 0
           fi
-          gh release upload "$RELEASE_TAG" \
-            vicehook-plugin/ViceBenchNatives.asi \
-            kerosene-addon/ViceBenchControl.asi \
-            --clobber
+          files=(
+            vicehook-plugin/ViceBenchNatives.asi
+            kerosene-addon/ViceBenchControl.asi
+          )
+          # Signatures ride along when the signing step produced them (it runs on
+          # release/dispatch-with-tag runs with the key set). A release without
+          # them still attaches the .asi files — the app falls back to the pin.
+          if [ -f vicehook-plugin/ViceBenchNatives.asi.sig ]; then
+            files+=(vicehook-plugin/ViceBenchNatives.asi.sig)
+          fi
+          if [ -f kerosene-addon/ViceBenchControl.asi.sig ]; then
+            files+=(kerosene-addon/ViceBenchControl.asi.sig)
+          fi
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber

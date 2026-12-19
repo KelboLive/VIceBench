@@ -1,0 +1,24 @@
+[package]
+name = "plugin-sign"
+description = "Signs the companion-plugin .asi release assets with the ed25519 signing key, producing the <asset>.sig files the app verifies at install time (src-tauri/src/plugin_install.rs). Used by .github/workflows/build-plugins.yml; the private key comes from the PLUGIN_SIGNING_KEY env var and is never written to disk or logged."
+version = "0.1.0"
+# Deliberately conservative vs. the app's edition 2024 / rust-version 1.88:
+# this crate is built by build-plugins.yml on the runner's preinstalled Rust
+# (no toolchain install step there), so it must build on any recent stable.
+# ed25519 signatures are deterministic, so the toolchain version can't change
+# what it produces — the committed Cargo.lock + --locked pin the exact dalek
+# version the app verifies with, which is the reproducibility anchor that
+# matters here.
+edition = "2021"
+rust-version = "1.75"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# Same crate + major version the app verifies with (src-tauri/Cargo.toml), so a
+# signature this produces is exactly what plugin_install.rs checks.
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+
+[profile.release]
+lto = true
+strip = true

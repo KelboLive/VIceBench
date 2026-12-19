@@ -34,6 +34,10 @@ blake3 = "1.8.7"
 # Verifies downloaded companion-plugin .asi files against pinned SHA-256
 # (see src/plugin_install.rs).
 sha2 = "0.10"
+# Verifies the ed25519 signature a release ships next to each .asi (the
+# <asset>.sig asset), the stronger anchor that lets the SHA-256 pin degrade to
+# a fallback for older unsigned releases (see src/plugin_install.rs).
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 
 # System + GPU telemetry.
 sysinfo = "0.33"
