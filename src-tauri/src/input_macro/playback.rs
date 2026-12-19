@@ -6,13 +6,20 @@ use std::{
 use rdev::EventType;
 
 use super::codec::from_kind;
-use super::scene::TimedEvent;
+use super::scene::{MacroEventKind, TimedEvent};
 
-/// The replay half of a player thread. `inject` is the only side effect,
-/// so tests can count injections without a live game or `SendInput`.
-/// Every step first checks `my_gen` against `current_gen`: a superseded
-/// thread returns WITHOUT touching `active`, so a stale thread can never
-/// clobber the new thread's state or inject its events.
+/// The replay half of a player thread. `inject` is the only side effect that
+/// touches the game, and `skip` is called for every event whose kind this
+/// build can't map (`from_kind` → `None`), so tests can count both without a
+/// live game or `SendInput` — and a dropped event surfaces through `skip`
+/// instead of vanishing silently. Every step first checks `my_gen` against
+/// `current_gen`: a superseded thread returns WITHOUT touching `active`, so a
+/// stale thread can never clobber the new thread's state or inject its events.
+// Eight parameters: the four shared playback flags/generations plus the two
+// side-effect callbacks. Bundling them into a struct would just move the same
+// fields the tests already construct, so the allow is narrower than the
+// refactor.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn player_loop(
     events: &[TimedEvent],
     loop_for: Option<Duration>,
@@ -21,6 +28,7 @@ pub(crate) fn player_loop(
     current_gen: &AtomicU64,
     active: &AtomicBool,
     mut inject: impl FnMut(EventType),
+    mut skip: impl FnMut(&MacroEventKind),
 ) {
     let session_start = Instant::now();
     'looping: loop {
@@ -56,8 +64,14 @@ pub(crate) fn player_loop(
             if current_gen.load(Ordering::Relaxed) != my_gen {
                 return;
             }
-            if let Some(event_type) = from_kind(&event.kind) {
-                inject(event_type);
+            match from_kind(&event.kind) {
+                Some(event_type) => inject(event_type),
+                // An unmappable kind (a key/button name this build's `rdev`
+                // doesn't know — a scene recorded with a different version, or
+                // hand-edited) is skipped rather than failing the whole macro,
+                // but the skip is reported so the drop surfaces instead of
+                // looking like a clean run.
+                None => skip(&event.kind),
             }
         }
         if loop_for.is_none() || events.is_empty() {
@@ -159,6 +173,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_| {},
         );
         assert_eq!(count.get(), 0);
         assert!(active.load(Ordering::Relaxed));
@@ -182,8 +197,51 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_| {},
         );
         assert_eq!(count.get(), 3);
+        assert!(!active.load(Ordering::Relaxed));
+    }
+
+    /// An event whose kind this build can't map (`from_kind` → `None` — a key
+    /// or button name no longer matching after an `rdev` upgrade, or a
+    /// hand-edited scene) is not injected, and the skip is reported through
+    /// the callback instead of vanishing silently: the replay still runs, but
+    /// the dropped event must surface (the caller records it in
+    /// `playback_error`).
+    #[test]
+    fn unmappable_event_is_skipped_and_reported() {
+        let stop = AtomicBool::new(false);
+        let current_gen = AtomicU64::new(1);
+        let active = AtomicBool::new(true);
+        let count = Cell::new(0);
+        let skipped = Cell::new(0);
+        let events = vec![
+            TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("KeyA".to_string()),
+            },
+            TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("DefinitelyNotAKey".to_string()),
+            },
+        ];
+        player_loop(
+            &events,
+            None,
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {
+                count.set(count.get() + 1);
+            },
+            |_| {
+                skipped.set(skipped.get() + 1);
+            },
+        );
+        assert_eq!(count.get(), 1, "the mappable event must still inject");
+        assert_eq!(skipped.get(), 1, "the unmappable event must be reported");
         assert!(!active.load(Ordering::Relaxed));
     }
 
@@ -205,6 +263,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_| {},
         );
         assert_eq!(count.get(), 0);
         assert!(!active.load(Ordering::Relaxed));
@@ -229,6 +288,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_| {},
         );
         assert!(!active.load(Ordering::Relaxed));
     }
@@ -241,7 +301,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let current_gen = AtomicU64::new(1);
         let active = AtomicBool::new(true);
-        player_loop(&[], None, &stop, 1, &current_gen, &active, |_| {});
+        player_loop(&[], None, &stop, 1, &current_gen, &active, |_| {}, |_| {});
         assert!(!active.load(Ordering::Relaxed));
         // With `loop_for` set the empty list must not spin forever: the
         // `events.is_empty()` guard breaks out after the first pass.
@@ -252,6 +312,7 @@ mod tests {
             1,
             &current_gen,
             &active,
+            |_| {},
             |_| {},
         );
         assert!(!active.load(Ordering::Relaxed));
@@ -276,6 +337,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_| {},
         );
         assert_eq!(count.get(), 3);
 

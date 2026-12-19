@@ -105,9 +105,10 @@ pub struct Engine {
     /// "stop flag reset by the new play()" race).
     playback_gen: Arc<AtomicU64>,
     listener_error: Arc<Mutex<Option<String>>>,
-    /// Set when a playback's synthetic input fails to inject (see `play`), so a
-    /// replay that silently drops its events surfaces instead of looking like it
-    /// ran. Mirrors `listener_error`. Cleared at the start of each `play()`.
+    /// Set when a playback's synthetic input fails to inject, or when a
+    /// playback skips an event whose kind this build can't map (see `play`), so
+    /// a replay that silently drops its events surfaces instead of looking like
+    /// it ran. Mirrors `listener_error`. Cleared at the start of each `play()`.
     playback_error: Arc<Mutex<Option<String>>>,
     /// A global key (e.g. "F10") that starts/stops recording without
     /// needing vicebench focused — so you never have to alt-tab away
@@ -360,7 +361,8 @@ impl Engine {
             .clone()
     }
 
-    /// The last playback's injection failure, if any (see [`Self::playback_error`]).
+    /// The last playback's injection failure or unmappable-event skip, if any
+    /// (see [`Self::playback_error`]).
     pub fn playback_error(&self) -> Option<String> {
         self.playback_error
             .lock()
@@ -583,6 +585,19 @@ impl Engine {
                             }
                         }
                     },
+                    |kind| {
+                        // Same first-only rule as the injection failure above:
+                        // one message is enough to diagnose the drop (the kind
+                        // names the unrecognized key/button), and a looping pass
+                        // would otherwise lock the slot on every repetition.
+                        let mut slot =
+                            playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
+                        if slot.is_none() {
+                            *slot = Some(format!(
+                                "Playback skipped an event this build can't map to input ({kind:?}) — the replay runs, but that input never reaches the game. This usually means the scene was recorded with a different ViceBench/rdev version, or hand-edited; re-record it."
+                            ));
+                        }
+                    },
                 );
             }) {
             Ok(_) => Ok(()),
@@ -602,6 +617,7 @@ impl Engine {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use std::sync::{Arc, Barrier, atomic::Ordering};
+    use std::time::{Duration, Instant};
 
     use super::{Engine, Macro, scene::MacroEventKind, scene::TimedEvent};
 
@@ -721,5 +737,42 @@ mod tests {
         engine.hud_toggles.store(3, Ordering::Relaxed);
         assert!(engine.take_hud_toggle());
         assert!(!engine.take_hud_toggle());
+    }
+
+    /// A scene carrying an event whose key name this build can't map
+    /// (`from_kind` → `None`) must surface the skip through `playback_error`:
+    /// the replay "runs" but that input never reaches the game, and the
+    /// channel's whole purpose is that such silent drops don't look like a
+    /// clean run. Only unmappable events are used, so `rdev::simulate` is
+    /// never called — the assertion can't depend on whether injection
+    /// succeeds in the test environment.
+    #[test]
+    fn unmappable_events_surface_through_playback_error() {
+        let engine = Engine::new();
+        let macro_ = Macro {
+            events: vec![TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("DefinitelyNotAKey".to_string()),
+            }],
+            ..Default::default()
+        };
+        engine.play(macro_, Duration::ZERO, None, None).unwrap();
+
+        // The player thread records the skip asynchronously; poll briefly.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let err = loop {
+            if let Some(e) = engine.playback_error() {
+                break e;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the skip never surfaced through playback_error"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(
+            err.contains("DefinitelyNotAKey"),
+            "the message must name the unmappable kind: {err}"
+        );
     }
 }
