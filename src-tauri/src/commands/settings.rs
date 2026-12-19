@@ -317,23 +317,33 @@ pub(crate) fn set_runner_pick_inner(
     }
     // Phase 2 (UNLOCKED): the blocking settings.ini read.
     let loaded = ini_read.map(|(r, path)| settings_ini::load(r, &path));
-    // Phase 3 (locked): apply the parsed values (or the failure warning).
-    mutate(app, move |a| match loaded {
-        Some(Ok(values)) => {
-            a.settings_values = values;
-            a.settings_pending = a.settings_values.clone();
+    // Phase 3 (locked): apply the parsed values (or the failure warning) — but
+    // only if this pick is still the latest. Two rapid concurrent picks can have
+    // their unlocked ini loads (phase 2) return in either order; a newer pick has
+    // already moved `config.runner`, so applying this pick's stale values here
+    // would show the wrong layer's settings until the next save. The newer pick's
+    // own phase 3 applies its values, so skipping here is always safe.
+    mutate(app, move |a| {
+        if a.config.runner != runner {
+            return;
         }
-        Some(Err(e)) => {
-            a.settings_values = Values::new();
-            a.settings_pending = a.settings_values.clone();
-            a.notify(
-                format!("Couldn't read the layer's settings.ini: {e:#}"),
-                MessageKind::Warn,
-            );
-        }
-        None => {
-            a.settings_values = Values::new();
-            a.settings_pending = a.settings_values.clone();
+        match loaded {
+            Some(Ok(values)) => {
+                a.settings_values = values;
+                a.settings_pending = a.settings_values.clone();
+            }
+            Some(Err(e)) => {
+                a.settings_values = Values::new();
+                a.settings_pending = a.settings_values.clone();
+                a.notify(
+                    format!("Couldn't read the layer's settings.ini: {e:#}"),
+                    MessageKind::Warn,
+                );
+            }
+            None => {
+                a.settings_values = Values::new();
+                a.settings_pending = a.settings_values.clone();
+            }
         }
     })
 }
