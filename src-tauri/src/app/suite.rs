@@ -135,29 +135,36 @@ impl App {
         }
     }
 
-    /// Copies any bundled reference scenes (see
-    /// `reference-scenes/README.md`) into the user's own scenes folder,
-    /// alongside whatever they've already recorded themselves — the two
-    /// are meant to coexist, not replace one another.
-    pub fn install_reference_pack(&mut self) {
-        // Two places a bundled pack could live: next to the running exe
-        // (the convention for a packaged release — see
-        // `reference_scenes_dir_abs`) or, for anyone running straight
-        // from a repo checkout via `cargo run`, `reference-scenes` at
-        // the repo root pointed to by the layer's folder in App settings.
-        // The exe-relative one wins if both happen to exist.
+    /// Where a bundled reference-scene pack would live, if it exists: next
+    /// to the running exe (the convention for a packaged release — see
+    /// `reference_scenes_dir_abs`) or, for anyone running straight from a
+    /// repo checkout via `cargo run`, `reference-scenes` at the repo root
+    /// pointed to by the layer's folder in App settings. The exe-relative
+    /// one wins if both happen to exist. Falls back to the exe-relative
+    /// path when neither exists, so the install call reports "no pack"
+    /// rather than guessing. Shared by [`Self::install_reference_pack`]
+    /// and the suite's auto-install (see `queue_reference_suite_inner`).
+    pub fn reference_pack_dir(&self) -> PathBuf {
         let exe_relative = self.config.reference_scenes_dir_abs();
         let repo_relative = self
             .config
             .active_root()
             .map(|root| root.join(&self.config.reference_scenes_dir));
-        let pack_dir = if exe_relative.is_dir() {
+        if exe_relative.is_dir() {
             exe_relative
         } else if let Some(repo_dir) = repo_relative.filter(|d| d.is_dir()) {
             repo_dir
         } else {
             exe_relative
-        };
+        }
+    }
+
+    /// Copies any bundled reference scenes (see
+    /// `reference-scenes/README.md`) into the user's own scenes folder,
+    /// alongside whatever they've already recorded themselves — the two
+    /// are meant to coexist, not replace one another.
+    pub fn install_reference_pack(&mut self) {
+        let pack_dir = self.reference_pack_dir();
         match crate::scene_templates::install_reference_pack(
             &pack_dir,
             &self.config.scenes_dir_abs(),

@@ -225,7 +225,14 @@ fn save_refuses_a_name_that_sanitizes_onto_an_existing_scene() {
         name: "Beach Patrol".to_string(),
         ..Default::default()
     });
-    save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    save_scene_inner(
+        &app,
+        "Beach Patrol".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    )
+    .unwrap();
     let first = dir.path().join("Beach_Patrol.vmacro.json");
     assert!(first.is_file(), "the first save must land on disk");
     assert_eq!(
@@ -238,7 +245,14 @@ fn save_refuses_a_name_that_sanitizes_onto_an_existing_scene() {
         name: "Beach_Patrol".to_string(),
         ..Default::default()
     });
-    let state = save_pending_scene_inner(&app, "Beach_Patrol".to_string()).unwrap();
+    let state = save_scene_inner(
+        &app,
+        "Beach_Patrol".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    )
+    .unwrap();
     let msg = state
         .message
         .expect("a collision must report an error toast");
@@ -268,7 +282,14 @@ fn save_refuses_a_name_that_sanitizes_onto_an_existing_scene() {
         name: "Beach.Patrol".to_string(),
         ..Default::default()
     });
-    let state = save_pending_scene_inner(&app, "Beach.Patrol".to_string()).unwrap();
+    let state = save_scene_inner(
+        &app,
+        "Beach.Patrol".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    )
+    .unwrap();
     assert_eq!(
         state
             .message
@@ -300,7 +321,14 @@ fn save_allows_resaving_a_scene_under_its_own_name() {
         duration_ms: 1000,
         ..Default::default()
     });
-    save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    save_scene_inner(
+        &app,
+        "Beach Patrol".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    )
+    .unwrap();
     let path = dir.path().join("Beach_Patrol.vmacro.json");
     assert_eq!(
         crate::input_macro::Macro::load(&path).unwrap().duration_ms,
@@ -313,7 +341,14 @@ fn save_allows_resaving_a_scene_under_its_own_name() {
         duration_ms: 5000,
         ..Default::default()
     });
-    let state = save_pending_scene_inner(&app, "Beach Patrol".to_string()).unwrap();
+    let state = save_scene_inner(
+        &app,
+        "Beach Patrol".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    )
+    .unwrap();
     assert_eq!(
         state.message.expect("a re-save must report success").kind,
         crate::app::MessageKind::Info
@@ -323,6 +358,144 @@ fn save_allows_resaving_a_scene_under_its_own_name() {
         5000
     );
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
+/// `save_scene` carries the pending card's category/checkpoint/requires drafts
+/// in the ONE call (the blur-commit setters are gone), so the saved scene holds
+/// exactly what the card showed — not whatever the pending macro still held
+/// from before the user edited the fields.
+#[test]
+fn save_scene_persists_the_bundled_draft_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+    // The pending macro holds STALE metadata from before the card was edited.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        category: "Stale".to_string(),
+        starting_checkpoint: "Stale checkpoint".to_string(),
+        requires_mods: vec!["Stale".to_string()],
+        ..Default::default()
+    });
+    // The save call carries the FRESH drafts — they must replace the stale ones.
+    let state = save_scene_inner(
+        &app,
+        "Beach Patrol".to_string(),
+        "Driving".to_string(),
+        "Highway bookmark".to_string(),
+        vec!["Kerosene".to_string()],
+    )
+    .unwrap();
+    assert_eq!(
+        state.message.expect("a save must report success").kind,
+        crate::app::MessageKind::Info
+    );
+    let saved =
+        crate::input_macro::Macro::load(&dir.path().join("Beach_Patrol.vmacro.json")).unwrap();
+    assert_eq!(saved.category, "Driving");
+    assert_eq!(saved.starting_checkpoint, "Highway bookmark");
+    assert_eq!(saved.requires_mods, vec!["Kerosene".to_string()]);
+}
+
+/// `capture_scene_state` bundles position/weapon/vehicle into one call. With
+/// both plugin dirs unset, no plugin I/O runs: position skips silently (exactly
+/// like the single `capture_position`), while weapon and vehicle warn with the
+/// same "Set one in App settings." text their singles give. The bundle joins
+/// the per-part messages into one notify (notify is a single slot).
+#[test]
+fn capture_scene_state_warns_per_part_when_the_dirs_are_unset() {
+    let app = hermetic_app();
+    // A pending scene so the captures have somewhere to land (the notify fires
+    // regardless, but this mirrors the real flow).
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    });
+    let state = capture_scene_state_inner(&app).unwrap();
+    let msg = state.message.expect("the bundle must report something");
+    // Warn (weapon/vehicle unset-dir), not Error or Info.
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    // Weapon + vehicle warns, each with its exact unset-dir text.
+    assert!(
+        msg.text
+            .contains("Can't capture weapon — no ViceHook plugin folder configured"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        msg.text
+            .contains("Can't capture vehicle — no Kerosene addon folder configured"),
+        "unexpected message: {}",
+        msg.text
+    );
+    // Position is silent — no position message at all (mirrors capture_position).
+    assert!(
+        !msg.text.contains("osition"),
+        "position must skip silently: {}",
+        msg.text
+    );
+}
+
+/// When the template scenes are missing but a bundled reference pack exists,
+/// the suite command installs the pack first (file I/O off the lock), refreshes
+/// the scene list, and only then queues — so a fresh install can run the suite
+/// without the user recording the three scenes by hand. The first pack scene
+/// carries a starting checkpoint, so the suite arms the gate and stays active
+/// instead of giving up on a blind start (the monitor is never attached in a
+/// test binary). An empty/absent pack degrades to the refusal warn instead.
+#[test]
+fn queue_reference_suite_installs_a_missing_pack_before_queueing() {
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let pack_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        // Absolute, so `reference_pack_dir()` resolves straight to it.
+        guard.config.reference_scenes_dir = pack_dir.path().to_path_buf();
+        guard.refresh_scenes(); // empty scenes dir — all three templates missing
+    }
+    // Bundle the three template scenes into the pack; the first declares a
+    // starting checkpoint so the suite arms the gate instead of starting blind.
+    for (i, tpl) in crate::scene_templates::SCENE_TEMPLATES.iter().enumerate() {
+        let mut scene = crate::input_macro::Macro {
+            name: tpl.name.to_string(),
+            ..Default::default()
+        };
+        if i == 0 {
+            scene.starting_checkpoint = "Highway bookmark".to_string();
+        }
+        scene.save(pack_dir.path()).unwrap();
+    }
+
+    let state = queue_reference_suite_inner(&app).unwrap();
+
+    // The pack landed in the user's scenes dir and the list refreshed.
+    assert_eq!(app.lock().unwrap().scenes.len(), 3);
+    // The suite queued and stayed active (the checkpointed first scene armed
+    // the gate rather than giving up on a blind start).
+    {
+        let guard = app.lock().unwrap();
+        assert!(
+            guard.suite_active,
+            "the suite must stay active after auto-install"
+        );
+        assert!(
+            guard.checkpoint_confirm_pending,
+            "the checkpointed first scene arms the gate"
+        );
+    }
+    // The install summary reached the toast.
+    let msg = state.message.expect("the install must report");
+    assert!(
+        msg.text.contains("Installed 3 reference scene(s)"),
+        "unexpected message: {}",
+        msg.text
+    );
 }
 
 /// Import goes through the same guard: a picked scene file whose name

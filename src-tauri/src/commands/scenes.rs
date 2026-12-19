@@ -178,7 +178,21 @@ fn scene_name_collision(a: &App, name: &str) -> Option<String> {
     }
 }
 
-pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
+/// Saves the pending scene with its full draft metadata in ONE call: the name
+/// plus the category/checkpoint/requires the pending card's fields hold.
+/// Replaces the four former commands (`save_pending_scene` + the three
+/// `set_pending_*` blur-commit setters) — the Save click carries everything
+/// the card shows, so a field can no longer be lost to a blur that never
+/// landed. The drafts replace whatever the pending macro still holds; the
+/// scene-state fields (captured position/weapon/vehicle, weather, etc.) are
+/// NOT part of this command — they live on the pending macro already.
+pub(crate) fn save_scene_inner(
+    app: &SharedApp,
+    name: String,
+    category: String,
+    checkpoint: String,
+    requires: Vec<String>,
+) -> Result<AppState, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("Name it before saving.".to_string());
@@ -188,6 +202,12 @@ pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<
             return;
         };
         to_save.name = name.clone();
+        // The card's drafts ride along with the save — they replace whatever
+        // the pending macro still holds (the former setters staged them on
+        // blur; a lost blur no longer loses the field).
+        to_save.category = category;
+        to_save.starting_checkpoint = checkpoint;
+        to_save.requires_mods = requires;
         // Two distinct names can sanitize to the same file name; saving one
         // over an existing scene's file would silently destroy that scene.
         // Refuse when the target file belongs to a different scene (a
@@ -243,8 +263,14 @@ pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<
 }
 
 #[tauri::command]
-pub fn save_pending_scene(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
-    save_pending_scene_inner(&app, name)
+pub fn save_scene(
+    app: State<'_, SharedApp>,
+    name: String,
+    category: String,
+    checkpoint: String,
+    requires: Vec<String>,
+) -> Result<AppState, String> {
+    save_scene_inner(&app, name, category, checkpoint, requires)
 }
 
 pub(crate) fn discard_pending_inner(app: &SharedApp) -> Result<AppState, String> {
@@ -256,64 +282,6 @@ pub(crate) fn discard_pending_inner(app: &SharedApp) -> Result<AppState, String>
 #[tauri::command]
 pub fn discard_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
     discard_pending_inner(&app)
-}
-
-// ── Scenes: pending-scene metadata ─────────────────────────────────────
-
-/// Stage the pending scene's category label (free text, e.g. "Driving").
-pub(crate) fn set_pending_category_inner(
-    app: &SharedApp,
-    name: String,
-) -> Result<AppState, String> {
-    mutate(app, |a| {
-        if let Some(pending) = &mut a.pending_macro {
-            pending.category = name;
-        }
-    })
-}
-
-#[tauri::command]
-pub fn set_pending_category(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
-    set_pending_category_inner(&app, name)
-}
-
-/// Stage the pending scene's starting checkpoint (free text describing where
-/// the scene must start from).
-pub(crate) fn set_pending_checkpoint_inner(
-    app: &SharedApp,
-    name: String,
-) -> Result<AppState, String> {
-    mutate(app, |a| {
-        if let Some(pending) = &mut a.pending_macro {
-            pending.starting_checkpoint = name;
-        }
-    })
-}
-
-#[tauri::command]
-pub fn set_pending_checkpoint(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
-    set_pending_checkpoint_inner(&app, name)
-}
-
-/// Stage the pending scene's required third-party tools (the frontend splits
-/// the comma-joined field and drops empties; e.g. ["Kerosene"]).
-pub(crate) fn set_pending_requires_inner(
-    app: &SharedApp,
-    mods: Vec<String>,
-) -> Result<AppState, String> {
-    mutate(app, |a| {
-        if let Some(pending) = &mut a.pending_macro {
-            pending.requires_mods = mods;
-        }
-    })
-}
-
-#[tauri::command]
-pub fn set_pending_requires(
-    app: State<'_, SharedApp>,
-    mods: Vec<String>,
-) -> Result<AppState, String> {
-    set_pending_requires_inner(&app, mods)
 }
 
 pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String> {
@@ -555,6 +523,128 @@ pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String>
 #[tauri::command]
 pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_vehicle_inner(&app)
+}
+
+/// Captures the full starting state in ONE call — position, weapon and
+/// vehicle — as the fast path next to the three individual Capture buttons
+/// (which stay). Each part keeps its own success/failure/unset-dir message,
+/// so the bundle never says less than the three single captures would;
+/// `notify` is a single slot (last write wins), so the per-part messages are
+/// joined into one. Every part that succeeded is applied in one mutate.
+///
+/// Lock discipline mirrors the three single captures: both dirs are read in
+/// one short lock hold, the plugin round-trips and the addon file read all
+/// run UNLOCKED (each can block up to its timeout), then one mutate applies
+/// whatever succeeded. A part whose dir is unset is skipped exactly like its
+/// single counterpart: position silently (no message), weapon/vehicle warn
+/// with the same "Set one in App settings." text.
+pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, String> {
+    let dirs = extract(app, |a| {
+        (
+            a.config.vicehook_plugin_dir.clone(),
+            a.config.kerosene_addon_dir.clone(),
+        )
+    })?;
+    let (vicehook_dir, kerosene_dir) = dirs;
+
+    // Unlocked I/O — the three single captures' round-trips, in one window.
+    let position = vicehook_dir
+        .as_ref()
+        .map(|dir| crate::vicehook_plugin::get_position(dir));
+    let weapon = vicehook_dir
+        .as_ref()
+        .map(|dir| crate::vicehook_plugin::get_weapon(dir));
+    let vehicle = kerosene_dir
+        .as_ref()
+        .map(|dir| crate::kerosene_addon_plugin::capture_vehicle(dir));
+
+    mutate(app, |a| {
+        let mut messages: Vec<(String, MessageKind)> = Vec::new();
+
+        // Position: dir unset → silent skip (mirrors capture_position).
+        match position {
+            Some(Ok((x, y, z, heading))) => {
+                if let Some(pending) = &mut a.pending_macro {
+                    let state = pending.scene_state.get_or_insert_with(Default::default);
+                    state.x = x;
+                    state.y = y;
+                    state.z = z;
+                    state.heading = heading;
+                }
+                messages.push(("Position captured.".to_string(), MessageKind::Info));
+            }
+            Some(Err(e)) => messages.push((
+                format!("Couldn't capture position: {e:#}"),
+                MessageKind::Error,
+            )),
+            None => {}
+        }
+
+        // Weapon: dir unset → the same warn the single capture gives.
+        match weapon {
+            Some(Ok(hash)) => {
+                if let Some(pending) = &mut a.pending_macro {
+                    pending
+                        .scene_state
+                        .get_or_insert_with(Default::default)
+                        .weapon_hash = Some(hash);
+                }
+                messages.push(("Weapon captured.".to_string(), MessageKind::Info));
+            }
+            Some(Err(e)) => messages.push((
+                format!("Couldn't capture weapon: {e:#}"),
+                MessageKind::Error,
+            )),
+            None => messages.push((
+                "Can't capture weapon — no ViceHook plugin folder configured. Set one in App settings.".to_string(),
+                MessageKind::Warn,
+            )),
+        }
+
+        // Vehicle: dir unset → the same warn the single capture gives.
+        match vehicle {
+            Some(Ok(key)) => {
+                if let Some(pending) = &mut a.pending_macro {
+                    pending
+                        .scene_state
+                        .get_or_insert_with(Default::default)
+                        .vehicle_model_key = Some(key);
+                }
+                messages.push(("Vehicle captured.".to_string(), MessageKind::Info));
+            }
+            Some(Err(e)) => messages.push((
+                format!("Couldn't capture vehicle: {e:#}"),
+                MessageKind::Error,
+            )),
+            None => messages.push((
+                "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.".to_string(),
+                MessageKind::Warn,
+            )),
+        }
+
+        // One notify for the whole bundle: the worst kind wins (Error over
+        // Warn over Info) so a partial failure isn't dressed up as a success.
+        let kind = if messages.iter().any(|(_, k)| *k == MessageKind::Error) {
+            MessageKind::Error
+        } else if messages.iter().any(|(_, k)| *k == MessageKind::Warn) {
+            MessageKind::Warn
+        } else {
+            MessageKind::Info
+        };
+        let text = messages
+            .into_iter()
+            .map(|(m, _)| m)
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !text.is_empty() {
+            a.notify(text, kind);
+        }
+    })
+}
+
+#[tauri::command]
+pub fn capture_scene_state(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    capture_scene_state_inner(&app)
 }
 
 pub(crate) fn clear_scene_state_inner(app: &SharedApp) -> Result<AppState, String> {

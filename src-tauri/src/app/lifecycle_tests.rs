@@ -720,8 +720,10 @@ fn hotkey_recording_cannot_overwrite_an_unsaved_pending_scene() {
         ..Default::default()
     });
     let shared = Arc::new(Mutex::new(app));
-    // A real mutation runs the same sync every command does.
-    let _ = crate::commands::set_pending_category_inner(&shared, "Driving".to_string());
+    // A real mutation runs the same sync every command does (the former
+    // pending-metadata setters are gone; selecting a scene is a harmless
+    // mutation that still routes through `mutate` and syncs the block).
+    let _ = crate::commands::select_scene_inner(&shared, None);
     {
         let guard = shared.lock().unwrap();
         assert!(guard.input.recording_blocked());

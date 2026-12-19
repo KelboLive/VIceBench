@@ -335,7 +335,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         notify('A recording is already in progress — stop it first.', 'Warn');
       } else {
         demo.recordingActive = true;
-        demo.recordingStartedAt = Date.now();
+        // Backdate the start so an immediate stop still yields at least one
+        // captured event — the demo's counter is one event per second, and the
+        // real backend's stop path never refuses a recording that captured
+        // anything (the "No input was captured" warn is the empty-buffer path,
+        // pinned by its own test below).
+        demo.recordingStartedAt = Date.now() - 1500;
       }
       return buildState();
     case 'stop_recording': {
@@ -365,10 +370,22 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify('Recording stopped — name and save it here.', 'Info');
       return buildState();
     }
-    case 'save_pending_scene': {
+    case 'save_scene': {
+      // The bundled save: ONE call carries the name plus the pending card's
+      // category/checkpoint/requires drafts (the blur-commit setters are gone
+      // in the real backend), so the demo overwrites the pending's metadata
+      // from the args before unshifting — the saved scene holds exactly what
+      // the card showed.
       const name = typeof args.name === 'string' ? args.name.trim() : '';
       if (name === '') throw new Error('Name it before saving.');
       if (demo.pending === null) return buildState();
+      if (typeof args.category === 'string') demo.pending.category = args.category;
+      if (typeof args.checkpoint === 'string') demo.pending.starting_checkpoint = args.checkpoint;
+      if (Array.isArray(args.requires)) {
+        demo.pending.requires_mods = (args.requires as unknown[]).filter(
+          (m): m is string => typeof m === 'string',
+        );
+      }
       SCENES.unshift({
         name,
         category: demo.pending.category,
@@ -391,25 +408,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     }
     case 'discard_pending':
       demo.pending = null;
-      return buildState();
-
-    // ── Pending-scene metadata staging ─────────────────────────────────
-    case 'set_pending_category':
-      if (demo.pending !== null) {
-        demo.pending.category = typeof args.name === 'string' ? args.name : '';
-      }
-      return buildState();
-    case 'set_pending_checkpoint':
-      if (demo.pending !== null) {
-        demo.pending.starting_checkpoint = typeof args.name === 'string' ? args.name : '';
-      }
-      return buildState();
-    case 'set_pending_requires':
-      if (demo.pending !== null && Array.isArray(args.mods)) {
-        demo.pending.requires_mods = (args.mods as unknown[]).filter(
-          (m): m is string => typeof m === 'string',
-        );
-      }
       return buildState();
 
     // ── Scene-state capture (plugin round-trips, resolved instantly) ───
@@ -441,6 +439,24 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.pending.scene_state.vehicle_name = null;
       }
       notify('Vehicle captured.', 'Info');
+      return buildState();
+    }
+    case 'capture_scene_state': {
+      // The bundle: all three captures in one call, mirroring the singles'
+      // fixed demo values (the demo has no plugin dirs, so every part lands).
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        const state = demo.pending.scene_state;
+        state.x = 1234.5;
+        state.y = -2345.6;
+        state.z = 12.3;
+        state.heading = 1.57;
+        state.weapon_hash = 2712847316;
+        // A captured vehicle carries the key only — the name stays null.
+        state.vehicle_model_key = '10887769197653048297';
+        state.vehicle_name = null;
+      }
+      notify('Scene state captured.', 'Info');
       return buildState();
     }
     case 'clear_scene_state':
@@ -881,6 +897,10 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // A real backend command the demo doesn't implement (noted at the
       // plugin_status handler): an inert mutation that answers with the
       // snapshot, like the real surface does for mutations.
+      return buildState();
+    case 'install_all_companion_plugins':
+      // The bundle of the two per-plugin installs — equally unmirrored in the
+      // demo (no plugin folders to write into). Inert, like its single.
       return buildState();
     case 'refresh_hardware':
       // Re-probing hardware is a real-backend action (adapter/PresentMon

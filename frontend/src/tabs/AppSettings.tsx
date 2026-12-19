@@ -228,9 +228,10 @@ export function AppSettings() {
 
   // Companion-plugin status card: local-only status (no network), refreshed
   // on mount and after each install. `installing` tracks which plugin's
-  // download is in flight so only its button shows the busy label.
+  // download is in flight ('all' for the bundled install-both) so only its
+  // button shows the busy label.
   const [pluginStatus, setPluginStatus] = useState<CompanionPluginStatus | null>(null);
-  const [installing, setInstalling] = useState<'natives' | 'control' | null>(null);
+  const [installing, setInstalling] = useState<'natives' | 'control' | 'all' | null>(null);
 
   const refreshPluginStatus = useCallback(() => {
     api
@@ -370,6 +371,41 @@ export function AppSettings() {
     },
     [applyState, pushToast, refreshPluginStatus],
   );
+
+  /**
+   * Installs BOTH companion plugins in one click (the bundled fast path).
+   * Same re-entry guard and draft merge as `installPlugin`; the backend's
+   * summary notify (0/1/2 failures → Info/Warn/Error) arrives as a telemetry
+   * toast, so no extra toast is pushed here — only command-level `Err`
+   * (busy / no game dir) is surfaced.
+   */
+  const installAllPlugins = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setInstalling('all');
+    try {
+      const fresh = await api.installAllCompanionPlugins();
+      applyState(fresh);
+      setDraft(prev =>
+        prev
+          ? {
+              ...prev,
+              vicehook_plugin_dir: fresh.config.vicehook_plugin_dir,
+              kerosene_addon_dir: fresh.config.kerosene_addon_dir,
+            }
+          : prev,
+      );
+      refreshPluginStatus();
+    } catch (err) {
+      console.error('install_all_companion_plugins failed', err);
+      pushToast(err instanceof Error ? err.message : String(err), 'Error');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+      setInstalling(null);
+    }
+  }, [applyState, pushToast, refreshPluginStatus]);
 
   if (state === null || draft === null) return null;
 
@@ -702,6 +738,24 @@ export function AppSettings() {
                   ? "Found via the running 'coming soon' process."
                   : "Found via VODKA's launcher config."
                 : <>Launch 'coming soon' through the layer first, or set the plugin dirs by hand in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
+          </span>
+        </div>
+
+        <div className="kv">
+          <span className="key">Install both</span>
+          <span className="val">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || installing !== null}
+              onClick={() => void installAllPlugins()}
+            >
+              {installing === 'all' ? 'Installing…' : 'Install both plugins'}
+            </button>
+          </span>
+          <span className="about">
+            Downloads and installs ViceBenchNatives and ViceBenchControl in one click. A partial
+            failure still installs the other plugin and reports what went wrong.
           </span>
         </div>
 

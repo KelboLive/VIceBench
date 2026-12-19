@@ -382,7 +382,12 @@ describe('Dashboard reference suite', () => {
     expect(apiMock.queueReferenceSuite).toHaveBeenCalledTimes(1);
   });
 
-  it('disables the button and names the missing scenes when not all are recorded', async () => {
+  it('keeps the button enabled when scenes are missing and names them (auto-install path)', async () => {
+    // The suite auto-installs the bundled reference pack when a template scene
+    // is missing, so the button stays enabled — the backend's queue_reference_suite
+    // installs the pack, refreshes the list, and only refuses if a scene is
+    // still missing afterwards. The UI mirrors that: enabled button, names what's
+    // missing, and the "Record them" jump stays as the fallback.
     await renderDashboard({
       suite: { active: false, remaining: 0, total: 3, current_scene: null },
       templates: [
@@ -393,15 +398,13 @@ describe('Dashboard reference suite', () => {
       // Only one of the three reference scenes is recorded.
       scenes: [makeScene('Mayhem')],
     });
-    expect(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' })).toBeEnabled();
     expect(
       screen.getByText(/Not recorded yet: Fast Highway Driving, Crowded City Walkthrough/),
     ).toBeInTheDocument();
-    // The refusal mirrors the backend's queue_reference_suite — and the jump
-    // goes straight to Scenes to record the missing ones.
+    // The jump goes straight to Scenes to record the missing ones by hand.
     fireEvent.click(screen.getByRole('button', { name: 'Record them' }));
     expect(screen.getByTestId('tab')).toHaveTextContent('scenes');
-    expect(apiMock.queueReferenceSuite).not.toHaveBeenCalled();
   });
 
   it('enables the button once all three reference scenes are recorded', async () => {

@@ -516,8 +516,12 @@ export function Dashboard(): ReactElement | null {
             <button
               type="button"
               className="btn"
-              disabled={busy || missingScenes.length > 0}
-              title={missingScenes.length > 0 ? 'Record the missing reference scenes first.' : undefined}
+              disabled={busy}
+              title={
+                missingScenes.length > 0
+                  ? 'Installs the bundled reference pack first if any scene is missing.'
+                  : undefined
+              }
               onClick={() => {
                 void run(() => api.queueReferenceSuite());
               }}
@@ -526,8 +530,9 @@ export function Dashboard(): ReactElement | null {
             </button>
             {missingScenes.length > 0 ? (
               <span className="meta-fine">
-                Not recorded yet: {missingScenes.map(t => t.name).join(', ')} — the suite needs all
-                three under exactly those names.{' '}
+                Not recorded yet: {missingScenes.map(t => t.name).join(', ')} — the suite installs the
+                bundled reference pack first when you run it, and falls back to recording them by hand
+                if the pack is empty.{' '}
                 <button type="button" className="settings-link" onClick={() => setTab('scenes')}>
                   Record them
                 </button>

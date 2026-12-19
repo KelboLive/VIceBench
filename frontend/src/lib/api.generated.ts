@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 62 #[tauri::command]s in
+ * Scraped from the 61 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -543,11 +543,8 @@ export const api = {
   deleteScene: (index: number) => invoke<AppState>('delete_scene', { index }),
   renameScene: (oldName: string, newName: string) => invoke<AppState>('rename_scene', { oldName, newName }),
   selectTemplate: (index: number | null) => invoke<AppState>('select_template', { index }),
-  savePendingScene: (name: string) => invoke<AppState>('save_pending_scene', { name }),
+  saveScene: (name: string, category: string, checkpoint: string, requires: string[]) => invoke<AppState>('save_scene', { name, category, checkpoint, requires }),
   discardPending: () => invoke<AppState>('discard_pending'),
-  setPendingCategory: (name: string) => invoke<AppState>('set_pending_category', { name }),
-  setPendingCheckpoint: (name: string) => invoke<AppState>('set_pending_checkpoint', { name }),
-  setPendingRequires: (mods: string[]) => invoke<AppState>('set_pending_requires', { mods }),
   startRecording: () => invoke<AppState>('start_recording'),
   stopRecording: () => invoke<AppState>('stop_recording'),
   previewPending: () => invoke<AppState>('preview_pending'),
@@ -555,6 +552,7 @@ export const api = {
   capturePosition: () => invoke<AppState>('capture_position'),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
   captureVehicle: () => invoke<AppState>('capture_vehicle'),
+  captureSceneState: () => invoke<AppState>('capture_scene_state'),
   clearSceneState: () => invoke<AppState>('clear_scene_state'),
   updateSceneState: (state: SceneState) => invoke<AppState>('update_scene_state', { state }),
   resolveVehicleName: (name: string) => invoke<string>('resolve_vehicle_name', { name }),
@@ -569,6 +567,7 @@ export const api = {
   saveAppConfig: (config: AppConfig) => invoke<AppState>('save_app_config', { config }),
   pluginStatus: () => invoke<CompanionPluginStatus>('plugin_status'),
   installCompanionPlugin: (plugin: 'natives' | 'control') => invoke<AppState>('install_companion_plugin', { plugin }),
+  installAllCompanionPlugins: () => invoke<AppState>('install_all_companion_plugins'),
   checkRegistryUpdate: () => invoke<RegistryUpdateCheck>('check_registry_update'),
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
   registryUpdateStatus: () => invoke<RegistryUpdateStatus>('registry_update_status'),

@@ -26,6 +26,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     pickFile: vi.fn(),
     pluginStatus: vi.fn(),
     installCompanionPlugin: vi.fn(),
+    installAllCompanionPlugins: vi.fn(),
     listAdapters: vi.fn(),
     saveAppConfig: vi.fn(),
   },
@@ -263,6 +264,31 @@ describe('AppSettings companion plugins', () => {
     expect(apiMock.pluginStatus).toHaveBeenCalledTimes(2);
     expect(within(nativesRow).getByText('Installed')).toBeInTheDocument();
     expect(within(nativesRow).queryByRole('button', { name: 'Download & Install' })).toBeNull();
+  });
+
+  it('installs both companion plugins in one click and mirrors the dirs into the draft', async () => {
+    // The bundled install is the fast path: ONE call installs both plugins,
+    // and the backend's plugin-dir fill-ins for the successes land in the
+    // Paths rows immediately (same draft merge as the single install). The
+    // backend's summary notify (0/1/2 failures) arrives as a telemetry toast,
+    // so no extra toast is pushed here.
+    const fresh = makeAppState({
+      config: {
+        ...makeAppState().config,
+        vicehook_plugin_dir: 'C:/plugins/natives',
+        kerosene_addon_dir: 'C:/addons/control',
+      },
+    });
+    apiMock.installAllCompanionPlugins.mockResolvedValue(fresh);
+    await renderAppSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Install both plugins' }));
+    await flush();
+    expect(apiMock.installAllCompanionPlugins).toHaveBeenCalledTimes(1);
+    // The backend's plugin-dir fill-ins show up in the Paths rows immediately.
+    expect(kvRow('ViceBenchNatives plugin dir').querySelector('input')).toHaveValue(
+      'C:/plugins/natives',
+    );
+    expect(kvRow('Kerosene addon dir').querySelector('input')).toHaveValue('C:/addons/control');
   });
 
   it('hides the install button when the game folder is not found', async () => {

@@ -212,10 +212,55 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     // Between scenes `active_run` is None and `is_playing()` is false, so
     // the suite still advances normally.
     //
-    // The busy check and the queueing happen under ONE lock: checking in a
-    // separate acquisition and queueing in another would let a concurrent
-    // Start slip a benchmark in between, and the suite's first scene would
-    // then start on top of it.
+    // The busy check and the queueing happen under the SAME lock hold: the
+    // check in a separate acquisition and the queueing in another would let a
+    // concurrent Start slip a benchmark in between, and the suite's first
+    // scene would then start on top of it. The auto-install below releases
+    // the lock for its file I/O, so phase 3 re-checks both gates under the
+    // queueing hold — the check-and-queue invariant still holds.
+    //
+    // Phase 1 (locked): busy gate + checkpoint gate + missing-scene check.
+    let missing = {
+        let guard = crate::commands::lock_app(app);
+        if guard.active_run.is_some() || guard.input.is_playing() {
+            return Err(
+                "A benchmark or replay is already running — let it finish first.".to_string(),
+            );
+        }
+        if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+            return Err(
+                "A checkpoint scene is still being set up - give it a moment, then try the suite again."
+                    .to_string(),
+            );
+        }
+        crate::scene_templates::SCENE_TEMPLATES
+            .iter()
+            .any(|tpl| !guard.scenes.iter().any(|(_, m)| m.name == tpl.name))
+    };
+
+    // Phase 2 (UNLOCKED): when a template scene is missing, try installing the
+    // bundled reference pack first — the file copy runs OFF the lock (same
+    // discipline as the plugin installs). A missing/empty pack is `Ok((0, _))`,
+    // not an error, so the suite degrades to the "Record them" path instead of
+    // failing; an install error is reported through the summary notify below.
+    let installed = if missing {
+        let (pack_dir, scenes_dir) = {
+            let guard = crate::commands::lock_app(app);
+            (guard.reference_pack_dir(), guard.config.scenes_dir_abs())
+        };
+        Some(crate::scene_templates::install_reference_pack(
+            &pack_dir,
+            &scenes_dir,
+        ))
+    } else {
+        None
+    };
+
+    // Phase 3 (locked): re-check both gates — the unlocked window may have let
+    // a benchmark start — refresh the scene list if the pack wrote files, then
+    // queue. `App::queue_reference_suite` re-checks the template names and
+    // notifies the refusal warn if any is still missing, so the auto-install
+    // never queues a suite it can't actually run.
     let mut guard = crate::commands::lock_app(app);
     if guard.active_run.is_some() || guard.input.is_playing() {
         return Err("A benchmark or replay is already running — let it finish first.".to_string());
@@ -225,6 +270,27 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
             "A checkpoint scene is still being set up - give it a moment, then try the suite again."
                 .to_string(),
         );
+    }
+    if let Some(result) = installed {
+        match result {
+            Ok((0, _)) => {} // empty/absent pack — nothing to refresh or report
+            Ok((count, skipped)) => {
+                guard.refresh_scenes();
+                let msg = if skipped.is_empty() {
+                    format!("Installed {count} reference scene(s) for the suite.")
+                } else {
+                    format!(
+                        "Installed {count} reference scene(s) for the suite; kept your own version of: {}.",
+                        skipped.join(", ")
+                    )
+                };
+                guard.notify(msg, MessageKind::Info);
+            }
+            Err(e) => guard.notify(
+                format!("Couldn't install the reference scene pack: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
     }
     guard.queue_reference_suite();
     Ok(snapshot(&guard))

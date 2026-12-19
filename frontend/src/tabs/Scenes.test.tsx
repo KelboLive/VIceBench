@@ -15,7 +15,7 @@ import { makeAppState } from '../test-fixtures';
 import { Scenes } from './Scenes';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn() },
+  apiMock: { getState: vi.fn(), saveScene: vi.fn(), captureSceneState: vi.fn() },
   listenMock: vi.fn(),
 }));
 
@@ -73,6 +73,10 @@ async function renderScenes(overrides?: Partial<AppState>) {
 
 beforeEach(() => {
   apiMock.getState.mockReset();
+  apiMock.saveScene.mockReset();
+  apiMock.captureSceneState.mockReset();
+  apiMock.saveScene.mockResolvedValue(makeAppState());
+  apiMock.captureSceneState.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -218,5 +222,79 @@ describe('Scenes pending editor surfacing', () => {
     expect(screen.queryByText(/needs a Kerosene addon dir/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Capture Position' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeEnabled();
+  });
+});
+
+describe('Scenes bundled save & capture', () => {
+  const draft = {
+    duration_s: 12.5,
+    event_count: 5,
+    category: 'Driving',
+    requires_mods: ['Kerosene'],
+    starting_checkpoint: 'Highway bookmark',
+    scene_state: null,
+  };
+
+  it('Save Scene carries the card drafts into one saveScene call', async () => {
+    // The bundled save replaces the four old commands: ONE call carries the
+    // name plus the category/checkpoint/requires drafts the card is showing
+    // (the blur-commit setters are gone), so the saved scene holds exactly
+    // what the user saw.
+    await renderScenes({ pending: draft, recording_name: 'Draft Scene' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Scene' }));
+    await flush();
+    expect(apiMock.saveScene).toHaveBeenCalledTimes(1);
+    expect(apiMock.saveScene).toHaveBeenCalledWith(
+      'Draft Scene',
+      'Driving',
+      'Highway bookmark',
+      ['Kerosene'],
+    );
+  });
+
+  it('Save Scene trims and filters the comma-separated Requires draft', async () => {
+    await renderScenes({ pending: draft, recording_name: 'Draft Scene' });
+    // The Requires field lives in the collapsed "Advanced setup" group — open
+    // it, then edit the draft with messy comma-separated input.
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced setup' }));
+    fireEvent.change(screen.getByDisplayValue('Kerosene'), {
+      target: { value: ' Kerosene , Vanilla , ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Scene' }));
+    await flush();
+    expect(apiMock.saveScene).toHaveBeenCalledWith('Draft Scene', 'Driving', 'Highway bookmark', [
+      'Kerosene',
+      'Vanilla',
+    ]);
+  });
+
+  it('Capture All fires one captureSceneState call when both plugin dirs are set', async () => {
+    const overrides = {
+      pending: draft,
+      recording_name: 'Draft Scene',
+      config: {
+        ...makeAppState().config,
+        vicehook_plugin_dir: 'C:/plugins/natives',
+        kerosene_addon_dir: 'C:/addons/control',
+      },
+    };
+    // The backend keeps the pending scene after a capture (scene_state filled
+    // in), so the card stays mounted — mirror that in the resolved state.
+    apiMock.captureSceneState.mockResolvedValue(makeAppState(overrides));
+    await renderScenes(overrides);
+    fireEvent.click(screen.getByRole('button', { name: 'Capture All' }));
+    await flush();
+    expect(apiMock.captureSceneState).toHaveBeenCalledTimes(1);
+    // The bundle is the fast path, not a replacement — the individual capture
+    // buttons stay, and both are enabled now that both dirs are set.
+    expect(screen.getByRole('button', { name: 'Capture Position' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeEnabled();
+  });
+
+  it('Capture All stays disabled until both plugin dirs are set', async () => {
+    // Default config: both dirs null — the bundle needs both plugins, so the
+    // button is disabled (the per-part prompts below it are the way through).
+    await renderScenes({ pending: draft, recording_name: 'Draft Scene' });
+    expect(screen.getByRole('button', { name: 'Capture All' })).toBeDisabled();
   });
 });

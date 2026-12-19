@@ -220,8 +220,9 @@ export function Scenes() {
   const busyRef = useRef(false);
 
   // Pending-card drafts. Seeded when a pending scene appears (see the effect
-  // below); the text fields commit on blur so partial edits don't spam the
-  // backend with every keystroke.
+  // below). The category/checkpoint/requires fields no longer commit on blur —
+  // the bundled Save carries them in one call — so partial edits ride along
+  // with the save instead of firing a command per field.
   const [pendingName, setPendingName] = useState('');
   const [categoryDraft, setCategoryDraft] = useState('');
   const [checkpointDraft, setCheckpointDraft] = useState('');
@@ -272,12 +273,14 @@ export function Scenes() {
   );
 
   /**
-   * Run a background draft-commit (a text field's `onBlur`) WITHOUT touching
-   * `busy`. Action buttons are disabled while `busy`, so if a blur-commit went
-   * through `run` it would flip `busy` on, re-render the buttons disabled, and
-   * swallow the very click that moved focus away from the field (type a
-   * category, click Save → the Save click is lost). Draft-commits each set one
-   * independent field, so they never need the busy gate; Tauri serializes them.
+   * Run a background draft-commit WITHOUT touching `busy`. Action buttons are
+   * disabled while `busy`, so if a blur-commit went through `run` it would flip
+   * `busy` on, re-render the buttons disabled, and swallow the very click that
+   * moved focus away from the field (type a weather id, click Save → the Save
+   * click is lost). The scene-state fields commit on blur this way; the
+   * category/checkpoint/requires drafts ride along with the bundled Save
+   * instead. Draft-commits each set one independent field, so they never need
+   * the busy gate; Tauri serializes them.
    */
   const commit = useCallback(
     async (fn: () => Promise<AppState>) => {
@@ -599,9 +602,6 @@ export function Scenes() {
                 type="text"
                 value={categoryDraft}
                 onChange={e => setCategoryDraft(e.target.value)}
-                onBlur={() => {
-                  void commit(() => api.setPendingCategory(categoryDraft));
-                }}
                 placeholder="e.g. Driving, Mayhem, Crowd"
                 disabled={busy}
               />
@@ -623,9 +623,6 @@ export function Scenes() {
               type="text"
               value={checkpointDraft}
               onChange={e => setCheckpointDraft(e.target.value)}
-              onBlur={() => {
-                void commit(() => api.setPendingCheckpoint(checkpointDraft));
-              }}
               placeholder="e.g. Kerosene bookmark: Highway Loop Start"
               disabled={busy}
               style={{ width: '100%', minWidth: 0 }}
@@ -681,13 +678,6 @@ export function Scenes() {
                   type="text"
                   value={requiresDraft}
                   onChange={e => setRequiresDraft(e.target.value)}
-                  onBlur={() => {
-                    const mods = requiresDraft
-                      .split(',')
-                      .map(s => s.trim())
-                      .filter(s => s !== '');
-                    void commit(() => api.setPendingRequires(mods));
-                  }}
                   placeholder="e.g. Kerosene"
                   disabled={busy}
                   style={{ width: '100%', minWidth: 0 }}
@@ -703,6 +693,21 @@ export function Scenes() {
               </div>
 
               <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={busy || !hasVicehook || !hasKerosene}
+                  title={
+                    hasVicehook && hasKerosene
+                      ? 'Capture position, weapon, and vehicle in one click — stand where the scene should start, equip its weapon, spawn its vehicle, then click this.'
+                      : undefined
+                  }
+                  onClick={() => {
+                    void run(() => api.captureSceneState());
+                  }}
+                >
+                  Capture All
+                </button>
                 <button
                   type="button"
                   className="btn small ghost"
@@ -883,7 +888,17 @@ export function Scenes() {
               className="btn primary"
               disabled={busy || pendingName.trim() === ''}
               onClick={() => {
-                void run(() => api.savePendingScene(pendingName.trim()));
+                void run(() =>
+                  api.saveScene(
+                    pendingName.trim(),
+                    categoryDraft,
+                    checkpointDraft,
+                    requiresDraft
+                      .split(',')
+                      .map(s => s.trim())
+                      .filter(s => s !== ''),
+                  ),
+                );
               }}
             >
               Save Scene

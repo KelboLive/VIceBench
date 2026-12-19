@@ -409,17 +409,17 @@ describe('demo HUD hotkey parity — the configured key drives hud-toggle and th
 });
 
 describe('demo handler guards — scenes & recording (commands.rs parity)', () => {
-  it('save_pending_scene refuses an empty name with the backend Err', async () => {
-    // Backend: save_pending_scene trims the name and returns
+  it('save_scene refuses an empty name with the backend Err', async () => {
+    // Backend: save_scene trims the name and returns
     // Err("Name it before saving.") before touching the pending macro. The
     // demo throws the same text (rejected promise); neither side records.
     // buildState hands back the live SCENES array, so capture the count
     // before the calls — a refused save must not add a scene.
     const beforeCount = (await invoke()('get_state')).scenes.length;
-    await expect(invoke()('save_pending_scene', { name: '' })).rejects.toThrow(
+    await expect(invoke()('save_scene', { name: '' })).rejects.toThrow(
       'Name it before saving.',
     );
-    await expect(invoke()('save_pending_scene', { name: '   ' })).rejects.toThrow(
+    await expect(invoke()('save_scene', { name: '   ' })).rejects.toThrow(
       'Name it before saving.',
     );
     const after = await invoke()('get_state');
@@ -427,15 +427,48 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
     expect(after.pending).toBeNull();
   });
 
-  it('save_pending_scene with no pending scene is a silent no-op', async () => {
+  it('save_scene with no pending scene is a silent no-op', async () => {
     // Backend: with no pending macro the command returns early — no notify,
     // no scene added. The demo mirrors that: a named save just resolves.
     const before = await invoke()('get_state');
     expect(before.pending, 'expected no pending scene').toBeNull();
     const beforeCount = before.scenes.length;
-    const state = await invoke()('save_pending_scene', { name: 'Ghost Scene' });
+    const state = await invoke()('save_scene', { name: 'Ghost Scene' });
     expect(state.scenes.length).toBe(beforeCount);
     expect(state.pending).toBeNull();
+  });
+
+  it('save_scene carries the bundled drafts into the saved scene', async () => {
+    // Backend: save_scene REPLACES the pending's category/checkpoint/requires
+    // with the args' drafts in one call (the blur-commit setters are gone), so
+    // the saved scene holds exactly what the card showed. The demo mirrors
+    // that: overwrite the pending's metadata from the args before unshifting.
+    // buildState hands back the LIVE SCENES array, so capture the count as a
+    // number before the save — the array's length mutates under `before`.
+    const beforeCount = (await invoke()('get_state')).scenes.length;
+    // Seed a pending scene to save through (the demo needs one to save).
+    await invoke()('start_recording');
+    await invoke()('stop_recording', { name: 'Draft Scene' });
+    const pendingBefore = (await invoke()('get_state')).pending;
+    expect(pendingBefore, 'expected a pending scene').not.toBeNull();
+    const state = await invoke()('save_scene', {
+      name: 'Draft Scene',
+      category: 'Driving',
+      checkpoint: 'Highway bookmark',
+      requires: ['Kerosene'],
+    });
+    expect(state.scenes.length).toBe(beforeCount + 1);
+    const saved = state.scenes[0];
+    expect(saved.name).toBe('Draft Scene');
+    expect(saved.category).toBe('Driving');
+    expect(saved.starting_checkpoint).toBe('Highway bookmark');
+    expect(saved.requires_mods).toEqual(['Kerosene']);
+    expect(state.pending).toBeNull();
+
+    // Restore the seeded list — the saved scene was unshifted onto the front,
+    // which would shift every later test's scene indices (the checkpoint tests
+    // below pick scene 1 and expect the seed's captured-state layout).
+    await invoke()('delete_scene', { index: 0 });
   });
 
   it('delete_scene ignores an out-of-range index', async () => {
@@ -490,8 +523,9 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
   it('start_recording refuses a second recording; stop_recording warns when nothing was captured', async () => {
     // Backend: start_recording warns (not Err) when a recording is already in
     // progress; stop_recording warns when the buffer is empty. Both texts
-    // match exactly. Stopping within the first second yields zero events —
-    // the demo's recording counter is one event per second.
+    // match exactly. The demo backdates the start (see start_recording) so an
+    // immediate stop yields events; to exercise the empty-buffer warn the test
+    // resets the recorded start to now, making the counter zero.
     const started = await invoke()('start_recording');
     expect(started.recording.active).toBe(true);
 
@@ -499,6 +533,10 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
     expect(second.message?.text).toBe('A recording is already in progress — stop it first.');
     expect(second.message?.kind).toBe('Warn');
     expect(second.recording.active).toBe(true);
+
+    // Reset the start to now so the one-event-per-second counter reads zero.
+    const { demo } = await import('./demo/state');
+    demo.recordingStartedAt = Date.now();
 
     const stopped = await invoke()('stop_recording');
     expect(stopped.message?.text).toBe(
@@ -879,6 +917,14 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
   });
 
+  it('install_all_companion_plugins is an explicit inert no-op returning AppState', async () => {
+    // The bundle of the two per-plugin installs — equally unmirrored in the
+    // demo (no plugin folders to write into). Explicit inert case, like its
+    // single, so the "Install both" button resolves cleanly in demo mode.
+    const result = await invoke()('install_all_companion_plugins');
+    expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
+  });
+
   it('report_frontend_error resolves to null in demo (no backend to log to)', async () => {
     // The generated API wrapper reports every rejected command here,
     // fire-and-forget. The demo has no backend, so the case resolves with the
@@ -916,6 +962,29 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     const after = await invoke()('get_state');
     expect(after.scenes.length).toBe(before.scenes.length);
     expect(after.config.benchmark_duration_s).toBe(before.config.benchmark_duration_s);
+  });
+
+  it('capture_scene_state mirrors the three single captures in one call', async () => {
+    // Backend: capture_scene_state bundles position/weapon/vehicle; with both
+    // plugin dirs unset the demo has no dirs either, so every part lands with
+    // the singles' fixed demo values. The bundle must produce the same scene
+    // state the three single captures would have produced.
+    await invoke()('start_recording');
+    await invoke()('stop_recording', { name: 'Capture Bundle Scene' });
+    const state = await invoke()('capture_scene_state');
+    expect(state.pending, 'expected a pending scene').not.toBeNull();
+    expect(state.pending?.scene_state).toMatchObject({
+      x: 1234.5,
+      y: -2345.6,
+      z: 12.3,
+      heading: 1.57,
+      weapon_hash: 2712847316,
+      vehicle_model_key: '10887769197653048297',
+      vehicle_name: null,
+    });
+
+    // Discard the pending so the next tests start from a clean slate.
+    await invoke()('discard_pending');
   });
 
   it('an unmirrored command throws instead of silently succeeding', async () => {

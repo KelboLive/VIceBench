@@ -627,6 +627,131 @@ pub async fn install_companion_plugin(
     })
 }
 
+/// Downloads + installs BOTH companion plugins in one click — the fast path
+/// next to the two per-row "Download & Install" buttons (which stay). Same
+/// five-phase lock discipline as [`install_companion_plugin`]: the busy gate
+/// and game-dir detection run under one short lock hold, the network + file
+/// work runs OFF the lock (`spawn_blocking`), the in-flight flag gates
+/// benchmark starts for the whole window, and the config fill-ins persist off
+/// the lock.
+///
+/// Partial-failure semantics: the two installs run sequentially and one
+/// failing must NOT block the other — each is attempted independently, and a
+/// final summary notify reports what landed and what didn't. The busy /
+/// no-game-dir gates refuse with the same `Err` text as the single install
+/// (nothing was attempted); install failures themselves are reported through
+/// the summary notify, not `Err`, so a half-success still refreshes the state.
+#[tauri::command]
+pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    // Phase 1 (locked): busy gate + game-dir detection, under one short lock
+    // hold — identical to the single install. Both plugins share the game dir,
+    // so it's detected once.
+    let (game_dir, busy) = {
+        let guard = crate::commands::lock_app(&app);
+        (
+            crate::plugin_install::detect_game_dir(&guard).map(|(dir, _)| dir),
+            guard.active_run.is_some() || guard.input.is_playing(),
+        )
+    };
+    if busy {
+        return Err(
+            "A benchmark or replay is running — install companion plugins once it finishes."
+                .to_string(),
+        );
+    }
+    let Some(game_dir) = game_dir else {
+        return Err(
+            "Couldn't find 'coming soon's folder — launch it through the layer first, or set the plugin dirs by hand in Paths."
+                .to_string(),
+        );
+    };
+    // Mark the install in-flight so a benchmark start (or a second install) is
+    // refused for the WHOLE window, not just at check time. Every exit path
+    // below clears it, so it can never be left stuck.
+    {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = true;
+    }
+
+    // Phase 2 (UNLOCKED): both installs, sequentially, off the lock. One
+    // failing doesn't stop the other — each result is collected independently.
+    let results = tauri::async_runtime::spawn_blocking(move || {
+        let natives = crate::plugin_install::install(
+            crate::plugin_install::CompanionPlugin::Natives,
+            &game_dir,
+        );
+        let control = crate::plugin_install::install(
+            crate::plugin_install::CompanionPlugin::Control,
+            &game_dir,
+        );
+        (natives, control)
+    })
+    .await;
+
+    // Phase 3 (locked): clear in-flight and, on success, apply each plugin's
+    // config fill-in and snapshot the filled-in config to persist OFF the lock.
+    let (natives, control) = match results {
+        // The install task itself never started (runtime shutdown).
+        Err(_) => {
+            crate::commands::lock_app(&app).plugin_install_in_flight = false;
+            return Err("the install task failed to start".to_string());
+        }
+        Ok(pair) => pair,
+    };
+    let config_to_save = {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = false;
+        if let Ok(outcome) = &natives
+            && let Some(dir) = outcome.vicehook_plugin_dir.clone()
+        {
+            guard.config.vicehook_plugin_dir = Some(dir);
+        }
+        if let Ok(outcome) = &control
+            && let Some(dir) = outcome.kerosene_addon_dir.clone()
+        {
+            guard.config.kerosene_addon_dir = Some(dir);
+        }
+        guard.config.clone()
+    };
+
+    // Phase 4 (UNLOCKED): the blocking config write — off the lock like the
+    // single install, so a slow disk can't freeze the app.
+    let save_result = config_to_save.save();
+
+    // Phase 5 (locked): one summary notify for the whole bundle (notify is a
+    // single slot, so the two per-plugin messages are joined), plus the
+    // config-save error if there was one, and a fresh state snapshot.
+    mutate(&app, |a| {
+        if let Err(e) = save_result {
+            a.notify(e, MessageKind::Error);
+        }
+        let mut parts: Vec<String> = Vec::new();
+        let mut failures = 0usize;
+        match &natives {
+            Ok(outcome) => parts.push(outcome.message.clone()),
+            Err(e) => {
+                failures += 1;
+                parts.push(format!("ViceBenchNatives: {e}"));
+            }
+        }
+        match &control {
+            Ok(outcome) => parts.push(outcome.message.clone()),
+            Err(e) => {
+                failures += 1;
+                parts.push(format!("ViceBenchControl: {e}"));
+            }
+        }
+        // Both landed → Info; one failed → Warn (the other still worked);
+        // both failed → Error.
+        let kind = match failures {
+            0 => MessageKind::Info,
+            1 => MessageKind::Warn,
+            _ => MessageKind::Error,
+        };
+        a.notify(parts.join(" "), kind);
+    })
+}
+
 // ── Runtime registry updates ─────────────────────────────────────────────
 
 /// Checks whether the active runner's upstream registry has drifted from the

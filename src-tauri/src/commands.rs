@@ -678,8 +678,9 @@ where
     items[start..].to_vec()
 }
 
-// Edited in the pending card before saving; egui mutated these in-process,
-// so the port stages them here and `save_pending_scene` persists them.
+// The pending card's category/checkpoint/requires drafts ride along with the
+// save: `save_scene` persists them in one call (the former blur-commit setters
+// are gone), so the scene-state fields edited above are the only in-place ones.
 
 /// Reads a value out of the shared state and releases the lock again, so a
 /// blocking plugin round-trip can run WITHOUT the global `Mutex<App>` held.
