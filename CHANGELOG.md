@@ -5,6 +5,46 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.6.0] - 2026-12-18
+
+A hardening-and-security release — no new headline features. Companion plugins
+are now signed with ed25519 and verified at install, the plugin SHA-256 pin
+auto-syncs to each reproducible build, and the shared-state lock is released
+across the last two file-I/O sites so telemetry keeps streaming during them.
+
+### Added
+
+- **Signed companion plugins** — every release now ships each `.asi` with a
+  matching `.sig` (ed25519, signed in CI by the `PLUGIN_SIGNING_KEY` secret).
+  The app verifies the signature at install — the stronger anchor — and falls
+  back to the SHA-256 pin only for releases published before signing landed. A
+  signature that is present but doesn't verify is a hard failure, so nothing is
+  installed.
+- **Plugin pin auto-sync** — `build-plugins` re-pins `PINNED_SHA256` to the
+  hashes of each reproducible build on `main` automatically, and skips the sync
+  when a build fails so a failed build never pins a bad hash.
+
+### Fixed
+
+- The shared-state lock is released across the two remaining file-I/O sites —
+  `delete_run`'s history rescan and `capture_vehicle`'s `last_spawn.json` read —
+  so telemetry keeps streaming during them instead of stalling.
+- A/B sessions are cached on `App` (read once at startup, refreshed on create
+  and delete) instead of re-reading every session's `ab.json` from disk on every
+  snapshot, so the unbounded rescan no longer taxes most commands.
+- The vehicle model key's `BigInt()` is guarded against malformed strings.
+- A/B duplicate option ids are rejected client-side, mirroring the backend.
+- Playback surfaces its unmappable-event skips instead of dropping them silently.
+- The demo fake backend mirrors the five previously-unmirrored commands as inert
+  passthroughs, and mirrors the settings pending seed and wholesale save.
+- `ed25519-dalek` 2 → 3 clears RUSTSEC-2026-0620.
+
+### Changed
+
+- The companion-plugin SHA-256 pin is re-pinned to the latest reproducible build.
+- The Sparkline 150k-sample render test gets a 20s timeout, and
+  `clear_stale_file`'s removal-failure path is exercised on Windows too.
+
 ## [0.5.0] - 2026-12-18
 
 A tooling-and-robustness release — no new headline features. Vendor registry
