@@ -231,28 +231,26 @@ mod tests {
         assert!(!path.exists());
     }
 
-    /// A file that genuinely can't be removed (simulated here with a
-    /// read-only parent directory, which makes `remove_file` fail on both
-    /// Unix and Windows) must surface a loud error once the timeout elapses
-    /// — never be silently left in place for the next poll to misread as a
-    /// fresh answer.
+    /// A path that `remove_file` cannot remove on ANY platform — here a
+    /// directory, since `remove_file` is for files (`unlink` refuses a
+    /// directory with EISDIR on Unix and `DeleteFile` refuses one on
+    /// Windows) — must surface a loud error once the timeout elapses, never
+    /// be silently left in place for the next poll to misread as a fresh
+    /// answer. This replaces an earlier `#[cfg(unix)]`-only version that
+    /// simulated the failure with a read-only parent directory: that only
+    /// blocks removal on Unix, so Windows never exercised this path.
     #[test]
-    #[cfg(unix)]
     fn clear_stale_file_errors_when_removal_keeps_failing() {
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("stuck.json");
-        std::fs::write(&path, b"stuck").unwrap();
-        let readonly = std::fs::Permissions::from_mode(0o555);
-        std::fs::set_permissions(dir.path(), readonly).unwrap();
+        let stuck = dir.path().join("stuck");
+        std::fs::create_dir(&stuck).unwrap();
 
-        let result = clear_stale_file(&path, Duration::from_millis(50));
-
-        // Restore write permission so tempdir cleanup can delete it.
-        let writable = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(dir.path(), writable).unwrap();
+        let result = clear_stale_file(&stuck, Duration::from_millis(50));
 
         assert!(result.is_err(), "removal was blocked, so this must error");
+        assert!(
+            stuck.exists(),
+            "the un-removable path must be left in place, not silently dropped"
+        );
     }
 }
