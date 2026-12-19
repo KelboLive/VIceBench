@@ -97,8 +97,13 @@ jobs:
   build:
     runs-on: windows-latest
     needs: version-sync
+    # Read-only: this job only checks out the repo and runs the build/tests. The
+    # one step that needs to WRITE to the repo — attaching the installers to a
+    # release — lives in the release-only `attach-release` job below, so a
+    # compromised dependency during `npm ci`/`cargo build` on a push/PR run never
+    # holds a contents-write token.
     permissions:
-      contents: write
+      contents: read
     defaults:
       run:
         shell: pwsh
@@ -281,39 +286,59 @@ jobs:
             src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 
+  # Attach the built installers to the release. A SEPARATE job from `build` so
+  # the contents-write token is held only here, on a release run — the build job
+  # itself stays read-only (see its permissions), so a compromised dependency
+  # during `npm ci`/`cargo build` on a push/PR run never holds a write token.
+  # It downloads the installers the build job uploaded as an artifact and
+  # `gh release upload`s them. Gated on `needs.build.result == 'success()'` so a
+  # failed build/smoke test never attaches — and "Mark release as failed" below
+  # then correctly reports the installers were never attached.
+  attach-release:
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'release' && needs.build.result == 'success()'
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          name: vicebench-windows
+          path: installers
+
       - name: Attach to release
-        # `success()` is required here, not implied: supplying any `if:` of
-        # our own replaces GitHub Actions' default "skip after a prior
-        # failure" behavior rather than ANDing with it. Without it, a failed
-        # smoke test above (exe crash, missing window, broken bootstrap IPC,
-        # or a bad installer round-trip) wouldn't stop this step from
-        # uploading the already-built installers to the release anyway —
-        # and "Mark release as failed" below would then falsely claim they
-        # were never attached.
-        if: success() && github.event_name == 'release'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            src-tauri/target/release/bundle/msi/*.msi \
-            src-tauri/target/release/bundle/nsis/*-setup.exe \
-            --clobber
+          # The artifact preserves the upload paths, so the installers land under
+          # installers/src-tauri/target/release/bundle/...; locate them by name
+          # rather than hard-coding that tree (robust to either layout).
+          mapfile -t files < <(find installers -type f \( -name '*.msi' -o -name '*-setup.exe' \))
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::no installers found in the downloaded artifact"
+            exit 1
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
 
-  # Mark the release as failed when the build didn't produce installers. This is
+  # Mark the release as failed when the installers didn't land. This is
   # a SEPARATE job — not a step inside `build` — so it also covers a
   # `version-sync` failure: `build` has `needs: version-sync` and no job-level
   # `if`, so a version-sync failure SKIPS `build` entirely and a step-level
   # `if: failure()` inside it never runs, which used to leave the release
   # unmarked (mistaken for "assets coming soon"). With `needs: [version-sync,
-  # build]` and `if: always()`, this job runs regardless of the upstream
-  # outcomes and marks the release only when one of them failed (cancelled runs
-  # stay unmarked, matching the old step-level `if: failure()` semantics). The
-  # warning is prepended to the release body (the original notes stay below it).
+  # build, attach-release]` and `if: always()`, this job runs regardless of the
+  # upstream outcomes and marks the release only when one of them FAILED (a
+  # skipped or cancelled `attach-release` — e.g. the build failed, or the run was
+  # cancelled — stays unmarked, matching the old step-level `if: failure()`
+  # semantics). The warning is prepended to the release body (the original notes
+  # stay below it).
   mark-release-failed:
     runs-on: ubuntu-latest
-    needs: [version-sync, build]
-    if: always() && github.event_name == 'release' && (needs.version-sync.result == 'failure' || needs.build.result == 'failure')
+    needs: [version-sync, build, attach-release]
+    if: always() && github.event_name == 'release' && (needs.version-sync.result == 'failure' || needs.build.result == 'failure' || needs.attach-release.result == 'failure')
     permissions:
       contents: write
     steps:
