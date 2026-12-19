@@ -16,6 +16,21 @@ import { EmptyNote } from '../components/EmptyNote';
 const DENS_BARS = 26;
 
 /**
+ * Format a captured vehicle model key (decimal string) as hex for display.
+ * A malformed key (not a valid integer string) falls back to the raw value
+ * instead of throwing during render — the backend validates the key on load,
+ * but a hand-edited scene file could still carry garbage, and a throw inside
+ * render would take the whole tab down with the ErrorBoundary.
+ */
+export function vehicleKeyHex(key: string): string {
+  try {
+    return `0x${BigInt(key).toString(16)}`;
+  } catch {
+    return key;
+  }
+}
+
+/**
  * Deterministic placeholder density strip. `SceneRow` carries no per-event
  * timestamps, so the bars are derived from a hash of the scene name — stable
  * across renders, different per scene. Heights are percentages of the 22px
@@ -694,7 +709,7 @@ export function Scenes() {
                     {(sceneState.vehicle_model_key !== null || sceneState.vehicle_name !== null) &&
                       `  •  vehicle ${
                         sceneState.vehicle_model_key !== null
-                          ? `${sceneState.vehicle_name !== null ? `${sceneState.vehicle_name} ` : ''}0x${BigInt(sceneState.vehicle_model_key).toString(16)}`
+                          ? `${sceneState.vehicle_name !== null ? `${sceneState.vehicle_name} ` : ''}${vehicleKeyHex(sceneState.vehicle_model_key)}`
                           : sceneState.vehicle_name
                       }`}
                   </div>
