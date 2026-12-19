@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 59 #[tauri::command]s in
+ * Scraped from the 62 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -17,7 +17,23 @@
  * safe-integer range stay decimal strings (resolve_vehicle_name); don't
  * "normalize" them to numbers.
  */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { reportCommandError } from './error-report';
+
+// Every command returns Result<T, String>; Tauri turns an Err into a rejected
+// promise. Before it rejects, the error is reported to the backend's error log
+// (fire-and-forget — see frontend/src/lib/error-report.ts), so a failed command
+// leaves a durable trace next to the fading toast. This wrapper is emitted here
+// rather than hand-written, so every command — current and future — is covered.
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await tauriInvoke<T>(cmd, args);
+  } catch (err) {
+    reportCommandError(cmd, err);
+    throw err;
+  }
+}
+
 import type { FrameSourceKind, MessageKind, Runner, SceneState } from './types';
 
 export type { FrameSourceKind, MessageKind, Runner, SceneState };
@@ -506,12 +522,15 @@ export const api = {
   installReferencePack: () => invoke<AppState>('install_reference_pack'),
   pickFolder: () => invoke<string | null>('pick_folder'),
   pickFile: () => invoke<string | null>('pick_file'),
+  reportFrontendError: (command: string, message: string) => invoke<void>('report_frontend_error', { command, message }),
+  exportErrorLogDialog: () => invoke<AppState>('export_error_log_dialog'),
   requestStartBenchmark: () => invoke<AppState>('request_start_benchmark'),
   confirmCheckpoint: () => invoke<AppState>('confirm_checkpoint'),
   cancelCheckpoint: () => invoke<AppState>('cancel_checkpoint'),
   stopBenchmark: () => invoke<AppState>('stop_benchmark'),
   queueReferenceSuite: () => invoke<AppState>('queue_reference_suite'),
   cancelSuite: () => invoke<AppState>('cancel_suite'),
+  cancelRelaunch: () => invoke<AppState>('cancel_relaunch'),
   setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),
   setDriverLabel: (label: string) => invoke<AppState>('set_driver_label', { label }),
   setBenchmarkDuration: (seconds: number) => invoke<AppState>('set_benchmark_duration', { seconds }),

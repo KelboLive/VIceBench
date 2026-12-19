@@ -717,20 +717,44 @@ fn apply_hud_geometry(win: &tauri::WebviewWindow, hud: &HudConfig) {
         crate::hud_config::HUD_SCALE_MIN,
         crate::hud_config::HUD_SCALE_MAX,
     );
-    let _ = win.set_size(tauri::LogicalSize::new(
+    // Geometry is best-effort (the overlay still works at the wrong size or
+    // corner), but a failure is a silent gap — log it so the export can
+    // explain a misplaced overlay.
+    if let Err(e) = win.set_size(tauri::LogicalSize::new(
         HUD_BASE_WIDTH * scale,
         HUD_BASE_HEIGHT * scale,
-    ));
+    )) {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "hud",
+            format!("HUD window resize failed ({e}) — the overlay keeps its old size"),
+        );
+    }
 
     // Corner placement. Monitor metrics are physical pixels, so convert the
     // margin through the window's scale factor and work in physical space.
     let Ok(Some(monitor)) = win.primary_monitor() else {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "hud",
+            "HUD corner placement skipped — the overlay's primary monitor is unavailable",
+        );
         return;
     };
     let Ok(outer) = win.outer_size() else {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "hud",
+            "HUD corner placement skipped — the overlay's outer size is unavailable",
+        );
         return;
     };
     let Ok(sf) = win.scale_factor() else {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "hud",
+            "HUD corner placement skipped — the overlay's scale factor is unavailable",
+        );
         return;
     };
     let margin = (HUD_MARGIN * sf).round() as i32;
@@ -748,7 +772,13 @@ fn apply_hud_geometry(win: &tauri::WebviewWindow, hud: &HudConfig) {
             mpos.y + msize.height as i32 - outer.height as i32 - margin
         }
     };
-    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    if let Err(e) = win.set_position(tauri::PhysicalPosition::new(x, y)) {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "hud",
+            format!("HUD window reposition failed ({e}) — the overlay keeps its old corner"),
+        );
+    }
 }
 
 /// Re-entry guard for `toggle_hud`: opening/closing the overlay window is

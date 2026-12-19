@@ -94,7 +94,17 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
             // Re-apply the persisted geometry on re-open, in case the config
             // changed while the window was closed.
             apply_hud_geometry(&existing, &hud_cfg);
-            let _ = existing.show();
+            // A failed re-show leaves the overlay hidden while `hud_enabled`
+            // says on — log it so the export can explain an "on" toggle with
+            // nothing on screen. (`set_focus` stays best-effort: losing the
+            // focus race is common and harmless.)
+            if let Err(e) = existing.show() {
+                crate::error_log::record(
+                    crate::error_log::LogLevel::Error,
+                    "hud",
+                    format!("HUD window re-show failed ({e}) — the overlay stays hidden"),
+                );
+            }
             let _ = existing.set_focus();
         } else {
             // Creating a window on Windows deadlocks if `build()` runs on the
@@ -127,7 +137,16 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
             }
         }
     } else if let Some(existing) = handle.get_webview_window("hud") {
-        let _ = existing.close();
+        // A failed close leaves the overlay on screen while `hud_enabled`
+        // says off — the next toggle would rebuild a duplicate. Log it so
+        // the export can explain a stuck overlay.
+        if let Err(e) = existing.close() {
+            crate::error_log::record(
+                crate::error_log::LogLevel::Error,
+                "hud",
+                format!("HUD window close failed ({e}) — the overlay may stay on screen"),
+            );
+        }
     }
 
     let guard = crate::commands::lock_app(&app);
@@ -486,7 +505,15 @@ pub fn save_app_config(
     // reads the persisted config when it next opens.
     if let Some(win) = handle.get_webview_window("hud") {
         apply_hud_geometry(&win, &state.config.hud);
-        let _ = handle.emit("hud-config", &state.config.hud);
+        // The HUD page only picks up tiles/opacity through this event; a
+        // failed emit leaves it showing the old config until it reopens.
+        if let Err(e) = handle.emit("hud-config", &state.config.hud) {
+            crate::error_log::record(
+                crate::error_log::LogLevel::Warn,
+                "hud",
+                format!("hud-config emit failed ({e}) — the overlay keeps its old tiles/opacity"),
+            );
+        }
     }
 
     Ok(state)

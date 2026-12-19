@@ -486,7 +486,21 @@ impl App {
     }
 
     pub fn notify(&mut self, text: impl Into<String>, kind: MessageKind) {
-        self.message = Some((text.into(), kind, Instant::now()));
+        let text = text.into();
+        // Every non-Info message also lands in the error log: the toast is
+        // ephemeral (the telemetry thread expires the slot after a few
+        // seconds), the log is durable. Info confirmations are not logged —
+        // only things that went wrong or are degraded.
+        match kind {
+            MessageKind::Warn => {
+                crate::error_log::record(crate::error_log::LogLevel::Warn, "app", &text);
+            }
+            MessageKind::Error => {
+                crate::error_log::record(crate::error_log::LogLevel::Error, "app", &text);
+            }
+            MessageKind::Info => {}
+        }
+        self.message = Some((text, kind, Instant::now()));
     }
 
     /// Stamps a just-stopped recording with the currently selected
@@ -638,8 +652,8 @@ impl App {
         // while warn-level drift (hardware, driver, Build-axis settings) is
         // flagged but allowed through — the verdict re-checks it anyway.
         if let Some(ab) = self.active_ab.clone() {
-            match self.ab_store.load(&ab.test_id) {
-                None => {
+            match self.ab_store.load_result(&ab.test_id) {
+                Ok(None) => {
                     // The session was deleted out from under us — drop the tag
                     // so the run proceeds unattributed instead of failing forever.
                     self.active_ab = None;
@@ -648,7 +662,18 @@ impl App {
                         MessageKind::Warn,
                     );
                 }
-                Some(test) => {
+                Err(e) => {
+                    // The session exists but its ab.json is unreadable/corrupt.
+                    // Same graceful drop as a deletion (the run proceeds
+                    // unattributed), but the toast says what's actually wrong
+                    // instead of claiming the session is gone.
+                    self.active_ab = None;
+                    self.notify(
+                        format!("{e} — its tag was cleared; this run won't be attributed."),
+                        MessageKind::Warn,
+                    );
+                }
+                Ok(Some(test)) => {
                     if !test.arms.iter().any(|a| a.arm_id == ab.arm_id) {
                         self.active_ab = None;
                         self.notify(
@@ -898,7 +923,17 @@ impl App {
                 }
             }
             Runner::Vodka | Runner::LarpCity => {
-                let Some(ini) = self.config.resolve_settings_ini_path() else {
+                // The override is a global pointer (see `settings_ini_override`),
+                // so it wins when set. Otherwise resolve the *scene layer's* own
+                // settings.ini — not the active layer's — so the picture lands in
+                // the layer the run actually launches (same resolution as
+                // `complete_layer_start`).
+                let ini = self
+                    .config
+                    .settings_ini_override
+                    .clone()
+                    .or_else(|| runner.resolve_settings_ini(root));
+                let Some(ini) = ini else {
                     anyhow::bail!("couldn't resolve {}'s settings.ini", runner.display_name());
                 };
                 settings_apply::begin_swap(runner, &ini, &creator.values)?;
@@ -1229,6 +1264,41 @@ impl App {
                     "the layer in effect was restored."
                 };
                 self.notify(format!("Run ended — {detail}"), MessageKind::Info);
+            }
+        }
+    }
+
+    /// Escape hatch for a scene-layer relaunch that hasn't produced a run yet —
+    /// the manual counterpart of [`App::cancel_suite`]'s relaunch handling.
+    /// Without it, a relaunch that never attaches (a failed or abandoned
+    /// launch) wedges the app: the settings stay swapped, the watcher stays
+    /// switched, Start stays refused, and the only escape is a restart.
+    /// WaitGameClose hasn't applied anything yet, so the record is simply
+    /// dropped and nothing changes; WaitAttach keeps the record so the
+    /// runner's settings and the watcher still come back when the game exits
+    /// (or immediately, on the next poll, if it never attaches), with the run
+    /// start suppressed. The game itself is never closed by ViceBench.
+    pub fn cancel_relaunch(&mut self) {
+        match self.pending_creator_run.as_ref().map(|p| p.phase) {
+            Some(CreatorRunPhase::WaitGameClose) => {
+                self.pending_creator_run = None;
+                self.notify(
+                    "Relaunch cancelled — the game is still running; nothing was changed.",
+                    MessageKind::Info,
+                );
+            }
+            Some(CreatorRunPhase::WaitAttach) => {
+                if let Some(p) = self.pending_creator_run.as_mut() {
+                    p.phase = CreatorRunPhase::Running;
+                    p.restore_armed = true;
+                }
+                self.notify(
+                    "Relaunch cancelled — the run won't start; your settings come back when the game exits.",
+                    MessageKind::Info,
+                );
+            }
+            _ => {
+                self.notify("No relaunch in progress.", MessageKind::Warn);
             }
         }
     }
@@ -1973,6 +2043,103 @@ mod tests {
         );
     }
 
+    /// Without an override, the picture lands in the *scene layer's* own
+    /// settings.ini — not the layer in effect's — so a cross-layer run is 1:1
+    /// even when the two layers resolve different paths. (Regression: the
+    /// picture used to follow the active layer's resolution, landing in the
+    /// wrong file — and restoring the wrong one.)
+    #[test]
+    fn a_cross_layer_picture_lands_in_the_scene_layers_own_settings() {
+        force_vendored_registry();
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        // Hermetic: LARPCity's resolution falls back to the real
+        // `%LOCALAPPDATA%` copy when no bundled file exists. Point it at an
+        // empty temp folder so a regression can never touch the machine's
+        // real settings file.
+        crate::runner::set_localappdata_for_test(&dir.path().join("empty-localappdata"));
+        let larp_root = dir.path().join("larp-city");
+        std::fs::create_dir_all(&larp_root).unwrap();
+        let vodka_root = dir.path().join("vodka");
+        std::fs::create_dir_all(&vodka_root).unwrap();
+        // VODKA's settings path comes from its launcher's own config:
+        // <vodka_root>\game\data\<title-id>\settings.ini. No override — each
+        // layer resolves its own file.
+        let vodka_data = vodka_root.join("game").join("data");
+        let config = serde_json::json!({ "paths": { "dataDir": vodka_data.to_str().unwrap() } });
+        std::fs::write(
+            vodka_root.join(crate::runner::contracts::LAUNCHER_CONFIG_JSON),
+            serde_json::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        let vodka_ini = vodka_data
+            .join(crate::config_snapshot::SETTINGS_SUBDIR)
+            .join(crate::runner::contracts::SETTINGS_INI);
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::LarpCity);
+        app.config.larp_root = Some(larp_root);
+        // The scene layer's root is set explicitly (no auto-detect needed).
+        app.config.vodka_root = Some(vodka_root.clone());
+        // Recorded with VODKA's picture; LARPCity is in effect. No `created_on`
+        // on this scene — the picture's layer is the fallback.
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+        // The layer in effect is running: the run waits for it to close.
+        app.monitor.set_attached_for_test(true);
+
+        app.start_benchmark();
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Info);
+        assert!(text.contains("Close LARPCity"), "{text}");
+        assert!(text.contains("relaunch VODKA"), "{text}");
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
+
+        // The game exits: the picture is applied into VODKA's own settings.ini
+        // (the swap marker lands beside it), and VODKA is relaunched.
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch();
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
+        assert_eq!(pending.applied_ini.as_deref(), Some(vodka_ini.as_path()));
+        assert!(settings_apply::marker_path(&vodka_ini).exists());
+        // The file didn't exist before the swap, so the picture lands under a
+        // generated section (nothing to update in place).
+        assert_eq!(
+            std::fs::read_to_string(&vodka_ini).unwrap(),
+            "[ViceBench]\r\nhdr=on\r\n"
+        );
+        let spawns = crate::launch::capture_spawns_take();
+        assert_eq!(spawns.len(), 1);
+        assert_eq!(spawns[0].program, vodka_root.join("larp-launcher.exe"));
+        assert_eq!(spawns[0].args, ["--play"]);
+
+        // The relaunched game attaches: the run starts with the creator's
+        // picture, on the scene's layer.
+        app.monitor.set_attached_for_test(true);
+        app.poll_creator_relaunch();
+        let run = app.active_run.as_ref().unwrap();
+        assert!(run.ran_with_creator_settings);
+        assert_eq!(run.runner, Some(Runner::Vodka));
+
+        // The game exits: VODKA's settings.ini is back to its pre-swap state
+        // (it didn't exist before the swap, so it's removed), and the watcher
+        // points at the layer in effect again.
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch();
+        assert!(app.pending_creator_run.is_none());
+        assert!(!vodka_ini.exists());
+        assert!(!settings_apply::marker_path(&vodka_ini).exists());
+        assert_eq!(app.monitor.exe_name(), app.config.target_exe);
+        assert_eq!(
+            app.monitor.caption_marker(),
+            Runner::LarpCity.caption_marker()
+        );
+    }
+
     /// A scene-layer relaunch is refused during an A/B session: the session pins
     /// the environment for a fair comparison, and relaunching another layer
     /// mid-session would change it silently.
@@ -2167,6 +2334,150 @@ mod tests {
         let pending = app.pending_creator_run.as_ref().unwrap();
         assert_eq!(pending.phase, CreatorRunPhase::Running);
         assert!(pending.restore_armed);
+    }
+
+    /// Cancelling a WaitGameClose relaunch drops the record — nothing was
+    /// applied yet, so nothing needs restoring — and Start is unblocked again
+    /// (its guard reads `pending_creator_run`). The running game is left alone.
+    #[test]
+    fn cancel_relaunch_drops_a_wait_game_close_relaunch_and_unblocks_start() {
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+        let ini = dir.path().join("settings.ini");
+        std::fs::write(&ini, "hdr=off\r\n").unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::Vodka);
+        app.config.vodka_root = Some(root.clone());
+        app.config.settings_ini_override = Some(ini.clone());
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+
+        // Game running: Start arms WaitGameClose (nothing applied yet).
+        app.monitor.set_attached_for_test(true);
+        app.start_benchmark();
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
+
+        // Cancel: the record is dropped, the running game untouched.
+        app.cancel_relaunch();
+        assert!(app.pending_creator_run.is_none());
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Info);
+        assert!(text.contains("Relaunch cancelled"), "{text}");
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
+        assert!(!settings_apply::marker_path(&ini).exists());
+
+        // Start works again: with the game gone, a fresh Start proceeds to the
+        // relaunch (WaitAttach) instead of being refused.
+        app.monitor.set_attached_for_test(false);
+        app.start_benchmark();
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
+    }
+
+    /// A WaitAttach relaunch that never attaches (a failed or abandoned
+    /// launch) would otherwise wedge the app. Cancelling suppresses the run
+    /// start and arms the restore: the next poll puts the runner's settings
+    /// back and clears the record, so Start works again.
+    #[test]
+    fn cancel_relaunch_escapes_a_wait_attach_relaunch_that_never_attaches() {
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+        let ini = dir.path().join("settings.ini");
+        std::fs::write(&ini, "hdr=off\r\nframe_rate=30\r\n").unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::Vodka);
+        app.config.vodka_root = Some(root.clone());
+        app.config.settings_ini_override = Some(ini.clone());
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on"), ("frame_rate", "60")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+
+        // Game closed: the picture is applied and the layer relaunched — now
+        // waiting on an attach that never comes.
+        app.start_benchmark();
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "hdr=on\r\nframe_rate=60\r\n"
+        );
+
+        // Cancel: the start is suppressed, the record stays for the restore.
+        app.cancel_relaunch();
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::Running);
+        assert!(pending.restore_armed);
+
+        // The game never attaches: the next poll restores the runner's
+        // settings and clears the record — the wedge is gone.
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch();
+        assert!(app.pending_creator_run.is_none());
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "hdr=off\r\nframe_rate=30\r\n"
+        );
+        assert!(!settings_apply::marker_path(&ini).exists());
+        assert!(!settings_apply::backup_path(&ini).exists());
+    }
+
+    /// Cancelling a WaitAttach relaunch suppresses the start even when the
+    /// game attaches later (a slow launch): the record waits in Running with
+    /// the restore armed, and the runner's settings come back on exit.
+    #[test]
+    fn cancel_relaunch_suppresses_the_start_when_a_cancelled_relaunch_still_attaches() {
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+        let ini = dir.path().join("settings.ini");
+        std::fs::write(&ini, "hdr=off\r\n").unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::Vodka);
+        app.config.vodka_root = Some(root.clone());
+        app.config.settings_ini_override = Some(ini.clone());
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+
+        app.start_benchmark();
+        app.cancel_relaunch();
+
+        // The game attaches late: no run starts (the start is suppressed).
+        app.monitor.set_attached_for_test(true);
+        app.poll_creator_relaunch();
+        assert!(app.active_run.is_none());
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::Running);
+
+        // The game exits: the runner's settings come back.
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch();
+        assert!(app.pending_creator_run.is_none());
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
+    }
+
+    /// Cancelling with no relaunch in flight is a no-op that says so.
+    #[test]
+    fn cancel_relaunch_with_no_pending_relaunch_says_so() {
+        let mut app = epoch_app();
+        app.cancel_relaunch();
+        assert!(app.pending_creator_run.is_none());
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Warn);
+        assert!(text.contains("No relaunch"), "{text}");
     }
 
     /// A creator-settings start doesn't produce a run immediately — the relaunch

@@ -48,7 +48,7 @@ const OUT_REL = 'frontend/src/lib/api.generated.ts';
 // The command surface this generator was written against. A change here is
 // a deliberate surface change: update the number in the same commit, or the
 // guard below fails loudly.
-const EXPECTED_COMMAND_COUNT = 59;
+const EXPECTED_COMMAND_COUNT = 62;
 
 // Types that cross the boundary but are hand-written in
 // frontend/src/lib/types.ts instead of generated. The generated file imports
@@ -548,6 +548,7 @@ const PRIMITIVES = {
   usize: 'number',
   isize: 'number',
   PathBuf: 'string', // serde renders PathBuf as a string
+  '()': 'void', // serde renders the unit type as null; invoke resolves to void
 };
 
 // Resolve one Rust type to TypeScript. Returns { ts, refs }: refs are the
@@ -769,9 +770,25 @@ function render(commands, closure) {
 
   const imports = [
     header,
-    `import { invoke } from '@tauri-apps/api/core';`,
+    `import { invoke as tauriInvoke } from '@tauri-apps/api/core';`,
+    `import { reportCommandError } from './error-report';`,
+    '',
+    '// Every command returns Result<T, String>; Tauri turns an Err into a rejected',
+    '// promise. Before it rejects, the error is reported to the backend\'s error log',
+    '// (fire-and-forget — see frontend/src/lib/error-report.ts), so a failed command',
+    '// leaves a durable trace next to the fading toast. This wrapper is emitted here',
+    '// rather than hand-written, so every command — current and future — is covered.',
+    'async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {',
+    '  try {',
+    '    return await tauriInvoke<T>(cmd, args);',
+    '  } catch (err) {',
+    '    reportCommandError(cmd, err);',
+    '    throw err;',
+    '  }',
+    '}',
   ];
   if (extNames.length > 0) {
+    imports.push('');
     imports.push(`import type { ${extNames.join(', ')} } from './types';`);
     imports.push('');
     imports.push(`export type { ${extNames.join(', ')} };`);

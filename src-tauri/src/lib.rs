@@ -19,6 +19,7 @@ pub mod checkpoint;
 pub mod commands;
 pub mod config_snapshot;
 pub mod dxgi_vram;
+pub mod error_log;
 pub mod hardware;
 pub mod hud_config;
 pub mod input_macro;

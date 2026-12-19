@@ -1,7 +1,9 @@
 use super::*;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+
+use crate::app::MessageKind;
 
 // ── State ───────────────────────────────────────────────────────────────
 
@@ -62,4 +64,44 @@ pub async fn pick_file(app: AppHandle) -> Result<Option<String>, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+// ── Error log ────────────────────────────────────────────────────────────
+
+/// The frontend reports command-level `Err` returns here. Command errors
+/// bypass [`crate::app::App::notify`] (the command surface returns them
+/// straight to the invoke, which rejects), so without this a failed command
+/// would leave no durable trace — only a fading toast. The frontend calls it
+/// fire-and-forget (see `frontend/src/lib/error-report.ts`); its own result
+/// is ignored, so it can never fail the caller's error handling.
+#[tauri::command]
+pub fn report_frontend_error(command: String, message: String) -> Result<(), String> {
+    crate::error_log::record(
+        crate::error_log::LogLevel::Error,
+        &format!("command:{command}"),
+        message,
+    );
+    Ok(())
+}
+
+/// Exports the error log to a path the person picks — the same shape as the
+/// History tab's "Export all CSV" (`export_all_csv_dialog` in runs.rs). The
+/// running log file is small (errors are rare), so the write needs no
+/// locked/unlocked split; the notify goes through `mutate` like every other
+/// command outcome.
+#[tauri::command]
+pub async fn export_error_log_dialog(app: AppHandle) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = pick_save_file_inner(app).await?;
+    let Some(file) = picked else {
+        // Dismissed: nothing exported, but the frontend still wants a state
+        // refresh (same contract as the other dialog commands).
+        let guard = crate::commands::lock_app(&state);
+        return Ok(snapshot(&guard));
+    };
+    let result = crate::error_log::export_to(std::path::Path::new(&file));
+    mutate(&state, |a| match &result {
+        Ok(()) => a.notify(format!("Error log exported to {file}"), MessageKind::Info),
+        Err(e) => a.notify(e.to_string(), MessageKind::Error),
+    })
 }

@@ -29,6 +29,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     confirmCheckpoint: vi.fn(),
     cancelCheckpoint: vi.fn(),
     cancelSuite: vi.fn(),
+    cancelRelaunch: vi.fn(),
     queueReferenceSuite: vi.fn(),
   },
   listenMock: vi.fn(),
@@ -307,6 +308,37 @@ describe('Dashboard scene-layer relaunch banner', () => {
         'Relaunching VODKA for "Downtown Cruise" — the run starts as soon as the game is detected.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('offers Cancel on the banner while a manual relaunch is in flight', async () => {
+    // Escape hatch for a relaunch that never attaches: the banner's Cancel
+    // calls cancel_relaunch (the backend drops a WaitGameClose record, or
+    // suppresses the start and arms the restore for a WaitAttach one).
+    await renderDashboard({
+      creator_relaunch: 'WaitAttach',
+      selected_scene: 0,
+      scenes: [{ ...makeScene('Downtown Cruise'), layer: 'vodka' }],
+      runner: runnerVodka,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(apiMock.cancelRelaunch).toHaveBeenCalledTimes(1);
+    expect(apiMock.cancelSuite).not.toHaveBeenCalled();
+  });
+
+  it('hides the banner Cancel while a suite is active — Cancel Suite owns it', async () => {
+    // A suite-driven relaunch is cancelled through the suite row's Cancel
+    // Suite (which handles the relaunch record too), so the banner doesn't
+    // offer a second, conflicting escape hatch.
+    await renderDashboard({
+      creator_relaunch: 'WaitAttach',
+      selected_scene: 0,
+      scenes: [{ ...makeScene('Downtown Cruise'), layer: 'vodka' }],
+      runner: runnerVodka,
+      suite: { active: true, remaining: 2, total: 3, current_scene: 'Downtown Cruise' },
+    });
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel Suite' })).toBeInTheDocument();
   });
 
   it('stays away once the run is live', async () => {

@@ -164,12 +164,20 @@ pub(crate) fn set_active_ab_inner(
     arm_id: String,
 ) -> Result<AppState, String> {
     mutate(app, |a| {
-        let Some(test) = a.ab_store.load(&test_id) else {
-            a.notify(
-                format!("A/B session {test_id} doesn't exist."),
-                MessageKind::Error,
-            );
-            return;
+        let test = match a.ab_store.load_result(&test_id) {
+            Ok(Some(test)) => test,
+            Ok(None) => {
+                a.notify(
+                    format!("A/B session {test_id} doesn't exist."),
+                    MessageKind::Error,
+                );
+                return;
+            }
+            Err(e) => {
+                // Corrupt, not missing — say so instead of claiming it's gone.
+                a.notify(e, MessageKind::Error);
+                return;
+            }
         };
         if !test.arms.iter().any(|arm| arm.arm_id == arm_id) {
             a.notify(
@@ -214,10 +222,11 @@ pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// On demand (like [`get_run_detail`]) — not part of every snapshot.
 pub(crate) fn ab_verdict_inner(app: &SharedApp, test_id: String) -> Result<AbVerdict, String> {
     let guard = crate::commands::lock_app(app);
-    let test = guard
-        .ab_store
-        .load(&test_id)
-        .ok_or_else(|| format!("A/B session {test_id} doesn't exist."))?;
+    let test = match guard.ab_store.load_result(&test_id) {
+        Ok(Some(test)) => test,
+        Ok(None) => return Err(format!("A/B session {test_id} doesn't exist.")),
+        Err(e) => return Err(e),
+    };
     Ok(crate::ab_test::compute_verdict(&test, &guard.history))
 }
 

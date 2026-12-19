@@ -246,6 +246,21 @@ pub fn cancel_suite(app: State<'_, SharedApp>) -> Result<AppState, String> {
     cancel_suite_inner(&app)
 }
 
+/// Escape hatch for a manual (non-suite) scene-layer relaunch that hasn't
+/// produced a run yet — the Dashboard's relaunch banner offers it while the
+/// phase is a gap (`WaitGameClose` / `WaitAttach`). A suite-driven relaunch is
+/// cancelled through `cancel_suite` instead (its row owns the Cancel button).
+pub(crate) fn cancel_relaunch_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
+        a.cancel_relaunch();
+    })
+}
+
+#[tauri::command]
+pub fn cancel_relaunch(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    cancel_relaunch_inner(&app)
+}
+
 pub(crate) fn set_build_label_inner(app: &SharedApp, label: String) -> Result<AppState, String> {
     mutate(app, |a| {
         a.build_label = label;

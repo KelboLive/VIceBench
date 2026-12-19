@@ -290,15 +290,24 @@ impl Macro {
         // (e.g. "race 1" and "race_1" both become "race_1") — without this
         // check the second save would silently overwrite the first's file.
         // Saving under the SAME name again (a re-record or edit) is still
-        // allowed.
-        if let Ok(existing) = Macro::load(&path)
-            && existing.name != self.name
-        {
-            bail!(
-                "scene name \"{}\" sanitizes to the same file as the existing scene \"{}\" — rename one of them",
-                self.name,
-                existing.name
-            );
+        // allowed. A file that exists but can't be parsed is refused too:
+        // its name can't be checked, so overwriting it would silently
+        // destroy whatever it holds (mirrors the command-level guard in
+        // `crate::commands::scenes`). A missing file is not a collision —
+        // the first save lands there.
+        if path.exists() {
+            match Macro::load(&path) {
+                Ok(existing) if existing.name == self.name => {}
+                Ok(existing) => bail!(
+                    "scene name \"{}\" sanitizes to the same file as the existing scene \"{}\" — rename one of them",
+                    self.name,
+                    existing.name
+                ),
+                Err(e) => bail!(
+                    "scene name \"{}\" sanitizes to an existing file that can't be read ({e:#}) — pick a different name or delete the file",
+                    self.name
+                ),
+            }
         }
         let text = serde_json::to_string_pretty(self)?;
         crate::store_util::write_atomic(&path, text.as_bytes())?;
@@ -463,6 +472,31 @@ mod tests {
         // silently overwritten by the second save attempt.
         let on_disk = Macro::load(&dir.path().join("race_1.vmacro.json")).unwrap();
         assert_eq!(on_disk.name, "race 1");
+    }
+
+    /// A file that exists at the target path but can't be parsed must be
+    /// refused, not silently overwritten -- its name can't be checked, so
+    /// saving over it would destroy whatever it holds. Before this the
+    /// collision guard passed on an unparseable file and the save clobbered it.
+    #[test]
+    fn save_refuses_a_target_file_that_cant_be_parsed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("race_1.vmacro.json"), b"{not json").unwrap();
+
+        let scene = Macro {
+            name: "race 1".to_string(),
+            ..Macro::default()
+        };
+        let err = scene.save(dir.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("can't be read"),
+            "expected a corrupt-file refusal, got: {err}"
+        );
+        // The corrupt file is untouched.
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("race_1.vmacro.json")).unwrap(),
+            "{not json"
+        );
     }
 
     /// Re-saving a scene under its own (unchanged) name is still allowed --

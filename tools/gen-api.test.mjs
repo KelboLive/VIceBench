@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveType, fail } from './gen-api.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -48,9 +48,16 @@ test('Arc<Option<T>> composes with the existing Option<T> unwrap', () => {
   assert.deepEqual(resolveType('Arc<Option<String>>', emptyCtx()), { ts: 'string | null', refs: [] });
 });
 
+test('the unit type () resolves to void (a command returning Result<(), String>)', () => {
+  assert.deepEqual(resolveType('()', emptyCtx()), { ts: 'void', refs: [] });
+});
+
 test('an unresolvable type exits 2 (the documented "error" code), not 1 ("drift") or an uncaught throw', () => {
+  // The specifier must be a file:// URL: on Windows a bare absolute path
+  // ("D:\...") is not a valid ESM URL and the import fails with
+  // ERR_UNSUPPORTED_ESM_URL_SCHEME (exit 1) before resolveType ever runs.
   const script = `
-    import { resolveType } from ${JSON.stringify(genApiPath)};
+    import { resolveType } from ${JSON.stringify(pathToFileURL(genApiPath).href)};
     resolveType('TotallyBogusType<Nope>', { aliases: new Map(), index: new Map(), externals: new Set() });
   `;
   assert.throws(

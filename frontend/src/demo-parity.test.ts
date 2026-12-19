@@ -879,14 +879,24 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
   });
 
-  it('the five commands the demo cannot simulate are inert passthroughs, not throws', async () => {
+  it('report_frontend_error resolves to null in demo (no backend to log to)', async () => {
+    // The generated API wrapper reports every rejected command here,
+    // fire-and-forget. The demo has no backend, so the case resolves with the
+    // command's unit return (null) instead of throwing — the report must never
+    // reject in demo, or every failed command would double-toast.
+    const result = await invoke()('report_frontend_error', { command: 'x', message: 'y' });
+    expect(result).toBeNull();
+  });
+
+  it('the seven commands the demo cannot simulate are inert passthroughs, not throws', async () => {
     // refresh_hardware re-probes hardware (the demo's list is static demo
     // data), install_reference_pack writes scene files (the demo has no
-    // scenes dir), and the three History dialogs need a native file picker a
-    // browser can't open. Each is an explicit inert case answering with the
-    // snapshot, so the buttons resolve cleanly in demo mode instead of
-    // throwing. Pinned so the demo can't drop them back to the throwing
-    // default and break the buttons.
+    // scenes dir), the four dialogs need a native file picker a browser
+    // can't open, and cancel_relaunch escapes a relaunch the demo never
+    // simulates (creator_relaunch is always null, so its banner never shows).
+    // Each is an explicit inert case answering with the snapshot, so the
+    // buttons resolve cleanly in demo mode instead of throwing. Pinned so the
+    // demo can't drop them back to the throwing default and break the buttons.
     const before = await invoke()('get_state');
     for (const cmd of [
       'refresh_hardware',
@@ -894,6 +904,8 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
       'import_run_dialog',
       'import_runs_folder_dialog',
       'export_all_csv_dialog',
+      'export_error_log_dialog',
+      'cancel_relaunch',
     ]) {
       const result = await invoke()(cmd);
       expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });

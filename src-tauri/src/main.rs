@@ -9,6 +9,12 @@
 use vicebench::{app, commands, telemetry};
 
 fn main() {
+    // A panic must leave a durable trace, not just die silently: the hook
+    // appends the payload and source location to the error log next to the
+    // exe (see `vicebench::error_log`). Installed before anything else can
+    // panic, so even startup failures are captured.
+    std::panic::set_hook(Box::new(vicebench::error_log::record_panic));
+
     let state = std::sync::Arc::new(std::sync::Mutex::new(app::App::new()));
 
     tauri::Builder::default()
@@ -48,6 +54,7 @@ fn main() {
             commands::stop_benchmark,
             commands::queue_reference_suite,
             commands::cancel_suite,
+            commands::cancel_relaunch,
             commands::set_build_label,
             commands::set_driver_label,
             commands::set_benchmark_duration,
@@ -75,6 +82,8 @@ fn main() {
             commands::registry_update_status,
             commands::pick_folder,
             commands::pick_file,
+            commands::report_frontend_error,
+            commands::export_error_log_dialog,
         ])
         .setup(move |app| {
             telemetry::spawn(app.handle().clone(), state);

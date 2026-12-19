@@ -76,13 +76,30 @@ pub fn begin_swap(runner: Runner, ini: &Path, values: &Values) -> Result<()> {
         std::fs::copy(ini, &backup)
             .with_context(|| format!("backing up {} to {}", ini.display(), backup.display()))?;
     }
+    // The settings file's directory may not exist yet (a fresh install the
+    // game has never run); the picture write creates it too, so the marker
+    // needs the same treatment.
+    if let Some(parent) = marker.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
+    }
     std::fs::write(&marker, format!("{}\n", chrono::Local::now().to_rfc3339()))
         .with_context(|| format!("planting swap marker {}", marker.display()))?;
 
     if let Err(e) = settings_ini::apply_creator(runner, ini, values) {
         // Undo the swap so the runner's file is back to its original state.
-        // If the undo fails, the marker stays and startup recovery covers it.
-        let _ = restore(ini);
+        // If the undo fails, the marker stays and startup recovery covers it
+        // — but log it, so the export shows the file may sit in the swapped
+        // state until the next startup.
+        if let Err(undo) = restore(ini) {
+            crate::error_log::record(
+                crate::error_log::LogLevel::Error,
+                "settings_apply",
+                format!(
+                    "undoing a failed settings swap also failed ({undo:#}) — the swap marker stays; startup recovery will finish the job"
+                ),
+            );
+        }
         return Err(e);
     }
     Ok(())
@@ -214,6 +231,30 @@ mod tests {
             "hdr=off\r\n"
         );
         assert!(marker_path(&ini).exists());
+    }
+
+    /// A fresh install the game has never run: the settings file's directory
+    /// doesn't exist yet. The swap creates it (the picture write would too),
+    /// and the restore removes the file again — no backup was ever planted.
+    #[test]
+    fn begin_swap_creates_a_missing_settings_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let ini = dir
+            .path()
+            .join("game")
+            .join("data")
+            .join("7952987A")
+            .join("settings.ini");
+
+        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+
+        assert!(ini.is_file());
+        assert!(marker_path(&ini).exists());
+        assert!(!backup_path(&ini).exists());
+
+        end_swap(&ini).unwrap();
+        assert!(!ini.exists());
+        assert!(!marker_path(&ini).exists());
     }
 
     #[test]

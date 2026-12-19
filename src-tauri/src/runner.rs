@@ -404,6 +404,15 @@ pub(crate) fn local_appdata_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
 }
 
+/// Test-only: points this thread's `%LOCALAPPDATA%` at `dir` (see
+/// [`local_appdata_dir`]). Tests that resolve a LARPCity path use this so the
+/// machine's real copy can neither win nor be written to — a regression must
+/// never touch a real settings file.
+#[cfg(test)]
+pub(crate) fn set_localappdata_for_test(dir: &Path) {
+    tests::TEST_LOCALAPPDATA.with(|slot| *slot.borrow_mut() = Some(dir.to_path_buf()));
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

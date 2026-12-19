@@ -608,6 +608,28 @@ export function AppSettings() {
         />
       </div>
 
+      {/* ── Error log ─────────────────────────────────────────────────── */}
+      <div className="card">
+        <div className="row">
+          <h3 style={{ margin: 0 }}>Error log</h3>
+          <span className="spacer" />
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy}
+            onClick={() => void run(() => api.exportErrorLogDialog())}
+          >
+            Export…
+          </button>
+        </div>
+        <p className="desc" style={{ marginTop: 6 }}>
+          Every error and warning ViceBench hits is logged to a file next to the tool
+          (<span className="mono">vicebench-error-log.txt</span>), so nothing vanishes with its
+          toast. Export a copy to share when something goes wrong — the log survives restarts, so
+          a crash before a relaunch is still in there.
+        </p>
+      </div>
+
       {/* ── Companion plugins ────────────────────────────────────────── */}
       <div className="card">
         <h3>Companion plugins</h3>

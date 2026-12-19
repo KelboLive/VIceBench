@@ -558,6 +558,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify('Reference suite cancelled.', 'Info');
       return buildState();
     }
+    case 'cancel_relaunch': {
+      // The demo never simulates a scene-layer relaunch (creator_relaunch is
+      // always null), so the banner's Cancel button can't appear here — an
+      // explicit inert passthrough keeps the command from throwing in demo.
+      return buildState();
+    }
     case 'set_build_label':
       demo.buildLabel = typeof args.label === 'string' ? args.label : '';
       return buildState();
@@ -890,11 +896,17 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'import_run_dialog':
     case 'import_runs_folder_dialog':
     case 'export_all_csv_dialog':
+    case 'export_error_log_dialog':
       // The native file dialogs (import a run, import a folder of runs,
-      // export all runs as CSV) can't open in a browser demo. Inert
-      // passthroughs so the History tab's buttons resolve cleanly instead
-      // of throwing.
+      // export all runs as CSV, export the error log) can't open in a
+      // browser demo. Inert passthroughs so the History tab's and App
+      // settings' buttons resolve cleanly instead of throwing.
       return buildState();
+    case 'report_frontend_error':
+      // Fire-and-forget error reporting to the backend's error log. The demo
+      // has no backend to log to; resolve with null (the command's unit
+      // return) so the generated API wrapper's report never rejects in demo.
+      return null;
 
     default:
       // Anything else is unmirrored: throw instead of silently answering

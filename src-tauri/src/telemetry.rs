@@ -146,7 +146,12 @@ pub struct SuiteStatus {
 /// Spawns the telemetry thread. Polls every 50 ms (20 Hz, matching the
 /// old egui loop), emits a batch every 100 ms.
 pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
-    std::thread::spawn(move || {
+    // `Builder::spawn` (not `thread::spawn`) so a thread-creation failure —
+    // resource exhaustion — returns `Err` instead of panicking through Tauri's
+    // setup and killing the app. If it does fail, the whole telemetry stream
+    // (FPS, CPU, VRAM, toasts, onboarding) is absent; log it so the export
+    // can explain the dead dashboard.
+    if let Err(e) = std::thread::Builder::new().spawn(move || {
         let poll = Duration::from_millis(50);
         let emit_every = Duration::from_millis(100);
 
@@ -175,6 +180,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
         // Last message text emitted as a toast, for one-shot dedup.
         let mut last_toast: Option<String> = None;
         let mut last_emit = Instant::now();
+        // Edge-trigger latch for the error log: `true` once a failed
+        // "telemetry" emit has been recorded, so a persistently failing
+        // emit doesn't log every tick. Cleared on the next successful emit.
+        let mut emit_failed = false;
 
         // Give up flushing a finished run's hitch tail after this many failed
         // `load_hitches` attempts (~2 s at the 50 ms poll) so a permanently
@@ -301,6 +310,19 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                             flush_attempts += 1;
                             if flush_attempts >= FLUSH_MAX_ATTEMPTS {
                                 last_flushed_finished = Some(finished.id.clone());
+                                // Giving up means the tail never reaches the
+                                // wire (and the run record's hitch list stays
+                                // short) — log it once, so the export shows
+                                // why a finished run's hitches are missing.
+                                crate::error_log::record(
+                                    crate::error_log::LogLevel::Error,
+                                    "telemetry",
+                                    format!(
+                                        "gave up flushing run {}'s hitch tail after {} attempts — those hitches won't reach the run record",
+                                        finished.id.as_str(),
+                                        FLUSH_MAX_ATTEMPTS
+                                    ),
+                                );
                             }
                         }
                     }
@@ -452,8 +474,24 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 drop(app);
 
                 // Broadcast to every window — the main window drives the
-                // tabs; the HUD overlay reads the same payload.
-                let _ = handle.emit("telemetry", &payload);
+                // tabs; the HUD overlay reads the same payload. A failed
+                // emit blanks the UI until it recovers; log the transition
+                // into failure only (a persistently failing emit would
+                // otherwise log every tick).
+                if let Err(e) = handle.emit("telemetry", &payload) {
+                    if !emit_failed {
+                        emit_failed = true;
+                        crate::error_log::record(
+                            crate::error_log::LogLevel::Error,
+                            "telemetry",
+                            format!(
+                                "telemetry emit failed ({e}) — the UI is stale until it recovers"
+                            ),
+                        );
+                    }
+                } else {
+                    emit_failed = false;
+                }
             }
 
             // Housekeeping that doesn't need to reach the wire every tick:
@@ -505,7 +543,13 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
 
             std::thread::sleep(poll);
         }
-    });
+    }) {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Error,
+            "telemetry",
+            format!("telemetry thread failed to spawn ({e}) — live stats will be absent"),
+        );
+    }
 }
 
 #[cfg(test)]

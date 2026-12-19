@@ -169,8 +169,10 @@ fn scene_name_collision(a: &App, name: &str) -> Option<String> {
             "A scene named \"{}\" already exists — \"{}\" would replace it. Pick a different name.",
             existing.name, name
         )),
-        Err(_) => Some(format!(
-            "A scene file for \"{}\" already exists but can't be read — pick a different name.",
+        // Surface the load failure instead of dropping it, so the toast (and
+        // the error log, via notify) says WHY the file can't be read.
+        Err(e) => Some(format!(
+            "A scene file for \"{}\" already exists but can't be read ({e:#}) — pick a different name.",
             name
         )),
     }

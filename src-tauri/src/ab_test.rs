@@ -150,9 +150,29 @@ impl AbTestStore {
         (tests, failed)
     }
 
+    /// Like [`Self::load`], but tells the failures apart: `Ok(None)` means
+    /// there is no session (folder or `ab.json` absent — deleted or never
+    /// created), `Err(_)` means the session exists but its `ab.json` can't
+    /// be read or parsed (a crash mid-write before `save` used
+    /// [`write_atomic`], or a hand-edited file). Callers that would report
+    /// "doesn't exist" use this so corruption isn't misreported as absence.
+    pub fn load_result(&self, id: &str) -> Result<Option<AbTest>, String> {
+        let dir = self
+            .test_dir(id)
+            .map_err(|e| format!("A/B session {id} can't be located: {e:#}"))?;
+        let path = dir.join("ab.json");
+        if !path.exists() {
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("A/B session {id}'s ab.json can't be read: {e}"))?;
+        serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| format!("A/B session {id}'s ab.json is corrupt: {e}"))
+    }
+
     pub fn load(&self, id: &str) -> Option<AbTest> {
-        let text = std::fs::read_to_string(self.test_dir(id).ok()?.join("ab.json")).ok()?;
-        serde_json::from_str(&text).ok()
+        self.load_result(id).ok().flatten()
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {
@@ -977,6 +997,42 @@ mod tests {
         assert_eq!(loaded.arms.len(), 2);
         store.delete(&test.id).unwrap();
         assert!(store.list().is_empty());
+        assert!(store.load(&test.id).is_none());
+    }
+
+    /// `load_result` must tell "no session" (`Ok(None)`) apart from "the
+    /// session exists but its `ab.json` is unreadable" (`Err`). Before it,
+    /// both looked like `load`'s `None` and callers reported a corrupt
+    /// session as if it had been deleted.
+    #[test]
+    fn load_result_tells_a_missing_session_apart_from_a_corrupt_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AbTestStore::new(dir.path().to_path_buf());
+
+        // Missing: nothing was ever saved under this id.
+        assert!(
+            store
+                .load_result("2026-12-19_120000_nope")
+                .unwrap()
+                .is_none()
+        );
+
+        // Corrupt: a saved session whose `ab.json` is truncated.
+        let test = session(AbAxis::Custom);
+        store.save(&test).unwrap();
+        std::fs::write(
+            dir.path().join(&test.id).join("ab.json"),
+            r#"{"id":"2026-12-17_12"#,
+        )
+        .unwrap();
+        let err = store.load_result(&test.id).unwrap_err();
+        assert!(
+            err.contains("corrupt"),
+            "expected a corruption report, got: {err}"
+        );
+
+        // The old `load` still collapses both into None — callers that only
+        // need the session use it; callers that report use `load_result`.
         assert!(store.load(&test.id).is_none());
     }
 

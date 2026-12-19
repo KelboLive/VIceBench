@@ -437,6 +437,22 @@ export function Dashboard(): ReactElement | null {
                 ? `Close ${runnerValue} — ViceBench will relaunch ${relaunchLayerName} for "${sceneName ?? 'the scene'}" as soon as it exits.`
                 : `Relaunching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}
             </div>
+            {/* Escape hatch: a relaunch that never attaches (failed or
+                abandoned launch) would otherwise wedge the app until restart.
+                Hidden while a suite is active — the suite row's Cancel Suite
+                covers the same ground and owns the suite's relaunch too. */}
+            {!suite.active && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => {
+                  void run(() => api.cancelRelaunch());
+                }}
+              >
+                Cancel
+              </button>
+            )}
           </div>
         )}
 

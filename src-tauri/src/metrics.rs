@@ -183,6 +183,15 @@ pub struct Monitor {
     /// it exactly once instead of every sample silently carrying 0.0 VRAM.
     /// Cleared when a later [`Self::set_vram_adapter`] opens successfully.
     vram_unavailable: bool,
+    /// Edge-trigger latch for the error log: `true` once a per-tick VRAM
+    /// *poll* failure has been recorded, so a persistently failing poll
+    /// doesn't log every tick. Cleared on the next successful poll.
+    vram_poll_failed: bool,
+    /// Edge-trigger latch for the error log: `true` once a PresentMon start
+    /// failure has been recorded for this attach, so the per-tick retry
+    /// doesn't log every tick. Cleared when the target process detaches,
+    /// so the next attach can log again.
+    presentmon_start_logged: bool,
     start: std::time::Instant,
     min_interval: std::time::Duration,
     last_sample_at: std::time::Instant,
@@ -196,6 +205,8 @@ impl Monitor {
             process: ProcessWatch::new(exe_name),
             system: SystemWatch::new(),
             vram_unavailable: vram.is_none(),
+            vram_poll_failed: false,
+            presentmon_start_logged: false,
             vram,
             frame_source: None,
             presentmon_exe: None,
@@ -320,12 +331,29 @@ impl Monitor {
         let Some(pid) = self.process.pid() else {
             return;
         };
-        if let Some(exe) = &self.presentmon_exe
-            && let Ok(session) =
-                PresentMonSession::start(exe, &self.presentmon_command_template, pid)
-        {
-            self.frame_source = Some(FrameSource::PresentMon(session));
-            return;
+        if let Some(exe) = &self.presentmon_exe {
+            match PresentMonSession::start(exe, &self.presentmon_command_template, pid) {
+                Ok(session) => {
+                    self.frame_source = Some(FrameSource::PresentMon(session));
+                    return;
+                }
+                Err(e) => {
+                    // Degraded but usable: the caption fallback below still
+                    // gives frame timing. Log once per attach (the retry is
+                    // per-tick while no source sticks), so the export shows
+                    // why a run fell back to captions.
+                    if !self.presentmon_start_logged {
+                        self.presentmon_start_logged = true;
+                        crate::error_log::record(
+                            crate::error_log::LogLevel::Warn,
+                            "metrics",
+                            format!(
+                                "PresentMon failed to start ({e}) — falling back to window-caption frame timing"
+                            ),
+                        );
+                    }
+                }
+            }
         }
         if let Some(hwnd) = window_util::find_window_for_pid(pid) {
             self.frame_source = Some(FrameSource::Caption { hwnd });
@@ -344,16 +372,32 @@ impl Monitor {
 
         let Some(process_sample) = self.process.poll() else {
             self.frame_source = None;
+            self.presentmon_start_logged = false;
             return Vec::new();
         };
         self.ensure_frame_source();
         let system_sample = self.system.poll();
-        let vram_mb = self
-            .vram
-            .as_ref()
-            .and_then(|v| v.poll().ok())
-            .map(|v| v.used_mb)
-            .unwrap_or(0.0);
+        // A poll failure degrades this tick's VRAM to 0.0 (and the run
+        // record's VRAM fields with it). Log the transition into failure
+        // only — a persistently failing poll would otherwise log every tick.
+        let vram_mb = match self.vram.as_ref().map(|v| v.poll()) {
+            Some(Ok(v)) => {
+                self.vram_poll_failed = false;
+                v.used_mb
+            }
+            Some(Err(e)) => {
+                if !self.vram_poll_failed {
+                    self.vram_poll_failed = true;
+                    crate::error_log::record(
+                        crate::error_log::LogLevel::Warn,
+                        "metrics",
+                        format!("VRAM poll failed ({e}) — samples carry 0.0 MB until it recovers"),
+                    );
+                }
+                0.0
+            }
+            None => 0.0,
+        };
         let t_ms = self.start.elapsed().as_millis() as u64;
 
         let mut rows = Vec::new();
@@ -478,6 +522,47 @@ mod tests {
         let monitor = Monitor::new("vicebench-test.exe", "test");
         force_vram_open_failure_for_test(false);
         assert!(monitor.vram_unavailable());
+    }
+
+    /// A PresentMon start failure must reach the error log — before this it
+    /// was swallowed by the caption fallback, leaving no way to see why a run
+    /// used caption timing. The per-attach latch keeps the log at one entry
+    /// even though the source retry is per-tick.
+    #[test]
+    fn a_presentmon_start_failure_is_logged_once_per_attach() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let _guard = crate::error_log::isolate_for_test(&dir);
+
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        // An exe that doesn't exist: the start fails deterministically.
+        monitor.set_presentmon(
+            Some(dir.path().join("no-such-presentmon.exe")),
+            String::new(),
+        );
+        monitor.set_attached_for_test(true);
+
+        // First poll: the start fails and is recorded. (The test process has
+        // no window, so the caption fallback doesn't stick either — the
+        // retry path is what the second poll exercises.)
+        monitor.poll();
+        let log = std::fs::read_to_string(dir.path().join("vicebench-error-log.txt"))
+            .expect("the record must have landed");
+        assert!(
+            log.contains("PresentMon failed to start"),
+            "unexpected log: {log}"
+        );
+
+        // Second poll past the throttle: the retry still fails, but the latch
+        // keeps the log at one entry.
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        monitor.poll();
+        let log = std::fs::read_to_string(dir.path().join("vicebench-error-log.txt"))
+            .expect("the log file must exist");
+        assert_eq!(
+            log.matches("PresentMon failed to start").count(),
+            1,
+            "the failure must be logged once per attach, not per tick: {log}"
+        );
     }
 
     /// Nothing to judge against yet: the first frame never hitches.

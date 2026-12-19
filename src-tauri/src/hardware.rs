@@ -33,11 +33,35 @@ pub fn probe(adapter_index: u32) -> HardwareInfo {
         System::os_version().unwrap_or_default()
     );
 
-    let (gpu_name, gpu_vram_total_mb) = dxgi_vram::list_adapters()
-        .ok()
-        .and_then(|adapters| adapters.into_iter().find(|a| a.index == adapter_index))
-        .map(|a| (a.name, a.dedicated_vram_mb))
-        .unwrap_or_else(|| ("unknown GPU".into(), 0.0));
+    // DXGI enumeration is best-effort (a headless/RDP session can lack it),
+    // but "unknown GPU" on every record is a silent gap — log why, so the
+    // export can tell a missing GPU from a genuinely unknown one.
+    let (gpu_name, gpu_vram_total_mb) = match dxgi_vram::list_adapters() {
+        Ok(adapters) => {
+            let count = adapters.len();
+            match adapters.into_iter().find(|a| a.index == adapter_index) {
+                Some(a) => (a.name, a.dedicated_vram_mb),
+                None => {
+                    crate::error_log::record(
+                        crate::error_log::LogLevel::Warn,
+                        "hardware",
+                        format!(
+                            "adapter index {adapter_index} isn't among the {count} DXGI adapters — recording \"unknown GPU\""
+                        ),
+                    );
+                    ("unknown GPU".into(), 0.0)
+                }
+            }
+        }
+        Err(e) => {
+            crate::error_log::record(
+                crate::error_log::LogLevel::Warn,
+                "hardware",
+                format!("GPU adapter enumeration failed ({e:#}) — recording \"unknown GPU\""),
+            );
+            ("unknown GPU".into(), 0.0)
+        }
+    };
 
     HardwareInfo {
         cpu_name,
@@ -48,5 +72,28 @@ pub fn probe(adapter_index: u32) -> HardwareInfo {
         gpu_name,
         gpu_vram_total_mb,
         tool_version: env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::probe;
+
+    /// A GPU that can't be identified must say so in the error log, not just
+    /// stamp "unknown GPU" on every record with no explanation. Index 999 is
+    /// never a real adapter, so the record happens whether DXGI enumeration
+    /// works (the index isn't among the adapters) or fails (enumeration
+    /// failed) — both branches log, and both name the fallback.
+    #[test]
+    fn probing_an_unknown_adapter_logs_why() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let _guard = crate::error_log::isolate_for_test(&dir);
+
+        let info = probe(999);
+        assert_eq!(info.gpu_name, "unknown GPU");
+
+        let log = std::fs::read_to_string(dir.path().join("vicebench-error-log.txt"))
+            .expect("the record must have landed");
+        assert!(log.contains("unknown GPU"), "unexpected log: {log}");
     }
 }
