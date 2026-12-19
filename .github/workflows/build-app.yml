@@ -235,7 +235,11 @@ jobs:
       #   continue-on-error: true
 
       - name: Install tauri-cli
-        run: cargo install tauri-cli --version "^2" --locked
+        # Pinned to the exact tauri-cli release that pairs with the locked tauri
+        # crate (Cargo.lock pins tauri 2.13.1), so the bundler can't silently
+        # drift to a different 2.x between runs the way `^2` allowed. Bump this
+        # in lockstep with the tauri crate whenever you bump it.
+        run: cargo install tauri-cli --version "=2.13.1" --locked
 
       - name: Build (Tauri app + bundle)
         working-directory: src-tauri
