@@ -193,6 +193,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             starting_checkpoint: String::new(),
             requires_mods: vec![],
             category: String::new(),
+            content_hash_cache: Default::default(),
         },
     ));
     let err = match delete_scene_inner(&app, 0) {
@@ -1704,5 +1705,55 @@ fn capture_vehicle_releases_the_lock_during_the_file_read() {
             .unwrap()
             .vehicle_model_key,
         Some(424242)
+    );
+}
+
+// ── Scene content hash: cached, not recomputed every snapshot ────────────
+
+/// Regression for `Macro::content_hash`'s memoization. `commands.rs`'s
+/// `snapshot()` calls it for every scene on every single command dispatch
+/// (A/B fairness and the Compare view read it) — before the fix that was a
+/// fresh blake3 hash of the whole event list every time, unbounded in a
+/// scene's event count, paid by the majority of the command surface instead
+/// of just the handful of places that actually need a fresh hash.
+///
+/// Proven here the same way the `ab_tests` cache regression above desyncs its
+/// cache from its source: seed a scene's `content_hash_cache` directly with a
+/// value that does NOT match its actual events, then ask for a fresh
+/// `AppState`. A live recompute would report the real hash of the (single,
+/// trivial) event; the cache being honored instead means the stale seeded
+/// value comes back unchanged.
+#[test]
+fn snapshot_reads_scene_content_hash_from_the_cache_not_a_recompute() {
+    let app = hermetic_app();
+    let scene = crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        duration_ms: 1000,
+        events: vec![crate::input_macro::TimedEvent {
+            t_ms: 0,
+            kind: serde_json::from_str(r#"{"KeyDown":"w"}"#).unwrap(),
+        }],
+        ..Default::default()
+    };
+    // Desync: seed the cache with a value its one real event could never hash
+    // to, so a live recompute and a cache read are unmistakably distinguishable.
+    scene
+        .content_hash_cache
+        .set("deliberately-stale-cached-hash".to_string())
+        .unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard
+            .scenes
+            .push((std::path::PathBuf::from("scene.vmacro.json"), scene));
+    }
+
+    let state = get_state_inner(&app).unwrap();
+
+    assert_eq!(
+        state.scenes[0].content_hash, "deliberately-stale-cached-hash",
+        "snapshot must read the memoized hash, not recompute it fresh — a \
+         live recompute would have overwritten the deliberately wrong seeded \
+         value with the event's real hash"
     );
 }

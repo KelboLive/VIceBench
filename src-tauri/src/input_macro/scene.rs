@@ -234,6 +234,16 @@ pub struct Macro {
     /// (GPU-heavy)". Purely for display/grouping in Scenes and History;
     /// nothing parses it.
     pub category: String,
+    /// Memoizes [`Self::content_hash`] — `commands.rs`'s `snapshot()` calls
+    /// it for every scene on every single command dispatch (A/B fairness and
+    /// the Compare view read it), so recomputing the blake3 hash of the
+    /// whole event list each time is wasted work the moment a scene is more
+    /// than trivially long. Never serialized: a freshly loaded/constructed
+    /// `Macro` always starts with this empty, and nothing mutates `events`
+    /// in place on an existing instance (every edit path builds a fresh
+    /// `Macro`), so there's no staleness to invalidate.
+    #[serde(skip)]
+    pub content_hash_cache: std::cell::OnceCell<String>,
 }
 
 impl Macro {
@@ -246,20 +256,24 @@ impl Macro {
     /// claiming the same scene name didn't actually replay the same
     /// input, rather than silently treating them as comparable.
     pub fn content_hash(&self) -> String {
-        // Hash a compact, deterministic encoding of just the timed
-        // events — not the whole struct via serde_json, since field
-        // order there isn't guaranteed stable across serde/serde_json
-        // versions, and not including name/category/metadata, which are
-        // allowed to differ (a renamed copy of the same recording should
-        // still hash identically).
-        let mut hasher = blake3::Hasher::new();
-        for event in &self.events {
-            hasher.update(&event.t_ms.to_le_bytes());
-            let kind_bytes = format!("{:?}", event.kind);
-            hasher.update(&(kind_bytes.len() as u32).to_le_bytes());
-            hasher.update(kind_bytes.as_bytes());
-        }
-        hasher.finalize().to_hex().to_string()
+        self.content_hash_cache
+            .get_or_init(|| {
+                // Hash a compact, deterministic encoding of just the timed
+                // events — not the whole struct via serde_json, since field
+                // order there isn't guaranteed stable across serde/serde_json
+                // versions, and not including name/category/metadata, which are
+                // allowed to differ (a renamed copy of the same recording should
+                // still hash identically).
+                let mut hasher = blake3::Hasher::new();
+                for event in &self.events {
+                    hasher.update(&event.t_ms.to_le_bytes());
+                    let kind_bytes = format!("{:?}", event.kind);
+                    hasher.update(&(kind_bytes.len() as u32).to_le_bytes());
+                    hasher.update(kind_bytes.as_bytes());
+                }
+                hasher.finalize().to_hex().to_string()
+            })
+            .clone()
     }
 
     /// The layer this scene was recorded on, if it carries one: [`Self::created_on`]
