@@ -1,12 +1,20 @@
 /**
- * Pure-logic tests for the HUD's tileRender helper: how each overlay tile
- * renders from the latest telemetry snapshot and run status. Fixtures mirror
- * the lib/api wire types.
+ * Pure-logic tests for the HUD's helpers: how each overlay tile renders from
+ * the latest telemetry snapshot and run status, plus the frametime-graph
+ * math (stutter threshold + bar geometry). Fixtures mirror the lib/api wire
+ * types.
  */
 import { describe, expect, it } from 'vitest';
 
 import type { RunStatus, Snapshot } from './lib/api';
-import { DEFAULT_HUD, HUD_BASE_HEIGHT, HUD_BASE_WIDTH, tileRender } from './hud';
+import {
+  DEFAULT_HUD,
+  HUD_BASE_HEIGHT,
+  HUD_BASE_WIDTH,
+  frametimeBars,
+  stutterThreshold,
+  tileRender,
+} from './hud';
 
 function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -43,8 +51,8 @@ describe('hand-mirrored HUD constants — backend parity guard', () => {
   // requires a mirror update, update both sides deliberately and update these
   // pins in the same review — an unreviewed change to the mirror fails here.
   it('HUD_BASE_WIDTH / HUD_BASE_HEIGHT match commands.rs', () => {
-    expect(HUD_BASE_WIDTH).toBe(220);
-    expect(HUD_BASE_HEIGHT).toBe(228);
+    expect(HUD_BASE_WIDTH).toBe(232);
+    expect(HUD_BASE_HEIGHT).toBe(312);
   });
 
   it('DEFAULT_HUD matches HudConfig::default() in hud_config.rs', () => {
@@ -115,5 +123,60 @@ describe('tileRender Hitches tone', () => {
       value: '42',
       tone: 'warn',
     });
+  });
+});
+
+describe('stutterThreshold', () => {
+  it('flags nothing until there are at least 3 samples', () => {
+    expect(stutterThreshold([])).toBe(Number.POSITIVE_INFINITY);
+    expect(stutterThreshold([10])).toBe(Number.POSITIVE_INFINITY);
+    expect(stutterThreshold([10, 10])).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('a flat window has zero spread — the threshold equals the mean', () => {
+    expect(stutterThreshold([10, 10, 10, 10])).toBe(10);
+  });
+
+  it('is mean + 2σ: a lone 30 ms spike among 10 ms frames is flagged', () => {
+    // mean 12, σ 6 → threshold 24: the 30 ms frame exceeds it, 10 ms frames do not.
+    expect(stutterThreshold([10, 10, 10, 10, 10, 10, 10, 10, 10, 30])).toBeCloseTo(24, 6);
+  });
+});
+
+describe('frametimeBars', () => {
+  it('an empty window produces no bars', () => {
+    expect(frametimeBars([], 200, 56)).toEqual([]);
+  });
+
+  it('one bar per sample, ordered left to right, filling the view height', () => {
+    const bars = frametimeBars([10, 12, 11, 13], 200, 56);
+    expect(bars).toHaveLength(4);
+    for (let i = 1; i < bars.length; i++) {
+      expect(bars[i].x).toBeGreaterThan(bars[i - 1].x);
+    }
+    for (const b of bars) {
+      expect(b.w).toBeGreaterThan(0);
+      expect(b.y).toBeGreaterThanOrEqual(0);
+      expect(b.h).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.h).toBeCloseTo(56, 6);
+    }
+  });
+
+  it('a frame at 2.5× the median fills the graph; bigger spikes clamp to the top', () => {
+    // median 10 → maxMs 25: the 25 ms bar reaches y=0; a 100 ms spike clamps there too.
+    const bars = frametimeBars([10, 10, 25], 200, 56);
+    expect(bars[2].y).toBeCloseTo(0, 6);
+    expect(bars[2].h).toBeCloseTo(56, 6);
+    expect(bars[0].h).toBeCloseTo((10 / 25) * 56, 6);
+    const clamped = frametimeBars([10, 10, 100], 200, 56);
+    expect(clamped[2].y).toBeCloseTo(0, 6);
+  });
+
+  it('bars above the stutter threshold are flagged, the rest are not', () => {
+    // mean 12, σ 6 → threshold 24: only the 30 ms frame is a stutter.
+    const bars = frametimeBars([10, 10, 10, 10, 10, 10, 10, 10, 10, 30], 200, 56);
+    expect(bars.filter((b) => b.stutter)).toHaveLength(1);
+    expect(bars[9].stutter).toBe(true);
+    expect(bars[0].stutter).toBe(false);
   });
 });

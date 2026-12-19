@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -19,8 +19,8 @@ import './hud.css'
  * CSS-scaled to match, so the two stay in lockstep. Exported and pinned by
  * hud.test.ts: these are a hand-mirrored copy of backend constants, so any
  * change here must be deliberate and reviewed on both sides. */
-export const HUD_BASE_WIDTH = 220
-export const HUD_BASE_HEIGHT = 228
+export const HUD_BASE_WIDTH = 232
+export const HUD_BASE_HEIGHT = 312
 
 /** Fallback appearance used until the first config lands (a fresh config or
  * a `hud-config` event). Mirrors `HudConfig::default()` in hud_config.rs —
@@ -38,6 +38,16 @@ export const DEFAULT_HUD: HudConfig = {
     { id: 'Hitches', visible: true },
   ],
 }
+
+/** How many frametime samples the hero graph keeps. The backend's metrics pump
+ * runs at 10 Hz, so 60 samples is a ~6 s window of recent frames. */
+const FRAME_GRAPH_LEN = 60
+
+/** SVG user-space size of the frametime graph. The <svg> stretches to the
+ * card width (preserveAspectRatio="none"), so these are just the coordinate
+ * system the bars are computed in. */
+const GRAPH_VIEW_W = 200
+const GRAPH_VIEW_H = 56
 
 /** How each tile is rendered from the latest snapshot / run status. The
  * labels mirror the App-settings tile metadata (HUD_TILE_META). */
@@ -66,6 +76,56 @@ export function tileRender(id: HudTileId, latest: Snapshot | null, run: RunStatu
   }
 }
 
+/** Stutter threshold for the frametime graph: the window mean plus two
+ * standard deviations, so only frames genuinely ≥2σ slower than the recent
+ * norm are flagged. Returns +∞ until there's enough data to judge (<3
+ * samples), which flags nothing. Exported and pinned by hud.test.ts. */
+export function stutterThreshold(samples: number[]): number {
+  if (samples.length < 3) return Number.POSITIVE_INFINITY
+  const mean = samples.reduce((sum, v) => sum + v, 0) / samples.length
+  const variance = samples.reduce((sum, v) => sum + (v - mean) ** 2, 0) / samples.length
+  return mean + 2 * Math.sqrt(variance)
+}
+
+export interface FrametimeBar {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** True when this frame is slower than the stutter threshold. */
+  stutter: boolean
+}
+
+/** Maps a rolling frametime window onto SVG bar geometry. The vertical scale
+ * anchors on the median (a frame at 2.5× the median fills the graph) so a
+ * single huge spike can't squash everything else; bars above the stutter
+ * threshold are flagged to render in warn-orange. Exported and pinned by
+ * hud.test.ts. */
+export function frametimeBars(samples: number[], viewW: number, viewH: number): FrametimeBar[] {
+  if (samples.length === 0) return []
+  const threshold = stutterThreshold(samples)
+  const sorted = [...samples].sort((a, b) => a - b)
+  const median = sorted[Math.floor(sorted.length / 2)]
+  const maxMs = Math.max(median * 2.5, 1)
+  const n = samples.length
+  const slot = viewW / n
+  const bw = Math.max(1, slot - Math.min(1, slot * 0.25))
+  const yOf = (v: number) => {
+    const clamped = Math.min(Math.max(v, 0), maxMs)
+    return viewH - (clamped / maxMs) * viewH
+  }
+  return samples.map((v, i) => {
+    const y = yOf(v)
+    return {
+      x: i * slot + (slot - bw) / 2,
+      y,
+      w: bw,
+      h: viewH - y,
+      stutter: v > threshold,
+    }
+  })
+}
+
 function Hud() {
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null)
   // Seed for the attached flag before the first telemetry batch lands (the
@@ -75,6 +135,11 @@ function Hud() {
   // persisted config on mount and updated live by the "hud-config" event the
   // backend emits when app settings are saved while this window is open.
   const [hud, setHud] = useState<HudConfig>(DEFAULT_HUD)
+  // Rolling frametime window for the hero graph, accumulated from each batch's
+  // `new_samples`. Reset when the run changes (new scene, or sample_count goes
+  // backwards = a fresh run) or when idle, so a new benchmark starts clean.
+  const [frames, setFrames] = useState<number[]>([])
+  const runKeyRef = useRef<{ scene: string; count: number } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -83,7 +148,26 @@ function Hud() {
     let unlistenHudConfig: (() => void) | undefined
 
     listen<Telemetry>('telemetry', (event) => {
-      if (!cancelled) setTelemetry(event.payload)
+      const t = event.payload
+      if (cancelled) return
+      setTelemetry(t)
+
+      const run = t.run
+      if (run === null) {
+        // Idle: drop the frametime window so the next run starts fresh.
+        runKeyRef.current = null
+        setFrames((prev) => (prev.length === 0 ? prev : []))
+        return
+      }
+      const key = runKeyRef.current
+      const freshRun =
+        key === null || key.scene !== run.scene_name || run.sample_count < key.count
+      runKeyRef.current = { scene: run.scene_name, count: run.sample_count }
+      setFrames((prev) => {
+        const base = freshRun ? [] : prev
+        const next = base.concat(t.new_samples.map((s) => s.frame_ms))
+        return next.length > FRAME_GRAPH_LEN ? next.slice(next.length - FRAME_GRAPH_LEN) : next
+      })
     }).then((fn) => {
       // If the component already unmounted before the listener registered,
       // tear it down immediately so we never leak it.
@@ -168,6 +252,11 @@ function Hud() {
   const scale = Math.min(2, Math.max(0.5, hud.scale))
   const opacity = Math.min(1, Math.max(0.2, hud.opacity))
   const visibleTiles = hud.tiles.filter((t) => t.visible)
+  // FPS is the hero headline, not a grid row — the grid shows the remaining
+  // tiles. The hero number itself honours the FPS tile's visibility toggle.
+  const fpsVisible = visibleTiles.some((t) => t.id === 'Fps')
+  const gridTiles = visibleTiles.filter((t) => t.id !== 'Fps')
+  const bars = frametimeBars(frames, GRAPH_VIEW_W, GRAPH_VIEW_H)
 
   return (
     <div
@@ -197,10 +286,46 @@ function Hud() {
         </div>
       ) : (
         <div className="hud-run">
-          <div className="hud-scene">{run.scene_name}</div>
+          <div className="hud-status">
+            <span className="hud-dot" aria-hidden="true" />
+            <span className="hud-scene">{run.scene_name}</span>
+          </div>
+
+          <div className="hud-hero">
+            {fpsVisible && (
+              <div className="hud-fps-line">
+                <span className="hud-fps-num">{(latest?.fps ?? 0).toFixed(1)}</span>
+                <span className="hud-fps-unit">fps</span>
+              </div>
+            )}
+            <div className="hud-graph">
+              <svg
+                className="hud-graph-svg"
+                viewBox={`0 0 ${GRAPH_VIEW_W} ${GRAPH_VIEW_H}`}
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                {bars.map((b, i) => (
+                  <rect
+                    key={i}
+                    x={b.x}
+                    y={b.y}
+                    width={b.w}
+                    height={b.h}
+                    rx={0.8}
+                    className={b.stutter ? 'hud-bar hud-bar-stutter' : 'hud-bar'}
+                  />
+                ))}
+              </svg>
+              <div className="hud-graph-cap">
+                <span>frametime</span>
+                <span className="hud-graph-cap-stutter">stutter</span>
+              </div>
+            </div>
+          </div>
 
           <div className="hud-grid">
-            {visibleTiles.flatMap((tile) => {
+            {gridTiles.flatMap((tile) => {
               const t = tileRender(tile.id, latest, run)
               return [
                 <span key={`${tile.id}-label`} className="hud-label">{t.label}</span>,

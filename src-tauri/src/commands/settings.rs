@@ -117,8 +117,8 @@ pub async fn toggle_hud(handle: AppHandle) -> Result<AppState, String> {
                 tauri::WebviewUrl::App("hud.html".into()),
             )
             .title("VIceBench — live")
-            // 228 tall: the stat grid grew a sixth row (RAM) alongside FPS /
-            // Frame / CPU / VRAM / Hitches, and the window is fixed-size with
+            // 312 tall: the hero grew a headline FPS number plus a frametime
+            // bar graph above the stat grid, and the window is fixed-size with
             // overflow:hidden, so it needs the extra room to avoid clipping the
             // progress bar. Scaled by the configured factor (see
             // `apply_hud_geometry`).

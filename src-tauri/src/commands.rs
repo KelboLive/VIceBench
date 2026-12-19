@@ -709,8 +709,8 @@ fn snapshot_only(app: &SharedApp) -> Result<AppState, String> {
 /// Base (100% scale) inner size of the HUD window, in logical pixels. The
 /// frontend lays its content out at exactly this size and CSS-scales it by
 /// the configured factor, so the window has to match `base × scale`.
-const HUD_BASE_WIDTH: f64 = 220.0;
-const HUD_BASE_HEIGHT: f64 = 228.0;
+const HUD_BASE_WIDTH: f64 = 232.0;
+const HUD_BASE_HEIGHT: f64 = 312.0;
 /// Gap between the overlay and the screen edge, in logical pixels.
 const HUD_MARGIN: f64 = 16.0;
 

@@ -189,7 +189,7 @@ function TextRow(props: {
 /** The HUD's stat tiles: labels + blurbs for the settings card. The HUD
  * itself renders the same labels (see hud.tsx). */
 const HUD_TILE_META: Record<HudTileId, { label: string; about: string }> = {
-  Fps: { label: 'FPS', about: 'Frames per second.' },
+  Fps: { label: 'FPS', about: 'The big FPS headline above the frametime graph.' },
   Frame: { label: 'Frame time', about: 'Average frame time in milliseconds.' },
   Cpu: { label: 'CPU', about: "CPU use of 'coming soon'." },
   Vram: { label: 'VRAM', about: 'Video memory used by the selected GPU.' },
@@ -1003,7 +1003,8 @@ export function AppSettings() {
           onInput={v => patch({ hud: { ...draft.hud, scale: v } })}
         />
         <p className="meta-fine" style={{ margin: '10px 0 6px' }}>
-          Stat tiles — shown in this order, top to bottom.
+          Stat tiles — shown in this order, top to bottom. FPS is the headline above the graph,
+          not a grid row.
         </p>
         {draft.hud.tiles.map((tile, i) => {
           const meta = HUD_TILE_META[tile.id];

@@ -4,7 +4,6 @@
 
 :root {
   --hud-bg: #0a0712;       /* near-black violet background */
-  --hud-card: #140d1c;
   --hud-border: #2a1f38;
   --hud-tile: #181022;
   --hud-text: #f4eeff;
@@ -47,13 +46,66 @@ body {
    window is resized to base × scale and this box is CSS-scaled to match, so
    the content always fills the window exactly. */
 .hud {
-  width: 220px;
-  height: 228px;
-  background: var(--hud-bg);
-  padding: 12px;
+  width: 232px;
+  height: 312px;
+  border-radius: 12px;
+  padding: 13px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+  position: relative;
+  overflow: hidden;
+  /* Opaque gradient (no backdrop-filter — that blur is too costly for a live
+     overlay that repaints every frame): at opacity 1 the HUD still reads as a
+     solid card, with the configured window opacity letting the game through. */
+  background: linear-gradient(165deg, #1a1126 0%, var(--hud-bg) 60%);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Soft teal glow washing down from the top edge — purely decorative depth. */
+.hud::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 42%;
+  background: linear-gradient(180deg, rgba(79, 232, 211, 0.08), transparent);
+  pointer-events: none;
+}
+
+/* Animated shimmer border — a seamless traveling glow. The gradient is periodic
+   (transparent at both edges) and the background is 200% wide, so animating
+   background-position from 0% to -200% (exactly one tile width) makes the end
+   frame identical to the start frame — no visible seam or jump on loop. */
+.hud::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  padding: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(79, 232, 211, 0) 0%,
+    rgba(79, 232, 211, 0.6) 30%,
+    rgba(227, 95, 192, 0.6) 50%,
+    rgba(79, 232, 211, 0.6) 70%,
+    rgba(79, 232, 211, 0) 100%
+  );
+  background-size: 200% 100%;
+  background-repeat: repeat;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: hud-shimmer 6s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes hud-shimmer {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
 }
 
 /* ---------- Recording row ---------- */
@@ -86,12 +138,15 @@ body {
   }
 }
 
-/* Reduced motion: the blink is decorative — the dot + "REC" text still carry
-   the recording state, so just hold the row at full opacity. (This file is
+/* Reduced motion: the blink, the live dot pulse and the shimmer border are all
+   decorative — the dot + "REC" text still carry the recording state, and the
+   border still reads as a border — so hold them static. (This file is
    deliberately standalone — globals.css's reduced-motion sweep doesn't reach
    the HUD overlay window — so the gate has to live here.) */
 @media (prefers-reduced-motion: reduce) {
-  .hud-recording {
+  .hud-recording,
+  .hud-dot,
+  .hud::after {
     animation: none;
   }
 }
@@ -123,7 +178,36 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+}
+
+/* Scene row: a pulsing live dot + the scene name. */
+.hud-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hud-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--hud-accent);
+  box-shadow: 0 0 10px var(--hud-accent);
+  animation: hud-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes hud-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
 }
 
 .hud-scene {
@@ -135,6 +219,69 @@ body {
   text-overflow: ellipsis;
 }
 
+/* ---------- Hero: headline FPS + frametime graph ---------- */
+.hud-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hud-fps-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hud-fps-num {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--hud-text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.hud-fps-unit {
+  font-size: 11px;
+  color: var(--hud-muted);
+}
+
+.hud-graph {
+  background: rgba(24, 16, 34, 0.6);
+  border: 1px solid var(--hud-border);
+  border-radius: 7px;
+  padding: 5px 6px 4px;
+}
+
+.hud-graph-svg {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+
+.hud-graph-svg .hud-bar {
+  fill: var(--hud-accent);
+  opacity: 0.75;
+}
+
+.hud-graph-svg .hud-bar-stutter {
+  fill: var(--hud-warn);
+  opacity: 0.95;
+}
+
+.hud-graph-cap {
+  display: flex;
+  justify-content: space-between;
+  font-size: 8.5px;
+  color: var(--hud-muted);
+  padding: 3px 2px 0;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.hud-graph-cap-stutter {
+  color: var(--hud-warn);
+}
+
+/* ---------- Stat grid ---------- */
 .hud-grid {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -183,8 +330,8 @@ body {
 .hud-progress-fill {
   height: 100%;
   border-radius: 3px;
-  background: var(--hud-accent);
-  box-shadow: 0 0 8px rgba(79, 232, 211, 0.55);
+  background: linear-gradient(90deg, var(--hud-accent), #7ef0e0);
+  box-shadow: 0 0 10px rgba(79, 232, 211, 0.7);
   transition: width 0.1s linear;
 }
 
