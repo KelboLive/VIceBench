@@ -488,29 +488,35 @@ pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
-        let Some(dir) = a.config.kerosene_addon_dir.clone() else {
+    let dir = extract(app, |a| a.config.kerosene_addon_dir.clone())?;
+    let Some(dir) = dir else {
+        return mutate(app, |a| {
             a.notify(
                 "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.",
                 MessageKind::Warn,
             );
-            return;
-        };
-        match crate::kerosene_addon_plugin::capture_vehicle(&dir) {
-            Ok(key) => {
-                if let Some(pending) = &mut a.pending_macro {
-                    pending
-                        .scene_state
-                        .get_or_insert_with(Default::default)
-                        .vehicle_model_key = Some(key);
-                }
-                a.notify("Vehicle captured.", MessageKind::Info);
+        });
+    };
+    // `capture_vehicle` is a plain file read (unlike `get_position`/
+    // `get_weapon`, which poll a plugin command/result round-trip up to a
+    // 5s timeout), but it's still real I/O with no reason to hold the shared
+    // lock across it — same extract-then-unlocked-then-mutate split as its
+    // two siblings above, so it stays correct if it ever grows a slower path.
+    let captured = crate::kerosene_addon_plugin::capture_vehicle(&dir);
+    mutate(app, |a| match captured {
+        Ok(key) => {
+            if let Some(pending) = &mut a.pending_macro {
+                pending
+                    .scene_state
+                    .get_or_insert_with(Default::default)
+                    .vehicle_model_key = Some(key);
             }
-            Err(e) => a.notify(
-                format!("Couldn't capture vehicle: {e:#}"),
-                MessageKind::Error,
-            ),
+            a.notify("Vehicle captured.", MessageKind::Info);
         }
+        Err(e) => a.notify(
+            format!("Couldn't capture vehicle: {e:#}"),
+            MessageKind::Error,
+        ),
     })
 }
 

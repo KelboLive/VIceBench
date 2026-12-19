@@ -1096,3 +1096,88 @@ fn create_and_delete_ab_test_refresh_the_cache_from_disk() {
         state.ab_tests
     );
 }
+
+// ── Capture vehicle: lock release across the file read ──────────────────
+
+/// Regression for the `capture_vehicle_inner` lock split. The whole command
+/// used to run inside one `mutate`, holding the shared-state lock across the
+/// `last_spawn.json` read+parse — the same lock-held-over-real-I/O shape as
+/// `delete_run_inner`'s rescan and `save_settings_inner`'s ini write, just on
+/// a file that's normally small and fast. Its two siblings,
+/// `capture_position_inner`/`capture_weapon_inner`, already use the
+/// extract-then-unlocked-then-mutate split; this pins `capture_vehicle_inner`
+/// onto the same pattern. Mirrors those two tests: a poller thread tries to
+/// acquire the lock while the capture runs and counts how often it succeeds.
+///
+/// `last_spawn.json` is padded wide here so the read+parse takes long enough
+/// for a 1ms-interval poller to reliably catch the unlocked window even under
+/// the parallel suite's CPU contention (same reasoning as the 30 MiB
+/// settings.ini / 1000-folder history rescan in the sibling tests). Unlike
+/// those two, there's no natural "operation half-done" marker to gate on —
+/// the whole call is one read-then-apply — so the discriminator is simply
+/// whether the lock was ever observed free at all while the call was in
+/// flight: pre-fix it's held for the entire call (count stays 0), post-fix
+/// it's free during the read (count >= 1).
+#[test]
+fn capture_vehicle_releases_the_lock_during_the_file_read() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let addon_dir = dir.path().to_path_buf();
+    let padding = "x".repeat(60 * 1024 * 1024);
+    let json = format!(r#"{{"vehicle_model_key": 424242, "padding": "{padding}"}}"#);
+    std::fs::write(addon_dir.join("last_spawn.json"), json).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.kerosene_addon_dir = Some(addon_dir);
+        guard.pending_macro = Some(crate::input_macro::Macro::default());
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if app2.try_lock().is_ok() {
+                count2.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let result = capture_vehicle_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    assert!(result.is_ok(), "capture_vehicle_inner should succeed");
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the last_spawn.json read was \
+         in flight — the whole command still runs under one lock hold (the \
+         pre-fix behavior this regression pins)"
+    );
+    let guard = app.lock().unwrap();
+    assert_eq!(
+        guard
+            .pending_macro
+            .as_ref()
+            .unwrap()
+            .scene_state
+            .as_ref()
+            .unwrap()
+            .vehicle_model_key,
+        Some(424242)
+    );
+}
