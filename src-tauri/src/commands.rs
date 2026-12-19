@@ -177,6 +177,13 @@ pub struct SceneRow {
     /// `created_at` nor the file's mtime is available. The frontend slices
     /// the first 10 chars to render a plain date.
     pub recorded_at: Option<String>,
+    /// The layer this scene is pinned to (see
+    /// [`crate::input_macro::Macro::layer`]): `created_on` when present, else
+    /// the picture's layer for legacy scenes. `None` when the scene carries no
+    /// layer info — it runs against the layer in effect, as always. The Scenes
+    /// tab renders it as a pill so the runner can see which layer Start will
+    /// launch for the scene.
+    pub layer: Option<Runner>,
 }
 
 #[derive(Clone, Serialize)]
@@ -398,6 +405,7 @@ fn snapshot(app: &App) -> AppState {
             scene_state: m.scene_state.clone(),
             creator_settings: m.creator_settings.clone(),
             recorded_at: scene_recorded_at(path, m),
+            layer: m.layer(),
         })
         .collect();
 

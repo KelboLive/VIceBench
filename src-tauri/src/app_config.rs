@@ -294,6 +294,25 @@ impl AppConfig {
         }
     }
 
+    /// The install folder of a specific layer, if it's known — independent of
+    /// which layer is in effect. A scene dictates its own layer (see
+    /// [`crate::input_macro::Macro::layer`]), so Start resolves the scene's
+    /// layer's folder here rather than [`Self::active_root`].
+    pub fn root_for(&self, runner: Runner) -> Option<&std::path::Path> {
+        match runner {
+            Runner::Vodka => self.vodka_root.as_deref(),
+            Runner::LarpMoreBetter => self.larp_more_better_root.as_deref(),
+            Runner::LarpCity => self.larp_root.as_deref(),
+        }
+    }
+
+    /// Points a layer's install folder slot at `root`. Used when auto-detection
+    /// finds a layer's folder at run time (see `App::start_benchmark`), so the
+    /// find sticks instead of being re-probed on every start.
+    pub fn set_root(&mut self, runner: Runner, root: PathBuf) {
+        *self.root_slot(runner) = Some(root);
+    }
+
     /// The install folder slot for a given layer, so the three can be
     /// read/written through one place (auto-detection on a runner switch,
     /// say).

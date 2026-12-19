@@ -195,6 +195,11 @@ pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<
             a.notify(collision, MessageKind::Error);
             return;
         }
+        // Record the layer this scene was recorded on, so Start can launch that
+        // same layer for consistency between benchmarks. Captured independently
+        // of the settings picture below — the layer in effect is always known,
+        // even when the best-effort settings capture fails.
+        to_save.created_on = a.config.active_runner();
         // Capture the creator's graphical settings into the scene at save time so
         // a different runner can reproduce this run 1:1 (see `CreatorSettings`).
         // Best effort: a scene saved with no layer in effect carries none, and a

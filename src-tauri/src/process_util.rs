@@ -58,6 +58,13 @@ impl ProcessWatch {
         self.pid.map(|p| p.as_u32())
     }
 
+    /// Test-only seam: the watched executable name, so tests can assert the
+    /// watcher was pointed at a scene layer's exe and restored afterwards.
+    #[cfg(test)]
+    pub(crate) fn exe_name(&self) -> &str {
+        &self.exe_name
+    }
+
     /// True once a process matching the configured executable name has
     /// been found and is still running.
     pub fn is_attached(&self) -> bool {

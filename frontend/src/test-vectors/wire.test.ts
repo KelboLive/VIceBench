@@ -292,6 +292,7 @@ const sceneRowShape: SceneRow = {
   content_hash: '',
   scene_state: sceneStateShape,
   creator_settings: creatorSettingsShape,
+  layer: null,
 };
 
 const templateRowShape: TemplateRow = {
@@ -563,6 +564,10 @@ describe('wire enum tokens — hand-written TS lists vs the vectors', () => {
     expect(captured.runner).toBe('vodka');
     expect(Object.keys(captured.values).sort()).toEqual(['display_mode', 'hdr']);
     expect(captured.registry.kind).toBe('vendored');
+  });
+
+  it('SceneRow.layer: the run-active scene pins the layer it was recorded on', () => {
+    expect(runActive.scenes[0]!.layer).toBe('vodka');
   });
 
   it('WhenRow.kind: now/reset/start all appear in the registry', () => {

@@ -186,6 +186,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             duration_ms: 0,
             events: vec![],
             creator_settings: None,
+            created_on: None,
             scene_state: None,
             starting_checkpoint: String::new(),
             requires_mods: vec![],

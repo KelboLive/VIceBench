@@ -181,6 +181,15 @@ export function Dashboard(): ReactElement | null {
   const runnerValue =
     state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? '—';
   const sceneName = selectedScene?.name ?? null;
+  // The layer the relaunch targets: the selected scene's own layer (what Start
+  // pins to). Falls back to the runner in effect when the scene carries no
+  // layer signal — then the relaunch is the same layer, and the banner reads
+  // "Close VODKA — ViceBench will relaunch VODKA …".
+  const relaunchLayer = selectedScene?.layer ?? null;
+  const relaunchLayerName =
+    relaunchLayer === null
+      ? runnerValue
+      : (state.runner.options.find(o => o.id === relaunchLayer)?.display_name ?? relaunchLayer);
 
   const sceneOptions: DDOption[] = [
     { value: '', label: 'None (Free Drive)' },
@@ -420,13 +429,13 @@ export function Dashboard(): ReactElement | null {
           </div>
         )}
 
-        {/* ── Creator-settings relaunch gap (mirrors the backend toasts) ── */}
+        {/* ── Scene-layer relaunch gap (mirrors the backend toasts) ─────── */}
         {creatorRelaunch !== null && creatorRelaunch !== 'Running' && (
           <div className="banner warn" style={{ marginTop: 12 }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               {creatorRelaunch === 'WaitGameClose'
-                ? `Close ${runnerValue} — ViceBench will relaunch it with the creator's settings for "${sceneName ?? 'the scene'}" as soon as it exits.`
-                : `Relaunching ${runnerValue} with the creator's settings for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}
+                ? `Close ${runnerValue} — ViceBench will relaunch ${relaunchLayerName} for "${sceneName ?? 'the scene'}" as soon as it exits.`
+                : `Relaunching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}
             </div>
           </div>
         )}

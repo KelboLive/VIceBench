@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
 use crate::runner::{Runner, contracts};
 
@@ -32,7 +32,10 @@ pub struct LaunchCommand {
 
 /// Builds the command that starts `runner`'s game from its install folder
 /// `root`. `data_root` is the throwaway copy folder for larp-more-better
-/// (passed as `-DataRoot`); the other layers ignore it.
+/// (passed as `-DataRoot`); the other layers ignore it. A `None` `data_root`
+/// for larp-more-better launches it the way its own launcher does — `launch.ps1`
+/// without `-DataRoot` reads the install's own `data\` — which is what a
+/// scene-dictated run with no settings picture uses.
 pub fn launch_command(
     runner: Runner,
     root: &Path,
@@ -45,16 +48,14 @@ pub fn launch_command(
             cwd: Some(root.to_path_buf()),
         }),
         Runner::LarpMoreBetter => {
-            let Some(data_root) = data_root else {
-                bail!("larp-more-better needs a throwaway -DataRoot copy to launch with");
-            };
-            Ok(powershell_launch(
-                root,
-                vec![
+            let extra = match data_root {
+                Some(data_root) => vec![
                     contracts::DATA_ROOT_ARG.to_string(),
                     data_root.display().to_string(),
                 ],
-            ))
+                None => Vec::new(),
+            };
+            Ok(powershell_launch(root, extra))
         }
         Runner::LarpCity => Ok(powershell_launch(root, Vec::new())),
     }
@@ -189,9 +190,24 @@ mod tests {
     }
 
     #[test]
-    fn larp_more_better_refuses_to_launch_without_a_dataroot_copy() {
-        let err = launch_command(Runner::LarpMoreBetter, Path::new(r"C:\lmb"), None).unwrap_err();
-        assert!(err.to_string().contains("-DataRoot"), "{err}");
+    fn larp_more_better_launches_with_its_own_data_without_a_dataroot_copy() {
+        // A scene-dictated run with no settings picture launches lmb the way its
+        // own launcher does: `launch.ps1` without `-DataRoot`, reading the
+        // install's own `data\`.
+        let root = Path::new(r"C:\lmb");
+        let cmd = launch_command(Runner::LarpMoreBetter, root, None).unwrap();
+        assert_eq!(cmd.program, PathBuf::from("powershell.exe"));
+        assert_eq!(
+            cmd.args,
+            [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                r"C:\lmb\bin\launch.ps1",
+            ]
+        );
+        assert_eq!(cmd.cwd.as_deref(), Some(root));
     }
 
     #[test]

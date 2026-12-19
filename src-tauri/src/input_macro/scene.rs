@@ -195,6 +195,18 @@ pub struct Macro {
     /// `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creator_settings: Option<CreatorSettings>,
+    /// The layer this scene was recorded on, captured at save time so Start
+    /// can launch that same layer for consistency between benchmarks (the
+    /// scene dictates the layer, even when it isn't the active runner pick).
+    /// Recorded independently of [`Self::creator_settings`] — the settings
+    /// capture is best-effort and can fail, but the layer in effect is always
+    /// known. `None` for a scene saved before this field existed, one saved
+    /// with no layer in effect, or an imported scene — the struct-level
+    /// `#[serde(default)]` keeps older `.vmacro.json` scenes loading with it
+    /// `None`. Doesn't change [`Self::content_hash`] (it hashes only the timed
+    /// events), same rule as [`Self::creator_settings`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_on: Option<crate::runner::Runner>,
     /// Captured once via the `vicehook-plugin` companion's "Capture
     /// position" action; `None` for a scene recorded the old way, or one
     /// where the plugin wasn't running at capture time. Doesn't change
@@ -248,6 +260,16 @@ impl Macro {
             hasher.update(kind_bytes.as_bytes());
         }
         hasher.finalize().to_hex().to_string()
+    }
+
+    /// The layer this scene was recorded on, if it carries one: [`Self::created_on`]
+    /// when present, else the layer its [`Self::creator_settings`] picture was
+    /// captured on (scenes saved before `created_on` existed still know their
+    /// layer through the picture). `None` when the scene carries no layer
+    /// signal at all — the caller then falls back to the active runner.
+    pub fn layer(&self) -> Option<crate::runner::Runner> {
+        self.created_on
+            .or_else(|| self.creator_settings.as_ref().map(|c| c.runner))
     }
 
     pub fn save(&self, dir: &std::path::Path) -> Result<()> {
@@ -732,6 +754,105 @@ mod tests {
             plain_hash,
             with_settings.content_hash(),
             "settings are not part of what the recording replays"
+        );
+    }
+
+    /// `created_on` must survive a save/load round-trip intact — Start reads it
+    /// back off disk to launch the layer the scene was recorded on.
+    #[test]
+    fn created_on_round_trip_through_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "Beach Patrol".to_string(),
+            created_on: Some(Runner::LarpCity),
+            ..Macro::default()
+        };
+        scene.save(dir.path()).unwrap();
+
+        let back = Macro::load(&dir.path().join("Beach_Patrol.vmacro.json")).unwrap();
+        assert_eq!(back.created_on, Some(Runner::LarpCity));
+    }
+
+    /// A scene with no layer signal omits `created_on` from the file (so older
+    /// scenes stay byte-identical) and loads back as `None`.
+    #[test]
+    fn a_scene_without_created_on_omits_the_field_and_loads_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "Plain".to_string(),
+            ..Macro::default()
+        };
+        scene.save(dir.path()).unwrap();
+
+        let text = std::fs::read_to_string(dir.path().join("Plain.vmacro.json")).unwrap();
+        assert!(
+            !text.contains("created_on"),
+            "None must be omitted from the file, got: {text}"
+        );
+        let back = Macro::load(&dir.path().join("Plain.vmacro.json")).unwrap();
+        assert!(back.created_on.is_none());
+    }
+
+    /// `layer()` prefers `created_on`, falls back to the picture's layer for
+    /// scenes saved before `created_on` existed, and is `None` with no signal.
+    #[test]
+    fn layer_prefers_created_on_then_falls_back_to_the_picture() {
+        let picture = CreatorSettings {
+            runner: Runner::Vodka,
+            values: BTreeMap::new(),
+            registry: RegistrySource {
+                kind: RegistryKind::Vendored,
+                source_url: None,
+                fetched_at: None,
+            },
+            captured_at: "2026-12-19T10:00:00+00:00".to_string(),
+        };
+
+        // No signal at all.
+        let bare = Macro {
+            name: "Bare".to_string(),
+            ..Macro::default()
+        };
+        assert_eq!(bare.layer(), None);
+
+        // Legacy scene: picture only — its layer comes from the picture.
+        let legacy = Macro {
+            name: "Legacy".to_string(),
+            creator_settings: Some(picture.clone()),
+            ..Macro::default()
+        };
+        assert_eq!(legacy.layer(), Some(Runner::Vodka));
+
+        // created_on wins over the picture's layer.
+        let both = Macro {
+            name: "Both".to_string(),
+            created_on: Some(Runner::LarpCity),
+            creator_settings: Some(picture),
+            ..Macro::default()
+        };
+        assert_eq!(both.layer(), Some(Runner::LarpCity));
+    }
+
+    /// The layer is metadata about where the scene was recorded, not about what
+    /// the recording replays, so it must not change the scene's `content_hash`.
+    #[test]
+    fn created_on_does_not_change_the_content_hash() {
+        let scene = Macro {
+            name: "Beach Patrol".to_string(),
+            events: vec![TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("w".to_string()),
+            }],
+            ..Macro::default()
+        };
+        let plain_hash = scene.content_hash();
+
+        let mut with_layer = scene.clone();
+        with_layer.created_on = Some(Runner::Vodka);
+        assert_eq!(
+            plain_hash,
+            with_layer.content_hash(),
+            "the layer is not part of what the recording replays"
         );
     }
 }

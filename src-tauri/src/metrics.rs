@@ -216,6 +216,20 @@ impl Monitor {
         self.process.set_exe_name(exe_name);
     }
 
+    /// Test-only seam: the watched exe name and caption marker, so tests can
+    /// assert a scene-layer run pointed the watcher at the scene's layer and
+    /// restored the layer in effect afterwards.
+    #[cfg(test)]
+    pub(crate) fn exe_name(&self) -> &str {
+        self.process.exe_name()
+    }
+
+    /// Test-only seam: see [`Self::exe_name`] (caption marker half).
+    #[cfg(test)]
+    pub(crate) fn caption_marker(&self) -> &str {
+        &self.caption_marker
+    }
+
     pub fn set_vram_adapter(&mut self, index: u32) {
         self.vram = try_open_vram(index);
         self.vram_unavailable = self.vram.is_none();

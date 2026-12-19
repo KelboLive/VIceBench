@@ -51,6 +51,7 @@ function makeScene(name: string, startingCheckpoint = 'Checkpoint A'): SceneRow 
     content_hash: 'deadbeef',
     scene_state: null,
     creator_settings: null,
+    layer: null,
   };
 }
 
@@ -264,23 +265,32 @@ describe('Dashboard checkpoint gate', () => {
   });
 });
 
-describe('Dashboard creator relaunch banner', () => {
+describe('Dashboard scene-layer relaunch banner', () => {
   const runnerVodka = {
     pick: null,
     auto: 'vodka' as const,
     options: [{ id: 'vodka' as const, display_name: 'VODKA', blurb: '' }],
   };
+  const runnerCityActive = {
+    pick: null,
+    auto: 'larpcity' as const,
+    options: [
+      { id: 'vodka' as const, display_name: 'VODKA', blurb: '' },
+      { id: 'larpcity' as const, display_name: 'LARPCity', blurb: '' },
+    ],
+  };
 
-  it('asks to close the game while the relaunch waits for exit', async () => {
+  it('asks to close the running game and names the scene layer to relaunch', async () => {
+    // The running game is the layer in effect (LARPCity); the scene pins VODKA.
     await renderDashboard({
       creator_relaunch: 'WaitGameClose',
       selected_scene: 0,
-      scenes: [makeScene('Downtown Cruise')],
-      runner: runnerVodka,
+      scenes: [{ ...makeScene('Downtown Cruise'), layer: 'vodka' }],
+      runner: runnerCityActive,
     });
     expect(
       screen.getByText(
-        "Close VODKA — ViceBench will relaunch it with the creator's settings for \"Downtown Cruise\" as soon as it exits.",
+        'Close LARPCity — ViceBench will relaunch VODKA for "Downtown Cruise" as soon as it exits.',
       ),
     ).toBeInTheDocument();
   });
@@ -289,12 +299,12 @@ describe('Dashboard creator relaunch banner', () => {
     await renderDashboard({
       creator_relaunch: 'WaitAttach',
       selected_scene: 0,
-      scenes: [makeScene('Downtown Cruise')],
+      scenes: [{ ...makeScene('Downtown Cruise'), layer: 'vodka' }],
       runner: runnerVodka,
     });
     expect(
       screen.getByText(
-        "Relaunching VODKA with the creator's settings for \"Downtown Cruise\" — the run starts as soon as the game is detected.",
+        'Relaunching VODKA for "Downtown Cruise" — the run starts as soon as the game is detected.',
       ),
     ).toBeInTheDocument();
   });
@@ -304,12 +314,12 @@ describe('Dashboard creator relaunch banner', () => {
       creator_relaunch: 'Running',
       run: makeRunStatus({ elapsed_s: 5, target_s: 30 }),
     });
-    expect(screen.queryByText(/creator's settings/)).toBeNull();
+    expect(screen.queryByText(/relaunch/i)).toBeNull();
   });
 
   it('is absent when no relaunch is pending', async () => {
     await renderDashboard();
-    expect(screen.queryByText(/creator's settings/)).toBeNull();
+    expect(screen.queryByText(/relaunch/i)).toBeNull();
   });
 });
 

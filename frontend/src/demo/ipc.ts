@@ -380,6 +380,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         content_hash: demoContentHash(name),
         scene_state: demo.pending.scene_state,
         creator_settings: null,
+        // The real backend pins a saved scene to the layer in effect
+        // (`created_on = active_runner()`); the demo mirrors that.
+        layer: RUNNER_INFO.auto,
       });
       demo.pending = null;
       demo.recordingName = '';
@@ -852,6 +855,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           content_hash: 'a'.repeat(64),
           scene_state: null,
           creator_settings: null,
+          layer: RUNNER_INFO.auto,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
       }

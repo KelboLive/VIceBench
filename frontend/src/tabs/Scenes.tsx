@@ -5,12 +5,29 @@
  * markup — only existing globals.css classes, no native <select>.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type AppState, type SceneRow, type SceneState } from '../lib/api';
+import { api, type AppConfig, type AppState, type Runner, type SceneRow, type SceneState } from '../lib/api';
 import { useStore } from '../state';
 import { fmtClock, fmtRecordedDate } from '../lib/format';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { EmptyNote } from '../components/EmptyNote';
+
+/**
+ * The install folder a layer's root slot points at (null when unset) —
+ * mirrors `AppConfig::root_for` on the backend. A scene whose layer isn't
+ * the one in effect needs that folder to relaunch; without it Start is
+ * refused, so the row offers the jump to App settings → Paths instead.
+ */
+function layerRoot(config: AppConfig, runner: Runner): string | null {
+  switch (runner) {
+    case 'vodka':
+      return config.vodka_root;
+    case 'larpmorebetter':
+      return config.larp_more_better_root;
+    case 'larpcity':
+      return config.larp_root;
+  }
+}
 
 /** Number of placeholder density bars per scene row. */
 const DENS_BARS = 26;
@@ -56,7 +73,9 @@ function SceneItem({
   busy,
   renaming,
   renameDraft,
-  creatorLayerName,
+  layerName,
+  needsSetup,
+  onSetup,
   onSelect,
   onDelete,
   onStartRename,
@@ -71,9 +90,14 @@ function SceneItem({
   renaming: boolean;
   /** The inline editor's current draft text. */
   renameDraft: string;
-  /** Display name of the layer the scene's creator settings were captured
-   * on, or null when the scene carries no creator settings. */
-  creatorLayerName: string | null;
+  /** Display name of the layer this scene runs on (what Start pins to), or
+   * null when the scene carries no layer signal. */
+  layerName: string | null;
+  /** The scene's layer isn't the one in effect and its folder isn't set up —
+   * Start would be refused, so offer the jump to App settings → Paths. */
+  needsSetup: boolean;
+  /** Jump to App settings (the layer's folder is set there). */
+  onSetup: () => void;
   onSelect: () => void;
   onDelete: () => void;
   onStartRename: () => void;
@@ -118,7 +142,7 @@ function SceneItem({
           {scene.event_count} events
           {recorded !== null && <> · recorded {recorded}</>}
         </div>
-        {(scene.starting_checkpoint !== '' || scene.requires_mods.length > 0 || creatorLayerName !== null) && (
+        {(scene.starting_checkpoint !== '' || scene.requires_mods.length > 0 || layerName !== null) && (
           <div className="row" style={{ marginTop: 6, gap: 6 }}>
             {scene.starting_checkpoint !== '' && (
               <Pill tone="accent">Starts at: {scene.starting_checkpoint}</Pill>
@@ -126,12 +150,30 @@ function SceneItem({
             {scene.requires_mods.map((m, i) => (
               <Pill key={`${i}:${m}`} tone="warn">Requires {m}</Pill>
             ))}
-            {creatorLayerName !== null && (
+            {layerName !== null &&
+              (needsSetup ? (
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  title={`This scene runs on ${layerName}, which isn't set up here — open App settings → Paths to point ViceBench at your ${layerName} folder.`}
+                  onClick={onSetup}
+                >
+                  Set up {layerName}
+                </button>
+              ) : (
+                <Pill
+                  tone="accent"
+                  title={`Start launches this scene on ${layerName} — the layer it was recorded on.`}
+                >
+                  Runs on {layerName}
+                </Pill>
+              ))}
+            {scene.creator_settings !== null && (
               <Pill
                 tone="accent"
                 title="This scene carries the creator's graphical settings — running it applies them for that run only, then your own settings are restored."
               >
-                Creator settings: {creatorLayerName}
+                Creator settings
               </Pill>
             )}
           </div>
@@ -171,7 +213,7 @@ function SceneItem({
 }
 
 export function Scenes() {
-  const { state, live, applyState, pushToast } = useStore();
+  const { state, live, applyState, pushToast, setTab } = useStore();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
@@ -900,15 +942,19 @@ export function Scenes() {
         <EmptyNote>No scenes yet — record one above.</EmptyNote>
       ) : (
         state.scenes.map((scene, i) => {
-          // Resolve the captured layer's display name once, outside the JSX —
-          // hoisted into a const so the narrowing survives into the lookup
-          // callback (a property access wouldn't).
-          const creator = scene.creator_settings;
-          const creatorLayerName =
-            creator === null
+          // The resolved layer this scene runs on (what Start pins to) and its
+          // display name — hoisted into consts so the narrowing survives into
+          // the lookup callback (a property access wouldn't).
+          const layer = scene.layer;
+          const layerName =
+            layer === null
               ? null
-              : (state.runner.options.find(o => o.id === creator.runner)?.display_name ??
-                creator.runner);
+              : (state.runner.options.find(o => o.id === layer)?.display_name ?? layer);
+          // Start is refused when the scene's layer isn't the one in effect and
+          // that layer's folder isn't set up — offer the jump instead of letting
+          // the user hit the refusal toast.
+          const needsSetup =
+            layer !== null && layer !== state.runner.auto && layerRoot(state.config, layer) === null;
           return (
             <SceneItem
               key={`${i}:${scene.name}`}
@@ -917,7 +963,9 @@ export function Scenes() {
               busy={busy}
               renaming={renamingIndex === i}
               renameDraft={renameDraft}
-              creatorLayerName={creatorLayerName}
+              layerName={layerName}
+              needsSetup={needsSetup}
+              onSetup={() => setTab('app')}
               onSelect={() => {
                 void run(() => api.selectScene(i));
               }}
