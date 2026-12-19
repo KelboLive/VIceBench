@@ -671,13 +671,19 @@ fn save_settings_releases_the_lock_during_the_ini_write() {
 
     let app = hermetic_app();
     // A big existing settings.ini widens the unlocked write window so the
-    // poller reliably observes the lock being free mid-save.
+    // poller reliably observes the lock being free mid-save. `settings_ini::save`
+    // reads the file, preserves every comment line byte-for-byte, and rewrites
+    // the whole thing, so the staged write the poller counts scales with the file
+    // size. The margin is deliberate: the suite runs ~300 tests in parallel, and
+    // a too-narrow window lets the poller thread get starved of CPU and miss it
+    // (a flake, not a real regression). Long lines keep the line count — and the
+    // parse cost — manageable for the same byte budget.
     let dir = tempfile::tempdir().unwrap();
     let ini_path = dir.path().join("settings.ini");
-    let mut content = String::with_capacity(300_000 * 16);
-    for i in 0..300_000u32 {
-        content.push_str("# filler ");
-        content.push_str(&i.to_string());
+    let filler_line = format!("# {}", "0123456789abcdef".repeat(12));
+    let mut content = String::with_capacity(30 * 1024 * 1024);
+    while content.len() < 30 * 1024 * 1024 {
+        content.push_str(&filler_line);
         content.push('\n');
     }
     std::fs::write(&ini_path, content).unwrap();
