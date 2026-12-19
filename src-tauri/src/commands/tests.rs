@@ -485,6 +485,49 @@ fn clear_active_ab_drops_the_tag() {
     assert!(app.lock().unwrap().active_ab.is_none());
 }
 
+#[test]
+fn create_ab_test_reports_a_failed_save_and_pins_no_session() {
+    let app = hermetic_app();
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::from("scene.vmacro.json"),
+        crate::input_macro::Macro {
+            name: "Test Scene".to_string(),
+            ..Default::default()
+        },
+    ));
+    // Point the ab_store at a regular file. `save` does
+    // `create_dir_all(<root>/<id>)`, and an ancestor that is a non-directory
+    // makes that fail on every platform, so the save returns Err. The command
+    // must surface it as Err — not Ok — so the frontend keeps the create draft
+    // instead of resetting it on a "successful" save that never landed.
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("not-a-dir");
+    std::fs::write(&blocker, b"").unwrap();
+    app.lock().unwrap().ab_store = crate::ab_test::AbTestStore::new(blocker);
+
+    let err = match create_ab_test_inner(
+        &app,
+        0,
+        crate::ab_test::AbAxis::Custom,
+        vec![AbArmInput {
+            arm_id: "a".to_string(),
+            label: "A".to_string(),
+        }],
+        "a".to_string(),
+        1,
+        None,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a failed save to report an error, not Ok"),
+    };
+    assert!(
+        err.contains("Couldn't save the A/B session"),
+        "unexpected error: {err}"
+    );
+    // A failed create must not pin an active session either.
+    assert!(app.lock().unwrap().active_ab.is_none());
+}
+
 // ── Pending scene ────────────────────────────────────────────────────────
 
 #[test]

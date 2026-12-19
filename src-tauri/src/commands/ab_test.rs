@@ -98,10 +98,12 @@ pub(crate) fn create_ab_test_inner(
                 arm_id: test.control_arm_id.clone(),
             });
         }
-        Err(e) => guard.notify(
-            format!("Couldn't save the A/B session: {e:#}"),
-            MessageKind::Error,
-        ),
+        // A failed save must reject the invoke, not return Ok: the frontend's
+        // `.then` would otherwise treat it as success and reset the create
+        // form, dropping the user's input they'd want to fix and resubmit.
+        // `run` surfaces this Err as a toast (like `save_app_config`'s refused
+        // path), so no notify here — the error path never reaches the state.
+        Err(e) => return Err(format!("Couldn't save the A/B session: {e:#}")),
     }
     Ok(snapshot(&guard))
 }
