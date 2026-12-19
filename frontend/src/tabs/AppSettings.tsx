@@ -420,10 +420,17 @@ export function AppSettings() {
     ...state.runner.options.map(o => ({ value: o.id, label: o.display_name })),
   ];
 
-  const adapterOptions: DDOption[] =
-    adapters.length > 0
+  // "Auto-detect" (value '') mirrors the runner picker's pattern: picking it
+  // turns `auto_detect_vram_adapter` back on and clears the pinned index back
+  // to 0 ("no explicit choice" — `App::new`'s auto-pick condition), so the
+  // largest-VRAM adapter is probed again at the next launch. Picking any
+  // other adapter turns auto-detect off, same as it always has.
+  const adapterOptions: DDOption[] = [
+    { value: '', label: 'Auto-detect' },
+    ...(adapters.length > 0
       ? adapters.map(a => ({ value: String(a.index), label: `${a.name} (${a.dedicated_vram_mb} MB)` }))
-      : [{ value: String(draft.vram_adapter_index), label: 'Default adapter' }];
+      : [{ value: String(draft.vram_adapter_index), label: 'Default adapter' }]),
+  ];
 
   // The frame source has no setter command — the backend derives it from
   // whether the PresentMon exe is set (metrics.rs `ensure_frame_source`).
@@ -923,16 +930,22 @@ export function AppSettings() {
           <span className="key">GPU for VRAM readings</span>
           <span className="val">
             <Dropdown
-              value={String(draft.vram_adapter_index)}
+              value={draft.auto_detect_vram_adapter ? '' : String(draft.vram_adapter_index)}
               options={adapterOptions}
               ariaLabel="GPU for VRAM readings"
-              onChange={v => patch({ vram_adapter_index: Number(v), auto_detect_vram_adapter: false })}
+              onChange={v =>
+                patch(
+                  v === ''
+                    ? { auto_detect_vram_adapter: true, vram_adapter_index: 0 }
+                    : { vram_adapter_index: Number(v), auto_detect_vram_adapter: false },
+                )
+              }
             />
           </span>
           <span className="about">
             {draft.auto_detect_vram_adapter
-              ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at startup — choosing one here turns that off.'
-              : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts.'}
+              ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at the next launch — choosing one here turns that off.'
+              : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts. Pick "Auto-detect" to turn it back on.'}
           </span>
         </div>
         <TextRow
