@@ -218,6 +218,17 @@ export function AbTest(): ReactElement | null {
       pushToast('Every option needs an id.', 'Warn');
       return;
     }
+    // Duplicate ids are rejected client-side with the backend's exact message
+    // (commands/ab_test.rs: "Option id \"{id}\" is used twice.") — the same
+    // toast the user would get from the round-trip, without the round-trip.
+    const seen = new Set<string>();
+    for (const arm of trimmed) {
+      if (seen.has(arm.arm_id)) {
+        pushToast(`Option id "${arm.arm_id}" is used twice.`, 'Warn');
+        return;
+      }
+      seen.add(arm.arm_id);
+    }
     void run(() =>
       api.createAbTest(
         sceneIndex,

@@ -93,6 +93,27 @@ describe('AbTest create-form reset', () => {
     expect(screen.getByRole('button', { name: 'Pinned scene' })).toHaveTextContent('Pick a scene…');
   });
 
+  it('refuses duplicate option ids client-side, without calling the command', async () => {
+    await renderAbTest();
+
+    // Pick the scene, then duplicate option 2's id onto option 1's ('a').
+    fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Option 2 id' }), { target: { value: 'a' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+    await flush();
+
+    // The client-side check fires the backend's exact message as a warn
+    // toast and never reaches the command.
+    expect(apiMock.createAbTest).not.toHaveBeenCalled();
+    const toast = document.querySelector('.toast.warn');
+    expect(toast).not.toBeNull();
+    expect(toast?.textContent).toBe('Option id "a" is used twice.');
+    // The draft stays in place for a fix.
+    expect(screen.getByRole('textbox', { name: 'Option 2 id' })).toHaveValue('a');
+  });
+
   it('keeps the draft in place when the create command fails', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.createAbTest.mockRejectedValue(new Error('boom'));
