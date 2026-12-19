@@ -65,6 +65,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         plugin_install_in_flight: false,
         build_label: String::new(),
         driver_label: String::new(),
+        driver_label_is_manual: false,
         history: std::sync::Arc::new(Vec::new()),
         ab_tests: Vec::new(),
         ab_tests_unreadable: 0,
@@ -796,6 +797,68 @@ fn set_driver_label_stamps_the_label() {
     let state = set_driver_label_inner(&app, "test-driver".to_string()).unwrap();
     assert_eq!(state.driver_label, "test-driver");
     assert_eq!(app.lock().unwrap().driver_label, "test-driver");
+}
+
+/// `set_driver_label` also marks the label manual, so a later hardware
+/// re-probe (adapter switch) must not clobber it — see
+/// `refresh_hardware_does_not_overwrite_a_manual_driver_label` below.
+#[test]
+fn set_driver_label_marks_the_label_manual() {
+    let app = hermetic_app();
+    set_driver_label_inner(&app, "test-driver".to_string()).unwrap();
+    assert!(app.lock().unwrap().driver_label_is_manual);
+}
+
+// ── Driver label: re-probed on refresh, unless manually overridden ───────
+
+/// Regression: before the fix, `wmi::driver_version_label` was only ever
+/// called once, in `App::new` — a VRAM adapter switch refreshed
+/// `hardware.gpu_name` (and everything else `refresh_hardware_inner` touches)
+/// but never re-probed the driver label, so switching to an adapter with a
+/// different driver left the dashboard showing the old one. Seeding a label
+/// no real WMI driver-version string would ever equal, then calling
+/// `refresh_hardware_inner`, pins that it gets re-probed (overwritten) when
+/// the label is still auto-detected — same discriminator the content-hash
+/// and `ab_tests`-cache regressions use, just checking for a CHANGE instead
+/// of a cache hit.
+#[test]
+fn refresh_hardware_reprobes_the_driver_label_when_auto_detected() {
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.driver_label = "stale-sentinel-driver-version-9999".to_string();
+        guard.driver_label_is_manual = false;
+    }
+
+    refresh_hardware_inner(&app).unwrap();
+
+    assert_ne!(
+        app.lock().unwrap().driver_label,
+        "stale-sentinel-driver-version-9999",
+        "an auto-detected driver label must be re-probed on a hardware \
+         refresh, not left at its stale value (the pre-fix behavior this \
+         regression pins)"
+    );
+}
+
+/// The other half: once `set_driver_label` has stamped a manual label, a
+/// hardware refresh must leave it alone.
+#[test]
+fn refresh_hardware_does_not_overwrite_a_manual_driver_label() {
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.driver_label = "my manual driver label".to_string();
+        guard.driver_label_is_manual = true;
+    }
+
+    refresh_hardware_inner(&app).unwrap();
+
+    assert_eq!(
+        app.lock().unwrap().driver_label,
+        "my manual driver label",
+        "a manually-set driver label must survive a hardware refresh"
+    );
 }
 
 // ── Benchmark duration (clamps + persists) ───────────────────────────────

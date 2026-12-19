@@ -351,6 +351,14 @@ pub struct App {
     /// the automatic git/exe-hash identity, never instead of it.
     pub build_label: String,
     pub driver_label: String,
+    /// `true` once [`crate::commands::set_driver_label`] has stamped a
+    /// user-typed label — from then on a hardware re-probe (adapter switch
+    /// via [`Self::refresh_hardware`]-driven commands, or an App-settings
+    /// save) must leave [`Self::driver_label`] alone instead of overwriting
+    /// the manual value with its own WMI lookup. `false` means the label is
+    /// still auto-detected (the common case, including right after
+    /// [`Self::new`]'s startup probe) and free to refresh.
+    pub driver_label_is_manual: bool,
 
     /// Shared behind an `Arc` so `commands::snapshot`'s `history.clone()`
     /// (run unconditionally on *every* command dispatch, not just
@@ -504,6 +512,7 @@ impl App {
             plugin_install_in_flight: false,
             build_label: String::new(),
             driver_label,
+            driver_label_is_manual: false,
             history,
             ab_tests,
             ab_tests_unreadable,
@@ -1659,6 +1668,7 @@ mod tests {
             plugin_install_in_flight: false,
             build_label: String::new(),
             driver_label: String::new(),
+            driver_label_is_manual: false,
             history: Arc::new(Vec::new()),
             ab_tests: Vec::new(),
             ab_tests_unreadable: 0,

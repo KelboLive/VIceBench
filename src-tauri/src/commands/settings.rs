@@ -457,6 +457,11 @@ pub fn save_app_config(
     }
     // Probe hardware now that the save will proceed — still off the lock.
     let hardware = crate::hardware::probe(vram_adapter_index);
+    // The save may have switched the VRAM adapter, same driver-staleness risk
+    // the dedicated hardware refresh has — re-probe the label too, unlocked
+    // (WMI is a blocking query). Applied below only if the user hasn't typed
+    // their own label (see `driver_label_is_manual`'s doc).
+    let driver_label = crate::wmi::driver_version_label(&hardware.gpu_name);
     let (config, run_store, ini_read) = io.expect("not refused, so the io plan exists");
     // Phase 2 (UNLOCKED): the blocking persist + catalog refresh + ini read.
     let save_result = config.save();
@@ -489,6 +494,9 @@ pub fn save_app_config(
             }
         }
         a.hardware = hardware;
+        if !a.driver_label_is_manual {
+            a.driver_label = driver_label;
+        }
         if warnings.is_empty() {
             a.notify("App settings saved.", MessageKind::Info);
         } else {
