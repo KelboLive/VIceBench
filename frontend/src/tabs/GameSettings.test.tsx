@@ -16,7 +16,14 @@ import { makeAppState } from '../test-fixtures';
 import { GameSettings } from './GameSettings';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn(), registryUpdateStatus: vi.fn(), setSettingPending: vi.fn() },
+  apiMock: {
+    getState: vi.fn(),
+    registryUpdateStatus: vi.fn(),
+    setSettingPending: vi.fn(),
+    checkRegistryUpdate: vi.fn(),
+    applyRegistryUpdate: vi.fn(),
+    discardRegistryUpdate: vi.fn(),
+  },
   listenMock: vi.fn(),
 }));
 
@@ -52,10 +59,23 @@ async function renderGameSettings(overrides?: Partial<AppState>) {
   return result;
 }
 
+/** A button that shoves a fresh `AppState` into the store — stands in for
+ * switching the active runner elsewhere (the Runner card, a config reload). */
+function ApplyStateProbe({ next }: { next: AppState }) {
+  const { applyState } = useStore();
+  return (
+    <button type="button" onClick={() => applyState(next)}>
+      apply-external-state
+    </button>
+  );
+}
+
 const vodkaOption = { id: 'vodka' as const, display_name: 'VODKA', blurb: '' };
+const cityOption = { id: 'larpcity' as const, display_name: 'LARPCity', blurb: '' };
 
 /** A runner pick + a settings.ini path: the only way past the early-return cards. */
-const editorRunner = { pick: null, auto: 'vodka', options: [vodkaOption] };
+const editorRunner = { pick: null, auto: 'vodka' as const, options: [vodkaOption, cityOption] };
+const editorRunnerCity = { pick: null, auto: 'larpcity' as const, options: [vodkaOption, cityOption] };
 
 /** One registry setting so the editor has a row (and a dropdown to drive). */
 const editorSettings = {
@@ -83,6 +103,9 @@ beforeEach(() => {
   apiMock.getState.mockReset();
   apiMock.registryUpdateStatus.mockReset();
   apiMock.setSettingPending.mockReset();
+  apiMock.checkRegistryUpdate.mockReset();
+  apiMock.applyRegistryUpdate.mockReset();
+  apiMock.discardRegistryUpdate.mockReset();
   // The registry status is informational; a neutral status keeps the card quiet.
   apiMock.registryUpdateStatus.mockResolvedValue({
     active: false,
@@ -92,6 +115,86 @@ beforeEach(() => {
   });
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
+});
+
+/** A canned non-empty check result — one added setting. */
+function makeCheck(isEmpty: boolean) {
+  return {
+    source_url: 'https://example.test/settings.rs',
+    fetched_at: '2026-12-19T00:00:00+00:00',
+    setting_count: 1,
+    diff: {
+      added: isEmpty ? [] : [
+        {
+          key: 'ray_tracing',
+          label: 'Ray tracing',
+          about: '',
+          page: 'picture' as const,
+          choices: [],
+          when: { kind: 'now' as const, reason: null },
+          env: null,
+        },
+      ],
+      removed: [],
+      changed: [],
+      renamed_added: [],
+      renamed_removed: [],
+      is_empty: isEmpty,
+    },
+  };
+}
+
+describe('GameSettings runtime registry update', () => {
+  it('shows "Up to date" straight from the wire\'s is_empty, not a recomputed count', async () => {
+    apiMock.checkRegistryUpdate.mockResolvedValue(makeCheck(true));
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    await flush();
+    expect(screen.getByText('Up to date')).toBeInTheDocument();
+    expect(screen.getByText(/No drift/)).toBeInTheDocument();
+  });
+
+  it('Discard clears the backend\'s cached pending check, not just local state', async () => {
+    apiMock.checkRegistryUpdate.mockResolvedValue(makeCheck(false));
+    apiMock.discardRegistryUpdate.mockResolvedValue(
+      makeAppState({ runner: editorRunner, settings: editorSettings }),
+    );
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    await flush();
+    expect(screen.getByText('1 change')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await flush();
+    // The review panel is gone locally…
+    expect(screen.queryByText('Registry update — review')).not.toBeInTheDocument();
+    // …and the backend command that clears the cached pending check was called.
+    expect(apiMock.discardRegistryUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates the review panel when the active runner changes mid-review', async () => {
+    // Each runner has its own cached pending check; a diff reviewed for
+    // VODKA must not keep showing (or be Apply-able) once LARPCity becomes
+    // the active runner.
+    apiMock.checkRegistryUpdate.mockResolvedValue(makeCheck(false));
+    apiMock.getState.mockResolvedValue(makeAppState({ runner: editorRunner, settings: editorSettings }));
+    const afterRunnerSwitch = makeAppState({ runner: editorRunnerCity, settings: editorSettings });
+    const result = render(
+      <StoreProvider>
+        <GameSettings />
+        <ApplyStateProbe next={afterRunnerSwitch} />
+      </StoreProvider>,
+    );
+    await flush();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    await flush();
+    expect(result.getByText('Registry update — review')).toBeInTheDocument();
+
+    fireEvent.click(result.getByRole('button', { name: 'apply-external-state' }));
+    await flush();
+    expect(result.queryByText('Registry update — review')).not.toBeInTheDocument();
+  });
 });
 
 describe('GameSettings early-return deep-links', () => {

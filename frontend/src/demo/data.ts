@@ -12,9 +12,12 @@ import type {
   AppConfig,
   BuildIdentity,
   ChoiceRow,
+  CreatorSettings,
   HardwareInfo,
   LaunchOnlyRow,
+  RegistrySource,
   RegistryUpdateCheck,
+  Runner,
   RunnerInfo,
   SceneRow,
   SceneState,
@@ -646,6 +649,29 @@ export const SETTINGS_STATE: SettingsState = {
   launch_only: LAUNCH_ONLY,
 };
 
+/**
+ * Synthesizes the `CreatorSettings` picture `save_scene` bakes into a saved
+ * scene, mirroring the backend's unconditional best-effort capture at save
+ * time (`commands/scenes.rs`): whichever runner is in effect when the scene
+ * is saved gets its current settings.ini values captured into the scene,
+ * independent of whether a registry override is active. `runner` and
+ * `registry` are supplied by the caller (`demo/ipc.ts`'s `save_scene`
+ * handler) rather than read from mutable demo state here, so this leaf
+ * module stays free of the state/ipc import cycle.
+ */
+export function demoCreatorSettings(
+  runner: Runner,
+  registry: RegistrySource,
+  capturedAt: string,
+): CreatorSettings {
+  return {
+    runner,
+    values: { ...SETTINGS_STATE.values },
+    registry,
+    captured_at: capturedAt,
+  };
+}
+
 // ── Runtime registry updates (demo mirror of registry_update.rs) ─────────
 //
 // The demo has no network, so the check returns a canned diff against the
@@ -733,6 +759,9 @@ export function demoRegistryCheck(): RegistryUpdateCheck {
       ],
       renamed_added: [],
       renamed_removed: [],
+      // The canned demo diff always carries an addition/removal/change, so
+      // it never reads as empty — mirrors `RegistryDiff::is_empty()`.
+      is_empty: false,
     },
   };
 }

@@ -50,6 +50,23 @@ export function vehicleKeyHex(key: string): string {
 }
 
 /**
+ * Resolves the scene an in-progress rename should commit to, by its stable
+ * `content_hash` identity rather than its (possibly stale) array index.
+ * `undefined` means the scene is gone by commit time — the caller aborts
+ * instead of renaming whatever now occupies its old slot. Exported as a pure
+ * function so the "scene vanished mid-edit" abort path is unit-testable
+ * without fighting React's unmount timing (the editor's row — keyed on the
+ * same `content_hash` — disappears from the DOM the instant the scene is
+ * gone, so there is no way to drive that path end-to-end through the UI).
+ */
+export function resolveRenamedScene(
+  scenes: SceneRow[],
+  contentHash: string,
+): SceneRow | undefined {
+  return scenes.find(s => s.content_hash === contentHash);
+}
+
+/**
  * Deterministic placeholder density strip. `SceneRow` carries no per-event
  * timestamps, so the bars are derived from a hash of the scene name — stable
  * across renders, different per scene. Heights are percentages of the 22px
@@ -238,13 +255,21 @@ export function Scenes() {
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  // Inline scene rename: which row is being edited (by index) and its draft.
-  const [renamingIndex, setRenamingIndex] = useState<number | null>(null);
+  // Inline scene rename: which row is being edited and its draft. Keyed by
+  // the scene's `content_hash` — a stable identity independent of its
+  // position in `state.scenes` — rather than its array index, so a reorder
+  // or mutation mid-edit (a pending-scene refresh, a save/import inserting at
+  // the front, a delete shifting everything after it) can't make a commit
+  // land on the wrong row. `content_hash` survives a rename (it hashes only
+  // the timed macro data, not the name), so resolving by it at commit time
+  // always finds the scene that was actually being edited, wherever it now
+  // sits in the array.
+  const [renamingScene, setRenamingScene] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  // Mirrors renamingIndex but is mutable, so the blur-on-unmount guard in
+  // Mirrors renamingScene but is mutable, so the blur-on-unmount guard in
   // commitRename isn't fooled by a stale closure (state captured at render time
-  // would still read the old index when the editor unmounts after Enter/Escape).
-  const renameSessionRef = useRef<number | null>(null);
+  // would still read the old identity when the editor unmounts after Enter/Escape).
+  const renameSessionRef = useRef<string | null>(null);
 
   /** Run one mutation command, then apply the fresh AppState it returns. */
   const run = useCallback(
@@ -349,19 +374,30 @@ export function Scenes() {
   // Opening the editor seeds the draft with the current name. Committing goes
   // through `commit` (not `run`) so the busy gate can't re-render the buttons
   // disabled and swallow the blur/Enter that ends the edit (see `commit`).
-  const startRename = (i: number) => {
-    renameSessionRef.current = i;
-    setRenamingIndex(i);
-    setRenameDraft(state.scenes[i].name);
+  const startRename = (contentHash: string, currentName: string) => {
+    renameSessionRef.current = contentHash;
+    setRenamingScene(contentHash);
+    setRenameDraft(currentName);
   };
-  const commitRename = (i: number, newName: string) => {
+  const commitRename = (contentHash: string, newName: string) => {
     // The browser fires `blur` when the editor unmounts after an Enter/Escape
     // commit; the ref (not state) makes this guard immune to a stale closure,
     // so the trailing blur is a no-op instead of a second rename.
-    if (renameSessionRef.current !== i) return;
+    if (renameSessionRef.current !== contentHash) return;
     renameSessionRef.current = null;
-    setRenamingIndex(null);
-    const oldName = state.scenes[i].name;
+    setRenamingScene(null);
+    // Resolve the scene by its stable identity at commit time, not by the
+    // index it had when the edit started — the array may have reordered or
+    // mutated since (a pending-scene refresh, a save/import unshifting a new
+    // scene, a delete). A scene that vanished mid-edit (deleted elsewhere)
+    // aborts the rename instead of silently renaming whatever now sits where
+    // it used to.
+    const scene = resolveRenamedScene(state.scenes, contentHash);
+    if (scene === undefined) {
+      pushToast('That scene no longer exists — rename cancelled.', 'Warn');
+      return;
+    }
+    const oldName = scene.name;
     const trimmed = newName.trim();
     // No-op when unchanged or empty — the backend would just reject it.
     if (trimmed === '' || trimmed === oldName) return;
@@ -369,7 +405,7 @@ export function Scenes() {
   };
   const cancelRename = () => {
     renameSessionRef.current = null;
-    setRenamingIndex(null);
+    setRenamingScene(null);
   };
 
   const templateOptions: DDOption[] = [
@@ -992,11 +1028,11 @@ export function Scenes() {
             layer !== null && layer !== state.runner.auto && layerRoot(state.config, layer) === null;
           return (
             <SceneItem
-              key={`${i}:${scene.name}`}
+              key={scene.content_hash}
               scene={scene}
               selected={state.selected_scene === i}
               busy={busy}
-              renaming={renamingIndex === i}
+              renaming={renamingScene === scene.content_hash}
               renameDraft={renameDraft}
               layerName={layerName}
               needsSetup={needsSetup}
@@ -1010,8 +1046,8 @@ export function Scenes() {
                 if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;
                 void run(() => api.deleteScene(i));
               }}
-              onStartRename={() => startRename(i)}
-              onCommitRename={(newName) => commitRename(i, newName)}
+              onStartRename={() => startRename(scene.content_hash, scene.name)}
+              onCommitRename={(newName) => commitRename(scene.content_hash, newName)}
               onCancelRename={cancelRename}
               onRenameDraft={setRenameDraft}
             />

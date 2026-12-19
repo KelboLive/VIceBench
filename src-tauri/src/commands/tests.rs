@@ -862,6 +862,51 @@ fn refresh_hardware_does_not_overwrite_a_manual_driver_label() {
     );
 }
 
+// ── Runtime registry updates ──────────────────────────────────────────────
+
+/// `discard_registry_update` clears the active runner's cached pending check,
+/// so `registry_update_status`'s `check_pending` flips back to false after a
+/// visible Discard — it no longer merely clears local frontend state while
+/// the backend keeps reporting a diff the user already dismissed.
+#[test]
+fn discard_registry_update_clears_the_cached_pending_check() {
+    let app = hermetic_app();
+    let runner = crate::runner::Runner::LarpMoreBetter;
+    app.lock().unwrap().config.runner = Some(runner);
+
+    crate::registry_update::cache_pending_check(
+        runner,
+        crate::registry_update::PendingCheck {
+            source_url: "https://example.test/settings.rs".to_string(),
+            fetched_at: "2026-12-19T00:00:00+00:00".to_string(),
+            registry: crate::registry_update::ParsedRegistry {
+                settings: Vec::new(),
+                renamed_keys: Vec::new(),
+            },
+            diff: crate::registry_update::RegistryDiff {
+                added: Vec::new(),
+                removed: Vec::new(),
+                changed: Vec::new(),
+                renamed_added: Vec::new(),
+                renamed_removed: Vec::new(),
+            },
+        },
+    );
+    assert!(crate::registry_update::has_pending_check(runner));
+
+    discard_registry_update_inner(&app).unwrap();
+    assert!(!crate::registry_update::has_pending_check(runner));
+}
+
+/// A no-op (not an error) when no runner is picked and nothing was pending —
+/// Discard is idempotent, unlike Apply.
+#[test]
+fn discard_registry_update_is_a_noop_without_a_runner() {
+    let app = hermetic_app();
+    assert!(app.lock().unwrap().config.runner.is_none());
+    assert!(discard_registry_update_inner(&app).is_ok());
+}
+
 // ── Benchmark duration (clamps + persists) ───────────────────────────────
 
 #[test]

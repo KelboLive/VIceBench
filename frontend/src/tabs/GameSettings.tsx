@@ -201,14 +201,17 @@ function ReviewPanel(props: {
 }): ReactElement {
   const { check } = props;
   const d = check.diff;
+  // The row counts are only for the label text; whether anything differs at
+  // all comes straight off the wire (`RegistryDiff::is_empty()`) instead of
+  // being recomputed here from the same counts.
   const total = d.added.length + d.removed.length + d.changed.length + d.renamed_added.length + d.renamed_removed.length;
   return (
     <div className="card">
       <div className="ini-head">
         <h3>Registry update — review</h3>
         <span className="spacer" />
-        <Pill tone={total === 0 ? 'good' : 'warn'}>
-          {total === 0 ? 'Up to date' : `${total} change${total === 1 ? '' : 's'}`}
+        <Pill tone={d.is_empty ? 'good' : 'warn'}>
+          {d.is_empty ? 'Up to date' : `${total} change${total === 1 ? '' : 's'}`}
         </Pill>
       </div>
       <p className="desc">
@@ -216,7 +219,7 @@ function ReviewPanel(props: {
         <span className="muted">{check.source_url}</span> — {check.setting_count} settings.
         Nothing changes until you apply.
       </p>
-      {total === 0 ? (
+      {d.is_empty ? (
         <EmptyNote>No drift — the vendored registry matches upstream.</EmptyNote>
       ) : (
         <>
@@ -357,7 +360,10 @@ export function GameSettings() {
   const [regBusy, setRegBusy] = useState(false);
   const regBusyRef = useRef(false);
 
-  // Refresh the status on mount (local-only command — no network).
+  // Refresh the status on mount, and again whenever the active runner
+  // changes — each runner has its own cached pending check and override, so
+  // a status/review panel left over from the previous runner would otherwise
+  // misrepresent this one (local-only command — no network).
   useEffect(() => {
     api
       .registryUpdateStatus()
@@ -365,7 +371,14 @@ export function GameSettings() {
       .catch(() => {
         // Status is informational; a failure just leaves the card neutral.
       });
-  }, []);
+  }, [state?.runner.auto]);
+
+  // An unapplied reviewed diff belongs to the runner that was active when it
+  // was checked — switching runners invalidates it instead of leaving a
+  // stale review panel (and its Apply button) showing against the new one.
+  useEffect(() => {
+    setRegCheck(null);
+  }, [state?.runner.auto]);
 
   /** Run the registry check: fetch + diff, cache for review. */
   const onCheck = useCallback(() => {
@@ -410,11 +423,25 @@ export function GameSettings() {
       });
   }, [applyState, pushToast]);
 
-  /** Discard the checked diff without applying anything. */
+  /**
+   * Discard the checked diff without applying anything. Clears the local
+   * review panel immediately, then clears the backend's cached pending check
+   * too — otherwise `registry_update_status`'s `check_pending` keeps
+   * reporting `true` after this visible Discard (the backend has no way to
+   * know the review was dismissed otherwise). Best-effort: a failure here
+   * just leaves the status stale until the next check/apply, so it's logged
+   * rather than toasted on top of an action the user already considers done.
+   */
   const onDiscard = useCallback(() => {
     setRegCheck(null);
     setRegStatus(prev => (prev === null ? prev : { ...prev, check_pending: false }));
-  }, []);
+    api
+      .discardRegistryUpdate()
+      .then(applyState)
+      .catch(err => {
+        console.error('discard registry update failed', err);
+      });
+  }, [applyState]);
 
   // Clear the pending "Copied" reset on unmount so the timer can't fire
   // against a torn-down component.

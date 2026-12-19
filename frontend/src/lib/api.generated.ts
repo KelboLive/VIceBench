@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 62 #[tauri::command]s in
+ * Scraped from the 63 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -312,6 +312,7 @@ export interface RegistryDiffRow {
   changed: RegistrySettingChangeRow[];
   renamed_added: RenamedKeyRow[];
   renamed_removed: RenamedKeyRow[];
+  is_empty: boolean;
 }
 
 export type RegistryKind = 'vendored' | 'override';
@@ -573,5 +574,6 @@ export const api = {
   installAllCompanionPlugins: () => invoke<AppState>('install_all_companion_plugins'),
   checkRegistryUpdate: () => invoke<RegistryUpdateCheck>('check_registry_update'),
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
+  discardRegistryUpdate: () => invoke<AppState>('discard_registry_update'),
   registryUpdateStatus: () => invoke<RegistryUpdateStatus>('registry_update_status'),
 };

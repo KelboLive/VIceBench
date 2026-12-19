@@ -30,6 +30,7 @@ import {
   SETTINGS_STATE,
   TEMPLATES,
   demoContentHash,
+  demoCreatorSettings,
   demoRegistryCheck,
   defaultSceneState,
 } from './data';
@@ -400,7 +401,22 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         recorded_at: toLocalRfc3339(new Date()),
         content_hash: demoContentHash(name),
         scene_state: demo.pending.scene_state,
-        creator_settings: null,
+        // Mirrors the backend's unconditional best-effort capture at save
+        // time (`commands/scenes.rs`): whichever runner is in effect gets its
+        // current settings.ini values baked into the scene. `RUNNER_INFO.auto`
+        // is always set in the demo (unlike the real backend, which can have
+        // no runner picked), so this never falls back to null the way a
+        // freshly-installed real app's first save could.
+        creator_settings:
+          RUNNER_INFO.auto !== null
+            ? demoCreatorSettings(
+                RUNNER_INFO.auto,
+                demo.registryOverride !== null
+                  ? { kind: 'override', source_url: demo.registryOverride.sourceUrl, fetched_at: demo.registryOverride.fetchedAt }
+                  : { kind: 'vendored', source_url: null, fetched_at: null },
+                toLocalRfc3339(new Date()),
+              )
+            : null,
         // The real backend pins a saved scene to the layer in effect
         // (`created_on = active_runner()`); the demo mirrors that.
         layer: RUNNER_INFO.auto,
@@ -711,6 +727,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         target_setting: axis === 'Settings' && targetRaw !== '' ? targetRaw : null,
       };
       demo.abTests.unshift(test);
+      // Cap like `history` (`finishRun`'s `if (history.length > 8) history.pop()`)
+      // — an unbounded demo session could otherwise grow this array forever.
+      if (demo.abTests.length > 8) demo.abTests.pop();
       // Tag the next runs with the control arm, so the first repetition is
       // one click away (mirrors the backend's auto-tag on create).
       demo.activeAb = { test_id: test.id, arm_id: test.control_arm_id };
@@ -822,6 +841,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.pendingCheck = null;
       const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
       notify(`Applied ${layer}'s updated registry — the editor now follows upstream.`, 'Info');
+      return buildState();
+    }
+    case 'discard_registry_update': {
+      // Mirrors the backend: clears the cached pending check so a visible
+      // Discard also clears `registry_update_status`'s `check_pending`
+      // instead of leaving it stuck reporting true.
+      demo.pendingCheck = null;
       return buildState();
     }
     case 'registry_update_status': {

@@ -464,6 +464,13 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
     expect(saved.starting_checkpoint).toBe('Highway bookmark');
     expect(saved.requires_mods).toEqual(['Kerosene']);
     expect(state.pending).toBeNull();
+    // Backend: `save_scene` unconditionally best-effort captures the
+    // creator's settings.ini picture at save time when a runner is in effect
+    // (commands/scenes.rs). The demo always has a runner in effect
+    // (RUNNER_INFO.auto), so every demo save carries one too.
+    expect(saved.creator_settings).not.toBeNull();
+    expect(saved.creator_settings?.runner).toBe('vodka');
+    expect(saved.creator_settings?.values).toEqual((await invoke()('get_state')).settings.values);
 
     // Restore the seeded list — the saved scene was unshifted onto the front,
     // which would shift every later test's scene indices (the checkpoint tests

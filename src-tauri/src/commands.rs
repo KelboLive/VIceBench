@@ -292,6 +292,10 @@ pub struct RegistryDiffRow {
     /// LARPCity renamed-key pairs that differ.
     pub renamed_added: Vec<RenamedKeyRow>,
     pub renamed_removed: Vec<RenamedKeyRow>,
+    /// Mirrors `RegistryDiff::is_empty()` — whether nothing differs at all, so
+    /// the frontend can read it off the wire instead of recomputing it from
+    /// the row counts.
+    pub is_empty: bool,
 }
 
 /// What `check_registry_update` reports: where the upstream registry came
@@ -627,6 +631,7 @@ pub(crate) fn registry_diff_row(d: &crate::registry_update::RegistryDiff) -> Reg
             .collect(),
         renamed_added: d.renamed_added.iter().map(renamed_key_row).collect(),
         renamed_removed: d.renamed_removed.iter().map(renamed_key_row).collect(),
+        is_empty: d.is_empty(),
     }
 }
 

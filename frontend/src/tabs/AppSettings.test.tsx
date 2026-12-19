@@ -226,6 +226,58 @@ describe('AppSettings numeric fields', () => {
   });
 });
 
+describe('AppSettings VRAM adapter auto-detect', () => {
+  const adapters = [
+    { index: 0, name: 'NVIDIA GeForce RTX 4080', dedicated_vram_mb: 16384 },
+    { index: 1, name: 'Intel UHD Graphics', dedicated_vram_mb: 0 },
+  ];
+
+  it('shows "Auto-detect" selected and the auto-pick blurb while the toggle is on', async () => {
+    apiMock.listAdapters.mockResolvedValue(adapters);
+    await renderAppSettings({
+      config: { ...makeAppState().config, auto_detect_vram_adapter: true, vram_adapter_index: 0 },
+    });
+    expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
+      'Auto-detect',
+    );
+    expect(screen.getByText(/Auto-picks the adapter with the most VRAM/)).toBeInTheDocument();
+  });
+
+  it('picking an adapter turns auto-detect off and pins the index', async () => {
+    apiMock.listAdapters.mockResolvedValue(adapters);
+    await renderAppSettings({
+      config: { ...makeAppState().config, auto_detect_vram_adapter: true, vram_adapter_index: 0 },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'GPU for VRAM readings' }));
+    fireEvent.click(within(kvRow('GPU for VRAM readings')).getByRole('option', { name: /Intel UHD Graphics/ }));
+    expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
+      'Intel UHD Graphics',
+    );
+    expect(screen.getByText(/Auto-pick is off/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
+    expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ vram_adapter_index: 1, auto_detect_vram_adapter: false }),
+    );
+  });
+
+  it('picking "Auto-detect" after a manual pick turns the toggle back on', async () => {
+    apiMock.listAdapters.mockResolvedValue(adapters);
+    await renderAppSettings({
+      config: { ...makeAppState().config, auto_detect_vram_adapter: false, vram_adapter_index: 1 },
+    });
+    expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
+      'Intel UHD Graphics',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'GPU for VRAM readings' }));
+    fireEvent.click(within(kvRow('GPU for VRAM readings')).getByRole('option', { name: 'Auto-detect' }));
+    expect(screen.getByText(/Auto-picks the adapter with the most VRAM/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
+    expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ vram_adapter_index: 0, auto_detect_vram_adapter: true }),
+    );
+  });
+});
+
 describe('AppSettings companion plugins', () => {
   it('offers install when the game folder is known and mirrors the plugin dir into the draft', async () => {
     const fresh = makeAppState({
