@@ -705,6 +705,7 @@ mod tests {
             hardware: hardware(),
             driver_version: test.driver_version.clone(),
             settings_snapshot: test.settings_snapshot.clone(),
+            effective_settings: None,
             launch_summary: None,
             stats: Stats {
                 sample_count: 600,

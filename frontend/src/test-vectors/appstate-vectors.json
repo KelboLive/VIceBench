@@ -87,13 +87,13 @@
         "hud_enabled": false,
         "hud_hotkey_label": null,
         "listener_error": null,
-        "playback_error": null,
         "message": {
           "kind": "Info",
           "text": "Settings saved."
         },
         "onboarding": null,
         "pending": null,
+        "playback_error": null,
         "playing": false,
         "plugin_overlay_on": false,
         "recording": {
@@ -260,6 +260,21 @@
             },
             "driver_version": "GeForce 581.29",
             "duration_s": 120.0,
+            "effective_settings": {
+              "registry": {
+                "fetched_at": null,
+                "kind": "vendored",
+                "source_url": null
+              },
+              "runner_root": "C:\\VODKA",
+              "settings_ini_path": "C:\\VODKA\\data\\settings.ini",
+              "values": {
+                "display_mode": "1",
+                "hdr": "0",
+                "hdr_peak_brightness": "1000",
+                "resolution": "(layer default)"
+              }
+            },
             "frame_source": "PresentMon",
             "hardware": {
               "cpu_name": "AMD Ryzen 7 5800X3D",
@@ -314,7 +329,6 @@
         "hud_enabled": true,
         "hud_hotkey_label": null,
         "listener_error": null,
-        "playback_error": null,
         "message": {
           "kind": "Warn",
           "text": "Benchmark running."
@@ -340,6 +354,7 @@
           ]
         },
         "pending": null,
+        "playback_error": null,
         "playing": false,
         "plugin_overlay_on": true,
         "recording": {
@@ -703,13 +718,13 @@
         "hud_enabled": false,
         "hud_hotkey_label": null,
         "listener_error": null,
-        "playback_error": null,
         "message": {
           "kind": "Error",
           "text": "Suite scene failed to start."
         },
         "onboarding": null,
         "pending": null,
+        "playback_error": null,
         "playing": false,
         "plugin_overlay_on": false,
         "recording": {
@@ -1154,6 +1169,21 @@
           },
           "driver_version": "GeForce 581.29",
           "duration_s": 120.0,
+          "effective_settings": {
+            "registry": {
+              "fetched_at": null,
+              "kind": "vendored",
+              "source_url": null
+            },
+            "runner_root": "C:\\VODKA",
+            "settings_ini_path": "C:\\VODKA\\data\\settings.ini",
+            "values": {
+              "display_mode": "1",
+              "hdr": "0",
+              "hdr_peak_brightness": "1000",
+              "resolution": "(layer default)"
+            }
+          },
           "frame_source": "PresentMon",
           "hardware": {
             "cpu_name": "AMD Ryzen 7 5800X3D",

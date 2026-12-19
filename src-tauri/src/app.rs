@@ -19,7 +19,7 @@ use crate::{
     checkpoint::CheckpointApply,
     config_snapshot, hardware, input_macro, metrics,
     metrics::{Hitch, Snapshot},
-    run_record::{self, RunRecord, RunStore, Stats},
+    run_record::{self, EffectiveSettings, RunRecord, RunStore, Stats},
     runner::Runner,
     settings_ini,
 };
@@ -54,6 +54,10 @@ pub struct ActiveRun {
     /// The layer this run was started under, captured here (not at finish)
     /// so the record can't be mis-attributed if the pick changes mid-run.
     pub runner: Option<crate::runner::Runner>,
+    /// The full settings picture in effect at START (see
+    /// [`EffectiveSettings`]), captured here so a mid-run settings save can't
+    /// misattribute. `None` when no runner was in effect.
+    pub effective_settings: Option<EffectiveSettings>,
     pub started_at: Instant,
     pub target_duration: Duration,
     pub samples: Vec<Snapshot>,
@@ -596,12 +600,37 @@ impl App {
             );
             return;
         }
+        // Capture the settings in effect at START (not stop), so a mid-run
+        // settings save can't misattribute the run's reproducibility record.
+        // A fresh resolve (small I/O, like the scene hash above) rather than
+        // the cached path, so a hand-edited settings.ini is captured as-is.
+        let runner = self.config.active_runner();
+        let effective_settings = match runner {
+            Some(r) => {
+                let ini_path = self.config.resolve_settings_ini_path();
+                let runner_root = self.config.active_root().map(|p| p.to_path_buf());
+                let captured =
+                    settings_ini::capture_effective(r, ini_path.as_deref(), runner_root.as_deref());
+                match captured {
+                    Ok(eff) => Some(eff),
+                    Err(e) => {
+                        self.notify(
+                            format!("Could not capture the settings in effect for reproducibility: {e:#}"),
+                            MessageKind::Warn,
+                        );
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
         self.active_run = Some(ActiveRun {
             scene_name: scene.name.clone(),
             scene_starting_checkpoint: scene.starting_checkpoint.clone(),
             scene_requires_mods: scene.requires_mods.clone(),
             scene_macro_hash: scene.content_hash(),
-            runner: self.config.active_runner(),
+            runner,
+            effective_settings,
             started_at: Instant::now(),
             target_duration,
             samples: Vec::new(),
@@ -684,6 +713,7 @@ impl App {
                 .then(|| self.driver_label.trim().to_string()),
             hardware: self.hardware.clone(),
             settings_snapshot: self.settings_values.clone(),
+            effective_settings: run.effective_settings,
             launch_summary: None,
             ab_test_id: self.active_ab.as_ref().map(|ab| ab.test_id.clone()),
             arm_id: self.active_ab.as_ref().map(|ab| ab.arm_id.clone()),
@@ -1210,6 +1240,27 @@ mod tests {
                 v.insert("hdr_peak_brightness".to_string(), "1000".to_string());
                 v
             },
+            effective_settings: Some(crate::run_record::EffectiveSettings {
+                values: {
+                    let mut v = std::collections::BTreeMap::new();
+                    v.insert("display_mode".to_string(), "1".to_string());
+                    v.insert("hdr".to_string(), "0".to_string());
+                    v.insert("hdr_peak_brightness".to_string(), "1000".to_string());
+                    // Launch-only (VODKA Resolution): never read from the file.
+                    v.insert(
+                        "resolution".to_string(),
+                        crate::run_record::NO_DEFAULT_TEXT.to_string(),
+                    );
+                    v
+                },
+                settings_ini_path: Some("C:\\VODKA\\data\\settings.ini".to_string()),
+                runner_root: Some("C:\\VODKA".to_string()),
+                registry: crate::run_record::RegistrySource {
+                    kind: crate::run_record::RegistryKind::Vendored,
+                    source_url: None,
+                    fetched_at: None,
+                },
+            }),
             launch_summary: Some("series-s · 1920x1080 · dlss default · rt hardware".to_string()),
             ab_test_id: ab_tagged.then(|| "2026-12-17_140512_build-compare".to_string()),
             arm_id: ab_tagged.then(|| "build-b".to_string()),
@@ -1728,6 +1779,39 @@ mod tests {
                 "serde output of `{name}` drifted — regenerate the vectors only after an intentional shape change"
             );
         }
+    }
+
+    /// The fixture's exact bytes: the `$comment` header, then the cases in
+    /// file order. Each case keeps its struct field order (serde_json's
+    /// `to_value` preserves it), so the file matches what the original
+    /// generator emitted. serde_json pretty (2-space indent, LF) plus the
+    /// file's final newline — the same shape the registry-snapshot fixture
+    /// uses.
+    fn wire_vectors_json() -> String {
+        let mut cases = Vec::new();
+        for (name, description, serialization) in wire_cases() {
+            cases.push(serde_json::json!({
+                "name": name,
+                "description": description,
+                "expected": serialization,
+            }));
+        }
+        let doc = serde_json::json!({
+            "$comment": "Shared Rust↔TS wire-shape vectors for the Tauri bridge. Each case's `expected` is exactly what serde_json renders for the Rust struct it documents: src-tauri/src/app.rs (wire_vectors_match_rust_serialization) asserts this file against freshly constructed values, and frontend/src/test-vectors/wire.test.ts asserts the same file's key sets against the TS wire types in frontend/src/lib/api.ts. Drift on either side fails one of the two suites. Values are representative — they pin field names, enum tokens and value shapes, not a full world. Regenerate only after an intentional shape change, from the constructors in app.rs's test module.",
+            "cases": cases,
+        });
+        let mut json = serde_json::to_string_pretty(&doc).expect("the vectors must serialize");
+        json.push('\n');
+        json
+    }
+
+    #[test]
+    #[ignore = "writes the committed fixture; run deliberately: \
+                cargo test write_wire_vectors_fixture -- --ignored"]
+    fn write_wire_vectors_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../frontend/src/test-vectors/appstate-vectors.json");
+        std::fs::write(path, wire_vectors_json()).unwrap();
     }
 }
 

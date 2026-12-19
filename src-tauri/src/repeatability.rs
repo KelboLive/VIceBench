@@ -259,6 +259,7 @@ mod tests {
             hardware: hardware(cpu, gpu),
             driver_version: None,
             settings_snapshot: Default::default(),
+            effective_settings: None,
             launch_summary: None,
             ab_test_id: None,
             arm_id: None,

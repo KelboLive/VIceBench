@@ -157,6 +157,73 @@ impl Stats {
     }
 }
 
+/// Which registry interpreted a run's settings, and where it came from.
+/// Two runs with identical `settings_snapshot` can still differ here: one
+/// may have been taken under the vendored registry this build ships and the
+/// other under a runtime override the user reviewed and applied from
+/// upstream (see [`crate::registry_update`]). That's exactly the
+/// reproducibility gap this pair closes — the settings text alone doesn't
+/// say which registry resolved it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RegistryKind {
+    /// This build's manually-synced snapshot of the layer's registry.
+    Vendored,
+    /// A runtime update fetched from upstream, reviewed, and applied.
+    Override,
+}
+
+/// Provenance of the registry that interpreted a run's settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegistrySource {
+    pub kind: RegistryKind,
+    /// Where an override was fetched from; `None` for vendored.
+    #[serde(default)]
+    pub source_url: Option<String>,
+    /// When an override was fetched (RFC3339 local time); `None` for
+    /// vendored.
+    #[serde(default)]
+    pub fetched_at: Option<String>,
+}
+
+/// The value recorded for a setting the active registry states no fixed
+/// default for — "whatever the layer/title defaults to". Resolvable only
+/// against the registry named in [`EffectiveSettings::registry`]: a title
+/// field's default is the title's own value, a profile-dependent option's
+/// default depends on the card, and a runtime override's records carry no
+/// default text at all.
+pub const NO_DEFAULT_TEXT: &str = "(layer default)";
+
+/// The full settings picture for one run, captured at START (not stop), so
+/// a mid-run settings save can't misattribute. This is the reproducibility
+/// record: every registry setting resolved to the value actually in effect,
+/// where it was read from, and which registry interpreted it. [`RunRecord`]'s
+/// `settings_snapshot` stays the editor's non-default overrides (what A/B
+/// fairness and the Compare view read); this is the whole picture.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EffectiveSettings {
+    /// Every registry setting (file + launch-only) and the value in effect:
+    /// the raw text `settings.ini` carries for the key (no default/choice
+    /// filtering — a value at Default or a custom one is recorded verbatim,
+    /// the file's literal state), else the registry's own default text, else
+    /// [`NO_DEFAULT_TEXT`] when the active registry states no fixed default.
+    /// Launch-only settings (VODKA's Resolution) are always
+    /// [`NO_DEFAULT_TEXT`] here — the layer passes them at launch, never
+    /// reads them from the file; what the launcher actually passed is in
+    /// [`RunRecord::launch_summary`].
+    pub values: std::collections::BTreeMap<String, String>,
+    /// The resolved `settings.ini` path for this run, if one resolved. The
+    /// file may not exist yet (then every value above is the registry's
+    /// default); the path still says where it would live.
+    #[serde(default)]
+    pub settings_ini_path: Option<String>,
+    /// The runner's install folder, if known.
+    #[serde(default)]
+    pub runner_root: Option<String>,
+    /// Which registry interpreted the values.
+    pub registry: RegistrySource,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RunRecord {
     pub id: String,
@@ -204,6 +271,16 @@ pub struct RunRecord {
     /// The settings.ini overrides in effect for this run (what the editor
     /// shows, not the whole file's contents).
     pub settings_snapshot: std::collections::BTreeMap<String, String>,
+    /// The full settings picture in effect at run START — every registry
+    /// setting resolved to its effective value, the settings.ini path, the
+    /// runner root, and the registry provenance (vendored vs override). This
+    /// is what makes a run reproducible down to the exact settings; the
+    /// `settings_snapshot` above stays the editor's non-default overrides for
+    /// A/B fairness and the Compare view. `None` for runs recorded before this
+    /// field existed, and for runs with no runner in effect. `#[serde(default)]`
+    /// so older run.json files still load.
+    #[serde(default)]
+    pub effective_settings: Option<EffectiveSettings>,
     /// A short human-readable line built from the launcher's own launch
     /// options at the time of the run, when that config file could be
     /// found (see [`crate::config_snapshot`]). Informational only.
@@ -382,11 +459,11 @@ impl RunStore {
     }
 
     /// Every run in history as one flat CSV — one row per run, covering
-    /// hardware, build, scene and every stat — for people who'd rather
-    /// pivot/chart the community data themselves in a spreadsheet than
-    /// use the in-app Compare view. Staged into a sibling temp and renamed
-    /// over the destination, so a failed export leaves any existing file
-    /// at `dest_file` intact instead of a truncated one.
+    /// hardware, build, scene, the settings in effect and every stat — for
+    /// people who'd rather pivot/chart the community data themselves in a
+    /// spreadsheet than use the in-app Compare view. Staged into a sibling
+    /// temp and renamed over the destination, so a failed export leaves any
+    /// existing file at `dest_file` intact instead of a truncated one.
     pub fn export_all_csv(history: &[RunRecord], dest_file: &Path) -> Result<()> {
         let mut buf = Vec::new();
         {
@@ -403,6 +480,12 @@ impl RunStore {
                 "build",
                 "build_dirty",
                 "driver_version",
+                "settings_snapshot",
+                "effective_settings",
+                "registry_kind",
+                "registry_source_url",
+                "settings_ini_path",
+                "runner_root",
                 "cpu_name",
                 "gpu_name",
                 "gpu_vram_total_mb",
@@ -449,6 +532,30 @@ impl RunStore {
                     r.build.short(),
                     r.build.git_dirty.to_string(),
                     r.driver_version.clone().unwrap_or_default(),
+                    join_settings(&r.settings_snapshot),
+                    r.effective_settings
+                        .as_ref()
+                        .map_or_else(String::new, |e| join_settings(&e.values)),
+                    r.effective_settings
+                        .as_ref()
+                        .map(|e| match e.registry.kind {
+                            RegistryKind::Vendored => "vendored",
+                            RegistryKind::Override => "override",
+                        })
+                        .unwrap_or_default()
+                        .to_string(),
+                    r.effective_settings
+                        .as_ref()
+                        .and_then(|e| e.registry.source_url.clone())
+                        .unwrap_or_default(),
+                    r.effective_settings
+                        .as_ref()
+                        .and_then(|e| e.settings_ini_path.clone())
+                        .unwrap_or_default(),
+                    r.effective_settings
+                        .as_ref()
+                        .and_then(|e| e.runner_root.clone())
+                        .unwrap_or_default(),
                     r.hardware.cpu_name.clone(),
                     r.hardware.gpu_name.clone(),
                     format!("{:.0}", r.hardware.gpu_vram_total_mb),
@@ -494,6 +601,17 @@ fn csv_bytes<T: serde::Serialize>(rows: &[T]) -> Result<Vec<u8>> {
     // touch the borrowed sink.
     drop(writer);
     Ok(buf)
+}
+
+/// Renders a settings map as one CSV cell: `key=value` pairs joined with
+/// "; ", in the map's (sorted) key order, so the cell is deterministic and
+/// a spreadsheet can split it back into pairs. Empty map → empty cell.
+fn join_settings(values: &std::collections::BTreeMap<String, String>) -> String {
+    values
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// The slug rule, shared with the demo fake backend (`runIdSlug` in
@@ -610,7 +728,8 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        RunRecord, RunStore, Stats, build_run_id, make_run_id, run_id_slug, validate_run_id,
+        EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource, RunRecord, RunStore,
+        Stats, build_run_id, make_run_id, run_id_slug, validate_run_id,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
@@ -670,6 +789,19 @@ mod tests {
                 "resolution".to_string(),
                 "1920x1080".to_string(),
             )]),
+            effective_settings: Some(EffectiveSettings {
+                values: std::collections::BTreeMap::from([
+                    ("resolution".to_string(), "1920x1080".to_string()),
+                    ("hdr".to_string(), NO_DEFAULT_TEXT.to_string()),
+                ]),
+                settings_ini_path: Some("C:\\VODKA\\data\\settings.ini".to_string()),
+                runner_root: Some("C:\\VODKA".to_string()),
+                registry: RegistrySource {
+                    kind: RegistryKind::Vendored,
+                    source_url: None,
+                    fetched_at: None,
+                },
+            }),
             launch_summary: Some("console · 1920x1080 · dlss quality · rt on".to_string()),
             ab_test_id: Some("2026-12-16_190000_build-compare".to_string()),
             arm_id: Some("a".to_string()),
@@ -718,6 +850,7 @@ mod tests {
         assert_eq!(back.driver_version, record.driver_version);
         assert_eq!(back.stats.avg_fps, record.stats.avg_fps);
         assert_eq!(back.settings_snapshot, record.settings_snapshot);
+        assert_eq!(back.effective_settings, record.effective_settings);
         assert_eq!(back.ab_test_id, record.ab_test_id);
         assert_eq!(back.arm_id, record.arm_id);
     }

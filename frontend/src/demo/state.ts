@@ -53,6 +53,11 @@ export function finishRun(s: Sim, save: boolean): void {
       // session's driver pin matches its runs unless the label changes.
       demo.driverLabel.trim() === '' ? null : demo.driverLabel.trim(),
       null,
+      // Mirror `App::start_benchmark`'s provenance: the applied override (if
+      // any) is stamped on the record's effective settings.
+      demo.registryOverride === null
+        ? null
+        : { sourceUrl: demo.registryOverride.sourceUrl, fetchedAt: demo.registryOverride.fetchedAt },
     );
     // Mirror `App::stop_benchmark`: stamp the record with the active A/B tag,
     // if one is set. Runs started while a session is active get attributed.

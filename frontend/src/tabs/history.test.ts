@@ -41,6 +41,7 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
     },
     driver_version: null,
     settings_snapshot: {},
+    effective_settings: null,
     launch_summary: null,
     ab_test_id: null,
     arm_id: null,

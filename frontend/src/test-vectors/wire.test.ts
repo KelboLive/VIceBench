@@ -30,6 +30,7 @@ import type {
   AutoApply,
   BuildIdentity,
   ChoiceRow,
+  EffectiveSettings,
   FrameSourceKind,
   HardwareInfo,
   Hitch,
@@ -43,6 +44,7 @@ import type {
   OnboardingStep,
   PendingSummary,
   RecordingStatus,
+  RegistrySource,
   RunDetail,
   RunRecord,
   RunStatus,
@@ -200,6 +202,19 @@ const statsShape: Stats = {
   worst_hitch_ms: 0,
 };
 
+const registrySourceShape: RegistrySource = {
+  kind: 'vendored',
+  source_url: null,
+  fetched_at: null,
+};
+
+const effectiveSettingsShape: EffectiveSettings = {
+  values: {},
+  settings_ini_path: null,
+  runner_root: null,
+  registry: registrySourceShape,
+};
+
 const runRecordShape: RunRecord = {
   id: '',
   scene_name: '',
@@ -215,6 +230,7 @@ const runRecordShape: RunRecord = {
   hardware: hardwareShape,
   driver_version: null,
   settings_snapshot: {},
+  effective_settings: effectiveSettingsShape,
   launch_summary: null,
   ab_test_id: null,
   arm_id: null,

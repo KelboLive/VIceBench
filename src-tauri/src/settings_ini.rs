@@ -27,6 +27,7 @@ use anyhow::{Context, Result};
 
 use crate::{
     registry_update::{self, SettingRecord},
+    run_record::{EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource},
     runner::Runner,
     vendor::{larp_more_better_settings_registry, larp_settings_registry, settings_registry},
 };
@@ -465,6 +466,143 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
     Ok(())
 }
 
+/// Captures the settings in effect for one run, for reproducibility: every
+/// registry setting (file + launch-only) resolved to the value the layer
+/// would actually use at launch. Unlike [`load`], this does not filter
+/// Default values or match choices — it records the file's literal state
+/// (a value at Default or a custom one is kept verbatim), or the registry's
+/// own default when the file carries nothing for the key, so a run record
+/// pins the exact settings regardless of how they were set.
+///
+/// `ini_path` is the resolved `settings.ini` for the runner. It may be
+/// `None` (nothing resolved) or point at a file that doesn't exist yet —
+/// then every value is the registry's default and the path still says where
+/// it would live. `runner_root` is the runner's install folder, recorded for
+/// context. Returns `Err` only when the file exists but can't be read; a
+/// missing file is not an error.
+pub fn capture_effective(
+    runner: Runner,
+    ini_path: Option<&Path>,
+    runner_root: Option<&Path>,
+) -> Result<EffectiveSettings> {
+    // One lookup: the override decides both the provenance and how the
+    // values resolve. `None` keeps the vendored registry in effect.
+    let ovr = registry_update::override_for(runner);
+    let registry = match &ovr {
+        Some(ovr) => RegistrySource {
+            kind: RegistryKind::Override,
+            source_url: Some(ovr.source_url.clone()),
+            fetched_at: Some(ovr.fetched_at.clone()),
+        },
+        None => RegistrySource {
+            kind: RegistryKind::Vendored,
+            source_url: None,
+            fetched_at: None,
+        },
+    };
+    let raw = read_raw_settings(runner, ini_path)?;
+    let values = resolve_effective_values(runner, &raw, ovr.as_deref());
+    Ok(EffectiveSettings {
+        values,
+        settings_ini_path: ini_path.map(|p| p.display().to_string()),
+        runner_root: runner_root.map(|p| p.display().to_string()),
+        registry,
+    })
+}
+
+/// The file's literal state: resolved key -> raw text, last line wins.
+/// LARPCity's renamed (old) keys fold into the current key here, exactly
+/// as [`load`] does. A missing file yields an empty map (not an error); a
+/// file that exists but can't be read is an error.
+fn read_raw_settings(runner: Runner, ini_path: Option<&Path>) -> Result<BTreeMap<String, String>> {
+    let mut raw: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(path) = ini_path {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        };
+        for (key, value) in text
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .filter_map(parsed_entry)
+        {
+            raw.insert(resolved_key(runner, key), value.to_string());
+        }
+    }
+    Ok(raw)
+}
+
+/// Resolves every registry setting to its effective value — pure, no I/O,
+/// no global state, so tests can drive both branches directly. With an
+/// override, the override's records are the registry: a key the file doesn't
+/// set is [`NO_DEFAULT_TEXT`], since override records carry no default text.
+/// Launch-only settings (VODKA only) are never read from the file — the
+/// launcher passes them, and `launch_summary` carries what was passed.
+/// Without an override, the vendored registry supplies each setting's
+/// default via [`Target::layer_default`].
+fn resolve_effective_values(
+    runner: Runner,
+    raw: &BTreeMap<String, String>,
+    ovr: Option<&registry_update::RunnerOverride>,
+) -> BTreeMap<String, String> {
+    let mut values: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(ovr) = ovr {
+        for s in &ovr.settings {
+            let launch_only = runner == Runner::Vodka && s.at_launch;
+            let value = if launch_only {
+                NO_DEFAULT_TEXT.to_string()
+            } else {
+                raw.get(&s.key)
+                    .cloned()
+                    .unwrap_or_else(|| NO_DEFAULT_TEXT.to_string())
+            };
+            values.insert(s.key.clone(), value);
+        }
+        return values;
+    }
+    match runner {
+        Runner::Vodka => {
+            for s in settings_registry::SETTINGS.iter() {
+                let value = if s.at_launch() {
+                    NO_DEFAULT_TEXT.to_string()
+                } else {
+                    raw.get(s.key).cloned().unwrap_or_else(|| {
+                        s.target
+                            .layer_default()
+                            .unwrap_or(NO_DEFAULT_TEXT)
+                            .to_string()
+                    })
+                };
+                values.insert(s.key.to_string(), value);
+            }
+        }
+        Runner::LarpMoreBetter => {
+            for s in larp_more_better_settings_registry::SETTINGS.iter() {
+                let value = raw.get(s.key).cloned().unwrap_or_else(|| {
+                    s.target
+                        .layer_default()
+                        .unwrap_or(NO_DEFAULT_TEXT)
+                        .to_string()
+                });
+                values.insert(s.key.to_string(), value);
+            }
+        }
+        Runner::LarpCity => {
+            for s in larp_settings_registry::SETTINGS.iter() {
+                let value = raw.get(s.key).cloned().unwrap_or_else(|| {
+                    s.target
+                        .layer_default()
+                        .unwrap_or(NO_DEFAULT_TEXT)
+                        .to_string()
+                });
+                values.insert(s.key.to_string(), value);
+            }
+        }
+    }
+    values
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -597,6 +735,148 @@ mod tests {
         assert!(
             text.lines().any(|l| l.trim() == "hdr=banana"),
             "unrecognized value must be preserved, got {text:?}"
+        );
+    }
+
+    // ── Effective-settings capture (reproducibility) ─────────────────────
+    //
+    // `capture_effective` splits into two pure helpers so the resolution
+    // logic can be tested without touching the process-global override
+    // store (which `ini_settings`/`load` also consult). These drive both
+    // branches directly.
+
+    fn override_record(key: &str, at_launch: bool) -> registry_update::SettingRecord {
+        registry_update::SettingRecord {
+            key: key.to_string(),
+            label: key.to_string(),
+            about: String::new(),
+            page: "picture".to_string(),
+            target: "Field".to_string(),
+            at_launch,
+            upscaler_scale: false,
+            choices: vec![],
+            when: registry_update::WhenRecord::Now,
+            env: None,
+        }
+    }
+
+    #[test]
+    fn read_raw_settings_keeps_the_literal_file_state_last_line_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        // BOM stripped; duplicate key -> last line wins; a foreign key is
+        // kept (registry filtering happens later, in resolution).
+        std::fs::write(
+            &path,
+            "\u{feff}[Settings]\nhdr=on\nhdr=off\nnot_a_setting=banana\n",
+        )
+        .unwrap();
+
+        let raw = read_raw_settings(Runner::Vodka, Some(&path)).unwrap();
+        assert_eq!(raw.get("hdr").map(String::as_str), Some("off"));
+        assert_eq!(raw.get("not_a_setting").map(String::as_str), Some("banana"));
+    }
+
+    #[test]
+    fn read_raw_settings_folds_larp_city_renamed_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(&path, "lod_scale=0.5\n").unwrap();
+
+        let raw = read_raw_settings(Runner::LarpCity, Some(&path)).unwrap();
+        assert_eq!(
+            raw.get("object_detail_distance").map(String::as_str),
+            Some("0.5")
+        );
+        assert!(!raw.contains_key("lod_scale"));
+    }
+
+    #[test]
+    fn read_raw_settings_treats_a_missing_file_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini"); // never created
+        assert!(
+            read_raw_settings(Runner::Vodka, Some(&path))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn effective_values_keep_file_text_verbatim_and_fill_registry_defaults() {
+        let mut raw: BTreeMap<String, String> = BTreeMap::new();
+        // A custom value that names no choice is kept verbatim (unlike
+        // `load`, which skips it).
+        raw.insert("hdr".into(), "banana".into());
+        raw.insert("display_mode".into(), "windowed".into());
+
+        let values = resolve_effective_values(Runner::Vodka, &raw, None);
+
+        assert_eq!(values.get("hdr").map(String::as_str), Some("banana"));
+        assert_eq!(
+            values.get("display_mode").map(String::as_str),
+            Some("windowed")
+        );
+        // An absent key with a registry default falls back to that default.
+        assert_eq!(values.get("reflex").map(String::as_str), Some("on"));
+        // A Field target has no single default -> "(layer default)".
+        assert_eq!(
+            values.get("hdr_peak_brightness").map(String::as_str),
+            Some(NO_DEFAULT_TEXT)
+        );
+    }
+
+    #[test]
+    fn effective_values_mark_launch_only_settings_as_layer_default() {
+        let mut raw: BTreeMap<String, String> = BTreeMap::new();
+        // Resolution is launch-only (VODKA OutputSize): never read from the
+        // file, even when the file carries it.
+        raw.insert("resolution".into(), "1920x1080".into());
+
+        let values = resolve_effective_values(Runner::Vodka, &raw, None);
+        assert_eq!(
+            values.get("resolution").map(String::as_str),
+            Some(NO_DEFAULT_TEXT)
+        );
+    }
+
+    #[test]
+    fn effective_values_under_an_override_use_layer_default_for_absent_keys() {
+        let ovr = registry_update::RunnerOverride {
+            source_url: "https://example.invalid/x.rs".to_string(),
+            fetched_at: "2026-12-19T00:00:00+00:00".to_string(),
+            settings: vec![
+                override_record("hdr", false),
+                override_record("resolution", true),
+            ],
+            renamed_keys: vec![],
+        };
+        let mut raw: BTreeMap<String, String> = BTreeMap::new();
+        raw.insert("hdr".into(), "on".into());
+
+        let values = resolve_effective_values(Runner::Vodka, &raw, Some(&ovr));
+        assert_eq!(values.len(), 2);
+        assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
+        // An absent key under an override -> "(layer default)" (override
+        // records carry no default text); resolution is launch-only -> same.
+        assert_eq!(
+            values.get("resolution").map(String::as_str),
+            Some(NO_DEFAULT_TEXT)
+        );
+    }
+
+    #[test]
+    fn capture_effective_records_the_paths_without_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("game");
+        // No ini path resolved; the runner root is recorded for context. The
+        // values depend on the active registry, so only the deterministic
+        // path/root assembly is asserted here.
+        let captured = capture_effective(Runner::Vodka, None, Some(&root)).unwrap();
+        assert_eq!(captured.settings_ini_path, None);
+        assert_eq!(
+            captured.runner_root.as_deref(),
+            Some(root.to_str().unwrap())
         );
     }
 

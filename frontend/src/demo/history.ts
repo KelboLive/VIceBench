@@ -5,7 +5,7 @@
  * nothing here imports the live-sim or IPC modules, so no cycles.
  */
 
-import type { Hitch, RunRecord, Runner, SceneRow, Snapshot } from '../lib/api';
+import type { EffectiveSettings, Hitch, RunRecord, Runner, SceneRow, Snapshot } from '../lib/api';
 import { BUILD, HARDWARE, SCENES, SETTINGS_STATE } from './data';
 import { computeStats, generateSeries, type Series, type SeriesSpec } from './series';
 import { makeRunId, toLocalRfc3339 } from './runid';
@@ -28,8 +28,27 @@ export function makeRecord(
   runner: Runner,
   driverVersion: string | null,
   launchSummary: string | null,
+  registryOverride: { sourceUrl: string; fetchedAt: string } | null = null,
 ): RunRecord {
   const stats = computeStats(series.samples, series.hitches);
+  // Mirror `App::start_benchmark`'s effective-settings capture: every registry
+  // setting resolved to its file value (here the demo's settings state), with
+  // the registry provenance from the applied override (null = vendored). The
+  // demo has no real settings.ini, so the values map is the demo's settings
+  // state — representative, not a faithful file read.
+  const effective: EffectiveSettings = {
+    values: { ...SETTINGS_STATE.values },
+    settings_ini_path: SETTINGS_STATE.path,
+    runner_root: null,
+    registry:
+      registryOverride === null
+        ? { kind: 'vendored', source_url: null, fetched_at: null }
+        : {
+            kind: 'override',
+            source_url: registryOverride.sourceUrl,
+            fetched_at: registryOverride.fetchedAt,
+          },
+  };
   return {
     id: makeRunId(scene.name, startedAt),
     scene_name: scene.name,
@@ -45,6 +64,7 @@ export function makeRecord(
     hardware: HARDWARE,
     driver_version: driverVersion,
     settings_snapshot: SETTINGS_STATE.values,
+    effective_settings: effective,
     launch_summary: launchSummary,
     // Untagged by default — `finishRun` stamps the active A/B tag, mirroring
     // `App::stop_benchmark` reading `active_ab` at record time.

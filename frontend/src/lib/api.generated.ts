@@ -194,6 +194,13 @@ export interface CompanionPluginStatus {
   control: PluginRowStatus;
 }
 
+export interface EffectiveSettings {
+  values: Record<string, string>;
+  settings_ini_path: string | null;
+  runner_root: string | null;
+  registry: RegistrySource;
+}
+
 export interface FairnessItem {
   ok: boolean;
   label: string;
@@ -279,6 +286,8 @@ export interface RegistryDiffRow {
   renamed_removed: RenamedKeyRow[];
 }
 
+export type RegistryKind = 'vendored' | 'override';
+
 export interface RegistrySettingChangeRow {
   key: string;
   before: RegistrySettingRow;
@@ -294,6 +303,12 @@ export interface RegistrySettingRow {
   choices: ChoiceRow[];
   when: WhenRow;
   env: string | null;
+}
+
+export interface RegistrySource {
+  kind: RegistryKind;
+  source_url: string | null;
+  fetched_at: string | null;
 }
 
 export interface RegistryUpdateCheck {
@@ -336,6 +351,7 @@ export interface RunRecord {
   hardware: HardwareInfo;
   driver_version: string | null;
   settings_snapshot: Record<string, string>;
+  effective_settings: EffectiveSettings | null;
   launch_summary: string | null;
   ab_test_id: string | null;
   arm_id: string | null;

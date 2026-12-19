@@ -825,6 +825,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
         },
         driver_version: None,
         settings_snapshot: std::collections::BTreeMap::new(),
+        effective_settings: None,
         launch_summary: None,
         ab_test_id: None,
         arm_id: None,
