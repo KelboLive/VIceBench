@@ -12,10 +12,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { AppState, SceneRow } from '../lib/api';
 import { StoreProvider, useStore } from '../state';
 import { makeAppState } from '../test-fixtures';
-import { Scenes } from './Scenes';
+import { Scenes, resolveRenamedScene } from './Scenes';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn(), saveScene: vi.fn(), captureSceneState: vi.fn() },
+  apiMock: {
+    getState: vi.fn(),
+    saveScene: vi.fn(),
+    captureSceneState: vi.fn(),
+    renameScene: vi.fn(),
+  },
   listenMock: vi.fn(),
 }));
 
@@ -59,6 +64,20 @@ function TabProbe() {
   );
 }
 
+/**
+ * A button that shoves a fresh `AppState` into the store, standing in for
+ * whatever external refresh (a pending-scene poll, a save/import elsewhere)
+ * can reorder or mutate `state.scenes` while an inline rename is mid-edit.
+ */
+function ApplyStateProbe({ next }: { next: AppState }) {
+  const { applyState } = useStore();
+  return (
+    <button type="button" onClick={() => applyState(next)}>
+      apply-external-state
+    </button>
+  );
+}
+
 async function renderScenes(overrides?: Partial<AppState>) {
   apiMock.getState.mockResolvedValue(makeAppState(overrides));
   const result = render(
@@ -75,8 +94,10 @@ beforeEach(() => {
   apiMock.getState.mockReset();
   apiMock.saveScene.mockReset();
   apiMock.captureSceneState.mockReset();
+  apiMock.renameScene.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
+  apiMock.renameScene.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -306,5 +327,55 @@ describe('Scenes bundled save & capture', () => {
     // button is disabled (the per-part prompts below it are the way through).
     await renderScenes({ pending: draft, recording_name: 'Draft Scene' });
     expect(screen.getByRole('button', { name: 'Capture All' })).toBeDisabled();
+  });
+});
+describe('Scenes inline rename race', () => {
+  /** Two distinct scenes, identified by their `content_hash`. */
+  const sceneA = makeScene({ name: 'Alpha Lap', content_hash: 'hash-a' });
+  const sceneB = makeScene({ name: 'Bravo Lap', content_hash: 'hash-b' });
+
+  async function renderWithProbe(initial: AppState, after: AppState) {
+    apiMock.getState.mockResolvedValue(initial);
+    const result = render(
+      <StoreProvider>
+        <Scenes />
+        <ApplyStateProbe next={after} />
+      </StoreProvider>,
+    );
+    await flush();
+    return result;
+  }
+
+  it('renames the scene being edited, not whatever now sits at its old index', async () => {
+    // Start the rename on row 0 (Alpha Lap).
+    const initial = makeAppState({ scenes: [sceneA, sceneB] });
+    // The array reorders mid-edit — Alpha Lap (still being renamed) moves to
+    // index 1; a different scene (Bravo Lap) now sits at index 0.
+    const reordered = makeAppState({ scenes: [sceneB, sceneA] });
+    await renderWithProbe(initial, reordered);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Rename' })[0]);
+    // The reorder lands while the editor is open.
+    fireEvent.click(screen.getByRole('button', { name: 'apply-external-state' }));
+    await flush();
+
+    const input = screen.getByRole('textbox', { name: 'Scene name' });
+    fireEvent.change(input, { target: { value: 'Alpha Lap Renamed' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+
+    // Renamed Alpha Lap (its real identity), never Bravo Lap (what index 0
+    // now holds) — the pre-fix bug would have sent 'Bravo Lap' here.
+    expect(apiMock.renameScene).toHaveBeenCalledTimes(1);
+    expect(apiMock.renameScene).toHaveBeenCalledWith('Alpha Lap', 'Alpha Lap Renamed');
+  });
+
+  it('aborts instead of renaming the wrong scene once the target scene is gone', () => {
+    // `resolveRenamedScene` is what `commitRename` consults at commit time;
+    // unit-tested directly because the editor's row is keyed on the same
+    // `content_hash` and unmounts itself the instant the scene is deleted, so
+    // there's no way to drive a UI commit against an already-vanished scene.
+    expect(resolveRenamedScene([sceneB], 'hash-a')).toBeUndefined();
+    expect(resolveRenamedScene([sceneA, sceneB], 'hash-a')).toBe(sceneA);
   });
 });
