@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::{
     app::MessageKind,
-    input_macro::{Macro, SceneState},
+    input_macro::{CreatorSettings, Macro, SceneState},
 };
 
 // ── Scenes ──────────────────────────────────────────────────────────────
@@ -194,6 +194,31 @@ pub(crate) fn save_pending_scene_inner(app: &SharedApp, name: String) -> Result<
         if let Some(collision) = scene_name_collision(a, &name) {
             a.notify(collision, MessageKind::Error);
             return;
+        }
+        // Capture the creator's graphical settings into the scene at save time so
+        // a different runner can reproduce this run 1:1 (see `CreatorSettings`).
+        // Best effort: a scene saved with no layer in effect carries none, and a
+        // settings.ini that can't be read is announced but doesn't block the save.
+        if let Some(runner) = a.config.active_runner() {
+            let ini_path = a.config.resolve_settings_ini_path();
+            let runner_root = a.config.active_root().map(|p| p.to_path_buf());
+            match crate::settings_ini::capture_effective(
+                runner,
+                ini_path.as_deref(),
+                runner_root.as_deref(),
+            ) {
+                Ok(effective) => {
+                    to_save.creator_settings = Some(CreatorSettings::from_effective(
+                        runner,
+                        effective,
+                        chrono::Local::now().to_rfc3339(),
+                    ));
+                }
+                Err(e) => a.notify(
+                    format!("Couldn't capture the creator's settings into the scene: {e:#}"),
+                    MessageKind::Warn,
+                ),
+            }
         }
         match to_save.save(&a.config.scenes_dir_abs()) {
             Ok(()) => {

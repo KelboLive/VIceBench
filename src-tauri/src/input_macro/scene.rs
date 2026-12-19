@@ -127,6 +127,59 @@ pub struct SceneState {
     pub invincible: bool,
 }
 
+/// The scene creator's graphical settings, captured into the scene at save
+/// time so a different runner can reproduce the creator's run 1:1 — the
+/// runner applies these for that one run and restores their own afterwards,
+/// never keeping them. Optional and additive: a scene without this behaves
+/// exactly as it always has (the runner just uses their own settings).
+///
+/// The values are the creator's whole settings picture — every registry
+/// setting resolved to the value in effect at capture (the file's literal
+/// state, or the registry's own default) — exactly what
+/// [`crate::settings_ini::capture_effective`] records for a run. The
+/// machine-specific paths (`settings_ini_path`/`runner_root`) are deliberately
+/// NOT carried: they describe where the creator's copy lived, which is
+/// meaningless on another machine.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CreatorSettings {
+    /// The layer this was captured on. Settings map 1:1 onto the SAME layer
+    /// only; a runner on a different layer is flagged, not silently handed
+    /// values that layer's registry doesn't share.
+    pub runner: crate::runner::Runner,
+    /// Every registry setting (file + launch-only) resolved to the value in
+    /// effect at capture. Launch-only settings (VODKA's Resolution) carry
+    /// [`crate::run_record::NO_DEFAULT_TEXT`] — they're passed at launch, not
+    /// written to the file.
+    pub values: std::collections::BTreeMap<String, String>,
+    /// Which registry interpreted the values (vendored snapshot or a runtime
+    /// override), with its provenance — so a run applying these can record the
+    /// same reproducibility pair a fresh capture would.
+    pub registry: crate::run_record::RegistrySource,
+    /// When captured (RFC3339 local time).
+    pub captured_at: String,
+}
+
+impl CreatorSettings {
+    /// Builds the scene-carried settings from a fresh [`EffectiveSettings`]
+    /// capture taken under `runner`, stamping `captured_at`. The machine-specific
+    /// paths (`settings_ini_path`/`runner_root`) are dropped — they describe
+    /// where the creator's copy lived, which is meaningless on another machine
+    /// (see the struct docs). Pure: no I/O, no global state, so tests drive it
+    /// directly.
+    pub fn from_effective(
+        runner: crate::runner::Runner,
+        effective: crate::run_record::EffectiveSettings,
+        captured_at: String,
+    ) -> Self {
+        Self {
+            runner,
+            values: effective.values,
+            registry: effective.registry,
+            captured_at,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Macro {
@@ -134,6 +187,14 @@ pub struct Macro {
     pub created_at: String,
     pub duration_ms: u64,
     pub events: Vec<TimedEvent>,
+    /// The creator's graphical settings, captured automatically at save so a
+    /// different runner can reproduce the creator's run 1:1 (see
+    /// [`CreatorSettings`]). `None` for a scene recorded before this field
+    /// existed, or one saved with no layer in effect — the struct-level
+    /// `#[serde(default)]` keeps older `.vmacro.json` scenes loading with it
+    /// `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator_settings: Option<CreatorSettings>,
     /// Captured once via the `vicehook-plugin` companion's "Capture
     /// position" action; `None` for a scene recorded the old way, or one
     /// where the plugin wasn't running at capture time. Doesn't change
@@ -327,7 +388,13 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::{Macro, SceneState, sanitize_filename};
+    use std::collections::BTreeMap;
+
+    use super::{
+        CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, sanitize_filename,
+    };
+    use crate::run_record::{RegistryKind, RegistrySource};
+    use crate::runner::Runner;
 
     /// A scene named after a Windows reserved device name would sanitize to
     /// e.g. "CON.vmacro.json" -- a file Windows can never actually create,
@@ -551,5 +618,120 @@ mod tests {
         assert_eq!(scenes[0].1.name, "Beach Patrol");
         assert_eq!(skipped, 1, "only the corrupt scene file counts as a skip");
         assert_eq!(Macro::list(dir.path()).len(), 1, "list() keeps skipping it");
+    }
+
+    /// A vendored-registry [`crate::run_record::EffectiveSettings`] with the
+    /// machine-specific paths filled in — the input [`CreatorSettings::from_effective`]
+    /// must strip those paths from.
+    fn effective_with_paths() -> crate::run_record::EffectiveSettings {
+        crate::run_record::EffectiveSettings {
+            values: BTreeMap::from([("hdr".to_string(), "on".to_string())]),
+            settings_ini_path: Some("C:\\creator\\settings.ini".to_string()),
+            runner_root: Some("C:\\creator".to_string()),
+            registry: RegistrySource {
+                kind: RegistryKind::Vendored,
+                source_url: None,
+                fetched_at: None,
+            },
+        }
+    }
+
+    /// `from_effective` carries the values, registry, runner and capture stamp,
+    /// and drops the machine-specific paths (the struct simply has no fields for
+    /// them — this pins that the values/registry survive the conversion).
+    #[test]
+    fn creator_settings_from_effective_keeps_values_and_drops_paths() {
+        let cs = CreatorSettings::from_effective(
+            Runner::Vodka,
+            effective_with_paths(),
+            "2026-12-19T10:00:00+00:00".to_string(),
+        );
+        assert_eq!(cs.runner, Runner::Vodka);
+        assert_eq!(cs.values.get("hdr").map(String::as_str), Some("on"));
+        assert_eq!(cs.registry.kind, RegistryKind::Vendored);
+        assert_eq!(cs.captured_at, "2026-12-19T10:00:00+00:00");
+    }
+
+    /// The creator's settings must survive a save/load round-trip intact — the
+    /// whole point is that a different runner reads them back off disk.
+    #[test]
+    fn creator_settings_round_trip_through_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "Beach Patrol".to_string(),
+            creator_settings: Some(CreatorSettings {
+                runner: Runner::LarpMoreBetter,
+                values: BTreeMap::from([("hdr".to_string(), "on".to_string())]),
+                registry: RegistrySource {
+                    kind: RegistryKind::Vendored,
+                    source_url: None,
+                    fetched_at: None,
+                },
+                captured_at: "2026-12-19T10:00:00+00:00".to_string(),
+            }),
+            ..Macro::default()
+        };
+        scene.save(dir.path()).unwrap();
+
+        let back = Macro::load(&dir.path().join("Beach_Patrol.vmacro.json")).unwrap();
+        let cs = back
+            .creator_settings
+            .expect("creator settings must survive the round-trip");
+        assert_eq!(cs.runner, Runner::LarpMoreBetter);
+        assert_eq!(cs.values.get("hdr").map(String::as_str), Some("on"));
+        assert_eq!(cs.captured_at, "2026-12-19T10:00:00+00:00");
+    }
+
+    /// A scene with no creator settings omits the field from the file (so older
+    /// scenes stay byte-identical) and loads back as `None`.
+    #[test]
+    fn a_scene_without_creator_settings_omits_the_field_and_loads_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Macro {
+            name: "Plain".to_string(),
+            ..Macro::default()
+        };
+        scene.save(dir.path()).unwrap();
+
+        let text = std::fs::read_to_string(dir.path().join("Plain.vmacro.json")).unwrap();
+        assert!(
+            !text.contains("creator_settings"),
+            "None must be omitted from the file, got: {text}"
+        );
+        let back = Macro::load(&dir.path().join("Plain.vmacro.json")).unwrap();
+        assert!(back.creator_settings.is_none());
+    }
+
+    /// The settings are about reproducing the run, not about what the recording
+    /// replays, so they must not change the scene's `content_hash` — a renamed
+    /// copy with different creator settings still hashes identically.
+    #[test]
+    fn creator_settings_do_not_change_the_content_hash() {
+        let scene = Macro {
+            name: "Beach Patrol".to_string(),
+            events: vec![TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("w".to_string()),
+            }],
+            ..Macro::default()
+        };
+        let plain_hash = scene.content_hash();
+
+        let mut with_settings = scene.clone();
+        with_settings.creator_settings = Some(CreatorSettings {
+            runner: Runner::Vodka,
+            values: BTreeMap::from([("hdr".to_string(), "on".to_string())]),
+            registry: RegistrySource {
+                kind: RegistryKind::Vendored,
+                source_url: None,
+                fetched_at: None,
+            },
+            captured_at: "2026-12-19T10:00:00+00:00".to_string(),
+        });
+        assert_eq!(
+            plain_hash,
+            with_settings.content_hash(),
+            "settings are not part of what the recording replays"
+        );
     }
 }

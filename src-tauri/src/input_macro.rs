@@ -26,7 +26,7 @@ mod scene;
 mod timeline;
 
 pub(crate) use scene::sanitize_filename;
-pub use scene::{Macro, SceneState, TimedEvent};
+pub use scene::{CreatorSettings, Macro, SceneState, TimedEvent};
 
 use codec::{key_from_name, key_name, to_kind};
 use playback::player_loop;
