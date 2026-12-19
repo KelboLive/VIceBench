@@ -197,6 +197,35 @@ pub(crate) fn save_scene_inner(
     if name.is_empty() {
         return Err("Name it before saving.".to_string());
     }
+    // The creator-settings capture below is a `settings.ini` file read — real
+    // I/O with no reason to hold the shared lock across it. Same
+    // extract-then-unlocked-then-mutate split as `capture_vehicle_inner`:
+    // read the layer/path under a short lock, capture UNLOCKED, then re-lock
+    // via `mutate` to apply it alongside the rest of the save. The layer in
+    // effect could in principle change between the extract and the mutate
+    // (same inherent race the capture siblings accept); `created_on` below is
+    // re-read fresh in the mutate so it can never disagree with what was
+    // actually captured.
+    let runner_and_paths = extract(app, |a| {
+        a.config.active_runner().map(|runner| {
+            (
+                runner,
+                a.config.resolve_settings_ini_path(),
+                a.config.active_root().map(|p| p.to_path_buf()),
+            )
+        })
+    })?;
+    let captured = runner_and_paths.map(|(runner, ini_path, runner_root)| {
+        (
+            runner,
+            crate::settings_ini::capture_effective(
+                runner,
+                ini_path.as_deref(),
+                runner_root.as_deref(),
+            ),
+        )
+    });
+
     mutate(app, |a| {
         let Some(mut to_save) = a.pending_macro.clone() else {
             return;
@@ -222,22 +251,17 @@ pub(crate) fn save_scene_inner(
         // of the settings picture below — the layer in effect is always known,
         // even when the best-effort settings capture fails.
         to_save.created_on = a.config.active_runner();
-        // Capture the creator's graphical settings into the scene at save time so
-        // a different runner can reproduce this run 1:1 (see `CreatorSettings`).
-        // Best effort: a scene saved with no layer in effect carries none, and a
-        // settings.ini that can't be read is announced but doesn't block the save.
-        if let Some(runner) = a.config.active_runner() {
-            let ini_path = a.config.resolve_settings_ini_path();
-            let runner_root = a.config.active_root().map(|p| p.to_path_buf());
-            match crate::settings_ini::capture_effective(
-                runner,
-                ini_path.as_deref(),
-                runner_root.as_deref(),
-            ) {
+        // Apply the creator's graphical settings captured above (unlocked) into
+        // the scene, so a different runner can reproduce this run 1:1 (see
+        // `CreatorSettings`). Best effort: a scene saved with no layer in effect
+        // carries none, and a settings.ini that can't be read is announced but
+        // doesn't block the save.
+        if let Some((runner, result)) = &captured {
+            match result {
                 Ok(effective) => {
                     to_save.creator_settings = Some(CreatorSettings::from_effective(
-                        runner,
-                        effective,
+                        *runner,
+                        effective.clone(),
                         chrono::Local::now().to_rfc3339(),
                     ));
                 }

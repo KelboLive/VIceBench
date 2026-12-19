@@ -173,6 +173,7 @@ fn rehearsal_app(
         plugin_install_in_flight: false,
         build_label: String::new(),
         driver_label: String::new(),
+        driver_label_is_manual: false,
         history: Arc::new(Vec::new()),
         ab_tests: Vec::new(),
         ab_tests_unreadable: 0,

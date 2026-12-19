@@ -29,10 +29,20 @@ pub fn dismiss_onboarding(app: State<'_, SharedApp>) -> Result<AppState, String>
     dismiss_onboarding_inner(&app)
 }
 
+/// Copies any bundled reference scenes (see `reference-scenes/README.md`)
+/// into the user's own scenes folder, alongside whatever the user has
+/// already recorded — the two are meant to coexist, not replace one
+/// another. The file copy is real I/O with no reason to hold the shared
+/// lock across it, so this uses the same extract-then-unlocked-then-mutate
+/// split as its sibling, the suite's own auto-install in
+/// `queue_reference_suite_inner`: read the pack/scenes dirs under a short
+/// lock, copy the files UNLOCKED, then re-lock via `mutate` to apply the
+/// outcome.
 pub(crate) fn install_reference_pack_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
-        a.install_reference_pack();
-    })
+    let (pack_dir, scenes_dir) =
+        extract(app, |a| (a.reference_pack_dir(), a.config.scenes_dir_abs()))?;
+    let result = crate::scene_templates::install_reference_pack(&pack_dir, &scenes_dir);
+    mutate(app, |a| a.apply_reference_pack_install(result))
 }
 
 #[tauri::command]

@@ -65,6 +65,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         plugin_install_in_flight: false,
         build_label: String::new(),
         driver_label: String::new(),
+        driver_label_is_manual: false,
         history: std::sync::Arc::new(Vec::new()),
         ab_tests: Vec::new(),
         ab_tests_unreadable: 0,
@@ -193,6 +194,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             starting_checkpoint: String::new(),
             requires_mods: vec![],
             category: String::new(),
+            content_hash_cache: Default::default(),
         },
     ));
     let err = match delete_scene_inner(&app, 0) {
@@ -403,6 +405,100 @@ fn save_scene_persists_the_bundled_draft_metadata() {
     assert_eq!(saved.requires_mods, vec!["Kerosene".to_string()]);
 }
 
+// ── Save scene: creator-settings capture off the lock ───────────────────
+
+/// Regression for the `save_scene_inner` lock split. The creator-settings
+/// capture it added reads `settings.ini` — real file I/O with the same
+/// lock-held-over-I/O shape as `save_settings_inner`'s ini write and
+/// `capture_vehicle_inner`'s file read. Before the fix the whole save ran
+/// inside one `mutate`, holding the shared lock across that read; this pins
+/// it onto the extract-then-unlocked-then-mutate split.
+///
+/// Mirrors `save_settings_releases_the_lock_during_the_ini_write`: a big
+/// existing `settings.ini` widens the read window so a 1ms-interval poller
+/// reliably observes the lock free mid-read even under the parallel suite's
+/// CPU contention. Pre-fix the lock is held for the entire call (count stays
+/// 0); post-fix it's free while the capture reads the file (count >= 1).
+#[test]
+fn save_scene_releases_the_lock_during_the_settings_capture() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let ini_dir = tempfile::tempdir().unwrap();
+    let ini_path = ini_dir.path().join("settings.ini");
+    let filler_line = format!("# {}", "0123456789abcdef".repeat(12));
+    let mut content = String::with_capacity(30 * 1024 * 1024);
+    while content.len() < 30 * 1024 * 1024 {
+        content.push_str(&filler_line);
+        content.push('\n');
+    }
+    std::fs::write(&ini_path, content).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        guard.config.runner = Some(crate::runner::Runner::Vodka);
+        guard.config.settings_ini_override = Some(ini_path.clone());
+        guard.refresh_scenes();
+        guard.pending_macro = Some(crate::input_macro::Macro {
+            name: "Beach Patrol".to_string(),
+            ..Default::default()
+        });
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if app2.try_lock().is_ok() {
+                count2.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let state = save_scene_inner(
+        &app,
+        "Beach Patrol".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    );
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    let state = state.unwrap();
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the settings.ini capture was \
+         in flight — the whole save still runs under one lock hold (the \
+         pre-fix behavior this regression pins)"
+    );
+    assert_eq!(
+        state.message.expect("a save must report success").kind,
+        crate::app::MessageKind::Info
+    );
+    let saved =
+        crate::input_macro::Macro::load(&scenes_dir.path().join("Beach_Patrol.vmacro.json"))
+            .unwrap();
+    assert!(
+        saved.creator_settings.is_some(),
+        "the captured settings must still land on the saved scene"
+    );
+}
+
 /// `capture_scene_state` bundles position/weapon/vehicle into one call. With
 /// both plugin dirs unset, no plugin I/O runs: position skips silently (exactly
 /// like the single `capture_position`), while weapon and vehicle warn with the
@@ -498,6 +594,92 @@ fn queue_reference_suite_installs_a_missing_pack_before_queueing() {
         "unexpected message: {}",
         msg.text
     );
+}
+
+// ── Install reference pack: file copy off the lock ───────────────────────
+
+/// Regression for the `install_reference_pack` command path's lock split.
+/// Unlike its sibling — the suite's own auto-install inside
+/// `queue_reference_suite_inner`, which already phases the file copy
+/// UNLOCKED — the standalone `install_reference_pack` command used to run
+/// the whole copy inside one `mutate`, holding the shared lock across real
+/// file I/O. Mirrors `capture_vehicle_releases_the_lock_during_the_file_read`:
+/// a poller thread tries to acquire the lock while the install runs, and a
+/// padded bundled scene (many events, like the other lock-release tests pad
+/// their target file) widens the read+write window enough for a 1ms-interval
+/// poller to reliably catch it. Pre-fix the lock is held for the whole call
+/// (count stays 0); post-fix it's free during the copy (count >= 1).
+#[test]
+fn install_reference_pack_releases_the_lock_during_the_file_copy() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let pack_dir = tempfile::tempdir().unwrap();
+
+    // A scene padded with a large `requires_mods` list, so the pack's
+    // `Macro::load` (install read) and `Macro::save` (install write) both
+    // take long enough for the poller to reliably observe the lock free
+    // mid-copy — same "pad the file wide" reasoning as the other lock-release
+    // tests' 30 MiB filler files.
+    let filler = "0123456789abcdef".repeat(12);
+    let requires_mods: Vec<String> = (0..200_000).map(|_| filler.clone()).collect();
+    let bundled = crate::input_macro::Macro {
+        name: "Bundled Scene".to_string(),
+        requires_mods,
+        ..Default::default()
+    };
+    bundled.save(pack_dir.path()).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        // Absolute, so `reference_pack_dir()` resolves straight to it.
+        guard.config.reference_scenes_dir = pack_dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if app2.try_lock().is_ok() {
+                count2.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let state = install_reference_pack_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    let state = state.unwrap();
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the reference pack copy was \
+         in flight — the whole install still runs under one lock hold (the \
+         pre-fix behavior this regression pins)"
+    );
+    assert!(
+        state
+            .message
+            .expect("the install must report")
+            .text
+            .contains("Installed 1 reference scene(s)")
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
 /// Import goes through the same guard: a picked scene file whose name
@@ -615,6 +797,68 @@ fn set_driver_label_stamps_the_label() {
     let state = set_driver_label_inner(&app, "test-driver".to_string()).unwrap();
     assert_eq!(state.driver_label, "test-driver");
     assert_eq!(app.lock().unwrap().driver_label, "test-driver");
+}
+
+/// `set_driver_label` also marks the label manual, so a later hardware
+/// re-probe (adapter switch) must not clobber it — see
+/// `refresh_hardware_does_not_overwrite_a_manual_driver_label` below.
+#[test]
+fn set_driver_label_marks_the_label_manual() {
+    let app = hermetic_app();
+    set_driver_label_inner(&app, "test-driver".to_string()).unwrap();
+    assert!(app.lock().unwrap().driver_label_is_manual);
+}
+
+// ── Driver label: re-probed on refresh, unless manually overridden ───────
+
+/// Regression: before the fix, `wmi::driver_version_label` was only ever
+/// called once, in `App::new` — a VRAM adapter switch refreshed
+/// `hardware.gpu_name` (and everything else `refresh_hardware_inner` touches)
+/// but never re-probed the driver label, so switching to an adapter with a
+/// different driver left the dashboard showing the old one. Seeding a label
+/// no real WMI driver-version string would ever equal, then calling
+/// `refresh_hardware_inner`, pins that it gets re-probed (overwritten) when
+/// the label is still auto-detected — same discriminator the content-hash
+/// and `ab_tests`-cache regressions use, just checking for a CHANGE instead
+/// of a cache hit.
+#[test]
+fn refresh_hardware_reprobes_the_driver_label_when_auto_detected() {
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.driver_label = "stale-sentinel-driver-version-9999".to_string();
+        guard.driver_label_is_manual = false;
+    }
+
+    refresh_hardware_inner(&app).unwrap();
+
+    assert_ne!(
+        app.lock().unwrap().driver_label,
+        "stale-sentinel-driver-version-9999",
+        "an auto-detected driver label must be re-probed on a hardware \
+         refresh, not left at its stale value (the pre-fix behavior this \
+         regression pins)"
+    );
+}
+
+/// The other half: once `set_driver_label` has stamped a manual label, a
+/// hardware refresh must leave it alone.
+#[test]
+fn refresh_hardware_does_not_overwrite_a_manual_driver_label() {
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.driver_label = "my manual driver label".to_string();
+        guard.driver_label_is_manual = true;
+    }
+
+    refresh_hardware_inner(&app).unwrap();
+
+    assert_eq!(
+        app.lock().unwrap().driver_label,
+        "my manual driver label",
+        "a manually-set driver label must survive a hardware refresh"
+    );
 }
 
 // ── Benchmark duration (clamps + persists) ───────────────────────────────
@@ -1524,5 +1768,55 @@ fn capture_vehicle_releases_the_lock_during_the_file_read() {
             .unwrap()
             .vehicle_model_key,
         Some(424242)
+    );
+}
+
+// ── Scene content hash: cached, not recomputed every snapshot ────────────
+
+/// Regression for `Macro::content_hash`'s memoization. `commands.rs`'s
+/// `snapshot()` calls it for every scene on every single command dispatch
+/// (A/B fairness and the Compare view read it) — before the fix that was a
+/// fresh blake3 hash of the whole event list every time, unbounded in a
+/// scene's event count, paid by the majority of the command surface instead
+/// of just the handful of places that actually need a fresh hash.
+///
+/// Proven here the same way the `ab_tests` cache regression above desyncs its
+/// cache from its source: seed a scene's `content_hash_cache` directly with a
+/// value that does NOT match its actual events, then ask for a fresh
+/// `AppState`. A live recompute would report the real hash of the (single,
+/// trivial) event; the cache being honored instead means the stale seeded
+/// value comes back unchanged.
+#[test]
+fn snapshot_reads_scene_content_hash_from_the_cache_not_a_recompute() {
+    let app = hermetic_app();
+    let scene = crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        duration_ms: 1000,
+        events: vec![crate::input_macro::TimedEvent {
+            t_ms: 0,
+            kind: serde_json::from_str(r#"{"KeyDown":"w"}"#).unwrap(),
+        }],
+        ..Default::default()
+    };
+    // Desync: seed the cache with a value its one real event could never hash
+    // to, so a live recompute and a cache read are unmistakably distinguishable.
+    scene
+        .content_hash_cache
+        .set("deliberately-stale-cached-hash".to_string())
+        .unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard
+            .scenes
+            .push((std::path::PathBuf::from("scene.vmacro.json"), scene));
+    }
+
+    let state = get_state_inner(&app).unwrap();
+
+    assert_eq!(
+        state.scenes[0].content_hash, "deliberately-stale-cached-hash",
+        "snapshot must read the memoized hash, not recompute it fresh — a \
+         live recompute would have overwritten the deliberately wrong seeded \
+         value with the event's real hash"
     );
 }

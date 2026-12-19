@@ -224,7 +224,7 @@ impl App {
     /// pointed to by the layer's folder in App settings. The exe-relative
     /// one wins if both happen to exist. Falls back to the exe-relative
     /// path when neither exists, so the install call reports "no pack"
-    /// rather than guessing. Shared by [`Self::install_reference_pack`]
+    /// rather than guessing. Shared by `commands::install_reference_pack_inner`
     /// and the suite's auto-install (see `queue_reference_suite_inner`).
     pub fn reference_pack_dir(&self) -> PathBuf {
         let exe_relative = self.config.reference_scenes_dir_abs();
@@ -241,16 +241,15 @@ impl App {
         }
     }
 
-    /// Copies any bundled reference scenes (see
-    /// `reference-scenes/README.md`) into the user's own scenes folder,
-    /// alongside whatever they've already recorded themselves — the two
-    /// are meant to coexist, not replace one another.
-    pub fn install_reference_pack(&mut self) {
-        let pack_dir = self.reference_pack_dir();
-        match crate::scene_templates::install_reference_pack(
-            &pack_dir,
-            &self.config.scenes_dir_abs(),
-        ) {
+    /// Applies the outcome of a `scene_templates::install_reference_pack`
+    /// call (the file copy itself runs UNLOCKED — see
+    /// `commands::install_reference_pack_inner`): refreshes the scene list
+    /// when something was installed, and notifies the outcome either way.
+    /// Split out of the former `install_reference_pack` so the file I/O can
+    /// run off the lock, the same split `queue_reference_suite_inner`'s
+    /// auto-install already uses.
+    pub fn apply_reference_pack_install(&mut self, result: anyhow::Result<(usize, Vec<String>)>) {
+        match result {
             Ok((0, skipped)) if skipped.is_empty() => {
                 self.notify(
                     "No reference scenes are bundled with this build yet — see reference-scenes/README.md to add some.",

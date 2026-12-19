@@ -120,6 +120,51 @@ fn log_file_path() -> PathBuf {
     }
 }
 
+/// Hard cap on the running log file's size, in bytes. [`rotate_if_too_large`]
+/// checks this before every append, so the file never grows past roughly
+/// this size for the life of an install — before this cap existed, a long
+/// install's life with a chronically misbehaving setup could append to this
+/// file forever.
+const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB
+
+/// Once the file is over [`MAX_LOG_BYTES`], drop its oldest lines and keep
+/// only the most recent half — trimming to a target well under the cap
+/// (rather than just under it) so a rotation doesn't fire again on almost
+/// every subsequent append. Cuts on a line boundary (never mid-line) and
+/// leaves a one-line marker at the top so an export makes the gap obvious
+/// instead of silently starting mid-history. Best-effort, like the rest of
+/// this module: a failed read/write here just means the next append tries
+/// again against a file that didn't get trimmed — it never crashes, and it
+/// never blocks the append that follows it.
+fn rotate_if_too_large(path: &Path) {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return; // doesn't exist yet (first-ever append) — nothing to rotate
+    };
+    if meta.len() <= MAX_LOG_BYTES {
+        return;
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    let target = (MAX_LOG_BYTES / 2) as usize;
+    let drop_from = bytes.len().saturating_sub(target);
+    // Keep from the next newline at/after `drop_from`, so the kept text
+    // starts on a whole line. If there's no later newline (one giant last
+    // line), keep from `drop_from` as-is — a lone partial first line in a
+    // running log is harmless.
+    let keep_from = bytes[drop_from..]
+        .iter()
+        .position(|&b| b == b'\n')
+        .map(|i| drop_from + i + 1)
+        .unwrap_or(drop_from);
+    let mut trimmed = Vec::with_capacity(bytes.len() - keep_from + 64);
+    trimmed.extend_from_slice(
+        b"[log rotated \xe2\x80\x94 older entries dropped to keep this file bounded]\n",
+    );
+    trimmed.extend_from_slice(&bytes[keep_from..]);
+    let _ = crate::store_util::write_atomic(path, &trimmed);
+}
+
 /// Appends one entry's line to the running log file. Best-effort: a locked,
 /// read-only, or otherwise unwritable location simply means that line isn't
 /// persisted — nothing crashes. (The log can't log its own write failures;
@@ -127,6 +172,7 @@ fn log_file_path() -> PathBuf {
 fn append_to_file(entry: &LogEntry) {
     use std::io::Write;
     let path = log_file_path();
+    rotate_if_too_large(&path);
     if let Some(parent) = path.parent() {
         // The exe's folder exists, but be defensive: create the parent once if
         // somehow absent, so a missing folder doesn't make every append fail.
@@ -405,6 +451,66 @@ mod tests {
         let blocked = dir.path().join("blocked.txt");
         std::fs::create_dir(&blocked).unwrap();
         assert!(export_to(&blocked).is_err());
+    }
+
+    /// Regression: before the cap existed, `append_to_file` grew the running
+    /// log file forever for the life of an install. Pre-seed a file already
+    /// over `MAX_LOG_BYTES` with a recognizable oldest line and a
+    /// recognizable newest line, then `record` one more entry: the file must
+    /// end up bounded (well under its pre-seeded size), the oldest line must
+    /// be gone (it was rotated away), and the newest line plus the
+    /// just-recorded one must both survive.
+    #[test]
+    fn record_rotates_the_file_once_it_grows_past_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let _guard = isolate(&dir);
+        let path = dir.path().join("vicebench-error-log.txt");
+
+        // Pad well past MAX_LOG_BYTES with uniform filler lines, bookended by
+        // a recognizable oldest and newest line.
+        let filler_line = format!("[2026-01-01T00:00:00+00:00] WARN {}", "x".repeat(200));
+        let mut seed = String::from("OLDEST-LINE-MUST-BE-DROPPED\n");
+        while seed.len() < (MAX_LOG_BYTES as usize) * 2 {
+            seed.push_str(&filler_line);
+            seed.push('\n');
+        }
+        seed.push_str("NEWEST-SEEDED-LINE-MUST-SURVIVE\n");
+        std::fs::write(&path, &seed).unwrap();
+        let seeded_len = std::fs::metadata(&path).unwrap().len();
+        assert!(
+            seeded_len > MAX_LOG_BYTES,
+            "the seed must already be over the cap"
+        );
+
+        record(LogLevel::Error, "test_src", "post-rotation-line");
+
+        let meta = std::fs::metadata(&path).unwrap();
+        assert!(
+            meta.len() < seeded_len,
+            "the file must be bounded after rotation, not keep growing \
+             (the pre-fix behavior this regression pins): was {seeded_len} \
+             bytes, now {}",
+            meta.len()
+        );
+        assert!(
+            meta.len() <= MAX_LOG_BYTES,
+            "rotation must bring the file back under the cap, got {} bytes",
+            meta.len()
+        );
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("OLDEST-LINE-MUST-BE-DROPPED"),
+            "the oldest line must have been rotated away"
+        );
+        assert!(
+            text.contains("NEWEST-SEEDED-LINE-MUST-SURVIVE"),
+            "recent history must survive a rotation"
+        );
+        assert!(
+            text.contains("post-rotation-line"),
+            "the entry that triggered the rotation must still be recorded"
+        );
     }
 
     #[test]

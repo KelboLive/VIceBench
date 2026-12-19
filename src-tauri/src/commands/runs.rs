@@ -341,6 +341,10 @@ pub fn set_build_label(app: State<'_, SharedApp>, label: String) -> Result<AppSt
 pub(crate) fn set_driver_label_inner(app: &SharedApp, label: String) -> Result<AppState, String> {
     mutate(app, |a| {
         a.driver_label = label;
+        // From here on a hardware re-probe (adapter switch, App-settings
+        // save) must leave this alone instead of overwriting it with its own
+        // WMI lookup — see `driver_label_is_manual`'s doc.
+        a.driver_label_is_manual = true;
     })
 }
 
