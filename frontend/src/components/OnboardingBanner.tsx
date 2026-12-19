@@ -24,9 +24,15 @@ export function OnboardingBanner() {
   const { steps, next_tab } = onboarding;
   // Only offer "Next step" when it points at a tab we can render.
   const nextTab = next_tab ? asTabId(next_tab) : null;
+  // Progress readout — the dots show WHICH steps are done, this shows how
+  // many remain, so the strip reads as a checklist at a glance.
+  const doneCount = steps.filter(s => s.done).length;
   return (
     <div className="banner">
       <b>Getting started</b>
+      <span className="meta-fine">
+        {doneCount} of {steps.length} done
+      </span>
       {steps.map(step => (
         <button
           key={step.label}

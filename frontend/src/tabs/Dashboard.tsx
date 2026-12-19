@@ -202,6 +202,13 @@ export function Dashboard(): ReactElement | null {
   const suiteIsAb =
     suite.active && activeAbTest !== null && suite.current_scene === activeAbTest.scene_name;
   const suiteLabel = suiteIsAb ? 'A/B suite' : 'Reference suite';
+  // When the suite is an A/B suite, name the option whose runs are queued (the
+  // arm the tag points at) so the row says WHICH arm is being run.
+  const suiteArmName =
+    suiteIsAb && activeAb !== null && activeAbTest !== null
+      ? activeAbTest.arms.find(a => a.arm_id === activeAb.arm_id)?.label ?? activeAb.arm_id
+      : null;
+  const suiteHeading = suiteArmName !== null ? `${suiteLabel} — option ${suiteArmName}` : suiteLabel;
   const latest = live?.latest ?? null;
 
   const selectedScene = state.selected_scene === null ? null : state.scenes[state.selected_scene] ?? null;
@@ -241,6 +248,13 @@ export function Dashboard(): ReactElement | null {
 
   return (
     <>
+      {/* ── Persistent input errors (mirrors the Scenes tab's banners) ──── */}
+      {/* Scene replay runs from here during benchmarks, so a listener or
+          playback failure has to be visible on this tab too — not just in
+          Scenes, where the user may not be looking. */}
+      {state.listener_error !== null && <div className="banner error">{state.listener_error}</div>}
+      {state.playback_error !== null && <div className="banner error">{state.playback_error}</div>}
+
       {/* ── Detection / runner metabar ─────────────────────────────────── */}
       <div className="subbar metabar">
         <StatusHero
@@ -431,7 +445,7 @@ export function Dashboard(): ReactElement | null {
               <div className="row">
                 <span>
                   {suite.active
-                    ? `${suiteLabel}, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
+                    ? `${suiteHeading}, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
                     : ''}
                   {settleRemaining !== null
                     ? `Landed at ${selectedScene?.starting_checkpoint ?? ''} — starting in ${Math.max(1, Math.ceil(settleRemaining))}s…`
@@ -512,7 +526,7 @@ export function Dashboard(): ReactElement | null {
         {!checkpointPending && suite.active && (
           <div className="row" style={{ marginTop: 12 }}>
             <strong>
-              {`${suiteLabel}: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
+              {`${suiteHeading}: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
             </strong>
             <button
               type="button"

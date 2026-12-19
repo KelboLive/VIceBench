@@ -253,9 +253,10 @@ export function History(): ReactElement | null {
         setCopied(false);
         copiedTimer.current = null;
       }, 1500);
-    }).catch(() => {
-      // Clipboard write failed — the user will see no feedback, which is
-      // honest. (A toast would be better, but this is a minor action.)
+    }).catch(err => {
+      // Clipboard write failed — surface it instead of failing silently.
+      console.error('clipboard copy failed', err);
+      pushToast("Couldn't copy to the clipboard.", 'Error');
     });
   };
 

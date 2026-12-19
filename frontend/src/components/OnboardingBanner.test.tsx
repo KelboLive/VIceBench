@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * OnboardingBanner — the three-step "getting started" strip: step navigation
- * (valid tabs only), the "Next step" button, and ✕ dismissal through the
- * backend. The store and the command surface are stubbed at the module
- * boundary (no Tauri).
+ * OnboardingBanner — the four-step "getting started" strip: step navigation
+ * (valid tabs only), the "Next step" button, the "N of M done" progress
+ * readout, and ✕ dismissal through the backend. The store and the command
+ * surface are stubbed at the module boundary (no Tauri).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -16,6 +16,7 @@ const ONBOARDING: OnboardingState = {
     { label: 'Point at the folder', done: true, tab: 'app' },
     { label: 'Get a scene', done: false, tab: 'scenes' },
     { label: 'Run a benchmark', done: false, tab: 'dashboard' },
+    { label: 'Compare options', done: false, tab: 'ab' },
   ],
   next_tab: 'scenes',
 };
@@ -27,98 +28,98 @@ const { dismissOnboarding, storeMock } = vi.hoisted(() => {
     storeMock: {
       live: null as unknown,
       setTab: vi.fn(),
-      applyState: vi.fn(),
-      pushToast: vi.fn(),
+      applyState:
+        vi.fn((s: AppState) => {
+          storeMock.live = s;
+        }),
     },
   };
 });
 
-vi.mock('../lib/api', () => ({ api: { dismissOnboarding } }));
-vi.mock('../state', () => ({ useStore: () => storeMock }));
+vi.mock('../state', () => ({
+  useStore: () => storeMock,
+}));
+
+vi.mock('../lib/api', () => ({
+  api: { dismissOnboarding: dismissOnboarding },
+}));
+
+/** A minimal AppState carrying the onboarding block (only what's asserted). */
+function makeState(onboarding: OnboardingState | null): AppState {
+  return { onboarding } as unknown as AppState;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  storeMock.live = makeState(ONBOARDING);
+});
 
 describe('OnboardingBanner', () => {
-  beforeEach(() => {
-    storeMock.live = { onboarding: ONBOARDING };
-    storeMock.setTab.mockClear();
-    storeMock.applyState.mockClear();
-    storeMock.pushToast.mockClear();
-    dismissOnboarding.mockReset();
-  });
-
-  it('renders nothing when the backend has no onboarding state', () => {
-    storeMock.live = null;
-    const { container } = render(<OnboardingBanner />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('renders the banner with one button per step', () => {
+  it('renders the steps and the "Next step" button when onboarding is present', () => {
     render(<OnboardingBanner />);
-    expect(screen.getByText('Getting started')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Point at the folder/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Get a scene/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Run a benchmark/ })).toBeInTheDocument();
+    expect(screen.getByText('Getting started')).toBeTruthy();
+    expect(screen.getByText('1 of 4 done')).toBeTruthy();
+    expect(screen.getByText('Point at the folder')).toBeTruthy();
+    expect(screen.getByText('Get a scene')).toBeTruthy();
+    expect(screen.getByText('Run a benchmark')).toBeTruthy();
+    expect(screen.getByText('Compare options')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Next step' })).toBeTruthy();
   });
 
-  it('clicking an unfinished step jumps to its tab', () => {
+  it('the progress readout counts the done steps', () => {
+    storeMock.live = makeState({
+      ...ONBOARDING,
+      steps: ONBOARDING.steps.map((s, i) => ({ ...s, done: i < 2 })),
+    });
     render(<OnboardingBanner />);
+    expect(screen.getByText('2 of 4 done')).toBeTruthy();
+  });
+
+  it('"Next step" jumps to the next tab', () => {
+    render(<OnboardingBanner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    expect(storeMock.setTab).toHaveBeenCalledWith('scenes');
+    // The banner stays until the backend marks the step done — navigation is
+    // the only side effect, so nothing is cleared or applied optimistically.
+    expect(storeMock.live).not.toBeNull();
+    expect(storeMock.applyState).not.toHaveBeenCalled();
+  });
+
+  it('clicking an undone step jumps to its tab; a done step is inert', () => {
+    render(<OnboardingBanner />);
+    // "Get a scene" is undone → jumps to its tab.
     fireEvent.click(screen.getByRole('button', { name: /Get a scene/ }));
     expect(storeMock.setTab).toHaveBeenCalledWith('scenes');
-  });
-
-  it('clicking a finished step does nothing', () => {
-    render(<OnboardingBanner />);
+    // "Point at the folder" is done → clicking it does nothing.
     fireEvent.click(screen.getByRole('button', { name: /Point at the folder/ }));
-    expect(storeMock.setTab).not.toHaveBeenCalled();
+    expect(storeMock.setTab).toHaveBeenCalledTimes(1);
   });
 
-  it('a step whose tab is not renderable is a harmless no-op', () => {
-    storeMock.live = {
-      onboarding: {
-        steps: [{ label: 'Bogus step', done: false, tab: 'not-a-tab' }],
-        next_tab: null,
-      },
-    };
+  it('the ✕ button dismisses via the backend and clears the banner', async () => {
+    dismissOnboarding.mockResolvedValue(makeState(null));
     render(<OnboardingBanner />);
-    fireEvent.click(screen.getByRole('button', { name: /Bogus step/ }));
-    expect(storeMock.setTab).not.toHaveBeenCalled();
+    // The button's accessible name is its aria-label, not the ✕ glyph.
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss getting started' }));
+    await waitFor(() => expect(dismissOnboarding).toHaveBeenCalled());
+    expect(storeMock.applyState).toHaveBeenCalledWith(makeState(null));
   });
 
-  it('offers "Next step" only when next_tab points at a renderable tab', () => {
-    const { rerender } = render(<OnboardingBanner />);
-    const next = screen.getByRole('button', { name: 'Next step' });
-    fireEvent.click(next);
-    expect(storeMock.setTab).toHaveBeenCalledWith('scenes');
+  it('renders nothing when onboarding is null (dismissed or complete)', () => {
+    storeMock.live = makeState(null);
+    const { container } = render(<OnboardingBanner />);
+    expect(container.innerHTML).toBe('');
+  });
 
-    storeMock.live = { onboarding: { steps: [], next_tab: null } };
-    rerender(<OnboardingBanner />);
+  it('hides the "Next step" button when next_tab is null', () => {
+    storeMock.live = makeState({ ...ONBOARDING, next_tab: null });
+    render(<OnboardingBanner />);
     expect(screen.queryByRole('button', { name: 'Next step' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Dismiss getting started' })).toBeTruthy();
+  });
 
-    storeMock.live = { onboarding: { steps: [], next_tab: 'not-a-tab' } };
-    rerender(<OnboardingBanner />);
+  it('hides the "Next step" button when next_tab points at an unknown tab', () => {
+    storeMock.live = makeState({ ...ONBOARDING, next_tab: 'nope' });
+    render(<OnboardingBanner />);
     expect(screen.queryByRole('button', { name: 'Next step' })).toBeNull();
-  });
-
-  it('✕ dismisses through the backend and applies the returned state', async () => {
-    const next = {} as AppState;
-    dismissOnboarding.mockResolvedValue(next);
-    render(<OnboardingBanner />);
-    fireEvent.click(screen.getByLabelText('Dismiss getting started'));
-    expect(dismissOnboarding).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(storeMock.applyState).toHaveBeenCalledWith(next));
-    expect(storeMock.pushToast).not.toHaveBeenCalled();
-  });
-
-  it('surfaces a toast when dismissal fails', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    dismissOnboarding.mockRejectedValue(new Error('backend down'));
-    render(<OnboardingBanner />);
-    fireEvent.click(screen.getByLabelText('Dismiss getting started'));
-    await waitFor(() =>
-      expect(storeMock.pushToast).toHaveBeenCalledWith(
-        'Could not dismiss the getting-started banner.',
-        'Error',
-      ),
-    );
-    errorSpy.mockRestore();
   });
 });

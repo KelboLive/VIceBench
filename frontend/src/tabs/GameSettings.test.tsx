@@ -16,7 +16,7 @@ import { makeAppState } from '../test-fixtures';
 import { GameSettings } from './GameSettings';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn(), registryUpdateStatus: vi.fn() },
+  apiMock: { getState: vi.fn(), registryUpdateStatus: vi.fn(), setSettingPending: vi.fn() },
   listenMock: vi.fn(),
 }));
 
@@ -54,9 +54,35 @@ async function renderGameSettings(overrides?: Partial<AppState>) {
 
 const vodkaOption = { id: 'vodka' as const, display_name: 'VODKA', blurb: '' };
 
+/** A runner pick + a settings.ini path: the only way past the early-return cards. */
+const editorRunner = { pick: null, auto: 'vodka', options: [vodkaOption] };
+
+/** One registry setting so the editor has a row (and a dropdown to drive). */
+const editorSettings = {
+  path: 'C:\\games\\settings.ini',
+  values: {},
+  pending: {},
+  registry: [
+    {
+      key: 'hdr_quality',
+      label: 'HDR Quality',
+      about: 'Quality of HDR tone mapping.',
+      page: 'picture' as const,
+      choices: [
+        { text: '0', value: 0 },
+        { text: '1', value: 1 },
+      ],
+      when: { kind: 'now' as const, reason: null },
+      env: null,
+    },
+  ],
+  launch_only: [],
+};
+
 beforeEach(() => {
   apiMock.getState.mockReset();
   apiMock.registryUpdateStatus.mockReset();
+  apiMock.setSettingPending.mockReset();
   // The registry status is informational; a neutral status keeps the card quiet.
   apiMock.registryUpdateStatus.mockResolvedValue({
     active: false,
@@ -89,5 +115,38 @@ describe('GameSettings early-return deep-links', () => {
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }));
     // Row-aware: the jump lands on VODKA's folder row, not a fixed one.
     expect(screen.getByTestId('focus').textContent).toBe('paths|vodka|1');
+  });
+});
+
+describe('GameSettings Save button disabled-state reason', () => {
+  it('Save is disabled and explains why when nothing changed', async () => {
+    // Runner picked + settings.ini found → the editor renders, but nothing is staged.
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    const save = screen.getByRole('button', { name: 'Save settings.ini' });
+    expect(save).toBeDisabled();
+    // The disabled control carries its reason as a title instead of leaving
+    // the user guessing why clicking does nothing.
+    expect(save).toHaveAttribute('title', 'Nothing changed yet — edit a setting to enable saving.');
+  });
+
+  it('staging an edit enables Save and clears the reason', async () => {
+    // Staging a pending edit returns a dirty AppState; Save must light up.
+    apiMock.setSettingPending.mockResolvedValue(
+      makeAppState({
+        runner: editorRunner,
+        settings: { ...editorSettings, pending: { hdr_quality: '1' } },
+      }),
+    );
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+
+    // Drive the row's dropdown: open it, pick the '1' token.
+    fireEvent.click(screen.getByRole('button', { name: 'HDR Quality' }));
+    fireEvent.click(screen.getByRole('option', { name: '1' }));
+    await flush();
+
+    const save = screen.getByRole('button', { name: 'Save settings.ini' });
+    expect(save).toBeEnabled();
+    // Enabled → no leftover disabled-reason title.
+    expect(save).not.toHaveAttribute('title');
   });
 });

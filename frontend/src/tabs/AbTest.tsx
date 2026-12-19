@@ -181,6 +181,14 @@ export function AbTest(): ReactElement | null {
   const activeAb = state.active_ab;
   const activeTest = activeAb !== null ? tests.find(t => t.id === activeAb.test_id) ?? null : null;
 
+  // The suite, and whether it's this session's "Run N×" suite — the same
+  // derivation the Dashboard uses (an active suite whose current scene is the
+  // tagged session's pinned scene is that session's suite; anything else reads
+  // as the reference suite).
+  const suite = state.suite;
+  const suiteIsAb =
+    suite.active && activeTest !== null && suite.current_scene === activeTest.scene_name;
+
   /** Runs tagged with one session (all of them, tagged or not — the verdict
    * re-checks eligibility itself). */
   const taggedRuns = (test: AbTest) => state.history.filter(r => r.ab_test_id === test.id);
@@ -192,6 +200,14 @@ export function AbTest(): ReactElement | null {
   // switching sessions shows "Computing…" instead of the previous session's
   // numbers while the new one loads.
   const shownVerdict = verdict !== null && verdict.test_id === verdictId ? verdict : null;
+
+  // Verdict headline, derived from the per-arm calls so the card reads as a
+  // conclusion before the tables. Only the compared arms count (the control
+  // is the baseline, not a finding); a LikelyReal finding outranks "needs
+  // more runs", which outranks all-within-noise.
+  const comparedDeltas = shownVerdict !== null ? shownVerdict.deltas.filter(d => !d.is_control) : [];
+  const likelyRealDeltas = comparedDeltas.filter(d => d.call === 'LikelyReal');
+  const insufficientDeltas = comparedDeltas.filter(d => d.call === 'InsufficientData');
 
   // ── Create-form handlers ───────────────────────────────────────────────
   const updateArm = (index: number, patch: Partial<ArmDraft>) => {
@@ -266,8 +282,10 @@ export function AbTest(): ReactElement | null {
         setCopied(false);
         copiedTimer.current = null;
       }, 1500);
-    }).catch(() => {
-      // Clipboard write failed — the user will see no feedback, which is honest.
+    }).catch(err => {
+      // Clipboard write failed — surface it instead of failing silently.
+      console.error('clipboard copy failed', err);
+      pushToast("Couldn't copy to the clipboard.", 'Error');
     });
   };
 
@@ -357,6 +375,25 @@ export function AbTest(): ReactElement | null {
                   Stop tagging
                 </button>
               </div>
+              {/* Live progress while this session's "Run N×" suite runs — the
+                  same derivation the Dashboard uses to tell an A/B suite from
+                  the reference suite (current scene == the tagged session's
+                  pinned scene). Keeps the flow visible on this tab too. */}
+              {suiteIsAb && (
+                <div className="row" style={{ marginTop: 10 }}>
+                  <strong>
+                    {`A/B suite: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn danger"
+                    disabled={busy}
+                    onClick={() => void run(() => api.cancelSuite())}
+                  >
+                    Cancel Suite
+                  </button>
+                </div>
+              )}
               <p className="desc" style={{ marginBottom: 0 }}>
                 “Run {activeTest.repetitions}×” queues this session's repetitions of the pinned scene
                 back to back. Between arms, change the environment and restart the game, pick the next
@@ -498,6 +535,34 @@ export function AbTest(): ReactElement | null {
             <div className="meta-fine">Computing the verdict…</div>
           ) : (
             <>
+              {/* Headline banner — the conclusion at a glance. Skipped for a
+                  control-only session (nothing is compared yet). */}
+              {comparedDeltas.length > 0 && (
+                likelyRealDeltas.length > 0 ? (
+                  <div className="banner warn" style={{ marginBottom: 10 }}>
+                    ◆&nbsp;
+                    <span>
+                      {likelyRealDeltas.length === 1
+                        ? 'One option differs beyond run-to-run noise'
+                        : `${likelyRealDeltas.length} options differ beyond run-to-run noise`}{' '}
+                      — {likelyRealDeltas.map(d => d.label).join(', ')}.
+                    </span>
+                  </div>
+                ) : insufficientDeltas.length > 0 ? (
+                  <div className="banner warn" style={{ marginBottom: 10 }}>
+                    ◆&nbsp;
+                    <span>
+                      {insufficientDeltas.length === 1
+                        ? 'One option still needs more runs before a call lands.'
+                        : `${insufficientDeltas.length} options still need more runs before a call lands.`}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="banner" style={{ marginBottom: 10 }}>
+                    Every option is within run-to-run noise.
+                  </div>
+                )
+              )}
               <p className="desc" style={{ marginTop: 0 }}>{shownVerdict.summary}</p>
 
               {/* Fairness checklist */}

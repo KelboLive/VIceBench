@@ -506,9 +506,10 @@ export function GameSettings() {
         setCopied(false);
         copiedTimer.current = null;
       }, 1500);
-    }).catch(() => {
-      // Clipboard write failed — the user will see no feedback, which is
-      // honest. (A toast would be better, but this is a minor action.)
+    }).catch(err => {
+      // Clipboard write failed — surface it instead of failing silently.
+      console.error('clipboard copy failed', err);
+      pushToast("Couldn't copy to the clipboard.", 'Error');
     });
   };
 
@@ -519,6 +520,20 @@ export function GameSettings() {
 
   // Save needs a path, a runner, no command in flight, and something changed.
   const canSave = settingsPath !== null && runnerAuto !== null && !busy && dirty;
+
+  // Why the Save button is disabled (null when it's enabled) — the button
+  // carries it as a title so a disabled control explains itself instead of
+  // leaving the user guessing.
+  const saveDisabledReason =
+    runnerAuto === null
+      ? 'No compatibility layer picked yet — choose one in App settings → Runner.'
+      : settingsPath === null
+        ? `${layerName}'s settings.ini wasn't found yet.`
+        : busy
+          ? 'A command is in flight.'
+          : dirty
+            ? null
+            : 'Nothing changed yet — edit a setting to enable saving.';
 
   return (
     <>
@@ -549,7 +564,13 @@ export function GameSettings() {
         <button type="button" className="btn ghost" disabled={busy} onClick={onReset}>
           Reset to Defaults
         </button>
-        <button type="button" className="btn teal" disabled={!canSave} onClick={() => void run(() => api.saveSettings())}>
+        <button
+          type="button"
+          className="btn teal"
+          disabled={!canSave}
+          title={saveDisabledReason ?? undefined}
+          onClick={() => void run(() => api.saveSettings())}
+        >
           Save settings.ini
         </button>
       </div>

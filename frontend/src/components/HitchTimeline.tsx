@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { Hitch } from '../lib/api';
 import { fmtClock } from '../lib/format';
+import { EmptyNote } from './EmptyNote';
 
 /**
  * The hitch timeline: one marker per detected stutter, positioned by `t_ms`
@@ -92,7 +93,7 @@ export function HitchTimeline({
   }, [hitches, span, worstIdx]);
 
   if (hitches.length === 0) {
-    return <div className="empty-note">No hitches detected</div>;
+    return <EmptyNote>No hitches detected</EmptyNote>;
   }
 
   const severity = (h: Hitch): 'bad' | 'warn' | '' => {

@@ -31,7 +31,9 @@ function renderTimeline(
 describe('HitchTimeline empty state', () => {
   it('shows a note when no hitches were detected', () => {
     renderTimeline([]);
-    expect(screen.getByText('No hitches detected')).toHaveClass('empty-note');
+    // The shared EmptyNote wraps the text in a span; the dashed styling sits
+    // on the container, so walk up from the text node.
+    expect(screen.getByText('No hitches detected').closest('.empty-note')).not.toBeNull();
     expect(document.querySelector('.hitch-track')).toBeNull();
   });
 });
