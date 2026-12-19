@@ -1404,6 +1404,11 @@ pub fn overrides() -> OverrideStore {
 pub fn set_overrides(store: OverrideStore) {
     let mut guard = OVERRIDE_STORE.write().unwrap_or_else(|e| e.into_inner());
     *guard = Some(Arc::new(store));
+    drop(guard);
+    // `settings_ini::ini_settings` caches its per-runner result keyed on
+    // nothing but this override and the (immutable) vendored registries —
+    // drop its cache so the next call sees the new override.
+    crate::settings_ini::invalidate_ini_settings_cache();
 }
 
 /// Persists one runner's checked registry as the active override: inserts it

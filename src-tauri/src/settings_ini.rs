@@ -72,6 +72,36 @@ pub struct SettingView {
     pub env: Option<String>,
 }
 
+/// Per-runner [`ini_settings`] cache: rebuilding it clones a whole vendored
+/// (or override) registry into owned [`SettingView`]s, and `commands.rs`'s
+/// `snapshot()` calls it on every command dispatch that returns `AppState`
+/// with an active runner — unbounded work paid on almost every click for a
+/// result that changes only when the registry override does. Three slots,
+/// one per [`Runner`] variant (see [`runner_slot`]); invalidated by
+/// [`invalidate_ini_settings_cache`], called from
+/// [`registry_update::set_overrides`] — the only thing this result depends
+/// on besides the (immutable, process-lifetime) vendored registries.
+static INI_SETTINGS_CACHE: std::sync::RwLock<[Option<std::sync::Arc<Vec<SettingView>>>; 3]> =
+    std::sync::RwLock::new([None, None, None]);
+
+fn runner_slot(runner: Runner) -> usize {
+    match runner {
+        Runner::Vodka => 0,
+        Runner::LarpMoreBetter => 1,
+        Runner::LarpCity => 2,
+    }
+}
+
+/// Drops every cached [`ini_settings`] result. Call whenever the registry
+/// override changes — [`registry_update::set_overrides`] does this for both
+/// of its callers (the apply flow and the test-only vendored-registry pin).
+pub fn invalidate_ini_settings_cache() {
+    let mut guard = INI_SETTINGS_CACHE
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    *guard = [None, None, None];
+}
+
 /// Only the settings that live in `settings.ini` at all. VODKA excludes
 /// the handful that are launch-time-only (Resolution, passed through
 /// `LARP_RESOLUTION` instead of written into the file); larp-more-better
@@ -80,7 +110,23 @@ pub struct SettingView {
 /// a file setting there. When a runtime override is applied for the runner
 /// (see [`crate::registry_update`]), the override's records replace the
 /// vendored snapshot; the launch-only split follows the same rule.
+///
+/// Memoized per runner (see [`INI_SETTINGS_CACHE`]) — rebuilt only the first
+/// time a runner is asked for, or again after the cache is invalidated.
 pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
+    let slot = runner_slot(runner);
+    if let Some(cached) = INI_SETTINGS_CACHE.read().unwrap_or_else(|e| e.into_inner())[slot].clone()
+    {
+        return (*cached).clone();
+    }
+    let computed = compute_ini_settings(runner);
+    INI_SETTINGS_CACHE
+        .write()
+        .unwrap_or_else(|e| e.into_inner())[slot] = Some(std::sync::Arc::new(computed.clone()));
+    computed
+}
+
+fn compute_ini_settings(runner: Runner) -> Vec<SettingView> {
     if let Some(ovr) = registry_update::override_for(runner) {
         return match runner {
             Runner::Vodka => ovr
@@ -1089,6 +1135,71 @@ mod tests {
         assert_eq!(
             captured.runner_root.as_deref(),
             Some(root.to_str().unwrap())
+        );
+    }
+
+    // ── ini_settings cache ────────────────────────────────────────────────
+
+    /// Regression for `ini_settings`'s per-runner memoization. Proven the
+    /// same way the `ab_tests`/scene-content-hash cache regressions do:
+    /// seed the cache slot directly with a sentinel value a live recompute
+    /// could never produce, then show it comes back unchanged (cache honored,
+    /// no recompute) until `invalidate_ini_settings_cache` is called, after
+    /// which a fresh call recomputes the real registry.
+    ///
+    /// `INI_SETTINGS_CACHE` is a process-wide static that every test reading
+    /// `ini_settings(Runner::Vodka)` shares, the same way `OVERRIDE_STORE`
+    /// already is (see `app.rs`'s `force_vendored_registry`) — the seed-then-
+    /// restore window here is just a couple of lock acquisitions, and the
+    /// `Drop` guard clears the sentinel even if an assertion panics, so the
+    /// exposure is as small as this kind of white-box test can make it.
+    #[test]
+    fn ini_settings_reads_from_the_cache_then_refreshes_after_invalidate() {
+        struct RestoreOnDrop;
+        impl Drop for RestoreOnDrop {
+            fn drop(&mut self) {
+                invalidate_ini_settings_cache();
+            }
+        }
+        let _restore = RestoreOnDrop;
+
+        const SENTINEL_KEY: &str = "__cache_regression_sentinel__";
+        let sentinel = vec![SettingView {
+            key: SENTINEL_KEY.to_string(),
+            label: String::new(),
+            about: String::new(),
+            page: Page::Untested,
+            choices: vec![],
+            when: When::Now,
+            env: None,
+        }];
+        {
+            let mut guard = INI_SETTINGS_CACHE
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            guard[runner_slot(Runner::Vodka)] = Some(std::sync::Arc::new(sentinel));
+        }
+
+        // A live recompute would return the real vendored Vodka registry
+        // (many entries, none named the sentinel key); the cache being
+        // honored instead returns exactly the seeded sentinel.
+        let cached = ini_settings(Runner::Vodka);
+        assert_eq!(
+            cached.len(),
+            1,
+            "ini_settings must read the memoized value, not recompute it fresh"
+        );
+        assert_eq!(cached[0].key, SENTINEL_KEY);
+
+        invalidate_ini_settings_cache();
+        let fresh = ini_settings(Runner::Vodka);
+        assert!(
+            fresh.iter().all(|s| s.key != SENTINEL_KEY),
+            "after invalidation, ini_settings must recompute the real registry"
+        );
+        assert!(
+            fresh.len() > 1,
+            "the real Vodka registry has more than one setting"
         );
     }
 
