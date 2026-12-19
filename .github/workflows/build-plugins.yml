@@ -122,8 +122,12 @@ jobs:
         # in the file), so it can only touch the two pin literals; a sanity
         # check re-reads both pins before committing. The commit touches only
         # src-tauri/src/plugin_install.rs, which this workflow does not watch,
-        # so it cannot re-trigger itself.
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag == ''))
+        # so it cannot re-trigger itself. success() is required here, not implied:
+        # supplying any `if:` of our own replaces GitHub Actions' default "skip
+        # after a prior failure" behavior rather than ANDing with it, so without
+        # it a failed build would still run this step (and then fail loudly on the
+        # missing .asi rather than skipping cleanly).
+        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag == ''))
         shell: pwsh
         run: |
           $path = 'src-tauri/src/plugin_install.rs'
