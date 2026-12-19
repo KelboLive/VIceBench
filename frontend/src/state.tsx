@@ -46,7 +46,7 @@ export type SparkMode = 'flow' | 'bars' | 'dots';
 /** A pending deep-link into App settings: which card to scroll to, and
  * (optionally) which row inside it to focus. `nonce` makes every jump unique
  * so re-jumping to the same target re-fires the scroll/flash. */
-export interface FocusTarget {
+interface FocusTarget {
   card: string;
   row: string | null;
   nonce: number;
