@@ -74,6 +74,7 @@ fn running_run(scene_name: &str, samples: Vec<Snapshot>) -> ActiveRun {
         scene_macro_hash: "0".repeat(64),
         runner: None,
         effective_settings: None,
+        ran_with_creator_settings: false,
         started_at: Instant::now(),
         target_duration: Duration::from_secs(120),
         samples,

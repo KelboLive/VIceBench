@@ -21,7 +21,7 @@ use crate::{
     metrics::{Hitch, Snapshot},
     run_record::{self, EffectiveSettings, RunRecord, RunStore, Stats},
     runner::Runner,
-    settings_ini,
+    settings_apply, settings_ini,
 };
 
 mod checkpoint;
@@ -58,6 +58,11 @@ pub struct ActiveRun {
     /// [`EffectiveSettings`]), captured here so a mid-run settings save can't
     /// misattribute. `None` when no runner was in effect.
     pub effective_settings: Option<EffectiveSettings>,
+    /// True when this run applied the scene creator's captured settings
+    /// picture (see [`crate::input_macro::CreatorSettings`]) and ViceBench
+    /// relaunched the layer itself, instead of running with the runner's own
+    /// settings. Carried onto the [`RunRecord`] at stop.
+    pub ran_with_creator_settings: bool,
     pub started_at: Instant,
     pub target_duration: Duration,
     pub samples: Vec<Snapshot>,
@@ -87,6 +92,58 @@ impl ActiveRun {
             self.samples.push(row);
         }
     }
+}
+
+/// Where a creator-settings relaunch is in its lifecycle. ViceBench drives
+/// the layer's own launcher per run (see [`crate::launch`]), so the start is
+/// not instantaneous — the game may need to be closed first, and the relaunch
+/// takes a moment to attach. Each phase is what [`App::poll_monitor`] waits
+/// for before advancing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreatorRunPhase {
+    /// The game is still running with the runner's own settings: waiting for
+    /// the user to close it. ViceBench never closes it itself — once it's
+    /// gone, the creator's picture is applied and the layer relaunched.
+    WaitGameClose,
+    /// The creator's picture is applied and the layer relaunched: waiting for
+    /// the game process to attach, then the run starts. A non-attach here is
+    /// just a slow (or failed) launch, never "the game exited" — restore only
+    /// arms after the first attach.
+    WaitAttach,
+    /// The relaunched game is up and the run is active (or was stopped). The
+    /// pending record now exists only so the runner's settings can be restored
+    /// the moment the game process exits.
+    Running,
+}
+
+/// A creator-settings relaunch in flight (see [`CreatorRunPhase`]). Held on
+/// [`App`] between the Start click and the run finishing, carrying everything
+/// the relaunch, the start completion, and the restore-on-exit need.
+pub struct PendingCreatorRun {
+    /// The scene being run, owned so the start can complete even if the
+    /// scene list refreshes (re-sorting) while the relaunch is in flight.
+    pub scene: input_macro::Macro,
+    /// The layer being relaunched, captured at Start (not read back from
+    /// config at finish) so the run can't be mis-attributed if the pick
+    /// changes mid-relaunch.
+    pub runner: Runner,
+    /// The layer's install folder, captured at Start for the same reason.
+    pub root: PathBuf,
+    /// The creator's captured settings picture being applied for this run.
+    pub creator: input_macro::CreatorSettings,
+    pub phase: CreatorRunPhase,
+    /// Where the creator's picture was applied: the transient swap path for
+    /// VODKA/LARPCity (restored when the game exits), or the throwaway copy's
+    /// `settings.ini` for larp-more-better. Also the path `effective_settings`
+    /// is captured from when the run starts. `None` until applied.
+    pub applied_ini: Option<PathBuf>,
+    /// larp-more-better's throwaway `-DataRoot` folder, removed when the game
+    /// exits. `None` for VODKA/LARPCity (their swap needs no folder to clean).
+    pub data_root: Option<PathBuf>,
+    /// True once the relaunched game has been seen attached. From then on the
+    /// next detach is the end of the run and the settings must be restored;
+    /// before that a non-attach is only a slow launch, never an exit.
+    pub restore_armed: bool,
 }
 
 /// The heavy, unlocked half of finishing a run: everything [`App::stop_benchmark`]
@@ -160,6 +217,18 @@ pub struct App {
     pub ab_store: AbTestStore,
 
     pub active_run: Option<ActiveRun>,
+    /// A creator-settings relaunch in flight (see [`PendingCreatorRun`]): the
+    /// game being closed, the settings being applied, the layer being
+    /// relaunched, or the run running with the creator's picture and waiting
+    /// on the game's exit to restore the runner's settings. `None` for runs
+    /// with the runner's own settings.
+    pub pending_creator_run: Option<PendingCreatorRun>,
+    /// One-shot startup crash recovery for a settings swap left in flight by
+    /// a previous run that died between the swap and the restore. Runs on the
+    /// first telemetry poll (once the monitor's attach state is real), and is
+    /// deferred while the game process is still live — restoring then would
+    /// let the game overwrite the backup when it exits.
+    pub startup_swap_recovered: bool,
     pub last_finished_run: Option<RunRecord>,
     /// The A/B session + arm runs started from now on are tagged with, so
     /// repetitions of the same arm accumulate without re-picking. Stamped
@@ -355,6 +424,8 @@ impl App {
             run_store,
             ab_store,
             active_run: None,
+            pending_creator_run: None,
+            startup_swap_recovered: false,
             last_finished_run: None,
             active_ab: None,
             scenes,
@@ -474,20 +545,58 @@ impl App {
         // of `self.scenes` would conflict with that. One extra clone per start
         // is nothing next to the benchmark itself.
         let scene = scene.clone();
-        if !self.monitor.is_attached() {
-            let layer = self
-                .config
-                .active_runner()
-                .map(|r| r.display_name())
-                .unwrap_or("'coming soon'");
+
+        // A creator-settings relaunch already in flight owns the settings file
+        // (or the throwaway copy); starting another run now would measure the
+        // creator's picture under the runner's own-settings label. Let it
+        // finish (close the game) first.
+        if self.pending_creator_run.is_some() {
             self.notify(
-                format!(
-                    "No process named \"{}\" found yet. Launch {} first.",
-                    self.config.target_exe, layer
-                ),
+                "A creator-settings relaunch is still in flight — close the game (or let the run finish) before starting another one.",
                 MessageKind::Warn,
             );
             return;
+        }
+
+        let runner = self.config.active_runner();
+        let creator = scene.creator_settings.clone();
+        // The creator flow only applies when the scene's captured picture was
+        // taken on the layer now in effect — settings map 1:1 onto the same
+        // layer only (see [`crate::input_macro::CreatorSettings`]).
+        let creator_flow =
+            matches!(runner, Some(r) if creator.as_ref().is_some_and(|c| c.runner == r));
+
+        // A cross-runner mismatch caveat, folded into the start confirmation
+        // below so the toast isn't overwritten by it (the run proceeds with
+        // the runner's own settings either way).
+        let mut mismatch_caveat: Option<String> = None;
+
+        if !creator_flow {
+            if !self.monitor.is_attached() {
+                let layer = runner.map(|r| r.display_name()).unwrap_or("'coming soon'");
+                self.notify(
+                    format!(
+                        "No process named \"{}\" found yet. Launch {} first.",
+                        self.config.target_exe, layer
+                    ),
+                    MessageKind::Warn,
+                );
+                return;
+            }
+            // Cross-runner mismatch: the scene carries another layer's
+            // picture. Warn and proceed with the runner's own settings —
+            // handing over values the running layer's registry doesn't share
+            // would be silently wrong.
+            if let (Some(r), Some(c)) = (runner, creator.as_ref())
+                && c.runner != r
+            {
+                mismatch_caveat = Some(format!(
+                    "Scene \"{}\" was recorded with {} settings, but {} is in effect — running with your own settings.",
+                    scene.name,
+                    c.runner.display_name(),
+                    r.display_name()
+                ));
+            }
         }
 
         // A/B fairness enforcement. This check lives HERE — not in the Start
@@ -580,6 +689,25 @@ impl App {
             }
         }
 
+        if creator_flow {
+            // `runner`/`creator` are `Some` here by construction of
+            // `creator_flow`. An A/B session pins the settings for a fair
+            // comparison; a creator-settings run would swap in a different
+            // picture mid-session, so it's refused rather than silently
+            // unfair.
+            if self.active_ab.is_some() {
+                self.notify(
+                    "A/B session pins the settings for a fair comparison — a creator-settings run would change them mid-session. Stop the A/B session first, or run without creator settings.",
+                    MessageKind::Error,
+                );
+                return;
+            }
+            let runner = runner.expect("creator_flow implies a runner");
+            let creator = creator.expect("creator_flow implies creator settings");
+            self.begin_creator_run(scene, runner, creator);
+            return;
+        }
+
         let pid = self.monitor.pid();
         let hwnd = pid.and_then(crate::window_util::find_window_for_pid);
         let target_duration = self.config.benchmark_duration();
@@ -631,6 +759,7 @@ impl App {
             scene_macro_hash: scene.content_hash(),
             runner,
             effective_settings,
+            ran_with_creator_settings: false,
             started_at: Instant::now(),
             target_duration,
             samples: Vec::new(),
@@ -640,7 +769,425 @@ impl App {
                 self.config.hitch_multiplier,
             ),
         });
-        self.notify("Benchmark started.", MessageKind::Info);
+        match mismatch_caveat {
+            Some(caveat) => self.notify(format!("Benchmark started. {caveat}"), MessageKind::Warn),
+            None => self.notify("Benchmark started.", MessageKind::Info),
+        }
+    }
+
+    // ── Creator-settings relaunch ─────────────────────────────────────────
+    //
+    // A scene carrying the creator's captured settings picture (same layer)
+    // is run 1:1: ViceBench applies that picture for one run and launches the
+    // layer itself, then restores the runner's own settings the moment the
+    // game exits — never keeping the creator's values. The lifecycle is driven
+    // from [`App::poll_monitor`] (the telemetry loop's 20 Hz tick): wait for
+    // the game to close, apply + relaunch, wait for attach, start the run, and
+    // restore on exit. See [`PendingCreatorRun`] / [`CreatorRunPhase`].
+
+    /// Begins a creator-settings run for the selected scene: if the game is
+    /// still running with the runner's own settings, asks the user to close it
+    /// (ViceBench never closes it itself) and waits for the exit; otherwise
+    /// applies the creator's picture and relaunches right away.
+    fn begin_creator_run(
+        &mut self,
+        scene: input_macro::Macro,
+        runner: Runner,
+        creator: input_macro::CreatorSettings,
+    ) {
+        let Some(root) = self.config.active_root().map(|p| p.to_path_buf()) else {
+            self.notify(
+                format!(
+                    "{}'s install folder isn't set — pick it in App settings to run \"{}\" with the creator's settings.",
+                    runner.display_name(),
+                    scene.name
+                ),
+                MessageKind::Error,
+            );
+            return;
+        };
+
+        if self.monitor.is_attached() {
+            // Game running with the runner's own settings: ask the user to
+            // close it; the relaunch happens once it's gone.
+            let scene_name = scene.name.clone();
+            self.pending_creator_run = Some(PendingCreatorRun {
+                scene,
+                runner,
+                root,
+                creator,
+                phase: CreatorRunPhase::WaitGameClose,
+                applied_ini: None,
+                data_root: None,
+                restore_armed: false,
+            });
+            self.notify(
+                format!(
+                    "Close {} — ViceBench will relaunch it with the creator's settings for \"{}\" as soon as it exits.",
+                    runner.display_name(),
+                    scene_name
+                ),
+                MessageKind::Info,
+            );
+            return;
+        }
+
+        // Game closed: apply the creator's picture and relaunch now.
+        self.apply_and_relaunch(scene, runner, root, creator);
+    }
+
+    /// Applies the creator's picture for one run and returns where it landed:
+    /// `(applied settings.ini, throwaway -DataRoot folder)`. VODKA/LARPCity get
+    /// a transient swap of their fixed settings path (no folder); larp-more-better
+    /// gets a throwaway copy of the runner's `data\` (the folder is returned so
+    /// the run launches with `-DataRoot` and it's cleaned up afterwards). On
+    /// failure any partial state is cleaned up here, so the caller just reports
+    /// the error.
+    fn apply_creator_picture(
+        &mut self,
+        runner: Runner,
+        root: &std::path::Path,
+        creator: &input_macro::CreatorSettings,
+    ) -> anyhow::Result<(PathBuf, Option<PathBuf>)> {
+        match runner {
+            Runner::LarpMoreBetter => {
+                let dest = crate::launch::data_root_dest();
+                match settings_apply::prepare_data_root_copy(root, &dest, &creator.values) {
+                    Ok(ini) => Ok((ini, Some(dest))),
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&dest);
+                        Err(e)
+                    }
+                }
+            }
+            Runner::Vodka | Runner::LarpCity => {
+                let Some(ini) = self.config.resolve_settings_ini_path() else {
+                    anyhow::bail!("couldn't resolve {}'s settings.ini", runner.display_name());
+                };
+                settings_apply::begin_swap(runner, &ini, &creator.values)?;
+                Ok((ini, None))
+            }
+        }
+    }
+
+    /// Applies the creator's picture and launches the layer, arming the
+    /// wait-for-attach phase. On any failure the applied settings are undone
+    /// (swap restored / copy removed) and the error is reported — the runner's
+    /// file is never left carrying the creator's picture with no run to
+    /// restore it.
+    fn apply_and_relaunch(
+        &mut self,
+        scene: input_macro::Macro,
+        runner: Runner,
+        root: PathBuf,
+        creator: input_macro::CreatorSettings,
+    ) {
+        let scene_name = scene.name.clone();
+        let (applied_ini, data_root) = match self.apply_creator_picture(runner, &root, &creator) {
+            Ok(v) => v,
+            Err(e) => {
+                self.notify(
+                    format!("Couldn't apply the creator's settings: {e:#}"),
+                    MessageKind::Error,
+                );
+                return;
+            }
+        };
+        let cmd = match crate::launch::launch_command(runner, &root, data_root.as_deref()) {
+            Ok(c) => c,
+            Err(e) => {
+                self.undo_creator_settings();
+                self.notify(
+                    format!("Couldn't build the launch command: {e:#}"),
+                    MessageKind::Error,
+                );
+                return;
+            }
+        };
+        // Arm the pending relaunch before spawning, so the exit hook and the
+        // wait-for-attach both have the restore record even if the spawn fails.
+        self.pending_creator_run = Some(PendingCreatorRun {
+            scene,
+            runner,
+            root,
+            creator,
+            phase: CreatorRunPhase::WaitAttach,
+            applied_ini: Some(applied_ini),
+            data_root,
+            restore_armed: false,
+        });
+        if let Err(e) = crate::launch::spawn_detached(&cmd) {
+            self.undo_creator_settings();
+            self.notify(
+                format!("Couldn't start {}: {e:#}", runner.display_name()),
+                MessageKind::Error,
+            );
+            return;
+        }
+        self.notify(
+            format!(
+                "Relaunching {} with the creator's settings for \"{}\" — the run starts as soon as the game is detected.",
+                runner.display_name(),
+                scene_name
+            ),
+            MessageKind::Info,
+        );
+    }
+
+    /// Undoes a creator-settings apply that hasn't produced a run (command-build
+    /// or spawn failure): restores the runner's settings and clears the pending
+    /// record.
+    fn undo_creator_settings(&mut self) {
+        let Some(pending) = self.pending_creator_run.take() else {
+            return;
+        };
+        self.restore_creator_settings(&pending);
+    }
+
+    /// Puts the runner's settings back the way they were: moves the swap backup
+    /// over the settings file (VODKA/LARPCity) or removes the throwaway
+    /// `-DataRoot` copy (larp-more-better). Best-effort — a failure is reported
+    /// but never panics, since the startup crash recovery is the backstop.
+    fn restore_creator_settings(&mut self, pending: &PendingCreatorRun) {
+        match pending.runner {
+            Runner::LarpMoreBetter => {
+                if let Some(dest) = &pending.data_root
+                    && let Err(e) = std::fs::remove_dir_all(dest)
+                {
+                    self.notify(
+                        format!(
+                            "Couldn't remove the temporary settings copy {}: {e:#}",
+                            dest.display()
+                        ),
+                        MessageKind::Warn,
+                    );
+                }
+            }
+            Runner::Vodka | Runner::LarpCity => {
+                if let Some(ini) = &pending.applied_ini
+                    && let Err(e) = settings_apply::end_swap(ini)
+                {
+                    self.notify(
+                        format!(
+                            "Couldn't restore your settings.ini after the creator-settings run: {e:#} — restart ViceBench so crash recovery runs."
+                        ),
+                        MessageKind::Error,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Completes a creator-settings start once the relaunched game is detected:
+    /// captures the settings in effect (the applied creator picture), creates
+    /// the active run, and arms restore-on-exit (the pending record stays, in
+    /// the Running phase, so the runner's settings come back when the game
+    /// exits).
+    fn complete_creator_start(&mut self, pending: PendingCreatorRun) {
+        let PendingCreatorRun {
+            scene,
+            runner,
+            root,
+            creator,
+            applied_ini,
+            data_root,
+            ..
+        } = pending;
+
+        // Replay the scene now that the relaunched game is detected — the
+        // benchmark measures the scripted drive, not idle gameplay. The window
+        // is still loading (the process only just came up), so the handle is
+        // usually None here; these layers take focus on launch and the pre-roll
+        // gives the window a moment to settle before the first event.
+        let pid = self.monitor.pid();
+        let hwnd = pid.and_then(crate::window_util::find_window_for_pid);
+        let target_duration = self.config.benchmark_duration();
+        let loop_for = self
+            .config
+            .loop_scene_to_fill_duration
+            .then_some(target_duration);
+        if let Err(e) = self
+            .input
+            .play(scene.clone(), self.config.pre_roll(), loop_for, hwnd)
+        {
+            // Playback couldn't start, but the game is already running with the
+            // creator's picture. Don't measure a run that would never receive any
+            // input; keep the pending record (restore armed) so the runner's
+            // settings still come back when the game exits.
+            self.notify(
+                format!("Could not start playback: {e:#}"),
+                MessageKind::Error,
+            );
+            self.pending_creator_run = Some(PendingCreatorRun {
+                scene,
+                runner,
+                root,
+                creator,
+                phase: CreatorRunPhase::Running,
+                applied_ini,
+                data_root,
+                restore_armed: true,
+            });
+            return;
+        }
+
+        // Capture the settings in effect at START — the applied creator
+        // picture — so the run's reproducibility record reflects what was
+        // actually running, not the runner's own file.
+        let effective_settings = match settings_ini::capture_effective(
+            runner,
+            applied_ini.as_deref(),
+            Some(root.as_path()),
+        ) {
+            Ok(eff) => Some(eff),
+            Err(e) => {
+                self.notify(
+                    format!("Could not capture the settings in effect for reproducibility: {e:#}"),
+                    MessageKind::Warn,
+                );
+                None
+            }
+        };
+
+        self.active_run = Some(ActiveRun {
+            scene_name: scene.name.clone(),
+            scene_starting_checkpoint: scene.starting_checkpoint.clone(),
+            scene_requires_mods: scene.requires_mods.clone(),
+            scene_macro_hash: scene.content_hash(),
+            runner: Some(runner),
+            effective_settings,
+            ran_with_creator_settings: true,
+            started_at: Instant::now(),
+            target_duration,
+            samples: Vec::new(),
+            hitches: Vec::new(),
+            hitch_detector: metrics::HitchDetector::new(
+                self.config.hitch_floor_ms,
+                self.config.hitch_multiplier,
+            ),
+        });
+
+        // Keep the pending record (Running phase, restore armed) so the exit
+        // hook restores the runner's settings when the game exits.
+        self.pending_creator_run = Some(PendingCreatorRun {
+            scene,
+            runner,
+            root,
+            creator,
+            phase: CreatorRunPhase::Running,
+            applied_ini,
+            data_root,
+            restore_armed: true,
+        });
+        self.notify(
+            "Benchmark started (creator's settings applied).",
+            MessageKind::Info,
+        );
+    }
+
+    /// Advances the pending creator-settings relaunch one telemetry tick:
+    /// waits for the game to close (then applies + relaunches), waits for the
+    /// relaunched game to attach (then starts the run), and — once the run is
+    /// active — restores the runner's settings the moment the game exits.
+    fn poll_creator_relaunch(&mut self) {
+        let Some(phase) = self.pending_creator_run.as_ref().map(|p| p.phase) else {
+            return;
+        };
+        let attached = self.monitor.is_attached();
+        match phase {
+            CreatorRunPhase::WaitGameClose => {
+                if attached {
+                    return; // still running; wait for the user to close it
+                }
+                let Some(pending) = self.pending_creator_run.take() else {
+                    return;
+                };
+                let PendingCreatorRun {
+                    scene,
+                    runner,
+                    root,
+                    creator,
+                    ..
+                } = pending;
+                self.apply_and_relaunch(scene, runner, root, creator);
+            }
+            CreatorRunPhase::WaitAttach => {
+                if !attached {
+                    // Not up yet (slow launch, or a failed one) — never treated
+                    // as "the game exited": restore only arms after the first
+                    // attach.
+                    return;
+                }
+                let Some(pending) = self.pending_creator_run.take() else {
+                    return;
+                };
+                self.complete_creator_start(pending);
+            }
+            CreatorRunPhase::Running => {
+                if attached
+                    || !self
+                        .pending_creator_run
+                        .as_ref()
+                        .is_some_and(|p| p.restore_armed)
+                {
+                    return;
+                }
+                // The game exited: restore the runner's settings now.
+                let Some(pending) = self.pending_creator_run.take() else {
+                    return;
+                };
+                self.restore_creator_settings(&pending);
+                let detail = match pending.runner {
+                    Runner::LarpMoreBetter => "the temporary settings copy was removed.",
+                    Runner::Vodka | Runner::LarpCity => "your settings.ini was restored.",
+                };
+                self.notify(
+                    format!("Creator-settings run ended — {detail}"),
+                    MessageKind::Info,
+                );
+            }
+        }
+    }
+
+    /// Startup crash recovery: a previous run died between the settings swap
+    /// and the restore, leaving a marker in flight. Puts the runner's file back
+    /// for every layer whose settings path carries a marker. Deferred while the
+    /// game process is still live (restoring then would let the game overwrite
+    /// the backup when it exits) — [`App::poll_monitor`] retries until it's gone.
+    fn recover_pending_swaps(&mut self) {
+        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
+            let Some(ini) = self.settings_ini_for(runner) else {
+                continue;
+            };
+            match settings_apply::recover_pending_swap(&ini) {
+                Ok(true) => self.notify(
+                    format!(
+                        "Restored {}'s settings.ini — a previous run didn't finish restoring it.",
+                        runner.display_name()
+                    ),
+                    MessageKind::Warn,
+                ),
+                Ok(false) => {}
+                Err(e) => self.notify(
+                    format!(
+                        "Couldn't restore {}'s settings.ini after an interrupted run: {e:#}",
+                        runner.display_name()
+                    ),
+                    MessageKind::Error,
+                ),
+            }
+        }
+    }
+
+    /// The resolved `settings.ini` for `runner`, if its install root is set and
+    /// the path resolves. Owned result so no borrow of `self` spans a notify.
+    fn settings_ini_for(&self, runner: Runner) -> Option<PathBuf> {
+        let root = match runner {
+            Runner::Vodka => self.config.vodka_root.as_ref(),
+            Runner::LarpMoreBetter => self.config.larp_more_better_root.as_ref(),
+            Runner::LarpCity => self.config.larp_root.as_ref(),
+        }?;
+        runner.resolve_settings_ini(root)
     }
 
     /// Ends the active run. With `save`, the heavy completion work (build
@@ -653,6 +1200,10 @@ impl App {
     pub fn stop_benchmark(&mut self, save: bool) -> Option<PendingRunSave> {
         self.input.stop_playback();
         let run = self.active_run.take()?;
+        // A creator-settings run ends with the game process exiting, which
+        // drives the restore in [`App::poll_monitor`]; a manual stop here
+        // still has the game running, so the restore record must stay armed
+        // until that exit. Nothing to undo on the stop itself.
         if !save || run.samples.is_empty() {
             let message = if run.samples.is_empty() && self.monitor.frame_time_column_missing() {
                 "Benchmark stopped (not saved) — PresentMon ran, but its output didn't include a frame-time column \
@@ -714,6 +1265,7 @@ impl App {
             hardware: self.hardware.clone(),
             settings_snapshot: self.settings_values.clone(),
             effective_settings: run.effective_settings,
+            ran_with_creator_settings: run.ran_with_creator_settings,
             launch_summary: None,
             ab_test_id: self.active_ab.as_ref().map(|ab| ab.test_id.clone()),
             arm_id: self.active_ab.as_ref().map(|ab| ab.arm_id.clone()),
@@ -795,6 +1347,26 @@ impl App {
                 MessageKind::Warn,
             );
         }
+        // Startup crash recovery: a previous run may have died between the
+        // settings swap and the restore, leaving a marker in flight. Runs once
+        // on the first telemetry tick where the attach state is real (after
+        // `monitor.poll()`), deferred while the game process is still live —
+        // restoring then would let the game overwrite the backup when it exits.
+        // Skipped while a creator-settings relaunch has its own swap in flight:
+        // that marker belongs to the live run, not to a crash.
+        if !self.startup_swap_recovered
+            && !self.monitor.is_attached()
+            && self
+                .pending_creator_run
+                .as_ref()
+                .is_none_or(|p| p.applied_ini.is_none())
+        {
+            self.startup_swap_recovered = true;
+            self.recover_pending_swaps();
+        }
+        // Advance a creator-settings relaunch (wait for game close → apply +
+        // relaunch → wait for attach → start; restore on exit).
+        self.poll_creator_relaunch();
         let mut pending = None;
         if let Some(run) = &mut self.active_run {
             run.ingest(rows.clone());
@@ -869,6 +1441,8 @@ mod tests {
             run_store: crate::run_record::RunStore::new(std::path::PathBuf::new()),
             ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
             active_run: None,
+            pending_creator_run: None,
+            startup_swap_recovered: false,
             last_finished_run: None,
             active_ab: None,
             scenes: Vec::new(),
@@ -1048,6 +1622,447 @@ mod tests {
         // Gate stays disarmed and the deadline is untouched (no double-start).
         assert!(!app.checkpoint_confirm_pending);
         assert!(app.checkpoint_settle_until.is_some());
+    }
+
+    // ── Creator-settings relaunch lifecycle ───────────────────────────────
+
+    /// A scene carrying the creator's captured picture for `runner`.
+    fn creator_scene(runner: Runner, values: &[(&str, &str)]) -> crate::input_macro::Macro {
+        crate::input_macro::Macro {
+            name: "Creator Scene".to_string(),
+            creator_settings: Some(crate::input_macro::CreatorSettings {
+                runner,
+                values: values
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                registry: crate::run_record::RegistrySource {
+                    kind: crate::run_record::RegistryKind::Vendored,
+                    source_url: None,
+                    fetched_at: None,
+                },
+                captured_at: "2026-12-19T12:00:00-05:00".to_string(),
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// Pins the vendored registry branch for tests that assert
+    /// `effective_settings` values: `registry_update`'s own disk round-trip
+    /// test writes a vodka override file, and a lazy load after that file
+    /// exists would resolve these values against the override instead. No
+    /// test calls `set_overrides` concurrently, so forcing the empty store is
+    /// safe.
+    fn force_vendored_registry() {
+        crate::registry_update::set_overrides(crate::registry_update::OverrideStore::new());
+    }
+
+    /// The full VODKA lifecycle with the game already closed: apply + relaunch
+    /// right away, the run starts on attach carrying the creator's picture, and
+    /// the runner's settings.ini comes back the moment the game exits.
+    #[test]
+    fn creator_run_carries_the_full_relaunch_lifecycle() {
+        force_vendored_registry();
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+        let ini = dir.path().join("settings.ini");
+        std::fs::write(&ini, "hdr=off\r\nframe_rate=30\r\n").unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::Vodka);
+        app.config.vodka_root = Some(root.clone());
+        app.config.settings_ini_override = Some(ini.clone());
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on"), ("frame_rate", "60")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+
+        // Game closed: the creator's picture is applied and the layer relaunched.
+        app.start_benchmark();
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
+        assert_eq!(pending.applied_ini.as_deref(), Some(ini.as_path()));
+        assert!(!pending.restore_armed);
+        // The runner's file carries the creator's picture for the run, with the
+        // backup and marker in flight beside it.
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "hdr=on\r\nframe_rate=60\r\n"
+        );
+        assert!(settings_apply::marker_path(&ini).exists());
+        assert!(settings_apply::backup_path(&ini).exists());
+        // The layer was relaunched with its own launcher (captured, not spawned).
+        let spawns = crate::launch::capture_spawns_take();
+        assert_eq!(spawns.len(), 1);
+        assert_eq!(spawns[0].program, root.join("larp-launcher.exe"));
+        assert_eq!(spawns[0].args, ["--play"]);
+
+        // The relaunched game attaches: the run starts with the creator's picture.
+        app.monitor.set_attached_for_test(true);
+        app.poll_creator_relaunch();
+        let run = app.active_run.as_ref().unwrap();
+        assert!(run.ran_with_creator_settings);
+        let eff = run.effective_settings.as_ref().unwrap();
+        assert_eq!(eff.values["hdr"], "on");
+        assert_eq!(eff.values["frame_rate"], "60");
+        assert_eq!(
+            eff.settings_ini_path.as_deref(),
+            Some(ini.to_str().unwrap())
+        );
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::Running);
+        assert!(pending.restore_armed);
+
+        // The game exits: the runner's settings come back, marker and backup gone.
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch();
+        assert!(app.pending_creator_run.is_none());
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "hdr=off\r\nframe_rate=30\r\n"
+        );
+        assert!(!settings_apply::marker_path(&ini).exists());
+        assert!(!settings_apply::backup_path(&ini).exists());
+    }
+
+    /// larp-more-better runs from a throwaway `-DataRoot` copy: the copy carries
+    /// the creator's picture and the runner's saves, the install is untouched,
+    /// and the copy is removed when the game exits.
+    #[test]
+    fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
+        force_vendored_registry();
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("lmb");
+        let title = root.join("data").join("abcd1234");
+        std::fs::create_dir_all(title.join("saves")).unwrap();
+        std::fs::write(title.join("settings.ini"), "hdr=off\r\n").unwrap();
+        std::fs::write(title.join("saves").join("slot1.bin"), "save").unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::LarpMoreBetter);
+        app.config.larp_more_better_root = Some(root.clone());
+        let scene = creator_scene(Runner::LarpMoreBetter, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+
+        app.start_benchmark();
+        let dest = app
+            .pending_creator_run
+            .as_ref()
+            .unwrap()
+            .data_root
+            .clone()
+            .unwrap();
+        // The throwaway copy lives under the system temp dir: remove it even if
+        // an assertion below fails, so a red test never leaves litter behind.
+        struct CopyGuard(std::path::PathBuf);
+        impl Drop for CopyGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _guard = CopyGuard(dest.clone());
+
+        // The copy carries the creator's picture and the runner's saves...
+        assert_eq!(
+            std::fs::read_to_string(dest.join("data").join("abcd1234").join("settings.ini"))
+                .unwrap(),
+            "hdr=on\r\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(
+                dest.join("data")
+                    .join("abcd1234")
+                    .join("saves")
+                    .join("slot1.bin")
+            )
+            .unwrap(),
+            "save"
+        );
+        // ...while the install is untouched.
+        assert_eq!(
+            std::fs::read_to_string(title.join("settings.ini")).unwrap(),
+            "hdr=off\r\n"
+        );
+
+        // The launch carries -DataRoot pointing at the copy.
+        let spawns = crate::launch::capture_spawns_take();
+        assert_eq!(spawns.len(), 1);
+        assert_eq!(
+            spawns[0].program,
+            std::path::PathBuf::from("powershell.exe")
+        );
+        assert!(spawns[0].args.contains(&"-DataRoot".to_string()));
+        assert!(spawns[0].args.contains(&dest.display().to_string()));
+
+        // The run starts on attach; the copy is removed when the game exits.
+        app.monitor.set_attached_for_test(true);
+        app.poll_creator_relaunch();
+        assert!(app.active_run.as_ref().unwrap().ran_with_creator_settings);
+        assert!(dest.exists());
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch();
+        assert!(app.pending_creator_run.is_none());
+        assert!(!dest.exists());
+    }
+
+    /// A scene recorded on another layer: the run proceeds with the runner's own
+    /// settings, warned — never silently handed values the layer doesn't share.
+    #[test]
+    fn a_cross_runner_scene_warns_and_runs_with_the_own_settings() {
+        force_vendored_registry();
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("larp-city");
+        std::fs::create_dir_all(&root).unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::LarpCity);
+        app.config.larp_root = Some(root);
+        // Recorded with VODKA's picture; LARPCity is in effect.
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+        app.selected_scene = Some(0);
+        app.monitor.set_attached_for_test(true);
+
+        app.start_benchmark();
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Warn);
+        assert!(text.contains("Benchmark started."), "{text}");
+        assert!(text.contains("VODKA"), "{text}");
+        assert!(text.contains("running with your own settings"), "{text}");
+        let run = app.active_run.as_ref().unwrap();
+        assert!(!run.ran_with_creator_settings);
+        // Nothing was relaunched: the runner's own game keeps running.
+        assert!(crate::launch::capture_spawns_take().is_empty());
+    }
+
+    /// A creator-settings run is refused during an A/B session: the session pins
+    /// the settings for a fair comparison, and swapping in a different picture
+    /// mid-session would be silently unfair.
+    #[test]
+    fn a_creator_run_is_refused_during_an_ab_session() {
+        force_vendored_registry();
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+        let ini = dir.path().join("settings.ini");
+        std::fs::write(&ini, "hdr=off\r\n").unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::Vodka);
+        app.config.vodka_root = Some(root);
+        app.config.settings_ini_override = Some(ini.clone());
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene.clone())];
+        app.selected_scene = Some(0);
+
+        // A real session on disk, pinned to this exact scene.
+        let test = crate::ab_test::AbTest {
+            id: "2026-12-17_140512_test".to_string(),
+            axis: crate::ab_test::AbAxis::Custom,
+            scene_name: scene.name.clone(),
+            scene_macro_hash: scene.content_hash(),
+            scene_starting_checkpoint: scene.starting_checkpoint.clone(),
+            settings_snapshot: Default::default(),
+            hardware: crate::hardware::HardwareInfo {
+                cpu_name: String::new(),
+                logical_cores: 0,
+                physical_cores: 0,
+                ram_total_mb: 0.0,
+                os: String::new(),
+                gpu_name: String::new(),
+                gpu_vram_total_mb: 0.0,
+                tool_version: String::new(),
+            },
+            driver_version: None,
+            arms: vec![crate::ab_test::AbArm {
+                arm_id: "a".to_string(),
+                label: "Build A".to_string(),
+            }],
+            control_arm_id: "a".to_string(),
+            repetitions: 1,
+            created_at: "2026-12-17T12:00:00-05:00".to_string(),
+            target_setting: None,
+        };
+        app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+        app.ab_store.save(&test).unwrap();
+        app.active_ab = Some(crate::ab_test::ActiveAb {
+            test_id: test.id.clone(),
+            arm_id: "a".to_string(),
+        });
+
+        app.start_benchmark();
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Error);
+        assert!(text.contains("A/B session pins the settings"), "{text}");
+        assert!(app.pending_creator_run.is_none());
+        assert!(app.active_run.is_none());
+        assert!(crate::launch::capture_spawns_take().is_empty());
+        // The runner's file was never touched.
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
+    }
+
+    /// Starting another benchmark while a creator-settings relaunch is in flight
+    /// is refused: the relaunch owns the settings file (or the throwaway copy),
+    /// and a new run now would measure under the wrong label.
+    #[test]
+    fn start_benchmark_is_guarded_while_a_relaunch_is_in_flight() {
+        force_vendored_registry();
+        crate::launch::capture_spawns_begin();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::Vodka);
+        app.config.vodka_root = Some(root.clone());
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene.clone())];
+        app.selected_scene = Some(0);
+        // A relaunch already in flight: waiting for the game to close.
+        let creator = scene.creator_settings.clone().unwrap();
+        app.pending_creator_run = Some(PendingCreatorRun {
+            scene,
+            runner: Runner::Vodka,
+            root,
+            creator,
+            phase: CreatorRunPhase::WaitGameClose,
+            applied_ini: None,
+            data_root: None,
+            restore_armed: false,
+        });
+
+        app.start_benchmark();
+        let (text, kind, _) = app.message.as_ref().unwrap();
+        assert_eq!(*kind, MessageKind::Warn);
+        assert!(text.contains("still in flight"), "{text}");
+        // Nothing changed: the pending relaunch is untouched, no run started.
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
+        assert!(app.active_run.is_none());
+        assert!(crate::launch::capture_spawns_take().is_empty());
+    }
+
+    /// Startup crash recovery is deferred while the game process is live —
+    /// restoring then would let the game overwrite the backup when it exits —
+    /// and runs the moment the process is gone.
+    #[test]
+    fn startup_recovery_is_deferred_while_the_game_is_live() {
+        force_vendored_registry();
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("larp-city");
+        let ini = root.join("data").join("7952987A").join("settings.ini");
+        std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
+        std::fs::write(&ini, "hdr=off\r\n").unwrap();
+        // A swap marker in flight from a run that died before restoring.
+        settings_apply::begin_swap(Runner::LarpCity, &ini, &crate::settings_ini::Values::new())
+            .unwrap();
+
+        let mut app = epoch_app();
+        app.config.runner = Some(Runner::LarpCity);
+        app.config.larp_root = Some(root);
+
+        // Game still live: recovery is deferred, the marker stays in flight.
+        app.monitor.set_attached_for_test(true);
+        app.poll_monitor();
+        assert!(!app.startup_swap_recovered);
+        assert!(settings_apply::marker_path(&ini).exists());
+
+        // Game gone: recovery runs — the runner's file is back, marker cleared.
+        app.monitor.set_attached_for_test(false);
+        app.poll_monitor();
+        assert!(app.startup_swap_recovered);
+        assert!(!settings_apply::marker_path(&ini).exists());
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
+    }
+
+    /// Cancelling a suite handles each relaunch phase: a WaitGameClose relaunch
+    /// is dropped (nothing was applied); a WaitAttach one keeps its record so
+    /// the settings still restore on exit, but the run start is suppressed.
+    #[test]
+    fn cancel_suite_handles_each_relaunch_phase() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+        let ini = dir.path().join("settings.ini");
+        std::fs::write(&ini, "hdr=off\r\n").unwrap();
+
+        // WaitGameClose: nothing applied yet — the record is dropped.
+        let mut app = epoch_app();
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        let creator = scene.creator_settings.clone().unwrap();
+        app.pending_creator_run = Some(PendingCreatorRun {
+            scene,
+            runner: Runner::Vodka,
+            root: root.clone(),
+            creator,
+            phase: CreatorRunPhase::WaitGameClose,
+            applied_ini: None,
+            data_root: None,
+            restore_armed: false,
+        });
+        app.cancel_suite();
+        assert!(app.pending_creator_run.is_none());
+
+        // WaitAttach: the relaunch already happened — keep the record (restore
+        // on exit), but suppress the run start.
+        let mut app = epoch_app();
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        let creator = scene.creator_settings.clone().unwrap();
+        app.pending_creator_run = Some(PendingCreatorRun {
+            scene,
+            runner: Runner::Vodka,
+            root: root.clone(),
+            creator,
+            phase: CreatorRunPhase::WaitAttach,
+            applied_ini: Some(ini.clone()),
+            data_root: None,
+            restore_armed: false,
+        });
+        app.cancel_suite();
+        let pending = app.pending_creator_run.as_ref().unwrap();
+        assert_eq!(pending.phase, CreatorRunPhase::Running);
+        assert!(pending.restore_armed);
+    }
+
+    /// A creator-settings start doesn't produce a run immediately — the relaunch
+    /// is in flight — so a pending record means the Start is still progressing,
+    /// not failed, and the suite must not be cleared.
+    #[test]
+    fn fail_suite_if_start_failed_keeps_the_suite_when_a_relaunch_is_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vodka");
+        std::fs::create_dir_all(&root).unwrap();
+
+        let mut app = epoch_app();
+        app.suite_active = true;
+        app.suite_queue = ["Scene B".to_string()].into();
+        let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+        let creator = scene.creator_settings.clone().unwrap();
+        app.pending_creator_run = Some(PendingCreatorRun {
+            scene,
+            runner: Runner::Vodka,
+            root,
+            creator,
+            phase: CreatorRunPhase::WaitGameClose,
+            applied_ini: None,
+            data_root: None,
+            restore_armed: false,
+        });
+
+        app.fail_suite_if_start_failed();
+        assert!(app.suite_active);
+        assert_eq!(app.suite_queue.len(), 1);
     }
 
     // ── Shared wire-shape vectors ─────────────────────────────────────────
@@ -1261,6 +2276,7 @@ mod tests {
                     fetched_at: None,
                 },
             }),
+            ran_with_creator_settings: false,
             launch_summary: Some("series-s · 1920x1080 · dlss default · rt hardware".to_string()),
             ab_test_id: ab_tagged.then(|| "2026-12-17_140512_build-compare".to_string()),
             arm_id: ab_tagged.then(|| "build-b".to_string()),

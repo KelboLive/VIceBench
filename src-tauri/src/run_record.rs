@@ -281,6 +281,12 @@ pub struct RunRecord {
     /// so older run.json files still load.
     #[serde(default)]
     pub effective_settings: Option<EffectiveSettings>,
+    /// True when this run applied the scene creator's captured settings
+    /// picture for the run (see [`crate::input_macro::CreatorSettings`]) and
+    /// launched the layer itself, instead of running with the runner's own
+    /// settings. `#[serde(default)]` so older run.json files load as `false`.
+    #[serde(default)]
+    pub ran_with_creator_settings: bool,
     /// A short human-readable line built from the launcher's own launch
     /// options at the time of the run, when that config file could be
     /// found (see [`crate::config_snapshot`]). Informational only.
@@ -802,6 +808,7 @@ mod tests {
                     fetched_at: None,
                 },
             }),
+            ran_with_creator_settings: false,
             launch_summary: Some("console · 1920x1080 · dlss quality · rt on".to_string()),
             ab_test_id: Some("2026-12-16_190000_build-compare".to_string()),
             arm_id: Some("a".to_string()),

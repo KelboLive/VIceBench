@@ -46,6 +46,25 @@ impl App {
         if self.active_run.is_some() {
             self.stop_benchmark(false);
         }
+        // A creator-settings relaunch in flight: if the game hasn't been
+        // relaunched yet (WaitGameClose), nothing was applied — drop the
+        // record so no relaunch happens after the cancel. If the relaunch
+        // already happened, keep the record so the runner's settings are
+        // restored when the game exits (restoring while the game is live
+        // would let it overwrite the backup), but suppress the run start:
+        // the suite is cancelled, so the attach must not begin a benchmark.
+        if self
+            .pending_creator_run
+            .as_ref()
+            .is_some_and(|p| p.phase == CreatorRunPhase::WaitGameClose)
+        {
+            self.pending_creator_run = None;
+        } else if let Some(p) = self.pending_creator_run.as_mut()
+            && p.phase == CreatorRunPhase::WaitAttach
+        {
+            p.phase = CreatorRunPhase::Running;
+            p.restore_armed = true;
+        }
         self.notify("Reference suite cancelled.", MessageKind::Info);
     }
 
@@ -107,7 +126,10 @@ impl App {
     /// through its remaining scenes pointlessly after e.g. the game
     /// process disappeared partway through.
     pub fn fail_suite_if_start_failed(&mut self) {
-        if self.suite_active && self.active_run.is_none() {
+        // A creator-settings start doesn't produce a run immediately — the
+        // relaunch is in flight (see `PendingCreatorRun`) — so a pending
+        // record means the Start is still progressing, not failed.
+        if self.suite_active && self.active_run.is_none() && self.pending_creator_run.is_none() {
             self.suite_queue.clear();
             self.suite_active = false;
         }

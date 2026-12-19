@@ -706,6 +706,7 @@ mod tests {
             driver_version: test.driver_version.clone(),
             settings_snapshot: test.settings_snapshot.clone(),
             effective_settings: None,
+            ran_with_creator_settings: false,
             launch_summary: None,
             stats: Stats {
                 sample_count: 600,

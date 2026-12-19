@@ -263,6 +263,14 @@ impl Monitor {
         self.process.is_attached()
     }
 
+    /// Test-only seam: flips attached state without a live target, so the
+    /// run lifecycle (creator-settings relaunch/restore) can be driven
+    /// deterministically in unit tests.
+    #[cfg(test)]
+    pub(crate) fn set_attached_for_test(&mut self, attached: bool) {
+        self.process.set_attached_for_test(attached);
+    }
+
     pub fn pid(&self) -> Option<u32> {
         self.process.pid()
     }

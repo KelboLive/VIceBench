@@ -260,6 +260,7 @@ mod tests {
             driver_version: None,
             settings_snapshot: Default::default(),
             effective_settings: None,
+            ran_with_creator_settings: false,
             launch_summary: None,
             ab_test_id: None,
             arm_id: None,

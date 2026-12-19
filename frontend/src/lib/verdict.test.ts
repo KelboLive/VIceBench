@@ -185,6 +185,7 @@ describe('computeVerdict — sample-size gate', () => {
       driver_version: 'GeForce 566.36',
       settings_snapshot: { resolution: '1920x1080' },
       effective_settings: null,
+      ran_with_creator_settings: false,
       launch_summary: null,
       ab_test_id: test.id,
       arm_id: armId,

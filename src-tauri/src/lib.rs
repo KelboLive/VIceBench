@@ -23,6 +23,7 @@ pub mod hardware;
 pub mod hud_config;
 pub mod input_macro;
 pub mod kerosene_addon_plugin;
+pub mod launch;
 pub mod metrics;
 pub mod plugin_install;
 pub mod presentmon;

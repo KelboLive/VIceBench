@@ -231,6 +231,7 @@ const runRecordShape: RunRecord = {
   driver_version: null,
   settings_snapshot: {},
   effective_settings: effectiveSettingsShape,
+  ran_with_creator_settings: false,
   launch_summary: null,
   ab_test_id: null,
   arm_id: null,

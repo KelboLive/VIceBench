@@ -64,6 +64,25 @@ impl ProcessWatch {
         self.pid.is_some()
     }
 
+    /// Test-only seam: flips attached state without a real matching process,
+    /// so state-machine tests can drive attach/detach transitions directly.
+    #[cfg(test)]
+    pub(crate) fn set_attached_for_test(&mut self, attached: bool) {
+        self.pid = attached.then(|| Pid::from_u32(std::process::id()));
+        if let Some(pid) = self.pid {
+            // [`Self::poll`]'s exit check looks the pid up in sysinfo's
+            // process list, which starts empty — register this pid so the
+            // seam survives a poll instead of being cleared as "exited".
+            // (The same call shape the attached branch of `poll` uses; the
+            // refresh kind is irrelevant — the entry is inserted either way.)
+            self.sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                true,
+                ProcessRefreshKind::nothing(),
+            );
+        }
+    }
+
     /// Looks for the process if not already attached, and refreshes CPU
     /// and memory for it if so. Returns `None` while no matching process
     /// is running (that is not an error: the title may still be loading,

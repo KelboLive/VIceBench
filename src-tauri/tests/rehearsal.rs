@@ -148,6 +148,8 @@ fn rehearsal_app(
         run_store: RunStore::new(config.output_dir_abs()),
         ab_store: vicebench::ab_test::AbTestStore::new(config.output_dir_abs().join("ab-tests")),
         active_run: None,
+        pending_creator_run: None,
+        startup_swap_recovered: false,
         last_finished_run: None,
         active_ab: None,
         scenes: Vec::new(),

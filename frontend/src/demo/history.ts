@@ -65,6 +65,7 @@ export function makeRecord(
     driver_version: driverVersion,
     settings_snapshot: SETTINGS_STATE.values,
     effective_settings: effective,
+    ran_with_creator_settings: false,
     launch_summary: launchSummary,
     // Untagged by default — `finishRun` stamps the active A/B tag, mirroring
     // `App::stop_benchmark` reading `active_ab` at record time.

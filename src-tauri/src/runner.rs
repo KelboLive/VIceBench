@@ -30,10 +30,10 @@ use crate::config_snapshot;
 /// They live here, in one place, so the coupling is explicit and the tests
 /// pin them: an accidental edit to any value fails a test instead of
 /// shipping. Each constant documents which layer(s) it belongs to and where
-/// it's consumed. ViceBench never launches the layers itself — it only
-/// observes processes they spawn — so there are no launch-argument contracts
-/// here; the only process ViceBench spawns is PresentMon (see
-/// [`crate::presentmon`]).
+/// it's consumed. ViceBench drives each layer's own launcher per run (a
+/// creator-settings run relaunches the game with the layer's launcher), so
+/// the launch arguments are part of the same pin; PresentMon is the only
+/// other process ViceBench spawns (see [`crate::presentmon`]).
 ///
 /// Crate-visible (not just `runner`-private) because the settings-apply
 /// machinery in [`crate::settings_apply`] builds the same file layouts
@@ -72,15 +72,34 @@ pub(crate) mod contracts {
     // The files that identify each layer's install folder
     // ([`crate::runner::Runner::has_root_marker`]).
 
-    /// VODKA's marker: either executable, at the folder root.
+    /// VODKA's marker: its launcher executable beside its own
+    /// `launcher-config.json`. Both are required — larp-more-better also
+    /// ships a `larp-launcher.exe` at its root but never the config file, so
+    /// the config is what makes a folder unambiguously VODKA's.
     pub const VODKA_EXE: &str = "vodka.exe";
-    pub const VODKA_LAUNCHER_EXE: &str = "vodka-launcher.exe";
+    pub const VODKA_LAUNCHER_EXE: &str = "larp-launcher.exe";
     /// The `bin\` subfolder both larp layers run their executable from.
     pub const BIN_DIR: &str = "bin";
     /// larp-more-better's launcher ships this F10 options template; LARPCity
     /// never does, which is what separates the two layers that share
     /// [`LARP_EXE`].
     pub const SETTINGS_TEMPLATE_INI: &str = "settings-template.ini";
+
+    // -- Launch arguments ------------------------------------------------------
+    //
+    // How ViceBench launches each layer for a run
+    // ([`crate::launch::launch_command`]).
+
+    /// VODKA's launcher takes `--play` to start the game with its saved config.
+    pub const VODKA_LAUNCH_ARG: &str = "--play";
+    /// Both larp layers launch through their `bin\launch.ps1` PowerShell script.
+    pub const LAUNCH_SCRIPT: &str = "launch.ps1";
+    /// The PowerShell executable (`powershell.exe`) that runs `launch.ps1`.
+    pub const POWERSHELL_EXE: &str = "powershell.exe";
+    /// larp-more-better's `launch.ps1` accepts `-DataRoot <folder>` to read the
+    /// game's saves and settings from `<folder>\data` in place of its install's
+    /// `data\` — what a creator-settings run points at its throwaway copy.
+    pub const DATA_ROOT_ARG: &str = "-DataRoot";
 
     // -- Settings-file layout --------------------------------------------------------
     //
@@ -129,6 +148,11 @@ pub(crate) mod contracts {
         "Program Files\\LARPCity",
         "Program Files\\Larp",
     ];
+    /// The `%LOCALAPPDATA%` folder names the two larp layers' installers use
+    /// (their bundled launchers live there on a normal install); VODKA's
+    /// launcher is unpacked wherever the person put it.
+    pub const LOCALAPPDATA_LARP_MORE_BETTER_DIR: &str = "larp-more-better";
+    pub const LOCALAPPDATA_LARP_CITY_DIR: &str = "CNF-Larp-Community";
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,8 +222,9 @@ impl Runner {
             .is_file();
         match self {
             Runner::Vodka => {
-                dir.join(contracts::VODKA_EXE).is_file()
-                    || dir.join(contracts::VODKA_LAUNCHER_EXE).is_file()
+                dir.join(contracts::LAUNCHER_CONFIG_JSON).is_file()
+                    && (dir.join(contracts::VODKA_EXE).is_file()
+                        || dir.join(contracts::VODKA_LAUNCHER_EXE).is_file())
             }
             Runner::LarpMoreBetter => larp_exe && settings_template,
             Runner::LarpCity => larp_exe && !settings_template,
@@ -261,8 +286,22 @@ impl Runner {
                     .join(self.display_name()),
             );
         }
+        // The `%LOCALAPPDATA%` folder the two larp installers unpack into.
+        if let Some(local) = crate::runner::local_appdata_dir() {
+            for name in self.local_appdata_folder_names() {
+                candidates.push(local.join(name));
+            }
+        }
 
         candidates.into_iter().find(|c| self.has_root_marker(c))
+    }
+
+    fn local_appdata_folder_names(self) -> &'static [&'static str] {
+        match self {
+            Runner::Vodka => &[],
+            Runner::LarpMoreBetter => &[contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR],
+            Runner::LarpCity => &[contracts::LOCALAPPDATA_LARP_CITY_DIR],
+        }
     }
 
     fn install_folder_names(self) -> &'static [&'static str] {
@@ -338,9 +377,8 @@ impl Runner {
                 if bundled.is_file() {
                     return Some(bundled);
                 }
-                let local = std::env::var_os("LOCALAPPDATA").map(|p| {
-                    PathBuf::from(p)
-                        .join(contracts::LOCALAPPDATA_LARP_DIR)
+                let local = local_appdata_dir().map(|p| {
+                    p.join(contracts::LOCALAPPDATA_LARP_DIR)
                         .join(contracts::DATA_DIR)
                         .join(config_snapshot::SETTINGS_SUBDIR)
                         .join(contracts::SETTINGS_INI)
@@ -354,11 +392,22 @@ impl Runner {
     }
 }
 
+/// `%LOCALAPPDATA%` as the two larp layers see it. Production reads the real
+/// environment variable; tests can point this thread at a temp folder without
+/// mutating the process-wide environment (which Rust marks unsafe because
+/// concurrent reads race it).
+pub(crate) fn local_appdata_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(dir) = tests::TEST_LOCALAPPDATA.with(|d| d.borrow().clone()) {
+        return Some(dir);
+    }
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::Runner;
@@ -472,7 +521,16 @@ mod tests {
         assert_eq!(contracts::LARP_CAPTION_MARKER, "| larp ");
         assert_eq!(contracts::LARPCITY_CAPTION_MARKER, "| LarpCity ");
         assert_eq!(contracts::VODKA_EXE, "vodka.exe");
-        assert_eq!(contracts::VODKA_LAUNCHER_EXE, "vodka-launcher.exe");
+        assert_eq!(contracts::VODKA_LAUNCHER_EXE, "larp-launcher.exe");
+        assert_eq!(contracts::VODKA_LAUNCH_ARG, "--play");
+        assert_eq!(contracts::LAUNCH_SCRIPT, "launch.ps1");
+        assert_eq!(contracts::POWERSHELL_EXE, "powershell.exe");
+        assert_eq!(contracts::DATA_ROOT_ARG, "-DataRoot");
+        assert_eq!(
+            contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR,
+            "larp-more-better"
+        );
+        assert_eq!(contracts::LOCALAPPDATA_LARP_CITY_DIR, "CNF-Larp-Community");
         assert_eq!(contracts::BIN_DIR, "bin");
         assert_eq!(contracts::SETTINGS_TEMPLATE_INI, "settings-template.ini");
         assert_eq!(contracts::LAUNCHER_CONFIG_JSON, "launcher-config.json");
@@ -600,6 +658,34 @@ mod tests {
             contracts::SETTINGS_TEMPLATE_INI.ends_with(".ini"),
             "the template marker must end in .ini"
         );
+        assert!(
+            contracts::LAUNCH_SCRIPT.ends_with(".ps1"),
+            "the launch script must end in .ps1"
+        );
+        assert!(
+            contracts::POWERSHELL_EXE.ends_with(".exe"),
+            "the PowerShell host must be an executable"
+        );
+        assert!(
+            contracts::VODKA_LAUNCH_ARG.starts_with("--"),
+            "VODKA's launcher takes a long flag"
+        );
+        assert!(
+            contracts::DATA_ROOT_ARG.starts_with('-'),
+            "larp-more-better's data-root flag takes a folder"
+        );
+        assert!(
+            contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR
+                .bytes()
+                .all(|b| !b.is_ascii_whitespace() && b != b'\\' && b != b'/'),
+            "the install folder name is a single path segment"
+        );
+        assert!(
+            contracts::LOCALAPPDATA_LARP_CITY_DIR
+                .bytes()
+                .all(|b| !b.is_ascii_whitespace() && b != b'\\' && b != b'/'),
+            "the install folder name is a single path segment"
+        );
         assert_eq!(contracts::BIN_DIR, "bin");
         assert_eq!(contracts::LARP_EXE, "larp.exe");
     }
@@ -663,25 +749,63 @@ mod tests {
         assert_ne!(lists[1], lists[2]);
     }
 
-    /// VODKA's marker is either of its executables; nothing else matches.
+    /// VODKA's folder is its launcher executable beside its own
+    /// `launcher-config.json`; the config file is what separates it from
+    /// larp-more-better, which also carries a `larp-launcher.exe` at its root.
     #[test]
-    fn vodka_matches_on_either_executable() {
+    fn vodka_matches_on_its_launcher_beside_its_config() {
         let root = TempRoot::new("vodka");
         assert!(
             !Runner::Vodka.has_root_marker(root.path()),
             "an empty folder is not VODKA"
         );
-        std::fs::write(root.path().join(contracts::VODKA_EXE), b"").unwrap();
+
+        let empty_config = TempRoot::new("vodka-config-only");
+        std::fs::write(
+            empty_config.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            b"{}",
+        )
+        .unwrap();
         assert!(
-            Runner::Vodka.has_root_marker(root.path()),
-            "vodka.exe alone marks VODKA"
+            !Runner::Vodka.has_root_marker(empty_config.path()),
+            "the config alone (no launcher executable) is not VODKA"
         );
 
-        let launcher = TempRoot::new("vodka-launcher");
-        std::fs::write(launcher.path().join(contracts::VODKA_LAUNCHER_EXE), b"").unwrap();
+        let launcher_only = TempRoot::new("vodka-launcher-only");
+        std::fs::write(
+            launcher_only.path().join(contracts::VODKA_LAUNCHER_EXE),
+            b"",
+        )
+        .unwrap();
         assert!(
-            Runner::Vodka.has_root_marker(launcher.path()),
-            "vodka-launcher.exe alone also marks VODKA"
+            !Runner::Vodka.has_root_marker(launcher_only.path()),
+            "larp-launcher.exe alone is larp-more-better's shape, not VODKA's"
+        );
+
+        let vodka_exe_only = TempRoot::new("vodka-exe-only");
+        std::fs::write(vodka_exe_only.path().join(contracts::VODKA_EXE), b"").unwrap();
+        assert!(
+            !Runner::Vodka.has_root_marker(vodka_exe_only.path()),
+            "vodka.exe without the launcher config is not the VODKA install root"
+        );
+
+        std::fs::write(root.path().join(contracts::VODKA_LAUNCHER_EXE), b"").unwrap();
+        std::fs::write(root.path().join(contracts::LAUNCHER_CONFIG_JSON), b"{}").unwrap();
+        assert!(
+            Runner::Vodka.has_root_marker(root.path()),
+            "the launcher beside its config marks VODKA"
+        );
+
+        let with_vodka_exe = TempRoot::new("vodka-exe");
+        std::fs::write(with_vodka_exe.path().join(contracts::VODKA_EXE), b"").unwrap();
+        std::fs::write(
+            with_vodka_exe.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            b"{}",
+        )
+        .unwrap();
+        assert!(
+            Runner::Vodka.has_root_marker(with_vodka_exe.path()),
+            "vodka.exe beside the config also marks VODKA"
         );
     }
 
@@ -845,27 +969,22 @@ mod tests {
         assert_eq!(resolved, bundled);
     }
 
-    /// The two tests below both read `LOCALAPPDATA`, which is process-wide:
-    /// the mutex keeps them from racing each other (nothing else in the
-    /// crate reads it, so no other test needs this lock).
-    static LOCALAPPDATA_LOCK: Mutex<()> = Mutex::new(());
+    // Test-only `%LOCALAPPDATA%` override (thread-local, so concurrently
+    // running tests never see each other's temp folder and the real process
+    // environment is never mutated).
+    thread_local! {
+        pub(super) static TEST_LOCALAPPDATA: std::cell::RefCell<Option<PathBuf>> =
+            const { std::cell::RefCell::new(None) };
+    }
 
     fn set_localappdata(dir: &Path) {
-        // SAFETY: Edition 2024 marks the env setters `unsafe` because mutating
-        // the process environment can race a concurrent environment access on
-        // another thread. `LOCALAPPDATA_LOCK` (above) serializes the only two
-        // tests that read or write `LOCALAPPDATA` — the sole reader being
-        // `resolve_settings_ini` via `std::env::var_os` — so those two never
-        // overlap. This helper is test-only: no production code path calls it,
-        // so the shipped app never mutates the environment.
-        unsafe { std::env::set_var("LOCALAPPDATA", dir) };
+        TEST_LOCALAPPDATA.with(|slot| *slot.borrow_mut() = Some(dir.to_path_buf()));
     }
 
     /// No bundled file: the `%LOCALAPPDATA%\larp\data\...` copy wins when
     /// it exists.
     #[test]
     fn larp_city_falls_back_to_the_local_appdata_copy() {
-        let _guard = LOCALAPPDATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let local = TempRoot::new("lc-local");
         let local_settings = local
             .path()
@@ -886,7 +1005,6 @@ mod tests {
     /// default, so saving creates it.
     #[test]
     fn larp_city_defaults_to_the_bundled_path_when_neither_copy_exists() {
-        let _guard = LOCALAPPDATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Point LOCALAPPDATA at an empty dir so no stray copy can win.
         let empty = TempRoot::new("lc-empty-local");
         set_localappdata(empty.path());
@@ -900,5 +1018,20 @@ mod tests {
                 .join(config_snapshot::SETTINGS_SUBDIR)
                 .join(contracts::SETTINGS_INI)
         );
+    }
+
+    /// The `%LOCALAPPDATA%` probe uses the installers' real folder names for
+    /// the two larp layers; VODKA has none (it's unpacked wherever placed).
+    #[test]
+    fn local_appdata_probe_folders_are_the_installers_folders() {
+        assert_eq!(
+            Runner::LarpMoreBetter.local_appdata_folder_names(),
+            &[contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR]
+        );
+        assert_eq!(
+            Runner::LarpCity.local_appdata_folder_names(),
+            &[contracts::LOCALAPPDATA_LARP_CITY_DIR]
+        );
+        assert!(Runner::Vodka.local_appdata_folder_names().is_empty());
     }
 }

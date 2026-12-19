@@ -352,6 +352,7 @@ export interface RunRecord {
   driver_version: string | null;
   settings_snapshot: Record<string, string>;
   effective_settings: EffectiveSettings | null;
+  ran_with_creator_settings: boolean;
   launch_summary: string | null;
   ab_test_id: string | null;
   arm_id: string | null;
