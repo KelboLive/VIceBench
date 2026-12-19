@@ -4,6 +4,12 @@
  * `default:` case in demo/ipc.ts *throws* (a rejected promise the frontend
  * surfaces as an error toast), not a silent no-op. Pinned here so the
  * wording can't drift back to "inert default" (Area 4 Low finding).
+ *
+ * Every command currently has an explicit demo case (the five real-backend
+ * commands the demo can't simulate are inert passthroughs, not throws), so
+ * the info line is absent today. The positive assertion is therefore
+ * conditional: if a future command lands without a demo case and the line
+ * reappears, it must describe the rejection — never an inert no-op.
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -19,6 +25,11 @@ describe('gen-api coverage-gap wording', () => {
       encoding: 'utf8',
     });
     expect(out).not.toContain('inert default');
-    expect(out).toContain('reject in demo mode');
+    const infoLine = out
+      .split('\n')
+      .find((line) => line.includes('commands have no demo IPC case'));
+    if (infoLine !== undefined) {
+      expect(infoLine).toContain('reject in demo mode');
+    }
   });
 });

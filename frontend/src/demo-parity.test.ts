@@ -794,6 +794,33 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
   });
 
+  it('the five commands the demo cannot simulate are inert passthroughs, not throws', async () => {
+    // refresh_hardware re-probes hardware (the demo's list is static demo
+    // data), install_reference_pack writes scene files (the demo has no
+    // scenes dir), and the three History dialogs need a native file picker a
+    // browser can't open. Each is an explicit inert case answering with the
+    // snapshot, so the buttons resolve cleanly in demo mode instead of
+    // throwing. Pinned so the demo can't drop them back to the throwing
+    // default and break the buttons.
+    const before = await invoke()('get_state');
+    for (const cmd of [
+      'refresh_hardware',
+      'install_reference_pack',
+      'import_run_dialog',
+      'import_runs_folder_dialog',
+      'export_all_csv_dialog',
+    ]) {
+      const result = await invoke()(cmd);
+      expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
+    }
+    // Nothing mutated: buildState hands back live references (SCENES, CONFIG),
+    // so compare counts and primitives — a whole-snapshot toEqual would
+    // compare a reference to itself and pass even if a command had mutated.
+    const after = await invoke()('get_state');
+    expect(after.scenes.length).toBe(before.scenes.length);
+    expect(after.config.benchmark_duration_s).toBe(before.config.benchmark_duration_s);
+  });
+
   it('an unmirrored command throws instead of silently succeeding', async () => {
     // The default branch rejects with a descriptive error, so a command the
     // demo doesn't mirror surfaces loudly (error toast) instead of looking

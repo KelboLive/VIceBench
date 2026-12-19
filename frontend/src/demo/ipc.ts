@@ -823,6 +823,25 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // plugin_status handler): an inert mutation that answers with the
       // snapshot, like the real surface does for mutations.
       return buildState();
+    case 'refresh_hardware':
+      // Re-probing hardware is a real-backend action (adapter/PresentMon
+      // scan); the demo's hardware list is static demo data with nothing to
+      // re-probe. Inert: answer with the snapshot so the "Refresh hardware"
+      // button resolves cleanly in demo mode instead of throwing.
+      return buildState();
+    case 'install_reference_pack':
+      // Installing the reference scene pack writes scene files into the
+      // scenes directory; the demo has no directory to write into. Inert
+      // passthrough so the "Install reference pack" button doesn't break.
+      return buildState();
+    case 'import_run_dialog':
+    case 'import_runs_folder_dialog':
+    case 'export_all_csv_dialog':
+      // The native file dialogs (import a run, import a folder of runs,
+      // export all runs as CSV) can't open in a browser demo. Inert
+      // passthroughs so the History tab's buttons resolve cleanly instead
+      // of throwing.
+      return buildState();
 
     default:
       // Anything else is unmirrored: throw instead of silently answering
