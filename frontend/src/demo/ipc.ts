@@ -708,8 +708,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       SETTINGS_STATE.pending = {};
       return buildState();
     case 'save_settings': {
-      SETTINGS_STATE.values = { ...SETTINGS_STATE.values, ...SETTINGS_STATE.pending };
-      SETTINGS_STATE.pending = {};
+      // Wholesale apply, mirroring the backend's `settings_values = pending`
+      // (settings.rs): a key removed from pending (set to Default) drops out of
+      // values too, so the save writes exactly the pending map — a merge would
+      // leave stale keys the user reset to Default. Pending is left as-is, so
+      // it still equals values afterwards and the tab is not dirty.
+      SETTINGS_STATE.values = { ...SETTINGS_STATE.pending };
       const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
       notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
       return buildState();

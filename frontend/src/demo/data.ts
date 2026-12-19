@@ -593,31 +593,40 @@ const LAUNCH_ONLY: LaunchOnlyRow[] = [
   },
 ];
 
+// The settings.ini values the demo starts from. Extracted so `pending` can be
+// seeded as a clone of it below.
+const SETTINGS_VALUES: Record<string, string> = {
+  display_mode: 'borderless',
+  hdr: 'on',
+  hdr_peak_brightness: '1000',
+  hdr_brightness: '50',
+  frame_rate: '60',
+  upscaler: 'dlss',
+  upscaler_mode: 'quality',
+  upscaler_sharpening: '0.3',
+  upscaler_sharpener: 'rcas',
+  reflex: 'on',
+  texture_detail: 'full',
+  draw_scale: '100%',
+  crowd_density: '100%',
+  traffic_density: '100%',
+  taa: '1',
+  motion_blur: 'on',
+  gamma: '15',
+  sync_interval: '1',
+  panel_scale: '100%',
+  perf_alerts: 'auto',
+};
+
 export const SETTINGS_STATE: SettingsState = {
   path: 'C:\\Games\\VODKA\\data\\7952987A\\settings.ini',
-  values: {
-    display_mode: 'borderless',
-    hdr: 'on',
-    hdr_peak_brightness: '1000',
-    hdr_brightness: '50',
-    frame_rate: '60',
-    upscaler: 'dlss',
-    upscaler_mode: 'quality',
-    upscaler_sharpening: '0.3',
-    upscaler_sharpener: 'rcas',
-    reflex: 'on',
-    texture_detail: 'full',
-    draw_scale: '100%',
-    crowd_density: '100%',
-    traffic_density: '100%',
-    taa: '1',
-    motion_blur: 'on',
-    gamma: '15',
-    sync_interval: '1',
-    panel_scale: '100%',
-    perf_alerts: 'auto',
-  },
-  pending: {},
+  values: { ...SETTINGS_VALUES },
+  // Seed pending as a clone of values, mirroring the backend (app.rs seeds
+  // `settings_pending` as a clone of `settings_values`): a fresh `{}` pending
+  // would make GameSettings' whole-map dirty check read all 20 keys as
+  // unsaved changes — a spurious "unsaved changes" state + restart banner on
+  // load, and a Reset that looks like a no-op.
+  pending: { ...SETTINGS_VALUES },
   registry: SETTINGS_REGISTRY,
   launch_only: LAUNCH_ONLY,
 };

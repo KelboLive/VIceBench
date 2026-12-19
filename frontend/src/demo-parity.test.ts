@@ -227,17 +227,39 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     expect(state.settings.pending).toEqual({});
   });
 
-  it('save_settings marks the pending rows into values, clears pending, and notifies', async () => {
+  it('save_settings marks the pending rows into values, leaves pending equal to values, and notifies', async () => {
     await invoke()('set_setting_pending', { key: 'hdr', token: 'off' });
     const state = await invoke()('save_settings');
-    // The staged edit lands in values; pending empties.
+    // The staged edit lands in values. Pending is left as-is, so it still
+    // equals values and the tab is not dirty — mirroring the backend, which
+    // assigns settings_values = pending and leaves settings_pending untouched
+    // (settings.rs). The demo used to reset pending to {}, which read as a
+    // spurious dirty state on the next load.
     expect(state.settings.values.hdr).toBe('off');
-    expect(state.settings.pending).toEqual({});
+    expect(state.settings.pending).toEqual(state.settings.values);
     // The notify names the layer in effect (CONFIG.runner = vodka → VODKA).
     expect(state.message?.text).toBe(
       'Saved. Changes marked “needs restart” apply next time VODKA launches.',
     );
     expect(state.message?.kind).toBe('Info');
+  });
+
+  it('save_settings applies the pending map wholesale — a key removed to Default drops out of values', async () => {
+    // The backend writes the pending map wholesale (settings_values = pending,
+    // settings.rs) and settings_ini::save removes the ini line for a managed key
+    // absent from the map (settings_ini.rs:277-289). So a key removed from
+    // pending (empty token = Default) is dropped from values on save — a merge
+    // would leave the stale value behind. The demo used to merge, which hid this.
+    // Stage a known key and save it, then remove it and save again.
+    await invoke()('set_setting_pending', { key: 'gamma', token: '20' });
+    let state = await invoke()('save_settings');
+    expect(state.settings.values.gamma).toBe('20');
+
+    // Empty token = Default: the key leaves pending, and the next save drops it
+    // from values.
+    await invoke()('set_setting_pending', { key: 'gamma', token: '' });
+    state = await invoke()('save_settings');
+    expect(state.settings.values.gamma).toBeUndefined();
   });
 
   it('Auto-detect (null pick) clears the manual pick once idle', async () => {
