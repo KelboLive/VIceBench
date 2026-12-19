@@ -364,11 +364,12 @@ pub fn save_app_config(
     app: State<'_, SharedApp>,
     config: AppConfig,
 ) -> Result<AppState, String> {
-    // Probe hardware OUTSIDE the lock — `hardware::probe` enumerates every
-    // process and the DXGI adapters, which blocks (H1-class). `vram_adapter_index`
+    // `hardware::probe` enumerates every process and the DXGI adapters, which
+    // blocks (H1-class), so it runs OFF the lock — and only AFTER the busy gate
+    // below, so a save refused mid-run doesn't pay for the probe. `vram_adapter_index`
     // isn't touched by `sanitize`/`sync_target_exe_to_runner`, so probing the
-    // incoming config's index up front is equivalent to probing the saved one.
-    let hardware = crate::hardware::probe(config.vram_adapter_index);
+    // incoming config's index is equivalent to probing the saved one.
+    let vram_adapter_index = config.vram_adapter_index;
     // Refusing mid-run returns an Err (not a warn + Ok): the frontend's
     // `.then` would otherwise mark an unsaved draft as saved and drop the
     // edits. The check and the mutation share ONE lock (like
@@ -435,6 +436,8 @@ pub fn save_app_config(
     if let Some(msg) = refused {
         return Err(msg);
     }
+    // Probe hardware now that the save will proceed — still off the lock.
+    let hardware = crate::hardware::probe(vram_adapter_index);
     let (config, run_store, ini_read) = io.expect("not refused, so the io plan exists");
     // Phase 2 (UNLOCKED): the blocking persist + catalog refresh + ini read.
     let save_result = config.save();
