@@ -5,6 +5,12 @@ the two optional companion plugins. For the full walkthrough — frame-time
 sources, hitch detection, fair-comparison rules, trainer-based checkpoints,
 suite runs, bulk import/export — see [benchmark.md](benchmark.md).
 
+First run shows a **getting-started strip** walking you through the four
+steps below (point at your layer → install the companion plugins → record or
+install your first scene → run your first benchmark) with deep-links to each
+one, plus an "N of M done" readout. It never blocks the app; dismiss it any
+time.
+
 ## 1. Install
 
 Grab the latest [release](https://github.com/KelboLive/VIceBench/releases)
@@ -26,6 +32,9 @@ Launch VIceBench and open the **App settings** tab:
 - **Target exe** — defaults per runner (`game_scarlett_master.exe` under
   VODKA, `larp.exe` under larp-more-better and LARPCity); change it if your
   build names the executable differently.
+- **GPU for VRAM readings** — auto-picks the largest-VRAM adapter when you
+  have more than one; the driver version is read from the OS (best-effort),
+  so you rarely need to type either.
 
 ## 3. Record your first scene
 
@@ -58,7 +67,9 @@ samples CPU/VRAM/RAM/frame time several times a second for the whole run.
 
 Toggle **HUD** for a small always-on-top window with live
 FPS/frame-time/CPU/VRAM/hitch counts, so you don't have to alt-tab back
-mid-run.
+mid-run. Scenes that captured their starting state can skip the manual "in
+position?" gate entirely with the **auto-confirm checkpoints** toggle (App
+settings) — the run begins on its own once the captured state settles.
 
 ## 5. Read and compare results
 
@@ -155,3 +166,6 @@ grades every call.
 - [benchmark.md](benchmark.md) — the full user-facing walkthrough.
 - [scene-pack.md](scene-pack.md) — building and sharing reference scene packs.
 - The plugin READMEs — command protocols and per-call confidence grades.
+- Stuck or seeing odd behaviour? **App settings → Error log → Export…**
+  writes everything the app has logged (warnings, errors, panics) to a file
+  you can attach to a bug report.

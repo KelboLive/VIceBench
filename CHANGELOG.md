@@ -5,6 +5,113 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [Unreleased]
+
+A feature release: scenes now carry their creator's settings and pin the layer
+they were recorded on, the settings registries update from upstream in-app with
+review-then-apply, and the whole setup is automated — auto-detections, an
+onboarding wizard, checkpoint auto-confirm, and per-arm N× A/B runs that
+notify their own verdict. An exportable error log closes the audit's
+silent-failure gaps.
+
+### Added
+
+- **Creator settings and scene-dictated runs** — every scene records the
+  layer it was created on and captures the creator's whole graphical-settings
+  picture at save (best-effort; never blocks the save). Starting such a scene
+  drives the whole run: close the game, apply the creator's picture, relaunch
+  the layer under it (VODKA via its own launcher, the other two via their
+  launch script — larp-more-better through a throwaway `-DataRoot` copy, so
+  the install is never touched), wait for the game to attach, and restore the
+  runner's own `settings.ini` the moment the game exits. Startup crash
+  recovery restores a pending swap; a dedicated cancel escape hatch unwedges
+  a relaunch whose game never comes back. Creator-settings runs are refused
+  during an A/B session (the session pins the settings for fairness).
+- **Effective settings on every run** — each run records every registry value
+  resolved to the file's literal value or the registry's default (launch-only
+  settings marked "(layer default)"), plus the settings.ini path, runner root,
+  and registry provenance (vendored vs runtime override, with source URL and
+  fetch time). Additive `run.json` field; six new CSV columns.
+- **Runtime registry updates** — Game settings gains a registry-update card:
+  check the layer's upstream `settings.rs`, review the full diff (added /
+  removed / changed settings, renamed keys, before/after about text), and
+  Apply only what you reviewed. The fetched content is parsed strictly and
+  fails safe to the vendored registries; the persisted override
+  (`registry-overrides.json`) fully replaces the vendored registry per runner.
+  Three new commands; the vendored sync tooling stays the offline baseline.
+- **Exportable error log** — `vicebench-error-log.txt` next to the exe captures
+  every Warn/Error notification, panics (via a `std::panic` hook), and
+  command-level errors the UI reports through a single generated-invoke
+  chokepoint. The Error log card in App settings exports a copy with a
+  version/time header.
+- **Onboarding wizard** — the getting-started strip grows from 3 to 4
+  deep-linked steps (point at the game layer, install both companion plugins,
+  record or install the first scene, run the first benchmark) and shows an
+  "N of M done" progress readout; it's data-driven and never blocks the app.
+- **Auto-detections** — the largest-VRAM adapter is auto-picked when the
+  toggle is on and no explicit choice exists (runtime-only until the next
+  settings save); the driver version auto-reads through WMI
+  (`Win32_VideoController`, matched against the probed GPU name, best-effort);
+  PresentMon auto-locates when no path is configured.
+- **Auto-confirm checkpoints** — a global App Settings toggle skips the manual
+  "in position?" gate once a scene's starting state is captured, so the run
+  begins on its own after the captured state settles.
+- **Per-arm N× A/B runs** — a "Run N×" button on the active-tagging card
+  queues the session's repetitions as a tracked suite (`run_ab_session`); the
+  suite's completion notifies the session's verdict — or which arms are short
+  of runs — instead of the reference-suite line. The Dashboard heading names
+  the queued option ("A/B suite — option ⟨arm⟩"), and the tagging card shows
+  live suite progress with a Cancel Suite button.
+- **Verdict headline banner** — the verdict card leads with a call derived
+  from the per-arm deltas: LikelyReal outranks "needs more runs", which
+  outranks all-within-noise; control-only sessions skip it.
+- **Deep-links everywhere** — every plain-text "in App settings" reference
+  jumps to the tab, scrolls to the card, flashes it once, and focuses the row;
+  card/row ids are string-literal unions, so a typo is a tsc error. The suite
+  button names the unrecorded reference scenes with a "Record them" jump;
+  capture buttons show visible prompts + deep-links; the error toast's Details
+  link jumps to the error-log card.
+- **Bundled one-click commands** — `save_scene` carries the card's drafts in
+  one call (replacing four pending-setter commands), `capture_scene_state`
+  captures position/weapon/vehicle/weather/wanted/god-mode in one go, and
+  `install_all_companion_plugins` installs both plugins in one click; the
+  individual buttons stay as the fine-grained path. The reference suite
+  auto-installs the bundled pack when a template scene is missing.
+
+### Fixed
+
+- **CRITICAL: cross-layer creator picture** — `apply_creator_picture` now
+  prefers the config override over the scene layer's own settings path, so a
+  cross-layer picture lands in the scene layer's own `settings.ini` instead of
+  the active layer's (pinned by a hermetic regression test).
+- A fresh install's first settings swap no longer fails — `begin_swap` creates
+  the marker's parent directory.
+- Sixteen silent-failure findings swept: per-tick VRAM and PresentMon failures
+  latch (log once, not every tick), telemetry flush/emit failures are logged,
+  the telemetry thread spawn failure is logged instead of panicking through
+  Tauri setup, DXGI enumeration failures are logged, failed settings-swap
+  undos are logged, HUD/window command failures are logged, corrupt A/B
+  sessions are reported as corrupt (not deleted), scene-collision guards
+  surface the underlying load error, and `Macro::save` refuses to clobber an
+  existing file it can't parse.
+- Clipboard failures surface: History, AbTest, and GameSettings toast
+  "Couldn't copy to the clipboard." instead of swallowing the rejection.
+- The GameSettings Save button explains itself while disabled (no layer
+  picked, settings.ini not found, a command in flight, or nothing changed yet).
+- The Dashboard mirrors the Scenes tab's persistent `listener_error` /
+  `playback_error` banners, so a replay failure stays visible during
+  benchmarks.
+
+### Changed
+
+- The command surface grew to 62 commands / 55 wire types; the generated API
+  file, demo IPC mirrors, and wire/demo-parity tests were regenerated and
+  updated throughout.
+- The starting-checkpoint field moved out of the collapsed Advanced group on
+  scene cards; blur-commits flash "✓ saved" and App settings shows an
+  "Unsaved changes" chip.
+- HitchTimeline's empty state uses the shared EmptyNote component.
+
 ## [0.6.0] - 2026-12-18
 
 A hardening-and-security release — no new headline features. Companion plugins

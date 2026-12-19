@@ -26,6 +26,13 @@ written to the registry or `%APPDATA%`).
 
 ## First run: point it at your layer
 
+First run shows a **getting-started strip** — a four-step, deep-linked
+checklist (point at your layer → install the companion plugins → record or
+install your first scene → run your first benchmark) with an "N of M done"
+readout. Every step jumps to the exact card or row it needs; the strip never
+blocks the app, and every plain-text "in App settings" reference anywhere in
+the UI is now a working deep-link too.
+
 Open the **App settings** tab and set:
 
 - **Runner** — auto-detect picks whichever layer's folder is
@@ -48,7 +55,11 @@ Open the **App settings** tab and set:
   no separate title process to watch). Change it if your build names the
   executable differently.
 - **GPU for VRAM readings** — which graphics adapter to read VRAM from,
-  if you have more than one.
+  if you have more than one. With the auto-detect toggle on and no explicit
+  choice, the largest-VRAM adapter is picked automatically (runtime-only
+  until the next settings save). The driver version likewise auto-reads from
+  the OS (best-effort, via WMI, matched against the probed GPU name) — an
+  empty label on failure is logged, never fatal.
 
 Everything else on that tab has its own explanation inline.
 
@@ -127,10 +138,11 @@ at once instead of one warning at a time. The frame source shows up in the
 hardware metabar below it, next to the live CPU/GPU/RAM readings.
 
 On the **Dashboard** tab: pick a scene, a duration, and optionally a
-build tag and driver version (free text — not auto-detected, since a
-reliable cross-vendor driver-version probe is more than this tool wants
-to depend on, but worth filling in since it affects performance as much
-as the GPU itself does). Click **Start benchmark**. VIceBench brings
+build tag and driver version. The driver version auto-detects from the OS
+(best-effort, via WMI) — the free-text field overrides it when your build
+reports something different, and the build tag stays free text (worth
+filling in, since it affects performance as much as the GPU itself does).
+Click **Start benchmark**. VIceBench brings
 the game window to the foreground, waits out the pre-roll, plays the
 macro, and polls CPU/VRAM/RAM/frame-time several times a second for the
 whole run. Stopping early discards the run unless frame data was already
@@ -246,11 +258,27 @@ The **verdict** for a session aggregates each arm's eligible runs (median
 Avg FPS, 1% low, 95% frame time, hitches, plus the arm's Avg-FPS spread),
 deltas every arm against the control, and calls a delta beyond run-to-run
 noise when the arms' Avg-FPS spreads don't overlap — a noise-band call,
-not a significance test. A fairness checklist (scene, settings, hardware,
+not a significance test. The verdict card leads with a **headline banner**
+derived from those per-arm calls: a LikelyReal finding outranks "needs more
+runs", which outranks all-within-noise; a control-only session skips it
+(nothing compared yet). A fairness checklist (scene, settings, hardware,
 driver) sits above the numbers, and **Copy Summary** puts the whole call
 on the clipboard for release notes or a community post. Sessions persist
 in an `ab-tests` folder inside your output directory; deleting a session
 leaves its runs' tags dangling but never touches the runs themselves.
+
+### Run N×: queue the repetitions as a tracked suite
+
+Starting runs one at a time is fine for a handful, but a real session wants
+several runs per arm — and between arms you change the environment (a build,
+a driver, a settings value) and restart the game. **Run N×** on the
+active-tagging card queues the session's remaining repetitions as a tracked
+suite in one click: the Dashboard heading names the queued option
+("A/B suite — option ⟨arm⟩"), the tagging card shows live suite progress
+with a **Cancel Suite** button, and the suite's completion notifies the
+session's verdict — or which arms are still short of runs — instead of the
+reference-suite line. The user changes the environment and restarts the game
+between arms; the verdict auto-notifies once every arm has its repetitions.
 
 ## Using a trainer for deterministic checkpoints (e.g. Kerosene)
 
@@ -424,6 +452,63 @@ plugin. See `vicehook-plugin/README.md` and
 `kerosene-addon/README.md` for what's confirmed
 working in-game versus an educated guess worth testing once yourself.
 
+## Creator settings: run a scene exactly as its creator did
+
+Position, weapon, and vehicle capture (above) reproduce *where* the scene
+starts. The creator-settings picture reproduces *how the game was configured*
+when it was recorded — the whole graphical-settings picture, so a different
+runner can reproduce the creator's run 1:1 instead of approximating it.
+
+- **At save**, a scene captures the creator's EffectiveSettings — every
+  registry value resolved to the file's literal value or the registry's own
+  default — under the active layer, plus the runner, registry provenance, and
+  capture time. Machine-specific paths are deliberately dropped (they describe
+  where the creator's copy lived). Capture is best-effort: a settings.ini
+  that can't be read is announced but never blocks the save. The scene also
+  records the layer it was created on, shown as a "Creator settings: ⟨layer⟩"
+  pill on the scene card.
+- **At Start**, the scene dictates the layer: VIceBench asks you to close the
+  game, applies the creator's picture, relaunches the layer under it (VODKA
+  through its own launcher; larp-more-better and LARPCity through their launch
+  script — larp-more-better additionally through a throwaway `-DataRoot` copy
+  of your data folder, so your saves travel and the creator's don't, and the
+  install is never touched), waits for the game to attach, and starts the run
+  under the creator's picture. A persistent Dashboard banner tracks the
+  relaunch ("close the game" → "relaunch in progress" → run starts).
+- **On exit**, your own `settings.ini` goes back exactly as it was — the
+  runner's settings are never permanently changed. A crash between apply and
+  restore is recovered at startup; a relaunch whose game never comes back has
+  a dedicated **Cancel** escape hatch that restores immediately.
+- **Fairness guards**: a creator-settings run is refused during an A/B session
+  (the session pins the settings for a fair comparison — swapping pictures
+  mid-session would be silently unfair), and a scene recorded on another layer
+  warns and proceeds with the runner's own settings rather than handing over
+  values that layer's registry doesn't share.
+- **Every run records what it measured under**: the run's effective-settings
+  record reflects the creator's picture on creator runs (`ran_with_creator_settings`),
+  and every run — creator or not — now pins its full effective settings plus
+  registry provenance, so two runs with identical snapshots can still be told
+  apart by which registry resolved them. The CSV export carries the same
+  columns.
+
+## Keeping the settings registry current
+
+The settings registries ship vendored (see [Vendored code](../README.md#vendored-code)),
+but they can also update in-app — **Game settings → registry update**:
+
+1. **Check** fetches the active runner's upstream `crates/larp-game/src/settings.rs`,
+   parses it strictly (off-shape input fails safe to the vendored registries),
+   and diffs it against what you have: added, removed, and changed settings,
+   plus renamed-key pairs, each with before/after about text.
+2. **Review** the diff panel — nothing fetched has changed anything yet.
+3. **Apply** persists the override (`registry-overrides.json` next to the exe,
+   with source URL and fetch time as provenance); it fully replaces the vendored
+   registry for that runner. **Discard** throws the fetched copy away.
+
+The vendored sync tooling stays as the offline baseline, and every run records
+which registry resolved its settings (vendored vs override), so a run's
+provenance is always visible.
+
 ## Getting the reference scenes without recording them yourself
 
 **Install Reference Scene Pack** on the Scenes tab copies any community
@@ -447,7 +532,11 @@ starting checkpoint, the suite pauses on a confirmation ("in position?")
 rather than replaying input from wherever the previous scene left you.
 Get set up (teleport, riot mode, whatever that scene needs) and click
 **Yes, start**; **Cancel suite** aborts the rest of the batch. A scene
-with no checkpoint text starts immediately with no pause.
+with no checkpoint text starts immediately with no pause. With the
+**auto-confirm checkpoints** toggle on (App settings), scenes whose starting
+state was captured skip the pause entirely — the captured state is applied,
+settles, and the run begins on its own, so a suite of captured scenes runs
+unattended.
 
 ## Live HUD, trimming pauses, and distribution view
 
@@ -510,6 +599,16 @@ by comparing this hash before treating their results as comparable. The
 hash is computed backend-side, carried in each run's `run.json`, and shown
 on the History tab's run-detail panel (open a run with **Graph**), so you
 can verify one without digging through the run folders.
+
+## When something goes wrong: the error log
+
+Every warning and error the app hits is written to `vicebench-error-log.txt`
+next to the exe (the portable convention, like `vicebench-config.json`):
+notification-funnel warnings and errors, panics (via a panic hook), and
+command-level errors the UI reports. The **Error log** card in App settings
+reads the running file and **Export…** writes a copy with a version/time
+header — attach it to a bug report instead of hunting through console output.
+A log that can't write its own file still leaves a trace on stderr.
 
 ## Known limitations
 

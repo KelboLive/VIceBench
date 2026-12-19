@@ -7,7 +7,9 @@ PRs are all genuinely useful here.
 
 - **Bug reports.** Open an issue. Include what you expected, what happened,
   and the toast/warning text if VIceBench showed one — it's usually specific
-  about what went wrong. If it's about a benchmark run, mention your runner
+  about what went wrong. Even better, attach the exported error log
+  (**App settings → Error log → Export…**): every warning, error and panic the
+  app hit lands in it. If it's about a benchmark run, mention your runner
   (VODKA, larp-more-better, or LARPCity) and game version; frame-time capture
   depends on both.
 - **Confirming or correcting a native call.** `vicehook-plugin/README.md`
@@ -46,9 +48,11 @@ plugins — every [release](https://github.com/KelboLive/VIceBench/releases)
 ships prebuilt `.asi` downloads.
 
 There are `#[cfg(test)]` unit tests in the Rust backend — window_util,
-settings_ini, presentmon, app, input_macro, run_record and the vendored
-settings registries — and `cargo test` from `src-tauri/` runs them
-(currently 329 unit tests plus a 3-test end-to-end rehearsal). What they can't cover is the hardware-in-the-loop side: this is a
+settings_ini, presentmon, app, input_macro, run_record, ab_test, error_log,
+registry_update, launch, settings_apply and the vendored settings registries —
+and `cargo test` from `src-tauri/` runs them (currently 419 unit tests, plus
+2 ignored and a 3-test end-to-end rehearsal). What they can't cover is the
+hardware-in-the-loop side: this is a
 Windows app that talks to real hardware and a real game process, which
 doesn't lend itself to unit tests. A PR that touches benchmark capture, the
 input macro recorder, or either plugin is easiest to review with a short

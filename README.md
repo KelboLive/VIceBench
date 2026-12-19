@@ -40,13 +40,13 @@ anywhere.
 *History — every run newest-first, with a per-run graph and side-by-side Compare.*
 
 ![A/B testing](assets/screenshots/ab-testing.png)
-*A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), and get a noise-band verdict.*
+*A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), queue the repetitions with Run N×, and get a noise-band verdict.*
 
 ![Game settings](assets/screenshots/game-settings.png)
 *Game settings — every option the layer in effect understands, with real descriptions.*
 
 ![App settings](assets/screenshots/app-settings.png)
-*App settings — tune the HUD overlay: screen corner, opacity, scale, and which stat tiles appear.*
+*App settings — tune the HUD overlay, the runner and its auto-detections, checkpoint auto-confirm, companion plugins, and the exportable error log.*
 
 ![HUD](assets/screenshots/hud.png)
 *The live HUD — always-on-top, so you never alt-tab out of 'coming soon' mid-run.*
@@ -69,6 +69,16 @@ so the *content* stays fixed and only the thing you're actually trying to measur
 GPU, driver, settings) varies.
 
 ## Features
+
+**Guided setup**
+- A four-step **getting-started wizard** — point at your layer, install the
+  companion plugins, record or install your first scene, run your first
+  benchmark — stays on screen as a dismissible strip with an "N of M done"
+  progress readout. Every step deep-links to the exact card or row it needs,
+  and the strip never blocks the app.
+- Every plain-text "in App settings" reference in the UI is a working
+  **deep-link**: it jumps to the App settings tab, scrolls to the card,
+  flashes it once, and focuses the row's input.
 
 **Recording and replay**
 - Record a scene by playing it once; every key press, mouse move and click is captured
@@ -100,6 +110,13 @@ GPU, driver, settings) varies.
   probes, with optional PresentMon for per-present frame time. CPU and RAM come from
   sysinfo, VRAM from DXGI, and frame time from 'coming soon's own window caption by
   default — point VIceBench at Intel's PresentMon if you want true per-present times.
+- **Auto-detection fills in the boring parts**: the largest-VRAM graphics adapter is
+  picked automatically when you have more than one (App settings → Runner), the driver
+  version is read from the OS (best-effort, via WMI), and PresentMon is located on its
+  own when no path is configured.
+- **Auto-confirm checkpoints** (App settings toggle) skips the manual "in position?"
+  gate once a scene's starting state is captured — the run begins on its own after the
+  captured state settles, so a suite of captured scenes runs unattended.
 - Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
 - A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
   don't have to alt-tab out of 'coming soon' to check progress. It's customizable from App
@@ -126,6 +143,23 @@ GPU, driver, settings) varies.
 - Pit two builds against each other head-to-head: persisted sessions, capture-time fairness
   (both sides measured in the same window, so neither drifts), and a verdict card that names
   the winning build and the margin — or says there's not enough data to call it.
+- **Run N×** queues a session's remaining repetitions as a tracked suite: change the
+  environment (build, driver, settings) and restart the game between arms, and the verdict
+  notifies itself once every arm has its runs — or tells you which arms are short.
+- The verdict card leads with a **headline banner** derived from the per-arm calls: a
+  LikelyReal finding outranks "needs more runs", which outranks all-within-noise.
+
+**Creator settings and scene-dictated runs**
+- Every scene records the layer it was created on, and captures the creator's whole
+  graphical-settings picture at save — so a different runner can reproduce the creator's
+  run 1:1.
+- Starting such a scene drives the whole run: close the game, apply the creator's picture,
+  relaunch the layer under it, wait for the game to attach, and put your own `settings.ini`
+  back the moment the game exits — your settings are never permanently changed, and the run
+  records which settings it actually measured under.
+- Every run also records the **effective settings** (every registry value resolved — not
+  just your non-default overrides) plus registry provenance, so a run is reproducible down
+  to the exact values the layer used.
 
 **Settings.ini editor**
 - Every option the layer in effect actually understands, grouped, with its real
@@ -133,6 +167,17 @@ GPU, driver, settings) varies.
   needs a restart — nothing here is guessed or hand-documented twice; see
   [Vendored code](#vendored-code) below for how this stays accurate without a live
   dependency on any layer's repo.
+- **Runtime registry updates** (Game settings): check the layer's upstream registry,
+  review the full diff (added/removed/changed settings, renamed keys, before/after
+  about text), and Apply only what you reviewed — nothing fetched ever changes what
+  the app writes without that explicit action. The vendored copy stays the offline
+  baseline.
+
+**Error log**
+- Every warning and error the app hits is written to `vicebench-error-log.txt` next to
+  the exe (panics included, plus command-level errors the UI reports), and the
+  **Error log** card in App settings exports a copy with a version/time header —
+  attach it to a bug report instead of hunting through console output.
 
 **Scene packs**
 - A shared, standard set of reference benchmark scenes for a like-for-like comparison,
@@ -186,10 +231,12 @@ plugins. Building from source:
    `cargo tauri build` from `src-tauri/` (Rust 1.88+, plus the
    [Tauri CLI](https://v2.tauri.app/start/prerequisites/)). The resulting
    binary is `vicebench`.
-2. Run it once. It auto-detects whichever layer's folder it can find (VODKA first);
-   if it guesses wrong or finds nothing, point **App settings → Runner** at the
-   layer you use and set its folder (VODKA's, larp-more-better's, or LARPCity's) so it
-   can find `settings.ini` automatically.
+2. Run it once. The **getting-started strip** walks you through the four
+   setup steps below with deep-links; dismiss it any time. It auto-detects
+   whichever layer's folder it can find (VODKA first); if it guesses wrong or
+   finds nothing, point **App settings → Runner** at the layer you use and set
+   its folder (VODKA's, larp-more-better's, or LARPCity's) so it can find
+   `settings.ini` automatically.
 3. Record a scene on the **Scenes** tab, import one someone shared with you, or install
    the reference pack if this build ships one.
 4. Set a benchmark duration and hit Start on the **Dashboard** tab.
