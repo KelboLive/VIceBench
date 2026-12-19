@@ -189,13 +189,23 @@ pub(crate) fn stop_benchmark_inner(app: &SharedApp) -> Result<AppState, String> 
     // Phase 2 (UNLOCKED): the blocking save — the git/exe-hash probe, the
     // config reads, and the file writes. Telemetry keeps streaming and every
     // other command stays responsive while a ~100 MB executable is hashed.
+    // Phase 2b (UNLOCKED): the History rescan the publish needs — O(every
+    // saved run) and growing unboundedly, so it must not run under the lock
+    // (same split as `delete_run_inner`). Only when the save succeeded; the
+    // publish ignores it otherwise.
     // Phase 3 (locked): publish the outcome (toast, last-finished-run, History,
     // suite advance) — same three-phase split as `request_start_benchmark`.
     match pending {
         None => snapshot_only(app),
         Some(pending) => {
+            let store = pending.store();
             let (record, result) = pending.save();
-            mutate(app, |a| a.publish_run_save(record, result))
+            let history = if result.is_ok() {
+                Some(store.list_with_failures())
+            } else {
+                None
+            };
+            mutate(app, move |a| a.publish_run_save(record, result, history))
         }
     }
 }
@@ -463,10 +473,20 @@ pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
     };
     // Phase 2 (UNLOCKED): the blocking import.
     let result = store.import(std::path::Path::new(&dir));
+    // Phase 2b (UNLOCKED): the History rescan the publish needs — O(every
+    // saved run) and growing unboundedly, so it must not run under the lock
+    // (same split as `delete_run_inner`). Only when the import succeeded.
+    let history = if result.is_ok() {
+        Some(store.list_with_failures())
+    } else {
+        None
+    };
     // Phase 3 (locked): apply the outcome.
     mutate(&state, move |a| match result {
         Ok(id) => {
-            a.refresh_history();
+            if let Some((records, failed)) = history {
+                a.publish_history(records, failed);
+            }
             a.notify(format!("Imported run {id}."), MessageKind::Info);
         }
         Err(e) => a.notify(
@@ -495,10 +515,20 @@ pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, Strin
     };
     // Phase 2 (UNLOCKED): the blocking batch import.
     let result = store.import_many(std::path::Path::new(&dir));
+    // Phase 2b (UNLOCKED): the History rescan the publish needs — O(every
+    // saved run) and growing unboundedly, so it must not run under the lock
+    // (same split as `delete_run_inner`). Only when the import succeeded.
+    let history = if result.is_ok() {
+        Some(store.list_with_failures())
+    } else {
+        None
+    };
     // Phase 3 (locked): apply the outcome.
     mutate(&state, move |a| match result {
         Ok((count, skipped)) => {
-            a.refresh_history();
+            if let Some((records, failed)) = history {
+                a.publish_history(records, failed);
+            }
             if skipped.is_empty() {
                 a.notify(format!("Imported {count} run(s)."), MessageKind::Info);
             } else {

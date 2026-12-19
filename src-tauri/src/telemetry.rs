@@ -259,12 +259,23 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // applied in this same tick, matching the old synchronous path.
             let mut checkpoint_apply = pending_apply;
             if let Some(run_save) = run_save {
+                // Phase 2b (UNLOCKED): the History rescan the publish needs —
+                // O(every saved run) and growing unboundedly, so it must not run
+                // under the lock (same split as `delete_run_inner`). Take the
+                // store handle before `save` consumes the pending; only rescan
+                // when the save succeeded.
+                let store = run_save.store();
                 let (record, result) = run_save.save();
+                let history = if result.is_ok() {
+                    Some(store.list_with_failures())
+                } else {
+                    None
+                };
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
                 });
-                app.publish_run_save(record, result);
+                app.publish_run_save(record, result, history);
                 if checkpoint_apply.is_none() {
                     checkpoint_apply = app.pending_checkpoint_apply.take();
                     if let Some(apply) = &checkpoint_apply {

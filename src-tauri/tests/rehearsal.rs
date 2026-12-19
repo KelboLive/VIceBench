@@ -339,11 +339,18 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
             app.message
         );
         // Same three-phase handling the telemetry thread uses: poll, complete
-        // the auto-stop's pending save off the lock, then publish it.
+        // the auto-stop's pending save off the lock (plus the History rescan),
+        // then publish it.
         let (_, run_save) = app.poll_monitor();
         if let Some(run_save) = run_save {
+            let store = run_save.store();
             let (record, result) = run_save.save();
-            app.publish_run_save(record, result);
+            let history = if result.is_ok() {
+                Some(store.list_with_failures())
+            } else {
+                None
+            };
+            app.publish_run_save(record, result, history);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -448,8 +455,14 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
         assert!(Instant::now() < deadline, "the tagged run never finished");
         let (_, run_save) = app.poll_monitor();
         if let Some(run_save) = run_save {
+            let store = run_save.store();
             let (record, result) = run_save.save();
-            app.publish_run_save(record, result);
+            let history = if result.is_ok() {
+                Some(store.list_with_failures())
+            } else {
+                None
+            };
+            app.publish_run_save(record, result, history);
         }
         std::thread::sleep(Duration::from_millis(100));
     }

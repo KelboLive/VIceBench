@@ -27,7 +27,7 @@
 use super::tests::{checkpointed_epoch_app, epoch_app};
 use super::{ActiveRun, App};
 use crate::input_macro::{Macro, SceneState};
-use crate::metrics::{HitchDetector, Snapshot};
+use crate::metrics::Snapshot;
 use crate::run_record::RunStore;
 use crate::scene_templates::SCENE_TEMPLATES;
 use std::path::PathBuf;
@@ -64,23 +64,10 @@ fn suite_app() -> App {
 }
 
 /// An `ActiveRun` as if it had been running since now with the given samples.
-/// The private `hitch_detector` field is reachable from this module because
-/// it's a child of `app`.
+/// Delegates to [`ActiveRun::staged`] — the constructor lives in the `app`
+/// module because the `hitch_detector` field is private there.
 fn running_run(scene_name: &str, samples: Vec<Snapshot>) -> ActiveRun {
-    ActiveRun {
-        scene_name: scene_name.to_string(),
-        scene_starting_checkpoint: String::new(),
-        scene_requires_mods: Vec::new(),
-        scene_macro_hash: "0".repeat(64),
-        runner: None,
-        effective_settings: None,
-        ran_with_creator_settings: false,
-        started_at: Instant::now(),
-        target_duration: Duration::from_secs(120),
-        samples,
-        hitches: Vec::new(),
-        hitch_detector: HitchDetector::new(33.3, 2.0),
-    }
+    ActiveRun::staged(scene_name, samples)
 }
 
 fn sample(t_ms: u64) -> Snapshot {
@@ -575,12 +562,18 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
         "the suite must not advance until the save is published"
     );
 
-    // Phase 2 (unlocked): the blocking save.
+    // Phase 2 (unlocked): the blocking save, then the History rescan off the
+    // lock (the rescan is O(every saved run), so it must not run under it).
     let (record, result) = pending.unwrap().save();
     assert!(result.is_ok(), "the run should save: {result:?}");
+    let history = if result.is_ok() {
+        Some(app.run_store.list_with_failures())
+    } else {
+        None
+    };
 
     // Phase 3 (locked): publish the outcome.
-    app.publish_run_save(record, result);
+    app.publish_run_save(record, result, history);
 
     assert!(app.last_finished_run.is_some());
     assert_eq!(app.history.len(), 1);
@@ -636,9 +629,14 @@ fn stop_benchmark_defers_the_save_until_published() {
         !app.run_store.list().is_empty(),
         "phase 2 must write the run to the store"
     );
+    let history = if result.is_ok() {
+        Some(app.run_store.list_with_failures())
+    } else {
+        None
+    };
 
     // Phase 3 (locked): publish the outcome.
-    app.publish_run_save(record, result);
+    app.publish_run_save(record, result, history);
     assert!(app.last_finished_run.is_some());
     assert_eq!(app.history.len(), 1);
     assert!(

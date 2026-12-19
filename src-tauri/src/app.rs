@@ -73,6 +73,30 @@ pub struct ActiveRun {
 }
 
 impl ActiveRun {
+    /// Test-support constructor: an `ActiveRun` as if it had been running since
+    /// now with the given samples. The `hitch_detector` field is private, so
+    /// this lives in the `app` module; the lock-split regression tests stage a
+    /// finished run this way (going through `start_benchmark` would need an
+    /// attached process, which test binaries never have). Test-only, so it is
+    /// gated like `Monitor::set_attached_for_test` to stay out of the lib build.
+    #[cfg(test)]
+    pub(crate) fn staged(scene_name: &str, samples: Vec<Snapshot>) -> ActiveRun {
+        ActiveRun {
+            scene_name: scene_name.to_string(),
+            scene_starting_checkpoint: String::new(),
+            scene_requires_mods: Vec::new(),
+            scene_macro_hash: "0".repeat(64),
+            runner: None,
+            effective_settings: None,
+            ran_with_creator_settings: false,
+            started_at: Instant::now(),
+            target_duration: Duration::from_secs(120),
+            samples,
+            hitches: Vec::new(),
+            hitch_detector: metrics::HitchDetector::new(33.3, 2.0),
+        }
+    }
+
     pub fn elapsed(&self) -> Duration {
         self.started_at.elapsed()
     }
@@ -192,6 +216,15 @@ pub struct PendingRunSave {
 }
 
 impl PendingRunSave {
+    /// The store handle that will perform the save, so the caller can do the
+    /// post-save History rescan OFF the shared-state lock — the rescan is
+    /// O(every saved run) and grows unboundedly, so it must not run under the
+    /// lock (same split as `delete_run_inner`). Call BEFORE `save`, which
+    /// consumes the struct.
+    pub fn store(&self) -> RunStore {
+        self.store.clone()
+    }
+
     /// Phase 2 of the run save: the blocking probe + config reads + file
     /// writes. MUST be called with the global state lock RELEASED — that is the
     /// whole point of the split. Returns the completed record (build identity
@@ -1500,15 +1533,27 @@ impl App {
     /// Phase 3 of the run save (locked): publish the outcome of the unlocked
     /// save — the toast, the "last finished run" the Dashboard/HUD read, and
     /// the refreshed History — then advance the suite if one is still driving.
-    /// The suite only advances when nothing else took the run slot during the
-    /// unlocked save; a manual Start that slipped in would otherwise get a
-    /// second scene started on top of it.
-    pub fn publish_run_save(&mut self, record: RunRecord, result: Result<PathBuf, String>) {
+    /// `history` is the post-save rescan the caller did OFF the lock (the
+    /// rescan is O(every saved run) and grows unboundedly, so it must not run
+    /// under this lock — same split as `delete_run_inner`); `Some` iff the save
+    /// succeeded. The A/B verdict in the suite advance reads the cached
+    /// History, so the rescan must land before the advance — both happen here,
+    /// in this one hold, in order. The suite only advances when nothing else
+    /// took the run slot during the unlocked save; a manual Start that slipped
+    /// in would otherwise get a second scene started on top of it.
+    pub fn publish_run_save(
+        &mut self,
+        record: RunRecord,
+        result: Result<PathBuf, String>,
+        history: Option<(Vec<RunRecord>, usize)>,
+    ) {
         match result {
             Ok(dir) => {
                 self.notify(format!("Run saved to {}", dir.display()), MessageKind::Info);
                 self.last_finished_run = Some(record);
-                self.refresh_history();
+                if let Some((records, failed)) = history {
+                    self.publish_history(records, failed);
+                }
             }
             Err(e) => self.notify(format!("Couldn't save the run: {e:#}"), MessageKind::Error),
         }

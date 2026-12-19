@@ -1585,6 +1585,103 @@ fn delete_run_releases_the_lock_during_the_history_rescan() {
     assert_eq!(guard.history.len(), FOLDERS - 1);
 }
 
+/// Regression for the `stop_benchmark_inner` lock split. The run save's
+/// History rescan used to run under the shared-state lock (inside
+/// `publish_run_save`'s `refresh_history`); the rescan is O(every saved run)
+/// and grows unboundedly, so holding the lock across it freezes the telemetry
+/// pump and every other command. Mirrors
+/// `delete_run_releases_the_lock_during_the_history_rescan`.
+///
+/// Unlike the delete, the save itself was already unlocked pre-fix, so the
+/// marker is a count comparison rather than one folder's presence: "the run
+/// folders on disk outnumber the cached History". That is false before the stop
+/// (disk == history == K), false after the publish (disk == history == K+1),
+/// and true ONLY in the unlocked window between the save writing the new folder
+/// and the History being republished. Pre-fix the rescan ran under the lock, so
+/// the poller could not observe the lock free during it; the only pre-fix window
+/// is the brief gap between the unlocked save and the locked publish, which the
+/// 1 ms poller reliably misses. Post-fix the rescan itself is unlocked and O(K),
+/// so the poller catches it many times — the count is >= 1.
+///
+/// The rescan is widened with many run folders so the poller reliably catches
+/// the unlocked window even under the parallel suite's CPU contention (same
+/// reasoning as the 1000 folders in the delete test).
+#[test]
+fn stop_benchmark_releases_the_lock_during_the_history_rescan() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    const FOLDERS: usize = 1000;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // One valid run.json template; the id is substituted per folder.
+    let template = serde_json::to_string(&minimal_record("__ID__")).unwrap();
+    for i in 0..FOLDERS {
+        write_run_folder(root, &format!("run-{i}"), &template);
+    }
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.run_store = crate::run_record::RunStore::new(root.to_path_buf());
+        guard.refresh_history();
+        // Stage a finished run with frame data so the stop produces a save
+        // (a sample-less stop returns `None` and never touches History).
+        guard.active_run = Some(crate::app::ActiveRun::staged(
+            "Test Scene",
+            vec![crate::metrics::Snapshot {
+                t_ms: 0,
+                fps: 80.0,
+                frame_ms: 12.5,
+                cpu_process_percent: 25.5,
+                cpu_system_percent: 12.75,
+                ram_process_mb: 2048.5,
+                ram_system_used_mb: 16384.25,
+                vram_used_mb: 4096.5,
+            }],
+        ));
+    }
+    // Sanity: History is seeded with exactly the pre-existing folders, so the
+    // marker's "disk outnumbers history" half starts false.
+    assert_eq!(app.lock().unwrap().history.len(), FOLDERS);
+
+    let poller_root = root.to_path_buf();
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let (stop2, count2, app2) = (Arc::clone(&stop), Arc::clone(&count), Arc::clone(&app));
+    let poller = std::thread::spawn(move || {
+        while !stop2.load(Ordering::SeqCst) {
+            if let Ok(guard) = app2.try_lock() {
+                // Count only while the new run's folder is on disk but History
+                // hasn't been republished — the post-fix unlocked window.
+                let disk = std::fs::read_dir(&poller_root).unwrap().count();
+                if disk > guard.history.len() {
+                    count2.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    let result = stop_benchmark_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    assert!(result.is_ok(), "stop_benchmark_inner should succeed");
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the new run's folder was on \
+         disk and History was stale — the save's History rescan is still \
+         under the lock (the pre-fix behavior this regression pins)"
+    );
+    // The run genuinely saved and History was republished with it.
+    let guard = app.lock().unwrap();
+    assert_eq!(guard.history.len(), FOLDERS + 1);
+    assert!(guard.last_finished_run.is_some());
+}
+
 // ── A/B tests: cache on `App`, not a fresh disk read every snapshot ──────
 
 /// A minimal-but-valid [`crate::ab_test::AbTest`] for round-tripping through
