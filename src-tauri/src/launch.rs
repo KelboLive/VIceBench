@@ -222,6 +222,16 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
+    /// Serializes the three `sweep_*` tests against each other. Every one of
+    /// them creates a fixture in the REAL temp dir and calls the global
+    /// `sweep_orphaned_data_roots()`, which walks the whole temp dir — so run
+    /// in parallel, the "leaves"/"ignores" tests' sweeps also see the "removes"
+    /// test's fixture (dead pid `u32::MAX`) and delete it, making that test's
+    /// own sweep find nothing. Holding this lock for each test's whole body
+    /// (fixture creation → sweep → assertions → guard drop) means no sweep ever
+    /// runs while another test's fixture exists.
+    static SWEEP_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn vodka_launches_its_launcher_with_play() {
         let root = Path::new(r"D:\VODKA");
@@ -304,6 +314,7 @@ mod tests {
     /// the sweep removes it.
     #[test]
     fn sweep_removes_a_dataroot_dir_whose_owning_process_is_gone() {
+        let _lock = SWEEP_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // A pid essentially guaranteed not to be running: real pids are far
         // smaller than `u32::MAX` on every platform this ships for.
         let dead_pid: u32 = u32::MAX;
@@ -333,6 +344,7 @@ mod tests {
     /// delete a copy a live session might still be using.
     #[test]
     fn sweep_leaves_a_dataroot_dir_whose_owning_process_is_still_running() {
+        let _lock = SWEEP_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let live_pid = std::process::id();
         let dir =
             std::env::temp_dir().join(format!("{DATA_ROOT_PREFIX}{live_pid}-20260101-000000-1"));
@@ -359,6 +371,7 @@ mod tests {
     /// is never touched.
     #[test]
     fn sweep_ignores_unrelated_temp_entries() {
+        let _lock = SWEEP_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join("not-a-vicebench-folder-at-all");
         std::fs::create_dir_all(&dir).unwrap();
         struct Guard(PathBuf);

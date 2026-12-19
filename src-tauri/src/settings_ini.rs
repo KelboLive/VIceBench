@@ -84,6 +84,32 @@ pub struct SettingView {
 static INI_SETTINGS_CACHE: std::sync::RwLock<[Option<std::sync::Arc<Vec<SettingView>>>; 3]> =
     std::sync::RwLock::new([None, None, None]);
 
+// Test-only observation of the memoization: how many times `ini_settings`
+// has been served from the cache vs. recomputed, counted PER THREAD. Lets the
+// cache regression test prove the hit/miss behavior WITHOUT seeding a sentinel
+// into the shared static — seeding one would leak into every concurrently
+// running test that reads the same slot (libtest runs tests in parallel),
+// which is exactly the flakiness this counter replaces. Thread-local, so a
+// test's count reflects only ITS OWN calls — a concurrent test hitting the
+// same slot can't perturb it. Zero cost in release builds.
+#[cfg(test)]
+thread_local! {
+    static INI_SETTINGS_CACHE_HITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Test-only: this thread's cache-hit count, for the cache regression test.
+#[cfg(test)]
+fn ini_settings_cache_hits() -> u64 {
+    INI_SETTINGS_CACHE_HITS.with(|c| c.get())
+}
+
+/// Test-only: zero this thread's cache-hit count, for the cache regression
+/// test's baseline.
+#[cfg(test)]
+fn reset_ini_settings_cache_hits() {
+    INI_SETTINGS_CACHE_HITS.with(|c| c.set(0));
+}
+
 fn runner_slot(runner: Runner) -> usize {
     match runner {
         Runner::Vodka => 0,
@@ -117,6 +143,8 @@ pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
     let slot = runner_slot(runner);
     if let Some(cached) = INI_SETTINGS_CACHE.read().unwrap_or_else(|e| e.into_inner())[slot].clone()
     {
+        #[cfg(test)]
+        INI_SETTINGS_CACHE_HITS.with(|c| c.set(c.get() + 1));
         return (*cached).clone();
     }
     let computed = compute_ini_settings(runner);
@@ -1140,66 +1168,62 @@ mod tests {
 
     // ── ini_settings cache ────────────────────────────────────────────────
 
-    /// Regression for `ini_settings`'s per-runner memoization. Proven the
-    /// same way the `ab_tests`/scene-content-hash cache regressions do:
-    /// seed the cache slot directly with a sentinel value a live recompute
-    /// could never produce, then show it comes back unchanged (cache honored,
-    /// no recompute) until `invalidate_ini_settings_cache` is called, after
-    /// which a fresh call recomputes the real registry.
+    /// Regression for `ini_settings`'s per-runner memoization, proven with a
+    /// test-only, thread-local cache-hit counter (see
+    /// [`INI_SETTINGS_CACHE_HITS`]) rather than by seeding a sentinel into the
+    /// shared static: a sentinel would leak into every concurrently running
+    /// test that reads the same runner slot — libtest runs tests in parallel,
+    /// so the seed-then-restore window is a real race, not a theoretical one.
+    /// The counter is thread-local, so a concurrent test hitting the same slot
+    /// can't perturb this test's count.
     ///
-    /// `INI_SETTINGS_CACHE` is a process-wide static that every test reading
-    /// `ini_settings(Runner::Vodka)` shares, the same way `OVERRIDE_STORE`
-    /// already is (see `app.rs`'s `force_vendored_registry`) — the seed-then-
-    /// restore window here is just a couple of lock acquisitions, and the
-    /// `Drop` guard clears the sentinel even if an assertion panics, so the
-    /// exposure is as small as this kind of white-box test can make it.
+    /// Proves: a second call for the same runner is served from the cache
+    /// (hit count climbs, no recompute), and after
+    /// `invalidate_ini_settings_cache` the next call recomputes the real
+    /// registry (hit count does not climb for that call).
     #[test]
     fn ini_settings_reads_from_the_cache_then_refreshes_after_invalidate() {
-        struct RestoreOnDrop;
-        impl Drop for RestoreOnDrop {
-            fn drop(&mut self) {
-                invalidate_ini_settings_cache();
-            }
-        }
-        let _restore = RestoreOnDrop;
+        // Start from a guaranteed-cold slot: another test on this thread (or an
+        // earlier one) may have already warmed the Vodka slot, which would make
+        // the "priming" call below a cache HIT instead of the miss it must be.
+        invalidate_ini_settings_cache();
+        reset_ini_settings_cache_hits();
+        // Prime the slot with a real recompute (a miss).
+        let first = ini_settings(Runner::Vodka);
+        assert!(
+            first.len() > 1,
+            "the real Vodka registry has more than one setting"
+        );
+        assert_eq!(
+            ini_settings_cache_hits(),
+            0,
+            "the priming call must be a miss, not a hit"
+        );
 
-        const SENTINEL_KEY: &str = "__cache_regression_sentinel__";
-        let sentinel = vec![SettingView {
-            key: SENTINEL_KEY.to_string(),
-            label: String::new(),
-            about: String::new(),
-            page: Page::Untested,
-            choices: vec![],
-            when: When::Now,
-            env: None,
-        }];
-        {
-            let mut guard = INI_SETTINGS_CACHE
-                .write()
-                .unwrap_or_else(|e| e.into_inner());
-            guard[runner_slot(Runner::Vodka)] = Some(std::sync::Arc::new(sentinel));
-        }
-
-        // A live recompute would return the real vendored Vodka registry
-        // (many entries, none named the sentinel key); the cache being
-        // honored instead returns exactly the seeded sentinel.
+        // A second call is served from the cache: same content, hit count up.
         let cached = ini_settings(Runner::Vodka);
         assert_eq!(
-            cached.len(),
-            1,
-            "ini_settings must read the memoized value, not recompute it fresh"
+            cached.iter().map(|s| &s.key).collect::<Vec<_>>(),
+            first.iter().map(|s| &s.key).collect::<Vec<_>>(),
+            "a cached call must return the memoized value"
         );
-        assert_eq!(cached[0].key, SENTINEL_KEY);
+        assert_eq!(
+            ini_settings_cache_hits(),
+            1,
+            "the second call must be a cache hit"
+        );
 
         invalidate_ini_settings_cache();
         let fresh = ini_settings(Runner::Vodka);
-        assert!(
-            fresh.iter().all(|s| s.key != SENTINEL_KEY),
-            "after invalidation, ini_settings must recompute the real registry"
+        assert_eq!(
+            ini_settings_cache_hits(),
+            1,
+            "the call right after invalidation must recompute, not hit the cache"
         );
-        assert!(
-            fresh.len() > 1,
-            "the real Vodka registry has more than one setting"
+        assert_eq!(
+            fresh.iter().map(|s| &s.key).collect::<Vec<_>>(),
+            first.iter().map(|s| &s.key).collect::<Vec<_>>(),
+            "the recomputed registry must match the first read"
         );
     }
 
