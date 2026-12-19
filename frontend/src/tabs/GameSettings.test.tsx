@@ -55,7 +55,7 @@ async function renderGameSettings(overrides?: Partial<AppState>) {
 const vodkaOption = { id: 'vodka' as const, display_name: 'VODKA', blurb: '' };
 
 /** A runner pick + a settings.ini path: the only way past the early-return cards. */
-const editorRunner = { pick: null, auto: 'vodka', options: [vodkaOption] };
+const editorRunner = { pick: null, auto: 'vodka' as const, options: [vodkaOption] };
 
 /** One registry setting so the editor has a row (and a dropdown to drive). */
 const editorSettings = {

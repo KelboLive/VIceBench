@@ -122,6 +122,16 @@ describe('Scenes layer pill', () => {
     });
     expect(screen.getByText('Creator settings')).toBeInTheDocument();
   });
+
+  it('is absent when the scene carries no creator-settings picture', async () => {
+    // A scene recorded before the field existed (or with capture failed)
+    // shows no pill — `scene.creator_settings !== null` is the sole gate.
+    await renderScenes({
+      scenes: [makeScene({ layer: 'vodka', creator_settings: null })],
+      runner: { pick: null, auto: 'vodka', options: [vodkaOption] },
+    });
+    expect(screen.queryByText('Creator settings')).toBeNull();
+  });
 });
 
 describe('Scenes setup affordance', () => {
