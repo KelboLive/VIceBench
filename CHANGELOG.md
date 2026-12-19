@@ -5,7 +5,7 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-19
 
 A feature release: scenes now carry their creator's settings and pin the layer
 they were recorded on, the settings registries update from upstream in-app with
@@ -77,6 +77,14 @@ silent-failure gaps.
   `install_all_companion_plugins` installs both plugins in one click; the
   individual buttons stay as the fine-grained path. The reference suite
   auto-installs the bundled pack when a template scene is missing.
+- **HUD v2 — hero FPS headline + frametime bar graph** — the overlay now leads
+  with a big FPS number over a rolling frametime bar graph (60 samples); bars
+  past a mean+2σ stutter threshold render warn-orange, and the scale anchors on
+  the window median so a single spike can't squash the rest. The shimmer border
+  is a seamless traveling glow, and the card stays opaque (no backdrop-filter,
+  so the live overlay stays cheap to repaint every frame). The Fps tile becomes
+  the hero headline, so the grid shows the remaining tiles. Purely frontend +
+  CSS — no wire change.
 
 ### Fixed
 
@@ -104,7 +112,7 @@ silent-failure gaps.
 
 ### Changed
 
-- The command surface grew to 62 commands / 55 wire types; the generated API
+- The command surface grew to 63 commands / 55 wire types; the generated API
   file, demo IPC mirrors, and wire/demo-parity tests were regenerated and
   updated throughout.
 - The starting-checkpoint field moved out of the collapsed Advanced group on
