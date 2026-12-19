@@ -262,6 +262,69 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     expect(state.settings.values.gamma).toBeUndefined();
   });
 
+  it('registry_update_status starts inactive with nothing checked', async () => {
+    // The demo starts with no applied override and no pending check — the
+    // status card reads "Vendored registry" until a check + apply happens.
+    const status = await demoInternals().invoke('registry_update_status');
+    expect(status).toMatchObject({ active: false, source_url: null, fetched_at: null, check_pending: false });
+  });
+
+  it('apply_registry_update refuses without a prior check, same as the backend Err', async () => {
+    // Backend: apply never re-fetches — it applies the cached check, so with
+    // nothing checked it returns Err("Run \"Check for updates\" first…").
+    // The demo throws the same text (rejected promise).
+    await invoke()('stop_benchmark');
+    await expect(invoke()('apply_registry_update')).rejects.toThrow(
+      'Run "Check for updates" first — nothing has been reviewed for this runner yet.',
+    );
+  });
+
+  it('check_registry_update caches the diff; apply activates the override and notifies', async () => {
+    await invoke()('stop_benchmark');
+    // The demo's check returns a canned diff (one added, one changed, one
+    // removed) and caches it as the pending check.
+    const check = await demoInternals().invoke('check_registry_update');
+    expect(check).toMatchObject({
+      source_url: 'https://raw.githubusercontent.com/skuza-oss/vodka/main/crates/larp-game/src/settings.rs',
+      setting_count: 26,
+    });
+    expect((check as { diff: { added: unknown[]; changed: unknown[]; removed: unknown[] } }).diff.added).toHaveLength(1);
+    expect((check as { diff: { changed: unknown[] } }).diff.changed).toHaveLength(1);
+    expect((check as { diff: { removed: unknown[] } }).diff.removed).toHaveLength(1);
+
+    // The status now reports a pending check.
+    const pending = await demoInternals().invoke('registry_update_status');
+    expect(pending).toMatchObject({ active: false, check_pending: true });
+
+    // Apply: the override goes active, the pending check is consumed, and the
+    // notify names the layer (CONFIG.runner = vodka → VODKA).
+    const applied = await invoke()('apply_registry_update');
+    expect(applied.message?.text).toBe(
+      "Applied VODKA's updated registry — the editor now follows upstream.",
+    );
+    expect(applied.message?.kind).toBe('Info');
+
+    const after = await demoInternals().invoke('registry_update_status');
+    expect(after).toMatchObject({ active: true, check_pending: false });
+    expect((after as { source_url: string | null }).source_url).toBe(
+      'https://raw.githubusercontent.com/skuza-oss/vodka/main/crates/larp-game/src/settings.rs',
+    );
+
+    // Clean up: demo state is shared across tests.
+    await invoke()('set_runner_pick', { runner: null });
+    await invoke()('set_runner_pick', { runner: 'vodka' });
+  });
+
+  it('apply_registry_update is refused mid-run with the backend Err', async () => {
+    // Backend: apply refuses while a benchmark or replay is running (the
+    // registry swap would change the editor under a live run). Same Err text.
+    await ensureRunActive();
+    await expect(invoke()('apply_registry_update')).rejects.toThrow(
+      'A benchmark or replay is running — apply the registry update once it finishes.',
+    );
+    await invoke()('stop_benchmark');
+  });
+
   it('Auto-detect (null pick) clears the manual pick once idle', async () => {
     // End the pre-seeded run so the mid-run guard lifts (the backend refuses
     // the change while a run is active).

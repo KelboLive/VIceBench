@@ -20,6 +20,7 @@ import type {
 } from '../lib/api';
 import { IDLE_GAP_MS, TAIL_LEN } from './constants';
 import { CONFIG, HARDWARE, RUNNER_INFO, SCENES, SETTINGS_STATE, TEMPLATES } from './data';
+import type { DemoPendingCheck, DemoRegistryOverride } from './data';
 import { history, makeRecord } from './history';
 import { round2 } from './rng';
 import { runStatusOf, sim, startRun, type Sim } from './sim';
@@ -112,6 +113,12 @@ interface DemoState {
   abTests: AbTest[];
   /** The session + arm runs started from now on are tagged with, if any. */
   activeAb: ActiveAb | null;
+  /** The applied runtime registry override (mirror of the backend's persisted
+   * override store); null = the vendored registry is in effect. */
+  registryOverride: DemoRegistryOverride | null;
+  /** The last checked registry diff awaiting review (mirror of the backend's
+   * pending-check cache); null = nothing checked yet. */
+  pendingCheck: DemoPendingCheck | null;
 }
 
 export const demo: DemoState = {
@@ -137,6 +144,8 @@ export const demo: DemoState = {
   playing: false,
   abTests: [],
   activeAb: null,
+  registryOverride: null,
+  pendingCheck: null,
 };
 
 /** `App::notify` — set the sticky message slot; it expires after 6 s. */

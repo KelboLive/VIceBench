@@ -204,7 +204,7 @@ pub struct SettingRow {
 
 #[derive(Clone, Serialize)]
 pub struct ChoiceRow {
-    pub text: &'static str,
+    pub text: String,
     pub value: f64,
 }
 
@@ -221,6 +221,81 @@ pub struct LaunchOnlyRow {
     pub label: String,
     pub about: String,
     pub env: Option<String>,
+}
+
+// ── Runtime registry updates (see crate::registry_update) ────────────────
+//
+// Wire mirrors of the parser's records: the diff UI reviews the upstream
+// registry in the same shape the editor rows use, so `when` is the flattened
+// WhenRow and choices are ChoiceRow. The parser's own types (SettingRecord,
+// WhenRecord, RegistryDiff) stay internal — WhenRecord's tuple variant has
+// no wire shape.
+
+/// One parsed registry setting, as the review panel sees it.
+#[derive(Clone, Serialize)]
+pub struct RegistrySettingRow {
+    pub key: String,
+    pub label: String,
+    pub about: String,
+    /// "picture" or "untested" — the same tokens as [`SettingRow.page`].
+    pub page: String,
+    pub choices: Vec<ChoiceRow>,
+    pub when: WhenRow,
+    pub env: Option<String>,
+}
+
+/// One setting that changed between the vendored and upstream registries.
+#[derive(Clone, Serialize)]
+pub struct RegistrySettingChangeRow {
+    pub key: String,
+    pub before: RegistrySettingRow,
+    pub after: RegistrySettingRow,
+    /// Which fields differ (for the UI's summary line).
+    pub fields: Vec<String>,
+}
+
+/// One LARPCity renamed-key pair that differs between the registries.
+#[derive(Clone, Serialize)]
+pub struct RenamedKeyRow {
+    pub old: String,
+    pub new: String,
+}
+
+/// The vendored-vs-upstream diff, as the review panel sees it.
+#[derive(Clone, Serialize)]
+pub struct RegistryDiffRow {
+    /// Settings upstream added.
+    pub added: Vec<RegistrySettingRow>,
+    /// Settings upstream removed.
+    pub removed: Vec<RegistrySettingRow>,
+    /// Settings whose fields changed.
+    pub changed: Vec<RegistrySettingChangeRow>,
+    /// LARPCity renamed-key pairs that differ.
+    pub renamed_added: Vec<RenamedKeyRow>,
+    pub renamed_removed: Vec<RenamedKeyRow>,
+}
+
+/// What `check_registry_update` reports: where the upstream registry came
+/// from, when it was fetched, how many settings it carries, and the diff to
+/// review before applying. Nothing here changes what the app writes.
+#[derive(Clone, Serialize)]
+pub struct RegistryUpdateCheck {
+    pub source_url: String,
+    pub fetched_at: String,
+    pub setting_count: usize,
+    pub diff: RegistryDiffRow,
+}
+
+/// What `registry_update_status` reports: what's active for the runner right
+/// now. No network, so it's safe to call on every tab mount.
+#[derive(Clone, Serialize)]
+pub struct RegistryUpdateStatus {
+    /// Whether a runtime override is applied for the active runner.
+    pub active: bool,
+    pub source_url: Option<String>,
+    pub fetched_at: Option<String>,
+    /// Whether a check has been run and is waiting to be reviewed/applied.
+    pub check_pending: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -333,9 +408,9 @@ fn snapshot(app: &App) -> AppState {
             let launch_only = settings_ini::launch_only_settings(runner)
                 .iter()
                 .map(|s| LaunchOnlyRow {
-                    label: s.label.to_string(),
-                    about: s.about.to_string(),
-                    env: s.env.map(str::to_string),
+                    label: s.label.clone(),
+                    about: s.about.clone(),
+                    env: s.env.clone(),
                 })
                 .collect();
             SettingsState {
@@ -436,9 +511,9 @@ fn snapshot(app: &App) -> AppState {
 
 fn setting_row(s: &SettingView) -> SettingRow {
     SettingRow {
-        key: s.key.to_string(),
-        label: s.label.to_string(),
-        about: s.about.to_string(),
+        key: s.key.clone(),
+        label: s.label.clone(),
+        about: s.about.clone(),
         page: match s.page {
             settings_ini::Page::Picture => "picture",
             settings_ini::Page::Untested => "untested",
@@ -447,11 +522,11 @@ fn setting_row(s: &SettingView) -> SettingRow {
             .choices
             .iter()
             .map(|c| ChoiceRow {
-                text: c.text,
+                text: c.text.clone(),
                 value: c.value,
             })
             .collect(),
-        when: match s.when {
+        when: match &s.when {
             When::Now => WhenRow {
                 kind: "now",
                 reason: None,
@@ -462,10 +537,74 @@ fn setting_row(s: &SettingView) -> SettingRow {
             },
             When::Start(reason) => WhenRow {
                 kind: "start",
-                reason: Some(reason.to_string()),
+                reason: Some(reason.clone()),
             },
         },
-        env: s.env.map(str::to_string),
+        env: s.env.clone(),
+    }
+}
+
+// ── Registry-diff wire conversion ────────────────────────────────────────
+
+/// One parsed record as a review-panel row. The record's `page` is already
+/// the parser's strict "picture"/"untested"; `when` flattens to the same
+/// shape the editor rows use.
+fn registry_setting_row(s: &crate::registry_update::SettingRecord) -> RegistrySettingRow {
+    RegistrySettingRow {
+        key: s.key.clone(),
+        label: s.label.clone(),
+        about: s.about.clone(),
+        page: s.page.clone(),
+        choices: s
+            .choices
+            .iter()
+            .map(|c| ChoiceRow {
+                text: c.text.clone(),
+                value: c.value,
+            })
+            .collect(),
+        when: match &s.when {
+            crate::registry_update::WhenRecord::Now => WhenRow {
+                kind: "now",
+                reason: None,
+            },
+            crate::registry_update::WhenRecord::Reset => WhenRow {
+                kind: "reset",
+                reason: None,
+            },
+            crate::registry_update::WhenRecord::Start(reason) => WhenRow {
+                kind: "start",
+                reason: Some(reason.clone()),
+            },
+        },
+        env: s.env.clone(),
+    }
+}
+
+fn renamed_key_row((old, new): &(String, String)) -> RenamedKeyRow {
+    RenamedKeyRow {
+        old: old.clone(),
+        new: new.clone(),
+    }
+}
+
+/// The internal diff as the review panel's wire shape.
+pub(crate) fn registry_diff_row(d: &crate::registry_update::RegistryDiff) -> RegistryDiffRow {
+    RegistryDiffRow {
+        added: d.added.iter().map(registry_setting_row).collect(),
+        removed: d.removed.iter().map(registry_setting_row).collect(),
+        changed: d
+            .changed
+            .iter()
+            .map(|c| RegistrySettingChangeRow {
+                key: c.key.clone(),
+                before: registry_setting_row(&c.before),
+                after: registry_setting_row(&c.after),
+                fields: c.fields.clone(),
+            })
+            .collect(),
+        renamed_added: d.renamed_added.iter().map(renamed_key_row).collect(),
+        renamed_removed: d.renamed_removed.iter().map(renamed_key_row).collect(),
     }
 }
 

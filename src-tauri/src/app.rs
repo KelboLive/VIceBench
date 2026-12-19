@@ -1133,8 +1133,8 @@ mod tests {
                 about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.".to_string(),
                 page: "picture",
                 choices: vec![
-                    ChoiceRow { text: "borderless", value: 1.0 },
-                    ChoiceRow { text: "windowed", value: 0.0 },
+                    ChoiceRow { text: "borderless".to_string(), value: 1.0 },
+                    ChoiceRow { text: "windowed".to_string(), value: 0.0 },
                 ],
                 when: WhenRow {
                     kind: "now",
@@ -1148,8 +1148,8 @@ mod tests {
                 about: "HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.".to_string(),
                 page: "picture",
                 choices: vec![
-                    ChoiceRow { text: "off", value: 0.0 },
-                    ChoiceRow { text: "on", value: 1.0 },
+                    ChoiceRow { text: "off".to_string(), value: 0.0 },
+                    ChoiceRow { text: "on".to_string(), value: 1.0 },
                 ],
                 when: WhenRow {
                     kind: "start",
@@ -1163,10 +1163,10 @@ mod tests {
                 about: "Quality of the sun's shadows.".to_string(),
                 page: "untested",
                 choices: vec![
-                    ChoiceRow { text: "low", value: 0.0 },
-                    ChoiceRow { text: "medium", value: 1.0 },
-                    ChoiceRow { text: "high", value: 2.0 },
-                    ChoiceRow { text: "ultra", value: 3.0 },
+                    ChoiceRow { text: "low".to_string(), value: 0.0 },
+                    ChoiceRow { text: "medium".to_string(), value: 1.0 },
+                    ChoiceRow { text: "high".to_string(), value: 2.0 },
+                    ChoiceRow { text: "ultra".to_string(), value: 3.0 },
                 ],
                 when: WhenRow {
                     kind: "reset",

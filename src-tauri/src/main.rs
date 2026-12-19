@@ -70,6 +70,9 @@ fn main() {
             commands::save_app_config,
             commands::plugin_status,
             commands::install_companion_plugin,
+            commands::check_registry_update,
+            commands::apply_registry_update,
+            commands::registry_update_status,
             commands::pick_folder,
             commands::pick_file,
         ])

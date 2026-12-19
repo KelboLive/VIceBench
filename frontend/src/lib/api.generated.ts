@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 56 #[tauri::command]s in
+ * Scraped from the 59 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -271,6 +271,50 @@ export interface RecordingStatus {
   event_count: number;
 }
 
+export interface RegistryDiffRow {
+  added: RegistrySettingRow[];
+  removed: RegistrySettingRow[];
+  changed: RegistrySettingChangeRow[];
+  renamed_added: RenamedKeyRow[];
+  renamed_removed: RenamedKeyRow[];
+}
+
+export interface RegistrySettingChangeRow {
+  key: string;
+  before: RegistrySettingRow;
+  after: RegistrySettingRow;
+  fields: string[];
+}
+
+export interface RegistrySettingRow {
+  key: string;
+  label: string;
+  about: string;
+  page: 'picture' | 'untested';
+  choices: ChoiceRow[];
+  when: WhenRow;
+  env: string | null;
+}
+
+export interface RegistryUpdateCheck {
+  source_url: string;
+  fetched_at: string;
+  setting_count: number;
+  diff: RegistryDiffRow;
+}
+
+export interface RegistryUpdateStatus {
+  active: boolean;
+  source_url: string | null;
+  fetched_at: string | null;
+  check_pending: boolean;
+}
+
+export interface RenamedKeyRow {
+  old: string;
+  new: string;
+}
+
 export interface RunDetail {
   record: RunRecord;
   samples: Snapshot[];
@@ -477,4 +521,7 @@ export const api = {
   saveAppConfig: (config: AppConfig) => invoke<AppState>('save_app_config', { config }),
   pluginStatus: () => invoke<CompanionPluginStatus>('plugin_status'),
   installCompanionPlugin: (plugin: 'natives' | 'control') => invoke<AppState>('install_companion_plugin', { plugin }),
+  checkRegistryUpdate: () => invoke<RegistryUpdateCheck>('check_registry_update'),
+  applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
+  registryUpdateStatus: () => invoke<RegistryUpdateStatus>('registry_update_status'),
 };

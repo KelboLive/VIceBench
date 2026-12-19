@@ -30,6 +30,7 @@ import {
   SETTINGS_STATE,
   TEMPLATES,
   demoContentHash,
+  demoRegistryCheck,
   defaultSceneState,
 } from './data';
 import { history, setHistory } from './history';
@@ -717,6 +718,47 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
       notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
       return buildState();
+    }
+
+    // ── Runtime registry updates ────────────────────────────────────────
+    case 'check_registry_update': {
+      // The real command fetches the upstream registry over the network; the
+      // demo has no network, so it returns a canned diff against the demo
+      // registry (one added, one changed, one removed setting) and caches it
+      // as the pending check. Mirrors the backend's review-then-apply flow:
+      // nothing about what the app writes changes until apply.
+      const check = demoRegistryCheck();
+      demo.pendingCheck = { check };
+      return check;
+    }
+    case 'apply_registry_update': {
+      // Backend: apply requires a prior check (Err otherwise) and refuses
+      // mid-run. The demo mirrors both guards; applying marks the override
+      // active (the status card then reports it) and notifies like the backend.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is running — apply the registry update once it finishes.');
+      }
+      if (demo.pendingCheck === null) {
+        throw new Error('Run "Check for updates" first — nothing has been reviewed for this runner yet.');
+      }
+      demo.registryOverride = {
+        sourceUrl: demo.pendingCheck.check.source_url,
+        fetchedAt: demo.pendingCheck.check.fetched_at,
+      };
+      demo.pendingCheck = null;
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+      notify(`Applied ${layer}'s updated registry — the editor now follows upstream.`, 'Info');
+      return buildState();
+    }
+    case 'registry_update_status': {
+      // Local-only status (no network in the real backend either): whether an
+      // override is active for the runner and whether a check is pending.
+      return {
+        active: demo.registryOverride !== null,
+        source_url: demo.registryOverride?.sourceUrl ?? null,
+        fetched_at: demo.registryOverride?.fetchedAt ?? null,
+        check_pending: demo.pendingCheck !== null,
+      };
     }
 
     // ── App settings ───────────────────────────────────────────────────

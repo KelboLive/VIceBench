@@ -26,6 +26,7 @@ use std::{collections::BTreeMap, path::Path};
 use anyhow::{Context, Result};
 
 use crate::{
+    registry_update::{self, SettingRecord},
     runner::Runner,
     vendor::{larp_more_better_settings_registry, larp_settings_registry, settings_registry},
 };
@@ -40,34 +41,34 @@ pub enum Page {
 
 /// When a changed value reaches the picture — the common surface of the
 /// two vendored registries' own `When` enums.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum When {
     Now,
     Reset,
-    Start(&'static str),
+    Start(String),
 }
 
 /// One value offered: its text in the file and the menu, and the number
 /// stored. Mirrors the registries' own `Choice`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
-    pub text: &'static str,
+    pub text: String,
     pub value: f64,
 }
 
 /// One option, as the editor sees it: the fields it draws, lifted out of
-/// whichever vendored registry the active runner ships. Owned (the three
-/// registries' own types differ, so there's no single static slice to
-/// hand out) but cheap — a few dozen settings, all `Copy` fields.
+/// whichever registry the active runner uses — the vendored snapshot, or a
+/// runtime override applied from upstream (see [`crate::registry_update`]).
+/// Owned strings throughout, because an override's records are owned.
 #[derive(Clone, Debug)]
 pub struct SettingView {
-    pub key: &'static str,
-    pub label: &'static str,
-    pub about: &'static str,
+    pub key: String,
+    pub label: String,
+    pub about: String,
     pub page: Page,
     pub choices: Vec<Choice>,
     pub when: When,
-    pub env: Option<&'static str>,
+    pub env: Option<String>,
 }
 
 /// Only the settings that live in `settings.ini` at all. VODKA excludes
@@ -75,8 +76,23 @@ pub struct SettingView {
 /// `LARP_RESOLUTION` instead of written into the file); larp-more-better
 /// and LARPCity have no such exclusion — their own docs have people edit
 /// `resolution` in `settings.ini` directly, so every option they ship is
-/// a file setting there.
+/// a file setting there. When a runtime override is applied for the runner
+/// (see [`crate::registry_update`]), the override's records replace the
+/// vendored snapshot; the launch-only split follows the same rule.
 pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
+    if let Some(ovr) = registry_update::override_for(runner) {
+        return match runner {
+            Runner::Vodka => ovr
+                .settings
+                .iter()
+                .filter(|s| !s.at_launch)
+                .map(record_view)
+                .collect(),
+            Runner::LarpMoreBetter | Runner::LarpCity => {
+                ovr.settings.iter().map(record_view).collect()
+            }
+        };
+    }
     match runner {
         Runner::Vodka => settings_registry::SETTINGS
             .iter()
@@ -99,6 +115,17 @@ pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
 /// pointing at the launcher; empty for larp-more-better and LARPCity,
 /// which have none.
 pub fn launch_only_settings(runner: Runner) -> Vec<SettingView> {
+    if let Some(ovr) = registry_update::override_for(runner) {
+        return match runner {
+            Runner::Vodka => ovr
+                .settings
+                .iter()
+                .filter(|s| s.at_launch)
+                .map(record_view)
+                .collect(),
+            Runner::LarpMoreBetter | Runner::LarpCity => Vec::new(),
+        };
+    }
     match runner {
         Runner::Vodka => settings_registry::SETTINGS
             .iter()
@@ -112,9 +139,9 @@ pub fn launch_only_settings(runner: Runner) -> Vec<SettingView> {
 
 fn vodka_view(s: &settings_registry::Setting) -> SettingView {
     SettingView {
-        key: s.key,
-        label: s.label,
-        about: s.about,
+        key: s.key.to_string(),
+        label: s.label.to_string(),
+        about: s.about.to_string(),
         page: match s.page {
             settings_registry::Page::Picture => Page::Picture,
             settings_registry::Page::Untested => Page::Untested,
@@ -123,24 +150,24 @@ fn vodka_view(s: &settings_registry::Setting) -> SettingView {
             .choices
             .iter()
             .map(|c| Choice {
-                text: c.text,
+                text: c.text.to_string(),
                 value: c.value,
             })
             .collect(),
         when: match s.when {
             settings_registry::When::Now => When::Now,
             settings_registry::When::Reset => When::Reset,
-            settings_registry::When::Start(reason) => When::Start(reason),
+            settings_registry::When::Start(reason) => When::Start(reason.to_string()),
         },
-        env: s.env,
+        env: s.env.map(str::to_string),
     }
 }
 
 fn larp_view(s: &larp_settings_registry::Setting) -> SettingView {
     SettingView {
-        key: s.key,
-        label: s.label,
-        about: s.about,
+        key: s.key.to_string(),
+        label: s.label.to_string(),
+        about: s.about.to_string(),
         page: match s.page {
             larp_settings_registry::Page::Picture => Page::Picture,
             larp_settings_registry::Page::Untested => Page::Untested,
@@ -149,24 +176,24 @@ fn larp_view(s: &larp_settings_registry::Setting) -> SettingView {
             .choices
             .iter()
             .map(|c| Choice {
-                text: c.text,
+                text: c.text.to_string(),
                 value: c.value,
             })
             .collect(),
         when: match s.when {
             larp_settings_registry::When::Now => When::Now,
             larp_settings_registry::When::Reset => When::Reset,
-            larp_settings_registry::When::Start(reason) => When::Start(reason),
+            larp_settings_registry::When::Start(reason) => When::Start(reason.to_string()),
         },
-        env: s.env,
+        env: s.env.map(str::to_string),
     }
 }
 
 fn lmb_view(s: &larp_more_better_settings_registry::Setting) -> SettingView {
     SettingView {
-        key: s.key,
-        label: s.label,
-        about: s.about,
+        key: s.key.to_string(),
+        label: s.label.to_string(),
+        about: s.about.to_string(),
         page: match s.page {
             larp_more_better_settings_registry::Page::Picture => Page::Picture,
             larp_more_better_settings_registry::Page::Untested => Page::Untested,
@@ -175,16 +202,48 @@ fn lmb_view(s: &larp_more_better_settings_registry::Setting) -> SettingView {
             .choices
             .iter()
             .map(|c| Choice {
-                text: c.text,
+                text: c.text.to_string(),
                 value: c.value,
             })
             .collect(),
         when: match s.when {
             larp_more_better_settings_registry::When::Now => When::Now,
             larp_more_better_settings_registry::When::Reset => When::Reset,
-            larp_more_better_settings_registry::When::Start(reason) => When::Start(reason),
+            larp_more_better_settings_registry::When::Start(reason) => {
+                When::Start(reason.to_string())
+            }
         },
-        env: s.env,
+        env: s.env.map(str::to_string),
+    }
+}
+
+/// Builds a view from a runtime override's record (see
+/// [`crate::registry_update`]). The record's `page` is the parser's strict
+/// "picture"/"untested"; anything else (a hand-edited override file) falls
+/// back to Untested rather than failing the whole registry.
+fn record_view(s: &SettingRecord) -> SettingView {
+    SettingView {
+        key: s.key.clone(),
+        label: s.label.clone(),
+        about: s.about.clone(),
+        page: match s.page.as_str() {
+            "picture" => Page::Picture,
+            _ => Page::Untested,
+        },
+        choices: s
+            .choices
+            .iter()
+            .map(|c| Choice {
+                text: c.text.clone(),
+                value: c.value,
+            })
+            .collect(),
+        when: match &s.when {
+            registry_update::WhenRecord::Now => When::Now,
+            registry_update::WhenRecord::Reset => When::Reset,
+            registry_update::WhenRecord::Start(reason) => When::Start(reason.clone()),
+        },
+        env: s.env.clone(),
     }
 }
 
@@ -203,13 +262,23 @@ fn parsed_entry(line: &str) -> Option<(&str, &str)> {
 /// Whether a value means "no override" (the layer's own default). VODKA's
 /// registry carries this rule itself (its launcher writes `auto` for the
 /// profile-dependent upscaler default); larp-more-better's and LARPCity's
-/// is just `default`.
+/// is just `default`. With a runtime override applied, VODKA's rule is
+/// reconstructed from the record's `upscaler_scale` flag; larp-more-better
+/// and LARPCity keep the plain rule regardless of the override.
 fn is_default_value(runner: Runner, key: &str, value: &str) -> bool {
     match runner {
-        Runner::Vodka => settings_registry::SETTINGS
-            .iter()
-            .find(|s| s.key == key)
-            .is_some_and(|s| s.is_default_value(value)),
+        Runner::Vodka => {
+            if let Some(ovr) = registry_update::override_for(runner) {
+                return ovr.settings.iter().find(|s| s.key == key).is_some_and(|s| {
+                    value.eq_ignore_ascii_case("default")
+                        || (s.upscaler_scale && value.eq_ignore_ascii_case("auto"))
+                });
+            }
+            settings_registry::SETTINGS
+                .iter()
+                .find(|s| s.key == key)
+                .is_some_and(|s| s.is_default_value(value))
+        }
         Runner::LarpMoreBetter => value.eq_ignore_ascii_case("default"),
         Runner::LarpCity => value.eq_ignore_ascii_case("default"),
     }
@@ -217,18 +286,28 @@ fn is_default_value(runner: Runner, key: &str, value: &str) -> bool {
 
 /// The current key a file's key resolves to: LARPCity renames some keys
 /// (an old key still loads, under the current one); every other key — and
-/// all of VODKA's and larp-more-better's — resolves to itself.
-fn resolved_key(runner: Runner, key: &str) -> &str {
+/// all of VODKA's and larp-more-better's — resolves to itself. With a
+/// runtime override applied, LARPCity's renamed pairs come from the
+/// override's records. Owned, because an override's pairs are owned.
+fn resolved_key(runner: Runner, key: &str) -> String {
     match runner {
-        Runner::Vodka => key,
-        Runner::LarpMoreBetter => key,
-        Runner::LarpCity => larp_settings_registry::renamed_key(key).unwrap_or(key),
+        Runner::Vodka | Runner::LarpMoreBetter => key.to_string(),
+        Runner::LarpCity => {
+            if let Some(ovr) = registry_update::override_for(runner)
+                && let Some((_, new)) = ovr.renamed_keys.iter().find(|(old, _)| old == key)
+            {
+                return new.clone();
+            }
+            larp_settings_registry::renamed_key(key)
+                .unwrap_or(key)
+                .to_string()
+        }
     }
 }
 
 /// The text of the choice `value` names, if it names one (case-insensitively
 /// by text, or numerically within a hair), or `None` when it names none.
-fn matched_choice(choices: &[Choice], value: &str) -> Option<&'static str> {
+fn matched_choice<'a>(choices: &'a [Choice], value: &str) -> Option<&'a str> {
     choices
         .iter()
         .find(|choice| choice.text.eq_ignore_ascii_case(value))
@@ -238,7 +317,7 @@ fn matched_choice(choices: &[Choice], value: &str) -> Option<&'static str> {
                 .iter()
                 .find(|choice| (choice.value - number).abs() < 1e-4)
         })
-        .map(|c| c.text)
+        .map(|c| c.text.as_str())
 }
 
 /// Reads whatever lines in the file match a known, non-launch-only
@@ -264,11 +343,11 @@ pub fn load(runner: Runner, path: &Path) -> Result<Values> {
         let Some(setting) = settings.iter().find(|s| s.key == key) else {
             continue;
         };
-        if is_default_value(runner, key, raw_value) {
+        if is_default_value(runner, &key, raw_value) {
             continue; // Default: no override.
         }
         if let Some(resolved) = matched_choice(&setting.choices, raw_value) {
-            values.insert(key.to_string(), resolved.to_string());
+            values.insert(key, resolved.to_string());
         }
     }
     Ok(values)
@@ -299,14 +378,23 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
     };
 
     let settings = ini_settings(runner);
-    let managed_keys: std::collections::HashSet<&str> = settings.iter().map(|s| s.key).collect();
-    let renamed_away: std::collections::HashSet<&str> = match runner {
-        Runner::Vodka => std::collections::HashSet::new(),
-        Runner::LarpMoreBetter => std::collections::HashSet::new(),
-        Runner::LarpCity => larp_settings_registry::RENAMED_KEYS
-            .iter()
-            .map(|&(old, _)| old)
-            .collect(),
+    let managed_keys: std::collections::HashSet<String> =
+        settings.iter().map(|s| s.key.clone()).collect();
+    let renamed_away: std::collections::HashSet<String> = match runner {
+        Runner::Vodka | Runner::LarpMoreBetter => std::collections::HashSet::new(),
+        Runner::LarpCity => {
+            if let Some(ovr) = registry_update::override_for(runner) {
+                ovr.renamed_keys
+                    .iter()
+                    .map(|(old, _)| old.clone())
+                    .collect()
+            } else {
+                larp_settings_registry::RENAMED_KEYS
+                    .iter()
+                    .map(|&(old, _)| old.to_string())
+                    .collect()
+            }
+        }
     };
     let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut lines: Vec<String> = Vec::new();
@@ -530,7 +618,7 @@ mod tests {
             for c in &s.choices {
                 assert!(!c.text.is_empty(), "{} has an empty choice text", s.key);
                 assert!(
-                    seen.insert(c.text),
+                    seen.insert(c.text.as_str()),
                     "{} has duplicate choice text {:?}",
                     s.key,
                     c.text
@@ -543,6 +631,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A choice the engine does NOT treat as Default, so `load` keeps it.
+    fn non_default_choice(runner: Runner, s: &SettingView) -> Option<&str> {
+        s.choices
+            .iter()
+            .find(|c| !is_default_value(runner, &s.key, &c.text))
+            .map(|c| c.text.as_str())
     }
 
     /// Stage one choice's raw text (exactly what the dropdown sends), save, and
@@ -580,7 +676,7 @@ mod tests {
         let loaded = load(runner, path).unwrap();
         assert_eq!(
             loaded.get(key).map(String::as_str),
-            Some(choice.text),
+            Some(choice.text.as_str()),
             "{}: load returned {:?}, expected {:?}",
             runner.display_name(),
             loaded.get(key),
@@ -596,7 +692,7 @@ mod tests {
             let path = dir.path().join("settings.ini");
             for s in ini_settings(runner) {
                 for c in &s.choices {
-                    assert_choice_writes_raw_text(runner, &path, s.key, c);
+                    assert_choice_writes_raw_text(runner, &path, &s.key, c);
                 }
             }
         }
@@ -636,24 +732,18 @@ mod tests {
             let settings = ini_settings(runner);
 
             // A choice the engine does NOT treat as Default, so `load` keeps it.
-            let non_default = |s: &SettingView| -> Option<&'static str> {
-                s.choices
-                    .iter()
-                    .find(|c| !is_default_value(runner, s.key, c.text))
-                    .map(|c| c.text)
-            };
             // `a` needs two choices so a real change is possible; `b` just needs
             // a non-default choice to sit untouched in the file.
             let a = settings
                 .iter()
-                .find(|s| non_default(s).is_some() && s.choices.len() >= 2)
+                .find(|s| non_default_choice(runner, s).is_some() && s.choices.len() >= 2)
                 .expect("need a setting with a non-default choice and 2+ options");
             let b = settings
                 .iter()
-                .find(|s| s.key != a.key && non_default(s).is_some())
+                .find(|s| s.key != a.key && non_default_choice(runner, s).is_some())
                 .expect("need two such settings");
-            let a_text = non_default(a).unwrap();
-            let b_text = non_default(b).unwrap();
+            let a_text = non_default_choice(runner, a).unwrap();
+            let b_text = non_default_choice(runner, b).unwrap();
 
             std::fs::write(
                 &path,
@@ -667,15 +757,15 @@ mod tests {
             // Load the initial file (what the app does on open), then stage a
             // change to `a` only — exactly one dropdown picking a new option.
             let mut pending = load(runner, &path).unwrap();
-            assert_eq!(pending.get(a.key).map(String::as_str), Some(a_text));
-            assert_eq!(pending.get(b.key).map(String::as_str), Some(b_text));
+            assert_eq!(pending.get(&a.key).map(String::as_str), Some(a_text));
+            assert_eq!(pending.get(&b.key).map(String::as_str), Some(b_text));
             let new_a = a
                 .choices
                 .iter()
                 .find(|c| c.text != a_text)
-                .map(|c| c.text)
+                .map(|c| c.text.clone())
                 .expect("`a` has 2+ choices, so a different one exists");
-            pending.insert(a.key.to_string(), new_a.to_string());
+            pending.insert(a.key.clone(), new_a.clone());
             save(runner, &path, &pending).unwrap();
 
             let text = std::fs::read_to_string(&path).unwrap();
@@ -738,9 +828,9 @@ mod tests {
     /// Field order is the file's key order (about, key, label).
     #[derive(Serialize)]
     struct SnapshotRow {
-        about: &'static str,
-        key: &'static str,
-        label: &'static str,
+        about: String,
+        key: String,
+        label: String,
     }
 
     #[derive(Serialize)]
@@ -770,9 +860,9 @@ mod tests {
         settings
             .iter()
             .map(|s| SnapshotRow {
-                about: s.about,
-                key: s.key,
-                label: s.label,
+                about: s.about.clone(),
+                key: s.key.clone(),
+                label: s.label.clone(),
             })
             .collect()
     }

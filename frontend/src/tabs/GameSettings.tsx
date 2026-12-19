@@ -25,7 +25,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { api, type AppState, type SettingRow } from '../lib/api';
+import {
+  api,
+  type AppState,
+  type RegistryDiffRow,
+  type RegistryUpdateCheck,
+  type RegistryUpdateStatus,
+  type SettingRow,
+} from '../lib/api';
 import { useStore } from '../state';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
@@ -154,6 +161,175 @@ function GroupCard(props: {
   );
 }
 
+// ── Runtime registry update (check → review → apply) ────────────────────────
+
+/** One changed setting in the diff: before → after, with the changed fields. */
+function ChangeRow(props: { change: RegistryDiffRow['changed'][number] }): ReactElement {
+  const { change } = props;
+  return (
+    <div className="kv" key={change.key}>
+      <span className="key">
+        {change.after.label}
+        <span className="muted" style={{ fontSize: 11.5 }}>
+          {' '}({change.key})
+        </span>
+      </span>
+      <span className="val">
+        <span className="muted" style={{ fontSize: 12.5 }}>
+          {change.fields.join(', ')} changed
+        </span>
+      </span>
+      <span className="about">
+        <span className="muted">Before: </span>
+        {change.before.about}
+        <br />
+        <span className="muted">After: </span>
+        {change.after.about}
+      </span>
+    </div>
+  );
+}
+
+/** The review panel: what the check found, with Apply / Discard. */
+function ReviewPanel(props: {
+  check: RegistryUpdateCheck;
+  busy: boolean;
+  onApply: () => void;
+  onDiscard: () => void;
+}): ReactElement {
+  const { check } = props;
+  const d = check.diff;
+  const total = d.added.length + d.removed.length + d.changed.length + d.renamed_added.length + d.renamed_removed.length;
+  return (
+    <div className="card">
+      <div className="ini-head">
+        <h3>Registry update — review</h3>
+        <span className="spacer" />
+        <Pill tone={total === 0 ? 'good' : 'warn'}>
+          {total === 0 ? 'Up to date' : `${total} change${total === 1 ? '' : 's'}`}
+        </Pill>
+      </div>
+      <p className="desc">
+        Fetched <span className="muted">{check.fetched_at}</span> from{' '}
+        <span className="muted">{check.source_url}</span> — {check.setting_count} settings.
+        Nothing changes until you apply.
+      </p>
+      {total === 0 ? (
+        <EmptyNote>No drift — the vendored registry matches upstream.</EmptyNote>
+      ) : (
+        <>
+          {d.added.length > 0 && (
+            <div className="kv">
+              <span className="key">Added</span>
+              <span className="val">
+                <Pill tone="good">{d.added.length}</Pill>
+              </span>
+              <span className="about">
+                {d.added.map(s => s.key).join(', ')}
+              </span>
+            </div>
+          )}
+          {d.removed.length > 0 && (
+            <div className="kv">
+              <span className="key">Removed</span>
+              <span className="val">
+                <Pill tone="bad">{d.removed.length}</Pill>
+              </span>
+              <span className="about">
+                {d.removed.map(s => s.key).join(', ')}
+              </span>
+            </div>
+          )}
+          {d.changed.map(change => (
+            <ChangeRow key={change.key} change={change} />
+          ))}
+          {d.renamed_added.length > 0 && (
+            <div className="kv">
+              <span className="key">Renamed keys added</span>
+              <span className="val">
+                <Pill tone="good">{d.renamed_added.length}</Pill>
+              </span>
+              <span className="about">
+                {d.renamed_added.map(r => `${r.old} → ${r.new}`).join(', ')}
+              </span>
+            </div>
+          )}
+          {d.renamed_removed.length > 0 && (
+            <div className="kv">
+              <span className="key">Renamed keys removed</span>
+              <span className="val">
+                <Pill tone="bad">{d.renamed_removed.length}</Pill>
+              </span>
+              <span className="about">
+                {d.renamed_removed.map(r => `${r.old} → ${r.new}`).join(', ')}
+              </span>
+            </div>
+          )}
+        </>
+      )}
+      <div className="subbar" style={{ marginTop: 12 }}>
+        <span className="spacer" />
+        <button type="button" className="btn ghost" disabled={props.busy} onClick={props.onDiscard}>
+          Discard
+        </button>
+        <button type="button" className="btn teal" disabled={props.busy} onClick={props.onApply}>
+          Apply update
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The runtime-registry card: status line + Check button, or the review panel. */
+function RegistryUpdateCard(props: {
+  status: RegistryUpdateStatus | null;
+  check: RegistryUpdateCheck | null;
+  busy: boolean;
+  onCheck: () => void;
+  onApply: () => void;
+  onDiscard: () => void;
+}): ReactElement {
+  const { status, check } = props;
+  return (
+    <div className="card">
+      <div className="ini-head">
+        <h3>Runtime registry</h3>
+        <span className="spacer" />
+        {status?.active === true ? (
+          <Pill tone="accent" title={status.source_url ?? undefined}>
+            Updated registry active
+          </Pill>
+        ) : (
+          <Pill>Vendored registry</Pill>
+        )}
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={props.busy || check !== null}
+          onClick={props.onCheck}
+        >
+          {props.busy ? 'Checking…' : 'Check for updates'}
+        </button>
+      </div>
+      {status?.active === true && status.fetched_at !== null && (
+        <p className="desc">
+          Applied <span className="muted">{status.fetched_at}</span> from{' '}
+          <span className="muted">{status.source_url}</span>. The editor and its key/value
+          validation now follow upstream.
+        </p>
+      )}
+      {check !== null ? (
+        <ReviewPanel check={check} busy={props.busy} onApply={props.onApply} onDiscard={props.onDiscard} />
+      ) : (
+        <p className="desc">
+          Fetch the layer&apos;s upstream settings registry and review the diff before applying
+          anything. Checking never changes what the app writes.
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ── The tab ──────────────────────────────────────────────────────────────────
 
 export function GameSettings() {
@@ -169,6 +345,74 @@ export function GameSettings() {
   /** Pending "Copied" reset timer — tracked so repeat clicks don't stack
    *  timers (which would reset `copied` early) and unmount clears it. */
   const copiedTimer = useRef<number | null>(null);
+
+  // ── Runtime registry update state ─────────────────────────────────────
+  /** The status line (active override + provenance), refreshed on mount. */
+  const [regStatus, setRegStatus] = useState<RegistryUpdateStatus | null>(null);
+  /** The checked diff awaiting review; null = nothing checked yet. */
+  const [regCheck, setRegCheck] = useState<RegistryUpdateCheck | null>(null);
+  /** True while the check/apply command is in flight. */
+  const [regBusy, setRegBusy] = useState(false);
+  const regBusyRef = useRef(false);
+
+  // Refresh the status on mount (local-only command — no network).
+  useEffect(() => {
+    api
+      .registryUpdateStatus()
+      .then(setRegStatus)
+      .catch(() => {
+        // Status is informational; a failure just leaves the card neutral.
+      });
+  }, []);
+
+  /** Run the registry check: fetch + diff, cache for review. */
+  const onCheck = useCallback(() => {
+    if (regBusyRef.current) return;
+    regBusyRef.current = true;
+    setRegBusy(true);
+    api
+      .checkRegistryUpdate()
+      .then(check => {
+        setRegCheck(check);
+        setRegStatus(prev => (prev === null ? prev : { ...prev, check_pending: true }));
+      })
+      .catch(err => {
+        console.error('registry check failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      })
+      .finally(() => {
+        regBusyRef.current = false;
+        setRegBusy(false);
+      });
+  }, [pushToast]);
+
+  /** Apply the checked registry: persist + swap the override store. */
+  const onApply = useCallback(() => {
+    if (regBusyRef.current) return;
+    regBusyRef.current = true;
+    setRegBusy(true);
+    api
+      .applyRegistryUpdate()
+      .then(state => {
+        applyState(state);
+        setRegCheck(null);
+        setRegStatus(prev => (prev === null ? prev : { ...prev, active: true, check_pending: false }));
+      })
+      .catch(err => {
+        console.error('registry apply failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      })
+      .finally(() => {
+        regBusyRef.current = false;
+        setRegBusy(false);
+      });
+  }, [applyState, pushToast]);
+
+  /** Discard the checked diff without applying anything. */
+  const onDiscard = useCallback(() => {
+    setRegCheck(null);
+    setRegStatus(prev => (prev === null ? prev : { ...prev, check_pending: false }));
+  }, []);
 
   // Clear the pending "Copied" reset on unmount so the timer can't fire
   // against a torn-down component.
@@ -307,6 +551,16 @@ export function GameSettings() {
           Save settings.ini
         </button>
       </div>
+
+      {/* ── Runtime registry update (check → review → apply) ──────────── */}
+      <RegistryUpdateCard
+        status={regStatus}
+        check={regCheck}
+        busy={regBusy}
+        onCheck={onCheck}
+        onApply={onApply}
+        onDiscard={onDiscard}
+      />
 
       {/* ── Restart banner ─────────────────────────────────────────────── */}
       {restartDirty > 0 && (

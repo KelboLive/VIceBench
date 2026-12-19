@@ -48,7 +48,7 @@ const OUT_REL = 'frontend/src/lib/api.generated.ts';
 // The command surface this generator was written against. A change here is
 // a deliberate surface change: update the number in the same commit, or the
 // guard below fails loudly.
-const EXPECTED_COMMAND_COUNT = 56;
+const EXPECTED_COMMAND_COUNT = 59;
 
 // Types that cross the boundary but are hand-written in
 // frontend/src/lib/types.ts instead of generated. The generated file imports
@@ -56,11 +56,12 @@ const EXPECTED_COMMAND_COUNT = 56;
 // the lib/api barrel).
 const EXTERNAL_TYPES = new Set(['FrameSourceKind', 'MessageKind', 'Runner', 'SceneState']);
 
-// Field-level narrowing: Rust types these as `&'static str`, but the frontend
-// compares against these literals (GameSettings.tsx), so the generated union
-// must stay narrow. Keyed "Type.field".
+// Field-level narrowing: the frontend compares against these literals
+// (GameSettings.tsx), so the generated union must stay narrow — whether Rust
+// types the field as `&'static str` or `String`. Keyed "Type.field".
 const FIELD_OVERRIDES = {
   'SettingRow.page': "'picture' | 'untested'",
+  'RegistrySettingRow.page': "'picture' | 'untested'",
   'WhenRow.kind': "'now' | 'reset' | 'start'",
 };
 

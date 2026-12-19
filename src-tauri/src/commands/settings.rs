@@ -599,3 +599,157 @@ pub async fn install_companion_plugin(
         a.notify(outcome.message, MessageKind::Info);
     })
 }
+
+// ── Runtime registry updates ─────────────────────────────────────────────
+
+/// Checks whether the active runner's upstream registry has drifted from the
+/// vendored one: fetch + strict parse + diff, cache the result for review,
+/// and report it. Nothing about what the app writes changes here — applying
+/// is a separate, explicit step ([`apply_registry_update`]). A fetch or parse
+/// failure is an `Err` and the vendored registry stays in effect. The network
+/// runs off the lock (`spawn_blocking`), same discipline as the plugin
+/// install, so telemetry keeps streaming while it's in flight.
+#[tauri::command]
+pub async fn check_registry_update(
+    app: State<'_, SharedApp>,
+) -> Result<crate::commands::RegistryUpdateCheck, String> {
+    let runner = {
+        let guard = crate::commands::lock_app(&app);
+        guard.config.active_runner().ok_or_else(|| {
+            "Pick a runner in App settings before checking its registry.".to_string()
+        })?
+    };
+
+    // Phase 2 (UNLOCKED): network + parse + diff — the UI keeps responding.
+    let outcome = tauri::async_runtime::spawn_blocking(
+        move ||
+            -> anyhow::Result<(
+                String,
+                crate::registry_update::ParsedRegistry,
+                crate::registry_update::RegistryDiff,
+            )> {
+                let (source_url, text) = crate::registry_update::fetch_upstream(runner)?;
+                // The copy scrub runs before parsing, so diffs never show the
+                // scrub as drift (the vendored files already carry scrubbed text).
+                let text = crate::registry_update::scrub_copy(&text);
+                let upstream = crate::registry_update::parse_settings(&text)?;
+                let vendored = crate::registry_update::vendored_registry(runner)?;
+                let diff = crate::registry_update::diff_registries(&vendored, &upstream);
+                Ok((source_url, upstream, diff))
+            },
+    )
+    .await;
+
+    let (source_url, upstream, diff) = match outcome {
+        // The check task itself never started (runtime shutdown).
+        Err(_) => return Err("the registry check task failed to start".to_string()),
+        // Fetch or parse failed — the vendored registry stays in effect.
+        Ok(Err(e)) => return Err(format!("Couldn't check the registry: {e:#}")),
+        Ok(Ok(v)) => v,
+    };
+
+    // Phase 3: cache the checked result for review; apply is a separate step.
+    let fetched_at = chrono::Local::now().to_rfc3339();
+    let setting_count = upstream.settings.len();
+    crate::registry_update::cache_pending_check(
+        runner,
+        crate::registry_update::PendingCheck {
+            source_url: source_url.clone(),
+            fetched_at: fetched_at.clone(),
+            registry: upstream,
+            diff: diff.clone(),
+        },
+    );
+
+    Ok(crate::commands::RegistryUpdateCheck {
+        source_url,
+        fetched_at,
+        setting_count,
+        diff: crate::commands::registry_diff_row(&diff),
+    })
+}
+
+/// Applies the checked upstream registry for the active runner: persists it
+/// next to the exe (with its provenance) and swaps the in-memory override
+/// store, so the editor's registry — and every key/value validation that goes
+/// through it — now follows upstream. Requires a prior [`check_registry_update`]
+/// for the same runner: apply never re-fetches, so what you reviewed is
+/// exactly what gets applied. Refused mid-run, like the other runner/config
+/// changes. Returns a fresh snapshot — the editor re-renders from the new
+/// registry.
+#[tauri::command]
+pub async fn apply_registry_update(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    // Phase 1 (locked): runner + busy gate + the cached check, under one lock.
+    let (runner, busy) = {
+        let guard = crate::commands::lock_app(&app);
+        (
+            guard.config.active_runner(),
+            guard.active_run.is_some() || guard.input.is_playing(),
+        )
+    };
+    let Some(runner) = runner else {
+        return Err("Pick a runner in App settings before applying its registry.".to_string());
+    };
+    if busy {
+        return Err(
+            "A benchmark or replay is running — apply the registry update once it finishes."
+                .to_string(),
+        );
+    }
+    let Some(check) = crate::registry_update::take_pending_check(runner) else {
+        return Err(
+            "Run \"Check for updates\" first — nothing has been reviewed for this runner yet."
+                .to_string(),
+        );
+    };
+
+    // Phase 2 (UNLOCKED): build the override + the blocking disk write.
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        crate::registry_update::persist_override(runner, check)
+    })
+    .await;
+
+    // Phase 3: swap the in-memory store and hand the frontend a fresh state.
+    match outcome {
+        Err(_) => Err("the registry apply task failed to start".to_string()),
+        Ok(Err(e)) => Err(format!("Couldn't apply the registry update: {e:#}")),
+        Ok(Ok(store)) => {
+            crate::registry_update::set_overrides(store);
+            mutate(&app, |a| {
+                a.notify(
+                    format!(
+                        "Applied {}'s updated registry — the editor now follows upstream.",
+                        runner.display_name()
+                    ),
+                    MessageKind::Info,
+                );
+            })
+        }
+    }
+}
+
+/// Local-only status for the Game settings "runtime registry" card: whether a
+/// runtime override is active for the runner, its provenance, and whether a
+/// check is waiting to be reviewed. No network, so it's safe to call on every
+/// tab mount.
+pub(crate) fn registry_update_status_inner(
+    app: &SharedApp,
+) -> Result<crate::commands::RegistryUpdateStatus, String> {
+    extract(app, |a| {
+        let runner = a.config.active_runner();
+        let ovr = runner.and_then(crate::registry_update::override_for);
+        crate::commands::RegistryUpdateStatus {
+            active: ovr.is_some(),
+            source_url: ovr.as_ref().map(|o| o.source_url.clone()),
+            fetched_at: ovr.as_ref().map(|o| o.fetched_at.clone()),
+            check_pending: runner.is_some_and(crate::registry_update::has_pending_check),
+        }
+    })
+}
+
+#[tauri::command]
+pub fn registry_update_status(
+    app: State<'_, SharedApp>,
+) -> Result<crate::commands::RegistryUpdateStatus, String> {
+    registry_update_status_inner(&app)
+}

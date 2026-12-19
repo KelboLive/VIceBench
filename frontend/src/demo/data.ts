@@ -14,6 +14,7 @@ import type {
   ChoiceRow,
   HardwareInfo,
   LaunchOnlyRow,
+  RegistryUpdateCheck,
   RunnerInfo,
   SceneRow,
   SceneState,
@@ -630,3 +631,105 @@ export const SETTINGS_STATE: SettingsState = {
   registry: SETTINGS_REGISTRY,
   launch_only: LAUNCH_ONLY,
 };
+
+// ── Runtime registry updates (demo mirror of registry_update.rs) ─────────
+//
+// The demo has no network, so the check returns a canned diff against the
+// demo registry: one added setting, one changed setting (frame_rate gains a
+// 120 Hz cap — the real VODKA drift), and one removed setting. Apply flips
+// `registry_override` so the status card shows the override active.
+
+/** The demo's fake upstream source URL (mirrors the real fetch's shape). */
+const DEMO_SOURCE_URL = 'https://raw.githubusercontent.com/skuza-oss/vodka/main/crates/larp-game/src/settings.rs';
+
+/** The demo's fake fetch time — deterministic so tests can pin it. */
+const DEMO_FETCHED_AT = '2026-12-19T12:00:00+00:00';
+
+/** A demo "upstream" row: the demo registry row with a changed about text. */
+function demoUpstreamRow(key: string, about: string, choices?: ChoiceRow[]): RegistryUpdateCheck['diff']['changed'][number]['after'] {
+  const row = SETTINGS_REGISTRY.find((s) => s.key === key);
+  if (!row) throw new Error(`demo: unknown settings key "${key}"`);
+  return {
+    key: row.key,
+    label: row.label,
+    about,
+    page: row.page,
+    choices: choices ?? row.choices,
+    when: row.when,
+    env: row.env,
+  };
+}
+
+/** The canned check result the demo's `check_registry_update` returns. */
+export function demoRegistryCheck(): RegistryUpdateCheck {
+  const frameRate = SETTINGS_REGISTRY.find((s) => s.key === 'frame_rate');
+  if (!frameRate) throw new Error('demo: frame_rate is missing from the demo registry');
+  return {
+    source_url: DEMO_SOURCE_URL,
+    fetched_at: DEMO_FETCHED_AT,
+    setting_count: SETTINGS_REGISTRY.length + 1,
+    diff: {
+      added: [
+        {
+          key: 'ray_tracing',
+          label: 'Ray tracing',
+          about: 'Hardware ray tracing for reflections and shadows (demo addition).',
+          page: 'picture',
+          choices: [
+            { text: 'off', value: 0 },
+            { text: 'on', value: 1 },
+          ],
+          when: { kind: 'start', reason: 'the title queries ray-tracing capability once at startup' },
+          env: 'LARP_RAY_TRACING',
+        },
+      ],
+      removed: [
+        {
+          key: 'taa',
+          label: 'Temporal anti-aliasing',
+          about: "The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).",
+          page: 'picture',
+          choices: [
+            { text: '0', value: 0 },
+            { text: '1', value: 1 },
+            { text: '2', value: 2 },
+          ],
+          when: { kind: 'reset', reason: null },
+          env: null,
+        },
+      ],
+      changed: [
+        {
+          key: 'frame_rate',
+          before: {
+            key: frameRate.key,
+            label: frameRate.label,
+            about: frameRate.about,
+            page: frameRate.page,
+            choices: frameRate.choices,
+            when: frameRate.when,
+            env: frameRate.env,
+          },
+          after: demoUpstreamRow('frame_rate', frameRate.about, [
+            ...frameRate.choices,
+            { text: '120', value: 120 },
+          ]),
+          fields: ['choices'],
+        },
+      ],
+      renamed_added: [],
+      renamed_removed: [],
+    },
+  };
+}
+
+/** The demo's applied-override marker (what `apply_registry_update` sets). */
+export interface DemoRegistryOverride {
+  sourceUrl: string;
+  fetchedAt: string;
+}
+
+/** The demo's pending-check marker (what `check_registry_update` sets). */
+export interface DemoPendingCheck {
+  check: RegistryUpdateCheck;
+}
