@@ -79,6 +79,7 @@ fn main() {
             commands::install_all_companion_plugins,
             commands::check_registry_update,
             commands::apply_registry_update,
+            commands::discard_registry_update,
             commands::registry_update_status,
             commands::pick_folder,
             commands::pick_file,

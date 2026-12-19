@@ -880,6 +880,27 @@ pub async fn apply_registry_update(app: State<'_, SharedApp>) -> Result<AppState
     }
 }
 
+/// Discards the active runner's reviewed-but-unapplied registry check:
+/// clears the backend's cached pending check so a visible Discard click
+/// actually clears `registry_update_status`'s `check_pending` instead of
+/// leaving it reporting `true` for a diff the user already dismissed (the
+/// frontend only cleared its own local review-panel state before this
+/// command existed). A no-op — not an error — when no runner is picked or
+/// nothing was pending: unlike apply, discard is idempotent from the user's
+/// perspective. Returns a fresh snapshot like the other settings commands.
+pub(crate) fn discard_registry_update_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
+        if let Some(runner) = a.config.active_runner() {
+            crate::registry_update::take_pending_check(runner);
+        }
+    })
+}
+
+#[tauri::command]
+pub fn discard_registry_update(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    discard_registry_update_inner(&app)
+}
+
 /// Local-only status for the Game settings "runtime registry" card: whether a
 /// runtime override is active for the runner, its provenance, and whether a
 /// check is waiting to be reviewed. No network, so it's safe to call on every

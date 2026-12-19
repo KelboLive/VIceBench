@@ -840,6 +840,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify(`Applied ${layer}'s updated registry — the editor now follows upstream.`, 'Info');
       return buildState();
     }
+    case 'discard_registry_update': {
+      // Mirrors the backend: clears the cached pending check so a visible
+      // Discard also clears `registry_update_status`'s `check_pending`
+      // instead of leaving it stuck reporting true.
+      demo.pendingCheck = null;
+      return buildState();
+    }
     case 'registry_update_status': {
       // Local-only status (no network in the real backend either): whether an
       // override is active for the runner and whether a check is pending.

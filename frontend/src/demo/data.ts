@@ -759,6 +759,9 @@ export function demoRegistryCheck(): RegistryUpdateCheck {
       ],
       renamed_added: [],
       renamed_removed: [],
+      // The canned demo diff always carries an addition/removal/change, so
+      // it never reads as empty — mirrors `RegistryDiff::is_empty()`.
+      is_empty: false,
     },
   };
 }
