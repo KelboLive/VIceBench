@@ -360,7 +360,10 @@ export function GameSettings() {
   const [regBusy, setRegBusy] = useState(false);
   const regBusyRef = useRef(false);
 
-  // Refresh the status on mount (local-only command — no network).
+  // Refresh the status on mount, and again whenever the active runner
+  // changes — each runner has its own cached pending check and override, so
+  // a status/review panel left over from the previous runner would otherwise
+  // misrepresent this one (local-only command — no network).
   useEffect(() => {
     api
       .registryUpdateStatus()
@@ -368,7 +371,14 @@ export function GameSettings() {
       .catch(() => {
         // Status is informational; a failure just leaves the card neutral.
       });
-  }, []);
+  }, [state?.runner.auto]);
+
+  // An unapplied reviewed diff belongs to the runner that was active when it
+  // was checked — switching runners invalidates it instead of leaving a
+  // stale review panel (and its Apply button) showing against the new one.
+  useEffect(() => {
+    setRegCheck(null);
+  }, [state?.runner.auto]);
 
   /** Run the registry check: fetch + diff, cache for review. */
   const onCheck = useCallback(() => {

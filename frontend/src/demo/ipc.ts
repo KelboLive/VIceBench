@@ -727,6 +727,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         target_setting: axis === 'Settings' && targetRaw !== '' ? targetRaw : null,
       };
       demo.abTests.unshift(test);
+      // Cap like `history` (`finishRun`'s `if (history.length > 8) history.pop()`)
+      // — an unbounded demo session could otherwise grow this array forever.
+      if (demo.abTests.length > 8) demo.abTests.pop();
       // Tag the next runs with the control arm, so the first repetition is
       // one click away (mirrors the backend's auto-tag on create).
       demo.activeAb = { test_id: test.id, arm_id: test.control_arm_id };

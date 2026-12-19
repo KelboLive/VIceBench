@@ -59,10 +59,23 @@ async function renderGameSettings(overrides?: Partial<AppState>) {
   return result;
 }
 
+/** A button that shoves a fresh `AppState` into the store — stands in for
+ * switching the active runner elsewhere (the Runner card, a config reload). */
+function ApplyStateProbe({ next }: { next: AppState }) {
+  const { applyState } = useStore();
+  return (
+    <button type="button" onClick={() => applyState(next)}>
+      apply-external-state
+    </button>
+  );
+}
+
 const vodkaOption = { id: 'vodka' as const, display_name: 'VODKA', blurb: '' };
+const cityOption = { id: 'larpcity' as const, display_name: 'LARPCity', blurb: '' };
 
 /** A runner pick + a settings.ini path: the only way past the early-return cards. */
-const editorRunner = { pick: null, auto: 'vodka' as const, options: [vodkaOption] };
+const editorRunner = { pick: null, auto: 'vodka' as const, options: [vodkaOption, cityOption] };
+const editorRunnerCity = { pick: null, auto: 'larpcity' as const, options: [vodkaOption, cityOption] };
 
 /** One registry setting so the editor has a row (and a dropdown to drive). */
 const editorSettings = {
@@ -157,6 +170,30 @@ describe('GameSettings runtime registry update', () => {
     expect(screen.queryByText('Registry update — review')).not.toBeInTheDocument();
     // …and the backend command that clears the cached pending check was called.
     expect(apiMock.discardRegistryUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates the review panel when the active runner changes mid-review', async () => {
+    // Each runner has its own cached pending check; a diff reviewed for
+    // VODKA must not keep showing (or be Apply-able) once LARPCity becomes
+    // the active runner.
+    apiMock.checkRegistryUpdate.mockResolvedValue(makeCheck(false));
+    apiMock.getState.mockResolvedValue(makeAppState({ runner: editorRunner, settings: editorSettings }));
+    const afterRunnerSwitch = makeAppState({ runner: editorRunnerCity, settings: editorSettings });
+    const result = render(
+      <StoreProvider>
+        <GameSettings />
+        <ApplyStateProbe next={afterRunnerSwitch} />
+      </StoreProvider>,
+    );
+    await flush();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    await flush();
+    expect(result.getByText('Registry update — review')).toBeInTheDocument();
+
+    fireEvent.click(result.getByRole('button', { name: 'apply-external-state' }));
+    await flush();
+    expect(result.queryByText('Registry update — review')).not.toBeInTheDocument();
   });
 });
 
