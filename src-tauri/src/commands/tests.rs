@@ -41,6 +41,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
         active_run: None,
         pending_creator_run: None,
+        relaunch_transition_in_flight: false,
         startup_swap_recovered: false,
         last_finished_run: None,
         active_ab: None,

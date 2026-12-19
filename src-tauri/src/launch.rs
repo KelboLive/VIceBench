@@ -78,6 +78,12 @@ fn powershell_launch(root: &Path, extra_args: Vec<String>) -> LaunchCommand {
     }
 }
 
+/// Prefix every throwaway `-DataRoot` copy folder is named with (see
+/// [`data_root_dest`]): `<prefix><pid>-<timestamp>-<counter>`. The startup
+/// sweep ([`sweep_orphaned_data_roots`]) matches on this prefix and reads the
+/// `<pid>` back out of the name.
+const DATA_ROOT_PREFIX: &str = "vicebench-dataroot-";
+
 /// A fresh throwaway folder for a larp-more-better `-DataRoot` copy, under the
 /// system temp dir. Unique per process/launch so a leftover from a crashed
 /// run can never be mistaken for the current copy.
@@ -85,11 +91,68 @@ pub fn data_root_dest() -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     std::env::temp_dir().join(format!(
-        "vicebench-dataroot-{}-{}-{}",
+        "{DATA_ROOT_PREFIX}{}-{}-{}",
         std::process::id(),
         stamp,
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ))
+}
+
+/// Startup sweep for `-DataRoot` throwaway copies a crashed, killed, or
+/// power-cut ViceBench left behind. [`crate::app::App::restore_layer_run`]
+/// removes the copy when a relaunch ends normally, and the immediate
+/// apply-failure path cleans up its own partial copy — but neither runs if
+/// the process dies mid-relaunch, leaving a full copy of the game's `data\`
+/// (saves + settings) in the OS temp dir forever. Called once at startup
+/// ([`crate::app::App::new`]), alongside `recover_pending_swaps`' marker-based
+/// recovery for the other two layers' settings-swap mechanism.
+///
+/// Conservative by design, with no separate registration file: a candidate
+/// folder (named `vicebench-dataroot-<pid>-...`, see [`data_root_dest`]) is
+/// removed only when the ViceBench process whose pid is encoded in its name is
+/// NOT currently running — i.e. that session is provably gone, not merely
+/// between polls. A folder whose encoded pid still matches a live process
+/// (the common case: the running session hasn't reached this sweep call a
+/// second time, or — vanishingly unlikely — a reused pid) is left alone: only
+/// the session that created a copy ever reads from it again, so nothing
+/// legitimate still needs one once that session has actually exited. Returns
+/// every folder actually removed, for logging/testing.
+pub fn sweep_orphaned_data_roots() -> Vec<PathBuf> {
+    let mut removed = Vec::new();
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return removed;
+    };
+    // Built lazily — most temp dirs have no leftover copies at all, so the
+    // (relatively expensive) full process enumeration only runs when there's
+    // at least one candidate to check.
+    let mut sys: Option<sysinfo::System> = None;
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix(DATA_ROOT_PREFIX) else {
+            continue;
+        };
+        let Some(Ok(pid)) = rest.split('-').next().map(str::parse::<u32>) else {
+            continue;
+        };
+        let sys = sys.get_or_insert_with(|| {
+            let mut s = sysinfo::System::new();
+            s.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            s
+        });
+        if sys.process(sysinfo::Pid::from_u32(pid)).is_some() {
+            continue; // that session is still running — leave its copy alone
+        }
+        let path = entry.path();
+        if std::fs::remove_dir_all(&path).is_ok() {
+            removed.push(path);
+        }
+    }
+    removed
 }
 
 /// Spawns the launch command detached — the app never waits on the layer or
@@ -234,5 +297,81 @@ mod tests {
         let b = data_root_dest();
         assert_ne!(a, b);
         assert!(a.starts_with(std::env::temp_dir()));
+    }
+
+    /// A folder named for a pid that isn't running any more is orphaned — a
+    /// crashed/killed session that never reached `restore_layer_run` — and
+    /// the sweep removes it.
+    #[test]
+    fn sweep_removes_a_dataroot_dir_whose_owning_process_is_gone() {
+        // A pid essentially guaranteed not to be running: real pids are far
+        // smaller than `u32::MAX` on every platform this ships for.
+        let dead_pid: u32 = u32::MAX;
+        let dir =
+            std::env::temp_dir().join(format!("{DATA_ROOT_PREFIX}{dead_pid}-20260101-000000-0"));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        struct Guard(PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _guard = Guard(dir.clone());
+
+        let removed = sweep_orphaned_data_roots();
+
+        assert!(
+            removed.contains(&dir),
+            "expected {} to be swept, got {removed:?}",
+            dir.display()
+        );
+        assert!(!dir.exists());
+    }
+
+    /// A folder named for the CURRENT process's pid — standing in for a
+    /// session that's still running — is left alone: the sweep must not
+    /// delete a copy a live session might still be using.
+    #[test]
+    fn sweep_leaves_a_dataroot_dir_whose_owning_process_is_still_running() {
+        let live_pid = std::process::id();
+        let dir =
+            std::env::temp_dir().join(format!("{DATA_ROOT_PREFIX}{live_pid}-20260101-000000-1"));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        struct Guard(PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _guard = Guard(dir.clone());
+
+        let removed = sweep_orphaned_data_roots();
+
+        assert!(
+            !removed.contains(&dir),
+            "a folder owned by a still-running process must not be swept"
+        );
+        assert!(dir.exists());
+    }
+
+    /// A temp-dir entry that doesn't match the `vicebench-dataroot-` naming
+    /// at all (someone else's temp file, or a folder from an unrelated tool)
+    /// is never touched.
+    #[test]
+    fn sweep_ignores_unrelated_temp_entries() {
+        let dir = std::env::temp_dir().join("not-a-vicebench-folder-at-all");
+        std::fs::create_dir_all(&dir).unwrap();
+        struct Guard(PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _guard = Guard(dir.clone());
+
+        let removed = sweep_orphaned_data_roots();
+
+        assert!(!removed.contains(&dir));
+        assert!(dir.exists());
     }
 }

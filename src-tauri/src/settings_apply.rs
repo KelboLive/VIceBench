@@ -183,10 +183,28 @@ pub fn prepare_data_root_copy(runner_root: &Path, dest: &Path, values: &Values) 
     Ok(ini)
 }
 
+/// How many directory levels [`copy_tree`] descends before refusing to go
+/// deeper — a backstop against a pathological symlink or junction loop (a
+/// directory under a runner's `data\` pointing back into its own ancestry)
+/// recursing until the stack overflows or the disk fills. No real `data\`
+/// folder nests anywhere near this deep.
+const COPY_TREE_MAX_DEPTH: usize = 64;
+
 /// Recursively copies `src` into `dst`, creating `dst` as needed: directory
 /// structure is preserved, files are copied as-is. Symlinks are followed
 /// (their targets' contents are copied), which is all the data folder needs.
 fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
+    copy_tree_at_depth(src, dst, 0)
+}
+
+fn copy_tree_at_depth(src: &Path, dst: &Path, depth: usize) -> Result<()> {
+    if depth > COPY_TREE_MAX_DEPTH {
+        bail!(
+            "{} is nested more than {COPY_TREE_MAX_DEPTH} levels deep — refusing to copy \
+             further (a symlink or junction loop?)",
+            src.display()
+        );
+    }
     std::fs::create_dir_all(dst).with_context(|| format!("creating {}", dst.display()))?;
     for entry in std::fs::read_dir(src).with_context(|| format!("reading {}", src.display()))? {
         let entry = entry.with_context(|| format!("reading an entry of {}", src.display()))?;
@@ -197,7 +215,7 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
             .with_context(|| format!("inspecting {}", from.display()))?
             .is_dir()
         {
-            copy_tree(&from, &to)?;
+            copy_tree_at_depth(&from, &to, depth + 1)?;
         } else {
             std::fs::copy(&from, &to)
                 .with_context(|| format!("copying {} to {}", from.display(), to.display()))?;
@@ -399,6 +417,57 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&ini).unwrap(),
             "[ViceBench]\r\nhdr=on\r\n"
+        );
+    }
+
+    /// A symlink loop under the runner's `data\` (a directory containing a
+    /// symlink back to one of its own ancestors) must fail cleanly — an
+    /// `Err`, not a stack overflow or an unbounded copy — whether the loop is
+    /// caught by the depth guard or (as on this platform, where
+    /// `DirEntry::file_type` doesn't follow a symlink, so `std::fs::copy`
+    /// refuses the non-regular-file source) by the plain file-type mismatch.
+    /// Unix-only: the shipped binary is Windows-only, but the guard logic
+    /// itself is platform-agnostic, and a real symlink loop is only free to
+    /// create here.
+    #[cfg(unix)]
+    #[test]
+    fn prepare_data_root_copy_fails_cleanly_on_a_symlink_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("install");
+        let title = root.join("data").join("abcd1234");
+        std::fs::create_dir_all(&title).unwrap();
+        std::fs::write(title.join("settings.ini"), "hdr=off\r\n").unwrap();
+        // A symlink inside the title dir pointing back at the title dir
+        // itself — following it forever would recurse without bound.
+        std::os::unix::fs::symlink(&title, title.join("loop")).unwrap();
+
+        let dest = dir.path().join("dataroot");
+        let result = prepare_data_root_copy(&root, &dest, &creator_values());
+        assert!(
+            result.is_err(),
+            "a symlink loop must fail cleanly, not hang or panic"
+        );
+    }
+
+    /// Pins the depth guard itself, independent of symlink/platform
+    /// behavior: a directory tree nested past [`COPY_TREE_MAX_DEPTH`] is
+    /// refused with a clear error instead of recursing further.
+    #[test]
+    fn copy_tree_refuses_to_descend_past_the_depth_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        let mut deepest = src.clone();
+        for i in 0..(COPY_TREE_MAX_DEPTH + 5) {
+            deepest = deepest.join(format!("d{i}"));
+        }
+        std::fs::create_dir_all(&deepest).unwrap();
+        std::fs::write(deepest.join("file.txt"), "leaf").unwrap();
+
+        let dst = dir.path().join("dst");
+        let err = copy_tree(&src, &dst).unwrap_err();
+        assert!(
+            err.to_string().contains("nested more than"),
+            "expected the depth-guard refusal, got: {err:#}"
         );
     }
 
