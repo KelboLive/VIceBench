@@ -36,8 +36,10 @@ blake3 = "1.8.7"
 sha2 = "0.10"
 # Verifies the ed25519 signature a release ships next to each .asi (the
 # <asset>.sig asset), the stronger anchor that lets the SHA-256 pin degrade to
-# a fallback for older unsigned releases (see src/plugin_install.rs).
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+# a fallback for older unsigned releases (see src/plugin_install.rs). 3.x made
+# std unconditional and re-exports Signer/Verifier/Signature unconditionally,
+# so default-features = false needs no feature flags for the bare API.
+ed25519-dalek = { version = "3", default-features = false }
 
 # System + GPU telemetry.
 sysinfo = "0.33"
