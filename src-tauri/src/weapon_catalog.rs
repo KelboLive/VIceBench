@@ -39,9 +39,10 @@ pub enum WeaponKind {
 /// item-catalog hash, and the variant's extra fields (base weapon name and
 /// slot hash, `None` on plain weapons).
 ///
-/// `maker`/`class`/`caliber`/`slot` are read only by the future weapon picker,
-/// so the struct carries `allow(dead_code)` until that lands; `name`/`hash`
-/// are what [`resolve`] uses today.
+/// `maker`/`class`/`caliber`/`slot` are parsed from the catalog but nothing
+/// reads them today — the weapon picker resolves a typed name to its hash via
+/// [`resolve`], which needs only `name`/`hash`/`kind`/`base_name` — so the
+/// struct carries `allow(dead_code)` until a consumer needs those columns.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub struct WeaponRow {

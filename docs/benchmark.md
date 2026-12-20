@@ -26,13 +26,13 @@ written to the registry or `%APPDATA%`).
 
 ## First run: point it at your layer
 
-First run shows a **getting-started strip** — a deep-linked checklist that
-confirms the game folder was found, then walks you through pointing at your
-layer, installing the companion plugins, recording or installing your first
-scene, and running your first benchmark, with an "N of M done" readout. Every
-step jumps to the exact card or row it needs; the strip never blocks the app,
-and every plain-text "in App settings" reference anywhere in the UI is now a
-working deep-link too.
+First run shows a **getting-started strip** — a bounded startup scan looks for
+the game exe, and the deep-linked checklist confirms the game folder was
+found, then walks you through pointing at your layer, installing the
+companion plugins, recording or installing your first scene, and running your
+first benchmark, with an "N of M done" readout. Every step jumps to the exact
+card or row it needs; the strip never blocks the app, and every plain-text
+"in App settings" reference anywhere in the UI is now a working deep-link too.
 
 Open the **App settings** tab and set:
 
@@ -55,14 +55,18 @@ Open the **App settings** tab and set:
   larp-more-better and LARPCity (they map the title in-process, so there is
   no separate title process to watch). Change it if your build names the
   executable differently.
-- **GPU for VRAM readings** — which graphics adapter to read VRAM from,
-  if you have more than one. With the auto-detect toggle on and no explicit
-  choice, the largest-VRAM adapter is picked automatically (runtime-only
-  until the next settings save). The driver version likewise auto-reads from
-  the OS (best-effort, via WMI, matched against the probed GPU name) — an
-  empty label on failure is logged, never fatal.
+The **Your hardware** card is a snapshot, not a setting: CPU/GPU/RAM tiles
+plus the driver version auto-read from the OS (best-effort, via WMI, matched
+against the probed GPU name — an empty label on failure is logged, never
+fatal), recorded with every run so results stay comparable across machines.
+Which adapter VRAM readings come from lives under **Frame timing & hitches**
+(collapsed by default): auto-detect picks the largest-VRAM adapter, and
+choosing one there pins it across restarts.
 
-Everything else on that tab has its own explanation inline.
+The **Contract check** card probes the install folder against the pinned
+layer contracts (process name, caption marker, settings.ini location), so a
+layer that has drifted surfaces as visible rows instead of silent
+misbehaviour. Everything else on that tab has its own explanation inline.
 
 ## Recording a scene
 
@@ -186,13 +190,14 @@ Compare; the CSVs load only when you open a run's graph.
 
 The **History** tab lists every run newest-first with its scene, build,
 runner layer, date, driver and key stats (Avg FPS, 1% low, hitch count);
-each row's only actions are **Graph** and **Delete** — click **Graph** for
-its full frame-time plot and stats, or check two or more rows to open
-**Compare**. When you've run the same scene more than once, a **Repeated
-runs** panel below the table aggregates them (median and spread of Avg FPS,
-1% low and hitches) so a single noisy run doesn't mislead you — and each
-row's **Compare** button checks that scene's last two runs and jumps
-straight to the comparison panel, no checkbox hunting required.
+each row's actions are **Graph**, **Watch** and **Delete** — click **Graph**
+for its full frame-time plot and stats, **Watch** to pin it as its scene's
+regression baseline, or check two or more rows to open **Compare**. When
+you've run the same scene more than once, a **Repeated runs** panel below
+the table aggregates them (median and spread of Avg FPS, 1% low and hitches)
+so a single noisy run doesn't mislead you — and each row's **Compare** button
+checks that scene's last two runs and jumps straight to the comparison panel,
+no checkbox hunting required.
 
 ### Comparing builds
 
@@ -213,6 +218,18 @@ Each run's detail view also has a plain-text **Copy Summary** — scene,
 runner, date, driver, Avg FPS, 1% low, hitches and duration in a few lines,
 ready to paste into release notes, a PR, or a community post.
 
+### Regression watch
+
+**Watch** on a run's row pins it as its scene's regression baseline. Later
+runs of that scene are verdicted against the pinned baseline — the History
+tab's **Regression watch** card lists each watch with its baseline and drift
+verdict, using the same noise-band math as the A/B verdict with one arm
+pinned: within noise, or a likely-real drop (a regression) / gain
+(improvement), or "not enough runs yet" — so regressions read against a
+pinned reference instead of being judged by feel. A baseline whose run was
+deleted says so and waits to be re-pinned; a corrupt watch file is reported
+on the card rather than silently dropped.
+
 ### Sharing runs with other people
 
 Since builds and hardware vary across everyone running any layer, a
@@ -222,6 +239,10 @@ run folder is meant to be portable:
   (`run.json` + its CSVs) into your own history — no account, server or
   zip step involved, just files — so it shows up in your run list and can
   be checked into Compare alongside your own runs.
+- **Share report** on a run's detail view (and **Share** on an A/B session's
+  verdict card) opens a shareable report laid out like the app itself —
+  **Save as image** writes a PNG, **Save as HTML** writes a standalone HTML
+  file — ready to paste into Discord or a forum post without a screenshot.
 
 A run folder carries hardware (CPU/GPU/RAM), build identity (git
 describe/commit or an exe hash), and the settings.ini overrides that were
@@ -411,8 +432,11 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
 Prefer prebuilt files? **App settings → Companion plugins** auto-detects
 the game folder, shows whether each plugin is already in place, and its
 **Download & install** button installs either one straight from the latest
-release — filling in the Paths fields below on the way. To build from source
-instead:
+release — filling in the Paths fields below on the way. The same card
+installs **Kerosene** itself in one click: the pinned release is verified
+against its SHA-256 and dropped beside the layer, and both plugins are
+repointed to the layer's native mods folder so they actually load. To build
+from source instead:
 
 1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
    `.asi` into the game's `mods` folder; point App settings' **ViceBenchNatives
@@ -428,7 +452,12 @@ instead:
    - **Capture Position** — stand where the scene should start.
    - **Capture Weapon** — equip what the scene should start with
      (captures only the one currently-equipped weapon, not a full
-     loadout or ammo count).
+     loadout or ammo count). Alternatively, type the weapon's name into
+     the **weapon picker** — a verified catalog (Kerosene's own list,
+     every row carrying its in-game item-catalog hash) resolves it, so
+     all 130 weapons arm without a capture fallback. Unique variants
+     aren't armable by a single give; the picker names the base weapon
+     to arm instead of silently giving the wrong thing.
    - **Capture Vehicle** — reads back whatever you just spawned
      with Kerosene's Vehicle Spawner. Alternatively, type the vehicle's
      name into the **Vehicle name** field and it's resolved to its model

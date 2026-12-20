@@ -38,6 +38,7 @@ function makeScene(name: string): SceneRow {
     scene_state: null,
     creator_settings: null,
     layer: null,
+    reference: false,
   };
 }
 

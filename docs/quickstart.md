@@ -5,11 +5,12 @@ walkthrough — frame-time sources, hitch detection, fair-comparison rules,
 trainer-based checkpoints and the optional companion plugins, suite runs,
 bulk import/export — see [benchmark.md](benchmark.md).
 
-First run shows a **getting-started strip** — it confirms your game folder was
-found, then walks you through the four steps below (point at your layer →
-install the companion plugins → record or install your first scene → run your
-first benchmark) with deep-links to each one, plus an "N of M done" readout. It
-never blocks the app; dismiss it any time.
+First run shows a **getting-started strip** — a bounded startup scan looks for
+the game exe, and the strip confirms your game folder was found, then walks you
+through the four steps below (point at your layer → install the companion
+plugins → record or install your first scene → run your first benchmark) with
+deep-links to each one, plus an "N of M done" readout. It never blocks the app;
+dismiss it any time.
 
 ## 1. Install
 
@@ -32,9 +33,15 @@ Launch VIceBench and open the **App settings** tab:
 - **Target exe** — defaults per runner (`game_scarlett_master.exe` under
   VODKA, `larp.exe` under larp-more-better and LARPCity); change it if your
   build names the executable differently.
-- **GPU for VRAM readings** — auto-picks the largest-VRAM adapter when you
-  have more than one; the driver version is read from the OS (best-effort),
-  so you rarely need to type either.
+- **Your hardware** — a CPU/GPU/RAM snapshot with the driver auto-read from
+  the OS (best-effort), recorded with every run so results stay comparable
+  across machines. With more than one adapter, the largest-VRAM one is
+  auto-picked for VRAM readings (the pick itself lives under **Frame timing
+  & hitches**, collapsed by default).
+
+The **Contract check** card on the same tab probes the install folder against
+the pinned layer contracts (process name, caption marker, settings.ini
+location) — if a layer update broke something, it shows up there first.
 
 ## 3. Record your first scene
 
@@ -88,6 +95,11 @@ build, date, driver and key stats (Avg FPS, 1% low, hitch count):
   checks their last two runs and jumps to the panel.
 - **Copy Summary** — a few paste-ready lines for release notes or a
   community post.
+- **Watch** — pin a run as its scene's regression baseline; later runs of
+  that scene get a drift verdict against it in the Regression watch card,
+  so regressions read against a pinned reference instead of by feel.
+- **Share report** — export any run (or an A/B session's verdict) as a
+  shareable PNG or standalone HTML report.
 - **Import run…** / **Import folder of runs…** / **Export all as CSV…** —
   share runs with other people or pull whole batches in.
 
@@ -104,8 +116,16 @@ The **App settings → Companion plugins** card installs both for you: it
 finds the game folder (from the running game process, or VODKA's launcher
 config), shows whether each plugin is already in place, and its **Download &
 install** button fetches the latest release's `.asi` and copies it into the
-right spot — filling in the matching Paths field on the way. Launch the game
-through the layer first so the folder can be found.
+right spot — filling in the matching Paths field on the way. The same card
+installs **Kerosene** itself in one click: the pinned release is verified
+against its SHA-256 and dropped beside the layer, and both plugins are
+repointed to the layer's native mods folder so they actually load. Launch
+the game through the layer first so the folder can be found.
+
+With the plugins in place, the Scenes tab's **weapon picker** resolves any
+weapon name against a verified catalog (all 130 weapons carry their
+in-game hash), so a scene can start armed with exactly the weapon you name —
+no capture-and-hope.
 
 For the manual steps, building from source, the capture controls while
 recording, and the per-call confidence grades (test each action once
