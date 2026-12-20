@@ -157,7 +157,7 @@ pub struct CreatorSettings {
     /// The layer this was captured on. Settings map 1:1 onto the SAME layer
     /// only; a runner on a different layer is flagged, not silently handed
     /// values that layer's registry doesn't share.
-    pub runner: crate::runner::Runner,
+    pub runner: crate::runner::LayerId,
     /// Every registry setting (file + launch-only) resolved to the value in
     /// effect at capture. Launch-only settings (VODKA's Resolution) carry
     /// [`crate::run_record::NO_DEFAULT_TEXT`] — they're passed at launch, not
@@ -179,7 +179,7 @@ impl CreatorSettings {
     /// (see the struct docs). Pure: no I/O, no global state, so tests drive it
     /// directly.
     pub fn from_effective(
-        runner: crate::runner::Runner,
+        runner: crate::runner::LayerId,
         effective: crate::run_record::EffectiveSettings,
         captured_at: String,
     ) -> Self {
@@ -218,7 +218,7 @@ pub struct Macro {
     /// `None`. Doesn't change [`Self::content_hash`] (it hashes only the timed
     /// events), same rule as [`Self::creator_settings`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_on: Option<crate::runner::Runner>,
+    pub created_on: Option<crate::runner::LayerId>,
     /// Captured once via the `vicehook-plugin` companion's "Capture
     /// position" action; `None` for a scene recorded the old way, or one
     /// where the plugin wasn't running at capture time. Doesn't change
@@ -310,7 +310,7 @@ impl Macro {
     /// captured on (scenes saved before `created_on` existed still know their
     /// layer through the picture). `None` when the scene carries no layer
     /// signal at all — the caller then falls back to the active runner.
-    pub fn layer(&self) -> Option<crate::runner::Runner> {
+    pub fn layer(&self) -> Option<crate::runner::LayerId> {
         self.created_on
             .or_else(|| self.creator_settings.as_ref().map(|c| c.runner))
     }
@@ -468,7 +468,7 @@ mod tests {
         CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, sanitize_filename,
     };
     use crate::run_record::{RegistryKind, RegistrySource};
-    use crate::runner::Runner;
+    use crate::runner::LayerId;
 
     /// A scene named after a Windows reserved device name would sanitize to
     /// e.g. "CON.vmacro.json" -- a file Windows can never actually create,
@@ -741,11 +741,11 @@ mod tests {
     #[test]
     fn creator_settings_from_effective_keeps_values_and_drops_paths() {
         let cs = CreatorSettings::from_effective(
-            Runner::Vodka,
+            LayerId::VODKA,
             effective_with_paths(),
             "2026-12-19T10:00:00+00:00".to_string(),
         );
-        assert_eq!(cs.runner, Runner::Vodka);
+        assert_eq!(cs.runner, LayerId::VODKA);
         assert_eq!(cs.values.get("hdr").map(String::as_str), Some("on"));
         assert_eq!(cs.registry.kind, RegistryKind::Vendored);
         assert_eq!(cs.captured_at, "2026-12-19T10:00:00+00:00");
@@ -759,7 +759,7 @@ mod tests {
         let scene = Macro {
             name: "Beach Patrol".to_string(),
             creator_settings: Some(CreatorSettings {
-                runner: Runner::LarpMoreBetter,
+                runner: LayerId::LARP_MORE_BETTER,
                 values: BTreeMap::from([("hdr".to_string(), "on".to_string())]),
                 registry: RegistrySource {
                     kind: RegistryKind::Vendored,
@@ -776,7 +776,7 @@ mod tests {
         let cs = back
             .creator_settings
             .expect("creator settings must survive the round-trip");
-        assert_eq!(cs.runner, Runner::LarpMoreBetter);
+        assert_eq!(cs.runner, LayerId::LARP_MORE_BETTER);
         assert_eq!(cs.values.get("hdr").map(String::as_str), Some("on"));
         assert_eq!(cs.captured_at, "2026-12-19T10:00:00+00:00");
     }
@@ -818,7 +818,7 @@ mod tests {
 
         let mut with_settings = scene.clone();
         with_settings.creator_settings = Some(CreatorSettings {
-            runner: Runner::Vodka,
+            runner: LayerId::VODKA,
             values: BTreeMap::from([("hdr".to_string(), "on".to_string())]),
             registry: RegistrySource {
                 kind: RegistryKind::Vendored,
@@ -841,13 +841,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scene = Macro {
             name: "Beach Patrol".to_string(),
-            created_on: Some(Runner::LarpCity),
+            created_on: Some(LayerId::LARP_CITY),
             ..Macro::default()
         };
         scene.save(dir.path()).unwrap();
 
         let back = Macro::load(&dir.path().join("Beach_Patrol.vmacro.json")).unwrap();
-        assert_eq!(back.created_on, Some(Runner::LarpCity));
+        assert_eq!(back.created_on, Some(LayerId::LARP_CITY));
     }
 
     /// A scene with no layer signal omits `created_on` from the file (so older
@@ -875,7 +875,7 @@ mod tests {
     #[test]
     fn layer_prefers_created_on_then_falls_back_to_the_picture() {
         let picture = CreatorSettings {
-            runner: Runner::Vodka,
+            runner: LayerId::VODKA,
             values: BTreeMap::new(),
             registry: RegistrySource {
                 kind: RegistryKind::Vendored,
@@ -898,16 +898,16 @@ mod tests {
             creator_settings: Some(picture.clone()),
             ..Macro::default()
         };
-        assert_eq!(legacy.layer(), Some(Runner::Vodka));
+        assert_eq!(legacy.layer(), Some(LayerId::VODKA));
 
         // created_on wins over the picture's layer.
         let both = Macro {
             name: "Both".to_string(),
-            created_on: Some(Runner::LarpCity),
+            created_on: Some(LayerId::LARP_CITY),
             creator_settings: Some(picture),
             ..Macro::default()
         };
-        assert_eq!(both.layer(), Some(Runner::LarpCity));
+        assert_eq!(both.layer(), Some(LayerId::LARP_CITY));
     }
 
     /// The layer is metadata about where the scene was recorded, not about what
@@ -925,7 +925,7 @@ mod tests {
         let plain_hash = scene.content_hash();
 
         let mut with_layer = scene.clone();
-        with_layer.created_on = Some(Runner::Vodka);
+        with_layer.created_on = Some(LayerId::VODKA);
         assert_eq!(
             plain_hash,
             with_layer.content_hash(),

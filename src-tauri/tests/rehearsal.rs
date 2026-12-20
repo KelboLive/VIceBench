@@ -34,7 +34,7 @@ use vicebench::hardware::HardwareInfo;
 use vicebench::input_macro::{Engine, Macro, SceneState};
 use vicebench::metrics::Monitor;
 use vicebench::run_record::{RunStore, Stats};
-use vicebench::runner::Runner;
+use vicebench::runner::LayerId;
 use vicebench::settings_ini;
 use vicebench::{ab_test, kerosene_addon_plugin, vicehook_plugin};
 
@@ -137,8 +137,8 @@ fn rehearsal_app(
             config.target_exe.clone(),
             config
                 .active_runner()
-                .map(Runner::caption_marker)
-                .unwrap_or(Runner::Vodka.caption_marker()),
+                .map(LayerId::caption_marker)
+                .unwrap_or(LayerId::VODKA.caption_marker()),
         ),
         input: Engine::new(),
         hardware: HardwareInfo {
@@ -231,7 +231,7 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
     let stub_exe = build_stub();
     // The app matches the process by exe NAME, so the stub must run under
     // the configured target name — a copy, leaving the built artifact intact.
-    let stub_path = root.join(Runner::Vodka.default_target_exe());
+    let stub_path = root.join(LayerId::VODKA.default_target_exe());
     std::fs::copy(&stub_exe, &stub_path).expect("copying the stub under the target name");
     let mut stub = Command::new(&stub_path)
         .args([
@@ -256,14 +256,14 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
     // output/scenes dirs. The rest of the config stays at its shipped
     // defaults — the rehearsal should exercise the real config shape.
     let mut config = AppConfig {
-        runner: Some(Runner::Vodka),
+        runner: Some(LayerId::VODKA),
         layer_roots: std::collections::BTreeMap::from([(
-            Runner::Vodka.descriptor().id.to_string(),
+            LayerId::VODKA.descriptor().id.to_string(),
             vodka_root.clone(),
         )]),
         vicehook_plugin_dir: Some(plugin_dir.clone()),
         kerosene_addon_dir: Some(addon_dir.clone()),
-        target_exe: Runner::Vodka.default_target_exe().to_string(),
+        target_exe: LayerId::VODKA.default_target_exe().to_string(),
         benchmark_duration_s: 3.0,
         pre_roll_s: 0.0,
         checkpoint_settle_s: 0.0,
@@ -287,7 +287,7 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
         "the settings path must come from the launcher config's dataDir"
     );
     let settings_values =
-        settings_ini::load(Runner::Vodka, &settings_path).expect("loading the fake settings.ini");
+        settings_ini::load(LayerId::VODKA, &settings_path).expect("loading the fake settings.ini");
 
     let mut app = rehearsal_app(config, settings_values, Some(settings_path));
 
@@ -370,7 +370,7 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
     let record = app.last_finished_run.clone().expect("a finished run");
 
     assert_eq!(record.scene_name, "Rehearsal Drive");
-    assert_eq!(record.runner, Some(Runner::Vodka));
+    assert_eq!(record.runner, Some(LayerId::VODKA));
     assert_eq!(
         record.frame_source,
         Some(vicebench::metrics::FrameSourceKind::WindowCaption)
@@ -520,7 +520,7 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
 fn the_stub_self_terminates_on_its_duration() {
     let tmp = TempDir::new().expect("creating the temp dir");
     let stub_exe = build_stub();
-    let stub_path = tmp.path().join(Runner::Vodka.default_target_exe());
+    let stub_path = tmp.path().join(LayerId::VODKA.default_target_exe());
     std::fs::copy(&stub_exe, &stub_path).expect("copying the stub");
 
     let started = Instant::now();

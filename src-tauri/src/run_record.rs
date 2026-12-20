@@ -273,7 +273,7 @@ pub struct RunRecord {
     /// so `target_exe` can't tell them apart). `#[serde(default)]` so older
     /// run.json files (saved before this field existed) still load as `None`.
     #[serde(default)]
-    pub runner: Option<crate::runner::Runner>,
+    pub runner: Option<crate::runner::LayerId>,
     pub started_at: String,
     pub duration_s: f64,
     /// Where the frame-time numbers came from. `None` when no frame-time
@@ -545,7 +545,7 @@ impl RunStore {
                     r.scene_requires_mods.join("; "),
                     r.scene_macro_hash.clone(),
                     // The descriptor's slug, which is the serde wire token
-                    // (Runner is `#[serde(rename_all = "lowercase")]`) and is
+                    // (LayerId is `#[serde(rename_all = "lowercase")]`) and is
                     // pinned against serde's real output by
                     // `runner::tests::descriptor_ids_match_the_serde_wire_tokens`
                     // — so the CSV matches what run.json stores.
@@ -760,7 +760,7 @@ mod tests {
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
     use crate::metrics::{FrameSourceKind, Snapshot};
-    use crate::runner::Runner;
+    use crate::runner::LayerId;
 
     /// A snapshot with only the fields `Stats::compute` reads set to known
     /// values, so the arithmetic is easy to check by hand. VRAM is valid by
@@ -789,7 +789,7 @@ mod tests {
             scene_starting_checkpoint: "Downtown bookmark".to_string(),
             scene_requires_mods: vec!["Kerosene".to_string()],
             scene_macro_hash: "9f2c7ab1d3e54068a1c9de7f0b2a4c6d".to_string(),
-            runner: Some(Runner::Vodka),
+            runner: Some(LayerId::VODKA),
             started_at: "2026-12-16T19:30:45-05:00".to_string(),
             duration_s: 78.4,
             frame_source: Some(FrameSourceKind::PresentMon),
@@ -875,7 +875,7 @@ mod tests {
 
         let back: RunRecord = serde_json::from_str(&json).unwrap();
         assert_eq!(back.id, record.id);
-        assert_eq!(back.runner, Some(Runner::Vodka));
+        assert_eq!(back.runner, Some(LayerId::VODKA));
         assert_eq!(back.scene_macro_hash, record.scene_macro_hash);
         assert_eq!(back.driver_version, record.driver_version);
         assert_eq!(back.stats.avg_fps, record.stats.avg_fps);

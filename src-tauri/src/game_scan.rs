@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::app_config::AppConfig;
-use crate::runner::{Runner, contracts};
+use crate::runner::{LayerId, contracts};
 
 /// The source label for a hit that IS the layer root: the two larp layers map
 /// the title in-process into `larp.exe`, whose `bin\` copy is the layer's own
@@ -49,20 +49,26 @@ pub struct GameHit {
 /// browsing is the last resort.
 pub fn scan(config: &AppConfig) -> Option<GameHit> {
     let runner = config.active_runner()?;
-    match runner {
-        Runner::Vodka => scan_vodka(config),
-        Runner::LarpMoreBetter | Runner::LarpCity => {
-            let root = config.root_for(runner)?;
-            let exe = root.join(contracts::BIN_DIR).join(contracts::LARP_EXE);
-            if exe.is_file() {
-                return Some(GameHit {
-                    exe_path: exe,
-                    game_dir: root.to_path_buf(),
-                    source: SOURCE_LAYER_ROOT,
-                });
-            }
-            None
+    let descriptor = runner.descriptor();
+    // A layer that launches through its own script (both larp layers) maps
+    // the title in-process into its own `bin\` executable — the root
+    // marker IS the game, so no separate search is needed. A layer that
+    // launches through its own launcher executable (VODKA) runs the title
+    // as a distinct process the launcher's own config points at, which
+    // needs the deeper scan below.
+    if descriptor.launch.script.is_some() {
+        let root = config.root_for(runner)?;
+        let exe = root.join(contracts::BIN_DIR).join(descriptor.target_exe);
+        if exe.is_file() {
+            return Some(GameHit {
+                exe_path: exe,
+                game_dir: root.to_path_buf(),
+                source: SOURCE_LAYER_ROOT,
+            });
         }
+        None
+    } else {
+        scan_vodka(config)
     }
 }
 
@@ -71,7 +77,7 @@ pub fn scan(config: &AppConfig) -> Option<GameHit> {
 /// itself, its parent, and its immediate subfolders (the layer is often
 /// nested one level inside the game folder). Bounded to those three spots —
 /// no full-drive walk.
-pub fn scan_layer_root(runner: Runner, game_dir: &Path) -> Option<PathBuf> {
+pub fn scan_layer_root(runner: LayerId, game_dir: &Path) -> Option<PathBuf> {
     let mut candidates = vec![game_dir.to_path_buf()];
     if let Some(parent) = game_dir.parent() {
         candidates.push(parent.to_path_buf());
@@ -104,7 +110,7 @@ pub fn startup_scan(config: &mut AppConfig) -> Option<GameHit> {
     if hit.source == SOURCE_LAYER_ROOT {
         return Some(hit);
     }
-    for runner in Runner::ALL {
+    for runner in LayerId::ALL {
         if config.root_for(runner).is_none()
             && let Some(root) = scan_layer_root(runner, &hit.game_dir)
         {
@@ -117,7 +123,7 @@ pub fn startup_scan(config: &mut AppConfig) -> Option<GameHit> {
 fn scan_vodka(config: &AppConfig) -> Option<GameHit> {
     let exe_name = contracts::VODKA_TARGET_EXE;
     // 1. The launcher's own record of where the title lives.
-    if let Some(root) = config.root_for(Runner::Vodka) {
+    if let Some(root) = config.root_for(LayerId::VODKA) {
         let launcher_config = root.join(contracts::LAUNCHER_CONFIG_JSON);
         if let Some(cfg) = crate::config_snapshot::read(&launcher_config)
             && let Some(game_dir) = cfg.game_dir
@@ -165,7 +171,7 @@ fn scan_vodka(config: &AppConfig) -> Option<GameHit> {
 /// machine with more than one resolves the same way [`AppConfig::active_runner`]
 /// does).
 fn configured_roots(config: &AppConfig) -> impl Iterator<Item = &'_ Path> {
-    Runner::ALL
+    LayerId::ALL
         .into_iter()
         .filter_map(move |runner| config.root_for(runner))
 }
@@ -264,7 +270,7 @@ mod tests {
         write(&game.join("VODKA").join("vodka.exe"), "");
         write(&game.join("VODKA").join("launcher-config.json"), "{}");
 
-        let config = AppConfig::default().with_root(Runner::Vodka, game.join("VODKA"));
+        let config = AppConfig::default().with_root(LayerId::VODKA, game.join("VODKA"));
 
         let hit = scan(&config).unwrap();
         assert_eq!(hit.exe_path, game.join("game_scarlett_master.exe"));
@@ -288,7 +294,7 @@ mod tests {
             ),
         );
 
-        let config = AppConfig::default().with_root(Runner::Vodka, layer);
+        let config = AppConfig::default().with_root(LayerId::VODKA, layer);
 
         let hit = scan(&config).unwrap();
         assert_eq!(hit.exe_path, game.join("game_scarlett_master.exe"));
@@ -303,7 +309,7 @@ mod tests {
         write(&dir.path().join("vodka.exe"), "");
         write(&dir.path().join("launcher-config.json"), "{}");
 
-        let config = AppConfig::default().with_root(Runner::Vodka, dir.path().to_path_buf());
+        let config = AppConfig::default().with_root(LayerId::VODKA, dir.path().to_path_buf());
 
         let hit = scan(&config).unwrap();
         assert_eq!(hit.exe_path, dir.path().join("game_scarlett_master.exe"));
@@ -317,7 +323,7 @@ mod tests {
         let dir = TempDir::new("larp");
         write(&dir.path().join("bin").join("larp.exe"), "");
 
-        let config = AppConfig::default().with_root(Runner::LarpCity, dir.path().to_path_buf());
+        let config = AppConfig::default().with_root(LayerId::LARP_CITY, dir.path().to_path_buf());
 
         let hit = scan(&config).unwrap();
         assert_eq!(hit.exe_path, dir.path().join("bin").join("larp.exe"));
@@ -332,7 +338,7 @@ mod tests {
         write(&dir.path().join("vodka.exe"), "");
         write(&dir.path().join("launcher-config.json"), "{}");
 
-        let config = AppConfig::default().with_root(Runner::Vodka, dir.path().to_path_buf());
+        let config = AppConfig::default().with_root(LayerId::VODKA, dir.path().to_path_buf());
 
         assert!(scan(&config).is_none());
     }
@@ -347,7 +353,7 @@ mod tests {
         write(&game.join("VODKA").join("vodka.exe"), "");
         write(&game.join("VODKA").join("launcher-config.json"), "{}");
 
-        let found = scan_layer_root(Runner::Vodka, &game).unwrap();
+        let found = scan_layer_root(LayerId::VODKA, &game).unwrap();
         assert_eq!(found, game.join("VODKA"));
     }
 
@@ -365,12 +371,12 @@ mod tests {
         // probe), but larp-more-better's is not — the broader scan must find
         // nothing for it here (no larp layer in the neighbourhood) and leave
         // it unset.
-        let mut config = AppConfig::default().with_root(Runner::Vodka, game.join("VODKA"));
+        let mut config = AppConfig::default().with_root(LayerId::VODKA, game.join("VODKA"));
 
         let hit = startup_scan(&mut config).unwrap();
         assert_eq!(hit.source, "layer folder");
-        assert!(config.root_for(Runner::LarpMoreBetter).is_none());
-        assert!(config.root_for(Runner::LarpCity).is_none());
+        assert!(config.root_for(LayerId::LARP_MORE_BETTER).is_none());
+        assert!(config.root_for(LayerId::LARP_CITY).is_none());
     }
 
     /// A larp hit is the layer root itself — the broader scan must not run on
@@ -380,11 +386,12 @@ mod tests {
         let dir = TempDir::new("larp-startup");
         write(&dir.path().join("bin").join("larp.exe"), "");
 
-        let mut config = AppConfig::default().with_root(Runner::LarpCity, dir.path().to_path_buf());
+        let mut config =
+            AppConfig::default().with_root(LayerId::LARP_CITY, dir.path().to_path_buf());
 
         let hit = startup_scan(&mut config).unwrap();
         assert_eq!(hit.source, "layer root");
         // Nothing was written into the config beyond the root already set.
-        assert!(config.root_for(Runner::Vodka).is_none());
+        assert!(config.root_for(LayerId::VODKA).is_none());
     }
 }

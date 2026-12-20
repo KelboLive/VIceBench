@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use crate::{
-    runner::{Runner, contracts},
+    runner::{LayerId, contracts},
     settings_ini::{self, Values},
 };
 
@@ -60,7 +60,7 @@ pub fn marker_path(ini: &Path) -> PathBuf {
 /// swap began; that is what makes recovery unambiguous (see [`restore`]). If
 /// applying the picture fails, the swap is undone here; if the undo itself
 /// fails, the marker stays and the next startup's recovery finishes the job.
-pub fn begin_swap(runner: Runner, ini: &Path, values: &Values) -> Result<()> {
+pub fn begin_swap(runner: LayerId, ini: &Path, values: &Values) -> Result<()> {
     let marker = marker_path(ini);
     if marker.exists() {
         bail!(
@@ -151,18 +151,25 @@ fn restore(ini: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Builds the `-DataRoot` copy for a larp-more-better run: copies the
-/// runner's `data\` folder into `<dest>\data\` and applies the creator's
-/// picture into the copy's `settings.ini`, returning that file's path. The
-/// runner's install is never touched — the run launches with `-DataRoot
-/// <dest>`, and the game's saves and settings writes land in the copy, which
-/// is thrown away afterwards.
+/// Builds the `-DataRoot` copy for a run under a layer whose
+/// [`LaunchSpec::data_root`](crate::runner::LaunchSpec::data_root) is set
+/// (larp-more-better today): copies the runner's `data\` folder into
+/// `<dest>\data\` and applies the creator's picture into the copy's
+/// `settings.ini`, returning that file's path. The runner's install is
+/// never touched — the run launches with `-DataRoot <dest>`, and the
+/// game's saves and settings writes land in the copy, which is thrown away
+/// afterwards.
 ///
 /// A runner with no `data\` yet (a fresh install the game has never run)
 /// gets the placeholder title directory, matching what
-/// [`Runner::resolve_settings_ini`] falls back to; a leftover `<dest>\data`
+/// [`LayerId::resolve_settings_ini`] falls back to; a leftover `<dest>\data`
 /// from an earlier interrupted run is replaced with a fresh copy.
-pub fn prepare_data_root_copy(runner_root: &Path, dest: &Path, values: &Values) -> Result<PathBuf> {
+pub fn prepare_data_root_copy(
+    runner: LayerId,
+    runner_root: &Path,
+    dest: &Path,
+    values: &Values,
+) -> Result<PathBuf> {
     let src = runner_root.join(contracts::DATA_DIR);
     let dst = dest.join(contracts::DATA_DIR);
     if dst.exists() {
@@ -176,10 +183,10 @@ pub fn prepare_data_root_copy(runner_root: &Path, dest: &Path, values: &Values) 
             .with_context(|| format!("creating placeholder title dir under {}", dst.display()))?;
     }
 
-    let ini = Runner::LarpMoreBetter
+    let ini = runner
         .resolve_settings_ini(dest)
         .with_context(|| format!("resolving the settings.ini under {}", dest.display()))?;
-    settings_ini::apply_creator(Runner::LarpMoreBetter, &ini, values)?;
+    settings_ini::apply_creator(runner, &ini, values)?;
     Ok(ini)
 }
 
@@ -241,7 +248,7 @@ mod tests {
         let ini = dir.path().join("settings.ini");
         std::fs::write(&ini, "hdr=off\r\n").unwrap();
 
-        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+        begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap();
 
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=on\r\n");
         assert_eq!(
@@ -264,7 +271,7 @@ mod tests {
             .join("7952987A")
             .join("settings.ini");
 
-        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+        begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap();
 
         assert!(ini.is_file());
         assert!(marker_path(&ini).exists());
@@ -281,7 +288,7 @@ mod tests {
         let ini = dir.path().join("settings.ini");
         std::fs::write(&ini, "hdr=off\r\n").unwrap();
 
-        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+        begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap();
         end_swap(&ini).unwrap();
 
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
@@ -309,7 +316,7 @@ mod tests {
 
         // begin_swap ran, then the app died before end_swap: the marker is
         // in flight with the creator's picture on the real path.
-        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+        begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap();
 
         assert!(recover_pending_swap(&ini).unwrap());
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
@@ -333,9 +340,9 @@ mod tests {
         let ini = dir.path().join("settings.ini");
         std::fs::write(&ini, "hdr=off\r\n").unwrap();
 
-        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+        begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap();
 
-        let err = begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap_err();
+        let err = begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap_err();
         assert!(
             err.to_string().contains("already in progress"),
             "expected the pending-swap refusal, got: {err:#}"
@@ -350,7 +357,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ini = dir.path().join("settings.ini"); // never created
 
-        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+        begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap();
         assert!(ini.is_file());
         assert!(
             !backup_path(&ini).exists(),
@@ -367,7 +374,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ini = dir.path().join("settings.ini"); // never created
 
-        begin_swap(Runner::Vodka, &ini, &creator_values()).unwrap();
+        begin_swap(LayerId::VODKA, &ini, &creator_values()).unwrap();
 
         assert!(recover_pending_swap(&ini).unwrap());
         assert!(!ini.exists());
@@ -384,7 +391,9 @@ mod tests {
         std::fs::write(title.join("saves").join("slot1.bin"), "save").unwrap();
 
         let dest = dir.path().join("dataroot");
-        let ini = prepare_data_root_copy(&root, &dest, &creator_values()).unwrap();
+        let ini =
+            prepare_data_root_copy(LayerId::LARP_MORE_BETTER, &root, &dest, &creator_values())
+                .unwrap();
 
         assert_eq!(ini, dest.join("data").join("abcd1234").join("settings.ini"));
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=on\r\n");
@@ -411,7 +420,9 @@ mod tests {
         let root = dir.path().join("install"); // fresh install, no data\ yet
         let dest = dir.path().join("dataroot");
 
-        let ini = prepare_data_root_copy(&root, &dest, &creator_values()).unwrap();
+        let ini =
+            prepare_data_root_copy(LayerId::LARP_MORE_BETTER, &root, &dest, &creator_values())
+                .unwrap();
 
         assert_eq!(ini, dest.join("data").join("00000000").join("settings.ini"));
         assert_eq!(
@@ -442,7 +453,8 @@ mod tests {
         std::os::unix::fs::symlink(&title, title.join("loop")).unwrap();
 
         let dest = dir.path().join("dataroot");
-        let result = prepare_data_root_copy(&root, &dest, &creator_values());
+        let result =
+            prepare_data_root_copy(LayerId::LARP_MORE_BETTER, &root, &dest, &creator_values());
         assert!(
             result.is_err(),
             "a symlink loop must fail cleanly, not hang or panic"
@@ -487,7 +499,9 @@ mod tests {
         std::fs::write(stale.join("settings.ini"), "hdr=stale\r\n").unwrap();
         std::fs::write(stale.join("stray.txt"), "leftover").unwrap();
 
-        let ini = prepare_data_root_copy(&root, &dest, &creator_values()).unwrap();
+        let ini =
+            prepare_data_root_copy(LayerId::LARP_MORE_BETTER, &root, &dest, &creator_values())
+                .unwrap();
 
         assert_eq!(ini, dest.join("data").join("abcd1234").join("settings.ini"));
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=on\r\n");

@@ -214,7 +214,7 @@ pub struct Monitor {
     vram: Option<VramMonitor>,
     /// The live-stats marker of the layer in effect, so the caption
     /// parser knows which suffix to look for (see
-    /// [`crate::Runner::caption_marker`]).
+    /// [`crate::LayerId::caption_marker`]).
     caption_marker: String,
     frame_source: Option<FrameSource>,
     presentmon_exe: Option<std::path::PathBuf>,

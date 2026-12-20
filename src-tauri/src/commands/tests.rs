@@ -454,7 +454,7 @@ fn save_scene_releases_the_lock_during_the_settings_capture() {
     {
         let mut guard = app.lock().unwrap();
         guard.config.scenes_dir = scenes_dir.path().to_path_buf();
-        guard.config.runner = Some(crate::runner::Runner::Vodka);
+        guard.config.runner = Some(crate::runner::LayerId::VODKA);
         guard.config.settings_ini_override = Some(ini_path.clone());
         guard.refresh_scenes();
         guard.pending_macro = Some(crate::input_macro::Macro {
@@ -915,7 +915,7 @@ fn refresh_hardware_does_not_overwrite_a_manual_driver_label() {
 #[test]
 fn discard_registry_update_clears_the_cached_pending_check() {
     let app = hermetic_app();
-    let runner = crate::runner::Runner::LarpMoreBetter;
+    let runner = crate::runner::LayerId::LARP_MORE_BETTER;
     app.lock().unwrap().config.runner = Some(runner);
 
     crate::registry_update::cache_pending_check(
@@ -1415,7 +1415,7 @@ fn save_settings_releases_the_lock_during_the_ini_write() {
 
     {
         let mut guard = app.lock().unwrap();
-        guard.config.runner = Some(crate::runner::Runner::Vodka);
+        guard.config.runner = Some(crate::runner::LayerId::VODKA);
         guard.settings_path = Some(ini_path);
         // `hdr` is a valid Vodka key and non-default, so it applies on save.
         guard

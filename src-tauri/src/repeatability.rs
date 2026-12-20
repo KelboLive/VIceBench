@@ -203,7 +203,7 @@ mod tests {
     use crate::hardware::HardwareInfo;
     use crate::metrics::FrameSourceKind;
     use crate::run_record::{RunRecord, Stats};
-    use crate::runner::Runner;
+    use crate::runner::LayerId;
 
     /// Small tolerance: the expected values are computed with the identical
     /// double arithmetic, so this only absorbs literal round-tripping.
@@ -242,7 +242,7 @@ mod tests {
             scene_starting_checkpoint: String::new(),
             scene_requires_mods: Vec::new(),
             scene_macro_hash: hash.to_string(),
-            runner: Some(Runner::Vodka),
+            runner: Some(LayerId::VODKA),
             started_at: "2026-12-18T12:00:00-05:00".to_string(),
             duration_s: 60.0,
             frame_source: Some(FrameSourceKind::PresentMon),

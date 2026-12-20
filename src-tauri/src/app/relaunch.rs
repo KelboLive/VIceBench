@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     input_macro::{CreatorSettings, Macro},
     run_record::EffectiveSettings,
-    runner::Runner,
+    runner::LayerId,
     settings_apply, settings_ini,
 };
 
@@ -43,7 +43,7 @@ pub enum RelaunchTransition {
     /// `WaitGameClose` → apply the creator's picture (if any) and relaunch.
     Relaunch {
         scene: Macro,
-        runner: Runner,
+        runner: LayerId,
         root: PathBuf,
         creator: Option<CreatorSettings>,
         /// Whether the process watcher must be pointed at this layer's exe +
@@ -95,7 +95,7 @@ pub enum RelaunchOutcome {
 /// One layer whose settings.ini [`super::App::take_swap_recovery_sites`]
 /// decided needs checking for a crash-interrupted swap marker.
 pub struct SwapRecoverySite {
-    pub runner: Runner,
+    pub runner: LayerId,
     pub ini: PathBuf,
 }
 
@@ -103,7 +103,7 @@ pub struct SwapRecoverySite {
 /// marker was in flight and has been restored, `Ok(false)` means there was
 /// nothing to do, matching [`settings_apply::recover_pending_swap`].
 pub struct SwapRecoveryResult {
-    pub runner: Runner,
+    pub runner: LayerId,
     pub outcome: Result<bool, String>,
 }
 
@@ -169,7 +169,7 @@ pub fn apply_relaunch_transition(transition: RelaunchTransition) -> RelaunchOutc
 
 fn apply_relaunch(
     scene: Macro,
-    runner: Runner,
+    runner: LayerId,
     root: PathBuf,
     creator: Option<CreatorSettings>,
     watcher_switch: bool,
@@ -234,37 +234,33 @@ fn apply_relaunch(
 /// the error. UNLOCKED — takes the override explicitly rather than reading
 /// `App.config` (its caller has no `&App` to read from).
 fn apply_creator_picture(
-    runner: Runner,
+    runner: LayerId,
     root: &Path,
     creator: &CreatorSettings,
     settings_ini_override: Option<&Path>,
 ) -> anyhow::Result<(PathBuf, Option<PathBuf>)> {
-    match runner {
-        Runner::LarpMoreBetter => {
-            let dest = crate::launch::data_root_dest();
-            match settings_apply::prepare_data_root_copy(root, &dest, &creator.values) {
-                Ok(ini) => Ok((ini, Some(dest))),
-                Err(e) => {
-                    let _ = std::fs::remove_dir_all(&dest);
-                    Err(e)
-                }
+    if runner.descriptor().launch.data_root {
+        let dest = crate::launch::data_root_dest();
+        match settings_apply::prepare_data_root_copy(runner, root, &dest, &creator.values) {
+            Ok(ini) => Ok((ini, Some(dest))),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dest);
+                Err(e)
             }
         }
-        Runner::Vodka | Runner::LarpCity => {
-            // The override is a global pointer, so it wins when set.
-            // Otherwise resolve the *scene layer's* own settings.ini — not
-            // the active layer's — so the picture lands in the layer the run
-            // actually launches (same resolution `CompleteStart` captures
-            // from).
-            let ini = settings_ini_override
-                .map(Path::to_path_buf)
-                .or_else(|| runner.resolve_settings_ini(root));
-            let Some(ini) = ini else {
-                anyhow::bail!("couldn't resolve {}'s settings.ini", runner.display_name());
-            };
-            settings_apply::begin_swap(runner, &ini, &creator.values)?;
-            Ok((ini, None))
-        }
+    } else {
+        // The override is a global pointer, so it wins when set. Otherwise
+        // resolve the *scene layer's* own settings.ini — not the active
+        // layer's — so the picture lands in the layer the run actually
+        // launches (same resolution `CompleteStart` captures from).
+        let ini = settings_ini_override
+            .map(Path::to_path_buf)
+            .or_else(|| runner.resolve_settings_ini(root));
+        let Some(ini) = ini else {
+            anyhow::bail!("couldn't resolve {}'s settings.ini", runner.display_name());
+        };
+        settings_apply::begin_swap(runner, &ini, &creator.values)?;
+        Ok((ini, None))
     }
 }
 
@@ -275,18 +271,13 @@ fn apply_creator_picture(
 /// is what reaches the user (the message slot is one-shot; see
 /// `App::commit_relaunch_outcome`'s doc comment), and a swap that somehow
 /// can't be undone is still covered by the startup crash recovery.
-fn undo_applied_picture(runner: Runner, applied_ini: Option<&Path>, data_root: Option<&Path>) {
-    match runner {
-        Runner::LarpMoreBetter => {
-            if let Some(dest) = data_root {
-                let _ = std::fs::remove_dir_all(dest);
-            }
+fn undo_applied_picture(runner: LayerId, applied_ini: Option<&Path>, data_root: Option<&Path>) {
+    if runner.descriptor().launch.data_root {
+        if let Some(dest) = data_root {
+            let _ = std::fs::remove_dir_all(dest);
         }
-        Runner::Vodka | Runner::LarpCity => {
-            if let Some(ini) = applied_ini {
-                let _ = settings_apply::end_swap(ini);
-            }
-        }
+    } else if let Some(ini) = applied_ini {
+        let _ = settings_apply::end_swap(ini);
     }
 }
 
@@ -297,32 +288,27 @@ fn undo_applied_picture(runner: Runner, applied_ini: Option<&Path>, data_root: O
 /// to notify; best-effort either way, since the startup crash recovery is the
 /// backstop for the settings half.
 fn restore_layer_run(pending: &PendingCreatorRun) -> Option<(String, MessageKind)> {
-    match pending.runner {
-        Runner::LarpMoreBetter => {
-            if let Some(dest) = &pending.data_root
-                && let Err(e) = std::fs::remove_dir_all(dest)
-            {
-                return Some((
-                    format!(
-                        "Couldn't remove the temporary settings copy {}: {e:#}",
-                        dest.display()
-                    ),
-                    MessageKind::Warn,
-                ));
-            }
+    if pending.runner.descriptor().launch.data_root {
+        if let Some(dest) = &pending.data_root
+            && let Err(e) = std::fs::remove_dir_all(dest)
+        {
+            return Some((
+                format!(
+                    "Couldn't remove the temporary settings copy {}: {e:#}",
+                    dest.display()
+                ),
+                MessageKind::Warn,
+            ));
         }
-        Runner::Vodka | Runner::LarpCity => {
-            if let Some(ini) = &pending.applied_ini
-                && let Err(e) = settings_apply::end_swap(ini)
-            {
-                return Some((
-                    format!(
-                        "Couldn't restore your settings.ini after the run: {e:#} — restart ViceBench so crash recovery runs."
-                    ),
-                    MessageKind::Error,
-                ));
-            }
-        }
+    } else if let Some(ini) = &pending.applied_ini
+        && let Err(e) = settings_apply::end_swap(ini)
+    {
+        return Some((
+            format!(
+                "Couldn't restore your settings.ini after the run: {e:#} — restart ViceBench so crash recovery runs."
+            ),
+            MessageKind::Error,
+        ));
     }
     None
 }

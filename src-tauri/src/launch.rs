@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 
-use crate::runner::{Runner, contracts};
+use crate::runner::{LayerId, contracts};
 
 /// One detached launch invocation: the executable, its arguments, and the
 /// working folder. Kept as plain data so tests pin exactly what each layer
@@ -37,7 +37,7 @@ pub struct LaunchCommand {
 /// without `-DataRoot` reads the install's own `data\` — which is what a
 /// scene-dictated run with no settings picture uses.
 pub fn launch_command(
-    runner: Runner,
+    runner: LayerId,
     root: &Path,
     data_root: Option<&Path>,
 ) -> Result<LaunchCommand> {
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn vodka_launches_its_launcher_with_play() {
         let root = Path::new(r"D:\VODKA");
-        let cmd = launch_command(Runner::Vodka, root, None).unwrap();
+        let cmd = launch_command(LayerId::VODKA, root, None).unwrap();
         assert_eq!(cmd.program, root.join("larp-launcher.exe"));
         assert_eq!(cmd.args, ["--play"]);
         assert_eq!(cmd.cwd.as_deref(), Some(root));
@@ -252,7 +252,7 @@ mod tests {
     fn larp_more_better_passes_the_dataroot_copy_to_launch_ps1() {
         let root = Path::new(r"C:\lmb");
         let copy = Path::new(r"C:\Temp\dataroot");
-        let cmd = launch_command(Runner::LarpMoreBetter, root, Some(copy)).unwrap();
+        let cmd = launch_command(LayerId::LARP_MORE_BETTER, root, Some(copy)).unwrap();
         assert_eq!(cmd.program, PathBuf::from("powershell.exe"));
         assert_eq!(
             cmd.args,
@@ -275,7 +275,7 @@ mod tests {
         // own launcher does: `launch.ps1` without `-DataRoot`, reading the
         // install's own `data\`.
         let root = Path::new(r"C:\lmb");
-        let cmd = launch_command(Runner::LarpMoreBetter, root, None).unwrap();
+        let cmd = launch_command(LayerId::LARP_MORE_BETTER, root, None).unwrap();
         assert_eq!(cmd.program, PathBuf::from("powershell.exe"));
         assert_eq!(
             cmd.args,
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn larp_city_launches_its_own_launch_ps1() {
         let root = Path::new(r"C:\LARPCity");
-        let cmd = launch_command(Runner::LarpCity, root, None).unwrap();
+        let cmd = launch_command(LayerId::LARP_CITY, root, None).unwrap();
         assert_eq!(cmd.program, PathBuf::from("powershell.exe"));
         assert_eq!(
             cmd.args,

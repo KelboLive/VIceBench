@@ -13,7 +13,7 @@ use crate::{
         HudTileId,
     },
     metrics,
-    runner::Runner,
+    runner::LayerId,
 };
 
 /// Everything persisted between launches, stored as plain JSON next to
@@ -26,15 +26,15 @@ pub struct AppConfig {
     /// for auto-detect (whichever layer's install folder is found first
     /// wins, VODKA checked first). A manual pick always wins and is
     /// remembered until cleared back to auto-detect.
-    pub runner: Option<Runner>,
+    pub runner: Option<LayerId>,
     /// Each layer's install folder, keyed by its descriptor id
-    /// ([`Runner::descriptor`]'s `id` — `"vodka"`, `"larpmorebetter"`,
+    /// ([`LayerId::descriptor`]'s `id` — `"vodka"`, `"larpmorebetter"`,
     /// `"larpcity"`; pinned against serde by
     /// `runner::tests::descriptor_ids_match_the_serde_wire_tokens`). A
     /// missing key means that layer's folder is unknown. Used only to
     /// auto-fill the settings below; everything remains editable
     /// independently. Each absent entry is auto-detected on every launch
-    /// (see [`Runner::autodetect_root`]) — picking one by hand always wins
+    /// (see [`LayerId::autodetect_root`]) — picking one by hand always wins
     /// and stops the guessing; clearing it again just means it'll be
     /// re-guessed next launch rather than staying unset.
     ///
@@ -320,7 +320,7 @@ impl AppConfig {
         // Each layer's folder is re-guessed while unset, so a deliberate
         // "none of the above" from the person always wins until the next
         // launch tries again.
-        for runner in Runner::ALL {
+        for runner in LayerId::ALL {
             let id = runner.descriptor().id;
             if !config.layer_roots.contains_key(id)
                 && let Some(root) = runner.autodetect_root()
@@ -339,17 +339,17 @@ impl AppConfig {
     /// checked first, so a machine with more than one keeps benchmarking
     /// VODKA until the person switches. `None` when no layer is installed
     /// (or picked) yet.
-    pub fn active_runner(&self) -> Option<Runner> {
+    pub fn active_runner(&self) -> Option<LayerId> {
         if let Some(runner) = self.runner {
             return Some(runner);
         }
-        if let Some(runner) = Runner::ALL
+        if let Some(runner) = LayerId::ALL
             .into_iter()
             .find(|runner| self.layer_roots.contains_key(runner.descriptor().id))
         {
             return Some(runner);
         }
-        Runner::ALL
+        LayerId::ALL
             .into_iter()
             .find(|runner| runner.autodetect_root().is_some())
     }
@@ -365,7 +365,7 @@ impl AppConfig {
     /// which layer is in effect. A scene dictates its own layer (see
     /// [`crate::input_macro::Macro::layer`]), so Start resolves the scene's
     /// layer's folder here rather than [`Self::active_root`].
-    pub fn root_for(&self, runner: Runner) -> Option<&std::path::Path> {
+    pub fn root_for(&self, runner: LayerId) -> Option<&std::path::Path> {
         self.layer_roots
             .get(runner.descriptor().id)
             .map(PathBuf::as_path)
@@ -374,7 +374,7 @@ impl AppConfig {
     /// Points a layer's install folder at `root`. Used when auto-detection
     /// finds a layer's folder at run time (see `App::start_benchmark`), so the
     /// find sticks instead of being re-probed on every start.
-    pub fn set_root(&mut self, runner: Runner, root: PathBuf) {
+    pub fn set_root(&mut self, runner: LayerId, root: PathBuf) {
         self.layer_roots
             .insert(runner.descriptor().id.to_string(), root);
     }
@@ -384,7 +384,7 @@ impl AppConfig {
     /// of the struct-literal `AppConfig { vodka_root: Some(root), .. }` shape
     /// the three separate fields used to allow.
     #[cfg(test)]
-    pub(crate) fn with_root(mut self, runner: Runner, root: PathBuf) -> Self {
+    pub(crate) fn with_root(mut self, runner: LayerId, root: PathBuf) -> Self {
         self.set_root(runner, root);
         self
     }
@@ -406,7 +406,7 @@ impl AppConfig {
     /// typed by hand is never overwritten by a switch.
     pub fn sync_target_exe_to_runner(&mut self) {
         if let Some(runner) = self.active_runner()
-            && Runner::ALL
+            && LayerId::ALL
                 .iter()
                 .any(|r| self.target_exe == r.default_target_exe())
         {
@@ -520,7 +520,7 @@ impl AppConfig {
     /// Resolves `settings.ini`'s path: the explicit override if set,
     /// otherwise derived from the layer in effect's install folder (VODKA
     /// via its `launcher-config.json`'s own `dataDir`; larp-more-better and
-    /// LARPCity via their `data` folder — see [`Runner::resolve_settings_ini`]).
+    /// LARPCity via their `data` folder — see [`LayerId::resolve_settings_ini`]).
     pub fn resolve_settings_ini_path(&self) -> Option<PathBuf> {
         if let Some(p) = &self.settings_ini_override {
             return Some(p.clone());
@@ -699,15 +699,15 @@ mod tests {
         let (config, warning) = AppConfig::load_from(&path);
         assert!(warning.is_none(), "a legacy-shaped file is not corrupt");
         assert_eq!(
-            config.root_for(Runner::Vodka),
+            config.root_for(LayerId::VODKA),
             Some(std::path::Path::new("C:\\VODKA"))
         );
         assert_eq!(
-            config.root_for(Runner::LarpMoreBetter),
+            config.root_for(LayerId::LARP_MORE_BETTER),
             Some(std::path::Path::new("C:\\lmb"))
         );
         assert_eq!(
-            config.root_for(Runner::LarpCity),
+            config.root_for(LayerId::LARP_CITY),
             Some(std::path::Path::new("C:\\Larp"))
         );
     }
@@ -730,7 +730,7 @@ mod tests {
 
         let (config, _warning) = AppConfig::load_from(&path);
         assert_eq!(
-            config.root_for(Runner::Vodka),
+            config.root_for(LayerId::VODKA),
             Some(std::path::Path::new("C:\\RealVODKA"))
         );
     }
@@ -744,11 +744,11 @@ mod tests {
         let path = dir.path().join("vicebench-config.json");
 
         let mut config = AppConfig {
-            runner: Some(Runner::LarpCity),
+            runner: Some(LayerId::LARP_CITY),
             ..Default::default()
         };
-        config.set_root(Runner::Vodka, PathBuf::from("C:\\VODKA"));
-        config.set_root(Runner::LarpCity, PathBuf::from("C:\\Larp"));
+        config.set_root(LayerId::VODKA, PathBuf::from("C:\\VODKA"));
+        config.set_root(LayerId::LARP_CITY, PathBuf::from("C:\\Larp"));
         config.save_to(&path).unwrap();
 
         let saved_text = std::fs::read_to_string(&path).unwrap();
@@ -760,11 +760,11 @@ mod tests {
         let (loaded, warning) = AppConfig::load_from(&path);
         assert!(warning.is_none());
         assert_eq!(
-            loaded.root_for(Runner::Vodka),
+            loaded.root_for(LayerId::VODKA),
             Some(std::path::Path::new("C:\\VODKA"))
         );
         assert_eq!(
-            loaded.root_for(Runner::LarpCity),
+            loaded.root_for(LayerId::LARP_CITY),
             Some(std::path::Path::new("C:\\Larp"))
         );
     }
