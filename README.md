@@ -271,6 +271,26 @@ if that layer's own registry changes. See each file's own header before relying 
 check whether an upstream registry has drifted since the copy, run
 `node tools/check-vendor-sync.mjs` (see [tools/README.md](tools/README.md)).
 
+## Privacy
+
+**Your data stays on your machine.** VIceBench has no account, no telemetry, and
+no analytics — your scenes, settings, run history, and benchmark results are
+written to local files on your machine and are never uploaded anywhere. The app
+makes no network calls on its own; nothing phones home on launch or mid-run.
+
+The only downloads are ones you explicitly trigger, and none of them send any of
+your data — they're plain downloads of public files:
+
+- **Companion plugins** and the **Kerosene addon**, fetched from GitHub releases
+  when you click install — each verified against its pinned SHA-256 (the plugins
+  also against an ed25519 signature).
+- The optional **"check for updates"** settings-registry fetch, which downloads a
+  public upstream file for you to review before applying anything.
+
+Everything else is local: the filesystem auto-detection that locates your layer's
+install folder, the frame-time and hardware capture, and the input recording and
+replay never leave your machine.
+
 ## Contributing
 
 Bug reports, native-call corrections, and small PRs are welcome — see
