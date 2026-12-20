@@ -319,6 +319,11 @@ pub(crate) fn set_runner_pick_inner(
             // settings half of `save_app_config`; the persisting / re-probe / history
             // parts stay on "Save App Settings", which is what makes the pick durable.
             guard.config.sync_target_exe_to_runner();
+            // The game scan is runner-dependent (VODKA looks for the title exe;
+            // the larp layers' hit IS their root), so re-run it after the pick —
+            // bounded probing, cache-only (no root written back), so the
+            // onboarding "game found" step stays truthful for the new layer.
+            guard.refresh_game_scan();
             if let Some(r) = guard.config.active_runner() {
                 guard.monitor.set_caption_marker(r.caption_marker());
             }
@@ -416,6 +421,11 @@ pub fn save_app_config(
             // can reach `Duration::from_secs_f64` (see `AppConfig::sanitize`).
             guard.config.sanitize();
             guard.config.sync_target_exe_to_runner();
+            // The save may have changed the layer in effect or its roots, so
+            // re-run the bounded game scan (cache-only — a root the person
+            // cleared stays cleared) to keep the onboarding "game found" step
+            // truthful.
+            guard.refresh_game_scan();
             if let Some(runner) = guard.config.active_runner() {
                 guard.monitor.set_caption_marker(runner.caption_marker());
             }

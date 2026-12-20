@@ -537,7 +537,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // Housekeeping that doesn't need to reach the wire every tick:
             // pick up hotkey-driven recording start/stop, drain a HUD-toggle
             // hotkey press, expire the message slot, and lock in the
-            // onboarding dismissal once all four steps are done on their own.
+            // onboarding dismissal once all steps are done on their own.
             // `hud_toggle` carries the drain out past the lock so the event
             // can be emitted after it's released.
             let hud_toggle;

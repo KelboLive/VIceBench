@@ -76,6 +76,7 @@ fn hermetic_app() -> Arc<Mutex<App>> {
         settings_values: crate::settings_ini::Values::new(),
         settings_pending: crate::settings_ini::Values::new(),
         settings_path: None,
+        game_scan: None,
         message: None,
     };
     Arc::new(Mutex::new(app))

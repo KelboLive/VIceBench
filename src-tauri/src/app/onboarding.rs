@@ -1,11 +1,13 @@
 use super::*;
 
 impl App {
-    /// The four steps, each with its done-flag and the tab id a click
-    /// should jump to. The plugin step is done once BOTH companion plugins
-    /// are installed (the dirs are set on successful install in
-    /// `commands/settings.rs`) — checkpoint auto-apply needs the vicehook
-    /// plugin, vehicle capture/spawn needs the Kerosene addon.
+    /// The steps, each with its done-flag and the tab id a click should jump
+    /// to. The plugin step is done once BOTH companion plugins are installed
+    /// (the dirs are set on successful install in `commands/settings.rs`) —
+    /// checkpoint auto-apply needs the vicehook plugin, vehicle capture/spawn
+    /// needs the Kerosene addon. The game step reads the cached startup scan
+    /// ([`App::game_scan`]) plus the live monitor attach — both cheap field
+    /// reads, so the 20 Hz telemetry tick never does filesystem probing here.
     pub fn onboarding_steps(&self) -> Vec<OnboardingStep> {
         let layer = self
             .config
@@ -34,6 +36,16 @@ impl App {
                 done: !self.history.is_empty(),
                 tab: "dashboard",
             },
+            OnboardingStep {
+                // Done once the bounded scan has located the game exe on disk
+                // (cached at startup / refreshed on a runner pick or save), or
+                // the game process is running right now. For the two larp
+                // layers the scan's hit IS the layer root, so this collapses
+                // into "layer root found" for them.
+                label: "Find the game folder".to_string(),
+                done: self.game_scan.is_some() || self.monitor.is_attached(),
+                tab: "app",
+            },
         ]
     }
 
@@ -52,9 +64,9 @@ impl App {
             .map(|s| s.tab)
     }
 
-    /// Locks in a permanent dismissal the moment all four steps are done,
-    /// so the banner never flickers back on later (e.g. if history were
-    /// ever cleared). Called by the telemetry thread each tick.
+    /// Locks in a permanent dismissal the moment all steps are done, so the
+    /// banner never flickers back on later (e.g. if history were ever
+    /// cleared). Called by the telemetry thread each tick.
     pub fn onboarding_tick(&mut self) {
         if !self.config.onboarding_dismissed && self.onboarding_steps().iter().all(|s| s.done) {
             self.config.onboarding_dismissed = true;

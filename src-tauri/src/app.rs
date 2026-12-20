@@ -17,7 +17,7 @@ use crate::{
     app_config::AppConfig,
     build_identity::{self, BuildIdentity},
     checkpoint::CheckpointApply,
-    config_snapshot, dxgi_vram, hardware, input_macro, metrics,
+    config_snapshot, dxgi_vram, game_scan, hardware, input_macro, metrics,
     metrics::{Hitch, Snapshot},
     presentmon,
     run_record::{self, EffectiveSettings, RunRecord, RunStore, Stats},
@@ -452,6 +452,14 @@ pub struct App {
     pub settings_pending: settings_ini::Values,
     pub settings_path: Option<PathBuf>,
 
+    /// Cached result of the bounded game scan (see [`crate::game_scan`]):
+    /// whether the game executable was found on disk. Computed once at
+    /// startup and refreshed on user actions that change the layer in effect
+    /// or its roots — never re-probed on the telemetry tick, so the 20 Hz path
+    /// stays free of filesystem probing. The onboarding "game found" step
+    /// reads this.
+    pub game_scan: Option<game_scan::GameHit>,
+
     pub message: Option<(String, MessageKind, Instant)>,
 }
 
@@ -573,6 +581,11 @@ impl App {
         // a failed query just leaves the label empty). Runtime-only; the
         // next settings save persists it like any other field.
         let driver_label = wmi::driver_version_label(&hardware.gpu_name);
+        // Bounded game scan: find the game exe on disk once at startup, and
+        // probe near it for any layer root still unset (the find sticks, like
+        // the root autodetect `AppConfig::load` already ran). Cached for the
+        // onboarding "game found" step; never re-probed on the telemetry tick.
+        let game_scan = game_scan::startup_scan(&mut config);
         let mut app = Self {
             config,
             monitor,
@@ -617,6 +630,7 @@ impl App {
             settings_values: settings_values.clone(),
             settings_pending: settings_values,
             settings_path,
+            game_scan,
             message: None,
         };
         // A corrupt config file reset everything to defaults — tell the person
@@ -701,6 +715,18 @@ impl App {
         let (watches, failed) = self.watch_store.list_with_failures();
         self.watches = watches;
         self.watches_unreadable = failed;
+    }
+
+    /// Re-runs the bounded game scan and replaces the cached result — call
+    /// after anything that changes the layer in effect or its roots (a runner
+    /// pick, a settings save), so the onboarding "game found" step stays
+    /// truthful. This is the cache-only half of [`crate::game_scan::scan`]:
+    /// it does NOT write newly-found roots back into the config (that is the
+    /// startup [`crate::game_scan::startup_scan`]'s job), so a root the person
+    /// deliberately cleared is never silently re-filled behind their back.
+    /// Bounded probing only — never called on the telemetry tick.
+    pub fn refresh_game_scan(&mut self) {
+        self.game_scan = game_scan::scan(&self.config);
     }
 
     /// Publish a history snapshot that was read from disk. Split out of
@@ -1806,6 +1832,7 @@ mod tests {
             settings_values: crate::settings_ini::Values::new(),
             settings_pending: crate::settings_ini::Values::new(),
             settings_path: None,
+            game_scan: None,
             message: None,
         }
     }

@@ -184,6 +184,7 @@ fn rehearsal_app(
         settings_values: settings_values.clone(),
         settings_pending: settings_values,
         settings_path,
+        game_scan: None,
         message: None,
         config,
     }

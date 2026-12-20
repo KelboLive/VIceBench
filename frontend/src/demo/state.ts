@@ -240,6 +240,10 @@ export function onboardingState(): OnboardingState | null {
     },
     { label: 'Record or install the first scene', done: SCENES.length > 0, tab: 'scenes' },
     { label: 'Run the first benchmark', done: history.length > 0, tab: 'dashboard' },
+    // The demo has no real disk to scan, so it simulates the game-found step
+    // off the layer root (the backend's larp layers collapse the two together;
+    // the demo's config always has a root set, so this reads as done).
+    { label: 'Find the game folder', done: activeRoot() !== null, tab: 'app' },
   ];
   const next = steps.find((s) => !s.done);
   return { steps, next_tab: next ? next.tab : null };
