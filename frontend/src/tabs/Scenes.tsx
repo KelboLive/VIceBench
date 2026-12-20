@@ -150,7 +150,7 @@ function SceneItem({
             <>
               {scene.name}
               {scene.category !== '' && (
-                <span style={{ marginLeft: 8 }}>
+                <span className="ml-8">
                   <Pill>{scene.category}</Pill>
                 </span>
               )}
@@ -500,7 +500,7 @@ export function Scenes() {
       {/* ── Record a new scene ─────────────────────────────────────────── */}
       <div className="card">
         <div className="row">
-          <h3 style={{ margin: 0 }}>Record a new scene</h3>
+          <h3 className="m-0">Record a new scene</h3>
           <span className="spacer" />
           {recording.active ? (
             <span className="rec-hero recording">
@@ -514,7 +514,7 @@ export function Scenes() {
             </span>
           )}
         </div>
-        <p className="desc" style={{ marginTop: 8 }}>
+        <p className="desc mt-8">
           Stage the scene first —{' '}
           {hasKerosene
             ? "open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn a vehicle, equip weapons, flip on god mode, then close the menu so none of that navigation is captured."
@@ -549,7 +549,7 @@ export function Scenes() {
           </label>
         )}
         {showRecordRow && (
-          <div className="row" style={{ marginTop: 12 }}>
+          <div className="row mt-12">
             {showTemplatePicker && (
               <label className="field">
                 Start from template:
@@ -600,7 +600,7 @@ export function Scenes() {
               background: 'color-mix(in srgb, var(--accent) 7%, transparent)',
             }}
           >
-            <p className="desc" style={{ margin: 0 }}>{tpl.targets}</p>
+            <p className="desc m-0">{tpl.targets}</p>
             <ol className="desc" style={{ margin: '8px 0 0', paddingLeft: 20 }}>
               {tpl.checklist.map((step, i) => (
                 <li key={`${i}:${step}`}>{step}</li>
@@ -613,7 +613,7 @@ export function Scenes() {
                 ))}
               </div>
             )}
-            <div className="meta-fine" style={{ marginTop: 8 }}>
+            <div className="meta-fine mt-8">
               Do the setup above first, then Start recording (or press the hotkey) and perform it.
             </div>
           </div>
@@ -636,7 +636,7 @@ export function Scenes() {
       {pending !== null && (
         <div className="card">
           <div className="row">
-            <h3 style={{ margin: 0 }}>Pending scene</h3>
+            <h3 className="m-0">Pending scene</h3>
             <span className="spacer" />
             <span className="meta-fine">
               {pending.event_count} events · {fmtClock(pending.duration_s)}
@@ -644,7 +644,7 @@ export function Scenes() {
             </span>
           </div>
 
-          <div className="row" style={{ marginTop: 12 }}>
+          <div className="row mt-12">
             <label className="field">
               Scene name
               <input
@@ -660,7 +660,7 @@ export function Scenes() {
             </span>
           </div>
 
-          <div className="row" style={{ marginTop: 10 }}>
+          <div className="row mt-10">
             <label className="field">
               Category (optional)
               <input
@@ -677,8 +677,7 @@ export function Scenes() {
               checkpoint is the one field that decides whether a later run
               matches, so it shouldn't hide behind a disclosure. */}
           <label
-            className="field"
-            style={{ marginTop: 10 }}
+            className="field mt-10"
             title={
               'What has to be true right before you press Start, so a later run — yours or someone else\'s — matches. A short recipe for anything "Starting state" below doesn\'t capture.'
             }
@@ -734,8 +733,7 @@ export function Scenes() {
             </div>
             <div className="group-body">
               <label
-                className="field"
-                style={{ marginTop: 10 }}
+                className="field mt-10"
                 title="Third-party tools a later run of this scene depends on. Comma-separated — shown to anyone who loads this scene."
               >
                 Requires
@@ -749,7 +747,7 @@ export function Scenes() {
                 />
               </label>
 
-              <div style={{ marginTop: 12 }}>
+              <div className="mt-12">
                 <div className="muted" style={{ fontSize: 11.5 }}>Starting state</div>
                 <p className="desc" style={{ margin: '5px 0 0' }}>
                   Capture what you just set up so this scene applies it automatically next
@@ -827,7 +825,7 @@ export function Scenes() {
                   button with a hover-only reason is a dead end — the prompt sits
                   next to the buttons and deep-links to the exact row to fill. */}
               {!hasVicehook && (
-                <p className="meta-fine" style={{ marginTop: 8 }}>
+                <p className="meta-fine mt-8">
                   Capture Position and Capture Weapon need the ViceBenchNatives plugin dir —{' '}
                   <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
                     set it in App settings
@@ -836,7 +834,7 @@ export function Scenes() {
                 </p>
               )}
               {!hasKerosene && (
-                <p className="meta-fine" style={{ marginTop: 8 }}>
+                <p className="meta-fine mt-8">
                   Capture Vehicle needs a Kerosene addon dir —{' '}
                   <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.kerosene}>
                     set it in App settings

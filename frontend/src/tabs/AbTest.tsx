@@ -318,13 +318,13 @@ export function AbTest(): ReactElement | null {
     <>
       {/* ── Subbar ─────────────────────────────────────────────────────── */}
       <div className="subbar">
-        <span className="section-title" style={{ margin: 0 }}>
+        <span className="section-title m-0">
           {tests.length} {tests.length === 1 ? 'A/B session' : 'A/B sessions'}
         </span>
         <span className="spacer" />
       </div>
 
-      <p className="desc" style={{ marginBottom: 12 }}>
+      <p className="desc mb-12">
         A session pins one scene and the machine's settings, then tags every run you start with
         the option you pick. The verdict compares options beyond run-to-run noise.
       </p>
@@ -348,7 +348,7 @@ export function AbTest(): ReactElement | null {
             </>
           ) : (
             <>
-              <p className="desc" style={{ marginTop: 0 }}>
+              <p className="desc mt-0">
                 Every run you start is tagged with <b>{activeTest.scene_name}</b> — option{' '}
                 <b>{armLabel(activeTest, activeAb.arm_id)}</b>. Switch options or clear the tag below;
                 the tag persists across runs.
@@ -383,7 +383,7 @@ export function AbTest(): ReactElement | null {
                   the reference suite (current scene == the tagged session's
                   pinned scene). Keeps the flow visible on this tab too. */}
               {suiteIsAb && (
-                <div className="row" style={{ marginTop: 10 }}>
+                <div className="row mt-10">
                   <strong>
                     {`A/B suite: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
                   </strong>
@@ -397,7 +397,7 @@ export function AbTest(): ReactElement | null {
                   </button>
                 </div>
               )}
-              <p className="desc" style={{ marginBottom: 0 }}>
+              <p className="desc mb-0">
                 “Run {activeTest.repetitions}×” queues this session's repetitions of the pinned scene
                 back to back. Between arms, change the environment and restart the game, pick the next
                 option, and run again — the verdict is notified once every option has its runs.
@@ -449,7 +449,7 @@ export function AbTest(): ReactElement | null {
                           <span key={a.arm_id} style={{ marginRight: 6 }}>
                             {a.label}
                             {a.arm_id === test.control_arm_id && (
-                              <span style={{ marginLeft: 4 }}>
+                              <span className="ml-4">
                                 <Pill tone="accent">Baseline</Pill>
                               </span>
                             )}
@@ -459,7 +459,7 @@ export function AbTest(): ReactElement | null {
                       <td className="num">
                         {runs.length} / {test.repetitions}
                         {isActive && (
-                          <div style={{ marginTop: 4 }}>
+                          <div className="mt-4">
                             <Pill tone="good">Tagging: {armLabel(test, activeAb?.arm_id ?? '')}</Pill>
                           </div>
                         )}
@@ -509,8 +509,8 @@ export function AbTest(): ReactElement | null {
       {/* ── Verdict card ───────────────────────────────────────────────── */}
       {verdictId !== null && (
         <div className="card">
-          <div className="row" style={{ marginBottom: 8 }}>
-            <h3 style={{ margin: 0 }}>
+          <div className="row mb-8">
+            <h3 className="m-0">
               {shownVerdict !== null ? `Verdict — ${shownVerdict.scene_name}` : 'Verdict'}
             </h3>
             <span className="spacer" />
@@ -550,7 +550,7 @@ export function AbTest(): ReactElement | null {
                   control-only session (nothing is compared yet). */}
               {comparedDeltas.length > 0 && (
                 likelyRealDeltas.length > 0 ? (
-                  <div className="banner warn" style={{ marginBottom: 10 }}>
+                  <div className="banner warn mb-10">
                     ◆&nbsp;
                     <span>
                       {likelyRealDeltas.length === 1
@@ -560,7 +560,7 @@ export function AbTest(): ReactElement | null {
                     </span>
                   </div>
                 ) : insufficientDeltas.length > 0 ? (
-                  <div className="banner warn" style={{ marginBottom: 10 }}>
+                  <div className="banner warn mb-10">
                     ◆&nbsp;
                     <span>
                       {insufficientDeltas.length === 1
@@ -569,15 +569,15 @@ export function AbTest(): ReactElement | null {
                     </span>
                   </div>
                 ) : (
-                  <div className="banner" style={{ marginBottom: 10 }}>
+                  <div className="banner mb-10">
                     Every option is within run-to-run noise.
                   </div>
                 )
               )}
-              <p className="desc" style={{ marginTop: 0 }}>{shownVerdict.summary}</p>
+              <p className="desc mt-0">{shownVerdict.summary}</p>
 
               {/* Fairness checklist */}
-              <div style={{ marginBottom: 10 }}>
+              <div className="mb-10">
                 {shownVerdict.fairness.map(f => (
                   <div key={f.label} className="row" style={{ gap: 8, marginBottom: 4 }}>
                     <Pill tone={f.ok ? 'good' : 'warn'}>{f.ok ? 'OK' : 'Check'}</Pill>
@@ -606,12 +606,12 @@ export function AbTest(): ReactElement | null {
                         <td>
                           <b>{a.label}</b>
                           {a.is_control && (
-                            <span style={{ marginLeft: 6 }}>
+                            <span className="ml-6">
                               <Pill tone="accent">Baseline</Pill>
                             </span>
                           )}
                           {a.below_repetitions && a.run_count > 0 && (
-                            <span style={{ marginLeft: 6 }}>
+                            <span className="ml-6">
                               <Pill tone="warn" title={`Below the session's ${shownVerdict.repetitions} runs each`}>
                                 {a.run_count}/{shownVerdict.repetitions}
                               </Pill>
@@ -623,7 +623,7 @@ export function AbTest(): ReactElement | null {
                           {a.run_count > 0 ? (
                             <>
                               {a.avg_fps_median.toFixed(1)}
-                              <span className="muted" style={{ marginLeft: 6 }}>
+                              <span className="muted ml-6">
                                 {a.avg_fps_min.toFixed(1)}–{a.avg_fps_max.toFixed(1)}
                               </span>
                             </>
@@ -643,7 +643,7 @@ export function AbTest(): ReactElement | null {
               </div>
 
               {/* Deltas vs the control + noise-band calls */}
-              <div className="table-scroll" style={{ marginTop: 10 }}>
+              <div className="table-scroll mt-10">
                 <table>
                   <thead>
                     <tr>
@@ -668,7 +668,7 @@ export function AbTest(): ReactElement | null {
                           <td>
                             <b>{d.label}</b>
                             {d.is_control && (
-                              <span style={{ marginLeft: 6 }}>
+                              <span className="ml-6">
                                 <Pill tone="accent">Baseline</Pill>
                               </span>
                             )}
@@ -735,7 +735,7 @@ export function AbTest(): ReactElement | null {
       {/* ── Create session ─────────────────────────────────────────────── */}
       <div className="card">
         <h3>New session</h3>
-        <p className="desc" style={{ marginTop: 0 }}>
+        <p className="desc mt-0">
           Pins the selected scene (name + content hash + starting checkpoint) and the current
           settings, hardware, and driver. Runs started afterwards are tagged with the option you pick.
         </p>
@@ -861,7 +861,7 @@ export function AbTest(): ReactElement | null {
           <span className="about">How many runs to take per option — the verdict notes options below it.</span>
         </div>
 
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row mt-10">
           <button type="button" className="btn teal" disabled={busy} onClick={createSession}>
             Create session
           </button>

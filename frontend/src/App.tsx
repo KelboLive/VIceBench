@@ -143,12 +143,17 @@ function Shell() {
             and the stale fallback panel blocks every other tab until "Try
             again" is clicked. The error stays logged via `componentDidCatch`. */}
         <ErrorBoundary key={tab}>
-          {tab === 'dashboard' && <Dashboard />}
-          {tab === 'scenes' && <Scenes />}
-          {tab === 'history' && <History />}
-          {tab === 'ab' && <AbTest />}
-          {tab === 'game' && <GameSettings />}
-          {tab === 'app' && <AppSettings />}
+          {/* Keyed with the boundary above so it remounts — and so its
+              fade-in replays — on every tab switch, not just the first
+              render. */}
+          <div className="tab-enter">
+            {tab === 'dashboard' && <Dashboard />}
+            {tab === 'scenes' && <Scenes />}
+            {tab === 'history' && <History />}
+            {tab === 'ab' && <AbTest />}
+            {tab === 'game' && <GameSettings />}
+            {tab === 'app' && <AppSettings />}
+          </div>
         </ErrorBoundary>
       </main>
       <Toasts />

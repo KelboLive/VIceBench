@@ -1576,6 +1576,68 @@ input[type="number"] {
 }
 
 /* ---------- reduced motion: kill looping pulses and transitions ---------- */
+/* ---------- spacing utilities ----------
+   The small, recurring one-off layout tweaks (a heading with no top margin
+   next to a pill, a paragraph nudged down from the card header above it)
+   were each being hand-written as inline `style={{ marginTop: N }}` per call
+   site — the same handful of values, spelled slightly differently tab to
+   tab. These give them one name each, so "margin-top 8px" is one class
+   everywhere instead of an inline object at every call site. Not meant to
+   replace one-off/combined inline styles (several properties at once, a
+   computed value) — just the plain single-property spacing that recurs. */
+.m-0  { margin: 0; }
+.mt-0  { margin-top: 0; }
+.mt-4  { margin-top: 4px; }
+.mt-6  { margin-top: 6px; }
+.mt-8  { margin-top: 8px; }
+.mt-10 { margin-top: 10px; }
+.mt-12 { margin-top: 12px; }
+.mb-0  { margin-bottom: 0; }
+.mb-8  { margin-bottom: 8px; }
+.mb-10 { margin-bottom: 10px; }
+.mb-12 { margin-bottom: 12px; }
+.ml-4  { margin-left: 4px; }
+.ml-6  { margin-left: 6px; }
+.ml-8  { margin-left: 8px; }
+.mr-6  { margin-right: 6px; }
+
+/* ---------- modal (Modal.tsx) ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: modalIn 0.14s ease-out;
+}
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+}
+.modal-footer { justify-content: flex-end; }
+@keyframes modalIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Tab content fade-in on switch — the one abrupt moment in an otherwise
+   transition-heavy UI (dropdowns, hovers, toasts all animate; the tab swap
+   didn't). Applied to a div keyed by the active tab, so it remounts (and so
+   re-plays) every switch. Caught by the reduced-motion rule below like every
+   other animation here. */
+.tab-enter { animation: tabIn 0.16s ease-out; }
+@keyframes tabIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
