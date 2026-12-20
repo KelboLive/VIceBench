@@ -8,7 +8,9 @@
  * setting accepts, a compact restart badge when the change only lands on the
  * next launch, and the env var that overrides it. Below the groups: the
  * launch-only settings (passed as a launch option instead of written to the
- * file) and a raw settings.ini preview of what the editor would write. The
+ * file) and — collapsed under "Show what will be written" — the raw
+ * settings.ini preview of what the editor would write. Experimental starts
+ * collapsed too; the caveat stays visible in its head. The
  * search box sits at the top of the tab; the Reset/Save subbar only appears
  * once a setting is staged, and then pins to the bottom of the scrollport so
  * the save controls stay reachable on the long list.
@@ -357,9 +359,18 @@ export function GameSettings() {
                 title={def.title}
                 subtitle={def.subtitle}
                 rows={rows}
-                collapsed={collapsed[def.id] ?? false}
+                // Experimental starts collapsed: its "change one at a time"
+                // caveat invites paralysis when it sits open mid-flow, and the
+                // head keeps the caveat visible — so opening it is a deliberate
+                // step. Picture and HDR tuning stay open; they're the daily
+                // surface. The toggle flips the *effective* default, so the
+                // first click on Experimental actually opens it.
+                collapsed={collapsed[def.id] ?? def.id === 'experimental'}
                 onToggle={() =>
-                  setCollapsed(prev => ({ ...prev, [def.id]: !(prev[def.id] ?? false) }))
+                  setCollapsed(prev => ({
+                    ...prev,
+                    [def.id]: !(prev[def.id] ?? def.id === 'experimental'),
+                  }))
                 }
                 renderRow={row => (
                   <SettingRowCard

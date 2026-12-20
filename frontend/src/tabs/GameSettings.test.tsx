@@ -270,3 +270,43 @@ describe('GameSettings save bar visibility', () => {
     expect(screen.getByRole('button', { name: 'Reset to Defaults' })).toBeInTheDocument();
   });
 });
+
+describe('GameSettings developer surfaces', () => {
+  // An Experimental row: page 'untested' → the Experimental group renders.
+  const experimentalRow = {
+    key: 'ray_tracing',
+    label: 'Ray tracing',
+    about: 'Experimental ray tracing.',
+    page: 'untested' as const,
+    choices: [
+      { text: '0', value: 0 },
+      { text: '1', value: 1 },
+    ],
+    when: { kind: 'now' as const, reason: null },
+    env: null,
+  };
+
+  it('starts the Experimental group collapsed, with the caveat visible in the head', async () => {
+    // The "change one at a time" caveat invites paralysis when the group sits
+    // open mid-flow — it starts collapsed, caveat still visible in the head,
+    // so opening it is a deliberate step. Picture/HDR tuning stay open.
+    const settings = { ...editorSettings, registry: [...editorSettings.registry, experimentalRow] };
+    await renderGameSettings({ runner: editorRunner, settings });
+    const head = screen.getByRole('button', { name: /Experimental/ });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    expect(head.textContent).toContain('change one at a time');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /HDR tuning/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('collapses the ini preview under "Show what will be written" by default', async () => {
+    // The raw ini preview is a developer-facing surface; it starts collapsed
+    // behind the disclosure instead of sitting mid-tuning-flow.
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    const head = screen.getByRole('button', { name: 'Show what will be written' });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+});
