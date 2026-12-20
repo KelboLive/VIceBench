@@ -186,10 +186,11 @@ mod tests {
     }
 
     /// Every row carries a verified hash straight from the game's catalog —
-    /// unlike vehicles, there is no unkeyed fallback here.
+    /// unlike vehicles, there is no unkeyed fallback here. (No row is named
+    /// "Unarmed" and none carries a zero hash, so the assertion is strict.)
     #[test]
     fn every_row_carries_a_verified_hash() {
-        assert!(all().iter().all(|r| r.hash != 0 || r.name == "Unarmed"));
+        assert!(all().iter().all(|r| r.hash != 0));
     }
 
     #[test]

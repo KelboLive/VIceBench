@@ -1,6 +1,6 @@
 //! Kerosene's verified vehicle list, embedded verbatim from
-//! `data/vehicles.txt` (361 rows, one per model, in the game's own
-//! categories). Line format: `category|name[|0xKEY][|metadata]`, where the
+//! `data/vehicles.txt` (361 rows covering 327 unique model names -- names
+//! repeat across categories -- in the game's own categories). Line format: `category|name[|0xKEY][|metadata]`, where the
 //! optional third column is an explicit model-key override and the metadata
 //! is `;`-separated `k=v` pairs (`title=`, `name=`, `presets=`).
 //!

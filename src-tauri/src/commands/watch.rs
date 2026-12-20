@@ -55,17 +55,22 @@ pub(crate) fn set_baseline_inner(
         (watch, guard.watch_store.clone(), replace_ids)
     };
 
-    // Phase 2 (UNLOCKED): drop any existing watch for this scene, then save.
-    for id in &replace_ids {
-        if let Err(e) = store.delete(id) {
-            return Err(format!("Couldn't replace the old watch: {e:#}"));
-        }
-    }
+    // Phase 2 (UNLOCKED): save the new watch FIRST, then drop the replaced
+    // ones. Save-before-delete keeps the old baseline safe if the save fails
+    // (delete-first would leave the scene holding no watch at all); the new
+    // id is timestamped, so saving never clobbers the old watch. A failed
+    // delete after a successful save leaves a duplicate for the scene —
+    // reported, and removable, which is safer than a lost baseline.
     // A failed save must reject the invoke, not return Ok: the frontend's
     // `.then` would otherwise treat it as success and clear the pin form,
     // dropping the note the person typed.
     if let Err(e) = store.save(&watch) {
         return Err(format!("Couldn't save the watch: {e:#}"));
+    }
+    for id in &replace_ids {
+        if let Err(e) = store.delete(id) {
+            return Err(format!("Couldn't replace the old watch: {e:#}"));
+        }
     }
 
     // Phase 3 (locked): publish the fresh watch list and notify.

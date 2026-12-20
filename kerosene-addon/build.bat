@@ -19,11 +19,15 @@ call "%VCVARS%" >nul
 where cl >nul 2>&1 || (echo cl.exe is still not available. & goto fail)
 :have_cl
 
-if not defined KEROSENE_INCLUDE set "KEROSENE_INCLUDE=..\..\..\..\..\Kerosene\include"
+if not defined KEROSENE_INCLUDE (
+    echo Set KEROSENE_INCLUDE to your Kerosene checkout's include folder first ^&^& build.bat, e.g.:
+    echo     set KEROSENE_INCLUDE=C:\path\to\Kerosene\include ^&^& build.bat
+    echo ^(the folder containing kerosene_addon.h -- the same include folder Kerosene's own build uses^)
+    goto fail
+)
 if not exist "%KEROSENE_INCLUDE%\kerosene_addon.h" (
     echo Can't find kerosene_addon.h under "%KEROSENE_INCLUDE%".
-    echo Set KEROSENE_INCLUDE to your Kerosene checkout's include folder and run this again, e.g.:
-    echo     set KEROSENE_INCLUDE=C:\path\to\Kerosene\include ^&^& build.bat
+    echo Point KEROSENE_INCLUDE at your Kerosene checkout's include folder and run this again.
     goto fail
 )
 

@@ -86,9 +86,8 @@ Don't want to build it yourself? Every [release](https://github.com/KelboLive/VI
 has a ready-built `ViceBenchControl.asi` attached — download that and skip to
 "copy it next to `Kerosene.asi`" below.
 
-To build it yourself: open `build.bat`. It needs `kerosene_addon.h` from a Kerosene checkout;
-either run it from next to one at the default relative guess the script
-makes, or point it at yours:
+To build it yourself: open `build.bat`. It needs `kerosene_addon.h` from a
+Kerosene checkout — point it at yours via `KEROSENE_INCLUDE`:
 
 ```
 set KEROSENE_INCLUDE=C:\path\to\Kerosene\include

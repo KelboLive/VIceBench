@@ -121,13 +121,26 @@ pub fn spawn_vehicle(
     crate::store_util::write_atomic(&command_path, &serde_json::to_vec(&command)?)
         .with_context(|| format!("writing {}", command_path.display()))?;
 
+    poll_for_spawn_result(&command_path, &result_path, &ack_path, SPAWN_TIMEOUT)
+}
+
+/// Polls for the addon's result until `timeout` elapses, then cleans up the
+/// command (and, on an ack, the ack). Split out of [`spawn_vehicle`] so the
+/// timeout test can drive it with a short timeout instead of genuinely
+/// waiting out the production 8 seconds — same code path, fast.
+fn poll_for_spawn_result(
+    command_path: &Path,
+    result_path: &Path,
+    ack_path: &Path,
+    timeout: Duration,
+) -> Result<()> {
     let started = Instant::now();
     loop {
         if result_path.is_file() {
             thread::sleep(Duration::from_millis(20));
-            let text = std::fs::read_to_string(&result_path)
+            let text = std::fs::read_to_string(result_path)
                 .with_context(|| format!("reading {}", result_path.display()))?;
-            let _ = std::fs::remove_file(&result_path);
+            let _ = std::fs::remove_file(result_path);
             let value: Value = serde_json::from_str(&text)
                 .with_context(|| format!("parsing {}", result_path.display()))?;
             // Require an explicit `"ok": true` — the addon always stamps the
@@ -147,14 +160,14 @@ pub fn spawn_vehicle(
                 _ => bail!("the addon returned a result without a boolean \"ok\" flag"),
             }
         }
-        if started.elapsed() > SPAWN_TIMEOUT {
-            let _ = std::fs::remove_file(&command_path);
+        if started.elapsed() > timeout {
+            let _ = std::fs::remove_file(command_path);
             // An ack means the addon was loaded and consumed this command
             // but never got around to writing a result -- a paused game or a
             // stuck Kerosene worker fiber, not a missing addon. Read the ack
             // before deleting it so the error can quote when it was consumed.
             if ack_path.is_file() {
-                let consumed_at = std::fs::read_to_string(&ack_path)
+                let consumed_at = std::fs::read_to_string(ack_path)
                     .ok()
                     .and_then(|text| serde_json::from_str::<Value>(&text).ok())
                     .and_then(|value| value.get("consumed_at").and_then(Value::as_i64))
@@ -167,18 +180,18 @@ pub fn spawn_vehicle(
                             })
                             .unwrap_or_else(|| format!("{secs} unix seconds"))
                     });
-                let _ = std::fs::remove_file(&ack_path);
+                let _ = std::fs::remove_file(ack_path);
                 bail!(
                     "ViceBenchControl consumed the command{} but never returned a result within {:.1}s — is 'coming soon' paused, or is the addon stuck (Kerosene's worker fiber)?",
                     consumed_at
                         .map(|t| format!(" (ack at {t})"))
                         .unwrap_or_default(),
-                    SPAWN_TIMEOUT.as_secs_f32()
+                    timeout.as_secs_f32()
                 );
             }
             bail!(
                 "no response from ViceBenchControl within {:.1}s — the addon never received the command: is it built and loaded next to Kerosene.asi, and is 'coming soon' running?",
-                SPAWN_TIMEOUT.as_secs_f32()
+                timeout.as_secs_f32()
             );
         }
         thread::sleep(POLL_INTERVAL);
@@ -483,14 +496,21 @@ mod tests {
     #[test]
     fn spawn_timeout_with_ack_quotes_consumed_at() {
         let dir = tempfile::tempdir().unwrap();
-        // The addon stamps an ack but never answers; SPAWN_TIMEOUT (8s) is
-        // fixed, so this test genuinely waits it out -- deterministic, just
-        // slow. The ack must be consumed (deleted) so it can't masquerade as
-        // a later command's.
+        // The addon stamps an ack but never answers. The production timeout is
+        // 8s, so this test drives the poll loop directly with a short timeout
+        // instead of genuinely waiting it out -- same code path, fast. The ack
+        // must be consumed (deleted) so it can't masquerade as a later
+        // command's.
+        std::fs::write(dir.path().join(COMMAND_FILE), r#"{"model_key":1}"#).unwrap();
         let acker = stamp_ack_when_command_appears(dir.path().to_path_buf(), 1_700_000_000);
-        let err = spawn_vehicle(dir.path(), 1, 0.0, 0.0, 0.0, 0.0)
-            .unwrap_err()
-            .to_string();
+        let err = poll_for_spawn_result(
+            &dir.path().join(COMMAND_FILE),
+            &dir.path().join(RESULT_FILE),
+            &dir.path().join(ACK_FILE),
+            Duration::from_millis(300),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(
             err.contains("consumed the command"),
             "unexpected error: {err}"
