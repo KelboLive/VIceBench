@@ -435,9 +435,11 @@ describe('AppSettings save', () => {
   });
 });
 
-describe('AppSettings unsaved-changes chip', () => {
+describe('AppSettings save bar visibility', () => {
   it('shows the chip while the draft differs from the saved config', async () => {
     await renderAppSettings();
+    // Clean draft: the save bar isn't rendered at all.
+    expect(screen.queryByRole('button', { name: 'Save App Settings' })).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
     fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
       target: { value: 'C:/typed' },
@@ -455,6 +457,8 @@ describe('AppSettings unsaved-changes chip', () => {
     await flush();
     expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Unsaved changes')).toBeNull();
+    // Bar gone too: nothing left to save.
+    expect(screen.queryByRole('button', { name: 'Save App Settings' })).toBeNull();
   });
 });
 

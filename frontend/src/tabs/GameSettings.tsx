@@ -9,9 +9,9 @@
  * next launch, and the env var that overrides it. Below the groups: the
  * launch-only settings (passed as a launch option instead of written to the
  * file) and a raw settings.ini preview of what the editor would write. The
- * search box sits at the top of the tab; the Reset/Save subbar is pinned to
- * the bottom of the scrollport so the save controls stay reachable on the
- * long list.
+ * search box sits at the top of the tab; the Reset/Save subbar only appears
+ * once a setting is staged, and then pins to the bottom of the scrollport so
+ * the save controls stay reachable on the long list.
  *
  * Persistence: the backend's `settings_pending` map is the single source of
  * truth. Each dropdown change calls `set_setting_pending(key, token)` with the
@@ -553,7 +553,8 @@ export function GameSettings() {
 
   // Why the Save button is disabled (null when it's enabled) — the button
   // carries it as a title so a disabled control explains itself instead of
-  // leaving the user guessing.
+  // leaving the user guessing. The "nothing changed yet" case can't reach
+  // here: the save bar only renders once something is staged (`dirty`).
   const saveDisabledReason =
     runnerAuto === null
       ? 'No compatibility layer picked yet — choose one in App settings → Runner.'
@@ -561,9 +562,7 @@ export function GameSettings() {
         ? `${layerName}'s settings.ini wasn't found yet.`
         : busy
           ? 'A command is in flight.'
-          : dirty
-            ? null
-            : 'Nothing changed yet — edit a setting to enable saving.';
+          : null;
 
   return (
     <>
@@ -726,26 +725,30 @@ export function GameSettings() {
       )}
 
       {/* ── Save/reset subbar ───────────────────────────────────────────
-          Sits at the end of the tab and is pinned to the bottom of
-          <main>'s scrollport with `.subbar.sticky` (globals.css), so the
-          save controls stay reachable while the long settings list scrolls
-          — same placement as App Settings. The search box stays at the top
-          of the tab, where filtering is expected. */}
-      <div className="subbar sticky">
-        <span className="spacer" />
-        <button type="button" className="btn ghost" disabled={busy} onClick={onReset}>
-          Reset to Defaults
-        </button>
-        <button
-          type="button"
-          className="btn teal"
-          disabled={!canSave}
-          title={saveDisabledReason ?? undefined}
-          onClick={() => void run(() => api.saveSettings())}
-        >
-          Save settings.ini
-        </button>
-      </div>
+          Only rendered once a setting is staged (`dirty`), so the bar shows
+          up exactly when there's something to save or reset. It sits at the
+          end of the tab and is pinned to the bottom of <main>'s scrollport
+          with `.subbar.sticky` (globals.css), so the save controls stay
+          reachable while the long settings list scrolls — same placement as
+          App Settings. The search box stays at the top of the tab, where
+          filtering is expected. */}
+      {dirty && (
+        <div className="subbar sticky">
+          <span className="spacer" />
+          <button type="button" className="btn ghost" disabled={busy} onClick={onReset}>
+            Reset to Defaults
+          </button>
+          <button
+            type="button"
+            className="btn teal"
+            disabled={!canSave}
+            title={saveDisabledReason ?? undefined}
+            onClick={() => void run(() => api.saveSettings())}
+          >
+            Save settings.ini
+          </button>
+        </div>
+      )}
     </>
   );
 }

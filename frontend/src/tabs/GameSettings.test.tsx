@@ -221,19 +221,16 @@ describe('GameSettings early-return deep-links', () => {
   });
 });
 
-describe('GameSettings Save button disabled-state reason', () => {
-  it('Save is disabled and explains why when nothing changed', async () => {
+describe('GameSettings save bar visibility', () => {
+  it('the save/reset bar stays hidden until a setting is changed', async () => {
     // Runner picked + settings.ini found → the editor renders, but nothing is staged.
     await renderGameSettings({ runner: editorRunner, settings: editorSettings });
-    const save = screen.getByRole('button', { name: 'Save settings.ini' });
-    expect(save).toBeDisabled();
-    // The disabled control carries its reason as a title instead of leaving
-    // the user guessing why clicking does nothing.
-    expect(save).toHaveAttribute('title', 'Nothing changed yet — edit a setting to enable saving.');
+    expect(screen.queryByRole('button', { name: 'Save settings.ini' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset to Defaults' })).toBeNull();
   });
 
-  it('staging an edit enables Save and clears the reason', async () => {
-    // Staging a pending edit returns a dirty AppState; Save must light up.
+  it('staging an edit reveals the bar with Save enabled', async () => {
+    // Staging a pending edit returns a dirty AppState; the bar must appear.
     apiMock.setSettingPending.mockResolvedValue(
       makeAppState({
         runner: editorRunner,
@@ -241,6 +238,7 @@ describe('GameSettings Save button disabled-state reason', () => {
       }),
     );
     await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    expect(screen.queryByRole('button', { name: 'Save settings.ini' })).toBeNull();
 
     // Drive the row's dropdown: open it, pick the '1' token.
     fireEvent.click(screen.getByRole('button', { name: 'HDR Quality' }));
@@ -251,5 +249,6 @@ describe('GameSettings Save button disabled-state reason', () => {
     expect(save).toBeEnabled();
     // Enabled → no leftover disabled-reason title.
     expect(save).not.toHaveAttribute('title');
+    expect(screen.getByRole('button', { name: 'Reset to Defaults' })).toBeInTheDocument();
   });
 });

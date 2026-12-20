@@ -3,8 +3,9 @@
  *
  * Cards: hardware snapshot, runner pick, configurable paths, companion
  * plugins (auto-detect + one-click install), frame timing & hitches / run
- * defaults, then a save subbar pinned to the bottom of the scrollport so it
- * stays reachable on the long form. Everything except the runner pick is edited
+ * defaults, then a save subbar that only appears once the draft differs from
+ * the saved config, pinned to the bottom of the scrollport so it stays
+ * reachable on the long form. Everything except the runner pick is edited
  * in a LOCAL copy of `AppConfig` (Browse dialogs and inputs mutate the copy);
  * "Save App Settings" sends the whole copy in one `save_app_config` call,
  * which replicates the old `apply_and_save` sequence on the backend
@@ -223,8 +224,9 @@ export function AppSettings() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const dirty = useRef(false);
-  /** State mirror of `dirty` so the save subbar can show an "Unsaved changes"
-   * chip — the ref alone doesn't re-render. */
+  /** State mirror of `dirty` so the save subbar can gate on unsaved edits —
+   * the bar only renders while there's something to save, and shows an
+   * "Unsaved changes" chip. The ref alone doesn't re-render. */
   const [unsaved, setUnsaved] = useState(false);
 
   // Companion-plugin status card: local-only status (no network), refreshed
@@ -1057,17 +1059,21 @@ export function AppSettings() {
       </div>
 
       {/* ── Save ─────────────────────────────────────────────────────
-          `sticky` pins the bar to the bottom of <main>'s scrollport so
+          Only rendered while the draft differs from the saved config
+          (`unsaved`), so the bar shows up exactly when there's something
+          to save. `sticky` pins it to the bottom of <main>'s scrollport so
           the button (and the Unsaved-changes pill) stays reachable while
           the long form scrolls — see `.subbar.sticky` in globals.css. */}
-      <div className="subbar sticky">
-        <span className="meta-fine">Stored in your VIceBench config — the next benchmark run picks changes up.</span>
-        <span className="spacer" />
-        {unsaved && <Pill tone="warn">Unsaved changes</Pill>}
-        <button type="button" className="btn teal" disabled={busy} onClick={onSave}>
-          Save App Settings
-        </button>
-      </div>
+      {unsaved && (
+        <div className="subbar sticky">
+          <span className="meta-fine">Stored in your VIceBench config — the next benchmark run picks changes up.</span>
+          <span className="spacer" />
+          <Pill tone="warn">Unsaved changes</Pill>
+          <button type="button" className="btn teal" disabled={busy} onClick={onSave}>
+            Save App Settings
+          </button>
+        </div>
+      )}
 
       {/* ── Support ──────────────────────────────────────────────────── */}
       <div className="subbar">
