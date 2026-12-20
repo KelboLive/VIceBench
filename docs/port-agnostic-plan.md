@@ -1,0 +1,148 @@
+# Port-agnostic benchmarking plan
+
+A roadmap for making ViceBench benchmark **any port / compatibility layer that
+runs the game**, instead of a hard-coded set — and for folding in the ideas
+worth borrowing from [VIrage](https://github.com/VIrage-bench/VIrage), a
+port-agnostic benchmark harness for the same title.
+
+This is a plan, not committed work. Nothing here changes the measurement core,
+which is already port-agnostic.
+
+## Goal
+
+Invert the current relationship between ViceBench and the game's layers:
+
+- **Today:** ViceBench knows three specific layers (VODKA, larp-more-better,
+  LARPCity) and its scene setup rides Kerosene specifically. Adding a layer
+  means editing code in several places.
+- **Aim:** the **measurement core is the product**; the layer and the scene
+  setup are pluggable details. A new port should work by describing it, not by
+  patching ViceBench.
+
+## What is already port-agnostic
+
+The measurement core does not care which port runs the game. These modules are
+the foundation to build on and should not change:
+
+- `presentmon.rs` — frame timing from DXGI `Present` / `Present1` on the swap
+  chain, whatever presents the frames.
+- `metrics.rs`, `hardware.rs`, `dxgi_vram.rs`, `wmi.rs` — counters and the
+  hardware snapshot recorded with every run.
+- `input_macro.rs` — timed WASD / arrow replay. It needs **no trainer and no
+  script hook**, so it already works on any port.
+- `run_record.rs`, `ab_test.rs`, `watch.rs`, `repeatability.rs` — the run
+  store and the analysis built on it.
+
+## What is coupled today
+
+1. **A closed `Runner` enum** (`runner.rs`, matched across `settings_ini.rs`,
+   `registry_update.rs`, `run_record.rs`, `app_config.rs`). Exactly three
+   variants — `Vodka`, `LarpMoreBetter`, `LarpCity`. Each variant carries a
+   vendored settings registry (`vendor/*_registry.rs`), a registry-update
+   source, and install-folder detection. Adding a layer means editing the enum
+   and every `match` arm. This is the coupling that makes every new layer a
+   code change.
+
+2. **Kerosene-tied scene setup.**
+   - `weapon_catalog.rs` embeds Kerosene's `data/weapons.txt` verbatim.
+   - `kerosene_addon_plugin.rs` rides Kerosene's Vehicle Spawner for vehicle
+     capture / respawn.
+   - `kerosene_install.rs` one-click-installs Kerosene.
+   Scene capture and respawn assume Kerosene is loaded. A port without
+   Kerosene cannot capture vehicles or arm weapon variants.
+
+3. **Layer-specific caption and contract probes** (`window_util.rs`,
+   `contract_check.rs`). Caption parsing and the contract check know each
+   layer's marker and settings layout.
+
+## VIrage's reference approach
+
+VIrage is port-agnostic by construction, and it is the closest existing work to
+the direction here:
+
+- It **enumerates no ports**. It loads `virage.dll` into *any* port that runs
+  the game's Xbox 1.0.2.1 files — via the port's DLL-load environment variable
+  (`VICTORY_LOAD_DLLS`, `KELVAROQ_LOAD_DLLS`, or `--load-dlls-env`), via
+  `--mods-dir`, or by bringing the DLL into the process itself.
+- **Measurement is the core:** `frames.csv`, `presents.csv`, per-pass QPC
+  windows, quarter phases. The camera/route control is a detail on top.
+- **No save:** every run starts a new game; `virage.dll` skips the startup
+  screens and prologue in memory and keeps the game from writing saves.
+- **Extensible probes:** a collector is any program, in any language, writing
+  `metrics/<name>.jsonl` (`metric`, `value`, `qpc_ns`) into the run's metrics
+  directory. Probes have no dependency on the title, save, launcher or track.
+- **Reproducibility gate:** compare runs only when `track.sha256` matches;
+  `contaminated` marks a run with excessive background load; failed runs keep
+  the passes that finished.
+- **Caveat:** VIrage says *"do not load another script hook or trainer in the
+  same run."* Its DLL and a Kerosene-style trainer are both in-process hooks,
+  so they conflict. Any VIrage interop has to respect that.
+
+## Proposed decoupling, in phases
+
+Each phase is independently useful and keeps the three built-in layers working.
+
+**Phase 1 — Open the layer abstraction.** Replace the closed `Runner` enum with
+a *layer descriptor*: each layer supplies (a) install-folder detection,
+(b) a settings registry or "none", (c) a caption marker, (d) contract-probe
+rules. Ship VODKA / larp-more-better / LARPCity as three built-in descriptors,
+but make the set extensible — a descriptor file, or a "generic" descriptor that
+needs only the game folder and a caption marker. This removes "add a layer =
+edit the enum." The three built-ins must behave exactly as they do now.
+
+**Phase 2 — Make scene setup a pluggable provider.** Define a `SceneProvider`
+interface: capture position / weapon / vehicle / weather, and reapply them
+before a run. Kerosene becomes one provider; a trainer-free provider (input
+macros only, or a future in-process camera) is another. A scene records which
+provider it needs, so a scene authored with Kerosene is clearly flagged when
+Kerosene is not available.
+
+**Phase 3 — A Kerosene-free scene / route path.** This is where the paused
+freecam work lands, re-scoped: an open-loop route compiler feeding timed input
+replay through `input_macro.rs`, with **no trainer**. That is the VIrage-style
+"camera/route without a trainer" path, minus VIrage's DLL — so there is no
+trainer conflict and it works on any port. VIrage's authoring tooling is worth
+borrowing here: a scout mode that marks positions and records a camera path,
+then a cleaner that smooths the recording into a replayable route (its
+`path_tool.py` `walk` / `fly` smoothing is a good model).
+
+**Phase 4 — Reproducibility discipline from VIrage.** Add scene / track
+fingerprinting (a SHA-256 over the scene's route + start state) as the
+comparability gate, contaminated-run detection from background load, and
+per-pass measurement windows. This strengthens the existing regression watch
+and noise-band work rather than replacing it.
+
+**Phase 5 — Collector contract (optional).** Adopt VIrage's `metrics/*.jsonl`
+contract so a third-party probe can attach to a run without touching ViceBench
+code: one JSON object per line, a producer-defined metric name, a finite value,
+and monotonic nanosecond timestamps.
+
+## Tradeoffs to accept
+
+- **Port-agnostic scene setup loses Kerosene conveniences** (the Vehicle
+  Spawner, the verified weapon catalog) unless a provider supplies them. A
+  "generic" layer can measure frames, but it cannot capture vehicles or arm
+  variants. That is a real capability difference, not a bug.
+- **VIrage-DLL interop conflicts with Kerosene** — both are in-process hooks.
+  Pick one per run, or pursue Kerosene compatibility upstream with VIrage.
+- **The `Runner` enum is load-bearing** in settings.ini handling, registry
+  updates and run records. Phase 1 is a genuine refactor, not a rename; it has
+  to keep the three built-ins byte-identical in behaviour.
+
+## Non-goals (for now)
+
+- **Not dropping Kerosene.** It stays the richest scene provider; the goal is
+  to make it optional, not gone.
+- **Not requiring VIrage's DLL.** ViceBench's input-macro path is already
+  trainer-free, so the trainer-free route does not need VIrage's injection.
+- **Not changing the measurement core.** PresentMon frame timing is already
+  port-agnostic and stays as it is.
+
+## Relationship to the existing docs
+
+- `docs/kerosene-integration-proposal.md` — the design history behind the
+  companion plugins; Kerosene remains one scene provider under this plan.
+- `docs/tradeoffs.md` — deliberate design decisions; the phase-1 refactor must
+  respect them (single AppState snapshot, single global lock).
+- `docs/rehearsal.md` — the contract-drift rehearsal harness; phase 1's layer
+  descriptors should keep the contracts the rehearsal checks.

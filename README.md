@@ -34,10 +34,10 @@ anywhere.
 *Dashboard — scene picker, run controls, live stat tiles, and the detection/runner metabar.*
 
 ![Scenes](assets/screenshots/scenes.png)
-*Scenes — record a lap by hand, preview it, and capture starting state (position, weapon, vehicle, weather).*
+*Scenes — record a lap by hand, preview it, and capture starting state (position, weapon via the verified catalog picker, vehicle, weather).*
 
 ![History](assets/screenshots/history.png)
-*History — every run newest-first, run-to-run repeatability per scene, and side-by-side Compare.*
+*History — every run newest-first, run-to-run repeatability per scene, a regression watch against pinned baselines, and side-by-side Compare.*
 
 ![A/B testing](assets/screenshots/ab-testing.png)
 *A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), queue the repetitions with Run N×, and get a noise-band verdict.*
@@ -46,7 +46,7 @@ anywhere.
 *Game settings — every option the layer in effect understands, with real descriptions.*
 
 ![App settings](assets/screenshots/app-settings.png)
-*App settings — tune the HUD overlay, the runner and its auto-detections, checkpoint auto-confirm, companion plugins, and the exportable error log.*
+*App settings — daily-use cards: hardware, runner, paths, contract check, companion plugins (with one-click Kerosene install), run defaults, and the HUD overlay; frame-timing tuning collapses under Advanced.*
 
 ![HUD](assets/screenshots/hud.png)
 *The live HUD — a hero FPS headline over the rolling frametime graph, always-on-top, so you never alt-tab out of 'coming soon' mid-run.*
@@ -71,11 +71,16 @@ GPU, driver, settings) varies.
 ## Features
 
 **Guided setup**
-- A **getting-started wizard** — confirm the game folder was found, point at
-  your layer, install the companion plugins, record or install your first
-  scene, run your first benchmark — stays on screen as a dismissible strip
-  with an "N of M done" progress readout. Every step deep-links to the exact
-  card or row it needs, and the strip never blocks the app.
+- A **getting-started wizard** — a bounded startup scan finds the game exe,
+  then the strip confirms the game folder was found, walks you through
+  pointing at your layer, installing the companion plugins, recording or
+  installing your first scene, and running your first benchmark — with an
+  "N of M done" progress readout. Every step deep-links to the exact card or
+  row it needs, and the strip never blocks the app.
+- A **contract-drift probe** (App settings → Contract check) — the install
+  folder is probed against the pinned layer contracts (process name, caption
+  marker, settings.ini location), so a layer that has drifted surfaces as
+  visible rows instead of silent misbehaviour.
 - Every plain-text "in App settings" reference in the UI is a working
   **deep-link**: it jumps to the App settings tab, scrolls to the card,
   flashes it once, and focuses the row's input.
@@ -100,6 +105,10 @@ GPU, driver, settings) varies.
   Kerosene's own Vehicle Spawner, plus weather and wanted level — then have all of it
   reapplied automatically before every later run of that scene, instead of a manual
   "are you in position?" confirmation or redoing trainer setup by hand each time.
+- A **weapon catalog + picker** on the Scenes tab: type any weapon's name and it's
+  resolved against a verified catalog (Kerosene's own list, every row carrying its
+  in-game item-catalog hash), so the checkpoint arms the exact weapon you named —
+  all 130 weapons resolve, no capture fallback needed.
 - God mode is a plain checkbox (it can't be read back from 'coming soon', so it can only ever
   be set, never captured).
 - Works without either plugin too — stage a scene by hand via your trainer's own menu
@@ -139,6 +148,13 @@ GPU, driver, settings) varies.
 - Copy a run's plain-text summary, delete runs you don't want, import a run folder from
   someone else, or bulk import/export the whole history as CSV, for sharing results or
   analyzing them elsewhere.
+- **Regression watch** — pin any run as its scene's baseline (**Watch** on the run
+  row); later runs of that scene get a drift verdict against the pinned baseline in
+  the History tab's watch card, so regressions read against a pinned reference
+  instead of being judged by feel.
+- **Shareable reports** — any run or A/B session exports as a shareable PNG or a
+  standalone HTML report, laid out like the app itself, ready to paste into
+  Discord or a forum post.
 
 **A/B testing**
 - Pit two builds against each other head-to-head: persisted sessions, capture-time fairness
@@ -221,7 +237,10 @@ app verifies that signature before installing it — falling back to a pinned
 SHA-256 only for releases published before signing landed. The app can fetch them for you too:
 **App settings → Companion plugins** finds the game folder, shows whether each plugin
 is already in place, and installs either one straight from the latest release with a single
-click — filling in the matching Paths field on the way.
+click — filling in the matching Paths field on the way. The same card installs
+**Kerosene** itself in one click: the pinned release is downloaded, verified against its
+SHA-256, and dropped beside the layer, and both companion plugins are repointed to the
+layer's native mods folder so they actually load.
 
 ## Getting started
 
@@ -252,13 +271,21 @@ Building either companion plugin is a separate, later step — see their own REA
   wiring in the companion plugins, start to finish.
 - [`docs/benchmark.md`](docs/benchmark.md) — the full user-facing walkthrough: recording,
   running, reading a comparison, the live HUD, trimming pauses, bulk import/export,
-  verifying a comparison is fair, running A/B tests, and the companion plugins' automatic
-  scene setup.
+  verifying a comparison is fair, regression watch, shareable reports, running A/B tests,
+  and the companion plugins' automatic scene setup.
 - [`docs/scene-pack.md`](docs/scene-pack.md) — building and sharing a reference scene
   pack.
 - [`docs/kerosene-integration-proposal.md`](docs/kerosene-integration-proposal.md) — the
   design history behind the companion plugins: what was tried, what turned out to be
   unnecessary, and what's still an open proposal upstream.
+
+Engineering docs:
+
+- [`docs/rehearsal.md`](docs/rehearsal.md) — the contract-drift rehearsal harness: a stub
+  world that satisfies every external contract, so a contract change shows up as a loud
+  test failure instead of a mystery on the first real run.
+- [`docs/tradeoffs.md`](docs/tradeoffs.md) — deliberate design decisions a code review
+  might flag as "should be refactored", with the reasoning for each.
 
 ## Vendored code
 

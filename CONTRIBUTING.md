@@ -49,9 +49,11 @@ ships prebuilt `.asi` downloads.
 
 There are `#[cfg(test)]` unit tests in the Rust backend — window_util,
 settings_ini, presentmon, app, input_macro, run_record, ab_test, error_log,
-registry_update, launch, settings_apply and the vendored settings registries —
-and `cargo test` from `src-tauri/` runs them (currently 419 unit tests, plus
-2 ignored and a 3-test end-to-end rehearsal). What they can't cover is the
+registry_update, launch, settings_apply, the weapon catalog, regression watch
+and repeatability, the contract check, the startup game scan, the Kerosene
+installer, and the vendored settings registries — and `cargo test` from
+`src-tauri/` runs them (currently 513 unit tests, plus 2 ignored and a 3-test
+end-to-end rehearsal). What they can't cover is the
 hardware-in-the-loop side: this is a
 Windows app that talks to real hardware and a real game process, which
 doesn't lend itself to unit tests. A PR that touches benchmark capture, the
@@ -73,6 +75,47 @@ matched").
    it, not which file or struct was involved.
 5. Open the PR against `main` and describe what changed and why; link an
    issue if there is one.
+
+## Cutting a release
+
+Releases are annotated tags (`vX.Y.Z`) published on
+[GitHub Releases](https://github.com/KelboLive/VIceBench/releases); publishing
+a release triggers CI to build the Windows installers and both companion
+plugins and attach them to the release. The checklist below is the standard for
+**every** release — the docs sweep and the screenshot refresh are not optional.
+UI text, card layouts, and hard-coded counts drift silently between releases,
+and the screenshots are the first thing a new user sees.
+
+1. **Gates green.** From `src-tauri/`: `cargo fmt -- --check`,
+   `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`.
+   From `frontend/`: `npx tsc -b`, `npm run lint`, `npm test`. From the repo
+   root: `node tools/gen-api.mjs --check` and `node tools/gen-api.test.mjs`.
+   These mirror the CI gates, so a green local run means a green build.
+2. **Pick the version.** Minor bump for new features, patch for fixes only.
+3. **Bump all six version spots**: `node tools/bump-version.mjs X.Y.Z` (the
+   `version-sync` CI job enforces the six spots stay in sync; the script
+   verifies them itself after writing).
+4. **Write the CHANGELOG entry** — `## [X.Y.Z] - YYYY-MM-DD` with a
+   one-paragraph summary plus Added / Fixed / Changed, matching the house
+   style of the existing entries. The CHANGELOG is written at release time,
+   not during incremental work.
+5. **Docs sweep.** Audit `README.md`, `docs/quickstart.md`, `docs/benchmark.md`,
+   `CONTRIBUTING.md`, and `tools/README.md` against the release's commits:
+   update feature descriptions, screenshot captions, settings-card names, and
+   any hard-coded counts (command counts, test counts) that have drifted.
+6. **Refresh the screenshots.** Regenerate every shot under
+   `assets/screenshots/` against the current UI: `npm install` in `tools/`,
+   `npm run dev` in `frontend/`, then `node tools/capture.mjs` plus the
+   recapture scripts (see [tools/README.md](tools/README.md) for the full
+   workflow). If the tagline or branding changed, re-run `capture-social.mjs`
+   and re-upload the GitHub social preview (Settings → General → Social
+   preview) — that upload is manual.
+7. **Commit, tag, publish.** Commit the version bump, CHANGELOG, docs, and
+   refreshed screenshots; push `main`; create and push the annotated tag
+   `vX.Y.Z`; then publish the GitHub release — CI builds and attaches the
+   installers and plugin downloads to it. If the attach fails, the release
+   body gets marked automatically; the fix lives in
+   `.github/workflows/build-app.yml`.
 
 ## License
 

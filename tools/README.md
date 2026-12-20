@@ -195,7 +195,7 @@ invoke wrappers and wire types — from the Rust command surface, so the two
 can't drift apart. It scrapes every `#[tauri::command]` in
 `src-tauri/src/commands/*.rs` plus the wire structs/enums they reference,
 cross-checks the scrape against `main.rs`'s `generate_handler!` list and the
-demo IPC's handled case labels, and asserts the command count (56). A renamed,
+demo IPC's handled case labels, and asserts the command count (71). A renamed,
 added, or removed command — or a committed file that no longer matches the
 scrape — fails the run instead of silently shipping.
 
