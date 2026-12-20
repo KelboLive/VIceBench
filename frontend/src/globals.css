@@ -354,13 +354,12 @@ body::before {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 22px rgba(0, 0, 0, 0.28);
 }
 
-/* Pinned variant: the App Settings form is long and its save bar used to
-   sit at the very bottom, out of reach while scrolling. `sticky` +
-   `bottom: 0` docks it to the bottom of <main>'s scrollport for the whole
-   scroll — "Save App Settings" and the Unsaved-changes pill stay visible —
-   and it settles into its flow position at the end of the tab. z-index 3
-   keeps it above the cards inside main's stacking context (main is z-index
-   1; the topbar's 2 lives in the root context and is unaffected). */
+/* Pinned variant: both long settings tabs (App Settings, Game Settings)
+   dock their save bar to the bottom of <main>'s scrollport for the whole
+   scroll, so the save controls stay visible no matter where you are in the
+   form, and settle into their flow position at the end of the tab. z-index
+   3 keeps the bar above the cards inside main's stacking context (main is
+   z-index 1; the topbar's 2 lives in the root context and is unaffected). */
 .subbar.sticky {
   position: sticky;
   bottom: 0;
