@@ -256,3 +256,53 @@ describe('History — regression watch', () => {
     expect(screen.queryByRole('heading', { name: 'Regression watch' })).toBeNull();
   });
 });
+
+describe('History — per-scene compare shortcut', () => {
+  // Three runs of the same scene+hash; history is newest-first.
+  const sceneRuns = [
+    runRecord({ id: 'run-1', started_at: '2026-12-12T10:00:00Z' }),
+    runRecord({ id: 'run-2', started_at: '2026-12-11T10:00:00Z' }),
+    runRecord({ id: 'run-3', started_at: '2026-12-10T10:00:00Z' }),
+  ];
+
+  it('the Compare button checks the scene\'s last two runs and anchors to the panel', async () => {
+    // jsdom's scrollIntoView is a no-op stub; spy on it to pin the anchor.
+    const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await renderHistory({ history: sceneRuns });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Compare the last 2 runs of Downtown Cruise' }),
+    );
+
+    // The two newest runs are checked; the third stays unchecked. DOM order
+    // matches history order (newest-first), so boxes[0..1] are run-1/run-2.
+    const boxes = screen.getAllByRole('checkbox', { name: 'Compare Downtown Cruise' });
+    expect(boxes[0]).toBeChecked();
+    expect(boxes[1]).toBeChecked();
+    expect(boxes[2]).not.toBeChecked();
+
+    // The Compare panel rendered with the newest run as baseline, and the
+    // view anchored to it.
+    expect(screen.getByText('Baseline')).toBeInTheDocument();
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    scrollSpy.mockRestore();
+  });
+
+  it('the shortcut replaces a manual selection rather than adding to it', async () => {
+    await renderHistory({ history: sceneRuns });
+
+    // Manually check the oldest run first, then use the shortcut.
+    const boxes = screen.getAllByRole('checkbox', { name: 'Compare Downtown Cruise' });
+    fireEvent.click(boxes[2]);
+    expect(boxes[2]).toBeChecked();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Compare the last 2 runs of Downtown Cruise' }),
+    );
+
+    // The manual pick is dropped; only the last two remain checked.
+    expect(boxes[0]).toBeChecked();
+    expect(boxes[1]).toBeChecked();
+    expect(boxes[2]).not.toBeChecked();
+  });
+});

@@ -190,7 +190,9 @@ each row's only actions are **Graph** and **Delete** — click **Graph** for
 its full frame-time plot and stats, or check two or more rows to open
 **Compare**. When you've run the same scene more than once, a **Repeated
 runs** panel below the table aggregates them (median and spread of Avg FPS,
-1% low and hitches) so a single noisy run doesn't mislead you.
+1% low and hitches) so a single noisy run doesn't mislead you — and each
+row's **Compare** button checks that scene's last two runs and jumps
+straight to the comparison panel, no checkbox hunting required.
 
 ### Comparing builds
 

@@ -10,7 +10,8 @@
  * small presentational component with explicit props:
  *
  * - `history/runs-table.tsx`    — the runs table
- * - `history/repeated-card.tsx` — median/spread over repeated scenes
+ * - `history/repeated-card.tsx` — median/spread over repeated scenes, plus
+ *                                 the per-scene Compare shortcut
  * - `history/watch-card.tsx`    — pinned baselines + drift verdicts
  * - `history/detail-panel.tsx`  — one run's graph panel
  * - `history/compare-card.tsx`  — the frontend-only Compare view
@@ -56,6 +57,8 @@ export function History(): ReactElement | null {
   /** Pending "Copied" reset timer — tracked so repeat clicks don't stack
    *  timers (which would reset `copied` early) and unmount clears it. */
   const copiedTimer = useRef<number | null>(null);
+  /** Anchor target for the per-scene Compare shortcut (RepeatedCard). */
+  const compareRef = useRef<HTMLDivElement | null>(null);
 
   /** Run one mutation command, then apply the fresh AppState it returns. */
   const run = useCallback(
@@ -226,6 +229,16 @@ export function History(): ReactElement | null {
   // ── Compare selection (frontend-only, over the current history) ─────────
   const checked = history.filter(r => selected.has(r.id));
 
+  /** Per-scene compare shortcut: check the scene's last two runs (history is
+   *  newest-first, so the group arrives newest-first too) and anchor to the
+   *  Compare panel, so the comparison is visible without hunting for
+   *  checkboxes and scrolling past the cards above. Replaces any manual
+   *  selection — it's a quick action with a defined outcome. */
+  const compareScene = (group: RunRecord[]) => {
+    setSelected(new Set(group.slice(0, 2).map(r => r.id)));
+    compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const detailRecord = detail?.record ?? null;
 
   return (
@@ -301,8 +314,8 @@ export function History(): ReactElement | null {
         />
       )}
 
-      {/* ── Repeated runs: median + spread over each scene's replays ───── */}
-      <RepeatedCard history={history} />
+      {/* ── Repeated runs: median + spread + per-scene Compare shortcut ── */}
+      <RepeatedCard history={history} onCompare={compareScene} />
 
       {/* ── Regression watch: pinned baselines + drift verdicts ────────── */}
       {(state.watches.length > 0 || state.watches_unreadable > 0) && (
@@ -344,7 +357,10 @@ export function History(): ReactElement | null {
       )}
 
       {/* ── Compare builds (frontend-only, over state.history) ─────────── */}
-      <CompareCard checked={checked} runnerName={runnerName} />
+      {/* Wrapped so the per-scene Compare shortcut can anchor the view here. */}
+      <div ref={compareRef}>
+        <CompareCard checked={checked} runnerName={runnerName} />
+      </div>
     </>
   );
 }

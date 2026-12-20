@@ -83,7 +83,9 @@ build, date, driver and key stats (Avg FPS, 1% low, hitch count):
   Distribution toggle).
 - **Compare** — check two or more runs; the first checked is the baseline,
   every other column shows percent deltas colored green/red by whether
-  they're an improvement for that metric.
+  they're an improvement for that metric. Scenes you've run more than once
+  also get a one-click **Compare** button in the Repeated runs panel that
+  checks their last two runs and jumps to the panel.
 - **Copy Summary** — a few paste-ready lines for release notes or a
   community post.
 - **Import run…** / **Import folder of runs…** / **Export all as CSV…** —

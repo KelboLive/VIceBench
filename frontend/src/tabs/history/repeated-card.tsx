@@ -1,15 +1,25 @@
 /**
  * The "Repeated runs" card: groups of 2+ runs that replayed the same
  * recording (scene name + macro hash), showing the median and min–max spread
- * of avg FPS, 1% low and hitches. Split out of `History.tsx`; the grouping is
- * pure derivation over the loaded history, so the card does it itself and
- * renders nothing when there are no repeated scenes.
+ * of avg FPS, 1% low and hitches — plus a per-scene **Compare** shortcut that
+ * checks the scene's last two runs and anchors to the Compare panel (the
+ * grouping data for that shortcut already lives here). Split out of
+ * `History.tsx`; the grouping is pure derivation over the loaded history, so
+ * the card does it itself and renders nothing when there are no repeated
+ * scenes.
  */
 import type { ReactElement } from 'react';
 import type { RunRecord } from '../../lib/api';
 import { median } from '../../lib/verdict';
 
-export function RepeatedCard({ history }: { history: RunRecord[] }): ReactElement | null {
+export function RepeatedCard({
+  history,
+  onCompare,
+}: {
+  history: RunRecord[];
+  /** Check this scene's runs for the Compare panel (History owns the state). */
+  onCompare: (group: RunRecord[]) => void;
+}): ReactElement | null {
   // ── Repeated-run aggregation: groups of 2+ runs that replayed the same
   // recording (scene name + macro hash). A single run isn't an aggregation.
   const groups = new Map<string, RunRecord[]>();
@@ -37,6 +47,7 @@ export function RepeatedCard({ history }: { history: RunRecord[] }): ReactElemen
               <th>Avg FPS</th>
               <th>1% Low</th>
               <th>Hitches</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -68,6 +79,21 @@ export function RepeatedCard({ history }: { history: RunRecord[] }): ReactElemen
                     <span className="muted" style={{ marginLeft: 6 }}>
                       {Math.min(...hitches)}–{Math.max(...hitches)}
                     </span>
+                  </td>
+                  <td>
+                    {/* One-click compare: the scene's last two runs (history is
+                        newest-first), checked and anchored to the Compare panel
+                        — no hunting for checkboxes, no scrolling past the cards
+                        above. */}
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      aria-label={`Compare the last 2 runs of ${group[0].scene_name}`}
+                      title={`Compare ${group[0].scene_name}'s last 2 runs side by side`}
+                      onClick={() => onCompare(group)}
+                    >
+                      Compare
+                    </button>
                   </td>
                 </tr>
               );
