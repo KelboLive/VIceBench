@@ -144,9 +144,10 @@ GPU, driver, settings) varies.
 - Pit two builds against each other head-to-head: persisted sessions, capture-time fairness
   (both sides measured in the same window, so neither drifts), and a verdict card that names
   the winning build and the margin — or says there's not enough data to call it.
-- **Run N×** queues a session's remaining repetitions as a tracked suite: change the
-  environment (build, driver, settings) and restart the game between arms, and the verdict
-  notifies itself once every arm has its runs — or tells you which arms are short.
+- **Run N×** queues a session's remaining repetitions as a tracked suite: when an arm finishes
+  short of runs the tag moves to the next option that needs them, so between arms you only
+  change the environment (build, driver, settings) and restart the game — and the verdict
+  notifies itself once every arm has its runs.
 - The verdict card leads with a **headline banner** derived from the per-arm calls: a
   LikelyReal finding outranks "needs more runs", which outranks all-within-noise.
 

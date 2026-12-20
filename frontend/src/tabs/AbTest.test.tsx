@@ -116,6 +116,20 @@ describe('AbTest create-form reset', () => {
     expect(screen.getByRole('textbox', { name: 'Option 2 id' })).toHaveValue('a');
   });
 
+  it('fills the next free id when an option is added', async () => {
+    await renderAbTest();
+
+    // The defaults are a/b, so the third option gets 'c' without typing.
+    fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
+    expect(screen.getByRole('textbox', { name: 'Option 3 id' })).toHaveValue('c');
+    expect(screen.getByRole('textbox', { name: 'Option 3 label' })).toHaveValue('');
+
+    // Removing one frees its letter for the next add.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove option 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
+    expect(screen.getByRole('textbox', { name: 'Option 3 id' })).toHaveValue('b');
+  });
+
   it('keeps the draft in place when the create command fails', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.createAbTest.mockRejectedValue(new Error('boom'));

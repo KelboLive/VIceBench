@@ -1295,6 +1295,79 @@ fn an_ab_suite_completion_warns_which_arms_are_short_of_runs() {
     assert!(text.contains("Build B (0/3)"), "{text}");
 }
 
+/// Arm-aware progression: when the suite finishes with an arm still short of
+/// runs and the active tag points at this session, the tag moves to the first
+/// arm that needs runs — so the next "Run N×" click is already tagged with
+/// the right option, and the completion line names it.
+#[test]
+fn an_ab_suite_completion_moves_the_tag_to_the_next_arm_short_of_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = epoch_app();
+    app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+    let test = verdict_session(3);
+    app.ab_store.save(&test).unwrap();
+    // Tagged with arm "a"; arm "a" has its 3 runs, arm "b" has none.
+    app.active_ab = Some(crate::ab_test::ActiveAb {
+        test_id: test.id.clone(),
+        arm_id: "a".to_string(),
+    });
+    let mut runs = Vec::new();
+    for i in 0..3 {
+        runs.push(verdict_run(&test, "a", 80.0, &format!("run-a-{i}")));
+    }
+    app.publish_history(runs, 0);
+
+    app.suite_active = true;
+    app.suite_queue = std::collections::VecDeque::new();
+    app.ab_suite_test_id = Some(test.id.clone());
+    app.advance_suite_if_active();
+
+    let ab = app
+        .active_ab
+        .as_ref()
+        .expect("the tag stays on this session");
+    assert_eq!(
+        ab.arm_id, "b",
+        "the tag moved to the arm still short of runs"
+    );
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Warn);
+    assert!(text.contains("not enough runs"), "{text}");
+    assert!(text.contains("Next option tagged: Build B"), "{text}");
+}
+
+/// The tag is left alone when it points at a different session — the
+/// completion line must not re-tag runs of another session.
+#[test]
+fn an_ab_suite_completion_leaves_another_sessions_tag_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = epoch_app();
+    app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+    let test = verdict_session(3);
+    app.ab_store.save(&test).unwrap();
+    app.active_ab = Some(crate::ab_test::ActiveAb {
+        test_id: "2026-12-17_140512_other-session".to_string(),
+        arm_id: "a".to_string(),
+    });
+    let mut runs = Vec::new();
+    for i in 0..3 {
+        runs.push(verdict_run(&test, "a", 80.0, &format!("run-a-{i}")));
+    }
+    app.publish_history(runs, 0);
+
+    app.suite_active = true;
+    app.suite_queue = std::collections::VecDeque::new();
+    app.ab_suite_test_id = Some(test.id.clone());
+    app.advance_suite_if_active();
+
+    let ab = app.active_ab.as_ref().unwrap();
+    assert_eq!(ab.test_id, "2026-12-17_140512_other-session");
+    assert_eq!(ab.arm_id, "a", "another session's tag is untouched");
+    let (text, _, _) = app.message.as_ref().unwrap();
+    assert!(text.contains("not enough runs"), "{text}");
+    assert!(!text.contains("Next option tagged"), "{text}");
+}
+
 /// A session deleted out from under the suite: the completion line says the
 /// session is gone (the runs are saved either way), not a verdict.
 #[test]

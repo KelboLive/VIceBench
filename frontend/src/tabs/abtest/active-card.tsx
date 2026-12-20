@@ -103,8 +103,9 @@ export function ActiveCard({
           )}
           <p className="desc mb-0">
             “Run {activeTest.repetitions}×” queues this session's repetitions of the pinned scene
-            back to back. Between arms, change the environment and restart the game, pick the next
-            option, and run again — the verdict is notified once every option has its runs.
+            back to back. When a suite finishes with an option still short of runs, the tag moves
+            to the next option that needs runs — change the environment, restart the game, and run
+            again. The verdict is notified once every option has its runs.
           </p>
         </>
       )}

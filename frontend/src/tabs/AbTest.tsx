@@ -38,6 +38,19 @@ import { DEFAULT_ARMS, type ArmDraft } from './abtest/meta';
 
 export { callTone } from './abtest/meta';
 
+/** The next free arm id for a new option — a, b, c, … skipping ids already in
+ * use, so "Add option" never starts from an empty id the user must fill in (and
+ * never trips the "Every option needs an id" validation). The id stays editable
+ * for anyone who wants a meaningful one. */
+function nextArmId(arms: ArmDraft[]): string {
+  const used = new Set(arms.map(a => a.arm_id.trim()));
+  for (let i = 0; i < 26; i++) {
+    const id = String.fromCharCode(97 + i); // a..z
+    if (!used.has(id)) return id;
+  }
+  return `option-${used.size + 1}`;
+}
+
 export function AbTest(): ReactElement | null {
   const { state, applyState, pushToast } = useStore();
 
@@ -364,7 +377,7 @@ export function AbTest(): ReactElement | null {
         arms={arms}
         onUpdateArm={updateArm}
         onRemoveArm={removeArm}
-        onAddArm={() => setArms(prev => [...prev, { arm_id: '', label: '' }])}
+        onAddArm={() => setArms(prev => [...prev, { arm_id: nextArmId(prev), label: '' }])}
         controlArmId={controlArmId}
         onControlArmId={setControlArmId}
         repetitions={repetitions}

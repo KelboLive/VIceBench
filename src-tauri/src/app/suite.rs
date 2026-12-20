@@ -175,6 +175,13 @@ impl App {
     /// noise-band call); otherwise the notify says how many runs are still
     /// missing. A missing/corrupt session falls back to a plain completion
     /// line — the runs are saved either way.
+    ///
+    /// Arm-aware progression: when arms are still short and the active tag
+    /// points at this session, the tag moves to the first arm (declaration
+    /// order) that needs runs, so the next "Run N×" click is already tagged
+    /// with the right option — between arms the user only changes the
+    /// environment and restarts the game. A cleared tag or another session's
+    /// tag is left alone.
     fn notify_ab_suite_verdict(&mut self, test_id: &str) {
         let test = match self.ab_store.load_result(test_id) {
             Ok(Some(test)) => test,
@@ -199,15 +206,40 @@ impl App {
             .iter()
             .any(|d| d.call == crate::ab_test::VerdictCall::InsufficientData)
         {
-            let missing: Vec<String> = verdict
+            let short: Vec<&crate::ab_test::ArmSummary> = verdict
                 .arms
                 .iter()
                 .filter(|a| a.below_repetitions)
+                .collect();
+            let missing: Vec<String> = short
+                .iter()
                 .map(|a| format!("{} ({}/{})", a.label, a.run_count, test.repetitions))
                 .collect();
+            // Move the active tag to the first arm still short of runs, so the
+            // user's next "Run N×" click is already tagged with the right
+            // option. Only when the tag points at THIS session — a cleared tag
+            // or another session's tag is left alone.
+            let mut guidance = String::new();
+            if let Some(ab) = self.active_ab.as_mut().filter(|ab| ab.test_id == test.id)
+                && let Some(first) = short.first()
+            {
+                let moved = ab.arm_id != first.arm_id;
+                ab.arm_id = first.arm_id.clone();
+                guidance = if moved {
+                    format!(
+                        " Next option tagged: {} — change the environment, restart the game, and Run N× again.",
+                        first.label
+                    )
+                } else {
+                    format!(
+                        " Option {} stays tagged — finish its runs with Run N×.",
+                        first.label
+                    )
+                };
+            }
             self.notify(
                 format!(
-                    "A/B suite complete — not enough runs for a call yet ({}). The verdict will fill in as you collect the rest.",
+                    "A/B suite complete — not enough runs for a call yet ({}). The verdict will fill in as you collect the rest.{guidance}",
                     missing.join(", ")
                 ),
                 MessageKind::Warn,

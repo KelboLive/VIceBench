@@ -149,7 +149,10 @@ export function CreateCard({
             Add option
           </button>
         </span>
-        <span className="about">Id + label per option. Ids follow the run-id rules (no path separators, no “..”).</span>
+        <span className="about">
+          Id + label per option — new options get their id filled in automatically (a, b, c…);
+          rename them if you like. Ids follow the run-id rules (no path separators, no “..”).
+        </span>
       </div>
 
       <div className="kv">

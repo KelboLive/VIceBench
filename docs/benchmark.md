@@ -279,8 +279,10 @@ suite in one click: the Dashboard heading names the queued option
 ("A/B suite — option ⟨arm⟩"), the tagging card shows live suite progress
 with a **Cancel Suite** button, and the suite's completion notifies the
 session's verdict — or which arms are still short of runs — instead of the
-reference-suite line. The user changes the environment and restarts the game
-between arms; the verdict auto-notifies once every arm has its repetitions.
+reference-suite line. When a suite finishes with an arm still short of runs,
+the tag moves to the next option that needs runs, so between arms the user
+only changes the environment and restarts the game, then clicks **Run N×**
+again; the verdict auto-notifies once every arm has its repetitions.
 
 ## Using a trainer for deterministic checkpoints (e.g. Kerosene)
 
