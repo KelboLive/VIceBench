@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
- * OnboardingBanner — the four-step "getting started" strip: step navigation
- * (valid tabs only), the "Next step" button, the "N of M done" progress
- * readout, and ✕ dismissal through the backend. The store and the command
- * surface are stubbed at the module boundary (no Tauri).
+ * OnboardingBanner — the "getting started" strip (the step count is whatever
+ * the backend sends; the fixture below is a sample set): step navigation (valid
+ * tabs only), the "Next step" button, the "N of M done" progress readout, and
+ * ✕ dismissal through the backend. The store and the command surface are stubbed
+ * at the module boundary (no Tauri).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';

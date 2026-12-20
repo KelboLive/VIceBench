@@ -5,11 +5,11 @@ the two optional companion plugins. For the full walkthrough — frame-time
 sources, hitch detection, fair-comparison rules, trainer-based checkpoints,
 suite runs, bulk import/export — see [benchmark.md](benchmark.md).
 
-First run shows a **getting-started strip** walking you through the four
-steps below (point at your layer → install the companion plugins → record or
-install your first scene → run your first benchmark) with deep-links to each
-one, plus an "N of M done" readout. It never blocks the app; dismiss it any
-time.
+First run shows a **getting-started strip** — it confirms your game folder was
+found, then walks you through the four steps below (point at your layer →
+install the companion plugins → record or install your first scene → run your
+first benchmark) with deep-links to each one, plus an "N of M done" readout. It
+never blocks the app; dismiss it any time.
 
 ## 1. Install
 

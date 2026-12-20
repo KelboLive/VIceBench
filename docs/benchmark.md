@@ -26,12 +26,13 @@ written to the registry or `%APPDATA%`).
 
 ## First run: point it at your layer
 
-First run shows a **getting-started strip** — a four-step, deep-linked
-checklist (point at your layer → install the companion plugins → record or
-install your first scene → run your first benchmark) with an "N of M done"
-readout. Every step jumps to the exact card or row it needs; the strip never
-blocks the app, and every plain-text "in App settings" reference anywhere in
-the UI is now a working deep-link too.
+First run shows a **getting-started strip** — a deep-linked checklist that
+confirms the game folder was found, then walks you through pointing at your
+layer, installing the companion plugins, recording or installing your first
+scene, and running your first benchmark, with an "N of M done" readout. Every
+step jumps to the exact card or row it needs; the strip never blocks the app,
+and every plain-text "in App settings" reference anywhere in the UI is now a
+working deep-link too.
 
 Open the **App settings** tab and set:
 

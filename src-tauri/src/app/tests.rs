@@ -28,6 +28,29 @@ fn checkpoint_finish_records_the_result_while_the_epoch_is_current() {
     assert!(app.checkpoint_settle_until.is_some());
 }
 
+/// The onboarding checklist reads in the order the user meets the steps: the
+/// startup scan confirms the game folder first — the plugin install below needs
+/// the folder found — then the two App-settings steps, then the scene and the
+/// benchmark. Pins the order so a future edit can't bury the game-folder
+/// confirmation after the benchmark it gates. The layer step's runner name is
+/// environment-dependent (autodetect), so only its prefix is asserted.
+#[test]
+fn onboarding_steps_read_in_encounter_order() {
+    let app = epoch_app();
+    let steps = app.onboarding_steps();
+    let labels: Vec<&str> = steps.iter().map(|s| s.label.as_str()).collect();
+    assert_eq!(labels.len(), 5);
+    assert_eq!(labels[0], "Find the game folder");
+    assert!(
+        labels[1].starts_with("Point VIceBench at your"),
+        "the layer step follows the game-folder step, got {:?}",
+        labels[1]
+    );
+    assert_eq!(labels[2], "Install both companion plugins");
+    assert_eq!(labels[3], "Record or install the first scene");
+    assert_eq!(labels[4], "Run the first benchmark");
+}
+
 /// A failed apply leaves the MANUAL gate armed (no settle window), so the
 /// person can set the scene up by hand and confirm — the auto-start path
 /// only fires when the landing actually verified.

@@ -71,11 +71,11 @@ GPU, driver, settings) varies.
 ## Features
 
 **Guided setup**
-- A four-step **getting-started wizard** — point at your layer, install the
-  companion plugins, record or install your first scene, run your first
-  benchmark — stays on screen as a dismissible strip with an "N of M done"
-  progress readout. Every step deep-links to the exact card or row it needs,
-  and the strip never blocks the app.
+- A **getting-started wizard** — confirm the game folder was found, point at
+  your layer, install the companion plugins, record or install your first
+  scene, run your first benchmark — stays on screen as a dismissible strip
+  with an "N of M done" progress readout. Every step deep-links to the exact
+  card or row it needs, and the strip never blocks the app.
 - Every plain-text "in App settings" reference in the UI is a working
   **deep-link**: it jumps to the App settings tab, scrolls to the card,
   flashes it once, and focuses the row's input.
@@ -233,8 +233,8 @@ plugins. Building from source:
    `cargo tauri build` from `src-tauri/` (Rust 1.88+, plus the
    [Tauri CLI](https://v2.tauri.app/start/prerequisites/)). The resulting
    binary is `vicebench`.
-2. Run it once. The **getting-started strip** walks you through the four
-   setup steps below with deep-links; dismiss it any time. It auto-detects
+2. Run it once. The **getting-started strip** walks you through the setup
+   steps below with deep-links; dismiss it any time. It auto-detects
    whichever layer's folder it can find (VODKA first); if it guesses wrong or
    finds nothing, point **App settings → Runner** at the layer you use and set
    its folder (VODKA's, larp-more-better's, or LARPCity's) so it can find

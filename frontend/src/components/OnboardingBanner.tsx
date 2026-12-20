@@ -12,10 +12,10 @@ function asTabId(tab: string): TabId | null {
 
 /**
  * The "getting started" strip. Steps come from the backend (`OnboardingState`)
- * — point at the layer, install the plugins, get a scene, run a benchmark, and
- * confirm the game folder was found — so the count is whatever the backend
- * sends. Clicking a step (or "Next step") jumps to its tab, and ✕ dismisses for
- * good.
+ * in the order the user meets them — confirm the game folder was found, point at
+ * the layer, install the plugins, get a scene, run a benchmark — so the count is
+ * whatever the backend sends. Clicking a step (or "Next step") jumps to its tab,
+ * and ✕ dismisses for good.
  */
 export function OnboardingBanner() {
   const { live, setTab, applyState, pushToast } = useStore();
