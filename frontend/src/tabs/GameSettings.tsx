@@ -9,8 +9,9 @@
  * next launch, and the env var that overrides it. Below the groups: the
  * launch-only settings (passed as a launch option instead of written to the
  * file) and a raw settings.ini preview of what the editor would write. The
- * search/save/reset subbar sits at the end of the tab, pinned to the bottom
- * of the scrollport so the save controls stay reachable on the long list.
+ * search box sits at the top of the tab; the Reset/Save subbar is pinned to
+ * the bottom of the scrollport so the save controls stay reachable on the
+ * long list.
  *
  * Persistence: the backend's `settings_pending` map is the single source of
  * truth. Each dropdown change calls `set_setting_pending(key, token)` with the
@@ -566,6 +567,31 @@ export function GameSettings() {
 
   return (
     <>
+      {/* ── Search subbar ─────────────────────────────────────────────── */}
+      <div className="subbar">
+        <span className="search-wrap">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <line x1="16.5" y1="16.5" x2="21" y2="21" />
+          </svg>
+          <input
+            type="text"
+            aria-label="Search settings"
+            placeholder="Search settings… e.g. hdr, frame generation, draw scale"
+            value={filter}
+            onChange={e => setFilter(e.target.value)}
+          />
+        </span>
+      </div>
+
       {/* ── Runtime registry update (check → review → apply) ──────────── */}
       <RegistryUpdateCard
         status={regStatus}
@@ -699,33 +725,13 @@ export function GameSettings() {
         </>
       )}
 
-      {/* ── Search + save/reset subbar ─────────────────────────────────
+      {/* ── Save/reset subbar ───────────────────────────────────────────
           Sits at the end of the tab and is pinned to the bottom of
           <main>'s scrollport with `.subbar.sticky` (globals.css), so the
           save controls stay reachable while the long settings list scrolls
-          — same placement as App Settings. */}
+          — same placement as App Settings. The search box stays at the top
+          of the tab, where filtering is expected. */}
       <div className="subbar sticky">
-        <span className="search-wrap">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <line x1="16.5" y1="16.5" x2="21" y2="21" />
-          </svg>
-          <input
-            type="text"
-            aria-label="Search settings"
-            placeholder="Search settings… e.g. hdr, frame generation, draw scale"
-            value={filter}
-            onChange={e => setFilter(e.target.value)}
-          />
-        </span>
         <span className="spacer" />
         <button type="button" className="btn ghost" disabled={busy} onClick={onReset}>
           Reset to Defaults
