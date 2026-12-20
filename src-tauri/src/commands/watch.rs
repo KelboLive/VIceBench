@@ -14,56 +14,71 @@ pub(crate) fn set_baseline_inner(
     run_id: String,
     note: Option<String>,
 ) -> Result<AppState, String> {
-    let mut guard = crate::commands::lock_app(app);
+    // Phase 1 (locked): find the run record, build the watch, and collect the
+    // ids of any existing watch for the same scene. The deletes/save are real
+    // file I/O, so they run OFF the lock (phase 2) — same split as
+    // `create_ab_test_inner`.
+    let (watch, store, replace_ids) = {
+        let guard = crate::commands::lock_app(app);
 
-    // The cached history is the authoritative run set (same lookup
-    // `get_run_detail_inner` uses) — stamping the watch from the record
-    // itself keeps it data-honest even if the scene is re-recorded later.
-    let Some(record) = guard.history.iter().find(|r| r.id == run_id).cloned() else {
-        return Err(format!(
-            "Run {run_id} doesn't exist — pick a saved run to pin."
-        ));
+        // The cached history is the authoritative run set (same lookup
+        // `get_run_detail_inner` uses) — stamping the watch from the record
+        // itself keeps it data-honest even if the scene is re-recorded later.
+        let Some(record) = guard.history.iter().find(|r| r.id == run_id).cloned() else {
+            return Err(format!(
+                "Run {run_id} doesn't exist — pick a saved run to pin."
+            ));
+        };
+
+        let watch = crate::watch::Watch {
+            id: crate::watch::make_watch_id(&record.scene_name),
+            scene_name: record.scene_name.clone(),
+            scene_macro_hash: record.scene_macro_hash.clone(),
+            baseline_run_id: record.id.clone(),
+            created_at: chrono::Local::now().to_rfc3339(),
+            note: note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()),
+        };
+
+        // One watch per scene: any existing watch pinning this exact scene
+        // (name + hash) gets replaced, so the folder never holds two watches
+        // for the same scene. A different scene (or a re-recorded scene with
+        // a different hash) keeps its own watch.
+        let replace_ids: Vec<String> = guard
+            .watches
+            .iter()
+            .filter(|existing| {
+                existing.scene_name == watch.scene_name
+                    && existing.scene_macro_hash == watch.scene_macro_hash
+            })
+            .map(|existing| existing.id.clone())
+            .collect();
+        (watch, guard.watch_store.clone(), replace_ids)
     };
 
-    let watch = crate::watch::Watch {
-        id: crate::watch::make_watch_id(&record.scene_name),
-        scene_name: record.scene_name.clone(),
-        scene_macro_hash: record.scene_macro_hash.clone(),
-        baseline_run_id: record.id.clone(),
-        created_at: chrono::Local::now().to_rfc3339(),
-        note: note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()),
-    };
-
-    // One watch per scene: drop any existing watch pinning this exact scene
-    // (name + hash) first, so the folder never holds two watches for the
-    // same scene. A different scene (or a re-recorded scene with a different
-    // hash) keeps its own watch.
-    for existing in &guard.watches {
-        if existing.scene_name == watch.scene_name
-            && existing.scene_macro_hash == watch.scene_macro_hash
-            && let Err(e) = guard.watch_store.delete(&existing.id)
-        {
+    // Phase 2 (UNLOCKED): drop any existing watch for this scene, then save.
+    for id in &replace_ids {
+        if let Err(e) = store.delete(id) {
             return Err(format!("Couldn't replace the old watch: {e:#}"));
         }
     }
-
-    match guard.watch_store.save(&watch) {
-        Ok(_) => {
-            guard.refresh_watches();
-            guard.notify(
-                format!(
-                    "Baseline pinned — \"{}\" is now watched against run {}.",
-                    watch.scene_name, watch.baseline_run_id
-                ),
-                MessageKind::Info,
-            );
-        }
-        // A failed save must reject the invoke, not return Ok: the frontend's
-        // `.then` would otherwise treat it as success and clear the pin form,
-        // dropping the note the person typed.
-        Err(e) => return Err(format!("Couldn't save the watch: {e:#}")),
+    // A failed save must reject the invoke, not return Ok: the frontend's
+    // `.then` would otherwise treat it as success and clear the pin form,
+    // dropping the note the person typed.
+    if let Err(e) = store.save(&watch) {
+        return Err(format!("Couldn't save the watch: {e:#}"));
     }
-    Ok(snapshot(&guard))
+
+    // Phase 3 (locked): publish the fresh watch list and notify.
+    mutate(app, move |a| {
+        a.refresh_watches();
+        a.notify(
+            format!(
+                "Baseline pinned — \"{}\" is now watched against run {}.",
+                watch.scene_name, watch.baseline_run_id
+            ),
+            MessageKind::Info,
+        );
+    })
 }
 
 #[tauri::command]
@@ -78,16 +93,25 @@ pub fn set_baseline(
 /// Deletes a watch. Runs stay untouched — only the watch (and its verdict)
 /// goes away.
 pub(crate) fn delete_baseline_inner(app: &SharedApp, id: String) -> Result<AppState, String> {
-    mutate(app, |a| match a.watch_store.delete(&id) {
+    // Phase 1 (locked): clone the store handle, then release. The delete's
+    // remove_dir_all is real file I/O (same split as `delete_ab_test_inner`).
+    let store = extract(app, |a| a.watch_store.clone())?;
+    // Phase 2 (UNLOCKED): delete the watch folder.
+    match store.delete(&id) {
         Ok(()) => {
-            a.refresh_watches();
-            a.notify(format!("Deleted watch {id}."), MessageKind::Info);
+            // Phase 3 (locked): publish the fresh watch list and notify.
+            mutate(app, move |a| {
+                a.refresh_watches();
+                a.notify(format!("Deleted watch {id}."), MessageKind::Info);
+            })
         }
-        Err(e) => a.notify(
-            format!("Couldn't delete the watch: {e:#}"),
-            MessageKind::Error,
-        ),
-    })
+        Err(e) => mutate(app, move |a| {
+            a.notify(
+                format!("Couldn't delete the watch: {e:#}"),
+                MessageKind::Error,
+            );
+        }),
+    }
 }
 
 #[tauri::command]

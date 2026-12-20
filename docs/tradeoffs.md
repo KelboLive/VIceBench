@@ -55,7 +55,12 @@ the lock is held, and every one of them is bounded — fixed small work (a stat,
 a single-file read, a listing of the user's own scenes folder). The only site
 whose work grows with user data — `delete_run_inner`'s history rescan,
 O(every saved run) — was split into locked/unlocked/locked phases
-(`fc7dab9`).
+(`fc7dab9`). The same split was then applied proactively to the bounded
+command-level sites that do real file I/O — the five A/B-session commands
+(`create`/`delete`/`set-active`/`verdict`/`run-session`), the two
+baseline-watch commands (`set-baseline`/`delete-baseline`), and the
+benchmark-duration setter — so their store reads/writes no longer run under
+the lock.
 
 **Why it is deliberate.** One lock makes every state transition atomic against
 every other command and the telemetry pump, with no lock ordering to get wrong
@@ -67,17 +72,20 @@ that is not currently measurable. The repo already carries the established fix
 shape for the sites that matter: `extract` (read + release) → unlocked I/O →
 `mutate` (re-lock + apply), used by the plugin round-trips (which busy-poll up
 to ~33 s on a checkpointed start), the run-detail/import/export paths, the
-settings save/pick paths, and the run-completion three-phase split
+settings save/pick paths, the A/B-session and baseline-watch command paths,
+the benchmark-duration setter, and the run-completion three-phase split
 (`PendingRunSave`). With every remaining site bounded, the lock is held for
 milliseconds, not seconds.
 
 **What it costs.** While any command holds the lock, telemetry and every other
 command wait. Bounded sites keep that stall brief, but a slow disk or a large
 scenes folder stretches it, and the telemetry tick's locked section (monitor
-polling, run ingestion) means the lock is never free for long. `start_benchmark`
-does its window lookup and A/B store load under the lock. None of this is
-user-visible at current scale: commands are user-driven, and the stalls are
-milliseconds.
+polling, run ingestion) means the lock is never free for long. A few sites stay
+under the lock deliberately: `start_benchmark`'s window lookup and A/B store
+load (every start path calls them under the lock, so splitting would restructure
+the tick), `snapshot()`'s scene-folder listing and `ab_store.list()`, and
+`plugin_status_inner`. None of this is user-visible at current scale: commands
+are user-driven, and the stalls are milliseconds.
 
 **When to revisit.** Two triggers, at different costs. (1) A new site whose
 work grows with user data — split it with the `extract`/`mutate` shape; that's
@@ -86,7 +94,12 @@ high-frequency enough that millisecond stalls compound, or the bounded-site
 count growing enough that auditing them becomes a burden — then finer-grained
 locking or an async runtime pays off. At the current scale (~70 commands, all
 user-driven, telemetry split into the `live` slice) restructuring would add race
-surface for no measurable gain, which is why it is not done.
+surface for no measurable gain, which is why it is not done. On regression
+coverage for a split: behavioral where the unlocked window is too small to poll
+reliably (assert the disk + cache state, as the baseline-watch tests do); only a
+site whose window can be widened gets a lock-polling test — `create_ab_test`'s
+session save serializes the settings snapshot, so padding it widens the window
+and the split is pinned by a poller.
 
 ## Native `window.confirm` for destructive actions
 

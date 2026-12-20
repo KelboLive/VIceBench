@@ -1911,3 +1911,214 @@ fn snapshot_reads_scene_content_hash_from_the_cache_not_a_recompute() {
          value with the event's real hash"
     );
 }
+
+// ── Baseline watch: pin / replace / delete ───────────────────────────────
+
+/// A hermetic app with one saved run in History and an empty watch store in a
+/// tempdir, for the baseline-watch commands. The tempdir must outlive the test
+/// — the watch store writes into it.
+fn seed_watch_app(run_id: &str) -> (Arc<Mutex<App>>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    let template = serde_json::to_string(&minimal_record(run_id)).unwrap();
+    write_run_folder(dir.path(), run_id, &template);
+    {
+        let mut guard = app.lock().unwrap();
+        guard.run_store = crate::run_record::RunStore::new(dir.path().to_path_buf());
+        guard.watch_store = crate::watch::WatchStore::new(dir.path().join("watches"));
+        guard.refresh_history();
+    }
+    (app, dir)
+}
+
+/// `set_baseline_inner` stamps a watch from the run record and publishes it:
+/// the watch lands on disk AND in the refreshed cache. Guards the
+/// locked/unlocked/locked split — a missing phase-3 `refresh_watches` would
+/// leave the cache empty even though `watch.json` was written.
+#[test]
+fn set_baseline_pins_a_watch_and_publishes_it() {
+    let (app, _dir) = seed_watch_app("run-0");
+    let state = set_baseline_inner(
+        &app,
+        "run-0".to_string(),
+        Some("after driver 566.36".to_string()),
+    )
+    .unwrap();
+
+    assert_eq!(
+        state.watches.len(),
+        1,
+        "the watch must be published to the cache"
+    );
+    let watch = &state.watches[0];
+    assert_eq!(watch.baseline_run_id, "run-0");
+    assert_eq!(watch.scene_name, "Test Scene");
+    assert_eq!(watch.note.as_deref(), Some("after driver 566.36"));
+    // The pin notify fired (phase 3), so the user sees it landed.
+    assert!(state.message.is_some(), "pinning should notify");
+}
+
+/// One watch per scene: pinning a run of the SAME scene (name + hash) replaces
+/// the existing watch instead of stacking a second one. The old watch's folder
+/// is deleted off disk (phase 2, unlocked); the cache ends with exactly one
+/// watch (phase 3's refresh).
+#[test]
+fn set_baseline_replaces_an_existing_watch_for_the_same_scene() {
+    let (app, dir) = seed_watch_app("run-0");
+    // Seed an existing watch for the same scene (name + empty hash, matching
+    // minimal_record) under a distinct id, so the replace filter matches it.
+    let existing_id = "2020-01-01_000000_test-scene".to_string();
+    {
+        let mut guard = app.lock().unwrap();
+        let existing = crate::watch::Watch {
+            id: existing_id.clone(),
+            scene_name: "Test Scene".to_string(),
+            scene_macro_hash: String::new(),
+            baseline_run_id: "old-run".to_string(),
+            created_at: "2020-01-01T00:00:00-05:00".to_string(),
+            note: None,
+        };
+        guard.watch_store.save(&existing).unwrap();
+        guard.refresh_watches();
+    }
+    assert_eq!(app.lock().unwrap().watches.len(), 1);
+
+    set_baseline_inner(&app, "run-0".to_string(), None).unwrap();
+
+    let guard = app.lock().unwrap();
+    assert_eq!(
+        guard.watches.len(),
+        1,
+        "the same-scene watch must be replaced, not stacked"
+    );
+    assert_eq!(guard.watches[0].baseline_run_id, "run-0");
+    assert!(
+        !dir.path().join("watches").join(&existing_id).exists(),
+        "the replaced watch's folder should be gone from disk"
+    );
+}
+
+/// `delete_baseline_inner` removes the watch folder (phase 2, unlocked) and
+/// republishes the cache (phase 3's `refresh_watches`). A missing refresh would
+/// leave a stale watch in the cache after the folder is gone.
+#[test]
+fn delete_baseline_removes_the_watch_and_publishes_it() {
+    let (app, dir) = seed_watch_app("run-0");
+    let state = set_baseline_inner(&app, "run-0".to_string(), None).unwrap();
+    let watch_id = state.watches[0].id.clone();
+
+    let state = delete_baseline_inner(&app, watch_id.clone()).unwrap();
+    assert!(
+        state.watches.is_empty(),
+        "the watch must be gone from the cache"
+    );
+    assert!(
+        !dir.path().join("watches").join(&watch_id).exists(),
+        "the watch folder should be gone from disk"
+    );
+}
+
+// ── Create A/B session: lock release across the session save ─────────────
+
+/// Regression for the `create_ab_test_inner` lock split. The session save
+/// (`AbTestStore::save` → serialize + temp/rename of `ab.json`) used to run
+/// under the shared-state lock; the split moves it off the lock (phase 2),
+/// mirroring `save_settings_inner`'s ini write. A poller thread tries to
+/// acquire the lock while the save is in flight and counts how often it
+/// succeeds.
+///
+/// The marker is "the store root holds more session folders than the cache
+/// lists": true ONLY between the save creating the folder and phase 3's
+/// `refresh_ab_tests` republishing the cache. Pre-fix the save and the refresh
+/// ran under the SAME lock hold, so the poller can never observe that window
+/// while holding the lock (count stays 0); post-fix the save runs unlocked, so
+/// the poller sees the folder on disk with a stale cache (count >= 1). The
+/// marker also gates out the pre-create window (folder count == cache count)
+/// that a bare lock-free check would count in both versions.
+///
+/// The save is widened with a large settings snapshot so the poller reliably
+/// catches the unlocked window under the parallel suite's CPU contention (same
+/// reasoning as the 30 MiB ini / 60 MiB last_spawn.json in the sibling tests).
+#[test]
+fn create_ab_test_releases_the_lock_during_the_session_save() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.ab_store = crate::ab_test::AbTestStore::new(root.clone());
+        guard.scenes = vec![(
+            std::path::PathBuf::from("scene.vmacro.json"),
+            crate::input_macro::Macro {
+                name: "Downtown Drive".to_string(),
+                ..Default::default()
+            },
+        )];
+        // A large settings snapshot widens the unlocked save window.
+        guard
+            .settings_values
+            .insert("padding".to_string(), "x".repeat(20 * 1024 * 1024));
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2, root2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+        root.clone(),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if let Ok(guard) = app2.try_lock() {
+                let on_disk = std::fs::read_dir(&root2)
+                    .map(|entries| {
+                        entries
+                            .filter_map(|e| e.ok())
+                            .filter(|e| e.path().is_dir())
+                            .count()
+                    })
+                    .unwrap_or(0);
+                if on_disk > guard.ab_tests.len() {
+                    count2.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let result = create_ab_test_inner(
+        &app,
+        0,
+        crate::ab_test::AbAxis::Custom,
+        vec![crate::commands::AbArmInput {
+            arm_id: "a".to_string(),
+            label: "Build A".to_string(),
+        }],
+        "a".to_string(),
+        1,
+        None,
+    );
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    assert!(result.is_ok(), "create_ab_test_inner should succeed");
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the session save was in flight \
+         — the save is still under the lock (the pre-fix behavior this \
+         regression pins)"
+    );
+    // The session genuinely landed on disk and in the cache.
+    let guard = app.lock().unwrap();
+    assert_eq!(guard.ab_tests.len(), 1);
+}

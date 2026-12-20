@@ -21,92 +21,102 @@ pub(crate) fn create_ab_test_inner(
     repetitions: u32,
     target_setting: Option<String>,
 ) -> Result<AppState, String> {
-    let mut guard = crate::commands::lock_app(app);
+    // Phase 1 (locked): validate the inputs and build the session from the
+    // current state. The store save is real file I/O, so it runs OFF the lock
+    // (phase 2) — a slow disk must not freeze telemetry and every other command.
+    let (test, store) = {
+        let guard = crate::commands::lock_app(app);
 
-    let Some((_, scene)) = guard.scenes.get(scene_index) else {
-        return Err(
-            "Pick a scene to pin first — the session replays exactly this recording.".to_string(),
-        );
-    };
-    if arms.is_empty() {
-        return Err("An A/B session needs at least one option.".to_string());
-    }
-    let control = control_arm_id.trim().to_string();
-    let mut seen = std::collections::BTreeSet::new();
-    for arm in &arms {
-        let id = arm.arm_id.trim();
-        if id.is_empty() {
-            return Err("Every option needs an id.".to_string());
-        }
-        // Same id rules as runs: the store's path chokepoint rejects whatever
-        // this accepts, so validate here to fail with a useful message.
-        crate::run_record::validate_run_id(id).map_err(|e| format!("Option id \"{id}\": {e}"))?;
-        if !seen.insert(id.to_string()) {
-            return Err(format!("Option id \"{id}\" is used twice."));
-        }
-    }
-    if !arms.iter().any(|a| a.arm_id.trim() == control) {
-        return Err("The baseline must be one of the options.".to_string());
-    }
-
-    let test = AbTest {
-        id: crate::ab_test::make_ab_id(&scene.name),
-        axis,
-        scene_name: scene.name.clone(),
-        scene_macro_hash: scene.content_hash(),
-        scene_starting_checkpoint: scene.starting_checkpoint.clone(),
-        settings_snapshot: guard.settings_values.clone(),
-        hardware: guard.hardware.clone(),
-        driver_version: (!guard.driver_label.trim().is_empty())
-            .then(|| guard.driver_label.trim().to_string()),
-        arms: arms
-            .iter()
-            .map(|a| AbArm {
-                arm_id: a.arm_id.trim().to_string(),
-                label: {
-                    let label = a.label.trim();
-                    if label.is_empty() {
-                        a.arm_id.trim().to_string()
-                    } else {
-                        label.to_string()
-                    }
-                },
-            })
-            .collect(),
-        control_arm_id: control,
-        repetitions: repetitions.clamp(1, 20),
-        created_at: chrono::Local::now().to_rfc3339(),
-        // Only the Settings axis has a target setting; anything else gets None.
-        target_setting: match axis {
-            AbAxis::Settings => target_setting
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty()),
-            _ => None,
-        },
-    };
-
-    match guard.ab_store.save(&test) {
-        Ok(_) => {
-            guard.refresh_ab_tests();
-            guard.notify(
-                format!("A/B session created — pinned to \"{}\". Runs from now on are tagged with the baseline.", test.scene_name),
-                MessageKind::Info,
+        let Some((_, scene)) = guard.scenes.get(scene_index) else {
+            return Err(
+                "Pick a scene to pin first — the session replays exactly this recording."
+                    .to_string(),
             );
-            // Tag the next runs with the control arm, so the first repetition
-            // is one click away on the Dashboard.
-            guard.active_ab = Some(ActiveAb {
-                test_id: test.id.clone(),
-                arm_id: test.control_arm_id.clone(),
-            });
+        };
+        if arms.is_empty() {
+            return Err("An A/B session needs at least one option.".to_string());
         }
-        // A failed save must reject the invoke, not return Ok: the frontend's
-        // `.then` would otherwise treat it as success and reset the create
-        // form, dropping the user's input they'd want to fix and resubmit.
-        // `run` surfaces this Err as a toast (like `save_app_config`'s refused
-        // path), so no notify here — the error path never reaches the state.
-        Err(e) => return Err(format!("Couldn't save the A/B session: {e:#}")),
+        let control = control_arm_id.trim().to_string();
+        let mut seen = std::collections::BTreeSet::new();
+        for arm in &arms {
+            let id = arm.arm_id.trim();
+            if id.is_empty() {
+                return Err("Every option needs an id.".to_string());
+            }
+            // Same id rules as runs: the store's path chokepoint rejects whatever
+            // this accepts, so validate here to fail with a useful message.
+            crate::run_record::validate_run_id(id)
+                .map_err(|e| format!("Option id \"{id}\": {e}"))?;
+            if !seen.insert(id.to_string()) {
+                return Err(format!("Option id \"{id}\" is used twice."));
+            }
+        }
+        if !arms.iter().any(|a| a.arm_id.trim() == control) {
+            return Err("The baseline must be one of the options.".to_string());
+        }
+
+        let test = AbTest {
+            id: crate::ab_test::make_ab_id(&scene.name),
+            axis,
+            scene_name: scene.name.clone(),
+            scene_macro_hash: scene.content_hash(),
+            scene_starting_checkpoint: scene.starting_checkpoint.clone(),
+            settings_snapshot: guard.settings_values.clone(),
+            hardware: guard.hardware.clone(),
+            driver_version: (!guard.driver_label.trim().is_empty())
+                .then(|| guard.driver_label.trim().to_string()),
+            arms: arms
+                .iter()
+                .map(|a| AbArm {
+                    arm_id: a.arm_id.trim().to_string(),
+                    label: {
+                        let label = a.label.trim();
+                        if label.is_empty() {
+                            a.arm_id.trim().to_string()
+                        } else {
+                            label.to_string()
+                        }
+                    },
+                })
+                .collect(),
+            control_arm_id: control,
+            repetitions: repetitions.clamp(1, 20),
+            created_at: chrono::Local::now().to_rfc3339(),
+            // Only the Settings axis has a target setting; anything else gets None.
+            target_setting: match axis {
+                AbAxis::Settings => target_setting
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty()),
+                _ => None,
+            },
+        };
+        (test, guard.ab_store.clone())
+    };
+
+    // Phase 2 (UNLOCKED): the blocking store save.
+    // A failed save must reject the invoke, not return Ok: the frontend's
+    // `.then` would otherwise treat it as success and reset the create
+    // form, dropping the user's input they'd want to fix and resubmit.
+    // `run` surfaces this Err as a toast (like `save_app_config`'s refused
+    // path), so no notify here — the error path never reaches the state.
+    if let Err(e) = store.save(&test) {
+        return Err(format!("Couldn't save the A/B session: {e:#}"));
     }
-    Ok(snapshot(&guard))
+
+    // Phase 3 (locked): refresh the cache, notify, and tag the next runs with
+    // the control arm, so the first repetition is one click away on the
+    // Dashboard.
+    mutate(app, move |a| {
+        a.refresh_ab_tests();
+        a.notify(
+            format!("A/B session created — pinned to \"{}\". Runs from now on are tagged with the baseline.", test.scene_name),
+            MessageKind::Info,
+        );
+        a.active_ab = Some(ActiveAb {
+            test_id: test.id.clone(),
+            arm_id: test.control_arm_id.clone(),
+        });
+    })
 }
 
 #[tauri::command]
@@ -131,9 +141,14 @@ pub fn create_ab_test(
 }
 
 pub(crate) fn delete_ab_test_inner(app: &SharedApp, id: String) -> Result<AppState, String> {
-    mutate(app, |a| {
-        match a.ab_store.delete(&id) {
-            Ok(()) => {
+    // Phase 1 (locked): clone the store handle, then release. The delete's
+    // remove_dir_all is real file I/O (same split as `delete_run_inner`).
+    let store = extract(app, |a| a.ab_store.clone())?;
+    // Phase 2 (UNLOCKED): delete the session folder.
+    match store.delete(&id) {
+        Ok(()) => {
+            // Phase 3 (locked): refresh the cache, drop a dangling tag, notify.
+            mutate(app, move |a| {
                 a.refresh_ab_tests();
                 // Runs tagged with this session keep their (now dangling) tag —
                 // the verdict simply can't be computed for a deleted session.
@@ -141,13 +156,15 @@ pub(crate) fn delete_ab_test_inner(app: &SharedApp, id: String) -> Result<AppSta
                     a.active_ab = None;
                 }
                 a.notify(format!("Deleted A/B session {id}."), MessageKind::Info);
-            }
-            Err(e) => a.notify(
+            })
+        }
+        Err(e) => mutate(app, move |a| {
+            a.notify(
                 format!("Couldn't delete the A/B session: {e:#}"),
                 MessageKind::Error,
-            ),
-        }
-    })
+            );
+        }),
+    }
 }
 
 #[tauri::command]
@@ -163,8 +180,14 @@ pub(crate) fn set_active_ab_inner(
     test_id: String,
     arm_id: String,
 ) -> Result<AppState, String> {
-    mutate(app, |a| {
-        let test = match a.ab_store.load_result(&test_id) {
+    // Phase 1 (locked): clone the store handle, then release — the session
+    // load is a real file read (same split as `get_run_detail_inner`).
+    let store = extract(app, |a| a.ab_store.clone())?;
+    // Phase 2 (UNLOCKED): read the session from disk.
+    let loaded = store.load_result(&test_id);
+    // Phase 3 (locked): validate the arm and apply the tag.
+    mutate(app, move |a| {
+        let test = match loaded {
             Ok(Some(test)) => test,
             Ok(None) => {
                 a.notify(
@@ -221,12 +244,17 @@ pub fn clear_active_ab(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// The verdict for one session, computed from the runs tagged with it.
 /// On demand (like [`get_run_detail`]) — not part of every snapshot.
 pub(crate) fn ab_verdict_inner(app: &SharedApp, test_id: String) -> Result<AbVerdict, String> {
-    let guard = crate::commands::lock_app(app);
-    let test = match guard.ab_store.load_result(&test_id) {
+    // Phase 1 (locked): clone the store handle, then release — the session
+    // load is a real file read; the verdict math itself is in-memory.
+    let store = extract(app, |a| a.ab_store.clone())?;
+    // Phase 2 (UNLOCKED): read the session from disk.
+    let test = match store.load_result(&test_id) {
         Ok(Some(test)) => test,
         Ok(None) => return Err(format!("A/B session {test_id} doesn't exist.")),
         Err(e) => return Err(e),
     };
+    // Phase 3 (locked): compute against the current history.
+    let guard = crate::commands::lock_app(app);
     Ok(crate::ab_test::compute_verdict(&test, &guard.history))
 }
 
@@ -240,9 +268,50 @@ pub(crate) fn ab_verdict_inner(app: &SharedApp, test_id: String) -> Result<AbVer
 ///
 /// Gated at QUEUE time like `queue_reference_suite_inner`: a suite queued
 /// mid-run or mid-preview would have its first scene start on top of
-/// whatever is already injecting input. Check-then-queue under the same lock
-/// hold, so a concurrent Start can't slip a benchmark in between.
+/// whatever is already injecting input. The session load runs off the lock,
+/// but every gate is re-checked under the queueing hold (phase 3), so a
+/// concurrent Start still can't slip a benchmark in between.
 pub(crate) fn run_ab_session_inner(app: &SharedApp) -> Result<AppState, String> {
+    // Phase 1 (locked): the busy/checkpoint gates and the active session id.
+    // The session load is a real file read, so it runs OFF the lock (phase 2).
+    let ab = {
+        let guard = crate::commands::lock_app(app);
+        if guard.active_run.is_some() || guard.input.is_playing() {
+            return Err(
+                "A benchmark or replay is already running — let it finish first.".to_string(),
+            );
+        }
+        if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+            return Err(
+                "A checkpoint scene is still being set up - give it a moment, then try again."
+                    .to_string(),
+            );
+        }
+        match guard.active_ab.clone() {
+            Some(ab) => ab,
+            None => {
+                return Err(
+                    "Pick an option first (A/B tab) — the runs are tagged with the arm you select."
+                        .to_string(),
+                );
+            }
+        }
+    };
+    // Phase 2 (UNLOCKED): read the pinned session from disk.
+    let store = extract(app, |a| a.ab_store.clone())?;
+    let test = match store.load_result(&ab.test_id) {
+        Ok(Some(test)) => test,
+        Ok(None) => {
+            return Err(format!("A/B session {} doesn't exist.", ab.test_id));
+        }
+        Err(e) => return Err(e),
+    };
+    // Phase 3 (locked): re-check every gate next to the queueing mutation, so
+    // a concurrent Start during the unlocked read can't slip a benchmark in
+    // between — the pre-split code held the lock across the whole
+    // check-then-queue, and this keeps that guarantee. The tag must still be
+    // the session this loaded, or the suite would replay the old scene while
+    // tagging runs with a different arm.
     let mut guard = crate::commands::lock_app(app);
     if guard.active_run.is_some() || guard.input.is_playing() {
         return Err("A benchmark or replay is already running — let it finish first.".to_string());
@@ -253,25 +322,19 @@ pub(crate) fn run_ab_session_inner(app: &SharedApp) -> Result<AppState, String> 
                 .to_string(),
         );
     }
-    let Some(ab) = guard.active_ab.clone() else {
+    if guard.suite_active {
+        return Err("A suite is already running — let it finish or cancel it first.".to_string());
+    }
+    if !guard
+        .active_ab
+        .as_ref()
+        .is_some_and(|cur| cur.test_id == ab.test_id && cur.arm_id == ab.arm_id)
+    {
         return Err(
             "Pick an option first (A/B tab) — the runs are tagged with the arm you select."
                 .to_string(),
         );
-    };
-    let test = match guard.ab_store.load_result(&ab.test_id) {
-        Ok(Some(test)) => test,
-        Ok(None) => {
-            return Err(format!("A/B session {} doesn't exist.", ab.test_id));
-        }
-        Err(e) => return Err(e),
-    };
-    if guard.suite_active {
-        return Err("A suite is already running — let it finish or cancel it first.".to_string());
     }
-    // Re-check the suite gate under the queueing hold — same discipline as
-    // `queue_reference_suite_inner`'s phase 3 (no unlocked window here, but
-    // the check belongs next to the mutation).
     guard.queue_ab_suite(&test);
     Ok(snapshot(&guard))
 }

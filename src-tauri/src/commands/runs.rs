@@ -371,19 +371,29 @@ pub(crate) fn set_benchmark_duration_inner(
     app: &SharedApp,
     seconds: f64,
 ) -> Result<AppState, String> {
-    mutate(app, |a| {
+    // Phase 1 (locked): clamp and stage the new duration in memory, and clone
+    // the config for the persist. The config save is real file I/O, so it runs
+    // OFF the lock (phase 2) — same split as `save_app_config`.
+    let value = if seconds.is_finite() {
+        seconds.clamp(1.0, 86400.0)
+    } else {
+        120.0
+    };
+    let config = {
+        let mut guard = crate::commands::lock_app(app);
         // Clamp both bounds and reject non-finite values — `seconds.max(1.0)`
         // alone lets infinity through, and a huge value would overflow
         // `Duration::from_secs_f64`.
-        a.config.benchmark_duration_s = if seconds.is_finite() {
-            seconds.clamp(1.0, 86400.0)
-        } else {
-            120.0
-        };
-        if let Err(e) = a.config.save() {
-            a.notify(e, MessageKind::Error);
-        }
-    })
+        guard.config.benchmark_duration_s = value;
+        guard.config.clone()
+    };
+    // Phase 2 (UNLOCKED): the blocking config save.
+    if let Err(e) = config.save() {
+        // Phase 3 (locked): surface the failure. The in-memory value stays
+        // staged either way (same as the pre-split behavior).
+        mutate(app, move |a| a.notify(e, MessageKind::Error))?;
+    }
+    snapshot_only(app)
 }
 
 #[tauri::command]
