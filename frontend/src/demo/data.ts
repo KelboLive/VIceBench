@@ -12,6 +12,7 @@ import type {
   AppConfig,
   BuildIdentity,
   ChoiceRow,
+  ContractCheckReport,
   CreatorSettings,
   HardwareInfo,
   LaunchOnlyRow,
@@ -124,6 +125,43 @@ export const RUNNER_INFO: RunnerInfo = {
       blurb: 'Maps the title in-process into larp.exe; VIceBench watches larp.exe.',
     },
   ],
+};
+
+/** A healthy `check_contracts` report for the demo's VODKA setup — every
+ * pinned contract in place, the complete-setup state the demo represents
+ * elsewhere (kerosene installed, half the companion plugins). Mirrors the
+ * real report shape row-for-row (marker, launcher config, launcher exe,
+ * settings.ini location). */
+export const CONTRACT_CHECK: ContractCheckReport = {
+  runner: 'vodka',
+  root: 'C:\\Games\\VODKA',
+  rows: [
+    {
+      check: 'Install folder marker',
+      expected: 'launcher-config.json + vodka.exe or larp-launcher.exe',
+      ok: true,
+      detail: 'C:\\Games\\VODKA',
+    },
+    {
+      check: 'Launcher config',
+      expected: 'launcher-config.json',
+      ok: true,
+      detail: 'C:\\Games\\VODKA\\launcher-config.json',
+    },
+    {
+      check: 'Launcher executable',
+      expected: 'larp-launcher.exe',
+      ok: true,
+      detail: 'C:\\Games\\VODKA\\larp-launcher.exe',
+    },
+    {
+      check: 'settings.ini location',
+      expected: 'resolves under the install folder',
+      ok: true,
+      detail: 'C:\\Games\\VODKA\\data\\7952987A\\settings.ini — present',
+    },
+  ],
+  all_ok: true,
 };
 
 export const ADAPTERS: AdapterRow[] = [

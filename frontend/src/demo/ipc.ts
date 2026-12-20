@@ -24,6 +24,7 @@ import { BATCH_MS } from './constants';
 import {
   ADAPTERS,
   CONFIG,
+  CONTRACT_CHECK,
   HARDWARE,
   RUNNER_INFO,
   SCENES,
@@ -277,6 +278,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         dll_installed: true,
         dll_path: 'C:\\Games\\OpenWorld\\xinput1_4.dll',
       };
+    case 'check_contracts':
+      // Demo: the contract-drift diagnostic over the demo's VODKA setup —
+      // every pinned contract in place (the complete-setup state the demo
+      // represents elsewhere). The report shape lives in data.ts.
+      return CONTRACT_CHECK;
     case 'get_run_detail': {
       const id = typeof args.id === 'string' ? args.id : '';
       const entry = history.find((e) => e.record.id === id);

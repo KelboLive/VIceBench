@@ -18,6 +18,7 @@ pub mod build_identity;
 pub mod checkpoint;
 pub mod commands;
 pub mod config_snapshot;
+pub mod contract_check;
 pub mod dxgi_vram;
 pub mod error_log;
 pub mod game_scan;

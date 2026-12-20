@@ -14,7 +14,13 @@ import { makeAppState } from './test-fixtures';
 import App from './App';
 
 const { apiMock, listenMock, onboardingThrows } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn(), pluginStatus: vi.fn(), keroseneStatus: vi.fn(), listAdapters: vi.fn() },
+  apiMock: {
+    getState: vi.fn(),
+    pluginStatus: vi.fn(),
+    keroseneStatus: vi.fn(),
+    checkContracts: vi.fn(),
+    listAdapters: vi.fn(),
+  },
   listenMock: vi.fn(),
   // Flipped by the error-boundary test below; false renders exactly what the
   // real component renders for a null `onboarding` (nothing), so every other
@@ -68,6 +74,21 @@ beforeEach(() => {
     asi_path: null,
     dll_installed: false,
     dll_path: null,
+  });
+  // Same "nothing set up" fixture: no layer in effect, so the contract check
+  // reports the missing setup as a failed row rather than an error.
+  apiMock.checkContracts.mockResolvedValue({
+    runner: null,
+    root: null,
+    rows: [
+      {
+        check: 'Layer in effect',
+        expected: 'a picked or auto-detected install folder',
+        ok: false,
+        detail: 'No layer picked and none found — pick a layer and set its folder in Paths.',
+      },
+    ],
+    all_ok: false,
   });
   apiMock.listAdapters.mockResolvedValue([]);
   listenMock.mockReset();

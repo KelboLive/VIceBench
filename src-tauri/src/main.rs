@@ -80,6 +80,7 @@ fn main() {
             commands::set_runner_pick,
             commands::save_app_config,
             commands::plugin_status,
+            commands::check_contracts,
             commands::install_companion_plugin,
             commands::install_all_companion_plugins,
             commands::kerosene_status,

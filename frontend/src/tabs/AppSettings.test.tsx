@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
-import type { AppState, CompanionPluginStatus, KeroseneStatus } from '../lib/api';
+import type { AppState, CompanionPluginStatus, ContractCheckReport, KeroseneStatus } from '../lib/api';
 import { Toasts } from '../components/Toasts';
 import { StoreProvider } from '../state';
 import { makeAppState } from '../test-fixtures';
@@ -25,6 +25,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     pickFolder: vi.fn(),
     pickFile: vi.fn(),
     pluginStatus: vi.fn(),
+    checkContracts: vi.fn(),
     installCompanionPlugin: vi.fn(),
     installAllCompanionPlugins: vi.fn(),
     keroseneStatus: vi.fn(),
@@ -66,6 +67,24 @@ function makeKeroseneStatus(overrides?: Partial<KeroseneStatus>): KeroseneStatus
   };
 }
 
+/** Default ContractCheckReport: every probe passing (the healthy state). */
+function makeContractReport(overrides?: Partial<ContractCheckReport>): ContractCheckReport {
+  return {
+    runner: 'vodka',
+    root: 'C:/games/VODKA',
+    rows: [
+      {
+        check: 'Install folder marker',
+        expected: 'launcher-config.json + vodka.exe or larp-launcher.exe',
+        ok: true,
+        detail: 'C:/games/VODKA',
+      },
+    ],
+    all_ok: true,
+    ...overrides,
+  };
+}
+
 /** Flush pending promise chains (bootstrap, mount fetches, commands). */
 async function flush() {
   await act(async () => {
@@ -103,6 +122,7 @@ beforeEach(() => {
   }
   apiMock.pluginStatus.mockResolvedValue(makePluginStatus());
   apiMock.keroseneStatus.mockResolvedValue(makeKeroseneStatus());
+  apiMock.checkContracts.mockResolvedValue(makeContractReport());
   apiMock.listAdapters.mockResolvedValue([]);
   apiMock.pickFolder.mockResolvedValue(null);
   apiMock.pickFile.mockResolvedValue(null);
@@ -376,6 +396,45 @@ describe('AppSettings companion plugins', () => {
     expect(screen.getByText('status check failed')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();
     errorSpy.mockRestore();
+  });
+});
+
+describe('AppSettings contract check', () => {
+  it('renders one row per probe with the headline pill', async () => {
+    await renderAppSettings();
+    expect(screen.getByText('Contract check')).toBeInTheDocument();
+    expect(screen.getByText('All Checks Passed')).toBeInTheDocument();
+    expect(screen.getByText('Install folder marker')).toBeInTheDocument();
+    expect(screen.getByText(/Layer in effect: VODKA — C:\/games\/VODKA/)).toBeInTheDocument();
+  });
+
+  it('renders a failed row with the bad tone and its detail', async () => {
+    apiMock.checkContracts.mockResolvedValue(
+      makeContractReport({
+        all_ok: false,
+        rows: [
+          {
+            check: 'Launcher executable',
+            expected: 'larp-launcher.exe',
+            ok: false,
+            detail: 'C:/games/VODKA/larp-launcher.exe',
+          },
+        ],
+      }),
+    );
+    await renderAppSettings();
+    expect(screen.getByText('Drift Or Missing Files')).toBeInTheDocument();
+    const row = kvRow('Launcher executable');
+    expect(within(row).getByText('Failed')).toBeInTheDocument();
+    expect(within(row).getByText('Expects: larp-launcher.exe')).toBeInTheDocument();
+    expect(within(row).getByText('C:/games/VODKA/larp-launcher.exe')).toBeInTheDocument();
+  });
+
+  it('re-checks on demand', async () => {
+    await renderAppSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Re-check' }));
+    await flush();
+    expect(apiMock.checkContracts).toHaveBeenCalledTimes(2);
   });
 });
 

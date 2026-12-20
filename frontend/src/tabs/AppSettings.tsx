@@ -31,6 +31,7 @@ import {
   type AppConfig,
   type AppState,
   type CompanionPluginStatus,
+  type ContractCheckReport,
   type FrameSourceKind,
   type HudCorner,
   type HudTileId,
@@ -214,6 +215,14 @@ const PLUGIN_ROWS: { id: 'natives' | 'control'; name: string; blurb: string }[] 
   },
 ];
 
+/** Layer id → display name, mirroring `Runner::display_name` for the
+ * contract-check card's headline — the wire carries the id only. */
+const RUNNER_NAMES: Record<Runner, string> = {
+  vodka: 'VODKA',
+  larpmorebetter: 'larp-more-better',
+  larpcity: 'LARPCity',
+};
+
 export function AppSettings() {
   const { state, applyState, pushToast, focus, clearFocus } = useStore();
 
@@ -268,10 +277,29 @@ export function AppSettings() {
       });
   }, [pushToast]);
 
+  // Contract-drift diagnostic: local-only, read-only status over the
+  // install folder of the layer in effect (refreshed on mount and on
+  // demand, like the plugin status). The backend probes the pinned
+  // contract constants, so nothing here can drift from what it checks.
+  const [contractReport, setContractReport] = useState<ContractCheckReport | null>(null);
+
+  const refreshContractReport = useCallback(() => {
+    api
+      .checkContracts()
+      .then(setContractReport)
+      .catch(err => {
+        // Command-level `Err` never reaches the telemetry toast slot, so
+        // surface it here — otherwise the card silently stays blank.
+        console.error('check_contracts failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      });
+  }, [pushToast]);
+
   useEffect(() => {
     refreshPluginStatus();
     refreshKeroseneStatus();
-  }, [refreshPluginStatus, refreshKeroseneStatus]);
+    refreshContractReport();
+  }, [refreshPluginStatus, refreshKeroseneStatus, refreshContractReport]);
 
   // GPU adapter list for the VRAM adapter picker (loaded once).
   useEffect(() => {
@@ -749,6 +777,61 @@ export function AppSettings() {
           onInput={v => patch({ reference_scenes_dir: v })}
           onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
         />
+      </div>
+
+      {/* ── Contract check ────────────────────────────────────────────── */}
+      <div className="card">
+        <div className="row">
+          <h3 style={{ margin: 0 }}>Contract check</h3>
+          <span className="spacer" />
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy}
+            onClick={refreshContractReport}
+          >
+            Re-check
+          </button>
+        </div>
+        <p className="desc" style={{ marginTop: 6 }}>
+          Probes the install folder of the layer in effect against the pinned contracts VIceBench
+          depends on — install-folder markers, launch entrypoints and the settings-file layout. A
+          failed row means the layer's files moved or were renamed (or the folder is incomplete).
+          Runtime contracts — window captions, process matching — can only be verified with the
+          game running.
+        </p>
+        {contractReport === null ? (
+          <p className="muted">Checking…</p>
+        ) : (
+          <>
+            <div className="kv">
+              <span className="key">Result</span>
+              <span className="val">
+                {contractReport.all_ok ? (
+                  <Pill tone="good">All Checks Passed</Pill>
+                ) : (
+                  <Pill tone="bad">Drift Or Missing Files</Pill>
+                )}
+              </span>
+              <span className="about">
+                {contractReport.runner === null
+                  ? 'No layer in effect yet.'
+                  : `Layer in effect: ${RUNNER_NAMES[contractReport.runner]}`}
+                {contractReport.root !== null ? ` — ${contractReport.root}` : ''}
+              </span>
+            </div>
+            {contractReport.rows.map(row => (
+              <div className="kv" key={row.check}>
+                <span className="key">{row.check}</span>
+                <span className="val">
+                  <Pill tone={row.ok ? 'good' : 'bad'}>{row.ok ? 'Passed' : 'Failed'}</Pill>{' '}
+                  <span className="meta-fine">Expects: {row.expected}</span>
+                </span>
+                <span className="about">{row.detail}</span>
+              </div>
+            ))}
+          </>
+        )}
       </div>
 
       {/* ── Error log ─────────────────────────────────────────────────── */}
