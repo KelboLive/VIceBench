@@ -374,6 +374,14 @@ impl App {
         // monitor down (or with failing polls) never persists its 0.0 VRAM
         // fields as if they were real readings.
         let stats = Stats::compute(&run.samples, &run.hitches);
+        // The layer this run was started under — the run's own captured
+        // runner, NOT the active pick. A scene-layer relaunch (see
+        // `begin_layer_run`) runs the scene's layer without changing the pick,
+        // so the pick can differ from the layer actually benchmarked; every
+        // launcher-derived field below must follow the run, or the record's
+        // build probe and launch summary get misattributed to the wrong layer.
+        let run_runner = run.runner.or_else(|| self.config.active_runner());
+        let run_root = run_runner.and_then(|r| self.config.root_for(r));
         // VODKA's launcher writes a `launcher-config.json` to fold into the
         // record; larp-more-better and LARPCity have no equivalent — their
         // launch config IS the resolved `settings.ini`, so fall back to
@@ -381,12 +389,8 @@ impl App {
         // config is missing or holds no recognizable launch options (its
         // settings path itself comes from that config, so it usually stays
         // `None` then).
-        let launcher_config_path = match self.config.active_runner() {
-            Some(Runner::Vodka) => self
-                .config
-                .vodka_root
-                .as_ref()
-                .map(|r| r.join("launcher-config.json")),
+        let launcher_config_path = match run_runner {
+            Some(Runner::Vodka) => run_root.map(|r| r.join("launcher-config.json")),
             _ => None,
         };
         let record = RunRecord {
@@ -428,8 +432,8 @@ impl App {
             samples: run.samples,
             hitches: run.hitches,
             launcher_config_path,
-            launcher_runner: self.config.active_runner(),
-            launcher_root: self.config.active_root().map(|p| p.to_path_buf()),
+            launcher_runner: run_runner,
+            launcher_root: run_root.map(|p| p.to_path_buf()),
             probe_exe: self.monitor.exe_path(),
             build_label: (!self.build_label.trim().is_empty())
                 .then(|| self.build_label.trim().to_string()),

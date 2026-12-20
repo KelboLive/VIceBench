@@ -698,6 +698,70 @@ fn a_failed_vram_open_warns_and_marks_the_run_stats_unavailable() {
     );
 }
 
+/// The run-layer attribution fix (M2): a scene-layer relaunch runs the scene's
+/// layer WITHOUT changing the active pick, so the run's own captured runner
+/// (not the pick) must drive every launcher-derived field — the record's
+/// `runner`, the build probe's layer root, and the launch-summary fallback.
+/// Pre-fix these all came from `config.active_runner()`/`active_root()`, so a
+/// relaunch run's History build chip and launch summary were misattributed to
+/// the layer in effect (the wrong layer's version).
+#[test]
+fn a_scene_layer_run_is_attributed_to_the_run_s_layer_not_the_active_pick() {
+    let mut app = epoch_app();
+    app.run_store = temp_run_store();
+    // The active pick is VODKA; the run was started under LARPCity (a
+    // scene-layer relaunch leaves the pick untouched).
+    let vodka_root = tempfile::tempdir().unwrap().keep();
+    let larp_root = tempfile::tempdir().unwrap().keep();
+    app.config.runner = Some(crate::runner::Runner::Vodka);
+    app.config.vodka_root = Some(vodka_root.clone());
+    app.config.larp_root = Some(larp_root.clone());
+    // A settings.ini under the RUN's layer root, so the launch-summary
+    // fallback resolves to a file that only exists there — the pick's root
+    // has none, so a summary pointing at the run's file can only come from
+    // the run's layer root.
+    let run_settings = larp_root
+        .join("data")
+        .join(crate::config_snapshot::SETTINGS_SUBDIR)
+        .join("settings.ini");
+    std::fs::create_dir_all(run_settings.parent().unwrap()).unwrap();
+    std::fs::write(&run_settings, "Quality=High\n").unwrap();
+
+    let mut run = running_run("Mayhem", vec![sample(0), sample(1000)]);
+    run.runner = Some(crate::runner::Runner::LarpCity);
+    app.active_run = Some(run);
+
+    let pending = app.stop_benchmark(true).unwrap();
+    // Phase 1 (locked): the record's runner is the run's own layer.
+    assert_eq!(
+        pending.record.runner,
+        Some(crate::runner::Runner::LarpCity),
+        "the record must carry the run's layer"
+    );
+    // Phase 2 (unlocked): the launch-summary fallback resolves the RUN's
+    // layer's settings.ini — not the active pick's (which has none).
+    let (record, result) = pending.save();
+    assert!(result.is_ok(), "the run should save: {result:?}");
+    assert!(
+        record
+            .launch_summary
+            .as_deref()
+            .is_some_and(|s| s.contains(&run_settings.display().to_string())),
+        "the launch summary must summarize the run layer's settings.ini, got {:?}",
+        record.launch_summary
+    );
+    // The build probe's layer root is the RUN's layer root, not the pick's:
+    // the summary above already proves the fallback resolved the run's root;
+    // the probe consumes the same `launcher_root`, so it probes the run's root.
+    // (git_describe can't pin this — a temp dir isn't a real git checkout —
+    // but the probe's root is the same field the summary used.)
+    assert!(
+        record.build.git_describe.is_none(),
+        "a temp dir is not a git checkout, so no git signal: {:?}",
+        record.build
+    );
+}
+
 // ── Recording status transitions ─────────────────────────────────────────
 
 /// The recording engine's status transitions and its double-start guard: a

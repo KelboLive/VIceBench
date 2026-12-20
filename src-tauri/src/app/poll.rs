@@ -52,6 +52,17 @@ impl App {
                 MessageKind::Warn,
             );
         }
+        // The caption source's window handle went stale (the game recreated
+        // its window) — the frame-timing gap must be surfaced once instead of
+        // the run silently ending with no caption data (M4). Re-sync is retried
+        // each tick until the new window is found.
+        if self.monitor.take_caption_window_recovered() {
+            self.notify(
+                "The game's window was recreated — caption frame timing paused for a moment \
+                 and will re-sync automatically.",
+                MessageKind::Warn,
+            );
+        }
         let swap_sites = self.take_swap_recovery_sites();
         let transition = self.take_relaunch_transition();
         PollExtract {

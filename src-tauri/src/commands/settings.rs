@@ -545,7 +545,11 @@ pub fn save_app_config(
 pub(crate) fn plugin_status_inner(
     app: &SharedApp,
 ) -> Result<crate::plugin_install::CompanionPluginStatus, String> {
-    extract(app, crate::plugin_install::status)
+    // Resolve the paths + presence under one short lock (cheap checks only),
+    // then read + hash each `.asi` OFF the lock — a settings mount must not
+    // freeze telemetry (M5).
+    let pending = extract(app, crate::plugin_install::status_paths)?;
+    Ok(crate::plugin_install::verify_status(pending))
 }
 
 #[tauri::command]

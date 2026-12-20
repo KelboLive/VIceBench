@@ -300,10 +300,29 @@ pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     detect_game_dir(app).map(|(dir, source)| (dir.join("mods"), source))
 }
 
+/// The lightweight half of the plugin-status probe: everything that only
+/// needs the App state and cheap filesystem checks (game-folder detection,
+/// mods-folder detection, each `.asi`'s path and presence). Resolved under
+/// the short App lock; the heavy half — reading each `.asi` in full and
+/// hashing it — runs OFF the lock in [`verify_status`], so mounting the
+/// settings tab never freezes telemetry (M5).
+pub struct PendingPluginStatus {
+    game_dir: Option<String>,
+    game_dir_source: Option<String>,
+    /// ViceBenchNatives `.asi` path, when the mods folder is known.
+    natives: Option<PathBuf>,
+    natives_installed: bool,
+    /// ViceBenchControl `.asi` path, when the mods folder is known.
+    control: Option<PathBuf>,
+    control_installed: bool,
+}
+
 /// Local-only status for the card: where the game folder was found, and
 /// whether each plugin's `.asi` is in place. No network — safe to call
-/// freely.
-pub fn status(app: &App) -> CompanionPluginStatus {
+/// freely. Split across the lock boundary: [`status_paths`] resolves the
+/// paths + presence under the short App lock, [`verify_status`] does the
+/// heavy `.asi` reads + hashing off it.
+pub fn status_paths(app: &App) -> PendingPluginStatus {
     let detected = detect_game_dir(app);
     let game_dir = detected.as_ref().map(|(dir, _)| dir.clone());
     // Where the `.asi` plugins actually load from — for VODKA that's beside
@@ -313,34 +332,47 @@ pub fn status(app: &App) -> CompanionPluginStatus {
     // ViceBenchNatives: the `.asi` lives in the mods folder the config points
     // at — or the layer's native mods folder, when the config is unset.
     let natives_dir = app.config.vicehook_plugin_dir.clone().or(mods_dir.clone());
-    let natives = match &natives_dir {
-        Some(dir) => {
-            let path = dir.join(NATIVES_ASSET);
-            PluginRowStatus {
-                installed: path.is_file(),
-                verified: verify_installed(&path, NATIVES_ASSET),
-                asi_path: Some(path.display().to_string()),
-            }
-        }
+    let natives = natives_dir.map(|dir| dir.join(NATIVES_ASSET));
+    // ViceBenchControl: the `.asi` sits next to Kerosene.asi in the layer's
+    // native mods folder. The config field is the addon's *data* folder (a
+    // different path), so status is keyed off the mods folder only.
+    let control = mods_dir.map(|dir| dir.join(CONTROL_ASSET));
+
+    let natives_installed = natives.as_ref().is_some_and(|p| p.is_file());
+    let control_installed = control.as_ref().is_some_and(|p| p.is_file());
+
+    PendingPluginStatus {
+        game_dir: game_dir.map(|dir| dir.display().to_string()),
+        game_dir_source: detected.map(|(_, source)| source.to_string()),
+        natives,
+        natives_installed,
+        control,
+        control_installed,
+    }
+}
+
+/// The heavy half of the plugin-status probe: reads each `.asi` in full and
+/// hashes it against the pinned checksum. Real file I/O — runs OFF the App
+/// lock (see [`status_paths`]).
+pub fn verify_status(pending: PendingPluginStatus) -> CompanionPluginStatus {
+    let natives = match &pending.natives {
+        Some(path) => PluginRowStatus {
+            installed: pending.natives_installed,
+            verified: verify_installed(path, NATIVES_ASSET),
+            asi_path: Some(path.display().to_string()),
+        },
         None => PluginRowStatus {
             installed: false,
             verified: None,
             asi_path: None,
         },
     };
-
-    // ViceBenchControl: the `.asi` sits next to Kerosene.asi in the layer's
-    // native mods folder. The config field is the addon's *data* folder (a
-    // different path), so status is keyed off the mods folder only.
-    let control = match &mods_dir {
-        Some(dir) => {
-            let asi = dir.join(CONTROL_ASSET);
-            PluginRowStatus {
-                installed: asi.is_file(),
-                verified: verify_installed(&asi, CONTROL_ASSET),
-                asi_path: Some(asi.display().to_string()),
-            }
-        }
+    let control = match &pending.control {
+        Some(path) => PluginRowStatus {
+            installed: pending.control_installed,
+            verified: verify_installed(path, CONTROL_ASSET),
+            asi_path: Some(path.display().to_string()),
+        },
         None => PluginRowStatus {
             installed: false,
             verified: None,
@@ -349,8 +381,8 @@ pub fn status(app: &App) -> CompanionPluginStatus {
     };
 
     CompanionPluginStatus {
-        game_dir: game_dir.map(|dir| dir.display().to_string()),
-        game_dir_source: detected.map(|(_, source)| source.to_string()),
+        game_dir: pending.game_dir,
+        game_dir_source: pending.game_dir_source,
         natives,
         control,
     }
@@ -629,6 +661,50 @@ mod tests {
             verify_installed(&path, NATIVES_ASSET),
             Some(false),
             "a present file that doesn't match the pin must read as unhealthy"
+        );
+    }
+
+    /// M5 regression: the plugin-status probe is split across the lock
+    /// boundary so mounting the settings tab never holds the global App lock
+    /// during the heavy `.asi` reads. `status_paths` (the locked half)
+    /// resolves each `.asi`'s path + presence with cheap checks only;
+    /// `verify_status` (the unlocked half) does the read + hash. This pins
+    /// the composition: a present-but-non-matching `.asi` is reported
+    /// installed by the light half and unhealthy by the heavy half — the same
+    /// rows the old monolithic `status` produced, now without the lock held
+    /// during the reads.
+    #[test]
+    fn status_split_reports_presence_under_the_light_half_and_health_under_the_heavy_half() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(NATIVES_ASSET);
+        std::fs::write(&path, b"not the real plugin bytes").unwrap();
+
+        let mut app = crate::app::epoch_app();
+        app.config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+
+        // Light half (runs under the short App lock): presence + path only,
+        // no content read — a junk file still counts as "present".
+        let pending = status_paths(&app);
+        assert_eq!(pending.natives.as_deref(), Some(path.as_path()));
+        assert!(pending.natives_installed);
+        assert!(
+            pending.control.is_none(),
+            "no mods folder is detected in a test binary, so Control has no path"
+        );
+
+        // Heavy half (runs off the lock): reads + hashes the file against the
+        // pin, so the junk bytes read as unhealthy rather than healthy.
+        let status = verify_status(pending);
+        assert!(status.natives.installed);
+        assert_eq!(
+            status.natives.verified,
+            Some(false),
+            "a present file that doesn't match the pin must read as unhealthy"
+        );
+        assert_eq!(
+            status.natives.asi_path.as_deref(),
+            Some(path.to_str().unwrap()),
+            "the resolved path must survive the split"
         );
     }
 

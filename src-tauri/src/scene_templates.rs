@@ -74,7 +74,7 @@ pub const SCENE_TEMPLATES: &[SceneTemplate] = &[
 ];
 
 /// Copies every bundled `.vmacro.json` in `pack_dir` into `scenes_dir`,
-/// skipping (not overwriting) any name the user already has saved —
+/// skipping (not overwriting) any scene whose target file is already taken —
 /// recording your own version of "Mayhem" and keeping it is more useful
 /// than silently clobbering it with the shipped one. Returns
 /// `(installed, skipped_names)`. A missing or empty `pack_dir` is not
@@ -87,10 +87,6 @@ pub fn install_reference_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usi
     }
     std::fs::create_dir_all(scenes_dir)
         .with_context(|| format!("creating {}", scenes_dir.display()))?;
-    let existing_names: std::collections::HashSet<String> = Macro::list(scenes_dir)
-        .into_iter()
-        .map(|(_, m)| m.name)
-        .collect();
 
     let mut installed = 0usize;
     let mut skipped = Vec::new();
@@ -105,7 +101,20 @@ pub fn install_reference_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usi
         }
         let bundled = Macro::load(&path)
             .with_context(|| format!("reading bundled scene {}", path.display()))?;
-        if existing_names.contains(&bundled.name) {
+        // Skip by the SAME filename `Macro::save` will write
+        // (`sanitize_filename`), not by the stored name: two different names
+        // can sanitize to one filename ("Race 1" and "Race_1" both become
+        // "Race_1"), so a name-only check would let a colliding scene fall
+        // through to `save`, which bails on the collision and — via `?` —
+        // aborts the WHOLE pack (M7). A taken target file means either the
+        // user already saved this exact scene (keep theirs) or a differently
+        // named scene occupies the slot (don't clobber, don't abort): skip
+        // either, so one collision never sinks the rest of the pack.
+        let target = scenes_dir.join(format!(
+            "{}.vmacro.json",
+            crate::input_macro::sanitize_filename(&bundled.name)
+        ));
+        if target.exists() {
             skipped.push(bundled.name);
             continue;
         }
@@ -113,4 +122,67 @@ pub fn install_reference_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usi
         installed += 1;
     }
     Ok((installed, skipped))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::install_reference_pack;
+    use crate::input_macro::Macro;
+
+    /// M7 regression: a bundled scene whose name sanitizes onto a file a
+    /// DIFFERENTLY-named user scene already occupies must be skipped, not
+    /// abort the whole pack. Pre-fix the skip check keyed off the stored name
+    /// ("Race_1" isn't in {"Race 1"}), so the scene fell through to
+    /// `Macro::save`, which bails on the collision and — via `?` — sank every
+    /// other bundled scene in the pack. Post-fix the skip keys off the target
+    /// filename, so the collision is skipped and the rest still install.
+    #[test]
+    fn a_colliding_bundled_scene_is_skipped_not_fatal_to_the_whole_pack() {
+        let scenes = tempfile::tempdir().unwrap();
+        let pack = tempfile::tempdir().unwrap();
+
+        // The user already saved "Race 1", which lands in Race_1.vmacro.json.
+        Macro {
+            name: "Race 1".to_string(),
+            ..Default::default()
+        }
+        .save(scenes.path())
+        .unwrap();
+
+        // The pack ships "Race_1" — a DIFFERENT name that sanitizes onto the
+        // same file — plus a clean "Mayhem" that must still install.
+        Macro {
+            name: "Race_1".to_string(),
+            ..Default::default()
+        }
+        .save(pack.path())
+        .unwrap();
+        Macro {
+            name: "Mayhem".to_string(),
+            ..Default::default()
+        }
+        .save(pack.path())
+        .unwrap();
+
+        let (installed, skipped) = install_reference_pack(pack.path(), scenes.path()).unwrap();
+
+        assert_eq!(installed, 1, "only the non-colliding scene may install");
+        assert_eq!(
+            skipped,
+            vec!["Race_1".to_string()],
+            "the collision is skipped, reported by its bundled name"
+        );
+        // The user's "Race 1" is untouched, and "Mayhem" landed.
+        let mut names: Vec<String> = Macro::list(scenes.path())
+            .into_iter()
+            .map(|(_, m)| m.name)
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["Mayhem".to_string(), "Race 1".to_string()],
+            "the user's scene survives and the clean scene installs"
+        );
+    }
 }

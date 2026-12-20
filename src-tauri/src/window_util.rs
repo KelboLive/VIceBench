@@ -10,7 +10,7 @@
 use windows::Win32::{
     Foundation::{HWND, LPARAM},
     UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, SetForegroundWindow,
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
     },
 };
 use windows::core::BOOL;
@@ -83,6 +83,18 @@ pub fn window_title(hwnd: isize) -> Option<String> {
         return None;
     }
     Some(String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// Whether `hwnd` still names a live window. A game that recreates its
+/// render window (a resolution change, a layer restart) leaves the captured
+/// handle stale: [`window_title`] then reads nothing and the caption source
+/// silently produces no frame data. Callers use this to detect the stale
+/// handle and re-find the window instead of giving up.
+pub fn is_window(hwnd: isize) -> bool {
+    // SAFETY: `hwnd` is a plain window handle; `IsWindow` only reads it and
+    // never dereferences a caller buffer. A stale/invalid handle returns
+    // FALSE rather than failing the call.
+    unsafe { IsWindow(Some(HWND(hwnd as *mut core::ffi::c_void))).as_bool() }
 }
 
 /// Brings the window to the foreground so injected macro input (which is
@@ -198,5 +210,14 @@ mod tests {
     #[test]
     fn find_window_for_the_current_pid_does_not_panic() {
         let _found = find_window_for_pid(std::process::id());
+    }
+
+    /// M4 primitive: an invalid window handle (NULL, or any handle the OS does
+    /// not recognize) must report stale, so the caption source re-finds the
+    /// window instead of silently reading nothing from a dead handle.
+    #[test]
+    fn is_window_rejects_an_invalid_handle() {
+        assert!(!is_window(0));
+        assert!(!is_window(1));
     }
 }

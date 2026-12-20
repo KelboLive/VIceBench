@@ -173,6 +173,38 @@ enum FrameSource {
     PresentMon(PresentMonSession),
 }
 
+/// Tracks the window title the caption source last read, so a frozen title
+/// (game paused, alt-tabbed, layer stopped updating its caption) is not
+/// re-emitted as fresh samples (M3). The title is the layer's own per-frame
+/// signal: an unchanged title means no new frame data arrived, and emitting
+/// it again would fabricate samples — a 30s pause would add ~600 fake rows.
+#[derive(Default)]
+struct CaptionTracker {
+    last_title: Option<String>,
+}
+
+impl CaptionTracker {
+    /// Reads `title` and returns the parsed `(fps, frame_ms)` when it is
+    /// fresh and carries the layer's stats. Every title read is remembered —
+    /// even one without parseable stats — so a title that changes to a
+    /// non-stats form and back counts as fresh again, while a frozen title
+    /// stays suppressed until it actually changes.
+    fn sample(&mut self, title: &str, marker: &str) -> Option<(f64, f64)> {
+        if self.last_title.as_deref() == Some(title) {
+            return None;
+        }
+        self.last_title = Some(title.to_string());
+        window_util::parse_caption_stats(title, marker)
+    }
+
+    /// Forgets the remembered title. A freshly (re-)found window source gets
+    /// a fresh title to compare against, and a detached process must not leak
+    /// its last title into the next attach.
+    fn reset(&mut self) {
+        self.last_title = None;
+    }
+}
+
 /// Drives process discovery, VRAM, and frame timing together. Call
 /// [`Monitor::poll`] on a steady cadence (the dashboard polls every time
 /// it repaints, throttled to ~20 Hz by `min_interval_ms`).
@@ -208,6 +240,15 @@ pub struct Monitor {
     /// doesn't log every tick. Cleared when the target process detaches,
     /// so the next attach can log again.
     presentmon_start_logged: bool,
+    /// The window title the caption source last read, so a frozen title
+    /// (game paused, alt-tabbed, layer stopped updating) is not re-emitted as
+    /// a fresh sample (M3). See [`CaptionTracker`].
+    caption_tracker: CaptionTracker,
+    /// One-shot: latched when the caption source's window handle went stale
+    /// (the game recreated its window) and the source was re-found; taken by
+    /// [`Self::take_caption_window_recovered`] so `App::poll_monitor` can warn
+    /// about the gap in frame timing exactly once (M4).
+    caption_window_recovered: bool,
     start: std::time::Instant,
     min_interval: std::time::Duration,
     last_sample_at: std::time::Instant,
@@ -229,6 +270,8 @@ impl Monitor {
             presentmon_command_template: default_presentmon_template(),
             caption_marker: caption_marker.into(),
             presentmon_child_exited: false,
+            caption_tracker: CaptionTracker::default(),
+            caption_window_recovered: false,
             start: now,
             min_interval: std::time::Duration::from_millis(50),
             last_sample_at: now - std::time::Duration::from_secs(1),
@@ -301,6 +344,14 @@ impl Monitor {
         std::mem::take(&mut self.vram_unavailable)
     }
 
+    /// Takes the one-shot "the caption source's window handle went stale and
+    /// was re-found" flag — `true` exactly once, so `App::poll_monitor` can
+    /// warn about the gap in frame timing a window recreation caused (M4)
+    /// instead of the run silently ending with no caption data.
+    pub fn take_caption_window_recovered(&mut self) -> bool {
+        std::mem::take(&mut self.caption_window_recovered)
+    }
+
     pub fn is_attached(&self) -> bool {
         self.process.is_attached()
     }
@@ -311,6 +362,24 @@ impl Monitor {
     #[cfg(test)]
     pub(crate) fn set_attached_for_test(&mut self, attached: bool) {
         self.process.set_attached_for_test(attached);
+    }
+
+    /// Test-only seam: plants a caption source with a specific window handle,
+    /// so a test can simulate the game recreating its window (a stale handle)
+    /// without destroying a real one.
+    #[cfg(test)]
+    pub(crate) fn force_caption_source_for_test(&mut self, hwnd: isize) {
+        self.frame_source = Some(FrameSource::Caption { hwnd });
+    }
+
+    /// Test-only seam: the caption source's window handle, if one is live, so
+    /// a test can assert a stale handle was dropped/replaced.
+    #[cfg(test)]
+    pub(crate) fn frame_source_hwnd(&self) -> Option<isize> {
+        match self.frame_source {
+            Some(FrameSource::Caption { hwnd }) => Some(hwnd),
+            _ => None,
+        }
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -342,6 +411,17 @@ impl Monitor {
     /// Call once attached, before the first [`Self::poll`] of a benchmark
     /// run, to pick (and start, for PresentMon) the frame-time source.
     fn ensure_frame_source(&mut self) {
+        // A caption source whose window handle went stale (the game recreated
+        // its window — a resolution change, a layer restart) reads nothing and
+        // silently produces no frame data. Re-find the window instead of
+        // giving up: the handle is cheap to re-resolve from the pid, and the
+        // one-shot flag lets the caller warn about the gap once (M4).
+        if let Some(FrameSource::Caption { hwnd }) = self.frame_source
+            && !window_util::is_window(hwnd)
+        {
+            self.frame_source = None;
+            self.caption_window_recovered = true;
+        }
         if self.frame_source.is_some() {
             return;
         }
@@ -374,6 +454,9 @@ impl Monitor {
         }
         if let Some(hwnd) = window_util::find_window_for_pid(pid) {
             self.frame_source = Some(FrameSource::Caption { hwnd });
+            // A fresh source means a fresh title to compare against — the
+            // previous source's last title must not suppress the first read.
+            self.caption_tracker.reset();
         }
     }
 
@@ -390,6 +473,10 @@ impl Monitor {
         let Some(process_sample) = self.process.poll() else {
             self.frame_source = None;
             self.presentmon_start_logged = false;
+            // The caption source is gone with the process; its last title and
+            // any stale-handle latch must not leak into the next attach.
+            self.caption_tracker.reset();
+            self.caption_window_recovered = false;
             return Vec::new();
         };
         self.ensure_frame_source();
@@ -448,13 +535,14 @@ impl Monitor {
                 }
             }
             Some(FrameSource::Caption { hwnd }) => {
-                // Only emit a snapshot when the caption was actually
-                // parsed fresh this poll. A frozen/stale title (game
-                // paused, alt-tabbed, layer stopped updating) must NOT
-                // re-emit old numbers as brand-new samples.
+                // Only emit a snapshot when the caption actually CHANGED this
+                // poll (see [`CaptionTracker`]): a frozen/stale title (game
+                // paused, alt-tabbed, layer stopped updating) must NOT re-emit
+                // its old numbers as brand-new samples — that fabricates ~600
+                // fake samples per 30s pause (M3).
                 if let Some(title) = window_util::window_title(*hwnd)
                     && let Some((fps, frame_ms)) =
-                        window_util::parse_caption_stats(&title, &self.caption_marker)
+                        self.caption_tracker.sample(&title, &self.caption_marker)
                 {
                     rows.push(Snapshot {
                         t_ms,
@@ -500,7 +588,9 @@ pub fn default_presentmon_template() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HitchDetector, Monitor, force_vram_open_failure_for_test, stamp_batch_times};
+    use super::{
+        CaptionTracker, HitchDetector, Monitor, force_vram_open_failure_for_test, stamp_batch_times,
+    };
 
     /// A single poll can flush several buffered PresentMon rows at once;
     /// each must get its own backward-interpolated timestamp (newest =
@@ -584,6 +674,95 @@ mod tests {
             1,
             "the failure must be logged once per attach, not per tick: {log}"
         );
+    }
+
+    /// M3 regression: a frozen caption (game paused, alt-tabbed, layer stopped
+    /// updating) must NOT be re-emitted as fresh samples. Before this, every
+    /// poll re-parsed the same title and pushed a new Snapshot — a 30s pause
+    /// fabricated ~600 fake samples.
+    #[test]
+    fn a_frozen_caption_is_not_re_emitted_as_fresh_samples() {
+        let mut tracker = CaptionTracker::default();
+        let title = "VODKA | larp 87.2 fps 11.4 ms/frame 412 draws/frame";
+        // The first read is fresh: it emits.
+        assert_eq!(tracker.sample(title, "| larp "), Some((87.2, 11.4)));
+        // The same frozen title emits nothing, no matter how many polls.
+        assert_eq!(tracker.sample(title, "| larp "), None);
+        assert_eq!(tracker.sample(title, "| larp "), None);
+    }
+
+    /// A caption that actually changed carries new numbers and must emit them.
+    #[test]
+    fn a_changed_caption_emits_its_new_numbers() {
+        let mut tracker = CaptionTracker::default();
+        assert_eq!(
+            tracker.sample(
+                "VODKA | larp 87.2 fps 11.4 ms/frame 412 draws/frame",
+                "| larp "
+            ),
+            Some((87.2, 11.4))
+        );
+        assert_eq!(
+            tracker.sample(
+                "VODKA | larp 60.0 fps 16.6 ms/frame 300 draws/frame",
+                "| larp "
+            ),
+            Some((60.0, 16.6))
+        );
+    }
+
+    /// A title that drops its stats (a loading screen) is remembered, so when
+    /// stats come back the title differs from the remembered one and counts as
+    /// fresh again — while the stats-less title itself emits nothing.
+    #[test]
+    fn a_title_without_stats_is_remembered_so_returning_to_stats_is_fresh() {
+        let mut tracker = CaptionTracker::default();
+        let stats = "VODKA | larp 87.2 fps 11.4 ms/frame 412 draws/frame";
+        assert_eq!(tracker.sample(stats, "| larp "), Some((87.2, 11.4)));
+        assert_eq!(tracker.sample("VODKA | loading...", "| larp "), None);
+        assert_eq!(tracker.sample(stats, "| larp "), Some((87.2, 11.4)));
+    }
+
+    /// A freshly (re-)found window source resets the tracker so its first read
+    /// is never suppressed by the previous source's last title.
+    #[test]
+    fn reset_lets_the_next_read_emit_again() {
+        let mut tracker = CaptionTracker::default();
+        let title = "VODKA | larp 87.2 fps 11.4 ms/frame 412 draws/frame";
+        assert_eq!(tracker.sample(title, "| larp "), Some((87.2, 11.4)));
+        tracker.reset();
+        assert_eq!(tracker.sample(title, "| larp "), Some((87.2, 11.4)));
+    }
+
+    /// M4 regression: a stale caption window handle (the game recreated its
+    /// window) must be detected and the source re-found, with a one-shot
+    /// warning — before this the stale handle silently produced no frame data.
+    #[test]
+    fn a_stale_caption_window_handle_is_detected_and_recovered_once() {
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        monitor.set_attached_for_test(true);
+        // Handle 0 is never a valid window: `is_window` reports it stale.
+        monitor.force_caption_source_for_test(0);
+        monitor.ensure_frame_source();
+        // The stale handle is gone (dropped, or replaced by a re-found window).
+        assert_ne!(monitor.frame_source_hwnd(), Some(0));
+        // The recovery warning fires exactly once.
+        assert!(monitor.take_caption_window_recovered());
+        assert!(!monitor.take_caption_window_recovered());
+    }
+
+    /// Detaching must clear the caption source's remembered title and the
+    /// stale-handle latch so neither leaks into the next attach.
+    #[test]
+    fn detaching_clears_the_caption_state() {
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        monitor.set_attached_for_test(true);
+        monitor.force_caption_source_for_test(0);
+        monitor.ensure_frame_source();
+        assert!(monitor.take_caption_window_recovered());
+        monitor.set_attached_for_test(false);
+        assert!(monitor.poll().is_empty());
+        assert!(!monitor.take_caption_window_recovered());
     }
 
     /// Nothing to judge against yet: the first frame never hitches.
