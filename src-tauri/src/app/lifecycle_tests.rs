@@ -516,6 +516,68 @@ fn suite_skips_a_scene_deleted_mid_suite() {
     assert!(app.suite_queue.is_empty());
 }
 
+/// A scene flagged `reference` joins the suite even when its name matches no
+/// template (it was renamed after saving from one). Template-name scenes still
+/// come first, in their documented order; the renamed reference scene follows.
+/// The first queued scene carries a checkpoint, so advancing arms the gate and
+/// leaves the rest of the queue intact to assert the order.
+#[test]
+fn reference_suite_queues_a_renamed_reference_scene_after_the_templates() {
+    let mut app = checkpointed_epoch_app();
+    let mayhem = Macro {
+        name: "Mayhem".to_string(), // exact template name, no flag
+        starting_checkpoint: "Bookmark".to_string(),
+        scene_state: Some(SceneState::default()),
+        ..Default::default()
+    };
+    let renamed = Macro {
+        name: "My Custom Run".to_string(), // matches no template
+        reference: true,
+        ..Default::default()
+    };
+    app.scenes = vec![
+        (PathBuf::from("mayhem.vmacro.json"), mayhem),
+        (PathBuf::from("custom.vmacro.json"), renamed),
+    ];
+    app.selected_scene = None;
+
+    app.queue_reference_suite();
+
+    assert!(app.suite_active);
+    assert_eq!(app.suite_total, 2);
+    // "Mayhem" was popped and armed the checkpoint gate; the renamed reference
+    // scene is what remains queued — it joined on the flag, not the name.
+    assert_eq!(app.selected_scene, Some(0));
+    assert!(app.checkpoint_confirm_pending);
+    let mut expected = std::collections::VecDeque::new();
+    expected.push_back("My Custom Run".to_string());
+    assert_eq!(app.suite_queue, expected);
+}
+
+/// With no reference scene recorded — nothing flagged and no exact template
+/// name — the suite refuses with a warning instead of queueing an empty batch.
+#[test]
+fn reference_suite_refuses_when_no_reference_scene_exists() {
+    let mut app = checkpointed_epoch_app();
+    let own = Macro {
+        name: "My Own Thing".to_string(), // no template match, not flagged
+        ..Default::default()
+    };
+    app.scenes = vec![(PathBuf::from("own.vmacro.json"), own)];
+    app.selected_scene = None;
+
+    app.queue_reference_suite();
+
+    assert!(!app.suite_active);
+    assert!(app.suite_queue.is_empty());
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("no reference scenes recorded yet")),
+        "the refusal should say why the suite didn't start"
+    );
+}
+
 /// Cancelling the suite discards the remaining queue and stops an in-progress
 /// run WITHOUT saving it.
 #[test]

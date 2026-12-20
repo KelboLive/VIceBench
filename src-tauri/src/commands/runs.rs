@@ -268,9 +268,10 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
 
     // Phase 3 (locked): re-check both gates — the unlocked window may have let
     // a benchmark start — refresh the scene list if the pack wrote files, then
-    // queue. `App::queue_reference_suite` re-checks the template names and
-    // notifies the refusal warn if any is still missing, so the auto-install
-    // never queues a suite it can't actually run.
+    // queue. `App::queue_reference_suite` re-checks suite membership (scenes
+    // flagged `reference` or matching a template name exactly) and notifies the
+    // refusal warn if no reference scene is recorded, so the auto-install never
+    // queues a suite it can't actually run.
     let mut guard = crate::commands::lock_app(app);
     if guard.active_run.is_some() || guard.input.is_playing() {
         return Err("A benchmark or replay is already running — let it finish first.".to_string());

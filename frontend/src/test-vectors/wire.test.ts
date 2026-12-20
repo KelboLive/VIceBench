@@ -321,6 +321,7 @@ const sceneRowShape: SceneRow = {
   scene_state: sceneStateShape,
   creator_settings: creatorSettingsShape,
   layer: null,
+  reference: false,
 };
 
 const templateRowShape: TemplateRow = {

@@ -470,6 +470,7 @@ export interface SceneRow {
   creator_settings: CreatorSettings | null;
   recorded_at: string | null;
   layer: Runner | null;
+  reference: boolean;
 }
 
 export interface SettingRow {

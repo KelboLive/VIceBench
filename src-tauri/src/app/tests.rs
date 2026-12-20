@@ -1282,7 +1282,7 @@ fn an_ab_suite_completion_notifies_the_verdict_not_the_reference_line() {
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Info);
     assert_ne!(
-        text, "Reference suite complete — all three scenes recorded in History.",
+        text, "Reference suite complete — all reference scenes recorded in History.",
         "an A/B suite must not report the reference-suite line"
     );
     // Identical avg-FPS on both arms → within noise.
@@ -1543,6 +1543,7 @@ fn wire_scene_row() -> crate::commands::SceneRow {
         creator_settings: Some(wire_creator_settings()),
         recorded_at: Some("2026-12-10T18:30:00+01:00".to_string()),
         layer: Some(Runner::Vodka),
+        reference: false,
     }
 }
 

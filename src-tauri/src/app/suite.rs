@@ -3,30 +3,39 @@ use super::*;
 use crate::input_macro;
 
 impl App {
-    /// Starts all three `scene_templates::SCENE_TEMPLATES` scenes back to
-    /// back, by exact saved name, as one tracked suite — so a full
-    /// standardized performance profile is a single click instead of
-    /// three manual Start/wait/Start cycles. Does nothing (and says why)
-    /// if any of the three hasn't been recorded yet. The
-    /// `queue_reference_suite` command gates this at QUEUE time (it refuses
-    /// mid-run/mid-preview, since the advance path bypasses the Start gate);
-    /// between scenes the suite still advances normally.
+    /// Starts the reference scenes back to back as one tracked suite — so a
+    /// full standardized performance profile is a single click instead of
+    /// three manual Start/wait/Start cycles. A scene joins the suite when it
+    /// is flagged `reference` (saved from a template or installed from the
+    /// reference pack) or when its name matches a template exactly (scenes
+    /// recorded before the flag existed), so a reference scene still runs even
+    /// if it was renamed. Template order comes first, then any other reference
+    /// scenes. Does nothing (and says why) if no reference scene is recorded
+    /// yet. The `queue_reference_suite` command gates this at QUEUE time (it
+    /// refuses mid-run/mid-preview, since the advance path bypasses the Start
+    /// gate); between scenes the suite still advances normally.
     pub fn queue_reference_suite(&mut self) {
         let mut queue = std::collections::VecDeque::new();
+        // Canonical templates first, in their documented order. Queue the NAME
+        // (not the index) so the queue survives a refresh_scenes re-sort.
         for tpl in crate::scene_templates::SCENE_TEMPLATES {
-            // Check that the scene exists, but queue the name (not the index)
-            // so the queue survives a refresh_scenes re-sort.
-            if !self.scenes.iter().any(|(_, m)| m.name == tpl.name) {
-                self.notify(
-                    format!(
-                        "Can't start the reference suite — no saved scene named \"{}\" yet.",
-                        tpl.name
-                    ),
-                    MessageKind::Warn,
-                );
-                return;
+            if self.scenes.iter().any(|(_, m)| m.name == tpl.name) {
+                queue.push_back(tpl.name.to_string());
             }
-            queue.push_back(tpl.name.to_string());
+        }
+        // Then any other reference scenes — a renamed one the exact-name pass
+        // above missed. List order (newest first), skipping names already queued.
+        for (_, m) in &self.scenes {
+            if m.reference && !queue.iter().any(|n| *n == m.name) {
+                queue.push_back(m.name.clone());
+            }
+        }
+        if queue.is_empty() {
+            self.notify(
+                "Can't start the reference suite — no reference scenes recorded yet. Record one from a template on the Scenes tab, or install the reference scene pack.",
+                MessageKind::Warn,
+            );
+            return;
         }
         self.suite_total = queue.len();
         self.suite_queue = queue;
@@ -112,7 +121,7 @@ impl App {
                 self.notify_ab_suite_verdict(&test_id);
             } else {
                 self.notify(
-                    "Reference suite complete — all three scenes recorded in History.",
+                    "Reference suite complete — all reference scenes recorded in History.",
                     MessageKind::Info,
                 );
             }

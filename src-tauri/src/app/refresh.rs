@@ -24,10 +24,11 @@ impl App {
     }
 
     /// Stamps a just-stopped recording with the currently selected
-    /// template's name/category/requires, if one is selected — called
-    /// right after both `stop_recording()` paths (manual button and
-    /// hotkey) produce a `pending_macro`. Everything it sets stays
-    /// editable before the scene is actually saved.
+    /// template's name/category/requires and its reference-scene flag, if one
+    /// is selected — called right after both `stop_recording()` paths (manual
+    /// button and hotkey) produce a `pending_macro`. Everything it sets stays
+    /// editable before the scene is actually saved; the flag is what lets the
+    /// reference suite run the scene even if its name is edited afterwards.
     pub fn apply_selected_template(&mut self) {
         let Some(template) = self
             .selected_template
@@ -45,6 +46,11 @@ impl App {
         if let Some(pending) = &mut self.pending_macro {
             pending.category = template.category.to_string();
             pending.requires_mods = template.requires.iter().map(|s| s.to_string()).collect();
+            // Marking the pending scene a reference scene here is what lets the
+            // suite run it even if the name gets edited before saving (the flag
+            // rides through `save_scene_inner`, which only rewrites
+            // name/category/checkpoint/requires). See `Macro::reference`.
+            pending.reference = true;
         }
     }
 

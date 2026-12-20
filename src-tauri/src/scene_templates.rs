@@ -99,8 +99,13 @@ pub fn install_reference_pack(pack_dir: &Path, scenes_dir: &Path) -> Result<(usi
         {
             continue;
         }
-        let bundled = Macro::load(&path)
+        let mut bundled = Macro::load(&path)
             .with_context(|| format!("reading bundled scene {}", path.display()))?;
+        // Anything shipped in the reference pack IS a reference scene, so stamp
+        // the flag even if the bundled file predates it (or was hand-edited) —
+        // that keeps the suite running it regardless of its stored name. See
+        // `Macro::reference`.
+        bundled.reference = true;
         // Skip by the SAME filename `Macro::save` will write
         // (`sanitize_filename`), not by the stored name: two different names
         // can sanitize to one filename ("Race 1" and "Race_1" both become

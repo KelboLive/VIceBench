@@ -246,6 +246,16 @@ pub struct Macro {
     /// (GPU-heavy)". Purely for display/grouping in Scenes and History;
     /// nothing parses it.
     pub category: String,
+    /// Marks this scene as one of the reference benchmark scenes, so the
+    /// reference suite runs it regardless of the exact name it was saved
+    /// under. Stamped automatically when a recording is saved from a selected
+    /// template (`apply_selected_template`) or installed from the reference
+    /// pack (`install_reference_pack`); `false` for everything else. The
+    /// suite still accepts a scene whose name matches a template exactly, so
+    /// scenes recorded before this field existed keep working. Not part of
+    /// `content_hash` (it's metadata about intent, not about the input).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reference: bool,
     /// Memoizes [`Self::content_hash`] — `commands.rs`'s `snapshot()` calls
     /// it for every scene on every single command dispatch (A/B fairness and
     /// the Compare view read it), so recomputing the blake3 hash of the
@@ -256,6 +266,13 @@ pub struct Macro {
     /// `Macro`), so there's no staleness to invalidate.
     #[serde(skip)]
     pub content_hash_cache: std::cell::OnceCell<String>,
+}
+
+/// `skip_serializing_if` helper for [`Macro::reference`]: keeps
+/// `"reference": false` out of scene files that aren't reference scenes (the
+/// common case), so the field only appears in the JSON once it's actually set.
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Macro {

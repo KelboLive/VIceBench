@@ -199,10 +199,12 @@ export function Dashboard(): ReactElement | null {
 
   const selectedScene = state.selected_scene === null ? null : state.scenes[state.selected_scene] ?? null;
 
-  // The reference suite needs all three template scenes recorded under their
-  // exact names — the backend refuses the queue otherwise (`queue_reference_suite`).
-  // Mirror that refusal here so the button never looks clickable when it isn't,
-  // and name what's missing instead of hiding it behind a toast.
+  // Canonical guidance: which template scenes haven't been recorded under their
+  // exact names yet. The suite itself runs scenes flagged as reference (saved
+  // from a template or installed from the pack) or whose names match exactly,
+  // and only refuses when there are none — so this list is a hint, not a gate.
+  // The button stays enabled and names what's missing instead of hiding it
+  // behind a toast.
   const missingScenes = state.templates.filter(t => !state.scenes.some(s => s.name === t.name));
 
   // ── Metabar values ─────────────────────────────────────────────────────

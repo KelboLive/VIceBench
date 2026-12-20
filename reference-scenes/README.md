@@ -21,8 +21,11 @@ keyboard/mouse input and its timing.
    same checklist) — bookmark, weather/time preset, whatever that scene
    calls for.
 2. Record it as you normally would (Scenes tab → template → Start
-   recording → do the lap/lap-equivalent → stop → save with the
-   template's exact name/category/checkpoint/requires).
+   recording → do the lap/lap-equivalent → stop → save). Saving from the
+   template stamps the scene as a reference scene automatically, so the
+   reference suite runs it even if the name is edited afterwards; keep the
+   template's name/category/checkpoint/requires anyway so the pack's
+   filenames line up for everyone who installs it.
 3. Your recording is saved to your own `scenes/` folder (next to the
    vicebench exe) as `<Name>.vmacro.json`. Copy that one file into
    this folder and commit it — that's the whole packaging step, no

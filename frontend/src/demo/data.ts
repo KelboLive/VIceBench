@@ -181,6 +181,7 @@ export const SCENES: SceneRow[] = [
     content_hash: '9f2c7ab1d3e54068a1c9de7f0b2a4c6d',
     creator_settings: null,
     layer: 'vodka',
+    reference: false,
     scene_state: {
       x: 1234.5,
       y: -2345.6,
@@ -209,6 +210,7 @@ export const SCENES: SceneRow[] = [
     content_hash: '4d8e2f6a0b1c9375e6f7a8b9c0d1e2f3',
     creator_settings: null,
     layer: 'vodka',
+    reference: false,
     scene_state: null,
   },
   {
@@ -222,6 +224,7 @@ export const SCENES: SceneRow[] = [
     content_hash: '7a1b2c3d4e5f608192a3b4c5d6e7f809',
     creator_settings: null,
     layer: 'vodka',
+    reference: false,
     scene_state: {
       x: -812.4,
       y: 3456.7,
@@ -248,6 +251,7 @@ export const SCENES: SceneRow[] = [
     content_hash: '2c4e6a801b3d5f7092a4c6e8b0d1f3a5',
     creator_settings: null,
     layer: 'vodka',
+    reference: false,
     scene_state: null,
   },
 ];

@@ -449,6 +449,7 @@
             "layer": "vodka",
             "name": "Mayhem",
             "recorded_at": "2026-12-10T18:30:00+01:00",
+            "reference": false,
             "requires_mods": [],
             "scene_state": {
               "clear_wanted_level": true,
@@ -852,6 +853,7 @@
             "layer": "vodka",
             "name": "Mayhem",
             "recorded_at": "2026-12-10T18:30:00+01:00",
+            "reference": false,
             "requires_mods": [],
             "scene_state": {
               "clear_wanted_level": true,

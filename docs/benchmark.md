@@ -528,11 +528,13 @@ playing — this installs an existing recording, it doesn't create one).
 
 ## Running the whole reference suite at once
 
-If all three `docs/scene-pack.md` scenes are saved under their exact
-reference names (Fast Highway Driving, Mayhem, Crowded City
-Walkthrough), **Run full reference suite** on the Dashboard runs them
-back to back as one tracked batch instead of three manual Start/wait
-cycles.
+When the reference scenes are saved — either under their exact reference
+names (Fast Highway Driving, Mayhem, Crowded City Walkthrough), or
+marked as reference scenes by being recorded from a template or
+installed from a pack — **Run full reference suite** on the Dashboard
+runs them back to back as one tracked batch instead of three manual
+Start/wait cycles. A scene flagged as reference runs even if it was
+renamed afterwards, so the suite doesn't hinge on exact names.
 
 Between scenes — and before the first one — if the scene declares a
 starting checkpoint, the suite pauses on a confirmation ("in position?")

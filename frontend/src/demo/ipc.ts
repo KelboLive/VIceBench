@@ -241,8 +241,8 @@ export function unregisterCallback(id: number): void {
  * - delete_scene clamps the selection to 0 after the list shrinks; the backend
  *   clears it when the deleted index was selected and decrements past it.
  * - queue_reference_suite queues the three demo scenes standing in for the
- *   reference templates; the backend matches template names exactly and would
- *   refuse them here.
+ *   reference templates; the backend queues scenes flagged as reference (or
+ *   matching a template name exactly) and would refuse them here.
  * - run_ab_session queues the active session's repetitions of its pinned
  *   scene (scene index 0 stands in for the pin); the backend replays the
  *   session's pinned scene by name. Its checkpoint gate stands in for the
@@ -462,6 +462,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // The real backend pins a saved scene to the layer in effect
         // (`created_on = active_runner()`); the demo mirrors that.
         layer: RUNNER_INFO.auto,
+        // The demo doesn't model the reference-scene flag (its suite queues
+        // fixed scene indices), so a freshly saved demo scene is never one.
+        reference: false,
       });
       demo.pending = null;
       demo.recordingName = '';
@@ -1043,6 +1046,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           scene_state: null,
           creator_settings: null,
           layer: RUNNER_INFO.auto,
+          reference: false,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
       }

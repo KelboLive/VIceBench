@@ -53,6 +53,7 @@ function makeScene(name: string, startingCheckpoint = 'Checkpoint A'): SceneRow 
     scene_state: null,
     creator_settings: null,
     layer: null,
+    reference: false,
   };
 }
 

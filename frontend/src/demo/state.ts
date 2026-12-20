@@ -300,7 +300,7 @@ export function advanceSuite(): void {
     if (testId !== null) {
       notifyAbSuiteVerdict(testId);
     } else {
-      notify('Reference suite complete — all three scenes recorded in History.', 'Info');
+      notify('Reference suite complete — all reference scenes recorded in History.', 'Info');
     }
     return;
   }

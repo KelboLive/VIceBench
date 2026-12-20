@@ -143,6 +143,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             starting_checkpoint: String::new(),
             requires_mods: vec![],
             category: String::new(),
+            reference: false,
             content_hash_cache: Default::default(),
         },
     ));

@@ -344,8 +344,8 @@ export function RunCard({
             </span>
           ) : (
             <span className="meta-fine">
-              Runs the three reference scenes (Fast Highway Driving → Mayhem → Crowded City Walkthrough)
-              back to back; needs all three recorded under exactly those names.
+              Runs the reference scenes (Fast Highway Driving → Mayhem → Crowded City Walkthrough)
+              back to back.
             </span>
           )}
         </div>

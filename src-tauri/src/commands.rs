@@ -195,6 +195,11 @@ pub struct SceneRow {
     /// tab renders it as a pill so the runner can see which layer Start will
     /// launch for the scene.
     pub layer: Option<Runner>,
+    /// Whether this scene is one of the reference benchmark scenes (see
+    /// [`crate::input_macro::Macro::reference`]) — the reference suite runs it
+    /// regardless of its exact name. `true` for scenes saved from a template or
+    /// installed from the reference pack, `false` otherwise.
+    pub reference: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -421,6 +426,7 @@ fn snapshot(app: &App) -> AppState {
             creator_settings: m.creator_settings.clone(),
             recorded_at: scene_recorded_at(path, m),
             layer: m.layer(),
+            reference: m.reference,
         })
         .collect();
 
