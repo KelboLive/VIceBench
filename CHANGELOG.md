@@ -5,6 +5,77 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.8.0] - 2026-12-20
+
+A features-and-hardening release. Scenes gain a verified weapon catalog with a
+picker, Kerosene installs in one click beside the layer, every run pins a baseline
+and verdicts later runs for drift, and any run or A-B report exports as a shareable
+PNG or standalone HTML. Underneath, the sweep findings across the app, frontend,
+and C++ plugins are hardened, the god-struct `App` and the six big tab files are
+decomposed, and the daily-use settings are split so Start is one click.
+
+### Added
+
+- **Weapon catalog + picker** — a verified weapon catalog backend resolves
+  authored weapon names to their in-game hashes, the checkpoint applies the
+  resolved weapon, and the Scenes tab gains a weapon picker.
+- **One-click Kerosene install** — App settings downloads the pinned Kerosene
+  release, verifies its SHA-256, and installs it beside the layer; the companion
+  plugins are repointed to the layer's native mods folder so they actually load.
+- **Regression watch** — each scene pins a baseline run and later runs are
+  verdicted against it for drift, with a per-run pin and a History-tab watch card,
+  so regressions read against a pinned reference instead of being judged by feel.
+- **Shareable reports** — any run or A-B session exports as a PNG or a standalone
+  HTML report.
+- **Contract-drift probe** — the install folder is probed against the pinned layer
+  contracts, so layer drift surfaces as visible rows instead of silent misbehaviour.
+- **Onboarding game-folder scan** — a bounded disk scan finds the game exe and a
+  "Find the game folder" step confirms the title is installed without manual
+  browsing.
+- **A/B tagging advances automatically** — new option ids auto-fill and the tag
+  advances to the next arm that is short of runs; the reference suite runs flagged
+  scenes, not just exact names.
+- **History "Compare" shortcut** — the Repeated runs card gains a per-scene
+  Compare shortcut.
+
+### Fixed
+
+- **The release installer attach now runs** — the `attach-release` gate read
+  `'success()'` (a status-check function name) instead of the plain `'success'`
+  result string, so it never fired and v0.6.0/v0.7.0's installers had to be
+  attached by hand; the gate now reads the result value.
+- **Sweep findings hardened** — passes across the app, frontend, and the C++
+  plugins: hotkey, selection, VRAM stats, lock recovery, and the suite preview
+  gate; run attribution, caption freshness, the plugin-status probe, and the
+  reference-pack install; scene rename identity, the demo save guard, and the demo
+  sim; and the C++ spawn toggle, command parsing, and file writes each hold.
+- Malformed caption numbers are rejected, so a bad frame reading can't be
+  persisted.
+- The Dashboard sparkline's ball is welded to the newest bar and the bars stay on
+  the baseline.
+- The game-folder-missing error names the layer and the check.
+- The save subbar shows only once something is changed and docks at the bottom of
+  the scrollport; the game-settings search is split from the pinned save/reset bar.
+- The vehicle-name Resolve path is honest — catalog names, backend errors as-is.
+- The demo-parity coverage guard hard-fails, so a drifted demo can't ship.
+
+### Changed
+
+- The command surface grew to 71 commands / 61 wire types; the generated API,
+  demo IPC mirrors, and wire/demo-parity tests were regenerated.
+- App settings is split into daily-use cards with the frame-timing tuning collapsed
+  under Advanced; the run card's build tag and driver fields collapse into an
+  Advanced disclosure so Start is one click.
+- Game settings collapses the developer surfaces (ini preview, Experimental group)
+  and the registry-update flow under an "Advanced — runtime registry" disclosure.
+- The god-struct `App` is split into per-concern submodules, the six big tab files
+  are decomposed into card components, and store I/O runs off the shared lock.
+- `main.rs` denies `unwrap_used`, so the no-panic policy covers the binary too.
+- UI polish: tab-switch fade, a shared Modal, inline-style cleanup.
+- The quickstart is trimmed and the Scenes tab carries fair-comparison fine print;
+  onboarding reads its steps in encounter order; a Privacy section states user data
+  stays local.
+
 ## [0.7.0] - 2026-12-19
 
 A feature release: scenes now carry their creator's settings and pin the layer
