@@ -42,8 +42,10 @@ pub struct Stats {
     pub avg_cpu_system_percent: f32,
     pub avg_vram_mb: f64,
     pub peak_vram_mb: f64,
-    /// `false` when the run was measured with the VRAM monitor down: the two
-    /// VRAM fields above are then meaningless 0.0, not real readings. Old
+    /// `false` when the run has no real VRAM readings at all — the monitor was
+    /// down, or every poll failed — so the two VRAM fields above are meaningless
+    /// 0.0, not real readings. Ticks whose poll failed are excluded from those
+    /// fields even when some readings exist (see [`Stats::compute`]). Old
     /// `run.json` files predate this field and deserialize as `true` — they
     /// were written when VRAM monitoring was assumed healthy.
     #[serde(default = "vram_available_default")]
@@ -62,10 +64,29 @@ fn vram_available_default() -> bool {
 }
 
 impl Stats {
-    /// `vram_available` reflects whether the run's VRAM monitor was live:
-    /// when it wasn't, the VRAM fields below are meaningless 0.0 and the flag
-    /// says so instead of persisting a misleading reading.
-    pub fn compute(samples: &[Snapshot], hitches: &[Hitch], vram_available: bool) -> Self {
+    /// The VRAM fields come only from samples whose poll actually returned a
+    /// reading (`Snapshot::vram_valid`): a monitor that's down, or a poll that
+    /// failed mid-run, degrades those ticks to 0.0, and averaging those in
+    /// would persist a misleading number. `vram_available` says whether ANY
+    /// real reading exists — with none, the VRAM fields below are meaningless
+    /// 0.0 and the flag says so instead of persisting them as measurements.
+    pub fn compute(samples: &[Snapshot], hitches: &[Hitch]) -> Self {
+        let vram_readings: Vec<f64> = samples
+            .iter()
+            .filter(|s| s.vram_valid)
+            .map(|s| s.vram_used_mb)
+            .collect();
+        let vram_available = !vram_readings.is_empty();
+        let avg_vram_mb = if vram_readings.is_empty() {
+            0.0
+        } else {
+            vram_readings.iter().sum::<f64>() / vram_readings.len() as f64
+        };
+        let peak_vram_mb = if vram_readings.is_empty() {
+            0.0
+        } else {
+            vram_readings.iter().copied().fold(f64::MIN, f64::max)
+        };
         if samples.is_empty() {
             return Self {
                 sample_count: 0,
@@ -145,8 +166,8 @@ impl Stats {
             avg_cpu_process_percent: mean32(|s| s.cpu_process_percent) as f32,
             peak_cpu_process_percent: max32(|s| s.cpu_process_percent),
             avg_cpu_system_percent: mean32(|s| s.cpu_system_percent) as f32,
-            avg_vram_mb: mean(|s| s.vram_used_mb),
-            peak_vram_mb: max(|s| s.vram_used_mb),
+            avg_vram_mb,
+            peak_vram_mb,
             vram_available,
             avg_ram_process_mb: mean(|s| s.ram_process_mb),
             peak_ram_process_mb: max(|s| s.ram_process_mb),
@@ -743,7 +764,9 @@ mod tests {
     use crate::runner::Runner;
 
     /// A snapshot with only the fields `Stats::compute` reads set to known
-    /// values, so the arithmetic is easy to check by hand.
+    /// values, so the arithmetic is easy to check by hand. VRAM is valid by
+    /// default (a healthy monitor); the vram-availability tests build their
+    /// own invalid samples.
     fn snapshot(t_ms: u64, fps: f64, frame_ms: f64) -> Snapshot {
         Snapshot {
             t_ms,
@@ -754,6 +777,7 @@ mod tests {
             ram_process_mb: 0.0,
             ram_system_used_mb: 0.0,
             vram_used_mb: 0.0,
+            vram_valid: true,
         }
     }
 
@@ -1232,7 +1256,7 @@ mod tests {
     /// any frame was sampled still has to produce a record).
     #[test]
     fn stats_of_no_samples_are_all_zero() {
-        let stats = Stats::compute(&[], &[], true);
+        let stats = Stats::compute(&[], &[]);
         assert_eq!(stats.sample_count, 0);
         assert_eq!(stats.duration_s, 0.0);
         assert_eq!(stats.avg_fps, 0.0);
@@ -1264,7 +1288,7 @@ mod tests {
     fn stats_of_a_single_sample_collapse_to_that_sample() {
         let frame_ms = 16.0;
         let samples = [snapshot(1000, 62.5, frame_ms)];
-        let stats = Stats::compute(&samples, &[], true);
+        let stats = Stats::compute(&samples, &[]);
         assert_eq!(stats.sample_count, 1);
         assert_eq!(stats.duration_s, 0.0);
         assert_eq!(stats.avg_fps, 62.5);
@@ -1288,7 +1312,7 @@ mod tests {
             snapshot(10, 100.0, 10.0),
             snapshot(20, 33.333_333_333_333_33, 30.0),
         ];
-        let stats = Stats::compute(&samples, &[], true);
+        let stats = Stats::compute(&samples, &[]);
         // 1000 · 3 / (10 + 10 + 30) = 60.0 exactly.
         assert_eq!(stats.avg_fps, 60.0);
     }
@@ -1302,22 +1326,49 @@ mod tests {
             snapshot(1500, 60.0, 16.6),
             snapshot(2500, 60.0, 16.6),
         ];
-        let stats = Stats::compute(&samples, &[], true);
+        let stats = Stats::compute(&samples, &[]);
         assert_eq!(stats.duration_s, 1.5);
     }
 
-    /// A run measured with the VRAM monitor down must be stamped unavailable:
-    /// its 0.0 VRAM fields are then marked meaningless, not persisted as real
-    /// readings. Pre-fix there was no flag at all, so the 0.0 sailed into
-    /// `run.json` as if measured. Both the main path and the empty-samples
-    /// early return stamp the flag.
+    /// A run with no real VRAM readings at all — the monitor down, or every
+    /// poll failed — must be stamped unavailable: its 0.0 VRAM fields are then
+    /// marked meaningless, not persisted as real readings. Pre-fix there was
+    /// no flag at all, so the 0.0 sailed into `run.json` as if measured. Both
+    /// the main path and the empty-samples early return stamp the flag.
     #[test]
-    fn stats_mark_vram_unavailable_when_the_monitor_was_down() {
-        let samples = [snapshot(0, 60.0, 16.6)];
-        let stats = Stats::compute(&samples, &[], false);
+    fn stats_mark_vram_unavailable_when_no_reading_is_real() {
+        let failed = Snapshot {
+            vram_valid: false,
+            ..snapshot(0, 60.0, 16.6)
+        };
+        let stats = Stats::compute(&[failed], &[]);
         assert!(!stats.vram_available);
-        let empty = Stats::compute(&[], &[], false);
+        let empty = Stats::compute(&[], &[]);
         assert!(!empty.vram_available);
+    }
+
+    /// A poll that fails mid-run must not drag the VRAM stats down: the
+    /// failed ticks carry a degraded 0.0, and averaging those in would
+    /// persist a misleading average. Only the real readings count, and one
+    /// real reading still stamps the run available.
+    #[test]
+    fn vram_stats_ignore_failed_polls_but_stay_available() {
+        let good = Snapshot {
+            vram_used_mb: 8000.0,
+            ..snapshot(0, 60.0, 16.6)
+        };
+        let failed = Snapshot {
+            vram_used_mb: 0.0,
+            vram_valid: false,
+            ..snapshot(1000, 60.0, 16.6)
+        };
+        let stats = Stats::compute(&[good, failed], &[]);
+        assert!(stats.vram_available);
+        // The average is over the real reading only — not (8000 + 0) / 2.
+        assert_eq!(stats.avg_vram_mb, 8000.0);
+        assert_eq!(stats.peak_vram_mb, 8000.0);
+        // The failed tick still counts as a sample (its FPS/frame data is real).
+        assert_eq!(stats.sample_count, 2);
     }
 
     /// Old `run.json` files predate the flag; they must deserialize as

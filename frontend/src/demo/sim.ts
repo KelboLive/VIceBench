@@ -91,6 +91,7 @@ export function startRun(sceneIndex: number, elapsedS: number, seed: number): vo
       ram_process_mb: Math.round(clamp(7400 + Math.sin(ramPhase) * 1100 + (rng() - 0.5) * 220, 6000, 9000)),
       ram_system_used_mb: Math.round(clamp(15800 + Math.sin(ramPhase * 0.71 + 1.3) * 3200 + (rng() - 0.5) * 380, 12000, 20000)),
       vram_used_mb: Math.round(clamp(7300 + Math.sin(vramPhase) * 1050 + (rng() - 0.5) * 160, 6000, 9000)),
+      vram_valid: true,
     });
     t += SAMPLE_MS;
   }
@@ -166,6 +167,7 @@ export function advanceSamples(s: Sim, nowMs: number): Snapshot[] {
       ram_process_mb: Math.round(clamp(7400 + Math.sin(s.ramPhase) * 1100 + (s.rng() - 0.5) * 220, 6000, 9000)),
       ram_system_used_mb: Math.round(clamp(15800 + Math.sin(s.ramPhase * 0.71 + 1.3) * 3200 + (s.rng() - 0.5) * 380, 12000, 20000)),
       vram_used_mb: Math.round(clamp(7300 + Math.sin(s.vramPhase) * 1050 + (s.rng() - 0.5) * 160, 6000, 9000)),
+      vram_valid: true,
     };
     s.samples.push(sample);
     s.sampleCount += 1;

@@ -369,10 +369,11 @@ impl App {
 
         // Phase 1 (locked): snapshot everything the unlocked save needs. The
         // probe, config reads, and file writes all happen in
-        // `PendingRunSave::save` with the lock released. The VRAM availability
-        // flag keeps a run measured with the monitor down from persisting its
-        // 0.0 VRAM fields as if they were real readings.
-        let stats = Stats::compute(&run.samples, &run.hitches, self.monitor.vram_available());
+        // `PendingRunSave::save` with the lock released. `Stats::compute`
+        // derives VRAM availability per-sample, so a run measured with the
+        // monitor down (or with failing polls) never persists its 0.0 VRAM
+        // fields as if they were real readings.
+        let stats = Stats::compute(&run.samples, &run.hitches);
         // VODKA's launcher writes a `launcher-config.json` to fold into the
         // record; larp-more-better and LARPCity have no equivalent — their
         // launch config IS the resolved `settings.ini`, so fall back to

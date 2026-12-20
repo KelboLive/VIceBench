@@ -86,6 +86,7 @@ function samples(n: number): Snapshot[] {
     ram_process_mb: 10000,
     ram_system_used_mb: 16000,
     vram_used_mb: 5800,
+    vram_valid: true,
   }));
 }
 

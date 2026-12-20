@@ -64,7 +64,11 @@ export function tileRender(id: HudTileId, latest: Snapshot | null, run: RunStatu
     case 'Cpu':
       return { label: 'CPU', value: `${Math.round(latest?.cpu_process_percent ?? 0)}%` }
     case 'Vram':
-      return { label: 'VRAM', value: `${Math.round(latest?.vram_used_mb ?? 0)} MB` }
+      // A tick whose VRAM poll failed carries a degraded 0.0 — show it as a
+      // warning instead of a plausible-looking reading.
+      return latest && !latest.vram_valid
+        ? { label: 'VRAM', value: 'n/a', tone: 'warn' }
+        : { label: 'VRAM', value: `${Math.round(latest?.vram_used_mb ?? 0)} MB` }
     case 'Ram':
       return { label: 'RAM', value: `${Math.round(latest?.ram_process_mb ?? 0)} MB` }
     case 'Hitches':

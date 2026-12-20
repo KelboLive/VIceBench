@@ -52,6 +52,24 @@ impl App {
         self.scenes = input_macro::Macro::list(&self.config.scenes_dir_abs());
     }
 
+    /// [`Self::refresh_scenes`] plus selection repair: the list is ordered
+    /// newest-first, so a newly saved/imported scene lands at the top and
+    /// shifts every existing index down by one — a stale `selected_scene`
+    /// would silently point at a DIFFERENT scene. Re-resolve the selection by
+    /// file path (which save/import leave untouched for existing scenes) so
+    /// the highlight stays on the same scene. Use this wherever the refresh
+    /// can ADD scenes; use plain [`Self::refresh_scenes`] where the set can
+    /// only shrink or reorder in place (delete repairs its own selection,
+    /// rename keeps the index valid because `created_at` doesn't move).
+    pub fn refresh_scenes_preserving_selection(&mut self) {
+        let selected = self
+            .selected_scene
+            .and_then(|i| self.scenes.get(i).map(|(p, _)| p.clone()));
+        self.refresh_scenes();
+        self.selected_scene =
+            selected.and_then(|p| self.scenes.iter().position(|(sp, _)| sp == &p));
+    }
+
     pub fn refresh_history(&mut self) {
         let (records, failed) = self.run_store.list_with_failures();
         self.publish_history(records, failed);

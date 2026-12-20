@@ -126,6 +126,12 @@ impl App {
                 MessageKind::Warn,
             );
         }
+        if self.input.take_hotkey_blocked_playback() {
+            self.notify(
+                "A benchmark or replay is running — let it finish before recording (hotkey).",
+                MessageKind::Warn,
+            );
+        }
         if let Some(macro_) = self.input.take_hotkey_stop() {
             if macro_.events.is_empty() {
                 self.notify(

@@ -81,6 +81,7 @@ export function generateSeries(spec: SeriesSpec): Series {
       ram_process_mb: Math.round(clamp(7400 + Math.sin(ramPhase) * 1100 + (rng() - 0.5) * 220, 6000, 9000)),
       ram_system_used_mb: Math.round(clamp(15800 + Math.sin(ramPhase * 0.71 + 1.3) * 3200 + (rng() - 0.5) * 380, 12000, 20000)),
       vram_used_mb: Math.round(clamp(7300 + Math.sin(vramPhase) * 1050 + (rng() - 0.5) * 160, 6000, 9000)),
+      vram_valid: true,
     });
     t += SAMPLE_MS;
   }
@@ -108,7 +109,7 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
       sample_count: 0, duration_s: 0, avg_fps: 0, min_fps: 0, max_fps: 0,
       low_1pct_fps: 0, low_0_1pct_fps: 0, frame_ms_p50: 0, frame_ms_p95: 0, frame_ms_p99: 0,
       avg_cpu_process_percent: 0, peak_cpu_process_percent: 0, avg_cpu_system_percent: 0,
-      avg_vram_mb: 0, peak_vram_mb: 0, vram_available: true, avg_ram_process_mb: 0, peak_ram_process_mb: 0,
+      avg_vram_mb: 0, peak_vram_mb: 0, vram_available: false, avg_ram_process_mb: 0, peak_ram_process_mb: 0,
       hitch_count: 0, hitch_total_extra_ms: 0, worst_hitch_ms: 0,
     };
   }
@@ -116,6 +117,12 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
   const frameSorted = samples.map((s) => s.frame_ms).sort((a, b) => a - b);
   const mean = (f: (s: Snapshot) => number) => samples.reduce((a, s) => a + f(s), 0) / n;
   const max = (f: (s: Snapshot) => number) => samples.reduce((a, s) => Math.max(a, f(s)), -Infinity);
+  // VRAM stats come only from samples whose poll returned a real reading —
+  // mirrors `run_record::Stats::compute` (failed polls carry a degraded 0.0
+  // and must not drag the average down).
+  const vramReadings = samples.filter((s) => s.vram_valid).map((s) => s.vram_used_mb);
+  const vramMean = vramReadings.length === 0 ? 0 : vramReadings.reduce((a, v) => a + v, 0) / vramReadings.length;
+  const vramPeak = vramReadings.length === 0 ? 0 : Math.max(...vramReadings);
   return {
     sample_count: n,
     duration_s: round2((samples[n - 1].t_ms - samples[0].t_ms) / 1000),
@@ -130,9 +137,9 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
     avg_cpu_process_percent: round1(mean((s) => s.cpu_process_percent)),
     peak_cpu_process_percent: round1(max((s) => s.cpu_process_percent)),
     avg_cpu_system_percent: round1(mean((s) => s.cpu_system_percent)),
-    avg_vram_mb: round1(mean((s) => s.vram_used_mb)),
-    peak_vram_mb: round1(max((s) => s.vram_used_mb)),
-    vram_available: true,
+    avg_vram_mb: round1(vramMean),
+    peak_vram_mb: round1(vramPeak),
+    vram_available: vramReadings.length > 0,
     avg_ram_process_mb: round1(mean((s) => s.ram_process_mb)),
     peak_ram_process_mb: round1(max((s) => s.ram_process_mb)),
     hitch_count: hitches.length,

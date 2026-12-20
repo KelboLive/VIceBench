@@ -51,12 +51,19 @@ struct RecorderState {
 /// macro. A start is refused while `blocked` is set — in particular while an
 /// unsaved pending scene exists — and latches `hotkey_blocked` so the next
 /// telemetry poll can tell the person instead of silently ignoring the key.
+// Eight parameters: the recorder plus the shared hotkey flags/generations the
+// listener thread hands in. Bundling them into a struct would just move the
+// same fields the Engine already owns, so the allow is narrower than the
+// refactor (same call as `player_loop`).
+#[allow(clippy::too_many_arguments)]
 fn toggle_recording_hotkey(
     recorder: &Mutex<RecorderState>,
     blocked: &AtomicBool,
+    playback_active: &AtomicBool,
     hotkey_stopped: &Mutex<Option<Macro>>,
     hotkey_started: &AtomicBool,
     hotkey_blocked: &AtomicBool,
+    hotkey_blocked_playback: &AtomicBool,
     mid_idle_trim_ms: &AtomicU64,
 ) {
     let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
@@ -75,6 +82,19 @@ fn toggle_recording_hotkey(
             events,
             ..Macro::default()
         });
+        return;
+    }
+    // A benchmark/replay is driving the game right now: its scene macro is
+    // injected via `rdev::simulate` (SendInput on Windows), and the recording
+    // hook is a low-level listener that sees injected events too. A recording
+    // started here would capture the replay's synthetic input instead of the
+    // user's — the same contamination the button path refuses in
+    // `start_recording_inner`. The hotkey is always reachable (it works even
+    // when vicebench isn't focused), so this guard must live here too, not just
+    // on the command side. Latch a distinct reason so `poll_hotkey` can tell the
+    // person why the press did nothing.
+    if playback_active.load(Ordering::Acquire) {
+        hotkey_blocked_playback.store(true, Ordering::Release);
         return;
     }
     if blocked.load(Ordering::Acquire) {
@@ -120,6 +140,11 @@ pub struct Engine {
     /// One-shot: a hotkey start was refused because a pending scene (or an
     /// undrained stop) blocked it; `poll_hotkey` tells the person why.
     hotkey_blocked: Arc<AtomicBool>,
+    /// One-shot: a hotkey start was refused because a benchmark/replay is
+    /// driving the game (recording would capture its synthetic input);
+    /// `poll_hotkey` tells the person why, distinctly from the pending-scene
+    /// refusal above.
+    hotkey_blocked_playback: Arc<AtomicBool>,
     /// A second global key (e.g. "F9") that shows/hides the HUD overlay
     /// without needing vicebench focused — so the overlay can be toggled
     /// mid-drive without alt-tabbing out of the game. `None` disables it.
@@ -159,6 +184,7 @@ impl Engine {
         let hotkey_stopped = Arc::new(Mutex::new(None));
         let hotkey_started = Arc::new(AtomicBool::new(false));
         let hotkey_blocked = Arc::new(AtomicBool::new(false));
+        let hotkey_blocked_playback = Arc::new(AtomicBool::new(false));
         let hud_hotkey_name = Arc::new(Mutex::new(None));
         let hud_toggles = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -166,6 +192,8 @@ impl Engine {
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
         let hotkey_blocked_cb = hotkey_blocked.clone();
+        let hotkey_blocked_playback_cb = hotkey_blocked_playback.clone();
+        let playback_active_cb = playback_active.clone();
         let hud_hotkey_cb = hud_hotkey_name.clone();
         let hud_toggles_cb = hud_toggles.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
@@ -186,9 +214,11 @@ impl Engine {
                             toggle_recording_hotkey(
                                 &recorder_cb,
                                 &recording_blocked_cb,
+                                &playback_active_cb,
                                 &hotkey_stopped_cb,
                                 &hotkey_started_cb,
                                 &hotkey_blocked_cb,
+                                &hotkey_blocked_playback_cb,
                                 &mid_idle_trim_ms_cb,
                             );
                             return;
@@ -233,6 +263,7 @@ impl Engine {
             hotkey_stopped,
             hotkey_started,
             hotkey_blocked,
+            hotkey_blocked_playback,
             hud_hotkey_name,
             hud_toggles,
             mid_idle_trim_ms,
@@ -316,6 +347,13 @@ impl Engine {
     /// silently ignored press.
     pub fn take_hotkey_blocked(&self) -> bool {
         self.hotkey_blocked.swap(false, Ordering::Acquire)
+    }
+
+    /// True once after a hotkey start was refused because a benchmark/replay is
+    /// driving the game — for a one-shot warning distinct from the
+    /// pending-scene refusal above.
+    pub fn take_hotkey_blocked_playback(&self) -> bool {
+        self.hotkey_blocked_playback.swap(false, Ordering::Acquire)
     }
 
     /// Sets (or, with `None`, disables) the global HUD show/hide hotkey.
@@ -452,9 +490,11 @@ impl Engine {
         toggle_recording_hotkey(
             &self.recorder,
             &self.recording_blocked,
+            &self.playback_active,
             &self.hotkey_stopped,
             &self.hotkey_started,
             &self.hotkey_blocked,
+            &self.hotkey_blocked_playback,
             &self.mid_idle_trim_ms,
         );
     }
@@ -480,8 +520,10 @@ impl Engine {
 
     /// Test-only seam: flips `playback_active` without actually spawning a
     /// player thread or injecting any input, so a test can exercise the
-    /// "don't record over a live replay" guard (see `start_recording_inner`
-    /// and the hotkey branch in `new`'s listener closure) deterministically.
+    /// "don't record over a live replay" guard deterministically. The guard
+    /// lives in two places: `start_recording_inner` (the button path) and
+    /// `toggle_recording_hotkey` (the always-reachable hotkey path, which both
+    /// the listener closure and [`Self::hotkey_toggle_for_test`] drive).
     #[cfg(test)]
     pub(crate) fn set_playback_active_for_test(&self, active: bool) {
         self.playback_active.store(active, Ordering::Relaxed);

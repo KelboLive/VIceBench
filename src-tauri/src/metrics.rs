@@ -55,6 +55,22 @@ pub struct Snapshot {
     pub ram_process_mb: f64,
     pub ram_system_used_mb: f64,
     pub vram_used_mb: f64,
+    /// Whether this tick's `vram_used_mb` is a real reading. `false` when the
+    /// VRAM monitor isn't open or this tick's poll failed — the value then
+    /// degrades to 0.0. [`crate::run_record::Stats::compute`] excludes invalid
+    /// samples from the VRAM avg/peak and stamps `vram_available` from them,
+    /// so a run with VRAM polling down never persists 0.0 as if measured.
+    /// `#[serde(default = ...)]` so older `samples.csv` files (written before
+    /// this field existed, when VRAM monitoring was assumed healthy) still
+    /// parse with every sample valid.
+    #[serde(default = "vram_valid_default")]
+    pub vram_valid: bool,
+}
+
+/// Older `samples.csv` files predate `vram_valid`; they were written when VRAM
+/// monitoring was assumed healthy, so a missing column deserializes as valid.
+fn vram_valid_default() -> bool {
+    true
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -270,9 +286,10 @@ impl Monitor {
         std::mem::take(&mut self.presentmon_child_exited)
     }
 
-    /// `true` while a live VRAM monitor is attached. Stamped into run stats
-    /// at stop so a run measured with VRAM monitoring down isn't persisted
-    /// with its 0.0 VRAM fields as if they were real readings.
+    /// `true` while a live VRAM monitor is attached. Run stats no longer stamp
+    /// availability from this: [`crate::run_record::Stats::compute`] derives it
+    /// per-sample (a poll that failed marks its sample invalid), so a monitor
+    /// that opens but then fails mid-run isn't persisted as if it measured.
     pub fn vram_available(&self) -> bool {
         self.vram.is_some()
     }
@@ -377,13 +394,15 @@ impl Monitor {
         };
         self.ensure_frame_source();
         let system_sample = self.system.poll();
-        // A poll failure degrades this tick's VRAM to 0.0 (and the run
-        // record's VRAM fields with it). Log the transition into failure
-        // only — a persistently failing poll would otherwise log every tick.
-        let vram_mb = match self.vram.as_ref().map(|v| v.poll()) {
+        // A poll failure degrades this tick's VRAM to 0.0 and marks the sample
+        // invalid, so `Stats::compute` leaves it out of the run record's VRAM
+        // stats instead of persisting the 0.0 as a measurement. Log the
+        // transition into failure only — a persistently failing poll would
+        // otherwise log every tick.
+        let (vram_mb, vram_valid) = match self.vram.as_ref().map(|v| v.poll()) {
             Some(Ok(v)) => {
                 self.vram_poll_failed = false;
-                v.used_mb
+                (v.used_mb, true)
             }
             Some(Err(e)) => {
                 if !self.vram_poll_failed {
@@ -394,9 +413,9 @@ impl Monitor {
                         format!("VRAM poll failed ({e}) — samples carry 0.0 MB until it recovers"),
                     );
                 }
-                0.0
+                (0.0, false)
             }
-            None => 0.0,
+            None => (0.0, false),
         };
         let t_ms = self.start.elapsed().as_millis() as u64;
 
@@ -419,6 +438,7 @@ impl Monitor {
                         ram_process_mb: process_sample.ram_mb,
                         ram_system_used_mb: system_sample.ram_used_mb,
                         vram_used_mb: vram_mb,
+                        vram_valid,
                     });
                 }
                 // The child may have died during this poll's read; latch the
@@ -445,6 +465,7 @@ impl Monitor {
                         ram_process_mb: process_sample.ram_mb,
                         ram_system_used_mb: system_sample.ram_used_mb,
                         vram_used_mb: vram_mb,
+                        vram_valid,
                     });
                 }
             }

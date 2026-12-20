@@ -80,6 +80,17 @@ fn sample(t_ms: u64) -> Snapshot {
         ram_process_mb: 2048.5,
         ram_system_used_mb: 16384.25,
         vram_used_mb: 4096.5,
+        vram_valid: true,
+    }
+}
+
+/// A sample whose VRAM poll failed — the degraded 0.0 `Monitor::poll` stamps
+/// on a failed tick, which `Stats::compute` must exclude from the VRAM stats.
+fn vram_failed_sample(t_ms: u64) -> Snapshot {
+    Snapshot {
+        vram_used_mb: 0.0,
+        vram_valid: false,
+        ..sample(t_ms)
     }
 }
 
@@ -667,9 +678,14 @@ fn a_failed_vram_open_warns_and_marks_the_run_stats_unavailable() {
         app.message
     );
 
-    // (b) A finished run's stats are stamped unavailable.
+    // (b) A finished run's stats are stamped unavailable. The staged samples
+    // carry the degraded 0.0 a failed poll produces, so the run has no real
+    // VRAM reading to persist.
     app.run_store = temp_run_store();
-    app.active_run = Some(running_run("Mayhem", vec![sample(0), sample(1000)]));
+    app.active_run = Some(running_run(
+        "Mayhem",
+        vec![vram_failed_sample(0), vram_failed_sample(1000)],
+    ));
     let pending = app.stop_benchmark(true);
     assert!(
         pending.is_some(),
@@ -751,6 +767,43 @@ fn hotkey_recording_cannot_overwrite_an_unsaved_pending_scene() {
     }
 }
 
+/// The global hotkey must not start a recording while a benchmark/replay is
+/// driving the game: the replay's scene macro is injected via `rdev::simulate`
+/// (SendInput), and the recording hook is a low-level listener that sees
+/// injected events too, so the capture would record the replay's synthetic
+/// input instead of the user's. The button path refuses this in
+/// `start_recording_inner`; the hotkey is always reachable (it works even when
+/// vicebench isn't focused), so it must refuse too — with a distinct warning.
+#[test]
+fn hotkey_recording_is_refused_during_a_replay() {
+    let app = epoch_app();
+    app.input.set_playback_active_for_test(true);
+    let shared = Arc::new(Mutex::new(app));
+    {
+        let guard = shared.lock().unwrap();
+        guard.input.hotkey_toggle_for_test();
+        assert!(
+            !guard.input.is_recording(),
+            "hotkey must not start a recording over a live replay"
+        );
+    }
+    {
+        let mut guard = shared.lock().unwrap();
+        guard.poll_hotkey();
+        assert!(
+            guard
+                .message
+                .as_ref()
+                .is_some_and(|(text, _, _)| text.contains("benchmark or replay")),
+            "the refused hotkey should explain the replay is running"
+        );
+        assert!(
+            guard.pending_macro.is_none(),
+            "a refused hotkey press must not produce a pending scene"
+        );
+    }
+}
+
 /// A hotkey stop sits in `hotkey_stopped` until the telemetry thread drains
 /// it. A manual Start in that window must be refused, otherwise it begins a
 /// new recording that the drained hotkey macro later overwrites.
@@ -827,6 +880,35 @@ fn start_recording_is_refused_while_a_benchmark_or_replay_is_running() {
             .as_ref()
             .is_some_and(|(text, _, _)| text.contains("A benchmark or replay is already running")),
         "the refused Start should explain the busy gate"
+    );
+}
+
+/// The preview gate checked `active_run`/`is_playing()` but not `suite_active`:
+/// between a suite's scenes (the unlocked run-save window, or a checkpoint's
+/// wait) both are idle, so a preview started there made `publish_run_save` skip
+/// the suite's next scene — and nothing re-triggers the advance, so the suite
+/// silently stalls with scenes still queued. The preview must refuse while a
+/// suite is active, the same way the A/B queue path does.
+#[test]
+fn preview_is_refused_while_a_suite_is_active() {
+    let mut app = epoch_app();
+    app.pending_macro = Some(Macro::default());
+    app.suite_active = true;
+    let shared = Arc::new(Mutex::new(app));
+
+    let _ = crate::commands::preview_pending_inner(&shared);
+
+    let guard = shared.lock().unwrap();
+    assert!(
+        !guard.input.is_playing(),
+        "a preview must not start while a suite is active"
+    );
+    assert!(
+        guard
+            .message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("A suite is already running")),
+        "the refused preview should explain the suite gate"
     );
 }
 

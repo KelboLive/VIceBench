@@ -2117,6 +2117,7 @@ mod tests {
             ram_process_mb: 2048.5,
             ram_system_used_mb: 16384.25,
             vram_used_mb: 4096.5,
+            vram_valid: true,
         }
     }
 

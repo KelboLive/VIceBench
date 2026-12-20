@@ -183,7 +183,7 @@ pub fn cancel_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String> 
 pub(crate) fn stop_benchmark_inner(app: &SharedApp) -> Result<AppState, String> {
     // Phase 1 (locked): take the finished run and snapshot what the save needs.
     let pending = {
-        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let mut guard = crate::commands::lock_app(app);
         guard.stop_benchmark(true)
     };
     // Phase 2 (UNLOCKED): the blocking save — the git/exe-hash probe, the
@@ -285,7 +285,11 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
         match result {
             Ok((0, _)) => {} // empty/absent pack — nothing to refresh or report
             Ok((count, skipped)) => {
-                guard.refresh_scenes();
+                // Selection-preserving refresh: freshly installed reference
+                // scenes sort to the top (newest first), so a plain refresh
+                // would shift every existing index down and leave
+                // `selected_scene` on a different scene.
+                guard.refresh_scenes_preserving_selection();
                 let msg = if skipped.is_empty() {
                     format!("Installed {count} reference scene(s) for the suite.")
                 } else {
@@ -476,9 +480,7 @@ pub async fn import_run_dialog(app: AppHandle) -> Result<AppState, String> {
     // recursive read + CSV copies are real file I/O and must not freeze
     // telemetry and every other command (same split as `get_run_detail`).
     let store = {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&state);
         guard.run_store.clone()
     };
     // Phase 2 (UNLOCKED): the blocking import.
@@ -518,9 +520,7 @@ pub async fn import_runs_folder_dialog(app: AppHandle) -> Result<AppState, Strin
     // import's directory traversal + CSV copies are real file I/O and must
     // not freeze telemetry and every other command.
     let store = {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&state);
         guard.run_store.clone()
     };
     // Phase 2 (UNLOCKED): the blocking batch import.

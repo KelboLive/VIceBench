@@ -499,6 +499,7 @@ export interface Snapshot {
   ram_process_mb: number;
   ram_system_used_mb: number;
   vram_used_mb: number;
+  vram_valid: boolean;
 }
 
 export interface Stats {

@@ -173,7 +173,7 @@ pub(crate) fn save_settings_inner(app: &SharedApp) -> Result<AppState, String> {
     // itself is real file I/O, so it runs OFF the lock (phase 2) — a slow disk
     // must not freeze telemetry and every other command.
     let plan = {
-        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let mut guard = crate::commands::lock_app(app);
         let Some(path) = guard.settings_path.clone() else {
             guard.notify(
                 "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
@@ -298,7 +298,7 @@ pub(crate) fn set_runner_pick_inner(
     // and snapshot what the settings.ini re-read needs. The ini parse is real
     // file I/O, so it runs OFF the lock (phase 2).
     let ini_read = {
-        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let mut guard = crate::commands::lock_app(app);
         // Switching the runner re-points the monitor at a new target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.
@@ -405,7 +405,7 @@ pub fn save_app_config(
     // so they run OFF the lock (phase 2).
     let mut hotkey_warnings: Vec<String> = Vec::new();
     let io = {
-        let mut guard = app.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let mut guard = crate::commands::lock_app(&app);
         // Saving re-points the monitor at the (possibly new) target exe, which
         // detaches it from whatever game is being benchmarked right now and
         // would silently stop collecting frame data mid-run.

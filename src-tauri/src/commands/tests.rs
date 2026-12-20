@@ -313,6 +313,70 @@ fn save_allows_resaving_a_scene_under_its_own_name() {
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
+/// The scene list is ordered newest-first, so saving a new scene inserts it at
+/// the TOP and shifts every existing index down by one. `selected_scene` must
+/// follow the same scene (re-resolved by file path), not silently land on a
+/// different one. Before the fix the selection kept its old index and the
+/// highlight jumped to whatever scene shifted into it.
+#[test]
+fn saving_a_scene_keeps_the_selection_on_the_same_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+    }
+    // Two existing scenes with explicit timestamps (well in the past, so the
+    // freshly-saved one — created_at = now — always sorts above them):
+    // "Newer" (2020-01-02) then "Older" (2020-01-01), newest first.
+    crate::input_macro::Macro {
+        name: "Older".to_string(),
+        created_at: "2020-01-01T00:00:00Z".to_string(),
+        ..Default::default()
+    }
+    .save(dir.path())
+    .unwrap();
+    crate::input_macro::Macro {
+        name: "Newer".to_string(),
+        created_at: "2020-01-02T00:00:00Z".to_string(),
+        ..Default::default()
+    }
+    .save(dir.path())
+    .unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.refresh_scenes();
+        assert_eq!(guard.scenes.len(), 2);
+        assert_eq!(guard.scenes[0].1.name, "Newer");
+        assert_eq!(guard.scenes[1].1.name, "Older");
+    }
+    // Select "Older" at index 1.
+    select_scene_inner(&app, Some(1)).unwrap();
+
+    // Save a third scene: it sorts to the top, shifting "Older" to index 2.
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Fresh".to_string(),
+        ..Default::default()
+    });
+    save_scene_inner(
+        &app,
+        "Fresh".to_string(),
+        String::new(),
+        String::new(),
+        vec![],
+    )
+    .unwrap();
+
+    let guard = app.lock().unwrap();
+    let sel = guard
+        .selected_scene
+        .expect("the selection must survive the save");
+    assert_eq!(
+        guard.scenes[sel].1.name, "Older",
+        "the selection must stay on the same scene, not the one that shifted into its old index"
+    );
+}
+
 /// `save_scene` carries the pending card's category/checkpoint/requires drafts
 /// in the ONE call (the blur-commit setters are gone), so the saved scene holds
 /// exactly what the card showed — not whatever the pending macro still held
@@ -727,6 +791,37 @@ fn commands_survive_a_poisoned_lock() {
     // A subsequent command must still succeed, recovering the state rather
     // than failing with "state lock poisoned".
     let state = get_state_inner(&app).unwrap();
+    assert_eq!(state.build_label, "before-panic");
+}
+
+/// The phase-split commands (stop/import/settings-save) took the lock
+/// directly instead of through [`lock_app`], so a poisoned lock bricked them
+/// with "state lock poisoned" while every other command recovered — the
+/// exact brick `lock_app` exists to prevent. After the poison, each split
+/// phase-1 site must still succeed.
+#[test]
+fn phase_split_commands_survive_a_poisoned_lock() {
+    let app = hermetic_app();
+    app.lock().unwrap().build_label = "before-panic".to_string();
+
+    // Poison the lock: a thread that panics while holding it.
+    let poisoner = Arc::clone(&app);
+    let result = std::thread::spawn(move || {
+        let _guard = poisoner.lock().unwrap();
+        panic!("simulated panic while holding the app lock");
+    })
+    .join();
+    assert!(result.is_err(), "the poisoner thread should have panicked");
+    assert!(app.is_poisoned());
+
+    // `stop_benchmark_inner`'s phase-1 lock must recover, not error. No run
+    // is active, so it takes the snapshot-only path and still returns Ok.
+    let state = stop_benchmark_inner(&app).unwrap();
+    assert_eq!(state.build_label, "before-panic");
+
+    // `save_settings_inner`'s phase-1 lock must recover too. No settings.ini
+    // is configured, so it warns and returns Ok with the snapshot.
+    let state = save_settings_inner(&app).unwrap();
     assert_eq!(state.build_label, "before-panic");
 }
 
@@ -1588,6 +1683,7 @@ fn stop_benchmark_releases_the_lock_during_the_history_rescan() {
                 ram_process_mb: 2048.5,
                 ram_system_used_mb: 16384.25,
                 vram_used_mb: 4096.5,
+                vram_valid: true,
             }],
         ));
     }

@@ -168,6 +168,7 @@ const snapshotShape: Snapshot = {
   ram_process_mb: 0,
   ram_system_used_mb: 0,
   vram_used_mb: 0,
+  vram_valid: true,
 };
 
 const hitchShape: Hitch = { t_ms: 0, frame_ms: 0, over_baseline_ms: 0 };

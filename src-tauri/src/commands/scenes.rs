@@ -275,7 +275,10 @@ pub(crate) fn save_scene_inner(
             Ok(()) => {
                 a.pending_macro = None;
                 a.recording_name.clear();
-                a.refresh_scenes();
+                // Selection-preserving refresh: the new scene sorts to the top
+                // (newest first), so a plain refresh would shift every existing
+                // index down and leave `selected_scene` on a different scene.
+                a.refresh_scenes_preserving_selection();
                 a.notify("Scene saved.", MessageKind::Info);
             }
             Err(e) => a.notify(
@@ -402,6 +405,20 @@ pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String>
         if a.active_run.is_some() || a.input.is_playing() {
             a.notify(
                 "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        // A suite is equally off-limits, even between its scenes: the unlocked
+        // run-save window (and a checkpoint's wait) leaves `active_run` None and
+        // playback idle, so the busy gate above passes — but a preview started
+        // there makes `publish_run_save` skip the suite's next scene (its
+        // advance guard is `!is_playing()`), and nothing re-triggers the
+        // advance, so the suite silently stalls with scenes still queued. The
+        // A/B queue path refuses on `suite_active` for the same reason.
+        if a.suite_active {
+            a.notify(
+                "A suite is already running — let it finish or cancel it first.",
                 MessageKind::Warn,
             );
             return;
@@ -772,7 +789,11 @@ pub(crate) fn import_scene_inner(
                     );
                     return;
                 }
-                a.refresh_scenes();
+                // Selection-preserving refresh: the imported scene sorts to the
+                // top (newest first), so a plain refresh would shift every
+                // existing index down and leave `selected_scene` on a different
+                // scene.
+                a.refresh_scenes_preserving_selection();
                 a.notify(format!("Imported scene \"{name}\"."), MessageKind::Info);
             }
             Err(e) => a.notify(
@@ -788,9 +809,7 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
     let state = app.state::<SharedApp>().inner().clone();
     let picked = pick_file(app).await?;
     let Some(path) = picked else {
-        let guard = state
-            .lock()
-            .map_err(|_| "state lock poisoned".to_string())?;
+        let guard = crate::commands::lock_app(&state);
         return Ok(snapshot(&guard));
     };
     import_scene_inner(&state, std::path::Path::new(&path))

@@ -19,6 +19,7 @@ function snapshot(frame_ms: number, t_ms: number): Snapshot {
     ram_process_mb: 4096,
     ram_system_used_mb: 16384,
     vram_used_mb: 6144,
+    vram_valid: true,
   };
 }
 

@@ -26,6 +26,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     ram_process_mb: 4096,
     ram_system_used_mb: 16384,
     vram_used_mb: 6144,
+    vram_valid: true,
     ...overrides,
   };
 }
@@ -100,6 +101,14 @@ describe('tileRender with a populated snapshot', () => {
   it('Vram and Ram report whole MB', () => {
     expect(tileRender('Vram', snapshot({ vram_used_mb: 6144.2 }), null)).toEqual({ label: 'VRAM', value: '6144 MB' });
     expect(tileRender('Ram', snapshot({ ram_process_mb: 4096.7 }), null)).toEqual({ label: 'RAM', value: '4097 MB' });
+  });
+
+  it('Vram shows a warning instead of a degraded 0 when the poll failed', () => {
+    expect(tileRender('Vram', snapshot({ vram_used_mb: 0, vram_valid: false }), null)).toEqual({
+      label: 'VRAM',
+      value: 'n/a',
+      tone: 'warn',
+    });
   });
 });
 

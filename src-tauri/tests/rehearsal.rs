@@ -554,6 +554,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_process_mb: 10.0,
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
+            vram_valid: true,
         },
         vicebench::metrics::Snapshot {
             t_ms: 100,
@@ -564,6 +565,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_process_mb: 10.0,
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
+            vram_valid: true,
         },
         vicebench::metrics::Snapshot {
             t_ms: 200,
@@ -574,9 +576,10 @@ fn the_run_stats_match_the_documented_math() {
             ram_process_mb: 10.0,
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
+            vram_valid: true,
         },
     ];
-    let stats = Stats::compute(&samples, &[], true);
+    let stats = Stats::compute(&samples, &[]);
     // Harmonic mean: 1000·3 / (16.666… + 16.666… + 33.333…) = 3000/66.666… = 45.
     assert!(
         (stats.avg_fps - 45.0).abs() < 0.01,
