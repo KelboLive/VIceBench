@@ -23,6 +23,11 @@ pub struct LauncherConfig {
     /// Where the title itself lives — used by `plugin_install` to find the
     /// game folder for one-click companion-plugin installs.
     pub game_dir: Option<PathBuf>,
+    /// Where the layer's own executable lives (`vodka.exe` for VODKA).
+    /// VODKA loads its native mods from the folder *beside* this exe
+    /// (`mods\` + `xinput1_4.dll`), not from the game folder, so the
+    /// installer targets `larp_exe.parent()` for the VODKA layer.
+    pub larp_exe: Option<PathBuf>,
     /// Launch options as the launcher wrote them: resolution, console
     /// preset, DLSS preset, ray tracing mode, and the like. Kept as raw
     /// JSON so a run record can embed whichever fields exist without this
@@ -42,6 +47,7 @@ pub fn read(launcher_config_path: &Path) -> Option<LauncherConfig> {
     Some(LauncherConfig {
         data_dir: path_str("/paths/dataDir"),
         game_dir: path_str("/paths/gameDir"),
+        larp_exe: path_str("/paths/larpExe"),
         launch: value.get("launch").cloned().unwrap_or(Value::Null),
     })
 }
@@ -102,8 +108,47 @@ pub fn summarize_settings_ini(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::summarize_launch_options;
+    use super::{LauncherConfig, summarize_launch_options};
     use serde_json::json;
+
+    /// `read()` must pick up every path the launcher records, including
+    /// `larpExe` — the VODKA installer targets the folder beside it (its
+    /// native mods load from there, not from the game folder).
+    #[test]
+    fn read_parses_all_launcher_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-config.json");
+        std::fs::write(
+            &path,
+            r#"{"paths":{"dataDir":"D:\\data","gameDir":"D:\\game","larpExe":"D:\\vodka\\vodka.exe"},"launch":{"console":"series-x"}}"#,
+        )
+        .unwrap();
+        let cfg: LauncherConfig = super::read(&path).unwrap();
+        assert_eq!(cfg.data_dir.unwrap(), std::path::PathBuf::from("D:\\data"));
+        assert_eq!(cfg.game_dir.unwrap(), std::path::PathBuf::from("D:\\game"));
+        assert_eq!(
+            cfg.larp_exe.unwrap(),
+            std::path::PathBuf::from("D:\\vodka\\vodka.exe")
+        );
+        assert_eq!(
+            cfg.launch
+                .get("console")
+                .and_then(serde_json::Value::as_str),
+            Some("series-x")
+        );
+    }
+
+    /// A config without `larpExe` (older launchers) must still parse — the
+    /// field degrades to `None`, never a hard failure.
+    #[test]
+    fn read_without_larp_exe_degrades_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-config.json");
+        std::fs::write(&path, r#"{"paths":{"gameDir":"D:\\game"}}"#).unwrap();
+        let cfg: LauncherConfig = super::read(&path).unwrap();
+        assert!(cfg.larp_exe.is_none());
+        assert_eq!(cfg.game_dir.unwrap(), std::path::PathBuf::from("D:\\game"));
+    }
 
     /// No `launch` key (Null), an empty object, or an object holding none of
     /// the known fields must yield `None`, so the caller falls back to the

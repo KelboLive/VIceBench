@@ -91,7 +91,8 @@ fn pinned_sha256(asset: &str) -> Option<&'static str> {
 }
 
 /// Lowercase hex SHA-256 of `bytes`, in the same form [`PINNED_SHA256`] pins.
-fn sha256_hex(bytes: &[u8]) -> String {
+/// Shared with [`crate::kerosene_install`], which pins its download the same way.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -272,20 +273,46 @@ pub fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     None
 }
 
+/// Where the native mods folder actually is for the layer in effect — the
+/// folder the `.asi` plugins (and Kerosene) must be installed into, because
+/// that's where the layer loads them from.
+///
+/// VODKA is the odd one out: it loads `mods\` + `xinput1_4.dll` from the
+/// folder *beside* its own `vodka.exe` (the `larpExe` its launcher config
+/// records), NOT from the game folder — its `apps/larp/src/mods.rs`
+/// `mod_dirs()` only ever looks at `LARP_MODS_DIR` and the exe-adjacent
+/// `mods`. So for VODKA this resolves to `larp_exe.parent()/mods`. Every
+/// other layer (larp-more-better, LARPCity) loads from the game folder's
+/// `mods`, so this falls back to [`detect_game_dir`]'s folder + `mods`.
+///
+/// Returns `(folder, source)`; `None` when neither the launcher config nor a
+/// running game can be located.
+pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
+    if let Some(root) = &app.config.vodka_root {
+        let launcher_config = root.join("launcher-config.json");
+        if let Some(config) = config_snapshot::read(&launcher_config)
+            && let Some(exe) = config.larp_exe
+            && let Some(dir) = exe.parent()
+        {
+            return Some((dir.join("mods"), "launcher config"));
+        }
+    }
+    detect_game_dir(app).map(|(dir, source)| (dir.join("mods"), source))
+}
+
 /// Local-only status for the card: where the game folder was found, and
 /// whether each plugin's `.asi` is in place. No network — safe to call
 /// freely.
 pub fn status(app: &App) -> CompanionPluginStatus {
     let detected = detect_game_dir(app);
     let game_dir = detected.as_ref().map(|(dir, _)| dir.clone());
+    // Where the `.asi` plugins actually load from — for VODKA that's beside
+    // vodka.exe, not the game folder (see [`native_mods_dir`]).
+    let mods_dir = native_mods_dir(app).map(|(dir, _)| dir);
 
     // ViceBenchNatives: the `.asi` lives in the mods folder the config points
-    // at — or the detected game folder's mods, when the config is unset.
-    let natives_dir = app
-        .config
-        .vicehook_plugin_dir
-        .clone()
-        .or_else(|| game_dir.as_ref().map(|dir| dir.join("mods")));
+    // at — or the layer's native mods folder, when the config is unset.
+    let natives_dir = app.config.vicehook_plugin_dir.clone().or(mods_dir.clone());
     let natives = match &natives_dir {
         Some(dir) => {
             let path = dir.join(NATIVES_ASSET);
@@ -302,12 +329,12 @@ pub fn status(app: &App) -> CompanionPluginStatus {
         },
     };
 
-    // ViceBenchControl: the `.asi` sits next to Kerosene.asi in the game's
-    // mods folder. The config field is the addon's *data* folder (a different
-    // path), so status is keyed off the detected game dir only.
-    let control = match &game_dir {
+    // ViceBenchControl: the `.asi` sits next to Kerosene.asi in the layer's
+    // native mods folder. The config field is the addon's *data* folder (a
+    // different path), so status is keyed off the mods folder only.
+    let control = match &mods_dir {
         Some(dir) => {
-            let asi = dir.join("mods").join(CONTROL_ASSET);
+            let asi = dir.join(CONTROL_ASSET);
             PluginRowStatus {
                 installed: asi.is_file(),
                 verified: verify_installed(&asi, CONTROL_ASSET),
@@ -329,13 +356,14 @@ pub fn status(app: &App) -> CompanionPluginStatus {
     }
 }
 
-/// Downloads + installs one plugin into the game's mods folder.
+/// Downloads + installs one plugin into the layer's native mods folder
+/// (resolved by [`native_mods_dir`] — beside `vodka.exe` for VODKA, the
+/// game folder's `mods` for the other layers).
 ///
 /// Returns the toast summary plus whichever config field to fill in. Every
 /// failure is a `String` the command surfaces directly. Blocking network +
 /// file I/O — the command runs this through `spawn_blocking`.
-pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcome, String> {
-    let mods_dir = game_dir.join("mods");
+pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcome, String> {
     let asi_path = mods_dir.join(plugin.asset());
 
     // 1. Find the asset on the latest release.
@@ -392,7 +420,7 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
     // pin — so a write that silently corrupted the data (a flaky disk, a race
     // with antivirus) is caught here instead of shipping a broken file under
     // the real name.
-    std::fs::create_dir_all(&mods_dir)
+    std::fs::create_dir_all(mods_dir)
         .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
     crate::store_util::write_atomic_verified(&asi_path, &bytes, |on_disk| {
         match signature_hex.as_deref() {
@@ -427,7 +455,7 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
                 "Installed ViceBenchNatives.asi into {}{from}. Restart 'coming soon' to load it.",
                 mods_dir.display()
             ),
-            vicehook_plugin_dir: Some(mods_dir),
+            vicehook_plugin_dir: Some(mods_dir.to_path_buf()),
             kerosene_addon_dir: None,
         },
         CompanionPlugin::Control => {
@@ -445,10 +473,10 @@ pub fn install(plugin: CompanionPlugin, game_dir: &Path) -> Result<InstallOutcom
                 message,
                 vicehook_plugin_dir: None,
                 // Kerosene's addon data folder for ViceBenchControl (its own
-                // README: `mods\Kerosene\addons\<id>\`).
+                // README: `mods\Kerosene\addons\<id>\`), rooted at the same
+                // native mods folder the `.asi` landed in.
                 kerosene_addon_dir: Some(
-                    game_dir
-                        .join("mods")
+                    mods_dir
                         .join("Kerosene")
                         .join("addons")
                         .join("io.github.vicebench.control"),
@@ -548,8 +576,9 @@ fn download_optional(url: &str) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// A blocking agent with one shared timeout budget per request.
-fn agent() -> ureq::Agent {
+/// A blocking agent with one shared timeout budget per request. Shared with
+/// [`crate::kerosene_install`], which downloads its pinned zip the same way.
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
         .build()

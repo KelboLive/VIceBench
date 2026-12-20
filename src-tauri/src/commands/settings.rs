@@ -573,14 +573,14 @@ pub async fn install_companion_plugin(
     let plugin = crate::plugin_install::CompanionPlugin::parse(&plugin)
         .ok_or_else(|| format!("unknown companion plugin '{plugin}'"))?;
 
-    // Phase 1 (locked): busy gate + game-dir detection, under one short lock
-    // hold. The download + file write is real I/O, so it runs OFF the lock
-    // (phase 2) — a slow disk or network must not freeze telemetry and every
-    // other command (same discipline as `save_settings_inner`).
-    let (game_dir, busy, layer) = {
+    // Phase 1 (locked): busy gate + native-mods-folder detection, under one
+    // short lock hold. The download + file write is real I/O, so it runs OFF
+    // the lock (phase 2) — a slow disk or network must not freeze telemetry
+    // and every other command (same discipline as `save_settings_inner`).
+    let (mods_dir, busy, layer) = {
         let guard = crate::commands::lock_app(&app);
         (
-            crate::plugin_install::detect_game_dir(&guard).map(|(dir, _)| dir),
+            crate::plugin_install::native_mods_dir(&guard).map(|(dir, _)| dir),
             guard.active_run.is_some() || guard.input.is_playing(),
             guard.config.active_runner(),
         )
@@ -591,7 +591,7 @@ pub async fn install_companion_plugin(
                 .to_string(),
         );
     }
-    let Some(game_dir) = game_dir else {
+    let Some(mods_dir) = mods_dir else {
         return Err(game_dir_missing_message(layer));
     };
     // Mark the install in-flight so a benchmark start (or a second install) is
@@ -604,7 +604,7 @@ pub async fn install_companion_plugin(
 
     // Phase 2 (UNLOCKED): network + file I/O — the UI keeps responding.
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        crate::plugin_install::install(plugin, &game_dir)
+        crate::plugin_install::install(plugin, &mods_dir)
     })
     .await;
 
@@ -665,13 +665,13 @@ pub async fn install_companion_plugin(
 /// the summary notify, not `Err`, so a half-success still refreshes the state.
 #[tauri::command]
 pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    // Phase 1 (locked): busy gate + game-dir detection, under one short lock
-    // hold — identical to the single install. Both plugins share the game dir,
-    // so it's detected once.
-    let (game_dir, busy, layer) = {
+    // Phase 1 (locked): busy gate + native-mods-folder detection, under one
+    // short lock hold — identical to the single install. Both plugins share
+    // the mods folder, so it's detected once.
+    let (mods_dir, busy, layer) = {
         let guard = crate::commands::lock_app(&app);
         (
-            crate::plugin_install::detect_game_dir(&guard).map(|(dir, _)| dir),
+            crate::plugin_install::native_mods_dir(&guard).map(|(dir, _)| dir),
             guard.active_run.is_some() || guard.input.is_playing(),
             guard.config.active_runner(),
         )
@@ -682,7 +682,7 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
                 .to_string(),
         );
     }
-    let Some(game_dir) = game_dir else {
+    let Some(mods_dir) = mods_dir else {
         return Err(game_dir_missing_message(layer));
     };
     // Mark the install in-flight so a benchmark start (or a second install) is
@@ -698,11 +698,11 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
     let results = tauri::async_runtime::spawn_blocking(move || {
         let natives = crate::plugin_install::install(
             crate::plugin_install::CompanionPlugin::Natives,
-            &game_dir,
+            &mods_dir,
         );
         let control = crate::plugin_install::install(
             crate::plugin_install::CompanionPlugin::Control,
-            &game_dir,
+            &mods_dir,
         );
         (natives, control)
     })
@@ -769,6 +769,93 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
             _ => MessageKind::Error,
         };
         a.notify(parts.join(" "), kind);
+    })
+}
+
+// ── Kerosene (the mod menu vehicle spawning rides on) ────────────────────
+
+/// Local-only status for the App-settings "Kerosene" card: where Kerosene
+/// would install (the layer's native mods folder), and whether its files are
+/// in place. No network, so it's safe to call on every tab mount.
+pub(crate) fn kerosene_status_inner(
+    app: &SharedApp,
+) -> Result<crate::kerosene_install::KeroseneStatus, String> {
+    extract(app, crate::kerosene_install::status)
+}
+
+#[tauri::command]
+pub fn kerosene_status(
+    app: State<'_, SharedApp>,
+) -> Result<crate::kerosene_install::KeroseneStatus, String> {
+    kerosene_status_inner(&app)
+}
+
+/// Downloads + installs Kerosene — the mod menu vehicle spawning rides on —
+/// into the layer's native mods folder (beside `vodka.exe` for VODKA), with
+/// the proxy DLL beside the executable. The download is pinned by SHA-256
+/// (see [`crate::kerosene_install`]); the pin is checked before anything is
+/// written, so a corrupted transfer never touches the disk.
+///
+/// Same lock discipline as [`install_companion_plugin`]: the busy gate and
+/// mods-folder detection run under one short lock hold, the network + file
+/// work runs OFF the lock (`spawn_blocking`), and the in-flight flag gates
+/// benchmark starts for the whole window. No config fill-in — Kerosene
+/// installs into the native mods folder directly; the VIceBench plugin dirs
+/// that point at the same folder are filled by their own installs.
+#[tauri::command]
+pub async fn install_kerosene(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    // Phase 1 (locked): busy gate + native-mods-folder detection, under one
+    // short lock hold — identical to the companion-plugin install.
+    let (mods_dir, busy, layer) = {
+        let guard = crate::commands::lock_app(&app);
+        (
+            crate::plugin_install::native_mods_dir(&guard).map(|(dir, _)| dir),
+            guard.active_run.is_some() || guard.input.is_playing(),
+            guard.config.active_runner(),
+        )
+    };
+    if busy {
+        return Err(
+            "A benchmark or replay is running — install Kerosene once it finishes.".to_string(),
+        );
+    }
+    let Some(mods_dir) = mods_dir else {
+        return Err(game_dir_missing_message(layer));
+    };
+    // Mark the install in-flight so a benchmark start (or a second install) is
+    // refused for the WHOLE install window, not just at check time. Every exit
+    // path below clears it, so it can never be left stuck.
+    {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = true;
+    }
+
+    // Phase 2 (UNLOCKED): network + file I/O — the UI keeps responding.
+    let outcome =
+        tauri::async_runtime::spawn_blocking(move || crate::kerosene_install::install(&mods_dir))
+            .await;
+
+    // Phase 3 (locked): clear in-flight. No config fill-in (see the doc), so
+    // there's nothing to snapshot or persist — the notify + fresh state below
+    // is the only remaining work.
+    let outcome = match outcome {
+        // The install task itself never started (runtime shutdown).
+        Err(_) => {
+            crate::commands::lock_app(&app).plugin_install_in_flight = false;
+            return Err("the install task failed to start".to_string());
+        }
+        // The install ran but reported a failure — nothing was written.
+        Ok(Err(e)) => {
+            crate::commands::lock_app(&app).plugin_install_in_flight = false;
+            return Err(e);
+        }
+        Ok(Ok(outcome)) => outcome,
+    };
+
+    // Phase 4 (locked): notify the outcome and hand the frontend a fresh state.
+    mutate(&app, |a| {
+        a.plugin_install_in_flight = false;
+        a.notify(outcome.message, MessageKind::Info);
     })
 }
 

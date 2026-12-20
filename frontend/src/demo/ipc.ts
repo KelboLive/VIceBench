@@ -264,6 +264,18 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           asi_path: 'C:\\Games\\OpenWorld\\mods\\ViceBenchControl.asi',
         },
       };
+    case 'kerosene_status':
+      // Demo: Kerosene fully installed — the demo represents a complete setup
+      // (mod menu loaded, vehicle spawning works). Mirrors the real
+      // KeroseneStatus shape; `install_kerosene` is an explicit inert case
+      // below.
+      return {
+        mods_dir: 'C:\\Games\\OpenWorld\\mods',
+        installed: true,
+        asi_path: 'C:\\Games\\OpenWorld\\mods\\Kerosene.asi',
+        dll_installed: true,
+        dll_path: 'C:\\Games\\OpenWorld\\xinput1_4.dll',
+      };
     case 'get_run_detail': {
       const id = typeof args.id === 'string' ? args.id : '';
       const entry = history.find((e) => e.record.id === id);
@@ -980,6 +992,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'install_all_companion_plugins':
       // The bundle of the two per-plugin installs — equally unmirrored in the
       // demo (no plugin folders to write into). Inert, like its single.
+      return buildState();
+    case 'install_kerosene':
+      // The Kerosene mod-menu install — equally unmirrored in the demo (no
+      // layer folder to write into; kerosene_status above already shows it
+      // installed). Inert, like the companion-plugin installs.
       return buildState();
     case 'refresh_hardware':
       // Re-probing hardware is a real-backend action (adapter/PresentMon

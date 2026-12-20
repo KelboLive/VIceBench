@@ -997,6 +997,28 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
   });
 
+  it('kerosene_status mirrors the demo KeroseneStatus shape', async () => {
+    // kerosene_status is a status query (not a mutation), so the demo mirrors
+    // it with demo data — the complete-setup state (mod menu loaded, vehicle
+    // spawning works) — instead of an inert passthrough. Pinned so the demo
+    // can't drop the case and make the App-settings Kerosene card throw.
+    const result = await invoke()('kerosene_status');
+    expect(result).toMatchObject({
+      installed: true,
+      dll_installed: true,
+      asi_path: 'C:\\Games\\OpenWorld\\mods\\Kerosene.asi',
+    });
+  });
+
+  it('install_kerosene is an explicit inert no-op returning AppState', async () => {
+    // The Kerosene mod-menu install — unmirrored in the demo (no layer folder
+    // to write into; kerosene_status above already shows it installed).
+    // Explicit inert case, like the companion-plugin installs, so the
+    // "Install Kerosene" button resolves cleanly in demo mode.
+    const result = await invoke()('install_kerosene');
+    expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
+  });
+
   it('report_frontend_error resolves to null in demo (no backend to log to)', async () => {
     // The generated API wrapper reports every rejected command here,
     // fire-and-forget. The demo has no backend, so the case resolves with the

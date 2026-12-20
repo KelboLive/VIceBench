@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 64 #[tauri::command]s in
+ * Scraped from the 66 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -267,6 +267,14 @@ export interface HudTile {
 }
 
 export type HudTileId = 'Fps' | 'Frame' | 'Cpu' | 'Vram' | 'Ram' | 'Hitches';
+
+export interface KeroseneStatus {
+  mods_dir: string | null;
+  installed: boolean;
+  asi_path: string | null;
+  dll_installed: boolean;
+  dll_path: string | null;
+}
 
 export interface LaunchOnlyRow {
   label: string;
@@ -573,6 +581,8 @@ export const api = {
   pluginStatus: () => invoke<CompanionPluginStatus>('plugin_status'),
   installCompanionPlugin: (plugin: 'natives' | 'control') => invoke<AppState>('install_companion_plugin', { plugin }),
   installAllCompanionPlugins: () => invoke<AppState>('install_all_companion_plugins'),
+  keroseneStatus: () => invoke<KeroseneStatus>('kerosene_status'),
+  installKerosene: () => invoke<AppState>('install_kerosene'),
   checkRegistryUpdate: () => invoke<RegistryUpdateCheck>('check_registry_update'),
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
   discardRegistryUpdate: () => invoke<AppState>('discard_registry_update'),

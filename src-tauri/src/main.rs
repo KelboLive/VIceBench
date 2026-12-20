@@ -78,6 +78,8 @@ fn main() {
             commands::plugin_status,
             commands::install_companion_plugin,
             commands::install_all_companion_plugins,
+            commands::kerosene_status,
+            commands::install_kerosene,
             commands::check_registry_update,
             commands::apply_registry_update,
             commands::discard_registry_update,
