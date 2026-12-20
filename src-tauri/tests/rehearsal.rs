@@ -257,7 +257,10 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
     // defaults — the rehearsal should exercise the real config shape.
     let mut config = AppConfig {
         runner: Some(Runner::Vodka),
-        vodka_root: Some(vodka_root.clone()),
+        layer_roots: std::collections::BTreeMap::from([(
+            Runner::Vodka.descriptor().id.to_string(),
+            vodka_root.clone(),
+        )]),
         vicehook_plugin_dir: Some(plugin_dir.clone()),
         kerosene_addon_dir: Some(addon_dir.clone()),
         target_exe: Runner::Vodka.default_target_exe().to_string(),

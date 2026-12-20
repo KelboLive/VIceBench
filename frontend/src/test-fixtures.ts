@@ -58,9 +58,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
   return {
     config: {
       runner: null,
-      vodka_root: null,
-      larp_more_better_root: null,
-      larp_root: null,
+      layer_roots: {},
       vicehook_plugin_dir: null,
       kerosene_addon_dir: null,
       target_exe: '',

@@ -262,7 +262,7 @@ pub fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     {
         return Some((dir.to_path_buf(), "running process"));
     }
-    if let Some(root) = &app.config.vodka_root {
+    if let Some(root) = app.config.root_for(crate::runner::Runner::Vodka) {
         let launcher_config = root.join("launcher-config.json");
         if let Some(config) = config_snapshot::read(&launcher_config)
             && let Some(dir) = config.game_dir
@@ -288,7 +288,7 @@ pub fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
 /// Returns `(folder, source)`; `None` when neither the launcher config nor a
 /// running game can be located.
 pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
-    if let Some(root) = &app.config.vodka_root {
+    if let Some(root) = app.config.root_for(crate::runner::Runner::Vodka) {
         let launcher_config = root.join("launcher-config.json");
         if let Some(config) = config_snapshot::read(&launcher_config)
             && let Some(exe) = config.larp_exe

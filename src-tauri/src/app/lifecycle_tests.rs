@@ -776,8 +776,10 @@ fn a_scene_layer_run_is_attributed_to_the_run_s_layer_not_the_active_pick() {
     let vodka_root = tempfile::tempdir().unwrap().keep();
     let larp_root = tempfile::tempdir().unwrap().keep();
     app.config.runner = Some(crate::runner::Runner::Vodka);
-    app.config.vodka_root = Some(vodka_root.clone());
-    app.config.larp_root = Some(larp_root.clone());
+    app.config
+        .set_root(crate::runner::Runner::Vodka, vodka_root.clone());
+    app.config
+        .set_root(crate::runner::Runner::LarpCity, larp_root.clone());
     // A settings.ini under the RUN's layer root, so the launch-summary
     // fallback resolves to a file that only exists there — the pick's root
     // has none, so a summary pointing at the run's file can only come from

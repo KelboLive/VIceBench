@@ -18,6 +18,26 @@ import { mbToGb } from '../../lib/format';
 import { PathRow, TextRow } from './rows';
 import { RUNNER_NAMES } from './meta';
 
+/**
+ * Returns a copy of `layer_roots` with `runner`'s entry set to `value`, or
+ * removed when `value` is empty — mirrors `AppConfig::set_root` on the
+ * backend, but as an immutable update since `layer_roots` is plain JSON data
+ * here, not a map with a setter.
+ */
+function withLayerRoot(
+  layerRoots: AppConfig['layer_roots'],
+  runner: Runner,
+  value: string,
+): AppConfig['layer_roots'] {
+  const next = { ...layerRoots };
+  if (value === '') {
+    delete next[runner];
+  } else {
+    next[runner] = value;
+  }
+  return next;
+}
+
 /** The hardware snapshot card: CPU / GPU / RAM tiles + the driver note. */
 export function HardwareCard(props: {
   hw: HardwareInfo;
@@ -130,29 +150,31 @@ export function PathsCard(props: {
       <PathRow
         label="VODKA folder"
         about="Where vodka.exe lives. Used to auto-find settings.ini and, on a git checkout, tag each run with its commit."
-        value={draft.vodka_root ?? ''}
+        value={draft.layer_roots.vodka ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.vodka}
-        onInput={v => patch({ vodka_root: v === '' ? null : v })}
-        onBrowse={() => pickFolderInto(v => patch({ vodka_root: v }))}
+        onInput={v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'vodka', v) })}
+        onBrowse={() => pickFolderInto(v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'vodka', v) }))}
       />
       <PathRow
         label="larp-more-better folder"
         about="The folder whose bin\\larp.exe and bin\\settings-template.ini mark it. Used to auto-find settings.ini and tag runs with its commit."
-        value={draft.larp_more_better_root ?? ''}
+        value={draft.layer_roots.larpmorebetter ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.larpMoreBetter}
-        onInput={v => patch({ larp_more_better_root: v === '' ? null : v })}
-        onBrowse={() => pickFolderInto(v => patch({ larp_more_better_root: v }))}
+        onInput={v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpmorebetter', v) })}
+        onBrowse={() =>
+          pickFolderInto(v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpmorebetter', v) }))
+        }
       />
       <PathRow
         label="LARPCity folder"
         about="The Larp folder whose bin\\larp.exe is the runtime. Used to auto-find settings.ini and tag runs with its commit."
-        value={draft.larp_root ?? ''}
+        value={draft.layer_roots.larpcity ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.larpCity}
-        onInput={v => patch({ larp_root: v === '' ? null : v })}
-        onBrowse={() => pickFolderInto(v => patch({ larp_root: v }))}
+        onInput={v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpcity', v) })}
+        onBrowse={() => pickFolderInto(v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpcity', v) }))}
       />
       <PathRow
         label="ViceBenchNatives plugin dir"
