@@ -545,6 +545,22 @@ pub fn plugin_status(
     plugin_status_inner(&app)
 }
 
+/// The error shown when the game folder can't be located. Names the layer in
+/// effect and says what VIceBench looked for (a running game process, or — for
+/// VODKA — its `launcher-config.json`), so the message is actionable instead of
+/// a placeholder that never names the layer.
+fn game_dir_missing_message(layer: Option<Runner>) -> String {
+    match layer {
+        Some(Runner::Vodka) => "Couldn't find the game folder — VIceBench looks for a running VODKA game or VODKA's launcher-config.json. Launch the game through VODKA first, or set the plugin dirs by hand in Paths.".to_string(),
+        Some(runner) => format!(
+            "Couldn't find the game folder — VIceBench looks for a running {} game. Launch the game through {} first, or set the plugin dirs by hand in Paths.",
+            runner.display_name(),
+            runner.display_name()
+        ),
+        None => "Couldn't find the game folder — pick a layer and launch the game through it first, or set the plugin dirs by hand in Paths.".to_string(),
+    }
+}
+
 /// Downloads + installs one companion plugin from the latest GitHub release
 /// into the game's mods folder, and fills in the matching plugin-dir config
 /// field. The network + file work runs off the main thread (`spawn_blocking`)
@@ -561,11 +577,12 @@ pub async fn install_companion_plugin(
     // hold. The download + file write is real I/O, so it runs OFF the lock
     // (phase 2) — a slow disk or network must not freeze telemetry and every
     // other command (same discipline as `save_settings_inner`).
-    let (game_dir, busy) = {
+    let (game_dir, busy, layer) = {
         let guard = crate::commands::lock_app(&app);
         (
             crate::plugin_install::detect_game_dir(&guard).map(|(dir, _)| dir),
             guard.active_run.is_some() || guard.input.is_playing(),
+            guard.config.active_runner(),
         )
     };
     if busy {
@@ -575,10 +592,7 @@ pub async fn install_companion_plugin(
         );
     }
     let Some(game_dir) = game_dir else {
-        return Err(
-            "Couldn't find 'coming soon's folder — launch it through the layer first, or set the plugin dirs by hand in Paths."
-                .to_string(),
-        );
+        return Err(game_dir_missing_message(layer));
     };
     // Mark the install in-flight so a benchmark start (or a second install) is
     // refused for the WHOLE install window, not just at check time. Every exit
@@ -654,11 +668,12 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
     // Phase 1 (locked): busy gate + game-dir detection, under one short lock
     // hold — identical to the single install. Both plugins share the game dir,
     // so it's detected once.
-    let (game_dir, busy) = {
+    let (game_dir, busy, layer) = {
         let guard = crate::commands::lock_app(&app);
         (
             crate::plugin_install::detect_game_dir(&guard).map(|(dir, _)| dir),
             guard.active_run.is_some() || guard.input.is_playing(),
+            guard.config.active_runner(),
         )
     };
     if busy {
@@ -668,10 +683,7 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
         );
     }
     let Some(game_dir) = game_dir else {
-        return Err(
-            "Couldn't find 'coming soon's folder — launch it through the layer first, or set the plugin dirs by hand in Paths."
-                .to_string(),
-        );
+        return Err(game_dir_missing_message(layer));
     };
     // Mark the install in-flight so a benchmark start (or a second install) is
     // refused for the WHOLE window, not just at check time. Every exit path
