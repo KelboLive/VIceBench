@@ -412,11 +412,7 @@ impl App {
     /// The resolved `settings.ini` for `runner`, if its install root is set and
     /// the path resolves. Owned result so no borrow of `self` spans a notify.
     fn settings_ini_for(&self, runner: Runner) -> Option<PathBuf> {
-        let root = match runner {
-            Runner::Vodka => self.config.vodka_root.as_ref(),
-            Runner::LarpMoreBetter => self.config.larp_more_better_root.as_ref(),
-            Runner::LarpCity => self.config.larp_root.as_ref(),
-        }?;
+        let root = self.config.root_for(runner)?;
         runner.resolve_settings_ini(root)
     }
 }

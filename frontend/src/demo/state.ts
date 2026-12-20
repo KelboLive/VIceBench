@@ -181,16 +181,8 @@ export function liveMessage(): Toast | null {
 
 /** The install folder of the layer in effect (for onboarding step 1). */
 function activeRoot(): string | null {
-  switch (CONFIG.runner) {
-    case 'vodka':
-      return CONFIG.vodka_root;
-    case 'larpmorebetter':
-      return CONFIG.larp_more_better_root;
-    case 'larpcity':
-      return CONFIG.larp_root;
-    default:
-      return null;
-  }
+  if (CONFIG.runner === null) return null;
+  return CONFIG.layer_roots[CONFIG.runner] ?? null;
 }
 
 export function suiteStatus(): SuiteStatus {

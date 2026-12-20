@@ -208,25 +208,13 @@ mod tests {
     use super::*;
     use crate::runner::set_localappdata_for_test;
 
-    /// A config with `runner` picked and its root slot pointed at `root`.
+    /// A config with `runner` picked and its root pointed at `root`.
     fn config_at(root: &std::path::Path, runner: Runner) -> AppConfig {
-        match runner {
-            Runner::Vodka => AppConfig {
-                runner: Some(runner),
-                vodka_root: Some(root.to_path_buf()),
-                ..Default::default()
-            },
-            Runner::LarpMoreBetter => AppConfig {
-                runner: Some(runner),
-                larp_more_better_root: Some(root.to_path_buf()),
-                ..Default::default()
-            },
-            Runner::LarpCity => AppConfig {
-                runner: Some(runner),
-                larp_root: Some(root.to_path_buf()),
-                ..Default::default()
-            },
+        AppConfig {
+            runner: Some(runner),
+            ..Default::default()
         }
+        .with_root(runner, root.to_path_buf())
     }
 
     /// A VODKA-shaped folder: config JSON with a `dataDir`, both exes.

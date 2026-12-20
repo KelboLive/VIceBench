@@ -3,7 +3,7 @@
 //! frontend-supplied values safe, and the path/dir resolution helpers built
 //! on top.
 
-use std::{path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,24 +27,25 @@ pub struct AppConfig {
     /// wins, VODKA checked first). A manual pick always wins and is
     /// remembered until cleared back to auto-detect.
     pub runner: Option<Runner>,
-    /// VODKA's install folder (where `vodka.exe` / `vodka-launcher.exe`
-    /// and `launcher-config.json` live). Used only to auto-fill the
-    /// settings below; everything remains editable independently.
-    /// Auto-detected on every launch while this is `None` (see
-    /// [`Runner::autodetect_root`]) — picking it by hand always
-    /// wins and stops the guessing; clearing it again just means it'll
-    /// be re-guessed next launch rather than staying unset.
-    pub vodka_root: Option<PathBuf>,
-    /// larp-more-better's install folder (the folder whose `bin\larp.exe`
-    /// and `bin\settings-template.ini` mark it). Same auto-detect/override
-    /// rules as [`Self::vodka_root`], for the general-purpose in-process
-    /// runtime.
-    pub larp_more_better_root: Option<PathBuf>,
-    /// LARPCity's install folder (the `Larp` folder whose `bin\larp.exe`
-    /// is the runtime). Same auto-detect/override rules as
-    /// [`Self::vodka_root`], for the layer that maps the title
-    /// in-process instead of running it as its own process.
-    pub larp_root: Option<PathBuf>,
+    /// Each layer's install folder, keyed by its descriptor id
+    /// ([`Runner::descriptor`]'s `id` — `"vodka"`, `"larpmorebetter"`,
+    /// `"larpcity"`; pinned against serde by
+    /// `runner::tests::descriptor_ids_match_the_serde_wire_tokens`). A
+    /// missing key means that layer's folder is unknown. Used only to
+    /// auto-fill the settings below; everything remains editable
+    /// independently. Each absent entry is auto-detected on every launch
+    /// (see [`Runner::autodetect_root`]) — picking one by hand always wins
+    /// and stops the guessing; clearing it again just means it'll be
+    /// re-guessed next launch rather than staying unset.
+    ///
+    /// Replaces the three separate `vodka_root`/`larp_more_better_root`/
+    /// `larp_root` fields this shipped with through v0.8.0. A config file
+    /// written by an older build still loads: [`Self::load_from`] folds
+    /// those legacy keys into this map before the rest of deserialization
+    /// runs, so an existing pick survives the upgrade. Saving always
+    /// writes this map only — the legacy keys are never written back.
+    #[serde(default)]
+    pub layer_roots: BTreeMap<String, PathBuf>,
     /// The game's `mods` folder, where `ViceBenchNatives.asi`
     /// (`vicehook-plugin/`) is loaded from -- vicebench
     /// writes its command file there and reads the plugin's answer back.
@@ -133,9 +134,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             runner: None,
-            vodka_root: None,
-            larp_more_better_root: None,
-            larp_root: None,
+            layer_roots: BTreeMap::new(),
             vicehook_plugin_dir: None,
             kerosene_addon_dir: None,
             target_exe: "game_scarlett_master.exe".to_string(),
@@ -190,6 +189,57 @@ fn config_corrupt_warning(reason: impl std::fmt::Display) -> String {
     )
 }
 
+/// The legacy per-layer root fields this shipped with through v0.8.0, and
+/// the descriptor id each one folds into under [`AppConfig::layer_roots`].
+/// A value-level migration (on the raw [`serde_json::Value`], before
+/// [`AppConfig`]'s own `Deserialize` ever runs) rather than a parallel
+/// on-disk struct: `AppConfig` has no fields for these keys any more, so
+/// they're otherwise silently ignored by serde (no `deny_unknown_fields`
+/// here) — lossy for an existing pick. This keeps the migration to the
+/// three known legacy keys, isolated from the rest of the config shape, so
+/// adding or removing an unrelated field never needs touching it.
+const LEGACY_ROOT_FIELDS: [(&str, &str); 3] = [
+    ("vodka_root", "vodka"),
+    ("larp_more_better_root", "larpmorebetter"),
+    ("larp_root", "larpcity"),
+];
+
+/// Folds a pre-v0.8.0 config's legacy `vodka_root`/`larp_more_better_root`/
+/// `larp_root` keys into `layer_roots`, in place, before deserialization
+/// proper. The map takes precedence: a legacy key only fills a slot
+/// `layer_roots` doesn't already have one for (there's no way for both to
+/// disagree in practice — nothing in this codebase has ever written both —
+/// but if a hand-edited file somehow did, the newer shape wins). Legacy
+/// keys are left in the `Value`; `AppConfig` has no fields for them, so
+/// they're harmlessly ignored by the deserialize that follows. A config
+/// that was never JSON object shaped (shouldn't happen — `AppConfig`
+/// serializes as an object — but a hand-edited file could be anything) is
+/// left untouched; the deserialize that follows reports it as corrupt the
+/// normal way.
+fn migrate_legacy_roots(value: &mut serde_json::Value) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    let mut layer_roots = obj
+        .get("layer_roots")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
+    for (legacy_key, id) in LEGACY_ROOT_FIELDS {
+        if let Some(root) = obj.get(legacy_key).and_then(|v| v.as_str()) {
+            layer_roots
+                .entry(id.to_string())
+                .or_insert_with(|| serde_json::Value::String(root.to_string()));
+        }
+    }
+    if !layer_roots.is_empty() {
+        obj.insert(
+            "layer_roots".to_string(),
+            serde_json::Value::Object(layer_roots),
+        );
+    }
+}
+
 /// Test-only override for [`AppConfig::config_path`], set once per test binary
 /// by [`set_test_config_path`]. `None` in production and in any test that
 /// hasn't asked for isolation, so the real path derivation is untouched.
@@ -242,8 +292,17 @@ impl AppConfig {
     fn load_from(path: &std::path::Path) -> (Self, Option<String>) {
         let mut corrupt_warning: Option<String> = None;
         let mut config: Self = match std::fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str(&text) {
-                Ok(cfg) => cfg,
+            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(mut value) => {
+                    migrate_legacy_roots(&mut value);
+                    match serde_json::from_value(value) {
+                        Ok(cfg) => cfg,
+                        Err(e) => {
+                            corrupt_warning = Some(config_corrupt_warning(e));
+                            Self::default()
+                        }
+                    }
+                }
                 Err(e) => {
                     corrupt_warning = Some(config_corrupt_warning(e));
                     Self::default()
@@ -261,14 +320,13 @@ impl AppConfig {
         // Each layer's folder is re-guessed while unset, so a deliberate
         // "none of the above" from the person always wins until the next
         // launch tries again.
-        if config.vodka_root.is_none() {
-            config.vodka_root = Runner::Vodka.autodetect_root();
-        }
-        if config.larp_more_better_root.is_none() {
-            config.larp_more_better_root = Runner::LarpMoreBetter.autodetect_root();
-        }
-        if config.larp_root.is_none() {
-            config.larp_root = Runner::LarpCity.autodetect_root();
+        for runner in Runner::ALL {
+            let id = runner.descriptor().id;
+            if !config.layer_roots.contains_key(id)
+                && let Some(root) = runner.autodetect_root()
+            {
+                config.layer_roots.insert(id.to_string(), root);
+            }
         }
         // A hand-edited config file could carry a negative/NaN/huge duration;
         // clamp before anything downstream feeds it to `Duration::from_secs_f64`.
@@ -285,14 +343,11 @@ impl AppConfig {
         if let Some(runner) = self.runner {
             return Some(runner);
         }
-        if self.vodka_root.is_some() {
-            return Some(Runner::Vodka);
-        }
-        if self.larp_more_better_root.is_some() {
-            return Some(Runner::LarpMoreBetter);
-        }
-        if self.larp_root.is_some() {
-            return Some(Runner::LarpCity);
+        if let Some(runner) = Runner::ALL
+            .into_iter()
+            .find(|runner| self.layer_roots.contains_key(runner.descriptor().id))
+        {
+            return Some(runner);
         }
         Runner::ALL
             .into_iter()
@@ -303,11 +358,7 @@ impl AppConfig {
     /// when no layer is picked/found, or when a manually picked layer's
     /// folder hasn't been set or found yet.
     pub fn active_root(&self) -> Option<&std::path::Path> {
-        match self.active_runner()? {
-            Runner::Vodka => self.vodka_root.as_deref(),
-            Runner::LarpMoreBetter => self.larp_more_better_root.as_deref(),
-            Runner::LarpCity => self.larp_root.as_deref(),
-        }
+        self.root_for(self.active_runner()?)
     }
 
     /// The install folder of a specific layer, if it's known — independent of
@@ -315,29 +366,27 @@ impl AppConfig {
     /// [`crate::input_macro::Macro::layer`]), so Start resolves the scene's
     /// layer's folder here rather than [`Self::active_root`].
     pub fn root_for(&self, runner: Runner) -> Option<&std::path::Path> {
-        match runner {
-            Runner::Vodka => self.vodka_root.as_deref(),
-            Runner::LarpMoreBetter => self.larp_more_better_root.as_deref(),
-            Runner::LarpCity => self.larp_root.as_deref(),
-        }
+        self.layer_roots
+            .get(runner.descriptor().id)
+            .map(PathBuf::as_path)
     }
 
-    /// Points a layer's install folder slot at `root`. Used when auto-detection
+    /// Points a layer's install folder at `root`. Used when auto-detection
     /// finds a layer's folder at run time (see `App::start_benchmark`), so the
     /// find sticks instead of being re-probed on every start.
     pub fn set_root(&mut self, runner: Runner, root: PathBuf) {
-        *self.root_slot(runner) = Some(root);
+        self.layer_roots
+            .insert(runner.descriptor().id.to_string(), root);
     }
 
-    /// The install folder slot for a given layer, so the three can be
-    /// read/written through one place (auto-detection on a runner switch,
-    /// say).
-    fn root_slot(&mut self, runner: Runner) -> &mut Option<PathBuf> {
-        match runner {
-            Runner::Vodka => &mut self.vodka_root,
-            Runner::LarpMoreBetter => &mut self.larp_more_better_root,
-            Runner::LarpCity => &mut self.larp_root,
-        }
+    /// Builder form of [`Self::set_root`], for constructing a one-off config
+    /// in a test or a call site that already has `self` by value — in place
+    /// of the struct-literal `AppConfig { vodka_root: Some(root), .. }` shape
+    /// the three separate fields used to allow.
+    #[cfg(test)]
+    pub(crate) fn with_root(mut self, runner: Runner, root: PathBuf) -> Self {
+        self.set_root(runner, root);
+        self
     }
 
     /// Gives the manually picked layer one auto-detect try when its
@@ -345,9 +394,10 @@ impl AppConfig {
     /// (but not yet pointed at) just works, instead of demanding a browse.
     pub fn autodetect_picked_root(&mut self) {
         if let Some(runner) = self.runner
-            && self.root_slot(runner).is_none()
+            && !self.layer_roots.contains_key(runner.descriptor().id)
+            && let Some(root) = runner.autodetect_root()
         {
-            *self.root_slot(runner) = runner.autodetect_root();
+            self.set_root(runner, root);
         }
     }
 
@@ -623,6 +673,100 @@ mod tests {
         std::fs::write(&invalid, "{ not json").unwrap();
         let (_cfg, warning) = AppConfig::load_from(&invalid);
         assert!(warning.is_some(), "corrupt JSON must produce a warning");
+    }
+
+    /// A config written by a pre-v0.8.0 build — the three separate
+    /// `vodka_root`/`larp_more_better_root`/`larp_root` fields, no
+    /// `layer_roots` at all — must still load, with each legacy root folded
+    /// into `layer_roots` under its layer's descriptor id. This is the
+    /// backward-compatible migration [`migrate_legacy_roots`] exists for:
+    /// an existing pick must survive the upgrade, not silently vanish.
+    #[test]
+    fn legacy_three_field_config_still_loads_and_maps_to_the_right_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vicebench-config.json");
+        std::fs::write(
+            &path,
+            r#"{
+                "runner": "vodka",
+                "vodka_root": "C:\\VODKA",
+                "larp_more_better_root": "C:\\lmb",
+                "larp_root": "C:\\Larp"
+            }"#,
+        )
+        .unwrap();
+
+        let (config, warning) = AppConfig::load_from(&path);
+        assert!(warning.is_none(), "a legacy-shaped file is not corrupt");
+        assert_eq!(
+            config.root_for(Runner::Vodka),
+            Some(std::path::Path::new("C:\\VODKA"))
+        );
+        assert_eq!(
+            config.root_for(Runner::LarpMoreBetter),
+            Some(std::path::Path::new("C:\\lmb"))
+        );
+        assert_eq!(
+            config.root_for(Runner::LarpCity),
+            Some(std::path::Path::new("C:\\Larp"))
+        );
+    }
+
+    /// A config that already has `layer_roots` wins over any legacy field
+    /// present alongside it (a hand-edited file could carry both) — the
+    /// newer shape is never overwritten by the older one it superseded.
+    #[test]
+    fn layer_roots_takes_precedence_over_a_legacy_field_for_the_same_layer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vicebench-config.json");
+        std::fs::write(
+            &path,
+            r#"{
+                "vodka_root": "C:\\StaleVODKA",
+                "layer_roots": { "vodka": "C:\\RealVODKA" }
+            }"#,
+        )
+        .unwrap();
+
+        let (config, _warning) = AppConfig::load_from(&path);
+        assert_eq!(
+            config.root_for(Runner::Vodka),
+            Some(std::path::Path::new("C:\\RealVODKA"))
+        );
+    }
+
+    /// `save` → `load` round-trips `layer_roots` exactly, and never writes
+    /// the legacy fields back (there's nowhere left to put them — the
+    /// struct has no fields for them any more).
+    #[test]
+    fn save_then_load_round_trips_the_layer_roots_map() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vicebench-config.json");
+
+        let mut config = AppConfig {
+            runner: Some(Runner::LarpCity),
+            ..Default::default()
+        };
+        config.set_root(Runner::Vodka, PathBuf::from("C:\\VODKA"));
+        config.set_root(Runner::LarpCity, PathBuf::from("C:\\Larp"));
+        config.save_to(&path).unwrap();
+
+        let saved_text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !saved_text.contains("vodka_root"),
+            "save must not write the retired legacy field names: {saved_text}"
+        );
+
+        let (loaded, warning) = AppConfig::load_from(&path);
+        assert!(warning.is_none());
+        assert_eq!(
+            loaded.root_for(Runner::Vodka),
+            Some(std::path::Path::new("C:\\VODKA"))
+        );
+        assert_eq!(
+            loaded.root_for(Runner::LarpCity),
+            Some(std::path::Path::new("C:\\Larp"))
+        );
     }
 
     /// `save` must replace the config via temp+rename: a blocked temp write

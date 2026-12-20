@@ -52,9 +52,7 @@ export const BUILD: BuildIdentity = {
 
 export const CONFIG: AppConfig = {
   runner: 'vodka',
-  vodka_root: 'C:\\Games\\VODKA',
-  larp_more_better_root: null,
-  larp_root: null,
+  layer_roots: { vodka: 'C:\\Games\\VODKA' },
   vicehook_plugin_dir: 'C:\\Games\\VODKA\\mods\\vicehook-plugin',
   kerosene_addon_dir: 'C:\\Games\\VODKA\\mods\\Kerosene\\addons\\io.github.vicebench.control',
   target_exe: 'game_scarlett_master.exe',

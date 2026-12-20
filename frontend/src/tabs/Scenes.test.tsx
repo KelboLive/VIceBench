@@ -216,7 +216,7 @@ describe('Scenes setup affordance', () => {
     await renderScenes({
       scenes: [makeScene({ layer: 'larpcity' })],
       runner: { pick: null, auto: 'vodka', options: [vodkaOption, cityOption] },
-      config: { ...makeAppState().config, larp_root: 'C:\\LARPCity' },
+      config: { ...makeAppState().config, layer_roots: { larpcity: 'C:\\LARPCity' } },
     });
     expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
     expect(screen.getByText('Runs on LARPCity')).toBeInTheDocument();

@@ -93,9 +93,7 @@ export interface AdapterRow {
 
 export interface AppConfig {
   runner: Runner | null;
-  vodka_root: string | null;
-  larp_more_better_root: string | null;
-  larp_root: string | null;
+  layer_roots: Record<string, string>;
   vicehook_plugin_dir: string | null;
   kerosene_addon_dir: string | null;
   target_exe: string;

@@ -37,14 +37,7 @@ export { densBars, vehicleKeyHex } from './scenes/helpers';
  * refused, so the row offers the jump to App settings → Paths instead.
  */
 function layerRoot(config: AppConfig, runner: Runner): string | null {
-  switch (runner) {
-    case 'vodka':
-      return config.vodka_root;
-    case 'larpmorebetter':
-      return config.larp_more_better_root;
-    case 'larpcity':
-      return config.larp_root;
-  }
+  return config.layer_roots[runner] ?? null;
 }
 
 /**

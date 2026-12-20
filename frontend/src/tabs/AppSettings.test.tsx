@@ -563,7 +563,7 @@ describe('AppSettings save', () => {
     const fresh = makeAppState({
       config: {
         ...makeAppState().config,
-        vodka_root: 'C:/saved/vodka',
+        layer_roots: { vodka: 'C:/saved/vodka' },
         runner: 'vodka',
         recording_hotkey: 'F10',
       },
@@ -583,7 +583,7 @@ describe('AppSettings save', () => {
     expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
       expect.objectContaining({
-        vodka_root: 'C:/saved/vodka',
+        layer_roots: expect.objectContaining({ vodka: 'C:/saved/vodka' }),
         // The runner pick comes from the store, not the draft copy.
         runner: 'vodka',
         // Whitespace-only hotkey text disables it (null on the wire).
