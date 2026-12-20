@@ -127,6 +127,12 @@ export const Sparkline = memo(function Sparkline({
   if (mode === 'bars') {
     const slot = (width - 2 * PAD) / n;
     const bw = Math.max(2.2, slot - 1.1);
+    const baseline = height - PAD;
+    // The minimum sample maps exactly onto the baseline. Its stub keeps a 2px
+    // height, but the top is clamped so the stub sits ON the line: the old
+    // `Math.max(2, baseline - p.y)` stub's bottom sank 2px below the baseline,
+    // reading as the graph dipping below zero.
+    const barTop = (y: number) => Math.min(y, baseline - 2);
     const last = pts[n - 1];
     const headX = PAD + (n - 1) * slot + slot / 2;
     return (
@@ -140,14 +146,15 @@ export const Sparkline = memo(function Sparkline({
         </defs>
         <line
           x1={PAD}
-          y1={height - PAD}
+          y1={baseline}
           x2={width - PAD}
-          y2={height - PAD}
+          y2={baseline}
           stroke="rgba(255,255,255,0.14)"
           strokeWidth={1}
         />
         {pts.map((p, i) => {
-          const d = barPath(PAD + i * slot + slot / 2 - bw / 2, p.y, bw, Math.max(2, height - PAD - p.y));
+          const top = barTop(p.y);
+          const d = barPath(PAD + i * slot + slot / 2 - bw / 2, top, bw, baseline - top);
           // The newest bar pops into place on each live batch (key changes with
           // `tick` so it remounts and the animation replays); older bars keep
           // their index key and their one-time intro rise.
@@ -164,12 +171,13 @@ export const Sparkline = memo(function Sparkline({
             />
           );
         })}
-        {/* The ball rides the newest bar; it pops in with it on each batch. */}
+        {/* The ball rides the newest bar's top — clamped like the stub, so a
+            minimum newest sample keeps the solid dot above the baseline too. */}
         <g key={tick > 0 ? `ball-${tick}` : 'ball'}>
           <circle
             className={tick > 0 ? 'sp-head-pop' : undefined}
             cx={headX}
-            cy={last.y - 1}
+            cy={barTop(last.y) - 1}
             r={5}
             style={{ fill: 'var(--accent)' }}
             opacity={0.2}
@@ -177,7 +185,7 @@ export const Sparkline = memo(function Sparkline({
           <circle
             className={tick > 0 ? 'sp-head-pop' : undefined}
             cx={headX}
-            cy={last.y - 1}
+            cy={barTop(last.y) - 1}
             r={2.4}
             style={{ fill: 'var(--accent)' }}
           />

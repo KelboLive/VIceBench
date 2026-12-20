@@ -47,6 +47,36 @@ describe('Sparkline', () => {
     expect(document.querySelector('linearGradient')).not.toBeNull();
   });
 
+  it('keeps every bar on the baseline — the minimum stub never dips below it', () => {
+    render(<Sparkline data={DATA} mode="bars" />);
+    const baseline = 40 - 3; // height - PAD
+    // barPath starts at the bar's bottom-left corner (M{x},{y+bh}), so the
+    // first y in each path is the bar's bottom edge. The window minimum maps
+    // onto the baseline; its 2px stub must sit ON the line, not sink through
+    // it (the old Math.max(2, ...) stub sank 2px below, reading as a dip
+    // below zero).
+    const bottoms = Array.from(document.querySelectorAll('.sp-bar')).map(bar => {
+      const m = bar.getAttribute('d')?.match(/^M[\d.-]+,([\d.]+)/);
+      return m?.[1] === undefined ? NaN : Number(m[1]);
+    });
+    expect(bottoms).toHaveLength(DATA.length);
+    for (const bottom of bottoms) {
+      expect(bottom).toBeLessThanOrEqual(baseline);
+    }
+  });
+
+  it('keeps the solid head dot above the baseline when the newest sample is the minimum', () => {
+    // A series whose LAST sample is the window minimum, so the head marker
+    // rides the clamped stub instead of sinking below the line.
+    render(<Sparkline data={[18, 16, 10]} mode="bars" />);
+    const baseline = 40 - 3;
+    // Second circle is the solid dot (r=2.4); the first is the faint glow ring.
+    const solid = document.querySelectorAll('circle')[1];
+    const cy = Number(solid.getAttribute('cy'));
+    const r = Number(solid.getAttribute('r'));
+    expect(cy + r).toBeLessThanOrEqual(baseline);
+  });
+
   it('pops the newest bar and its marker only after the first paint', () => {
     const { rerender } = render(<Sparkline data={DATA} mode="bars" />);
     // First paint: staggered intro rise only, nothing popped yet.
