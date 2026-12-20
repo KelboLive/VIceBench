@@ -20,7 +20,8 @@ name: Build vicebench.exe
 # build's own smoke-test step (run against the release exe below), so a breaking
 # edit to it must re-trigger the build instead of leaving the gate stale.
 # Quality gates run before bundling so regressions fail fast: `node tools/gen-api.mjs
-# --check` (the generated frontend API matches the Rust command surface),
+# --check` (the generated frontend API matches the Rust command surface) plus its
+# regression tests (`node tools/gen-api.test.mjs`),
 # `cargo fmt --check` (rustfmt-clean tree, vendor files skipped), `cargo clippy
 # --all-targets -- -D warnings` (zero clippy findings), `npm run lint`
 # (ESLint), and `npm test` (vitest); Rust tests then run before bundling so a
@@ -44,6 +45,7 @@ on:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/gen-api.test.mjs"
       - "tools/stub-layer/**"
       - "tools/rehearsal.mjs"
       - "tools/smoke-app.mjs"
@@ -53,6 +55,7 @@ on:
       - "src-tauri/**"
       - "frontend/**"
       - "tools/gen-api.mjs"
+      - "tools/gen-api.test.mjs"
       - "tools/stub-layer/**"
       - "tools/rehearsal.mjs"
       - "tools/smoke-app.mjs"
@@ -175,6 +178,12 @@ jobs:
 
       - name: Check generated API matches the Rust command surface
         run: node tools/gen-api.mjs --check
+
+      # The generator's own regression tests (resolveType + the demo-parity
+      # guard): a broken checkDemoCoverage would let --check pass a drifted
+      # demo surface, so the guard is gated too.
+      - name: gen-api regression tests
+        run: node tools/gen-api.test.mjs
 
       - name: Lint frontend (ESLint)
         working-directory: frontend

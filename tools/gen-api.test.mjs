@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveType, fail } from './gen-api.mjs';
+import { resolveType, fail, checkDemoCoverage } from './gen-api.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const genApiPath = path.join(here, 'gen-api.mjs');
@@ -68,6 +68,43 @@ test('an unresolvable type exits 2 (the documented "error" code), not 1 ("drift"
       return true;
     },
   );
+});
+
+// checkDemoCoverage() calls fail() — which exits the process — so its failure
+// paths are exercised in a subprocess, same pattern as the resolveType test
+// above. The success path is called in-process: no exit, no throw.
+function runGuardInSubprocess(scraped, demoNames) {
+  const script = `
+    import { checkDemoCoverage } from ${JSON.stringify(pathToFileURL(genApiPath).href)};
+    checkDemoCoverage(${JSON.stringify(scraped)}, ${JSON.stringify(demoNames)});
+  `;
+  return execFileSync(process.execPath, ['--input-type=module', '-e', script], { stdio: 'pipe' });
+}
+
+test('demo parity: a real command with no demo case is a hard failure, not an info line', () => {
+  assert.throws(
+    () => runGuardInSubprocess(['get_state', 'list_adapters'], ['get_state']),
+    (err) => {
+      assert.equal(err.status, 2, `expected exit code 2, got ${err.status}`);
+      assert.match(String(err.stderr), /demo IPC has no case for 1 command\(s\): list_adapters/);
+      return true;
+    },
+  );
+});
+
+test('demo parity: a demo case for a command that doesn\'t exist still fails', () => {
+  assert.throws(
+    () => runGuardInSubprocess(['get_state'], ['get_state', 'ghost_command']),
+    (err) => {
+      assert.equal(err.status, 2, `expected exit code 2, got ${err.status}`);
+      assert.match(String(err.stderr), /demo IPC handles unknown commands: ghost_command/);
+      return true;
+    },
+  );
+});
+
+test('demo parity: full coverage passes silently', () => {
+  checkDemoCoverage(['get_state', 'list_adapters'], ['get_state', 'list_adapters']);
 });
 
 test('fail() itself is the single exit(2) path (no bare throw bypasses it)', () => {

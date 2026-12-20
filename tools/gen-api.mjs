@@ -8,7 +8,8 @@
 //   1. Scrapes every `#[tauri::command]` in src-tauri/src/commands/*.rs
 //      (name, async, params with Rust types, return type).
 //   2. Cross-checks the scrape against main.rs's `generate_handler!` list
-//      and the demo IPC's handled case labels (drift guards), and asserts
+//      and the demo IPC's handled case labels — both directions are hard
+//      failures (a real command with no demo case is drift too), and asserts
 //      the command count.
 //   3. Walks the type closure of every signature (AppState and everything
 //      it references) across src-tauri/src, emitting a TypeScript interface
@@ -76,9 +77,11 @@ const HELP = `gen-api.mjs — regenerate frontend/src/lib/api.generated.ts from 
 Scrapes every #[tauri::command] in src-tauri/src/commands/*.rs plus the wire
 structs/enums they reference, and emits the frontend's invoke wrappers and
 wire types. Cross-checks the scrape against main.rs's generate_handler! list
-and the demo IPC's handled case labels, and asserts the command count
-(${EXPECTED_COMMAND_COUNT}), so a renamed/added/removed command or a drifted
-committed file fails the run instead of silently shipping.
+and the demo IPC's handled case labels — both directions are hard failures,
+so a new command can't ship with the demo silently unable to handle it — and
+asserts the command count (${EXPECTED_COMMAND_COUNT}), so a
+renamed/added/removed command or a drifted committed file fails the run
+instead of silently shipping.
 
 Usage:
   node tools/gen-api.mjs [options]
@@ -688,23 +691,33 @@ function runGuards(commands, handlerNames, demoNames) {
     fail(`handler list drift — ${parts.join('; ')}`);
   }
 
+  checkDemoCoverage(scraped, demoNames);
+  return scrapedSet;
+}
+
+// Demo-parity guard, both directions a hard failure: the demo must not handle
+// a command that doesn't exist, and every real command must have an explicit
+// case in demo/ipc.ts. A command with no case used to be an info line only —
+// demo mode would silently fall through to the `default:` case (which throws),
+// so a new command could ship with the demo quietly unable to run it. Now the
+// generator fails until the demo handles it: an inert/throwing case is fine
+// (explicit beats implicit), but silence is not. Split out of runGuards so
+// gen-api.test.mjs can exercise it without a full 71-command scrape.
+function checkDemoCoverage(scraped, demoNames) {
+  const scrapedSet = new Set(scraped);
   const demoSet = new Set(demoNames);
   const unknownDemo = demoNames.filter((n) => !scrapedSet.has(n));
   if (unknownDemo.length > 0) {
     fail(`demo IPC handles unknown commands: ${unknownDemo.join(', ')}`);
   }
-  // Informational, not drift: commands demo mode doesn't simulate fall
-  // through to demo/ipc.ts's `default:` case, which *throws* — a rejected
-  // promise the frontend surfaces as an error toast (the demo's deliberate
-  // inert passthroughs are explicit cases, not the default). Printed so the
-  // coverage gap is visible, never a failure.
   const unhandled = scraped.filter((n) => !demoSet.has(n));
   if (unhandled.length > 0) {
-    console.log(
-      `info: ${unhandled.length} commands have no demo IPC case (they reject in demo mode): ${unhandled.join(', ')}`,
+    fail(
+      `demo IPC has no case for ${unhandled.length} command(s): ${unhandled.join(', ')} — ` +
+        `add an explicit case to ${DEMO_IPC} (an inert/throwing one is fine); ` +
+        `demo mode must not silently drift from the real app`,
     );
   }
-  return scrapedSet;
 }
 
 // ---------------------------------------------------------------------------
@@ -874,4 +887,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   main();
 }
 
-export { resolveType, fail };
+export { resolveType, fail, checkDemoCoverage };
