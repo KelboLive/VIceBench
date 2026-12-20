@@ -57,6 +57,46 @@ pub(crate) fn resolve_checkpoint_vehicle(
     (vehicle, vehicle_unavailable)
 }
 
+/// Resolves a checkpointed scene's weapon to its 32-bit item-catalog hash —
+/// the pure half of [`crate::app::App::checkpoint_prepare`]'s weapon handling,
+/// mirroring [`resolve_checkpoint_vehicle`].
+///
+/// A captured hash wins over an authored name; the name goes through the
+/// verified catalog ([`crate::weapon_catalog::resolve`], cheap enough to run
+/// under the state lock). A name that can't be resolved is a hard error,
+/// recorded so the confirm row reports it instead of silently equipping
+/// nothing. Unlike the vehicle, no addon folder is needed: the bare plugin's
+/// `give_weapon` arms any verified hash. Unique variants are NOT armable by a
+/// single give (see [`crate::weapon_catalog`]'s module docs), so their names
+/// land in the reason too — it names the base weapon to arm instead. The two
+/// outputs are mutually exclusive: an armable `hash` and a
+/// `weapon_unavailable` reason never coexist.
+///
+/// Returns (resolved hash, unavailability reason).
+pub(crate) fn resolve_checkpoint_weapon(
+    state: &crate::input_macro::SceneState,
+) -> (Option<u32>, Option<String>) {
+    let mut weapon_unavailable: Option<String> = None;
+    let mut resolved_hash = state.weapon_hash;
+    if resolved_hash.is_none()
+        && let Some(name) = state
+            .weapon_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+    {
+        match crate::weapon_catalog::resolve(name) {
+            Ok(hash) => resolved_hash = Some(hash),
+            Err(e) => {
+                weapon_unavailable = Some(format!(
+                    "the scene's weapon \"{name}\" couldn't be resolved: {e}"
+                ));
+            }
+        }
+    }
+    (resolved_hash, weapon_unavailable)
+}
+
 /// Everything a checkpointed start needs to replay its captured scene state into
 /// the game, extracted from [`crate::app::App`] so the blocking plugin round-trip can run
 /// WITHOUT the global state lock (H1). Only built when there's something to
@@ -78,6 +118,18 @@ pub struct CheckpointApply {
     /// otherwise-`Ok` result into a clear `Err` instead of silently skipping the
     /// vehicle (the bare-plugin scene-state step is unaffected).
     pub vehicle_unavailable: Option<String>,
+    /// Set when the scene declares a weapon that can't be armed this attempt:
+    /// its authored name didn't resolve through the verified catalog (unknown
+    /// name, or a unique variant that only Kerosene can fit onto its base gun —
+    /// see [`crate::weapon_catalog`]). Unlike the vehicle, no addon folder is
+    /// needed: the bare plugin's `give_weapon` arms any verified hash, so the
+    /// resolved hash is written into [`Self::scene_state`]'s `weapon_hash` and
+    /// [`crate::vicehook_plugin::apply_scene_state`] gives it as part of the
+    /// scene-state step. This reason is carried so [`apply_checkpoint`] turns
+    /// the otherwise-`Ok` result into a clear `Err` instead of silently giving
+    /// no weapon. Mutually exclusive with an armed weapon: when it's `Some`,
+    /// `scene_state.weapon_hash` stays `None`.
+    pub weapon_unavailable: Option<String>,
 }
 
 /// Replays a checkpointed scene's captured starting state into the game:
@@ -116,6 +168,16 @@ pub fn apply_checkpoint(apply: &CheckpointApply) -> Result<(), String> {
     // Vehicle step. Skipped only when the scene-state call itself failed; a
     // verification failure does not skip it.
     if !scene_state_failed {
+        // The scene declares a weapon that can't be armed this attempt
+        // (unresolved name, or a unique variant only Kerosene can fit onto its
+        // base gun): report it explicitly rather than silently giving nothing.
+        // The weapon is part of the scene-state step, so it's checked before the
+        // vehicle step; `result.is_ok()` keeps a scene-state error primary.
+        if let Some(reason) = &apply.weapon_unavailable
+            && result.is_ok()
+        {
+            result = Err(reason.clone());
+        }
         // The scene declares a vehicle that can't be spawned this attempt
         // (unresolved name, or no addon folder configured): report it explicitly
         // rather than silently skipping the vehicle.
@@ -402,5 +464,129 @@ mod tests {
         };
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
         assert!(vehicle.is_none() && unavailable.is_some());
+    }
+
+    // ── checkpoint weapon resolution ───────────────────────────────────
+
+    /// A captured hash is taken as-is — the authored name is never consulted,
+    /// so even a garbage name alongside a captured hash changes nothing. (The
+    /// weapon needs no addon folder: the bare plugin's `give_weapon` arms any
+    /// verified hash.)
+    #[test]
+    fn a_captured_weapon_hash_wins_over_the_authored_name() {
+        let state = crate::input_macro::SceneState {
+            weapon_hash: Some(0x63701876),
+            weapon_name: Some("definitely not a weapon".to_string()),
+            ..Default::default()
+        };
+
+        let (hash, unavailable) = resolve_checkpoint_weapon(&state);
+        assert_eq!(hash, Some(0x63701876));
+        assert!(
+            unavailable.is_none(),
+            "a captured hash never needs a name lookup, so nothing can fail"
+        );
+    }
+
+    /// A name-only scene resolves through the verified catalog — trimmed and
+    /// case-insensitive — to the weapon's own verified hash.
+    #[test]
+    fn an_authored_weapon_name_resolves_through_the_verified_catalog() {
+        let state = crate::input_macro::SceneState {
+            weapon_name: Some("  DUKE 1922  ".to_string()),
+            ..Default::default()
+        };
+
+        let (hash, unavailable) = resolve_checkpoint_weapon(&state);
+        let expected = crate::weapon_catalog::resolve("Duke 1922").unwrap();
+        assert_eq!(
+            hash,
+            Some(expected),
+            "the name resolves to the catalog's verified hash"
+        );
+        assert!(unavailable.is_none());
+    }
+
+    /// A name that isn't in the catalog at all is a hard error, not a silent
+    /// skip: no weapon, and a reason carrying the name.
+    #[test]
+    fn an_unresolvable_weapon_name_is_reported_not_armed() {
+        let state = crate::input_macro::SceneState {
+            weapon_name: Some("not_a_real_weapon_xyz".to_string()),
+            ..Default::default()
+        };
+
+        let (hash, unavailable) = resolve_checkpoint_weapon(&state);
+        assert!(hash.is_none());
+        let reason = unavailable.expect("an unresolvable name must be reported");
+        assert!(
+            reason.contains("not_a_real_weapon_xyz"),
+            "the reason carries the name: {reason}"
+        );
+    }
+
+    /// A unique variant is NOT armable by a single give (see the catalog's
+    /// module docs): its name is reported, and the reason points at the base
+    /// weapon to arm instead. Self-verifying: the test only makes sense while
+    /// the catalog really treats this name as a variant.
+    #[test]
+    fn a_unique_variant_weapon_name_is_reported_with_its_base_weapon() {
+        assert!(
+            crate::weapon_catalog::resolve("The Silver 1922").is_err(),
+            "The Silver 1922 must be a unique variant, not an armable weapon"
+        );
+        let state = crate::input_macro::SceneState {
+            weapon_name: Some("The Silver 1922".to_string()),
+            ..Default::default()
+        };
+
+        let (hash, unavailable) = resolve_checkpoint_weapon(&state);
+        assert!(hash.is_none());
+        let reason = unavailable.expect("a unique variant must be reported, not armed");
+        assert!(
+            reason.contains("Duke 1922"),
+            "the reason names the base weapon to arm instead: {reason}"
+        );
+    }
+
+    /// No weapon declared at all — including a blank/whitespace-only name,
+    /// which is not a weapon — yields neither a hash nor a reason.
+    #[test]
+    fn no_declared_weapon_yields_neither_a_hash_nor_a_reason() {
+        let mut state = crate::input_macro::SceneState::default();
+        let (hash, unavailable) = resolve_checkpoint_weapon(&state);
+        assert!(hash.is_none());
+        assert!(unavailable.is_none());
+
+        state.weapon_name = Some("   ".to_string());
+        let (hash, unavailable) = resolve_checkpoint_weapon(&state);
+        assert!(hash.is_none());
+        assert!(unavailable.is_none(), "a blank name is no weapon at all");
+    }
+
+    /// The two outputs are mutually exclusive in every case: an armable hash
+    /// and an unavailability reason never coexist.
+    #[test]
+    fn a_resolved_weapon_and_an_unavailability_reason_never_coexist() {
+        let cases = [
+            // (captured hash, authored name)
+            (Some(0x63701876), None::<&str>),
+            (None, Some("Duke 1922")),
+            (None, Some("The Silver 1922")),
+            (None, Some("not_a_real_weapon_xyz")),
+            (None, None),
+        ];
+        for (hash, name) in cases {
+            let state = crate::input_macro::SceneState {
+                weapon_hash: hash,
+                weapon_name: name.map(str::to_string),
+                ..Default::default()
+            };
+            let (resolved, unavailable) = resolve_checkpoint_weapon(&state);
+            assert!(
+                resolved.is_none() || unavailable.is_none(),
+                "an armable hash and an unavailability reason must never coexist (hash {hash:?}, name {name:?})"
+            );
+        }
     }
 }

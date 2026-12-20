@@ -33,6 +33,12 @@ export interface SceneState {
   vehicle_name: string | null;
   /** 32-bit hash of a weapon to re-equip; `null` gives nothing. */
   weapon_hash: number | null;
+  /**
+   * Human-readable name of the weapon to equip, when authored by name;
+   * `null` when the weapon was captured (hash-only) or there is none. The
+   * backend resolves this through the verified catalog when the scene runs.
+   */
+  weapon_name: string | null;
   invincible: boolean;
 }
 

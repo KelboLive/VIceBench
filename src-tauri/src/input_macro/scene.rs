@@ -119,6 +119,18 @@ pub struct SceneState {
     /// weapon" -- only the one weapon, not a full loadout or ammo count.
     /// `None` gives nothing.
     pub weapon_hash: Option<u32>,
+    /// The weapon's display name, when the scene author picked one by name
+    /// from the verified catalog. This is the authoring alternative to a
+    /// captured [`Self::weapon_hash`]: a name-only scene leaves the hash
+    /// `None` and the backend resolves it through the verified catalog at
+    /// apply time (see `resolve_checkpoint_weapon`), so the raw hash never
+    /// has to cross the wire for a name-authored weapon. A captured hash
+    /// wins over an authored name. `None` when the scene captured a hash
+    /// directly or has no weapon. Unique variants (a gun with a one-of-a-kind
+    /// part) can't be armed by a single give -- resolving their name is a
+    /// hard error that names the base weapon (see [`crate::weapon_catalog`]).
+    #[serde(default)]
+    pub weapon_name: Option<String>,
     /// Whether the player should be made invincible before the recording
     /// plays. Unlike the fields above this can't be read back from the
     /// game -- there's no native or addon call that reports whether god

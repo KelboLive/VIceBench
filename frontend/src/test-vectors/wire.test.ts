@@ -278,6 +278,7 @@ const sceneStateShape: SceneState = {
   vehicle_model_key: null,
   vehicle_name: null,
   weapon_hash: null,
+  weapon_name: null,
   invincible: false,
 };
 

@@ -156,6 +156,7 @@ export const SCENES: SceneRow[] = [
       vehicle_model_key: null,
       vehicle_name: 'Sports Coupe',
       weapon_hash: 2712847316,
+      weapon_name: null,
       invincible: true,
     },
   },
@@ -194,6 +195,7 @@ export const SCENES: SceneRow[] = [
       vehicle_model_key: null,
       vehicle_name: null,
       weapon_hash: 1953578930,
+      weapon_name: null,
       invincible: true,
     },
   },
@@ -281,6 +283,7 @@ export function defaultSceneState(): SceneState {
     vehicle_model_key: null,
     vehicle_name: null,
     weapon_hash: null,
+    weapon_name: null,
     invincible: false,
   };
 }

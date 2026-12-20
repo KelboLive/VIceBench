@@ -1861,6 +1861,46 @@ mod tests {
         assert!(app.checkpoint_settle_until.is_some());
     }
 
+    /// `checkpoint_prepare` resolves a name-authored weapon into the scene
+    /// state's `weapon_hash` so the bare-plugin scene-state step gives it
+    /// unchanged — no separate weapon step, no plugin-wire change.
+    #[test]
+    fn checkpoint_prepare_resolves_an_authored_weapon_name_into_the_scene_state() {
+        let mut app = checkpointed_epoch_app();
+        let expected = crate::weapon_catalog::resolve("Duke 1922").unwrap();
+        app.scenes[0]
+            .1
+            .scene_state
+            .get_or_insert_with(Default::default)
+            .weapon_name = Some("Duke 1922".to_string());
+        let apply = app.checkpoint_prepare().unwrap();
+        assert_eq!(
+            apply.scene_state.weapon_hash,
+            Some(expected),
+            "the name resolves into the scene state's weapon_hash"
+        );
+        assert!(apply.weapon_unavailable.is_none());
+    }
+
+    /// An unresolvable weapon name is carried as a reason (not silently
+    /// skipped), and the scene state's `weapon_hash` stays `None` so nothing is
+    /// given.
+    #[test]
+    fn checkpoint_prepare_reports_an_unresolvable_weapon_name() {
+        let mut app = checkpointed_epoch_app();
+        app.scenes[0]
+            .1
+            .scene_state
+            .get_or_insert_with(Default::default)
+            .weapon_name = Some("not_a_real_weapon_xyz".to_string());
+        let apply = app.checkpoint_prepare().unwrap();
+        assert!(apply.scene_state.weapon_hash.is_none());
+        assert!(
+            apply.weapon_unavailable.is_some(),
+            "an unresolvable weapon name must be reported, not silently skipped"
+        );
+    }
+
     /// The stale-result close: `cancel_checkpoint` bumps the epoch while the
     /// round-trip is in flight, so the attempt landing afterwards carries an
     /// epoch that no longer matches and its result is dropped — nothing is
@@ -3142,6 +3182,7 @@ mod tests {
             vehicle_model_key: Some(0x96F79E5E3405B7E9),
             vehicle_name: None,
             weapon_hash: Some(0x1234ABCD),
+            weapon_name: None,
             invincible: true,
         }
     }

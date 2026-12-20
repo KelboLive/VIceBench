@@ -2,7 +2,7 @@ use super::*;
 
 use std::time::Instant;
 
-use crate::checkpoint::{CheckpointApply, resolve_checkpoint_vehicle};
+use crate::checkpoint::{CheckpointApply, resolve_checkpoint_vehicle, resolve_checkpoint_weapon};
 
 impl App {
     /// Arms the settle window for the auto-confirm path (the global
@@ -33,7 +33,7 @@ impl App {
         // makes a double-Start keep only the latest attempt's outcome: the
         // superseded attempt carries the OLD epoch, which no longer matches.
         self.checkpoint_gen += 1;
-        let state = match self
+        let mut state = match self
             .selected_scene
             .and_then(|i| self.scenes.get(i))
             .and_then(|(_, m)| m.scene_state.clone())
@@ -52,14 +52,28 @@ impl App {
         // `resolve_checkpoint_vehicle`); the result feeds the apply below.
         let (vehicle, vehicle_unavailable) = resolve_checkpoint_vehicle(&state, addon_dir);
 
-        // Nothing to attempt at all: no plugin folder, no vehicle, and no
-        // vehicle problem to report. (A scene that declares an unspawnable
-        // vehicle still returns `Some` so `apply_checkpoint` surfaces the
-        // explicit warning rather than silently skipping it.) With auto-confirm
-        // on, the settle window runs and the telemetry thread starts the run on
-        // its own — the same convergence the failed-apply path in
-        // `checkpoint_finish` uses.
-        if vicehook_dir.is_none() && vehicle.is_none() && vehicle_unavailable.is_none() {
+        // Resolve the scene's weapon to its verified hash (see
+        // `resolve_checkpoint_weapon`). A captured hash wins over an authored
+        // name; a name-only scene gets the catalog's hash written into the
+        // cloned state's `weapon_hash` so the bare-plugin scene-state step gives
+        // it unchanged. An unresolvable name (or a unique variant) records a
+        // reason instead, so `apply_checkpoint` reports it rather than silently
+        // equipping nothing.
+        let (weapon_hash, weapon_unavailable) = resolve_checkpoint_weapon(&state);
+        state.weapon_hash = weapon_hash;
+
+        // Nothing to attempt at all: no plugin folder, no vehicle, no weapon,
+        // and no vehicle/weapon problem to report. (A scene that declares an
+        // unspawnable vehicle or an unarmable weapon still returns `Some` so
+        // `apply_checkpoint` surfaces the explicit warning rather than silently
+        // skipping it.) With auto-confirm on, the settle window runs and the
+        // telemetry thread starts the run on its own — the same convergence the
+        // failed-apply path in `checkpoint_finish` uses.
+        if vicehook_dir.is_none()
+            && vehicle.is_none()
+            && vehicle_unavailable.is_none()
+            && weapon_unavailable.is_none()
+        {
             self.arm_auto_confirm_settle();
             return None;
         }
@@ -69,6 +83,7 @@ impl App {
             scene_state: state,
             vehicle,
             vehicle_unavailable,
+            weapon_unavailable,
         })
     }
 
