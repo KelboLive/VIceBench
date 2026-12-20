@@ -720,6 +720,19 @@ pub fn resolve_vehicle_name(name: String) -> Result<String, String> {
     crate::vehicle_catalog::resolve(&name).map(|key| key.to_string())
 }
 
+/// Resolves a typed weapon display name to its 32-bit item-catalog hash via
+/// the verified catalog, so the frontend's weapon picker can confirm a name
+/// before saving it into a scene's `weapon_name`. Errors for unknown names
+/// and for unique variants (a variant needs Kerosene to fit its part onto the
+/// base gun; the error names the base weapon instead). The hash comes back as
+/// a decimal string like the vehicle key: the frontend only needs it to
+/// confirm the name resolves (the scene stores the name and the backend
+/// re-resolves it at apply time).
+#[tauri::command]
+pub fn resolve_weapon_name(name: String) -> Result<String, String> {
+    crate::weapon_catalog::resolve(&name).map(|hash| hash.to_string())
+}
+
 // ── Scene dialogs (combined: pick + act + notify) ───────────────────────
 
 /// The act half of `import_scene_dialog` (pick + act + notify), split out so

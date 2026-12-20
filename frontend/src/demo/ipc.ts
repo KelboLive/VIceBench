@@ -935,6 +935,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // exceeds JS safe-integer range). Demo: every name "resolves" to a fixed
       // key; the value only confirms the name is valid and is never stored.
       return '10887769197653048297';
+    case 'resolve_weapon_name':
+      // The real command returns the 32-bit item-catalog hash as a decimal
+      // string; the value only confirms the name is valid and is never stored.
+      // Demo: every name "resolves" to a fixed hash (Duke 1922's real hash,
+      // 0x63701876 = 1668290678).
+      return '1668290678';
     case 'import_scene_dialog':
       // Demo: simulate importing a scene by adding a new one to the list.
       // The real backend would pick a file and copy it into scenes/.

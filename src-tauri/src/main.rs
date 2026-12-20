@@ -43,6 +43,7 @@ fn main() {
             commands::clear_scene_state,
             commands::update_scene_state,
             commands::resolve_vehicle_name,
+            commands::resolve_weapon_name,
             commands::set_plugin_overlay,
             commands::install_reference_pack,
             commands::import_scene_dialog,
