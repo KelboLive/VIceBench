@@ -118,22 +118,40 @@ pub fn bring_to_foreground(hwnd: isize) {
 /// `(fps, frame_ms)`. Written against the exact format in each repo's
 /// `crates/larp-gpu/src/host.rs` (`Meter::frame`); if that format ever
 /// changes, this is the one place to update.
+///
+/// Both numbers must be finite and strictly positive: a caption that carries
+/// a malformed value (`inf`, `NaN`, a negative, or a zero frame time) is
+/// rejected rather than fed to `Stats::compute`, which would otherwise persist
+/// it as a real fps/frame_ms reading. The PresentMon path guards `> 0` too;
+/// this is the caption path's equivalent.
 pub fn parse_caption_stats(title: &str, marker: &str) -> Option<(f64, f64)> {
     let idx = title.rfind(marker)?;
     let mut parts = title[idx + marker.len()..].split_whitespace();
     // VODKA puts the numbers straight after the marker; LARPCity puts a
     // build token (e.g. "v1.2.4-amd", or "dev") first. Skip anything that
-    // isn't a number until the FPS value shows up.
+    // isn't a usable number until the FPS value shows up. A token that parses
+    // but isn't a finite positive number (e.g. "inf", "NaN", "-5") is NOT a
+    // build token and NOT a valid fps — it's a malformed caption, so the whole
+    // parse fails instead of the bad value being mistaken for the build token
+    // and the real fps landing one slot early.
     let fps: f64 = loop {
         let token = parts.next()?;
-        if let Ok(value) = token.parse() {
-            break value;
+        match token.parse::<f64>() {
+            Ok(value) if value.is_finite() && value > 0.0 => break value,
+            // Parses but malformed (inf/NaN/negative/zero): not a build token,
+            // not a valid fps — reject the caption.
+            Ok(_) => return None,
+            // Not a number at all: a build token, keep skipping.
+            Err(_) => continue,
         }
     };
     if parts.next()? != "fps" {
         return None;
     }
     let ms: f64 = parts.next()?.parse().ok()?;
+    if !ms.is_finite() || ms <= 0.0 {
+        return None;
+    }
     Some((fps, ms))
 }
 
@@ -180,6 +198,37 @@ mod tests {
     fn missing_marker_is_none() {
         assert!(parse_caption_stats("Some other window", "| larp ").is_none());
         assert!(parse_caption_stats("Some other window", "| LarpCity ").is_none());
+    }
+
+    /// A malformed caption number must be rejected, not persisted as a real
+    /// reading. `inf`/`NaN`/negative/zero fps or frame_ms all parse as f64 but
+    /// are nonsense for a benchmark — the parser declines them so
+    /// `Stats::compute` never sees them.
+    #[test]
+    fn a_malformed_caption_number_is_rejected() {
+        // Non-finite / negative / zero fps.
+        assert!(parse_caption_stats("VODKA | larp inf fps 11.4 ms/frame", "| larp ").is_none());
+        assert!(parse_caption_stats("VODKA | larp NaN fps 11.4 ms/frame", "| larp ").is_none());
+        assert!(parse_caption_stats("VODKA | larp -5 fps 11.4 ms/frame", "| larp ").is_none());
+        assert!(parse_caption_stats("VODKA | larp 0 fps 11.4 ms/frame", "| larp ").is_none());
+        // Non-finite / negative / zero frame_ms.
+        assert!(parse_caption_stats("VODKA | larp 87 fps inf ms/frame", "| larp ").is_none());
+        assert!(parse_caption_stats("VODKA | larp 87 fps -1 ms/frame", "| larp ").is_none());
+        assert!(parse_caption_stats("VODKA | larp 87 fps 0 ms/frame", "| larp ").is_none());
+    }
+
+    /// A malformed fps must not be mistaken for a build token: with LARPCity's
+    /// build-token slot, `inf` would otherwise be skipped as a "token" and the
+    /// real fps read one slot early. The parser rejects the whole caption.
+    #[test]
+    fn a_malformed_number_is_not_skipped_as_a_build_token() {
+        assert!(
+            parse_caption_stats(
+                "Game | LarpCity inf 60 fps 16.6 ms/frame 300 draws/frame",
+                "| LarpCity "
+            )
+            .is_none()
+        );
     }
 
     /// The raw-pointer callback path: `enum_proc` must tolerate a null
