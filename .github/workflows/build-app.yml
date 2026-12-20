@@ -334,7 +334,10 @@ jobs:
             echo "::error::no installers found in the downloaded artifact"
             exit 1
           fi
-          gh release upload "$TAG" "${files[@]}" --clobber
+          # This job deliberately has no checkout (it only downloads the
+          # artifact), so gh can't infer the repo from a git directory — pass
+          # it explicitly, or every gh call fails with "not a git repository".
+          gh release upload "$TAG" "${files[@]}" --clobber --repo "${{ github.repository }}"
 
   # Mark the release as failed when the installers didn't land. This is
   # a SEPARATE job — not a step inside `build` — so it also covers a
@@ -378,4 +381,5 @@ jobs:
               echo "$body"
             fi
           } > release-notes.md
-          gh release edit "$TAG" --notes-file release-notes.md
+          # Same as attach-release: no checkout here, so pass the repo explicitly.
+          gh release edit "$TAG" --notes-file release-notes.md --repo "${{ github.repository }}"
