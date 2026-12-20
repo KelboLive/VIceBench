@@ -43,6 +43,51 @@ normalized/split store with fine-grained subscriptions would pay off. At the
 current scale it would add complexity and a fresh source of drift bugs for no
 measurable gain — which is why it is not done.
 
+## The single global lock behind `App`
+
+**What it is.** The backend guards all state with one global mutex —
+`SharedApp = Arc<Mutex<App>>` (`src-tauri/src/commands.rs`). Every command
+locks it, mutates, and snapshots; the telemetry thread (20 Hz poll, 10 Hz
+emit) locks the same mutex every tick. Blocking I/O under the lock is
+tolerated at bounded scale: a focused re-audit mapped roughly two dozen sites
+that do file reads/writes, process/window lookups, or plugin round-trips while
+the lock is held, and every one of them is bounded — fixed small work (a stat,
+a single-file read, a listing of the user's own scenes folder). The only site
+whose work grows with user data — `delete_run_inner`'s history rescan,
+O(every saved run) — was split into locked/unlocked/locked phases
+(`fc7dab9`).
+
+**Why it is deliberate.** One lock makes every state transition atomic against
+every other command and the telemetry pump, with no lock ordering to get wrong
+and no per-field invariants to maintain. The alternatives — finer-grained
+locks, an async command runtime, splitting state into independently-locked
+pieces — would each add a class of race bugs (this repo's own audit history is
+full of check-then-act races that cost real fixes) to buy a responsiveness gain
+that is not currently measurable. The repo already carries the established fix
+shape for the sites that matter: `extract` (read + release) → unlocked I/O →
+`mutate` (re-lock + apply), used by the plugin round-trips (which busy-poll up
+to ~33 s on a checkpointed start), the run-detail/import/export paths, the
+settings save/pick paths, and the run-completion three-phase split
+(`PendingRunSave`). With every remaining site bounded, the lock is held for
+milliseconds, not seconds.
+
+**What it costs.** While any command holds the lock, telemetry and every other
+command wait. Bounded sites keep that stall brief, but a slow disk or a large
+scenes folder stretches it, and the telemetry tick's locked section (monitor
+polling, run ingestion) means the lock is never free for long. `start_benchmark`
+does its window lookup and A/B store load under the lock. None of this is
+user-visible at current scale: commands are user-driven, and the stalls are
+milliseconds.
+
+**When to revisit.** Two triggers, at different costs. (1) A new site whose
+work grows with user data — split it with the `extract`/`mutate` shape; that's
+the established pattern, not a restructuring. (2) Commands becoming frequent or
+high-frequency enough that millisecond stalls compound, or the bounded-site
+count growing enough that auditing them becomes a burden — then finer-grained
+locking or an async runtime pays off. At the current scale (~70 commands, all
+user-driven, telemetry split into the `live` slice) restructuring would add race
+surface for no measurable gain, which is why it is not done.
+
 ## Native `window.confirm` for destructive actions
 
 **What it is.** The three genuinely destructive actions ask for confirmation
