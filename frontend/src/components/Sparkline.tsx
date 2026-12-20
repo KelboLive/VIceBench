@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import type { SparkMode } from '../state';
 
 /**
@@ -9,8 +9,9 @@ import type { SparkMode } from '../state';
  *   (`.sp-travel`) and a pulsing head dot (`.sp-head`).
  * - bars: one rounded-top bar per sample (`.sp-bar` rise animation) over a
  *   baseline, with a glowing marker on the newest sample. After the first
- *   paint, each new data batch pops the newest bar and its marker into place
- *   (`.sp-bar.pop` / `.sp-head-pop`) so the chart reads as live.
+ *   paint, each new data batch pops the newest bar into place
+ *   (`.sp-bar.pop` / `.sp-head-pop`) so the chart reads as live; the marker
+ *   rides the bar's animated top (`.sp-head-ride-*`) so it never detaches.
  * - dots: a faint connector line plus one circle per sample, sized and
  *   brightened by where the value sits in the min–max range.
  *
@@ -135,6 +136,19 @@ export const Sparkline = memo(function Sparkline({
     const barTop = (y: number) => Math.min(y, baseline - 2);
     const last = pts[n - 1];
     const headX = PAD + (n - 1) * slot + slot / 2;
+    // The newest bar's height feeds the ball's ride keyframes (globals.css):
+    // the bar scales up from its bottom, so its rendered top travels by
+    // height·(1 − scale); the ball group translates by the same amount with
+    // matching timing, keeping the marker welded to the bar instead of
+    // hovering above it mid-animation.
+    const lastTop = barTop(last.y);
+    const barH = baseline - lastTop;
+    // The rise variant waits the newest bar's stagger delay so both rise
+    // together; the pop variant starts immediately (the bar has no delay).
+    const headStyle = {
+      '--sp-bar-h': `${barH.toFixed(1)}px`,
+      ...(tick === 0 ? { animationDelay: `${(n - 1) * 10}ms` } : {}),
+    } as CSSProperties;
     return (
       <svg {...svgProps}>
         <defs>
@@ -172,8 +186,13 @@ export const Sparkline = memo(function Sparkline({
           );
         })}
         {/* The ball rides the newest bar's top — clamped like the stub, so a
-            minimum newest sample keeps the solid dot above the baseline too. */}
-        <g key={tick > 0 ? `ball-${tick}` : 'ball'}>
+            minimum newest sample keeps the solid dot above the baseline too.
+            The group's ride animation carries it through the pop/rise. */}
+        <g
+          key={tick > 0 ? `ball-${tick}` : 'ball'}
+          className={tick > 0 ? 'sp-head-ride-pop' : 'sp-head-ride-rise'}
+          style={headStyle}
+        >
           <circle
             className={tick > 0 ? 'sp-head-pop' : undefined}
             cx={headX}

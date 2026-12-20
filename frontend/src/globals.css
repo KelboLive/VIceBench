@@ -847,6 +847,29 @@ input:focus {
   animation: headpop 0.18s ease-out backwards;
 }
 
+/* The ball rides the newest bar's top for the WHOLE animation, not just at
+   rest: the bar scales up from its bottom (pop 0.55→1, rise 0→1), so its
+   rendered top travels from baseline − h·scale to baseline − h. The ball's
+   group translates by h·(1 − scale) with the same duration/easing/delay, so
+   the marker stays welded to the bar instead of hovering above it mid-pop.
+   --sp-bar-h is the newest bar's height, set inline by Sparkline; the 0.45
+   and 1 factors mirror the pop/rise scale factors above — keep them in sync. */
+@keyframes ride-pop {
+  from { transform: translateY(calc(var(--sp-bar-h) * 0.45)); }
+  to { transform: translateY(0); }
+}
+
+@keyframes ride-rise {
+  from { transform: translateY(var(--sp-bar-h)); }
+  to { transform: translateY(0); }
+}
+
+.sp-head-ride-pop { animation: ride-pop 0.12s ease-out; }
+
+.sp-head-ride-rise {
+  animation: ride-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
 /* ---------- charts ---------- */
 .chart-wrap { position: relative; }
 

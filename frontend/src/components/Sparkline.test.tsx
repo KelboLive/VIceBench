@@ -90,6 +90,31 @@ describe('Sparkline', () => {
     expect(document.querySelectorAll('.sp-bar:not(.pop)')).toHaveLength(DATA.length);
   });
 
+  it('welds the ball to the newest bar through the pop/rise animation', () => {
+    const { rerender } = render(<Sparkline data={DATA} mode="bars" />);
+    // First paint: the ball group rides the staggered intro rise — it waits
+    // the newest bar's delay ((n−1)·10ms = 40ms) and carries the bar's full
+    // height, so it starts on the flat stub and rises with the bar instead
+    // of hovering above it.
+    const riseBall = document.querySelector('g.sp-head-ride-rise') as SVGElement | null;
+    expect(riseBall).not.toBeNull();
+    // DATA = [10,14,12,18,16]: lo=10, hi=18 → sy = 34/8 = 4.25; the newest
+    // sample 16 sits at 37 − 6·4.25 = 11.5, so the bar is 37 − 11.5 = 25.5.
+    expect(riseBall?.style.getPropertyValue('--sp-bar-h')).toBe('25.5px');
+    expect(riseBall?.style.animationDelay).toBe('40ms');
+    // A new batch: the group switches to the pop ride. The appended sample 20
+    // is the new max (37 − 10·3.4 = 3), so the bar height is 34.
+    rerender(<Sparkline data={[...DATA, 20]} mode="bars" />);
+    const popBall = document.querySelector('g.sp-head-ride-pop') as SVGElement | null;
+    expect(popBall).not.toBeNull();
+    expect(popBall?.style.getPropertyValue('--sp-bar-h')).toBe('34.0px');
+    expect(document.querySelector('g.sp-head-ride-rise')).toBeNull();
+    // The ride is a group transform — the ball's resting cy still sits 1px
+    // above the newest bar's top (3 − 1), unchanged by the animation.
+    const solid = document.querySelectorAll('circle')[1];
+    expect(Number(solid.getAttribute('cy'))).toBe(2);
+  });
+
   it('dots mode draws one circle per sample plus a faint connector', () => {
     render(<Sparkline data={DATA} mode="dots" />);
     expect(document.querySelectorAll('circle')).toHaveLength(DATA.length);
