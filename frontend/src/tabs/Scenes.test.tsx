@@ -20,6 +20,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     saveScene: vi.fn(),
     captureSceneState: vi.fn(),
     renameScene: vi.fn(),
+    resolveVehicleName: vi.fn(),
     resolveWeaponName: vi.fn(),
     updateSceneState: vi.fn(),
   },
@@ -66,6 +67,20 @@ function TabProbe() {
   );
 }
 
+/** Renders the store's toast queue so command-error toasts are assertable. */
+function ToastProbe() {
+  const { toasts } = useStore();
+  return (
+    <div>
+      {toasts.map((t) => (
+        <div key={t.id} data-testid="toast">
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * A button that shoves a fresh `AppState` into the store, standing in for
  * whatever external refresh (a pending-scene poll, a save/import elsewhere)
@@ -86,6 +101,7 @@ async function renderScenes(overrides?: Partial<AppState>) {
     <StoreProvider>
       <Scenes />
       <TabProbe />
+      <ToastProbe />
     </StoreProvider>,
   );
   await flush();
@@ -97,11 +113,13 @@ beforeEach(() => {
   apiMock.saveScene.mockReset();
   apiMock.captureSceneState.mockReset();
   apiMock.renameScene.mockReset();
+  apiMock.resolveVehicleName.mockReset();
   apiMock.resolveWeaponName.mockReset();
   apiMock.updateSceneState.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
   apiMock.renameScene.mockResolvedValue(makeAppState());
+  apiMock.resolveVehicleName.mockResolvedValue('10887769197653048297');
   apiMock.resolveWeaponName.mockResolvedValue('1668290678');
   apiMock.updateSceneState.mockResolvedValue(makeAppState());
   listenMock.mockReset();
@@ -336,9 +354,10 @@ describe('Scenes bundled save & capture', () => {
   });
 });
 
-describe('Scenes weapon picker', () => {
+describe('Scenes name pickers', () => {
   // A pending scene with a captured-but-empty scene state: no vehicle, no
-  // weapon. The weapon picker stamps `weapon_name` onto this state.
+  // weapon. The vehicle picker stamps `vehicle_name` and the weapon picker
+  // stamps `weapon_name` onto this state.
   const sceneState = {
     x: 0,
     y: 0,
@@ -361,6 +380,45 @@ describe('Scenes weapon picker', () => {
     starting_checkpoint: '',
     scene_state: sceneState,
   };
+
+  it('resolves a typed vehicle name and stamps vehicle_name without storing the key', async () => {
+    // Same validation round-trip as the weapon path below: resolveVehicleName
+    // confirms the name, then updateSceneState stamps ONLY the name. The
+    // 64-bit key is intentionally not stored — the backend re-resolves the
+    // name at apply time, so a name-authored scene carries `vehicle_name`
+    // and a null key.
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    const input = screen.getByLabelText('Vehicle name');
+    fireEvent.change(input, { target: { value: 'tempesta' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+    expect(apiMock.resolveVehicleName).toHaveBeenCalledWith('tempesta');
+    expect(apiMock.updateSceneState).toHaveBeenCalledTimes(1);
+    expect(apiMock.updateSceneState.mock.calls[0][0]).toMatchObject({
+      vehicle_name: 'tempesta',
+      vehicle_model_key: null,
+    });
+  });
+
+  it('surfaces the backend message when the vehicle name fails to resolve', async () => {
+    // The catalog verifies only explicit-override keys, so most names land
+    // here. The backend's actionable message (unknown names say so; unkeyed
+    // names point at Capture Vehicle) must reach the toast as-is — the old
+    // generic toast hid what to do instead. Nothing is committed either way.
+    apiMock.resolveVehicleName.mockRejectedValue(
+      new Error(
+        '"emerus" is in the verified catalog, but its model key isn\'t verified — spawn it in Kerosene and Capture Vehicle instead.',
+      ),
+    );
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    const input = screen.getByLabelText('Vehicle name');
+    fireEvent.change(input, { target: { value: 'emerus' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+    expect(apiMock.resolveVehicleName).toHaveBeenCalledWith('emerus');
+    expect(apiMock.updateSceneState).not.toHaveBeenCalled();
+    expect(screen.getByTestId('toast')).toHaveTextContent('Capture Vehicle');
+  });
 
   it('resolves a typed weapon name and stamps weapon_name without storing the hash', async () => {
     // The picker is a validation round-trip: resolveWeaponName confirms the

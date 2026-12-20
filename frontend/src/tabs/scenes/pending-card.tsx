@@ -305,7 +305,7 @@ export function PendingCard(props: {
                     onKeyDown={e => {
                       if (e.key === 'Enter') st.onResolveVehicle();
                     }}
-                    placeholder="e.g. Sports Coupe — or Capture Vehicle"
+                    placeholder="e.g. tempesta — or Capture Vehicle"
                     disabled={busy}
                     style={{ minWidth: 180 }}
                   />
@@ -314,7 +314,7 @@ export function PendingCard(props: {
                   type="button"
                   className="btn small ghost"
                   disabled={busy || st.vehicleName.trim() === ''}
-                  title="Resolve the name to its model key via the vehicle catalog."
+                  title="Resolve the name to its model key via the vehicle catalog — only names with a verified key resolve; capture any other vehicle instead."
                   onClick={st.onResolveVehicle}
                 >
                   Resolve

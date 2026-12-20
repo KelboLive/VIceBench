@@ -296,8 +296,11 @@ export function Scenes() {
       await api.resolveVehicleName(name);
       commitSceneState({ vehicle_name: name });
     } catch (err) {
-      // Command-level `Err` rejects the invoke — point at the manual path.
-      pushToast(`Couldn't resolve '${name}' — spawn it in Kerosene and Capture Vehicle instead.`, 'Error');
+      // The backend message is already actionable: unknown names say so, and
+      // known-but-unkeyed names point at the capture flow. Surface it as-is
+      // (same as the weapon path below) instead of a generic toast.
+      const msg = err instanceof Error ? err.message : String(err);
+      pushToast(msg, 'Error');
       console.error('resolve_vehicle_name failed', err);
     }
   };
