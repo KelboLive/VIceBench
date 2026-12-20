@@ -49,26 +49,16 @@ const SETTINGS_PATH: &str = "crates/larp-game/src/settings.rs";
 /// tooling reads. LARPCity's GitHub repo is DMCA-blocked (since
 /// 2026-12-16); the project mirrors it on a Gitea host at
 /// git.larpcity.xyz, whose raw URLs use the `/raw/branch/<ref>/` form.
+///
+/// Sourced from the layer's [`crate::runner::LayerDescriptor`] — the single
+/// place a layer's registry provenance is spelled.
 pub fn source_for(runner: Runner) -> SourceConfig {
-    match runner {
-        Runner::Vodka => SourceConfig {
-            repo: "skuza-oss/vodka",
-            path: SETTINGS_PATH,
-            r#ref: "main",
-            host: None,
-        },
-        Runner::LarpMoreBetter => SourceConfig {
-            repo: "larp-more-better/larp-more-better",
-            path: SETTINGS_PATH,
-            r#ref: "main",
-            host: None,
-        },
-        Runner::LarpCity => SourceConfig {
-            repo: "larpcity/larp",
-            path: SETTINGS_PATH,
-            r#ref: "main",
-            host: Some("git.larpcity.xyz"),
-        },
+    let d = runner.descriptor();
+    SourceConfig {
+        repo: d.registry_repo,
+        path: SETTINGS_PATH,
+        r#ref: d.registry_ref,
+        host: d.registry_host,
     }
 }
 
@@ -1461,13 +1451,11 @@ pub fn has_pending_check(runner: Runner) -> bool {
 
 /// The runner's serde id ("vodka"/"larpmorebetter"/"larpcity") — the key
 /// shape the persisted override map uses. `Runner` derives Serialize with
-/// `rename_all = "lowercase"`, so this mirrors what serde emits.
+/// `rename_all = "lowercase"`, so this mirrors what serde emits; pinned
+/// against the real serde output by
+/// `runner::tests::descriptor_ids_match_the_serde_wire_tokens`.
 fn runner_id(runner: Runner) -> &'static str {
-    match runner {
-        Runner::Vodka => "vodka",
-        Runner::LarpMoreBetter => "larpmorebetter",
-        Runner::LarpCity => "larpcity",
-    }
+    runner.descriptor().id
 }
 
 // ── Vendored registries, parsed the same way ─────────────────────────────

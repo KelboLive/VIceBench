@@ -168,7 +168,169 @@ pub enum Runner {
     LarpCity,
 }
 
+/// Everything that *describes* a layer — the data a layer differs by.
+/// The three built-ins are the three `static` descriptors below; `Runner`'s
+/// data accessors delegate to them, so "what a layer is" lives in one place.
+/// This is a behavior-preserving extraction (Phase 1a of
+/// `docs/port-agnostic-plan.md`): the three statics compose their values
+/// from the pinned [`contracts`] constants, never re-spelling a literal, so
+/// the existing contract-pin tests transitively pin these too.
+pub struct LayerDescriptor {
+    /// Stable slug — the serde wire token (`Runner` is `#[serde(rename_all =
+    /// "lowercase")]`). Used by the run-record CSV and the persisted
+    /// override map. Pinned against serde by
+    /// [`tests::descriptor_ids_match_the_serde_wire_tokens`].
+    pub id: &'static str,
+    pub display_name: &'static str,
+    pub blurb: &'static str,
+    /// The process ViceBench watches by default.
+    pub target_exe: &'static str,
+    /// The stats suffix the layer appends to its window caption.
+    pub caption_marker: &'static str,
+    /// Conventional install-folder names probed on each drive.
+    pub install_folders: &'static [&'static str],
+    /// `%LOCALAPPDATA%` folder names the layer's installer uses (empty = none).
+    pub local_appdata_folders: &'static [&'static str],
+    /// The install-folder marker, as data.
+    pub marker: MarkerSpec,
+    /// How a run starts the layer, as data.
+    pub launch: LaunchSpec,
+    /// Upstream registry source (see [`crate::registry_update::source_for`]).
+    pub registry_repo: &'static str,
+    pub registry_ref: &'static str,
+    /// Gitea/Forgejo host for non-GitHub repos; `None` = GitHub raw.
+    pub registry_host: Option<&'static str>,
+}
+
+/// The install-folder marker as data. Each path is a segment list relative
+/// to the folder root, spelled from the pinned [`contracts`] constants.
+/// [`Runner::has_root_marker`] evaluates this generically: every `required`
+/// path must exist, at least one `any_of` path must exist (when non-empty),
+/// and no `forbidden` path may exist.
+pub struct MarkerSpec {
+    /// Every listed path must be a file.
+    pub required: &'static [&'static [&'static str]],
+    /// At least one listed path must be a file (empty = no requirement).
+    pub any_of: &'static [&'static [&'static str]],
+    /// None of the listed paths may be a file.
+    pub forbidden: &'static [&'static [&'static str]],
+}
+
+/// How a run starts the layer (see [`crate::launch::launch_command`]).
+pub struct LaunchSpec {
+    /// The layer's own launcher executable, relative to the install folder.
+    /// `None` when the layer runs through a script instead (both larp layers).
+    pub launcher: Option<&'static str>,
+    /// The launch script, relative to the install folder. `None` when the
+    /// layer runs through its own launcher executable instead (VODKA).
+    pub script: Option<&'static [&'static str]>,
+    /// Fixed arguments the launcher executable always gets (VODKA's `--play`).
+    pub launcher_args: &'static [&'static str],
+    /// Whether the layer's launch script accepts `-DataRoot <folder>`
+    /// (larp-more-better only).
+    pub data_root: bool,
+}
+
+static VODKA: LayerDescriptor = LayerDescriptor {
+    id: "vodka",
+    display_name: "VODKA",
+    blurb: "Runs the title as its own game process; VIceBench watches that process.",
+    target_exe: contracts::VODKA_TARGET_EXE,
+    caption_marker: contracts::LARP_CAPTION_MARKER,
+    install_folders: contracts::VODKA_INSTALL_FOLDERS,
+    local_appdata_folders: &[],
+    marker: MarkerSpec {
+        required: &[&[contracts::LAUNCHER_CONFIG_JSON]],
+        any_of: &[&[contracts::VODKA_EXE], &[contracts::VODKA_LAUNCHER_EXE]],
+        forbidden: &[],
+    },
+    launch: LaunchSpec {
+        launcher: Some(contracts::VODKA_LAUNCHER_EXE),
+        script: None,
+        launcher_args: &[contracts::VODKA_LAUNCH_ARG],
+        data_root: false,
+    },
+    registry_repo: "skuza-oss/vodka",
+    registry_ref: "main",
+    registry_host: None,
+};
+
+static LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
+    id: "larpmorebetter",
+    display_name: "larp-more-better",
+    blurb: "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.",
+    target_exe: contracts::LARP_EXE,
+    caption_marker: contracts::LARP_CAPTION_MARKER,
+    install_folders: contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
+    local_appdata_folders: &[contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR],
+    marker: MarkerSpec {
+        required: &[
+            &[contracts::BIN_DIR, contracts::LARP_EXE],
+            &[contracts::BIN_DIR, contracts::SETTINGS_TEMPLATE_INI],
+        ],
+        any_of: &[],
+        forbidden: &[],
+    },
+    launch: LaunchSpec {
+        launcher: None,
+        script: Some(&[contracts::BIN_DIR, contracts::LAUNCH_SCRIPT]),
+        launcher_args: &[],
+        data_root: true,
+    },
+    registry_repo: "larp-more-better/larp-more-better",
+    registry_ref: "main",
+    registry_host: None,
+};
+
+static LARP_CITY: LayerDescriptor = LayerDescriptor {
+    id: "larpcity",
+    display_name: "LARPCity",
+    blurb: "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
+    target_exe: contracts::LARP_EXE,
+    caption_marker: contracts::LARPCITY_CAPTION_MARKER,
+    install_folders: contracts::LARP_CITY_INSTALL_FOLDERS,
+    local_appdata_folders: &[contracts::LOCALAPPDATA_LARP_CITY_DIR],
+    marker: MarkerSpec {
+        required: &[&[contracts::BIN_DIR, contracts::LARP_EXE]],
+        any_of: &[],
+        forbidden: &[&[contracts::BIN_DIR, contracts::SETTINGS_TEMPLATE_INI]],
+    },
+    launch: LaunchSpec {
+        launcher: None,
+        script: Some(&[contracts::BIN_DIR, contracts::LAUNCH_SCRIPT]),
+        launcher_args: &[],
+        data_root: false,
+    },
+    registry_repo: "larpcity/larp",
+    registry_ref: "main",
+    registry_host: Some("git.larpcity.xyz"),
+};
+
+/// Joins path segments onto `dir`, one at a time ([`Path::join`] only takes
+/// one component).
+fn join_segments(dir: &Path, segments: &[&str]) -> PathBuf {
+    segments
+        .iter()
+        .fold(dir.to_path_buf(), |mut path, segment| {
+            path.push(segment);
+            path
+        })
+}
+
 impl Runner {
+    /// The static descriptor for this layer — the one remaining match
+    /// (enum variant → data). Every data accessor below delegates to it, so
+    /// "what a layer is" lives in one place; Phase 1b replaces this match
+    /// with a registry lookup so a layer can be added without touching the
+    /// `Runner` enum.
+    pub fn descriptor(self) -> &'static LayerDescriptor {
+        match self {
+            Runner::Vodka => &VODKA,
+            Runner::LarpMoreBetter => &LARP_MORE_BETTER,
+            Runner::LarpCity => &LARP_CITY,
+        }
+    }
+
     /// All three layers, in the order auto-detection checks them: VODKA
     /// first, so an existing VODKA setup keeps working untouched when
     /// another layer is installed alongside it. larp-more-better is
@@ -180,27 +342,13 @@ impl Runner {
     pub const ALL: [Runner; 3] = [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity];
 
     pub fn display_name(self) -> &'static str {
-        match self {
-            Runner::Vodka => "VODKA",
-            Runner::LarpMoreBetter => "larp-more-better",
-            Runner::LarpCity => "LARPCity",
-        }
+        self.descriptor().display_name
     }
 
     /// One line on what this layer is, for the runner picker's help
     /// text — enough to make the choice without reading the docs.
     pub fn blurb(self) -> &'static str {
-        match self {
-            Runner::Vodka => {
-                "Runs the title as its own game process; VIceBench watches that process."
-            }
-            Runner::LarpMoreBetter => {
-                "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface."
-            }
-            Runner::LarpCity => {
-                "Maps the title in-process into larp.exe; VIceBench watches larp.exe."
-            }
-        }
+        self.descriptor().blurb
     }
 
     /// Whether `dir` looks like this layer's install folder. VODKA's is
@@ -210,25 +358,25 @@ impl Runner {
     /// (the F10 options template), which LARPCity never carries. Requiring
     /// that file for larp-more-better and excluding it for LARPCity keeps
     /// the two markers mutually exclusive, so neither is ever mistaken for
-    /// the other no matter the detection order.
+    /// the other no matter the detection order. Evaluated generically off
+    /// the descriptor's [`MarkerSpec`]: every `required` path must exist, at
+    /// least one `any_of` path must exist when the list is non-empty, and no
+    /// `forbidden` path may exist.
     pub fn has_root_marker(self, dir: &Path) -> bool {
-        let larp_exe = dir
-            .join(contracts::BIN_DIR)
-            .join(contracts::LARP_EXE)
-            .is_file();
-        let settings_template = dir
-            .join(contracts::BIN_DIR)
-            .join(contracts::SETTINGS_TEMPLATE_INI)
-            .is_file();
-        match self {
-            Runner::Vodka => {
-                dir.join(contracts::LAUNCHER_CONFIG_JSON).is_file()
-                    && (dir.join(contracts::VODKA_EXE).is_file()
-                        || dir.join(contracts::VODKA_LAUNCHER_EXE).is_file())
-            }
-            Runner::LarpMoreBetter => larp_exe && settings_template,
-            Runner::LarpCity => larp_exe && !settings_template,
-        }
+        let marker = &self.descriptor().marker;
+        marker
+            .required
+            .iter()
+            .all(|path| join_segments(dir, path).is_file())
+            && (marker.any_of.is_empty()
+                || marker
+                    .any_of
+                    .iter()
+                    .any(|path| join_segments(dir, path).is_file()))
+            && marker
+                .forbidden
+                .iter()
+                .all(|path| !join_segments(dir, path).is_file())
     }
 
     /// The process ViceBench watches by default: the title's own
@@ -236,11 +384,7 @@ impl Runner {
     /// maps the title in-process, so there is no separate title
     /// process to watch).
     pub fn default_target_exe(self) -> &'static str {
-        match self {
-            Runner::Vodka => contracts::VODKA_TARGET_EXE,
-            Runner::LarpMoreBetter => contracts::LARP_EXE,
-            Runner::LarpCity => contracts::LARP_EXE,
-        }
+        self.descriptor().target_exe
     }
 
     /// The marker this layer appends to its window caption's live-stats
@@ -250,11 +394,7 @@ impl Runner {
     /// `Meter::frame` format); LARPCity writes `" | LarpCity <build> 87
     /// fps …"`, with a build token between the marker and the numbers.
     pub fn caption_marker(self) -> &'static str {
-        match self {
-            Runner::Vodka => contracts::LARP_CAPTION_MARKER,
-            Runner::LarpMoreBetter => contracts::LARP_CAPTION_MARKER,
-            Runner::LarpCity => contracts::LARPCITY_CAPTION_MARKER,
-        }
+        self.descriptor().caption_marker
     }
 
     /// Looks in a handful of places each layer is commonly dropped or
@@ -297,19 +437,11 @@ impl Runner {
     }
 
     fn local_appdata_folder_names(self) -> &'static [&'static str] {
-        match self {
-            Runner::Vodka => &[],
-            Runner::LarpMoreBetter => &[contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR],
-            Runner::LarpCity => &[contracts::LOCALAPPDATA_LARP_CITY_DIR],
-        }
+        self.descriptor().local_appdata_folders
     }
 
     fn install_folder_names(self) -> &'static [&'static str] {
-        match self {
-            Runner::Vodka => contracts::VODKA_INSTALL_FOLDERS,
-            Runner::LarpMoreBetter => contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
-            Runner::LarpCity => contracts::LARP_CITY_INSTALL_FOLDERS,
-        }
+        self.descriptor().install_folders
     }
 
     /// Resolves `settings.ini`'s path under this layer's install folder:
@@ -600,6 +732,23 @@ mod tests {
             Runner::LarpCity.caption_marker(),
             contracts::LARPCITY_CAPTION_MARKER
         );
+    }
+
+    /// The descriptor's slug is what the run-record CSV and the persisted
+    /// override map key off (via [`crate::registry_update::source_for`] and
+    /// friends) — it must never drift from what serde actually emits for
+    /// `Runner`, or a persisted key written under one would be unreadable
+    /// under the other.
+    #[test]
+    fn descriptor_ids_match_the_serde_wire_tokens() {
+        for runner in Runner::ALL {
+            // serde_json::to_string of a unit-variant enum yields a quoted
+            // JSON string (`"vodka"`); round-trip it back into a `String` to
+            // get the bare wire token to compare against the descriptor id.
+            let json = serde_json::to_string(&runner).unwrap();
+            let token: String = serde_json::from_str(&json).unwrap();
+            assert_eq!(token, runner.descriptor().id);
+        }
     }
 
     /// Every watched process name is a well-formed Windows executable name:

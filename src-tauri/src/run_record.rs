@@ -544,14 +544,13 @@ impl RunStore {
                     r.scene_starting_checkpoint.clone(),
                     r.scene_requires_mods.join("; "),
                     r.scene_macro_hash.clone(),
-                    // The serde wire token (Runner is `#[serde(rename_all =
-                    // "lowercase")`), so the CSV matches what run.json stores.
+                    // The descriptor's slug, which is the serde wire token
+                    // (Runner is `#[serde(rename_all = "lowercase")]`) and is
+                    // pinned against serde's real output by
+                    // `runner::tests::descriptor_ids_match_the_serde_wire_tokens`
+                    // — so the CSV matches what run.json stores.
                     r.runner
-                        .map(|x| match x {
-                            crate::runner::Runner::Vodka => "vodka",
-                            crate::runner::Runner::LarpMoreBetter => "larpmorebetter",
-                            crate::runner::Runner::LarpCity => "larpcity",
-                        })
+                        .map(|x| x.descriptor().id)
                         .unwrap_or_default()
                         .to_string(),
                     r.started_at.clone(),
