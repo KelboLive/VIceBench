@@ -5,6 +5,13 @@
 //! [`vicebench::commands`].
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![deny(clippy::unwrap_used)]
+// Same policy as the library crate (see `lib.rs`): a panic crashes the whole
+// app, so this binary must never `unwrap()` either — the library's crate-level
+// deny doesn't reach the bin target, so it's restated here. The one sanctioned
+// `expect()` below is `main()`'s terminal `.run()` result: there's nothing to
+// propagate a startup failure to, and the panic hook installed first records
+// it to the error log.
 
 use vicebench::{app, commands, telemetry};
 
