@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::runner::{Runner, contracts};
 
@@ -41,34 +41,41 @@ pub fn launch_command(
     root: &Path,
     data_root: Option<&Path>,
 ) -> Result<LaunchCommand> {
-    match runner {
-        Runner::Vodka => Ok(LaunchCommand {
-            program: root.join(contracts::VODKA_LAUNCHER_EXE),
-            args: vec![contracts::VODKA_LAUNCH_ARG.to_string()],
+    let spec = &runner.descriptor().launch;
+    match (spec.launcher, spec.script) {
+        (Some(launcher), None) => Ok(LaunchCommand {
+            program: root.join(launcher),
+            args: spec.launcher_args.iter().map(|a| a.to_string()).collect(),
             cwd: Some(root.to_path_buf()),
         }),
-        Runner::LarpMoreBetter => {
-            let extra = match data_root {
-                Some(data_root) => vec![
+        (None, Some(script)) => {
+            let extra = match (spec.data_root, data_root) {
+                (true, Some(data_root)) => vec![
                     contracts::DATA_ROOT_ARG.to_string(),
                     data_root.display().to_string(),
                 ],
-                None => Vec::new(),
+                _ => Vec::new(),
             };
-            Ok(powershell_launch(root, extra))
+            Ok(powershell_launch(root, script, extra))
         }
-        Runner::LarpCity => Ok(powershell_launch(root, Vec::new())),
+        _ => bail!(
+            "{} has neither a launcher executable nor a launch script",
+            runner.display_name()
+        ),
     }
 }
 
-fn powershell_launch(root: &Path, extra_args: Vec<String>) -> LaunchCommand {
-    let script = root.join(contracts::BIN_DIR).join(contracts::LAUNCH_SCRIPT);
+fn powershell_launch(root: &Path, script: &[&str], extra_args: Vec<String>) -> LaunchCommand {
+    let script_path = script.iter().fold(root.to_path_buf(), |mut path, segment| {
+        path.push(segment);
+        path
+    });
     let mut args = vec![
         "-NoProfile".to_string(),
         "-ExecutionPolicy".to_string(),
         "Bypass".to_string(),
         "-File".to_string(),
-        script.display().to_string(),
+        script_path.display().to_string(),
     ];
     args.extend(extra_args);
     LaunchCommand {
