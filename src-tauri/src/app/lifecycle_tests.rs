@@ -24,8 +24,8 @@
 
 #![allow(clippy::unwrap_used)]
 
-use super::tests::{checkpointed_epoch_app, epoch_app};
 use super::{ActiveRun, App};
+use super::{checkpointed_epoch_app, epoch_app};
 use crate::input_macro::{Macro, SceneState};
 use crate::metrics::Snapshot;
 use crate::run_record::RunStore;

@@ -5,12 +5,12 @@
 //! directly, bypassing the Tauri runtime, and assert the returned [`AppState`]
 //! actually reflects the mutation — not merely that the call returned `Ok`.
 //!
-//! The `App` is built hermetically (field-by-field, mirroring `app.rs`'s
-//! `epoch_app`) so no test pays for `App::new`'s startup side effects (config
-//! load, hardware/GPU probe, process enumeration) or reads a stale config from
-//! a real run. Commands that persist point the config at an isolated temp file
-//! (see [`crate::app_config::set_test_config_path`]) so nothing is written next
-//! to the test binary.
+//! The `App` is built hermetically from `app.rs`'s shared `epoch_app` test
+//! builder so no test pays for `App::new`'s startup side effects (config load,
+//! hardware/GPU probe, process enumeration) or reads a stale config from a real
+//! run. Commands that persist point the config at an isolated temp file (see
+//! [`crate::app_config::set_test_config_path`]) so nothing is written next to
+//! the test binary.
 
 #![allow(clippy::unwrap_used)]
 
@@ -18,68 +18,12 @@ use crate::app::App;
 use crate::commands::*;
 use std::sync::{Arc, Mutex};
 
-/// A hermetic `App` behind the shared-state mutex, built field-by-field so it
-/// skips `App::new`'s startup side effects. Mirrors `app.rs`'s `epoch_app`;
-/// both are compile-checked against `App`'s fields, so a field added or removed
-/// fails the build here rather than drifting silently.
+/// A hermetic `App` behind the shared-state mutex, built from `app.rs`'s
+/// shared `epoch_app` test builder so it skips `App::new`'s startup side
+/// effects. The builder is compile-checked against `App`'s fields, so a field
+/// added or removed fails the build rather than drifting silently.
 fn hermetic_app() -> Arc<Mutex<App>> {
-    let app = App {
-        config: crate::app_config::AppConfig::default(),
-        monitor: crate::metrics::Monitor::new("vicebench-test.exe", "test"),
-        input: crate::input_macro::Engine::new(),
-        hardware: crate::hardware::HardwareInfo {
-            cpu_name: String::new(),
-            logical_cores: 0,
-            physical_cores: 0,
-            ram_total_mb: 0.0,
-            os: String::new(),
-            gpu_name: String::new(),
-            gpu_vram_total_mb: 0.0,
-            tool_version: String::new(),
-        },
-        run_store: crate::run_record::RunStore::new(std::path::PathBuf::new()),
-        ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
-        watch_store: crate::watch::WatchStore::new(std::path::PathBuf::new()),
-        active_run: None,
-        pending_creator_run: None,
-        relaunch_transition_in_flight: false,
-        startup_swap_recovered: false,
-        last_finished_run: None,
-        active_ab: None,
-        scenes: Vec::new(),
-        selected_scene: None,
-        recording_name: String::new(),
-        pending_macro: None,
-        selected_template: None,
-        checkpoint_confirm_pending: false,
-        scene_state_auto_apply_result: None,
-        pending_checkpoint_apply: None,
-        checkpoint_gen: 0,
-        checkpoint_apply_in_flight: false,
-        checkpoint_apply_epoch: None,
-        checkpoint_settle_until: None,
-        suite_queue: std::collections::VecDeque::new(),
-        suite_active: false,
-        suite_total: 0,
-        ab_suite_test_id: None,
-        hud_enabled: false,
-        plugin_overlay_on: false,
-        plugin_install_in_flight: false,
-        build_label: String::new(),
-        driver_label: String::new(),
-        driver_label_is_manual: false,
-        history: std::sync::Arc::new(Vec::new()),
-        ab_tests: Vec::new(),
-        ab_tests_unreadable: 0,
-        watches: Vec::new(),
-        watches_unreadable: 0,
-        settings_values: crate::settings_ini::Values::new(),
-        settings_pending: crate::settings_ini::Values::new(),
-        settings_path: None,
-        game_scan: None,
-        message: None,
-    };
-    Arc::new(Mutex::new(app))
+    Arc::new(Mutex::new(crate::app::epoch_app()))
 }
 
 /// Point the config at an isolated temp file for commands that persist, so the

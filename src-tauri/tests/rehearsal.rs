@@ -121,6 +121,12 @@ fn fake_vodka_root(dir: &Path) -> PathBuf {
 /// and temp output/scenes dirs — the same shape `App::new` builds, minus the
 /// startup side effects (config load from disk, GPU probe) that would make
 /// the test depend on the machine it runs on.
+///
+/// This is the one `App` literal that can't reuse `app.rs`'s shared
+/// `epoch_app` builder: this file is an integration test (a separate crate),
+/// where `#[cfg(test)]` items don't exist. It stays field-by-field and is
+/// compile-checked against `App`, so a new field fails the build here rather
+/// than drifting silently.
 fn rehearsal_app(
     config: AppConfig,
     settings_values: settings_ini::Values,

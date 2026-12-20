@@ -1767,90 +1767,100 @@ impl App {
     }
 }
 
+/// A minimal `App` for exercising the checkpoint epoch counter without
+/// `App::new`'s startup side effects (config load, hardware probe). The
+/// input engine still spawns its listener thread — the only way to get an
+/// `Engine` — which is harmless in a test binary: it never records (the
+/// recording flag stays false) and dies with the process.
+///
+/// Shared test builder: `app::tests`, `app::lifecycle_tests`, and
+/// `commands::tests` all build their hermetic `App` from this one (and from
+/// `checkpointed_epoch_app` below), so a new `App` field is written in
+/// exactly one place. `tests/rehearsal.rs` can't reuse it — an integration
+/// test is a separate crate, where `#[cfg(test)]` items don't exist — so it
+/// keeps its own field-by-field literal (compile-checked against `App`
+/// either way).
+#[cfg(test)]
+pub(crate) fn epoch_app() -> App {
+    App {
+        config: AppConfig::default(),
+        monitor: crate::metrics::Monitor::new("vicebench-test.exe", "test"),
+        input: crate::input_macro::Engine::new(),
+        hardware: crate::hardware::HardwareInfo {
+            cpu_name: String::new(),
+            logical_cores: 0,
+            physical_cores: 0,
+            ram_total_mb: 0.0,
+            os: String::new(),
+            gpu_name: String::new(),
+            gpu_vram_total_mb: 0.0,
+            tool_version: String::new(),
+        },
+        run_store: crate::run_record::RunStore::new(std::path::PathBuf::new()),
+        ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
+        watch_store: crate::watch::WatchStore::new(std::path::PathBuf::new()),
+        active_run: None,
+        pending_creator_run: None,
+        relaunch_transition_in_flight: false,
+        startup_swap_recovered: false,
+        last_finished_run: None,
+        active_ab: None,
+        scenes: Vec::new(),
+        selected_scene: None,
+        recording_name: String::new(),
+        pending_macro: None,
+        selected_template: None,
+        checkpoint_confirm_pending: false,
+        scene_state_auto_apply_result: None,
+        pending_checkpoint_apply: None,
+        checkpoint_gen: 0,
+        checkpoint_apply_in_flight: false,
+        checkpoint_apply_epoch: None,
+        checkpoint_settle_until: None,
+        suite_queue: std::collections::VecDeque::new(),
+        suite_active: false,
+        suite_total: 0,
+        ab_suite_test_id: None,
+        hud_enabled: false,
+        plugin_overlay_on: false,
+        plugin_install_in_flight: false,
+        build_label: String::new(),
+        driver_label: String::new(),
+        driver_label_is_manual: false,
+        history: Arc::new(Vec::new()),
+        ab_tests: Vec::new(),
+        ab_tests_unreadable: 0,
+        watches: Vec::new(),
+        watches_unreadable: 0,
+        settings_values: crate::settings_ini::Values::new(),
+        settings_pending: crate::settings_ini::Values::new(),
+        settings_path: None,
+        game_scan: None,
+        message: None,
+    }
+}
+
+/// `epoch_app` with a selected scene carrying a captured starting state
+/// and a plugin folder configured — the minimum for `checkpoint_prepare`
+/// to have something to attempt.
+#[cfg(test)]
+pub(crate) fn checkpointed_epoch_app() -> App {
+    let mut app = epoch_app();
+    app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
+    let scene = crate::input_macro::Macro {
+        scene_state: Some(crate::input_macro::SceneState::default()),
+        ..Default::default()
+    };
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+    app
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::settings_apply;
-
-    /// A minimal `App` for exercising the checkpoint epoch counter without
-    /// `App::new`'s startup side effects (config load, hardware probe). The
-    /// input engine still spawns its listener thread — the only way to get an
-    /// `Engine` — which is harmless in a test binary: it never records (the
-    /// recording flag stays false) and dies with the process.
-    pub(super) fn epoch_app() -> App {
-        App {
-            config: AppConfig::default(),
-            monitor: crate::metrics::Monitor::new("vicebench-test.exe", "test"),
-            input: crate::input_macro::Engine::new(),
-            hardware: crate::hardware::HardwareInfo {
-                cpu_name: String::new(),
-                logical_cores: 0,
-                physical_cores: 0,
-                ram_total_mb: 0.0,
-                os: String::new(),
-                gpu_name: String::new(),
-                gpu_vram_total_mb: 0.0,
-                tool_version: String::new(),
-            },
-            run_store: crate::run_record::RunStore::new(std::path::PathBuf::new()),
-            ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
-            watch_store: crate::watch::WatchStore::new(std::path::PathBuf::new()),
-            active_run: None,
-            pending_creator_run: None,
-            relaunch_transition_in_flight: false,
-            startup_swap_recovered: false,
-            last_finished_run: None,
-            active_ab: None,
-            scenes: Vec::new(),
-            selected_scene: None,
-            recording_name: String::new(),
-            pending_macro: None,
-            selected_template: None,
-            checkpoint_confirm_pending: false,
-            scene_state_auto_apply_result: None,
-            pending_checkpoint_apply: None,
-            checkpoint_gen: 0,
-            checkpoint_apply_in_flight: false,
-            checkpoint_apply_epoch: None,
-            checkpoint_settle_until: None,
-            suite_queue: std::collections::VecDeque::new(),
-            suite_active: false,
-            suite_total: 0,
-            ab_suite_test_id: None,
-            hud_enabled: false,
-            plugin_overlay_on: false,
-            plugin_install_in_flight: false,
-            build_label: String::new(),
-            driver_label: String::new(),
-            driver_label_is_manual: false,
-            history: Arc::new(Vec::new()),
-            ab_tests: Vec::new(),
-            ab_tests_unreadable: 0,
-            watches: Vec::new(),
-            watches_unreadable: 0,
-            settings_values: crate::settings_ini::Values::new(),
-            settings_pending: crate::settings_ini::Values::new(),
-            settings_path: None,
-            game_scan: None,
-            message: None,
-        }
-    }
-
-    /// `epoch_app` with a selected scene carrying a captured starting state
-    /// and a plugin folder configured — the minimum for `checkpoint_prepare`
-    /// to have something to attempt.
-    pub(super) fn checkpointed_epoch_app() -> App {
-        let mut app = epoch_app();
-        app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
-        let scene = crate::input_macro::Macro {
-            scene_state: Some(crate::input_macro::SceneState::default()),
-            ..Default::default()
-        };
-        app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
-        app.selected_scene = Some(0);
-        app
-    }
 
     /// The happy path: with the epoch current, the outcome of the unlocked
     /// plugin round-trip is recorded for the confirm row — and a verified
