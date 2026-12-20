@@ -3,7 +3,8 @@
  *
  * Cards: hardware snapshot, runner pick, configurable paths, companion
  * plugins (auto-detect + one-click install), frame timing & hitches / run
- * defaults, then a save subbar. Everything except the runner pick is edited
+ * defaults, then a save subbar pinned to the bottom of the scrollport so it
+ * stays reachable on the long form. Everything except the runner pick is edited
  * in a LOCAL copy of `AppConfig` (Browse dialogs and inputs mutate the copy);
  * "Save App Settings" sends the whole copy in one `save_app_config` call,
  * which replicates the old `apply_and_save` sequence on the backend
@@ -1055,8 +1056,11 @@ export function AppSettings() {
         />
       </div>
 
-      {/* ── Save ─────────────────────────────────────────────────────── */}
-      <div className="subbar">
+      {/* ── Save ─────────────────────────────────────────────────────
+          `sticky` pins the bar to the bottom of <main>'s scrollport so
+          the button (and the Unsaved-changes pill) stays reachable while
+          the long form scrolls — see `.subbar.sticky` in globals.css. */}
+      <div className="subbar sticky">
         <span className="meta-fine">Stored in your VIceBench config — the next benchmark run picks changes up.</span>
         <span className="spacer" />
         {unsaved && <Pill tone="warn">Unsaved changes</Pill>}
