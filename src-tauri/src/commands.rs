@@ -41,6 +41,7 @@ mod misc;
 mod runs;
 mod scenes;
 mod settings;
+mod watch;
 
 pub use ab_test::*;
 pub use hardware::*;
@@ -48,6 +49,7 @@ pub use misc::*;
 pub use runs::*;
 pub use scenes::*;
 pub use settings::*;
+pub use watch::*;
 
 #[cfg(test)]
 mod tests;
@@ -95,6 +97,15 @@ pub struct AppState {
     /// everything readable loaded. The frontend shows a warning instead of
     /// the list silently coming back shorter than it should.
     pub ab_tests_unreadable: usize,
+    /// Every persisted regression watch, newest first (see [`crate::watch`]).
+    pub watches: Vec<crate::watch::Watch>,
+    /// How many watch folders exist with a `watch.json` that couldn't be read
+    /// or parsed — mirrors `ab_tests_unreadable`.
+    pub watches_unreadable: usize,
+    /// The drift verdict for every watch, computed fresh from the history on
+    /// each snapshot (history changes every run; the verdict is pure
+    /// in-memory math, so it's always current).
+    pub drift: Vec<crate::watch::DriftVerdict>,
     /// The session + arm runs started from now on are tagged with, if any —
     /// the Dashboard shows it and the verdict card aggregates under it.
     pub active_ab: Option<ActiveAb>,
@@ -472,6 +483,18 @@ fn snapshot(app: &App) -> AppState {
     let ab_tests = app.ab_tests.clone();
     let ab_tests_unreadable = app.ab_tests_unreadable;
 
+    // Same caching for the watches. The drift verdict is NOT cached: it's
+    // pure in-memory math over the history (which changes every run) and the
+    // watch list, so computing it fresh here keeps it always current without
+    // any disk I/O.
+    let watches = app.watches.clone();
+    let watches_unreadable = app.watches_unreadable;
+    let drift = app
+        .watches
+        .iter()
+        .map(|w| crate::watch::compute_drift(w, &app.history))
+        .collect();
+
     AppState {
         config: app.config.clone(),
         hardware: app.hardware.clone(),
@@ -489,6 +512,9 @@ fn snapshot(app: &App) -> AppState {
         history: app.history.clone(),
         ab_tests,
         ab_tests_unreadable,
+        watches,
+        watches_unreadable,
+        drift,
         active_ab: app.active_ab.clone(),
         settings,
         onboarding: app.onboarding_visible().then(|| OnboardingState {

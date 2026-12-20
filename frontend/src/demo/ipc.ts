@@ -17,6 +17,7 @@ import type {
   Snapshot,
   Telemetry,
   Toast,
+  Watch,
 } from '../lib/api';
 import { computeVerdict } from '../lib/verdict';
 import { BATCH_MS } from './constants';
@@ -35,7 +36,7 @@ import {
   defaultSceneState,
 } from './data';
 import { history, setHistory } from './history';
-import { isValidAbId, makeAbId, toLocalRfc3339 } from './runid';
+import { isValidAbId, makeAbId, makeWatchId, toLocalRfc3339 } from './runid';
 import { clamp, round1 } from './rng';
 import { advanceSamples, runStatusOf, sim, startRun } from './sim';
 import {
@@ -785,6 +786,50 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         throw new Error(`A/B session ${testId} doesn't exist.`);
       }
       return computeVerdict(test, history.map((e) => e.record));
+    }
+
+    // ── Regression watch ───────────────────────────────────────────────
+    case 'set_baseline': {
+      const runId = typeof args.runId === 'string' ? args.runId : '';
+      // The cached history is the authoritative run set (same lookup the
+      // backend uses) — stamping the watch from the record itself keeps it
+      // data-honest even if the scene is re-recorded later.
+      const record = history.find((e) => e.record.id === runId)?.record;
+      if (record === undefined) {
+        throw new Error(`Run ${runId} doesn't exist — pick a saved run to pin.`);
+      }
+      const noteRaw = typeof args.note === 'string' ? args.note.trim() : '';
+      const watch: Watch = {
+        id: makeWatchId(record.scene_name, new Date()),
+        scene_name: record.scene_name,
+        scene_macro_hash: record.scene_macro_hash,
+        baseline_run_id: record.id,
+        created_at: toLocalRfc3339(new Date()),
+        note: noteRaw === '' ? null : noteRaw,
+      };
+      // One watch per scene: drop any existing watch pinning this exact scene
+      // (name + hash) first, so the store never holds two watches for the
+      // same scene. A different scene (or a re-recorded scene with a different
+      // hash) keeps its own watch.
+      demo.watches = demo.watches.filter(
+        (w) => w.scene_name !== watch.scene_name || w.scene_macro_hash !== watch.scene_macro_hash,
+      );
+      demo.watches.unshift(watch);
+      // Cap like `abTests` — an unbounded demo watch list could otherwise grow
+      // forever.
+      if (demo.watches.length > 8) demo.watches.pop();
+      notify(
+        `Baseline pinned — "${watch.scene_name}" is now watched against run ${watch.baseline_run_id}.`,
+        'Info',
+      );
+      return buildState();
+    }
+    case 'delete_baseline': {
+      const id = typeof args.id === 'string' ? args.id : '';
+      demo.watches = demo.watches.filter((w) => w.id !== id);
+      // Runs stay untouched — only the watch (and its verdict) goes away.
+      notify(`Deleted watch ${id}.`, 'Info');
+      return buildState();
     }
 
     // ── Game settings ──────────────────────────────────────────────────

@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 68 #[tauri::command]s in
+ * Scraped from the 70 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -134,6 +134,9 @@ export interface AppState {
   history: RunRecord[];
   ab_tests: AbTest[];
   ab_tests_unreadable: number;
+  watches: Watch[];
+  watches_unreadable: number;
+  drift: DriftVerdict[];
   active_ab: ActiveAb | null;
   settings: SettingsState;
   onboarding: OnboardingState | null;
@@ -220,6 +223,23 @@ export interface CreatorSettings {
   values: Record<string, string>;
   registry: RegistrySource;
   captured_at: string;
+}
+
+export type DriftCall = 'BaselineMissing' | 'NoComparison' | 'InsufficientData' | 'WithinNoise' | 'LikelyReal';
+
+export interface DriftVerdict {
+  watch_id: string;
+  scene_name: string;
+  scene_macro_hash: string;
+  baseline_run_id: string;
+  baseline_avg_fps: number;
+  comparison_run_count: number;
+  comparison_avg_fps_median: number;
+  avg_fps_delta: number;
+  avg_fps_delta_pct: number;
+  noise_band: number;
+  call: DriftCall;
+  summary: string;
 }
 
 export interface EffectiveSettings {
@@ -513,6 +533,15 @@ export interface Toast {
 
 export type VerdictCall = 'Control' | 'LikelyReal' | 'WithinNoise' | 'InsufficientData';
 
+export interface Watch {
+  id: string;
+  scene_name: string;
+  scene_macro_hash: string;
+  baseline_run_id: string;
+  created_at: string;
+  note: string | null;
+}
+
 export interface WhenRow {
   kind: 'now' | 'reset' | 'start';
   reason: string | null;
@@ -589,4 +618,6 @@ export const api = {
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
   discardRegistryUpdate: () => invoke<AppState>('discard_registry_update'),
   registryUpdateStatus: () => invoke<RegistryUpdateStatus>('registry_update_status'),
+  setBaseline: (runId: string, note: string | null) => invoke<AppState>('set_baseline', { runId, note }),
+  deleteBaseline: (id: string) => invoke<AppState>('delete_baseline', { id }),
 };

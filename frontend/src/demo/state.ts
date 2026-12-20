@@ -17,7 +17,9 @@ import type {
   RecordingStatus,
   SuiteStatus,
   Toast,
+  Watch,
 } from '../lib/api';
+import { computeDrift } from '../lib/drift';
 import { computeVerdict } from '../lib/verdict';
 import { IDLE_GAP_MS, TAIL_LEN } from './constants';
 import { CONFIG, HARDWARE, RUNNER_INFO, SCENES, SETTINGS_STATE, TEMPLATES } from './data';
@@ -123,6 +125,8 @@ interface DemoState {
   abTests: AbTest[];
   /** The session + arm runs started from now on are tagged with, if any. */
   activeAb: ActiveAb | null;
+  /** Every persisted regression watch, newest first (mirror `App::watch_store`). */
+  watches: Watch[];
   /** The applied runtime registry override (mirror of the backend's persisted
    * override store); null = the vendored registry is in effect. */
   registryOverride: DemoRegistryOverride | null;
@@ -155,6 +159,7 @@ export const demo: DemoState = {
   playing: false,
   abTests: [],
   activeAb: null,
+  watches: [],
   registryOverride: null,
   pendingCheck: null,
 };
@@ -354,6 +359,13 @@ export function buildState(): AppState {
     // The demo has no real ab.json persistence to fail reading, so there's
     // never an unreadable entry to report.
     ab_tests_unreadable: 0,
+    // The demo has no real watch.json persistence to fail reading, so there's
+    // never an unreadable entry to report.
+    watches: demo.watches,
+    watches_unreadable: 0,
+    // Drift is computed fresh from the watch list + history every snapshot,
+    // like the backend's snapshot() — no separate cache to keep in sync.
+    drift: demo.watches.map((w) => computeDrift(w, history.map((e) => e.record))),
     active_ab: demo.activeAb,
     settings: SETTINGS_STATE,
     onboarding: onboardingState(),

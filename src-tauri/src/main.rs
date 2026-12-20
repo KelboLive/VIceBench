@@ -72,6 +72,8 @@ fn main() {
             commands::clear_active_ab,
             commands::ab_verdict,
             commands::run_ab_session,
+            commands::set_baseline,
+            commands::delete_baseline,
             commands::save_settings,
             commands::set_setting_pending,
             commands::clear_settings_pending,

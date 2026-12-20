@@ -296,8 +296,9 @@ pub(crate) fn settings_diff(a: &Values, b: &Values, ignore: Option<&str>) -> Vec
 /// Minimum runs per arm before the verdict will make a call, regardless of
 /// the session's `repetitions`: a Bessel-corrected std dev from fewer than
 /// three runs is too noisy to justify a LikelyReal/WithinNoise call, and a
-/// single run has no band at all.
-const MIN_RUNS_PER_ARM: usize = 3;
+/// single run has no band at all. `pub(crate)` so the regression watch
+/// ([`crate::watch`]) gates its drift call on the same minimum.
+pub(crate) const MIN_RUNS_PER_ARM: usize = 3;
 
 /// Combined run-to-run noise band for a delta: the two arms' avg-FPS std
 /// devs combined in quadrature — the std dev of the difference of two
@@ -305,7 +306,9 @@ const MIN_RUNS_PER_ARM: usize = 3;
 /// conservative at small sample sizes. Unlike a min–max range (which grows
 /// ~σ√(2 ln n) as runs accumulate), this is a consistent estimate of the
 /// noise, so the verdict doesn't drift backwards as data piles up.
-fn noise_band(a_std: f64, b_std: f64) -> f64 {
+/// `pub(crate)` so the regression watch ([`crate::watch`]) bands its drift
+/// verdict with the exact same shape instead of a second copy of the formula.
+pub(crate) fn noise_band(a_std: f64, b_std: f64) -> f64 {
     (a_std * a_std + b_std * b_std).sqrt()
 }
 

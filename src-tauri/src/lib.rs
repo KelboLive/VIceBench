@@ -42,6 +42,7 @@ pub mod telemetry;
 pub mod vehicle_catalog;
 pub mod vendor;
 pub mod vicehook_plugin;
+pub mod watch;
 pub mod weapon_catalog;
 pub mod window_util;
 pub mod wmi;

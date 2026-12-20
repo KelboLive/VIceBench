@@ -50,6 +50,11 @@ export function makeAbId(sceneName: string, at: Date): string {
   return buildRunId(runStamp(at), runIdSlug(sceneName));
 }
 
+/** `watch::make_watch_id` — same shape again: timestamp + slug. */
+export function makeWatchId(sceneName: string, at: Date): string {
+  return buildRunId(runStamp(at), runIdSlug(sceneName));
+}
+
 /** `run_record::validate_run_id` — the same id rules the backend enforces. */
 export function isValidAbId(id: string): boolean {
   if (id === '' || id === '.' || id.includes('..')) return false;

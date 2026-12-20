@@ -32,6 +32,7 @@ import type {
   ChoiceRow,
   CreatorRunPhase,
   CreatorSettings,
+  DriftVerdict,
   EffectiveSettings,
   FrameSourceKind,
   HardwareInfo,
@@ -64,6 +65,7 @@ import type {
   Telemetry,
   TemplateRow,
   Toast,
+  Watch,
   WhenRow,
 } from '../lib/api';
 
@@ -267,6 +269,30 @@ const abTestShape: AbTest = {
 
 const activeAbShape: ActiveAb = { test_id: '', arm_id: '' };
 
+const watchShape: Watch = {
+  id: '',
+  scene_name: '',
+  scene_macro_hash: '',
+  baseline_run_id: '',
+  created_at: '',
+  note: null,
+};
+
+const driftVerdictShape: DriftVerdict = {
+  watch_id: '',
+  scene_name: '',
+  scene_macro_hash: '',
+  baseline_run_id: '',
+  baseline_avg_fps: 0,
+  comparison_run_count: 0,
+  comparison_avg_fps_median: 0,
+  avg_fps_delta: 0,
+  avg_fps_delta_pct: 0,
+  noise_band: 0,
+  call: 'NoComparison',
+  summary: '',
+};
+
 const sceneStateShape: SceneState = {
   x: 0,
   y: 0,
@@ -434,6 +460,9 @@ const appStateShape: AppState = {
   history: [runRecordShape],
   ab_tests: [abTestShape],
   ab_tests_unreadable: 0,
+  watches: [watchShape],
+  watches_unreadable: 0,
+  drift: [driftVerdictShape],
   active_ab: activeAbShape,
   settings: settingsStateShape,
   onboarding: onboardingStateShape,

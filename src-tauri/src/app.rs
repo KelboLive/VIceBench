@@ -22,7 +22,9 @@ use crate::{
     presentmon,
     run_record::{self, EffectiveSettings, RunRecord, RunStore, Stats},
     runner::Runner,
-    settings_ini, wmi,
+    settings_ini,
+    watch::{Watch, WatchStore},
+    wmi,
 };
 
 mod checkpoint;
@@ -279,6 +281,9 @@ pub struct App {
     /// Persisted A/B sessions (see [`crate::ab_test`]), kept in an
     /// `ab-tests` folder inside the output dir — runs stay untouched by it.
     pub ab_store: AbTestStore,
+    /// Persisted regression watches (see [`crate::watch`]), kept in a
+    /// `watches` folder inside the output dir — runs stay untouched by it.
+    pub watch_store: WatchStore,
 
     pub active_run: Option<ActiveRun>,
     /// A creator-settings relaunch in flight (see [`PendingCreatorRun`]): the
@@ -433,6 +438,16 @@ pub struct App {
     /// at the last refresh — mirrors `ab_tests`.
     pub ab_tests_unreadable: usize,
 
+    /// Cached copy of every persisted regression watch, newest first —
+    /// mirrors `ab_tests`: read from disk once at startup and refreshed
+    /// explicitly by [`Self::refresh_watches`] after a save or delete,
+    /// instead of `commands::snapshot` re-reading the whole `watches`
+    /// folder on *every* command dispatch.
+    pub watches: Vec<Watch>,
+    /// How many watch folders had an unreadable/unparseable `watch.json`
+    /// at the last refresh — mirrors `watches`.
+    pub watches_unreadable: usize,
+
     pub settings_values: settings_ini::Values,
     pub settings_pending: settings_ini::Values,
     pub settings_path: Option<PathBuf>,
@@ -520,6 +535,7 @@ impl App {
 
         let run_store = RunStore::new(config.output_dir_abs());
         let ab_store = AbTestStore::new(config.output_dir_abs().join("ab-tests"));
+        let watch_store = WatchStore::new(config.output_dir_abs().join("watches"));
         let (history_list, history_failed) = run_store.list_with_failures();
         let history = Arc::new(history_list);
         if history_failed > 0 {
@@ -531,6 +547,12 @@ impl App {
         if ab_tests_unreadable > 0 {
             startup_warnings.push(format!(
                 "{ab_tests_unreadable} saved A/B session(s) couldn't be read (a corrupt ab.json) and are missing."
+            ));
+        }
+        let (watches, watches_unreadable) = watch_store.list_with_failures();
+        if watches_unreadable > 0 {
+            startup_warnings.push(format!(
+                "{watches_unreadable} saved watch(es) couldn't be read (a corrupt watch.json) and are missing."
             ));
         }
         let scenes = input_macro::Macro::list(&config.scenes_dir_abs());
@@ -558,6 +580,7 @@ impl App {
             hardware,
             run_store,
             ab_store,
+            watch_store,
             active_run: None,
             pending_creator_run: None,
             relaunch_transition_in_flight: false,
@@ -589,6 +612,8 @@ impl App {
             history,
             ab_tests,
             ab_tests_unreadable,
+            watches,
+            watches_unreadable,
             settings_values: settings_values.clone(),
             settings_pending: settings_values,
             settings_path,
@@ -666,6 +691,16 @@ impl App {
         let (tests, failed) = self.ab_store.list_with_failures();
         self.ab_tests = tests;
         self.ab_tests_unreadable = failed;
+    }
+
+    /// Re-reads the `watches` folder and replaces the cached `watches`/
+    /// `watches_unreadable` — call after anything that adds or removes a
+    /// watch (`set_baseline_inner`, `delete_baseline_inner`). Nothing else
+    /// changes the on-disk set, so no other command needs to call this.
+    pub fn refresh_watches(&mut self) {
+        let (watches, failed) = self.watch_store.list_with_failures();
+        self.watches = watches;
+        self.watches_unreadable = failed;
     }
 
     /// Publish a history snapshot that was read from disk. Split out of
@@ -1734,6 +1769,7 @@ mod tests {
             },
             run_store: crate::run_record::RunStore::new(std::path::PathBuf::new()),
             ab_store: crate::ab_test::AbTestStore::new(std::path::PathBuf::new()),
+            watch_store: crate::watch::WatchStore::new(std::path::PathBuf::new()),
             active_run: None,
             pending_creator_run: None,
             relaunch_transition_in_flight: false,
@@ -1765,6 +1801,8 @@ mod tests {
             history: Arc::new(Vec::new()),
             ab_tests: Vec::new(),
             ab_tests_unreadable: 0,
+            watches: Vec::new(),
+            watches_unreadable: 0,
             settings_values: crate::settings_ini::Values::new(),
             settings_pending: crate::settings_ini::Values::new(),
             settings_path: None,
@@ -3430,6 +3468,39 @@ mod tests {
         }
     }
 
+    fn wire_watch() -> crate::watch::Watch {
+        crate::watch::Watch {
+            id: "2026-12-18_093000_mayhem".to_string(),
+            scene_name: "Mayhem".to_string(),
+            scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
+                .to_string(),
+            baseline_run_id: "2026-12-17_140512_mayhem".to_string(),
+            created_at: "2026-12-18T09:30:00+01:00".to_string(),
+            note: Some("after driver 581.29".to_string()),
+        }
+    }
+
+    /// The drift verdict for [`wire_watch`]: its baseline run is the only run
+    /// of that scene in the history, so there's nothing to compare against yet.
+    fn wire_drift_verdict() -> crate::watch::DriftVerdict {
+        crate::watch::DriftVerdict {
+            watch_id: "2026-12-18_093000_mayhem".to_string(),
+            scene_name: "Mayhem".to_string(),
+            scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
+                .to_string(),
+            baseline_run_id: "2026-12-17_140512_mayhem".to_string(),
+            baseline_avg_fps: 87.5,
+            comparison_run_count: 0,
+            comparison_avg_fps_median: 0.0,
+            avg_fps_delta: 0.0,
+            avg_fps_delta_pct: 0.0,
+            noise_band: 0.0,
+            call: crate::watch::DriftCall::NoComparison,
+            summary: "No runs of \"Mayhem\" recorded since the baseline — nothing to compare yet."
+                .to_string(),
+        }
+    }
+
     fn wire_onboarding() -> crate::telemetry::OnboardingState {
         crate::telemetry::OnboardingState {
             steps: vec![
@@ -3475,6 +3546,9 @@ mod tests {
             history: Arc::new(Vec::new()),
             ab_tests: Vec::new(),
             ab_tests_unreadable: 0,
+            watches: Vec::new(),
+            watches_unreadable: 0,
+            drift: Vec::new(),
             active_ab: None,
             settings: crate::commands::SettingsState {
                 path: None,
@@ -3543,6 +3617,9 @@ mod tests {
             history: Arc::new(vec![wire_run_record(false)]),
             ab_tests: Vec::new(),
             ab_tests_unreadable: 0,
+            watches: Vec::new(),
+            watches_unreadable: 0,
+            drift: Vec::new(),
             active_ab: None,
             settings: crate::commands::SettingsState {
                 path: Some("C:\\Games\\VODKA\\settings.ini".to_string()),
@@ -3631,6 +3708,9 @@ mod tests {
                 wire_ab_test(crate::ab_test::AbAxis::Custom, None),
             ],
             ab_tests_unreadable: 0,
+            watches: vec![wire_watch()],
+            watches_unreadable: 0,
+            drift: vec![wire_drift_verdict()],
             active_ab: Some(crate::ab_test::ActiveAb {
                 test_id: "2026-12-17_140512_build-compare".to_string(),
                 arm_id: "build-b".to_string(),

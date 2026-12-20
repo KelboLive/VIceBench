@@ -951,6 +951,79 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
   });
 });
 
+describe('demo handler guards — regression watch (commands.rs parity)', () => {
+  /** The seeded history's newest run (scene 0, 1 h ago). */
+  async function newestRunId(): Promise<string> {
+    const state = await invoke()('get_state');
+    return state.history[0].id;
+  }
+
+  it('set_baseline refuses an unknown run with the backend Err', async () => {
+    // Backend: `guard.history.iter().find(...)` — a missing run is an Err
+    // with the same text. The demo throws the identical message.
+    await expect(invoke()('set_baseline', { runId: 'no-such-run', note: null })).rejects.toThrow(
+      "Run no-such-run doesn't exist — pick a saved run to pin.",
+    );
+    const after = await invoke()('get_state');
+    expect(after.watches.length).toBe(0);
+  });
+
+  it('set_baseline stamps the scene from the record, trims the note, and notifies', async () => {
+    const runId = await newestRunId();
+    const state = await invoke()('set_baseline', { runId, note: '  after driver 566.36  ' });
+    const watch = state.watches[0];
+    expect(watch.baseline_run_id).toBe(runId);
+    expect(watch.scene_name).toBe('Downtown Drive');
+    expect(watch.scene_macro_hash).toBe('9f2c7ab1d3e54068a1c9de7f0b2a4c6d');
+    expect(watch.note).toBe('after driver 566.36');
+    expect(state.message?.text).toBe(
+      `Baseline pinned — "${watch.scene_name}" is now watched against run ${runId}.`,
+    );
+    expect(state.message?.kind).toBe('Info');
+    // The drift verdict rides the snapshot: the seeded history holds two more
+    // runs of the same scene, so the verdict has data but not enough for a
+    // call yet (the 3-run floor).
+    const drift = state.drift.find((d) => d.watch_id === watch.id);
+    expect(drift?.call).toBe('InsufficientData');
+    expect(drift?.baseline_avg_fps).toBeGreaterThan(0);
+    expect(drift?.comparison_run_count).toBe(2);
+
+    // Clean up: demo state is shared across tests.
+    const deleted = await invoke()('delete_baseline', { id: watch.id });
+    expect(deleted.watches.length).toBe(0);
+  });
+
+  it('set_baseline replaces an existing watch for the same scene (one watch per scene)', async () => {
+    const runId = await newestRunId();
+    await invoke()('set_baseline', { runId, note: 'first pin' });
+    // Re-pin the same scene: the old watch is replaced, not stacked. KNOWN
+    // DIVERGENCE (id): the id is a timestamp + slug (same shape as a run id),
+    // so two pins of the same scene within the same second collide — the
+    // backend's `make_watch_id` has the identical property. What's pinned here
+    // is the replacement itself: one watch, the new note.
+    const second = await invoke()('set_baseline', { runId, note: 'second pin' });
+    expect(second.watches.length).toBe(1);
+    expect(second.watches[0].note).toBe('second pin');
+    expect(second.watches[0].baseline_run_id).toBe(runId);
+
+    // Clean up.
+    await invoke()('delete_baseline', { id: second.watches[0].id });
+  });
+
+  it('delete_baseline removes the watch and leaves runs untouched', async () => {
+    const runId = await newestRunId();
+    const pinned = await invoke()('set_baseline', { runId, note: null });
+    const watchId = pinned.watches[0].id;
+    const deleted = await invoke()('delete_baseline', { id: watchId });
+    expect(deleted.watches.length).toBe(0);
+    expect(deleted.drift.length).toBe(0);
+    // Runs stay untouched — only the watch (and its verdict) goes away.
+    expect(deleted.history.length).toBe(pinned.history.length);
+    expect(deleted.message?.text).toBe(`Deleted watch ${watchId}.`);
+    expect(deleted.message?.kind).toBe('Info');
+  });
+});
+
 describe('demo unmatched commands — inert passthroughs are explicit, unknown commands throw', () => {
   it('plugin:opener|open_url resolves to AppState and changes nothing', async () => {
     // DonateLink.tsx (the donate button) fires openUrl(...) fire-and-forget.
