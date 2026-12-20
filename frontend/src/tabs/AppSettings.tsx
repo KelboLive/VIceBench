@@ -11,16 +11,20 @@
  * - `appsettings/rows.tsx`         — the `.kv` row primitives (path / number / text)
  * - `appsettings/meta.ts`          — the static label/blurbs tables
  *
- * Cards: hardware snapshot, runner pick, configurable paths, companion
- * plugins (auto-detect + one-click install), frame timing & hitches / run
- * defaults, then a save subbar that only appears once the draft differs from
- * the saved config, pinned to the bottom of the scrollport so it stays
- * reachable on the long form. Everything except the runner pick is edited
- * in a LOCAL copy of `AppConfig` (Browse dialogs and inputs mutate the copy);
- * "Save App Settings" sends the whole copy in one `save_app_config` call,
- * which replicates the old `apply_and_save` sequence on the backend
- * (re-resolve the layer, persist, re-probe, reload settings.ini, notify).
- * The runner pick is the one field applied immediately via `set_runner_pick`.
+ * Cards, daily-use first: hardware snapshot, runner pick, configurable paths
+ * (layer folders + plugin dirs; the rest collapses under "Advanced paths"),
+ * companion plugins (auto-detect + one-click install), run defaults (duration,
+ * looping, checkpoint gate, recording hotkey), then the HUD overlay. The
+ * frame-timing & hitches panel is collapsed by default — measurement tuning
+ * set once — followed by the contract-drift diagnostic and the error log.
+ * Then a save subbar that only appears once the draft differs from the saved
+ * config, pinned to the bottom of the scrollport so it stays reachable on the
+ * long form. Everything except the runner pick is edited in a LOCAL copy of
+ * `AppConfig` (Browse dialogs and inputs mutate the copy); "Save App Settings"
+ * sends the whole copy in one `save_app_config` call, which replicates the old
+ * `apply_and_save` sequence on the backend (re-resolve the layer, persist,
+ * re-probe, reload settings.ini, notify). The runner pick is the one field
+ * applied immediately via `set_runner_pick`.
  *
  * The companion-plugins card is the one card that isn't part of the draft:
  * `plugin_status` is local-only (refreshed on mount and after each install),
@@ -50,7 +54,7 @@ import type { DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
 import { ContractCard, ErrorLogCard, HardwareCard, PathsCard, RunnerCard } from './appsettings/setup-cards';
-import { FrameTimingCard, HudCard, PluginsCard } from './appsettings/behavior-cards';
+import { FrameTimingCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
 
 export function AppSettings() {
   const { state, applyState, pushToast, focus, clearFocus } = useStore();
@@ -450,8 +454,6 @@ export function AppSettings() {
         onPick={runner => void run(() => api.setRunnerPick(runner))}
       />
       <PathsCard draft={draft} patch={patch} pickFolderInto={pickFolderInto} pickFileInto={pickFileInto} />
-      <ContractCard report={contractReport} busy={busy} onRecheck={refreshContractReport} />
-      <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
       <PluginsCard
         pluginStatus={pluginStatus}
         keroseneStatus={keroseneStatus}
@@ -462,8 +464,17 @@ export function AppSettings() {
         onInstallAll={() => void installAllPlugins()}
         onInstallKerosene={() => void installKerosene()}
       />
-      <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} adapterOptions={adapterOptions} />
+      <RunDefaultsCard draft={draft} patch={patch} />
       <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
+
+      {/* ── Advanced: measurement tuning ─────────────────────────────── */}
+      {/* Collapsed by default — set once, rarely revisited; the Dashboard
+          metabar shows which frame source is in effect. */}
+      <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} adapterOptions={adapterOptions} />
+
+      {/* ── Diagnostics & support ────────────────────────────────────── */}
+      <ContractCard report={contractReport} busy={busy} onRecheck={refreshContractReport} />
+      <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
 
       {/* ── Save ─────────────────────────────────────────────────────
           Only rendered while the draft differs from the saved config

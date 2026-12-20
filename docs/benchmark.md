@@ -152,7 +152,8 @@ captured.
 ### Frame-time source
 
 Two options, selected in **App settings → Frame timing & hitches** (the
-PresentMon exe and command template themselves live under Paths):
+PresentMon exe and command template themselves live under Paths →
+**Advanced paths**):
 
 - **Window caption (default, zero setup)** — the layer already appends
   `fps`/`ms-per-frame` to its own window title several times a second;

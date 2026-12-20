@@ -212,6 +212,37 @@ describe('AppSettings paths card', () => {
   });
 });
 
+describe('AppSettings daily/advanced split', () => {
+  it('keeps the daily path rows visible and collapses the rest under "Advanced paths"', async () => {
+    await renderAppSettings();
+    // The daily rows render outside the disclosure, so they're always reachable.
+    expect(kvRow('VODKA folder')).not.toBeNull();
+    expect(kvRow('Kerosene addon dir')).not.toBeNull();
+    const head = screen.getByRole('button', { name: 'Advanced paths' });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('splits the daily run knobs into their own "Run defaults" card', async () => {
+    await renderAppSettings();
+    expect(screen.getByText('Run defaults')).toBeInTheDocument();
+    // Duration, looping, the checkpoint gate and the hotkey live in the daily card.
+    expect(kvRow('Benchmark duration')).not.toBeNull();
+    expect(kvRow('Loop the scene to fill the duration')).not.toBeNull();
+    expect(kvRow('Auto-confirm checkpoint')).not.toBeNull();
+    expect(kvRow('Recording hotkey')).not.toBeNull();
+  });
+
+  it('collapses the frame-timing tuning panel until opened', async () => {
+    await renderAppSettings();
+    const head = screen.getByRole('button', { name: 'Frame timing & hitches' });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
 describe('AppSettings frame source', () => {
   it('mirrors the draft and clears the exe when Window caption is picked', async () => {
     await renderAppSettings({

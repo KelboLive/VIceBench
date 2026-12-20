@@ -8,7 +8,7 @@
  * needs as props and renders the same markup the monolith produced, so the DOM
  * (and the `.kv` rows the tests query) is unchanged.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type {
   AppConfig,
   CompanionPluginStatus,
@@ -168,57 +168,22 @@ export function PluginsCard(props: {
   );
 }
 
-/** The frame-timing & run-defaults card: hitch thresholds, durations, the
- * frame-source picker, the VRAM adapter pick and the recording hotkey. */
-export function FrameTimingCard(props: {
+/** The run-defaults card: the knobs that change what a run DOES day to day —
+ * duration, looping, the checkpoint gate and the recording hotkey. Split out
+ * of the old frame-timing grab-bag so daily use stays a short card and the
+ * tuning knobs live under "Frame timing & hitches". */
+export function RunDefaultsCard(props: {
   draft: AppConfig;
   patch: (partial: Partial<AppConfig>) => void;
-  frameSource: FrameSourceKind;
-  adapterOptions: DDOption[];
 }): ReactElement {
-  const { draft, patch, frameSource, adapterOptions } = props;
+  const { draft, patch } = props;
   return (
     <div className="card">
-      <h3>Frame timing &amp; hitches</h3>
-      <div className="kv">
-        <span className="key">Frame source</span>
-        <span className="val">
-          <Dropdown
-            value={frameSource}
-            options={[
-              { value: 'PresentMon', label: 'PresentMon (per-present)' },
-              { value: 'WindowCaption', label: 'Window caption (coarse)' },
-            ]}
-            ariaLabel="Frame source"
-            onChange={v => {
-              if (v === 'WindowCaption') patch({ presentmon_exe: null });
-            }}
-          />
-        </span>
-        <span className="about">
-          How frame times are captured. PresentMon needs its executable set in Paths; without it, the window caption is used.
-        </span>
-      </div>
-      <NumberRow
-        label="Hitch multiplier"
-        about="A frame this many times the rolling median frame time counts as a hitch."
-        value={draft.hitch_multiplier}
-        min={1.1}
-        max={10}
-        step={0.1}
-        suffix="× Median"
-        onInput={v => patch({ hitch_multiplier: v })}
-      />
-      <NumberRow
-        label="Hitch floor"
-        about="A frame is never called a hitch if it's faster than this, however it compares to recent frames."
-        value={draft.hitch_floor_ms}
-        min={1}
-        max={200}
-        step={0.5}
-        suffix="ms"
-        onInput={v => patch({ hitch_floor_ms: v })}
-      />
+      <h3>Run defaults</h3>
+      <p className="desc" style={{ marginBottom: 10 }}>
+        How every run behaves by default. The Dashboard can override the
+        duration per run; the rest applies to all runs.
+      </p>
       <NumberRow
         label="Benchmark duration"
         about="How long a run lasts by default (also editable per run on the Dashboard)."
@@ -228,52 +193,6 @@ export function FrameTimingCard(props: {
         step={1}
         suffix="min"
         onInput={v => patch({ benchmark_duration_s: v * 60 })}
-      />
-      <NumberRow
-        label="Pre-roll"
-        about="Pause after Start benchmark, before the recorded scene begins replaying — time to let 'coming soon' load."
-        value={draft.pre_roll_s}
-        min={0}
-        max={30}
-        step={0.5}
-        suffix="s"
-        onInput={v => patch({ pre_roll_s: v })}
-      />
-      <NumberRow
-        label="Checkpoint settle"
-        about="After a checkpoint's starting state is applied automatically, wait this long before the measured run starts on its own — lets the world stream in around the teleport so it isn't scored. 0 starts right away."
-        value={draft.checkpoint_settle_s}
-        min={0}
-        max={60}
-        step={0.5}
-        suffix="s"
-        onInput={v => patch({ checkpoint_settle_s: v })}
-      />
-      <div className="kv">
-        <span className="key">Auto-confirm checkpoint</span>
-        <span className="val">
-          <input
-            type="checkbox"
-            aria-label="Auto-confirm checkpoint"
-            checked={draft.auto_confirm_checkpoint}
-            onChange={e => patch({ auto_confirm_checkpoint: e.target.checked })}
-          />
-        </span>
-        <span className="about">
-          When on, a scene's starting state is applied and the run starts on its own after the
-          settle wait above — no “in position?” confirm. When off, you confirm each scene yourself
-          before it starts.
-        </span>
-      </div>
-      <NumberRow
-        label="Mid-recording idle trim"
-        about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
-        value={draft.mid_recording_idle_trim_s}
-        min={0}
-        max={30}
-        step={0.5}
-        suffix="s"
-        onInput={v => patch({ mid_recording_idle_trim_s: v })}
       />
       <div className="kv">
         <span className="key">Loop the scene to fill the duration</span>
@@ -290,25 +209,19 @@ export function FrameTimingCard(props: {
         </span>
       </div>
       <div className="kv">
-        <span className="key">GPU for VRAM readings</span>
+        <span className="key">Auto-confirm checkpoint</span>
         <span className="val">
-          <Dropdown
-            value={draft.auto_detect_vram_adapter ? '' : String(draft.vram_adapter_index)}
-            options={adapterOptions}
-            ariaLabel="GPU for VRAM readings"
-            onChange={v =>
-              patch(
-                v === ''
-                  ? { auto_detect_vram_adapter: true, vram_adapter_index: 0 }
-                  : { vram_adapter_index: Number(v), auto_detect_vram_adapter: false },
-              )
-            }
+          <input
+            type="checkbox"
+            aria-label="Auto-confirm checkpoint"
+            checked={draft.auto_confirm_checkpoint}
+            onChange={e => patch({ auto_confirm_checkpoint: e.target.checked })}
           />
         </span>
         <span className="about">
-          {draft.auto_detect_vram_adapter
-            ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at the next launch — choosing one here turns that off.'
-            : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts. Pick "Auto-detect" to turn it back on.'}
+          When on, a scene's starting state is applied and the run starts on its own after the
+          settle wait in Frame timing — no “in position?” confirm. When off, you confirm each scene
+          yourself before it starts.
         </span>
       </div>
       <TextRow
@@ -318,6 +231,159 @@ export function FrameTimingCard(props: {
         placeholder="e.g. F10"
         onInput={v => patch({ recording_hotkey: v })}
       />
+    </div>
+  );
+}
+
+/** The frame-timing & hitches card: the measurement knobs (frame source, hitch
+ * thresholds, pre-roll, settle, idle trim, VRAM adapter). Collapsed by default
+ * — these are tuning values set once, and the Dashboard metabar already shows
+ * which frame source is in effect. */
+export function FrameTimingCard(props: {
+  draft: AppConfig;
+  patch: (partial: Partial<AppConfig>) => void;
+  frameSource: FrameSourceKind;
+  adapterOptions: DDOption[];
+}): ReactElement {
+  const { draft, patch, frameSource, adapterOptions } = props;
+  // Purely presentational disclosure state — the draft lives in the tab, so
+  // collapsing never loses an edit.
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      className={open ? 'group-card' : 'group-card collapsed'}
+      style={{
+        padding: '10px 12px',
+        border: '1px solid var(--glass-border)',
+        borderRadius: 'var(--radius-sm)',
+      }}
+    >
+      <div
+        className="group-head clickable"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open ? 'true' : 'false'}
+        onClick={() => setOpen(v => !v)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setOpen(v => !v);
+          }
+        }}
+      >
+        <span className="caret" aria-hidden="true">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </span>
+        <h3>Frame timing &amp; hitches</h3>
+      </div>
+      <div className="group-body">
+        <p className="desc" style={{ margin: '4px 0 10px' }}>
+          Measurement tuning — set once, rarely revisited. The Dashboard's
+          hardware metabar shows which frame source is in effect.
+        </p>
+        <div className="kv">
+          <span className="key">Frame source</span>
+          <span className="val">
+            <Dropdown
+              value={frameSource}
+              options={[
+                { value: 'PresentMon', label: 'PresentMon (per-present)' },
+                { value: 'WindowCaption', label: 'Window caption (coarse)' },
+              ]}
+              ariaLabel="Frame source"
+              onChange={v => {
+                if (v === 'WindowCaption') patch({ presentmon_exe: null });
+              }}
+            />
+          </span>
+          <span className="about">
+            How frame times are captured. PresentMon needs its executable set in Paths (Advanced); without it, the window caption is used.
+          </span>
+        </div>
+        <NumberRow
+          label="Hitch multiplier"
+          about="A frame this many times the rolling median frame time counts as a hitch."
+          value={draft.hitch_multiplier}
+          min={1.1}
+          max={10}
+          step={0.1}
+          suffix="× Median"
+          onInput={v => patch({ hitch_multiplier: v })}
+        />
+        <NumberRow
+          label="Hitch floor"
+          about="A frame is never called a hitch if it's faster than this, however it compares to recent frames."
+          value={draft.hitch_floor_ms}
+          min={1}
+          max={200}
+          step={0.5}
+          suffix="ms"
+          onInput={v => patch({ hitch_floor_ms: v })}
+        />
+        <NumberRow
+          label="Pre-roll"
+          about="Pause after Start benchmark, before the recorded scene begins replaying — time to let 'coming soon' load."
+          value={draft.pre_roll_s}
+          min={0}
+          max={30}
+          step={0.5}
+          suffix="s"
+          onInput={v => patch({ pre_roll_s: v })}
+        />
+        <NumberRow
+          label="Checkpoint settle"
+          about="After a checkpoint's starting state is applied automatically, wait this long before the measured run starts on its own — lets the world stream in around the teleport so it isn't scored. 0 starts right away."
+          value={draft.checkpoint_settle_s}
+          min={0}
+          max={60}
+          step={0.5}
+          suffix="s"
+          onInput={v => patch({ checkpoint_settle_s: v })}
+        />
+        <NumberRow
+          label="Mid-recording idle trim"
+          about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
+          value={draft.mid_recording_idle_trim_s}
+          min={0}
+          max={30}
+          step={0.5}
+          suffix="s"
+          onInput={v => patch({ mid_recording_idle_trim_s: v })}
+        />
+        <div className="kv">
+          <span className="key">GPU for VRAM readings</span>
+          <span className="val">
+            <Dropdown
+              value={draft.auto_detect_vram_adapter ? '' : String(draft.vram_adapter_index)}
+              options={adapterOptions}
+              ariaLabel="GPU for VRAM readings"
+              onChange={v =>
+                patch(
+                  v === ''
+                    ? { auto_detect_vram_adapter: true, vram_adapter_index: 0 }
+                    : { vram_adapter_index: Number(v), auto_detect_vram_adapter: false },
+                )
+              }
+            />
+          </span>
+          <span className="about">
+            {draft.auto_detect_vram_adapter
+              ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at the next launch — choosing one here turns that off.'
+              : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts. Pick "Auto-detect" to turn it back on.'}
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

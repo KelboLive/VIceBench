@@ -8,7 +8,7 @@
  * needs as props and renders the same markup the monolith produced, so the DOM
  * (and the `.kv` rows the tests query) is unchanged.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { AppConfig, ContractCheckReport, HardwareInfo, Runner } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Pill } from '../../components/Pill';
@@ -105,7 +105,11 @@ export function RunnerCard(props: {
   );
 }
 
-/** The configurable-paths card: every folder/file field, edited in the draft. */
+/** The configurable-paths card. The rows that decide WHERE the game and its
+ * plugins live stay visible (they're the deep-link targets and the setup
+ * flow); the rows that are set once and rarely revisited (target exe, ini
+ * override, PresentMon, output/scenes dirs) collapse into an "Advanced paths"
+ * disclosure so the card stays a short list for daily use. */
 export function PathsCard(props: {
   draft: AppConfig;
   patch: (partial: Partial<AppConfig>) => void;
@@ -113,9 +117,16 @@ export function PathsCard(props: {
   pickFileInto: (set: (value: string) => void) => void;
 }): ReactElement {
   const { draft, patch, pickFolderInto, pickFileInto } = props;
+  // Purely presentational disclosure state — the draft lives in the tab, so
+  // collapsing never loses an edit.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.paths}>
       <h3>Paths</h3>
+      <p className="desc" style={{ marginBottom: 10 }}>
+        Where VIceBench finds the game and its plugins. Everything else is set
+        once and lives under Advanced.
+      </p>
       <PathRow
         label="VODKA folder"
         about="Where vodka.exe lives. Used to auto-find settings.ini and, on a git checkout, tag each run with its commit."
@@ -161,56 +172,97 @@ export function PathsCard(props: {
         onInput={v => patch({ kerosene_addon_dir: v === '' ? null : v })}
         onBrowse={() => pickFolderInto(v => patch({ kerosene_addon_dir: v }))}
       />
-      <PathRow
-        label="Target exe"
-        about="The process name VIceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
-        value={draft.target_exe}
-        onInput={v => patch({ target_exe: v })}
-        onBrowse={() => pickFileInto(v => patch({ target_exe: v.split(/[/\\]/).pop() ?? v }))}
-      />
-      <PathRow
-        label="settings.ini override"
-        about="Leave unset to use the active layer's folder. Set this only if settings.ini lives somewhere the layer doesn't look."
-        value={draft.settings_ini_override ?? ''}
-        placeholder="not set"
-        onInput={v => patch({ settings_ini_override: v === '' ? null : v })}
-        onBrowse={() => pickFileInto(v => patch({ settings_ini_override: v }))}
-      />
-      <PathRow
-        label="PresentMon exe"
-        about="Optional — Intel's PresentMon for a fine-grained per-present frame timeline. Left unset, the window caption is used."
-        value={draft.presentmon_exe ?? ''}
-        placeholder="not set"
-        onInput={v => patch({ presentmon_exe: v === '' ? null : v })}
-        onBrowse={() => pickFileInto(v => patch({ presentmon_exe: v }))}
-      />
-      <TextRow
-        label="PresentMon template"
-        about="How PresentMon is launched; {exe}, {pid} and {out} are filled in automatically."
-        value={draft.presentmon_template}
-        onInput={v => patch({ presentmon_template: v })}
-      />
-      <PathRow
-        label="Output dir"
-        about="Where each run's run.json, samples.csv and hitches.csv are saved. Relative paths resolve next to the tool."
-        value={draft.output_dir}
-        onInput={v => patch({ output_dir: v })}
-        onBrowse={() => pickFolderInto(v => patch({ output_dir: v }))}
-      />
-      <PathRow
-        label="Scenes dir"
-        about="Where recorded input macros (Scenes tab) are saved. Relative paths resolve next to the tool."
-        value={draft.scenes_dir}
-        onInput={v => patch({ scenes_dir: v })}
-        onBrowse={() => pickFolderInto(v => patch({ scenes_dir: v }))}
-      />
-      <PathRow
-        label="Reference scenes dir"
-        about="Where bundled reference scenes are looked for when installing the reference scene pack."
-        value={draft.reference_scenes_dir}
-        onInput={v => patch({ reference_scenes_dir: v })}
-        onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
-      />
+      <div
+        className={advancedOpen ? 'group-card' : 'group-card collapsed'}
+        style={{
+          marginTop: 12,
+          padding: '10px 12px',
+          border: '1px solid var(--glass-border)',
+          borderRadius: 'var(--radius-sm)',
+        }}
+      >
+        <div
+          className="group-head clickable"
+          role="button"
+          tabIndex={0}
+          aria-expanded={advancedOpen ? 'true' : 'false'}
+          onClick={() => setAdvancedOpen(v => !v)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setAdvancedOpen(v => !v);
+            }
+          }}
+        >
+          <span className="caret" aria-hidden="true">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+          <h3>Advanced paths</h3>
+        </div>
+        <div className="group-body">
+          <PathRow
+            label="Target exe"
+            about="The process name VIceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
+            value={draft.target_exe}
+            onInput={v => patch({ target_exe: v })}
+            onBrowse={() => pickFileInto(v => patch({ target_exe: v.split(/[/\\]/).pop() ?? v }))}
+          />
+          <PathRow
+            label="settings.ini override"
+            about="Leave unset to use the active layer's folder. Set this only if settings.ini lives somewhere the layer doesn't look."
+            value={draft.settings_ini_override ?? ''}
+            placeholder="not set"
+            onInput={v => patch({ settings_ini_override: v === '' ? null : v })}
+            onBrowse={() => pickFileInto(v => patch({ settings_ini_override: v }))}
+          />
+          <PathRow
+            label="PresentMon exe"
+            about="Optional — Intel's PresentMon for a fine-grained per-present frame timeline. Left unset, the window caption is used."
+            value={draft.presentmon_exe ?? ''}
+            placeholder="not set"
+            onInput={v => patch({ presentmon_exe: v === '' ? null : v })}
+            onBrowse={() => pickFileInto(v => patch({ presentmon_exe: v }))}
+          />
+          <TextRow
+            label="PresentMon template"
+            about="How PresentMon is launched; {exe}, {pid} and {out} are filled in automatically."
+            value={draft.presentmon_template}
+            onInput={v => patch({ presentmon_template: v })}
+          />
+          <PathRow
+            label="Output dir"
+            about="Where each run's run.json, samples.csv and hitches.csv are saved. Relative paths resolve next to the tool."
+            value={draft.output_dir}
+            onInput={v => patch({ output_dir: v })}
+            onBrowse={() => pickFolderInto(v => patch({ output_dir: v }))}
+          />
+          <PathRow
+            label="Scenes dir"
+            about="Where recorded input macros (Scenes tab) are saved. Relative paths resolve next to the tool."
+            value={draft.scenes_dir}
+            onInput={v => patch({ scenes_dir: v })}
+            onBrowse={() => pickFolderInto(v => patch({ scenes_dir: v }))}
+          />
+          <PathRow
+            label="Reference scenes dir"
+            about="Where bundled reference scenes are looked for when installing the reference scene pack."
+            value={draft.reference_scenes_dir}
+            onInput={v => patch({ reference_scenes_dir: v })}
+            onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
+          />
+        </div>
+      </div>
     </div>
   );
 }
