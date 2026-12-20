@@ -37,7 +37,7 @@ anywhere.
 *Scenes — record a lap by hand, preview it, and capture starting state (position, weapon, vehicle, weather).*
 
 ![History](assets/screenshots/history.png)
-*History — every run newest-first, with a per-run graph and side-by-side Compare.*
+*History — every run newest-first, run-to-run repeatability per scene, and side-by-side Compare.*
 
 ![A/B testing](assets/screenshots/ab-testing.png)
 *A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), queue the repetitions with Run N×, and get a noise-band verdict.*
@@ -49,7 +49,7 @@ anywhere.
 *App settings — tune the HUD overlay, the runner and its auto-detections, checkpoint auto-confirm, companion plugins, and the exportable error log.*
 
 ![HUD](assets/screenshots/hud.png)
-*The live HUD — always-on-top, so you never alt-tab out of 'coming soon' mid-run.*
+*The live HUD — a hero FPS headline over the rolling frametime graph, always-on-top, so you never alt-tab out of 'coming soon' mid-run.*
 
 Every screenshot above was captured with the app's built-in demo mode: run
 the frontend dev server (`npm run dev` in `frontend/`) and open
@@ -118,11 +118,12 @@ GPU, driver, settings) varies.
   gate once a scene's starting state is captured — the run begins on its own after the
   captured state settles, so a suite of captured scenes runs unattended.
 - Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
-- A live, small, always-on-top HUD window with the numbers that matter mid-run, so you
-  don't have to alt-tab out of 'coming soon' to check progress. It's customizable from App
-  settings: pick the screen corner, opacity, scale, and which tiles show — and their order.
-  A configurable global hotkey shows or hides it from anywhere; the press is swallowed, so
-  it never lands in a scene recording.
+- A live, small, always-on-top HUD window led by a **hero FPS headline over a rolling
+  frametime bar graph** — stutters flagged in warn-orange — so you don't have to alt-tab
+  out of 'coming soon' to check progress. It's customizable from App settings: pick the
+  screen corner, opacity, scale, and which tiles show — and their order. A configurable
+  global hotkey shows or hides it from anywhere; the press is swallowed, so it never lands
+  in a scene recording.
 - Run the whole reference suite — every reference scene, back to back — in one
   click.
 
