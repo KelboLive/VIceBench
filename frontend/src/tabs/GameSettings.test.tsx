@@ -145,9 +145,25 @@ function makeCheck(isEmpty: boolean) {
 }
 
 describe('GameSettings runtime registry update', () => {
+  /** Open the collapsed "Advanced — runtime registry" disclosure. */
+  function openRegistryDisclosure() {
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced — runtime registry' }));
+  }
+
+  it('collapses the registry-update flow under "Advanced — runtime registry" by default', async () => {
+    // The check → review → apply flow is a maintainer workflow; it starts
+    // collapsed so the graphics-tuning groups are the daily-use surface.
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    const head = screen.getByRole('button', { name: 'Advanced — runtime registry' });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('shows "Up to date" straight from the wire\'s is_empty, not a recomputed count', async () => {
     apiMock.checkRegistryUpdate.mockResolvedValue(makeCheck(true));
     await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    openRegistryDisclosure();
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     await flush();
     expect(screen.getByText('Up to date')).toBeInTheDocument();
@@ -160,6 +176,7 @@ describe('GameSettings runtime registry update', () => {
       makeAppState({ runner: editorRunner, settings: editorSettings }),
     );
     await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    openRegistryDisclosure();
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     await flush();
     expect(screen.getByText('1 change')).toBeInTheDocument();
@@ -187,6 +204,7 @@ describe('GameSettings runtime registry update', () => {
     );
     await flush();
 
+    openRegistryDisclosure();
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     await flush();
     expect(result.getByText('Registry update — review')).toBeInTheDocument();

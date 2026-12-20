@@ -169,11 +169,11 @@ GPU, driver, settings) varies.
   needs a restart — nothing here is guessed or hand-documented twice; see
   [Vendored code](#vendored-code) below for how this stays accurate without a live
   dependency on any layer's repo.
-- **Runtime registry updates** (Game settings): check the layer's upstream registry,
-  review the full diff (added/removed/changed settings, renamed keys, before/after
-  about text), and Apply only what you reviewed — nothing fetched ever changes what
-  the app writes without that explicit action. The vendored copy stays the offline
-  baseline.
+- **Runtime registry updates** (Game settings → **Advanced — runtime registry**):
+  check the layer's upstream registry, review the full diff (added/removed/changed
+  settings, renamed keys, before/after about text), and Apply only what you
+  reviewed — nothing fetched ever changes what the app writes without that explicit
+  action. The vendored copy stays the offline baseline.
 
 **Error log**
 - Every warning and error the app hits is written to `vicebench-error-log.txt` next to

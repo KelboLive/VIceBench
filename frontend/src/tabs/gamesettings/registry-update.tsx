@@ -1,11 +1,14 @@
 /**
- * The runtime registry update flow (check → review → apply): the status card
- * with its Check button, the review panel with the diff summary and
- * Apply/Discard, and the per-change rows. Split out of `GameSettings.tsx`;
- * pure presentational — the check/apply/discard actions arrive as callback
- * props, and the tab file owns the check/apply state.
+ * The runtime registry update flow (check → review → apply), collapsed under
+ * an "Advanced — runtime registry" disclosure by default: it's a maintainer
+ * workflow (fetch the layer's upstream registry, diff the vendored keys) and
+ * its jargon doesn't belong mid-way through the graphics-tuning flow. The
+ * status line with its Check button, the review panel with the diff summary
+ * and Apply/Discard, and the per-change rows all live inside the disclosure.
+ * Split out of `GameSettings.tsx`; the check/apply/discard actions arrive as
+ * callback props, and the tab file owns the check/apply state.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { RegistryDiffRow, RegistryUpdateCheck, RegistryUpdateStatus } from '../../lib/api';
 import { Pill } from '../../components/Pill';
 import { EmptyNote } from '../../components/EmptyNote';
@@ -130,7 +133,12 @@ function ReviewPanel(props: {
   );
 }
 
-/** The runtime-registry card: status line + Check button, or the review panel. */
+/**
+ * The runtime-registry card: a collapsed "Advanced — runtime registry"
+ * disclosure wrapping the status line + Check button and the review panel.
+ * Collapsed by default (see the module doc) — the flow is a maintainer
+ * workflow, and the graphics-tuning groups are the daily-use surface.
+ */
 export function RegistryUpdateCard(props: {
   status: RegistryUpdateStatus | null;
   check: RegistryUpdateCheck | null;
@@ -140,42 +148,74 @@ export function RegistryUpdateCard(props: {
   onDiscard: () => void;
 }): ReactElement {
   const { status, check } = props;
+  /** Disclosure state — frontend-only, starts collapsed. */
+  const [open, setOpen] = useState(false);
   return (
-    <div className="card">
-      <div className="ini-head">
-        <h3>Runtime registry</h3>
-        <span className="spacer" />
-        {status?.active === true ? (
-          <Pill tone="accent" title={status.source_url ?? undefined}>
-            Updated registry active
-          </Pill>
-        ) : (
-          <Pill>Vendored registry</Pill>
-        )}
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={props.busy || check !== null}
-          onClick={props.onCheck}
-        >
-          {props.busy ? 'Checking…' : 'Check for updates'}
-        </button>
+    <div className={open ? 'card group-card' : 'card group-card collapsed'}>
+      <div
+        className="group-head clickable"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open ? 'true' : 'false'}
+        onClick={() => setOpen(v => !v)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setOpen(v => !v);
+          }
+        }}
+      >
+        <span className="caret" aria-hidden="true">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </span>
+        <h3>Advanced — runtime registry</h3>
       </div>
-      {status?.active === true && status.fetched_at !== null && (
-        <p className="desc">
-          Applied <span className="muted">{status.fetched_at}</span> from{' '}
-          <span className="muted">{status.source_url}</span>. The editor and its key/value
-          validation now follow upstream.
-        </p>
-      )}
-      {check !== null ? (
-        <ReviewPanel check={check} busy={props.busy} onApply={props.onApply} onDiscard={props.onDiscard} />
-      ) : (
-        <p className="desc">
-          Fetch the layer&apos;s upstream settings registry and review the diff before applying
-          anything. Checking never changes what the app writes.
-        </p>
-      )}
+      <div className="group-body">
+        <div className="ini-head">
+          <span className="spacer" />
+          {status?.active === true ? (
+            <Pill tone="accent" title={status.source_url ?? undefined}>
+              Updated registry active
+            </Pill>
+          ) : (
+            <Pill>Vendored registry</Pill>
+          )}
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={props.busy || check !== null}
+            onClick={props.onCheck}
+          >
+            {props.busy ? 'Checking…' : 'Check for updates'}
+          </button>
+        </div>
+        {status?.active === true && status.fetched_at !== null && (
+          <p className="desc">
+            Applied <span className="muted">{status.fetched_at}</span> from{' '}
+            <span className="muted">{status.source_url}</span>. The editor and its key/value
+            validation now follow upstream.
+          </p>
+        )}
+        {check !== null ? (
+          <ReviewPanel check={check} busy={props.busy} onApply={props.onApply} onDiscard={props.onDiscard} />
+        ) : (
+          <p className="desc">
+            Fetch the layer&apos;s upstream settings registry and review the diff before applying
+            anything. Checking never changes what the app writes.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

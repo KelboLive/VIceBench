@@ -499,7 +499,7 @@ runner can reproduce the creator's run 1:1 instead of approximating it.
 ## Keeping the settings registry current
 
 The settings registries ship vendored (see [Vendored code](../README.md#vendored-code)),
-but they can also update in-app — **Game settings → registry update**:
+but they can also update in-app — **Game settings → Advanced — runtime registry**:
 
 1. **Check** fetches the active runner's upstream `crates/larp-game/src/settings.rs`,
    parses it strictly (off-shape input fails safe to the vendored registries),
