@@ -34,13 +34,14 @@ import {
   type FrameSourceKind,
   type HudCorner,
   type HudTileId,
+  type KeroseneStatus,
   type Runner,
 } from '../lib/api';
 import { useStore } from '../state';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
-import { FOCUS_CARDS, FOCUS_ROWS } from '../lib/focus';
+import { FOCUS_CARDS, FOCUS_PLUGIN_ROWS, FOCUS_ROWS } from '../lib/focus';
 import { SettingsLink } from '../components/SettingsLink';
 import { mbToGb } from '../lib/format';
 
@@ -236,6 +237,25 @@ export function AppSettings() {
   const [pluginStatus, setPluginStatus] = useState<CompanionPluginStatus | null>(null);
   const [installing, setInstalling] = useState<'natives' | 'control' | 'all' | null>(null);
 
+  // Kerosene — the third-party mod loader the vehicle spawn rides on. Same
+  // local-only status pattern as the companion plugins (refreshed on mount and
+  // after each install); the backend pins the release and SHA-256-checks the
+  // zip before writing anything, so the button only triggers it.
+  const [keroseneStatus, setKeroseneStatus] = useState<KeroseneStatus | null>(null);
+  const [installingKerosene, setInstallingKerosene] = useState(false);
+
+  const refreshKeroseneStatus = useCallback(() => {
+    api
+      .keroseneStatus()
+      .then(setKeroseneStatus)
+      .catch(err => {
+        // Command-level `Err` never reaches the telemetry toast slot, so
+        // surface it here — otherwise the Kerosene row silently stays blank.
+        console.error('kerosene_status failed', err);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      });
+  }, [pushToast]);
+
   const refreshPluginStatus = useCallback(() => {
     api
       .pluginStatus()
@@ -250,7 +270,8 @@ export function AppSettings() {
 
   useEffect(() => {
     refreshPluginStatus();
-  }, [refreshPluginStatus]);
+    refreshKeroseneStatus();
+  }, [refreshPluginStatus, refreshKeroseneStatus]);
 
   // GPU adapter list for the VRAM adapter picker (loaded once).
   useEffect(() => {
@@ -408,6 +429,33 @@ export function AppSettings() {
       setInstalling(null);
     }
   }, [applyState, pushToast, refreshPluginStatus]);
+
+  /**
+   * Downloads + installs Kerosene (the pinned larp zip) into the native mods
+   * folder. Same re-entry guard as the plugin installs. No draft merge: Kerosene
+   * installs straight into the native mods folder and fills no config field, so
+   * only the status row needs refreshing afterwards.
+   */
+  const installKerosene = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setInstallingKerosene(true);
+    try {
+      const fresh = await api.installKerosene();
+      applyState(fresh);
+      refreshKeroseneStatus();
+    } catch (err) {
+      // Command-level `Err` rejects `invoke` and never reaches the telemetry
+      // toast slot, so surface it here — otherwise the failure is silent.
+      console.error('install_kerosene failed', err);
+      pushToast(err instanceof Error ? err.message : String(err), 'Error');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+      setInstallingKerosene(false);
+    }
+  }, [applyState, pushToast, refreshKeroseneStatus]);
 
   if (state === null || draft === null) return null;
 
@@ -814,6 +862,43 @@ export function AppSettings() {
             </div>
           );
         })}
+
+        <div className="kv" data-focus-row={FOCUS_PLUGIN_ROWS.kerosene}>
+          <span className="key">Kerosene</span>
+          <span className="val">
+            <span className="row">
+              {keroseneStatus === null ? (
+                <Pill>Checking…</Pill>
+              ) : keroseneStatus.installed ? (
+                <Pill tone="good">Installed</Pill>
+              ) : keroseneStatus.mods_dir !== null ? (
+                <Pill tone="warn">Not Installed</Pill>
+              ) : (
+                <Pill tone="warn">Game Folder Not Found</Pill>
+              )}
+              {!keroseneStatus?.installed && keroseneStatus?.mods_dir !== null && (
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={busy || installing !== null || installingKerosene}
+                  onClick={() => void installKerosene()}
+                >
+                  {installingKerosene ? 'Installing…' : 'Download & Install'}
+                </button>
+              )}
+            </span>
+          </span>
+          <span className="about">
+            The third-party mod loader vehicle spawning rides on (F4 menu). VIceBench
+            downloads the pinned release, verifies its SHA-256, and installs it beside
+            'coming soon' — no browsing, no manual copying.
+            {keroseneStatus?.asi_path ? (
+              <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
+                {keroseneStatus.asi_path}
+              </span>
+            ) : null}
+          </span>
+        </div>
       </div>
 
       {/* ── Frame timing & hitches / run defaults ────────────────────── */}

@@ -14,7 +14,7 @@ import { makeAppState } from './test-fixtures';
 import App from './App';
 
 const { apiMock, listenMock, onboardingThrows } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn(), pluginStatus: vi.fn(), listAdapters: vi.fn() },
+  apiMock: { getState: vi.fn(), pluginStatus: vi.fn(), keroseneStatus: vi.fn(), listAdapters: vi.fn() },
   listenMock: vi.fn(),
   // Flipped by the error-boundary test below; false renders exactly what the
   // real component renders for a null `onboarding` (nothing), so every other
@@ -59,6 +59,15 @@ beforeEach(() => {
     game_dir_source: null,
     natives: { installed: false, asi_path: null },
     control: { installed: false, asi_path: null },
+  });
+  // Same "nothing set up" fixture as pluginStatus: no game folder found, so the
+  // Kerosene row reports the missing folder and offers no install button.
+  apiMock.keroseneStatus.mockResolvedValue({
+    mods_dir: null,
+    installed: false,
+    asi_path: null,
+    dll_installed: false,
+    dll_path: null,
   });
   apiMock.listAdapters.mockResolvedValue([]);
   listenMock.mockReset();

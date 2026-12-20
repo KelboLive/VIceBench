@@ -20,6 +20,8 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     saveScene: vi.fn(),
     captureSceneState: vi.fn(),
     renameScene: vi.fn(),
+    resolveWeaponName: vi.fn(),
+    updateSceneState: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -95,9 +97,13 @@ beforeEach(() => {
   apiMock.saveScene.mockReset();
   apiMock.captureSceneState.mockReset();
   apiMock.renameScene.mockReset();
+  apiMock.resolveWeaponName.mockReset();
+  apiMock.updateSceneState.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
   apiMock.renameScene.mockResolvedValue(makeAppState());
+  apiMock.resolveWeaponName.mockResolvedValue('1668290678');
+  apiMock.updateSceneState.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -327,6 +333,76 @@ describe('Scenes bundled save & capture', () => {
     // button is disabled (the per-part prompts below it are the way through).
     await renderScenes({ pending: draft, recording_name: 'Draft Scene' });
     expect(screen.getByRole('button', { name: 'Capture All' })).toBeDisabled();
+  });
+});
+
+describe('Scenes weapon picker', () => {
+  // A pending scene with a captured-but-empty scene state: no vehicle, no
+  // weapon. The weapon picker stamps `weapon_name` onto this state.
+  const sceneState = {
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    weather: '',
+    weather_frozen: false,
+    clear_wanted_level: false,
+    vehicle_model_key: null,
+    vehicle_name: null,
+    weapon_hash: null,
+    weapon_name: null,
+    invincible: false,
+  };
+  const pending = {
+    duration_s: 12.5,
+    event_count: 5,
+    category: 'Driving',
+    requires_mods: [],
+    starting_checkpoint: '',
+    scene_state: sceneState,
+  };
+
+  it('resolves a typed weapon name and stamps weapon_name without storing the hash', async () => {
+    // The picker is a validation round-trip: resolveWeaponName confirms the
+    // name, then updateSceneState stamps ONLY the name. The returned hash is
+    // intentionally not stored — the backend re-resolves the name at apply
+    // time, so a name-authored scene carries `weapon_name` and a null hash.
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    const input = screen.getByLabelText('Weapon name');
+    fireEvent.change(input, { target: { value: 'Duke 1922' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+    expect(apiMock.resolveWeaponName).toHaveBeenCalledWith('Duke 1922');
+    expect(apiMock.updateSceneState).toHaveBeenCalledTimes(1);
+    expect(apiMock.updateSceneState.mock.calls[0][0]).toMatchObject({
+      weapon_name: 'Duke 1922',
+      weapon_hash: null,
+    });
+  });
+
+  it('shows the weapon name in the pending scene state line', async () => {
+    // A name-authored scene (weapon_name set, hash null) shows the weapon by
+    // name in the meta-fine line — the backend resolves it at apply time.
+    await renderScenes({
+      pending: { ...pending, scene_state: { ...sceneState, weapon_name: 'Duke 1922' } },
+      recording_name: 'Draft Scene',
+    });
+    expect(screen.getByText(/weapon Duke 1922/)).toBeInTheDocument();
+  });
+
+  it('does not stamp when the name fails to resolve', async () => {
+    // A rejected resolve (unknown name / unique variant) must not touch the
+    // scene state — the backend message is surfaced, nothing is committed.
+    apiMock.resolveWeaponName.mockRejectedValue(
+      new Error('no weapon named "Foo" in the verified catalog'),
+    );
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    const input = screen.getByLabelText('Weapon name');
+    fireEvent.change(input, { target: { value: 'Foo' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+    expect(apiMock.resolveWeaponName).toHaveBeenCalledWith('Foo');
+    expect(apiMock.updateSceneState).not.toHaveBeenCalled();
   });
 });
 describe('Scenes inline rename race', () => {

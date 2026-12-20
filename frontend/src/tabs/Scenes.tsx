@@ -251,6 +251,7 @@ export function Scenes() {
   const [wantedDraft, setWantedDraft] = useState(false);
   const [godDraft, setGodDraft] = useState(false);
   const [vehicleNameDraft, setVehicleNameDraft] = useState('');
+  const [weaponNameDraft, setWeaponNameDraft] = useState('');
 
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -349,6 +350,7 @@ export function Scenes() {
       setWantedDraft(ss.clear_wanted_level);
       setGodDraft(ss.invincible);
       setVehicleNameDraft(ss.vehicle_name ?? '');
+      setWeaponNameDraft(ss.weapon_name ?? '');
     }
     // Keyed on presence only so in-progress edits survive intermediate updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -456,6 +458,33 @@ export function Scenes() {
       // Command-level `Err` rejects the invoke — point at the manual path.
       pushToast(`Couldn't resolve '${name}' — spawn it in Kerosene and Capture Vehicle instead.`, 'Error');
       console.error('resolve_vehicle_name failed', err);
+    }
+  };
+
+  /**
+   * Alternative weapon authoring path: confirm a typed name against the
+   * backend's weapon catalog, then stamp just the name onto the scene state.
+   * The backend re-resolves the name to its 32-bit hash at apply time, so the
+   * hash never has to round-trip through the picker. Capture Weapon (equip
+   * in-game, capture the hash) stays the hash-carrying path — and the only one
+   * that arms a unique variant, which the catalog deliberately can't.
+   */
+  const resolveWeapon = async () => {
+    const name = weaponNameDraft.trim();
+    if (name === '') return;
+    try {
+      // The call is a validation round-trip: it rejects for unknown names and
+      // for unique variants (the error names the base weapon to arm instead).
+      // The returned hash is intentionally not stored — scenes carry the name
+      // and the backend resolves it when the checkpoint is applied.
+      await api.resolveWeaponName(name);
+      commitSceneState({ weapon_name: name });
+    } catch (err) {
+      // The backend message is already actionable: unknown names say so, and
+      // unique variants name the base weapon to arm instead. Surface it as-is.
+      const msg = err instanceof Error ? err.message : String(err);
+      pushToast(msg, 'Error');
+      console.error('resolve_weapon_name failed', err);
     }
   };
 
@@ -820,7 +849,12 @@ export function Scenes() {
                 <>
                   <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
                     {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
-                    {sceneState.weapon_hash !== null && `  •  weapon 0x${sceneState.weapon_hash.toString(16)}`}
+                    {(sceneState.weapon_hash !== null || sceneState.weapon_name !== null) &&
+                      `  •  weapon ${
+                        sceneState.weapon_hash !== null
+                          ? `${sceneState.weapon_name !== null ? `${sceneState.weapon_name} ` : ''}0x${sceneState.weapon_hash.toString(16)}`
+                          : sceneState.weapon_name
+                      }`}
                     {(sceneState.vehicle_model_key !== null || sceneState.vehicle_name !== null) &&
                       `  •  vehicle ${
                         sceneState.vehicle_model_key !== null
@@ -850,6 +884,33 @@ export function Scenes() {
                       title="Resolve the name to its model key via the vehicle catalog."
                       onClick={() => {
                         void resolveVehicle();
+                      }}
+                    >
+                      Resolve
+                    </button>
+                  </div>
+                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                    <label className="field">
+                      Weapon name
+                      <input
+                        type="text"
+                        value={weaponNameDraft}
+                        onChange={e => setWeaponNameDraft(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') void resolveWeapon();
+                        }}
+                        placeholder="e.g. Duke 1922 — or Capture Weapon"
+                        disabled={busy}
+                        style={{ minWidth: 180 }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      disabled={busy || weaponNameDraft.trim() === ''}
+                      title="Resolve the name to its item-catalog hash via the weapon catalog."
+                      onClick={() => {
+                        void resolveWeapon();
                       }}
                     >
                       Resolve

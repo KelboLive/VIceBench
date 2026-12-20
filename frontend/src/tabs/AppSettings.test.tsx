@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
-import type { AppState, CompanionPluginStatus } from '../lib/api';
+import type { AppState, CompanionPluginStatus, KeroseneStatus } from '../lib/api';
 import { Toasts } from '../components/Toasts';
 import { StoreProvider } from '../state';
 import { makeAppState } from '../test-fixtures';
@@ -27,6 +27,8 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     pluginStatus: vi.fn(),
     installCompanionPlugin: vi.fn(),
     installAllCompanionPlugins: vi.fn(),
+    keroseneStatus: vi.fn(),
+    installKerosene: vi.fn(),
     listAdapters: vi.fn(),
     saveAppConfig: vi.fn(),
   },
@@ -48,6 +50,18 @@ function makePluginStatus(overrides?: Partial<CompanionPluginStatus>): Companion
     game_dir_source: 'running process',
     natives: { installed: false, asi_path: null, verified: null },
     control: { installed: false, asi_path: null, verified: null },
+    ...overrides,
+  };
+}
+
+/** Default KeroseneStatus: fully installed (the demo's complete-setup state). */
+function makeKeroseneStatus(overrides?: Partial<KeroseneStatus>): KeroseneStatus {
+  return {
+    mods_dir: 'C:/games/coming soon/mods',
+    installed: true,
+    asi_path: 'C:/games/coming soon/mods/Kerosene.asi',
+    dll_installed: true,
+    dll_path: 'C:/games/coming soon/xinput1_4.dll',
     ...overrides,
   };
 }
@@ -88,6 +102,7 @@ beforeEach(() => {
     if (key !== 'getState') apiMock[key as keyof typeof apiMock].mockResolvedValue(makeAppState());
   }
   apiMock.pluginStatus.mockResolvedValue(makePluginStatus());
+  apiMock.keroseneStatus.mockResolvedValue(makeKeroseneStatus());
   apiMock.listAdapters.mockResolvedValue([]);
   apiMock.pickFolder.mockResolvedValue(null);
   apiMock.pickFile.mockResolvedValue(null);
@@ -359,6 +374,61 @@ describe('AppSettings companion plugins', () => {
     await renderAppSettings();
     await flush();
     expect(screen.getByText('status check failed')).toBeInTheDocument();
+    expect(document.querySelector('.toast.error')).not.toBeNull();
+    errorSpy.mockRestore();
+  });
+});
+
+describe('AppSettings Kerosene', () => {
+  it('offers install when the mods folder is known and installs on click', async () => {
+    // First status call (on mount): not installed, mods folder known → the
+    // install button shows. After install: installed → pill flips, button gone.
+    apiMock.keroseneStatus
+      .mockResolvedValueOnce(
+        makeKeroseneStatus({
+          installed: false,
+          asi_path: null,
+          dll_installed: false,
+          dll_path: null,
+        }),
+      )
+      .mockResolvedValue(makeKeroseneStatus());
+    apiMock.installKerosene.mockResolvedValue(makeAppState());
+    await renderAppSettings();
+    const keroseneRow = kvRow('Kerosene');
+    expect(within(keroseneRow).getByText('Not Installed')).toBeInTheDocument();
+    fireEvent.click(within(keroseneRow).getByRole('button', { name: 'Download & Install' }));
+    await flush();
+    expect(apiMock.installKerosene).toHaveBeenCalledTimes(1);
+    // Status refreshed after the install → pill flips to Installed, button gone.
+    expect(apiMock.keroseneStatus).toHaveBeenCalledTimes(2);
+    const afterRow = kvRow('Kerosene');
+    expect(within(afterRow).getByText('Installed')).toBeInTheDocument();
+    expect(within(afterRow).queryByRole('button', { name: 'Download & Install' })).toBeNull();
+  });
+
+  it('hides the install button when the mods folder is not found', async () => {
+    apiMock.keroseneStatus.mockResolvedValue(
+      makeKeroseneStatus({
+        mods_dir: null,
+        installed: false,
+        asi_path: null,
+        dll_installed: false,
+        dll_path: null,
+      }),
+    );
+    await renderAppSettings();
+    const keroseneRow = kvRow('Kerosene');
+    expect(within(keroseneRow).getByText('Game Folder Not Found')).toBeInTheDocument();
+    expect(within(keroseneRow).queryByRole('button', { name: 'Download & Install' })).toBeNull();
+  });
+
+  it('surfaces a failed kerosene_status fetch as an error toast instead of going silent', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.keroseneStatus.mockRejectedValue(new Error('kerosene check failed'));
+    await renderAppSettings();
+    await flush();
+    expect(screen.getByText('kerosene check failed')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();
     errorSpy.mockRestore();
   });

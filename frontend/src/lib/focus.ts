@@ -29,6 +29,11 @@ export const FOCUS_ROWS = {
   kerosene: 'kerosene',
 } as const;
 
+/** Rows inside the Companion plugins card that can be deep-linked to. */
+export const FOCUS_PLUGIN_ROWS = {
+  kerosene: 'kerosene',
+} as const;
+
 export type FocusCard = (typeof FOCUS_CARDS)[keyof typeof FOCUS_CARDS];
 export type FocusRow = (typeof FOCUS_ROWS)[keyof typeof FOCUS_ROWS];
 
