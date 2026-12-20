@@ -292,6 +292,17 @@ pub struct LayerDescriptor {
     /// Which `settings.ini`-finding algorithm this layer's install follows
     /// (see [`LayerId::resolve_settings_ini`]).
     pub settings_layout: SettingsLayout,
+    /// Whether this layer treats its `Target::OutputSize` setting
+    /// (Resolution) as an ordinary file setting, editable in
+    /// [`crate::settings_ini::ini_settings`], rather than a launch-only one
+    /// shown in [`crate::settings_ini::launch_only_settings`]. `false` for
+    /// VODKA (Resolution is passed via `LARP_RESOLUTION` at launch, not
+    /// written into `settings.ini`); `true` for larp-more-better and
+    /// LARPCity, whose own docs have people edit `resolution` in
+    /// `settings.ini` directly. The parser's generic `at_launch` derivation
+    /// (any `OutputSize` target) is the same for all three layers — this
+    /// flag is what actually varies per layer, not a parser quirk.
+    pub output_size_is_file_setting: bool,
 }
 
 /// The install-folder marker as data. Each path is a segment list relative
@@ -348,6 +359,7 @@ const VODKA: LayerDescriptor = LayerDescriptor {
     settings_source: include_str!("vendor/settings_registry.rs"),
     snapshot_key: "vodka",
     settings_layout: SettingsLayout::LauncherConfigJson,
+    output_size_is_file_setting: false,
 };
 
 const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
@@ -378,6 +390,7 @@ const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
     settings_source: include_str!("vendor/larp_more_better_settings_registry.rs"),
     snapshot_key: "larp_more_better",
     settings_layout: SettingsLayout::TitleIdScan,
+    output_size_is_file_setting: true,
 };
 
 const LARP_CITY: LayerDescriptor = LayerDescriptor {
@@ -405,6 +418,7 @@ const LARP_CITY: LayerDescriptor = LayerDescriptor {
     settings_source: include_str!("vendor/larp_settings_registry.rs"),
     snapshot_key: "larp_city",
     settings_layout: SettingsLayout::BundledOrLocalAppdata,
+    output_size_is_file_setting: true,
 };
 
 /// Every registered layer, in [`LayerId::ALL`] order. The single table

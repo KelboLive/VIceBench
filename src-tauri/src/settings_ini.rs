@@ -168,14 +168,19 @@ fn active_registry(runner: LayerId) -> Arc<ParsedRegistry> {
 /// Only the settings that live in `settings.ini` at all. VODKA excludes
 /// the handful that are launch-time-only (Resolution, passed through
 /// `LARP_RESOLUTION` instead of written into the file); larp-more-better
-/// and LARPCity have no such exclusion — the parser gives every one of
-/// their settings `at_launch: false`, so the filter is a no-op for them
-/// rather than a per-layer branch.
+/// and LARPCity have no such exclusion — their own docs have people edit
+/// `resolution` in `settings.ini` directly. The parser's `at_launch` is
+/// derived purely from the setting's shape (any `Target::OutputSize` is
+/// `at_launch: true`, the same for all three layers), so which side of
+/// that split Resolution lands on is a per-layer fact, not a parser one —
+/// [`crate::runner::LayerDescriptor::output_size_is_file_setting`] carries
+/// it.
 pub fn ini_settings(runner: LayerId) -> Vec<SettingView> {
+    let keep_at_launch = runner.descriptor().output_size_is_file_setting;
     active_registry(runner)
         .settings
         .iter()
-        .filter(|s| !s.at_launch)
+        .filter(|s| !s.at_launch || keep_at_launch)
         .map(record_view)
         .collect()
 }
@@ -183,12 +188,15 @@ pub fn ini_settings(runner: LayerId) -> Vec<SettingView> {
 /// Settings the layer passes at launch instead of writing to the file
 /// (VODKA's Resolution). Shown read-only in the editor with a note
 /// pointing at the launcher; empty for larp-more-better and LARPCity,
-/// which have none (same no-op filter as [`ini_settings`], the other way).
+/// which treat Resolution as a file setting instead (see
+/// [`crate::runner::LayerDescriptor::output_size_is_file_setting`] and
+/// [`ini_settings`], the other half of the same split).
 pub fn launch_only_settings(runner: LayerId) -> Vec<SettingView> {
+    let keep_at_launch = runner.descriptor().output_size_is_file_setting;
     active_registry(runner)
         .settings
         .iter()
-        .filter(|s| s.at_launch)
+        .filter(|s| s.at_launch && !keep_at_launch)
         .map(record_view)
         .collect()
 }
