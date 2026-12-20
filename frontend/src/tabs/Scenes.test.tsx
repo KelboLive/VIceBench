@@ -43,6 +43,7 @@ function makeScene(overrides?: Partial<SceneRow>): SceneRow {
     scene_state: null,
     creator_settings: null,
     layer: null,
+    reference: false,
     ...overrides,
   };
 }
