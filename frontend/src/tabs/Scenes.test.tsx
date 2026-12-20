@@ -540,3 +540,32 @@ describe('Scenes inline rename race', () => {
     expect(apiMock.renameScene).toHaveBeenCalledWith('Twin Two', 'Twin Two Renamed');
   });
 });
+
+describe('Scenes fair-comparison fine print', () => {
+  it('starts collapsed, with the short version visible in the head', async () => {
+    await renderScenes({ scenes: [makeScene()] });
+    // jsdom doesn't apply globals.css, so the collapsed body is still in the
+    // DOM — aria-expanded is the honest signal for the collapsed state.
+    expect(screen.getByRole('button', { name: /Fair comparison/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    // The collapsed head still carries the short version, so the key rules are
+    // scannable without opening anything.
+    expect(
+      screen.getByText(/same scene file · same checkpoint · same sensitivity & FOV/),
+    ).toBeInTheDocument();
+  });
+
+  it('clicking the head expands it to the full checklist', async () => {
+    await renderScenes({ scenes: [makeScene()] });
+    const head = screen.getByRole('button', { name: /Fair comparison/ });
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    // The checklist content renders (CSS reveals it in the real app; presence,
+    // not absence, is the signal under jsdom).
+    expect(screen.getByText(/Both started from the same saved location\/checkpoint/)).toBeInTheDocument();
+    expect(screen.getByText(/Mouse sensitivity and FOV match/)).toBeInTheDocument();
+    expect(screen.getByText(/share the actual .vmacro.json/)).toBeInTheDocument();
+  });
+});

@@ -1,9 +1,9 @@
 # Quick start
 
-The shortest path from install to your first benchmark, plus how to wire in
-the two optional companion plugins. For the full walkthrough — frame-time
-sources, hitch detection, fair-comparison rules, trainer-based checkpoints,
-suite runs, bulk import/export — see [benchmark.md](benchmark.md).
+The shortest path from install to your first benchmark. For the full
+walkthrough — frame-time sources, hitch detection, fair-comparison rules,
+trainer-based checkpoints and the optional companion plugins, suite runs,
+bulk import/export — see [benchmark.md](benchmark.md).
 
 First run shows a **getting-started strip** — it confirms your game folder was
 found, then walks you through the four steps below (point at your layer →
@@ -100,70 +100,18 @@ every later run, instead of you (or anyone loading the scene) redoing it by
 hand. The app works fully without them; scenes without captured state just
 show a manual "in position?" gate before Start.
 
-They are **not part of the app**: they load into the *game* process, and
-VIceBench talks to them over small JSON files in their folders. Both are
-attached to every release as ready-built downloads (CI builds them from
-source and signs them with ed25519; the app verifies the signature at
-install), so no C++ toolchain is needed.
+The **App settings → Companion plugins** card installs both for you: it
+finds the game folder (from the running game process, or VODKA's launcher
+config), shows whether each plugin is already in place, and its **Download &
+install** button fetches the latest release's `.asi` and copies it into the
+right spot — filling in the matching Paths field on the way. Launch the game
+through the layer first so the folder can be found.
 
-### Installing them
-
-The **App settings → Companion plugins** card does it for you: it finds the game
-folder (from the running game process, or VODKA's launcher config),
-shows whether each plugin is already in place, and its **Download & install**
-button fetches the latest release's `.asi` and copies it into the right spot —
-filling in the matching Paths field on the way. Launch the game through the
-layer first so the folder can be found.
-
-What the button does, by hand:
-
-1. **`ViceBenchNatives.asi`** — goes into the game's `mods` folder, and
-   **ViceBenchNatives plugin dir** (App settings → Paths) is set to that
-   folder. This unlocks teleport, weather, wanted level, weapon
-   capture/re-equip, god mode, and the in-game position overlay. Works with
-   or without Kerosene.
-2. **`ViceBenchControl.asi`** — only needed for vehicle capture. Goes into the
-   same `mods` folder, next to `Kerosene.asi` (Kerosene must be installed),
-   and **Kerosene addon dir** (App settings → Paths) is set to its data
-   folder. This unlocks capturing and respawning a vehicle you spawned with
-   Kerosene's Vehicle Spawner. Everything else works without it.
-
-Download failed, or no release handy? Grab the `.asi` files from the
-[releases page](https://github.com/KelboLive/VIceBench/releases) and drop
-them where the list above says.
-
-Prefer building from source? See [`vicehook-plugin/README.md`](../vicehook-plugin/README.md)
-and [`kerosene-addon/README.md`](../kerosene-addon/README.md).
-
-### Using them while recording
-
-With a plugin dir set, the **Scenes** tab gains capture controls:
-
-- Turn on **Show position overlay in-game** to see your live coordinates
-  while you walk/drive to the spot.
-- **Capture Position** — stand where the scene should start.
-- **Capture Weapon** — equip what the scene should start with (captures the
-  one currently-equipped weapon, not a full loadout or ammo count).
-- **Capture Vehicle** — reads back whatever you just spawned with
-  Kerosene's Vehicle Spawner (needs ViceBenchControl). Alternatively, type
-  the vehicle's name into the **Vehicle name** field — but only the 25
-  catalog entries with a verified model key resolve automatically; the
-  other 336 names need a manual spawn and capture first.
-- **God mode** — a checkbox you tick yourself; it can't be read back from
-  the game, only set.
-- Optionally set a weather id and clear the wanted level.
-
-Save the scene as usual. From then on, that scene's "in position?" gate
-auto-applies everything captured — teleport, weather, wanted level, weapon,
-god mode, then the vehicle — and tells you whether it worked, before the
-final visual check and Start.
-
-### One caveat
-
-Some native calls the plugin uses are corroborated rather than verified
-against current builds of the game. Test each action once somewhere safe before
-baking it into a scene you trust — [`vicehook-plugin/README.md`](../vicehook-plugin/README.md)
-grades every call.
+For the manual steps, building from source, the capture controls while
+recording, and the per-call confidence grades (test each action once
+somewhere safe before baking it into a scene you trust), see
+[benchmark.md](benchmark.md)'s "Automatic scene setup" section and the
+plugin READMEs.
 
 ## Where to go next
 

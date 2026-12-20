@@ -96,6 +96,10 @@ export function Scenes() {
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
+  // The fair-comparison fine print starts collapsed too — it's reference
+  // guidance you read once before sharing a scene, not a daily-use control.
+  const [fairOpen, setFairOpen] = useState(false);
+
   // Inline scene rename: which row is being edited and its draft. Keyed by
   // the scene's `name` — a stable identity independent of its position in
   // `state.scenes` — rather than its array index, so a reorder or mutation
@@ -496,6 +500,68 @@ export function Scenes() {
           );
         })
       )}
+
+      {/* ── Fair-comparison fine print ───────────────────────────────────
+          The Compare tab already warns reactively when two checked runs
+          disagree; this is the proactive counterpart — the rules to keep in
+          mind when recording or sharing a scene, so a comparison holds up
+          before anyone checks two boxes. Collapsed by default; the head keeps
+          the short version visible. */}
+      <div
+        className={fairOpen ? 'group-card' : 'group-card collapsed'}
+        style={{
+          marginTop: 12,
+          padding: '10px 12px',
+          border: '1px solid var(--glass-border)',
+          borderRadius: 'var(--radius-sm)',
+        }}
+      >
+        <div
+          className="group-head clickable"
+          role="button"
+          tabIndex={0}
+          aria-expanded={fairOpen ? 'true' : 'false'}
+          onClick={() => setFairOpen(v => !v)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setFairOpen(v => !v);
+            }
+          }}
+        >
+          <span className="caret" aria-hidden="true">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+          <h3>Fair comparison</h3>
+          <span className="muted group-sub">same scene file · same checkpoint · same sensitivity &amp; FOV</span>
+        </div>
+        <div className="group-body">
+          <p className="meta-fine" style={{ margin: '8px 0 6px' }}>
+            A scene replays literal input, so it only lines up when everyone starts from the same
+            place and plays with the same look settings. Before comparing two runs — yours across a
+            settings change, or someone else's — make sure:
+          </p>
+          <p className="meta-fine" style={{ margin: '0 0 4px' }}>• Both started from the same saved location/checkpoint.</p>
+          <p className="meta-fine" style={{ margin: '0 0 4px' }}>
+            • Mouse sensitivity and FOV match, or neither changed since the scene was recorded.
+          </p>
+          <p className="meta-fine" style={{ margin: 0 }}>
+            • Both use the same scene file — share the actual .vmacro.json rather than re-recording
+            &ldquo;the same route&rdquo; and assuming it plays out identically.
+          </p>
+        </div>
+      </div>
     </>
   );
 }
