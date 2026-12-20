@@ -1,0 +1,77 @@
+/**
+ * The four stat tiles + 1% low tile: FPS, 1% low (recent), CPU (proc / sys),
+ * VRAM, RAM — each with its sparkline series and hover tip. Split out of
+ * `Dashboard.tsx`; the tab file owns the series derivations, the card owns
+ * the grid layout. Pure presentational.
+ */
+import type { ReactElement } from 'react';
+import type { Snapshot } from '../../lib/api';
+import type { SparkMode } from '../../state';
+import { StatTile } from '../../components/StatTile';
+import { mbToGb } from '../../lib/format';
+import { LOW_1PCT_TIP, CPU_TIP, VRAM_TIP, RAM_TIP } from './meta';
+
+export function StatTiles({
+  latest,
+  fpsSeries,
+  cpuSeries,
+  vramSeries,
+  ramSeries,
+  low1pct,
+  sparkMode,
+}: {
+  /** The latest live snapshot, or null before the first batch. */
+  latest: Snapshot | null;
+  fpsSeries: number[];
+  cpuSeries: number[];
+  vramSeries: number[];
+  ramSeries: number[];
+  /** Mean of the lowest max(1, ceil(n*0.01)) fps values (egui math). */
+  low1pct: number;
+  sparkMode: SparkMode;
+}): ReactElement {
+  return (
+    <div className="statgrid">
+      <StatTile
+        label="FPS"
+        value={latest === null ? '—' : latest.fps.toFixed(1)}
+        data={fpsSeries}
+        mode={sparkMode}
+      />
+      <StatTile
+        label="1% low (recent)"
+        value={low1pct.toFixed(1)}
+        data={fpsSeries}
+        mode={sparkMode}
+        title={LOW_1PCT_TIP}
+      />
+      <StatTile
+        label="CPU (proc / sys)"
+        value={
+          latest === null
+            ? '—'
+            : `${latest.cpu_process_percent.toFixed(0)}% / ${latest.cpu_system_percent.toFixed(0)}%`
+        }
+        data={cpuSeries}
+        mode={sparkMode}
+        title={CPU_TIP}
+      />
+      <StatTile
+        label="VRAM"
+        value={latest === null ? '—' : mbToGb(latest.vram_used_mb).toFixed(1)}
+        unit="GB"
+        data={vramSeries}
+        mode={sparkMode}
+        title={VRAM_TIP}
+      />
+      <StatTile
+        label="RAM"
+        value={latest === null ? '—' : mbToGb(latest.ram_system_used_mb).toFixed(1)}
+        unit="GB"
+        data={ramSeries}
+        mode={sparkMode}
+        title={RAM_TIP}
+      />
+    </div>
+  );
+}

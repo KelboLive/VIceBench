@@ -1,18 +1,34 @@
 /**
  * The Scenes tab: record a real driving/walkthrough lap once by hand, save
- * it, then pick it on the Dashboard to replay automatically for every later
+ * it, then pick on the Dashboard to replay automatically for every later
  * benchmark run. Ports the egui `ui/scenes.rs` behavior onto the mockup's
  * markup — only existing globals.css classes, no native <select>.
+ *
+ * This file owns the tab's STATE: the pending-card drafts, the scene-state
+ * drafts, the inline-rename session and the run/commit callbacks. The cards
+ * and the saved-scene row live in `./scenes/` so each one is a small
+ * presentational component with explicit props:
+ *
+ * - `scenes/record-card.tsx`  — the "Record a new scene" card
+ * - `scenes/pending-card.tsx` — the pending-scene editor card
+ * - `scenes/scene-item.tsx`   — one saved-scene row
+ * - `scenes/helpers.ts`       — the pure display helpers (re-exported below
+ *                               so the unit tests keep importing them here)
+ *
+ * The components render the same DOM the monolith produced, so the
+ * behavior-based tests (DOM queries) stay green.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type AppConfig, type AppState, type Runner, type SceneRow, type SceneState } from '../lib/api';
 import { useStore } from '../state';
-import { fmtClock, fmtRecordedDate } from '../lib/format';
-import { Dropdown, type DDOption } from '../components/Dropdown';
-import { Pill } from '../components/Pill';
+import type { DDOption } from '../components/Dropdown';
 import { EmptyNote } from '../components/EmptyNote';
-import { FOCUS_CARDS, FOCUS_ROWS, layerRow } from '../lib/focus';
-import { SettingsLink } from '../components/SettingsLink';
+import { FOCUS_CARDS, layerRow } from '../lib/focus';
+import { PendingCard } from './scenes/pending-card';
+import { RecordCard } from './scenes/record-card';
+import { SceneItem } from './scenes/scene-item';
+
+export { densBars, vehicleKeyHex } from './scenes/helpers';
 
 /**
  * The install folder a layer's root slot points at (null when unset) —
@@ -31,24 +47,6 @@ function layerRoot(config: AppConfig, runner: Runner): string | null {
   }
 }
 
-/** Number of placeholder density bars per scene row. */
-const DENS_BARS = 26;
-
-/**
- * Format a captured vehicle model key (decimal string) as hex for display.
- * A malformed key (not a valid integer string) falls back to the raw value
- * instead of throwing during render — the backend validates the key on load,
- * but a hand-edited scene file could still carry garbage, and a throw inside
- * render would take the whole tab down with the ErrorBoundary.
- */
-export function vehicleKeyHex(key: string): string {
-  try {
-    return `0x${BigInt(key).toString(16)}`;
-  } catch {
-    return key;
-  }
-}
-
 /**
  * Resolves the scene an in-progress rename should commit to, by its stable
  * `content_hash` identity rather than its (possibly stale) array index.
@@ -64,171 +62,6 @@ export function resolveRenamedScene(
   contentHash: string,
 ): SceneRow | undefined {
   return scenes.find(s => s.content_hash === contentHash);
-}
-
-/**
- * Deterministic placeholder density strip. `SceneRow` carries no per-event
- * timestamps, so the bars are derived from a hash of the scene name — stable
- * across renders, different per scene. Heights are percentages of the 22px
- * `.dens` container.
- */
-export function densBars(seed: string): number[] {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  }
-  const bars: number[] = [];
-  for (let i = 0; i < DENS_BARS; i++) {
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    h ^= h >>> 13;
-    bars.push(16 + (Math.abs(h) % 85));
-  }
-  return bars;
-}
-
-function SceneItem({
-  scene,
-  selected,
-  busy,
-  renaming,
-  renameDraft,
-  layerName,
-  needsSetup,
-  onSetup,
-  onSelect,
-  onDelete,
-  onStartRename,
-  onCommitRename,
-  onCancelRename,
-  onRenameDraft,
-}: {
-  scene: SceneRow;
-  selected: boolean;
-  busy: boolean;
-  /** This row's name is being edited inline. */
-  renaming: boolean;
-  /** The inline editor's current draft text. */
-  renameDraft: string;
-  /** Display name of the layer this scene runs on (what Start pins to), or
-   * null when the scene carries no layer signal. */
-  layerName: string | null;
-  /** The scene's layer isn't the one in effect and its folder isn't set up —
-   * Start would be refused, so offer the jump to App settings → Paths. */
-  needsSetup: boolean;
-  /** Jump to App settings (the layer's folder is set there). */
-  onSetup: () => void;
-  onSelect: () => void;
-  onDelete: () => void;
-  onStartRename: () => void;
-  onCommitRename: (newName: string) => void;
-  onCancelRename: () => void;
-  onRenameDraft: (value: string) => void;
-}) {
-  const bars = densBars(scene.name);
-  const peak = Math.max(...bars);
-  const recorded = fmtRecordedDate(scene.recorded_at);
-  return (
-    <div className={selected ? 'scene-item selected' : 'scene-item'}>
-      <div>
-        <div className="name">
-          {renaming ? (
-            <input
-              type="text"
-              value={renameDraft}
-              autoFocus
-              disabled={busy}
-              aria-label="Scene name"
-              onChange={(e) => onRenameDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onCommitRename(renameDraft);
-                else if (e.key === 'Escape') onCancelRename();
-              }}
-              onBlur={() => onCommitRename(renameDraft)}
-              style={{ minWidth: 0, width: 230, padding: '4px 9px', fontSize: 13 }}
-            />
-          ) : (
-            <>
-              {scene.name}
-              {scene.category !== '' && (
-                <span className="ml-8">
-                  <Pill>{scene.category}</Pill>
-                </span>
-              )}
-            </>
-          )}
-        </div>
-        <div className="meta">
-          {scene.event_count} events
-          {recorded !== null && <> · recorded {recorded}</>}
-        </div>
-        {(scene.starting_checkpoint !== '' || scene.requires_mods.length > 0 || layerName !== null) && (
-          <div className="row" style={{ marginTop: 6, gap: 6 }}>
-            {scene.starting_checkpoint !== '' && (
-              <Pill tone="accent">Starts at: {scene.starting_checkpoint}</Pill>
-            )}
-            {scene.requires_mods.map((m, i) => (
-              <Pill key={`${i}:${m}`} tone="warn">Requires {m}</Pill>
-            ))}
-            {layerName !== null &&
-              (needsSetup ? (
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  title={`This scene runs on ${layerName}, which isn't set up here — open App settings → Paths to point ViceBench at your ${layerName} folder.`}
-                  onClick={onSetup}
-                >
-                  Set up {layerName}
-                </button>
-              ) : (
-                <Pill
-                  tone="accent"
-                  title={`Start launches this scene on ${layerName} — the layer it was recorded on.`}
-                >
-                  Runs on {layerName}
-                </Pill>
-              ))}
-            {scene.creator_settings !== null && (
-              <Pill
-                tone="accent"
-                title="This scene carries the creator's graphical settings — running it applies them for that run only, then your own settings are restored."
-              >
-                Creator settings
-              </Pill>
-            )}
-          </div>
-        )}
-      </div>
-      <span className="spacer" />
-      <div className="dens" title={`event density over ${fmtClock(scene.duration_s)}`}>
-        {bars.map((b, i) => (
-          <i key={i} className={b === peak ? 'peak' : undefined} style={{ height: `${b}%` }} />
-        ))}
-      </div>
-      <span className="dur-badge">{fmtClock(scene.duration_s)}</span>
-      {selected && <span className="chip">Selected</span>}
-      {!selected && (
-        <button type="button" className="btn small ghost" disabled={busy} onClick={onSelect}>
-          Select
-        </button>
-      )}
-      <button
-        type="button"
-        className={selected ? 'btn small ghost' : 'btn small ghost quiet'}
-        disabled={busy || renaming}
-        onClick={onStartRename}
-      >
-        Rename
-      </button>
-      <button
-        type="button"
-        className="btn small ghost quiet danger-quiet"
-        disabled={busy}
-        onClick={onDelete}
-      >
-        Delete
-      </button>
-    </div>
-  );
 }
 
 export function Scenes() {
@@ -498,546 +331,85 @@ export function Scenes() {
       )}
 
       {/* ── Record a new scene ─────────────────────────────────────────── */}
-      <div className="card">
-        <div className="row">
-          <h3 className="m-0">Record a new scene</h3>
-          <span className="spacer" />
-          {recording.active ? (
-            <span className="rec-hero recording">
-              <span className="dot" />
-              Recording… {fmtClock(recording.elapsed_s)}, {recording.event_count} events
-            </span>
-          ) : (
-            <span className="rec-hero">
-              <span className="dot" />
-              Ready to record
-            </span>
-          )}
-        </div>
-        <p className="desc mt-8">
-          Stage the scene first —{' '}
-          {hasKerosene
-            ? "open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn a vehicle, equip weapons, flip on god mode, then close the menu so none of that navigation is captured."
-            : "spawn a vehicle, equip weapons, flip on god mode via your trainer's own menu, then close the menu so none of that navigation is captured."}
-          {' '}Press <b style={{ color: 'var(--accent2)' }}>Start Recording</b>: every key
-          press, mouse move and click from that point on is captured with its timing and
-          replayed exactly the same way on every benchmark run, so repeated runs compare
-          like for like.
-        </p>
-        <div className="cap-strip">
-          <span className="cap-chip">Key Presses</span>
-          <span className="cap-chip">Mouse Movement</span>
-          <span className="cap-chip">Click Timing</span>
-          <span className="meta-fine">
-            captured with millisecond timing · replayed identically on every run
-          </span>
-        </div>
-        {hasVicehook && (
-          <label
-            className="row"
-            style={{ marginTop: 12, gap: 8, cursor: 'pointer' }}
-            title="A small on-screen readout of your current coordinates, from ViceBenchNatives — handy while walking/driving to a scene's start spot."
-          >
-            <input
-              type="checkbox"
-              checked={state.plugin_overlay_on}
-              onChange={e => {
-                void run(() => api.setPluginOverlay(e.target.checked));
-              }}
-            />
-            Show position overlay in-game
-          </label>
-        )}
-        {showRecordRow && (
-          <div className="row mt-12">
-            {showTemplatePicker && (
-              <label className="field">
-                Start from template:
-                <Dropdown
-                  value={templateValue}
-                  options={templateOptions}
-                  ariaLabel="Start from template"
-                  onChange={v => {
-                    const index = v === '' ? null : Number(v);
-                    void run(() => api.selectTemplate(index));
-                  }}
-                />
-              </label>
-            )}
-            <span className="spacer" />
-            {recording.active ? (
-              <button
-                type="button"
-                className="btn danger"
-                disabled={busy}
-                onClick={() => {
-                  void run(() => api.stopRecording());
-                }}
-              >
-                ■ Stop & Save
-              </button>
-            ) : pending === null ? (
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy}
-                onClick={() => {
-                  void run(() => api.startRecording());
-                }}
-              >
-                ● Start Recording
-              </button>
-            ) : null}
-          </div>
-        )}
-        {showTemplatePicker && tpl !== null && (
-          <div
-            style={{
-              marginTop: 12,
-              padding: '10px 12px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)',
-              background: 'color-mix(in srgb, var(--accent) 7%, transparent)',
-            }}
-          >
-            <p className="desc m-0">{tpl.targets}</p>
-            <ol className="desc" style={{ margin: '8px 0 0', paddingLeft: 20 }}>
-              {tpl.checklist.map((step, i) => (
-                <li key={`${i}:${step}`}>{step}</li>
-              ))}
-            </ol>
-            {tpl.requires.length > 0 && (
-              <div className="row" style={{ marginTop: 8, gap: 6 }}>
-                {tpl.requires.map((r, i) => (
-                  <Pill key={`${i}:${r}`} tone="warn">Requires {r}</Pill>
-                ))}
-              </div>
-            )}
-            <div className="meta-fine mt-8">
-              Do the setup above first, then Start recording (or press the hotkey) and perform it.
-            </div>
-          </div>
-        )}
-        {hotkeys.length > 0 && (
-          <div className="hotkey-line">
-            <span>Hotkey</span>
-            {hotkeys.map((k, i) => (
-              <span key={`${i}:${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                {i > 0 && <span>+</span>}
-                <kbd>{k}</kbd>
-              </span>
-            ))}
-            <span>start/stop from anywhere — no need to switch back to this window.</span>
-          </div>
-        )}
-      </div>
+      <RecordCard
+        recording={recording}
+        hasKerosene={hasKerosene}
+        hasVicehook={hasVicehook}
+        overlayOn={state.plugin_overlay_on}
+        onToggleOverlay={on => void run(() => api.setPluginOverlay(on))}
+        showRecordRow={showRecordRow}
+        showTemplatePicker={showTemplatePicker}
+        templateValue={templateValue}
+        templateOptions={templateOptions}
+        onSelectTemplate={index => void run(() => api.selectTemplate(index))}
+        tpl={tpl}
+        pendingExists={pending !== null}
+        hotkeys={hotkeys}
+        busy={busy}
+        onStart={() => void run(() => api.startRecording())}
+        onStop={() => void run(() => api.stopRecording())}
+      />
 
       {/* ── Pending scene: recorded but not saved yet ──────────────────── */}
       {pending !== null && (
-        <div className="card">
-          <div className="row">
-            <h3 className="m-0">Pending scene</h3>
-            <span className="spacer" />
-            <span className="meta-fine">
-              {pending.event_count} events · {fmtClock(pending.duration_s)}
-              {pending.category !== '' ? ` · ${pending.category}` : ''}
-            </span>
-          </div>
-
-          <div className="row mt-12">
-            <label className="field">
-              Scene name
-              <input
-                type="text"
-                value={pendingName}
-                onChange={e => setPendingName(e.target.value)}
-                placeholder="e.g. Downtown Cruise"
-                disabled={busy}
-              />
-            </label>
-            <span className="meta-fine" style={{ alignSelf: 'flex-end' }}>
-              {Math.round(pending.duration_s)}s · {pending.event_count} events
-            </span>
-          </div>
-
-          <div className="row mt-10">
-            <label className="field">
-              Category (optional)
-              <input
-                type="text"
-                value={categoryDraft}
-                onChange={e => setCategoryDraft(e.target.value)}
-                placeholder="e.g. Driving, Mayhem, Crowd"
-                disabled={busy}
-              />
-            </label>
-          </div>
-
-          {/* Surfaced out of the collapsed "Advanced setup" group: the
-              checkpoint is the one field that decides whether a later run
-              matches, so it shouldn't hide behind a disclosure. */}
-          <label
-            className="field mt-10"
-            title={
-              'What has to be true right before you press Start, so a later run — yours or someone else\'s — matches. A short recipe for anything "Starting state" below doesn\'t capture.'
-            }
-          >
-            Starting checkpoint
-            <input
-              type="text"
-              value={checkpointDraft}
-              onChange={e => setCheckpointDraft(e.target.value)}
-              placeholder="e.g. Kerosene bookmark: Highway Loop Start"
-              disabled={busy}
-              style={{ width: '100%', minWidth: 0 }}
-            />
-          </label>
-
-          <div
-            className={advancedOpen ? 'group-card' : 'group-card collapsed'}
-            style={{
-              marginTop: 12,
-              padding: '10px 12px',
-              border: '1px solid var(--glass-border)',
-              borderRadius: 'var(--radius-sm)',
-            }}
-          >
-            <div
-              className="group-head clickable"
-              role="button"
-              tabIndex={0}
-              aria-expanded={advancedOpen ? 'true' : 'false'}
-              onClick={() => setAdvancedOpen(o => !o)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setAdvancedOpen(o => !o);
-                }
-              }}
-            >
-              <span className="caret" aria-hidden="true">
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </span>
-              <h3>Advanced setup</h3>
-            </div>
-            <div className="group-body">
-              <label
-                className="field mt-10"
-                title="Third-party tools a later run of this scene depends on. Comma-separated — shown to anyone who loads this scene."
-              >
-                Requires
-                <input
-                  type="text"
-                  value={requiresDraft}
-                  onChange={e => setRequiresDraft(e.target.value)}
-                  placeholder="e.g. Kerosene"
-                  disabled={busy}
-                  style={{ width: '100%', minWidth: 0 }}
-                />
-              </label>
-
-              <div className="mt-12">
-                <div className="muted" style={{ fontSize: 11.5 }}>Starting state</div>
-                <p className="desc" style={{ margin: '5px 0 0' }}>
-                  Capture what you just set up so this scene applies it automatically next
-                  run, instead of needing it redone by hand every time.
-                </p>
-              </div>
-
-              <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || !hasVicehook || !hasKerosene}
-                  title={
-                    hasVicehook && hasKerosene
-                      ? 'Capture position, weapon, and vehicle in one click — stand where the scene should start, equip its weapon, spawn its vehicle, then click this.'
-                      : undefined
-                  }
-                  onClick={() => {
-                    void run(() => api.captureSceneState());
-                  }}
-                >
-                  Capture All
-                </button>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || !hasVicehook}
-                  title={hasVicehook ? 'Stand where this scene should start, then click this.' : undefined}
-                  onClick={() => {
-                    void run(() => api.capturePosition());
-                  }}
-                >
-                  Capture Position
-                </button>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || !hasVicehook}
-                  title={hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined}
-                  onClick={() => {
-                    void run(() => api.captureWeapon());
-                  }}
-                >
-                  Capture Weapon
-                </button>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || !hasKerosene}
-                  title={
-                    hasKerosene
-                      ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
-                      : undefined
-                  }
-                  onClick={() => {
-                    void run(() => api.captureVehicle());
-                  }}
-                >
-                  Capture Vehicle
-                </button>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || sceneState === null}
-                  title="Clears everything captured here for this scene."
-                  onClick={() => {
-                    void run(() => api.clearSceneState());
-                  }}
-                >
-                  Clear
-                </button>
-              </div>
-
-              {/* Visible prompts replace the old tooltip-only hints: a disabled
-                  button with a hover-only reason is a dead end — the prompt sits
-                  next to the buttons and deep-links to the exact row to fill. */}
-              {!hasVicehook && (
-                <p className="meta-fine mt-8">
-                  Capture Position and Capture Weapon need the ViceBenchNatives plugin dir —{' '}
-                  <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
-                    set it in App settings
-                  </SettingsLink>
-                  .
-                </p>
-              )}
-              {!hasKerosene && (
-                <p className="meta-fine mt-8">
-                  Capture Vehicle needs a Kerosene addon dir —{' '}
-                  <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.kerosene}>
-                    set it in App settings
-                  </SettingsLink>
-                  .
-                </p>
-              )}
-
-              {sceneState !== null && (
-                <>
-                  <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
-                    {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
-                    {(sceneState.weapon_hash !== null || sceneState.weapon_name !== null) &&
-                      `  •  weapon ${
-                        sceneState.weapon_hash !== null
-                          ? `${sceneState.weapon_name !== null ? `${sceneState.weapon_name} ` : ''}0x${sceneState.weapon_hash.toString(16)}`
-                          : sceneState.weapon_name
-                      }`}
-                    {(sceneState.vehicle_model_key !== null || sceneState.vehicle_name !== null) &&
-                      `  •  vehicle ${
-                        sceneState.vehicle_model_key !== null
-                          ? `${sceneState.vehicle_name !== null ? `${sceneState.vehicle_name} ` : ''}${vehicleKeyHex(sceneState.vehicle_model_key)}`
-                          : sceneState.vehicle_name
-                      }`}
-                  </div>
-                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                    <label className="field">
-                      Vehicle name
-                      <input
-                        type="text"
-                        value={vehicleNameDraft}
-                        onChange={e => setVehicleNameDraft(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') void resolveVehicle();
-                        }}
-                        placeholder="e.g. Sports Coupe — or Capture Vehicle"
-                        disabled={busy}
-                        style={{ minWidth: 180 }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn small ghost"
-                      disabled={busy || vehicleNameDraft.trim() === ''}
-                      title="Resolve the name to its model key via the vehicle catalog."
-                      onClick={() => {
-                        void resolveVehicle();
-                      }}
-                    >
-                      Resolve
-                    </button>
-                  </div>
-                  <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                    <label className="field">
-                      Weapon name
-                      <input
-                        type="text"
-                        value={weaponNameDraft}
-                        onChange={e => setWeaponNameDraft(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') void resolveWeapon();
-                        }}
-                        placeholder="e.g. Duke 1922 — or Capture Weapon"
-                        disabled={busy}
-                        style={{ minWidth: 180 }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn small ghost"
-                      disabled={busy || weaponNameDraft.trim() === ''}
-                      title="Resolve the name to its item-catalog hash via the weapon catalog."
-                      onClick={() => {
-                        void resolveWeapon();
-                      }}
-                    >
-                      Resolve
-                    </button>
-                  </div>
-                  <div className="row" style={{ marginTop: 10, gap: 12 }}>
-                    <label className="field">
-                      Weather id
-                      <input
-                        type="text"
-                        value={weatherDraft}
-                        onChange={e => setWeatherDraft(e.target.value)}
-                        onBlur={() => {
-                          commitSceneState({ weather: weatherDraft });
-                        }}
-                        placeholder="e.g. am_clear — optional"
-                        disabled={busy}
-                        style={{ minWidth: 140 }}
-                      />
-                    </label>
-                    <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={frozenDraft}
-                        disabled={busy}
-                        onChange={e => {
-                          setFrozenDraft(e.target.checked);
-                          commitSceneState({ weather_frozen: e.target.checked });
-                        }}
-                      />
-                      Frozen
-                    </label>
-                    <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={wantedDraft}
-                        disabled={busy}
-                        onChange={e => {
-                          setWantedDraft(e.target.checked);
-                          commitSceneState({ clear_wanted_level: e.target.checked });
-                        }}
-                      />
-                      Clear wanted level
-                    </label>
-                    <label
-                      className="row"
-                      style={{ gap: 8, cursor: 'pointer' }}
-                      title={
-                        'Set by hand — there\'s no way to read this back from \'coming soon\', so "Capture" can\'t fill it in for you.'
-                      }
-                    >
-                      <input
-                        type="checkbox"
-                        checked={godDraft}
-                        disabled={busy}
-                        onChange={e => {
-                          setGodDraft(e.target.checked);
-                          commitSceneState({ invincible: e.target.checked });
-                        }}
-                      />
-                      God mode
-                    </label>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="row" style={{ marginTop: 12, gap: 8 }}>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={busy || pendingName.trim() === ''}
-              onClick={() => {
-                void run(() =>
-                  api.saveScene(
-                    pendingName.trim(),
-                    categoryDraft,
-                    checkpointDraft,
-                    requiresDraft
-                      .split(',')
-                      .map(s => s.trim())
-                      .filter(s => s !== ''),
-                  ),
-                );
-              }}
-            >
-              Save Scene
-            </button>
-            <button
-              type="button"
-              className="btn danger"
-              disabled={busy}
-              onClick={() => {
-                void run(() => api.discardPending());
-              }}
-            >
-              Discard
-            </button>
-            {playing ? (
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => {
-                  void run(() => api.stopPreview());
-                }}
-              >
-                ■ Stop Preview
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => {
-                  void run(() => api.previewPending());
-                }}
-              >
-                ▶ Preview
-              </button>
-            )}
-            {pendingName.trim() === '' && (
-              <span className="meta-fine" style={{ color: 'var(--warn)' }}>
-                Name it before saving.
-              </span>
-            )}
-          </div>
-        </div>
+        <PendingCard
+          pending={pending}
+          busy={busy}
+          hasVicehook={hasVicehook}
+          hasKerosene={hasKerosene}
+          playing={playing}
+          sceneState={sceneState}
+          advancedOpen={advancedOpen}
+          onToggleAdvanced={() => setAdvancedOpen(o => !o)}
+          saveDrafts={{
+            name: pendingName,
+            onName: setPendingName,
+            category: categoryDraft,
+            onCategory: setCategoryDraft,
+            checkpoint: checkpointDraft,
+            onCheckpoint: setCheckpointDraft,
+            requires: requiresDraft,
+            onRequires: setRequiresDraft,
+          }}
+          stateDrafts={{
+            weather: weatherDraft,
+            onWeather: setWeatherDraft,
+            frozen: frozenDraft,
+            onFrozen: setFrozenDraft,
+            wanted: wantedDraft,
+            onWanted: setWantedDraft,
+            god: godDraft,
+            onGod: setGodDraft,
+            vehicleName: vehicleNameDraft,
+            onVehicleName: setVehicleNameDraft,
+            weaponName: weaponNameDraft,
+            onWeaponName: setWeaponNameDraft,
+            onCommit: commitSceneState,
+            onResolveVehicle: () => void resolveVehicle(),
+            onResolveWeapon: () => void resolveWeapon(),
+          }}
+          onCaptureAll={() => void run(() => api.captureSceneState())}
+          onCapturePosition={() => void run(() => api.capturePosition())}
+          onCaptureWeapon={() => void run(() => api.captureWeapon())}
+          onCaptureVehicle={() => void run(() => api.captureVehicle())}
+          onClearState={() => void run(() => api.clearSceneState())}
+          onSave={() =>
+            void run(() =>
+              api.saveScene(
+                pendingName.trim(),
+                categoryDraft,
+                checkpointDraft,
+                requiresDraft
+                  .split(',')
+                  .map(s => s.trim())
+                  .filter(s => s !== ''),
+              ),
+            )
+          }
+          onDiscard={() => void run(() => api.discardPending())}
+          onPreview={() => void run(() => api.previewPending())}
+          onStopPreview={() => void run(() => api.stopPreview())}
+        />
       )}
 
       {/* ── Saved scenes ───────────────────────────────────────────────── */}

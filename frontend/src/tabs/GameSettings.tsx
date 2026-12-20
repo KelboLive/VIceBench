@@ -21,324 +21,37 @@
  * "Reset to Defaults" button. There is no frontend-local overlay — what you
  * see is exactly what the backend would write.
  *
- * Uses existing globals.css classes (`.subbar`, `.search-wrap`,
- * `.banner.warn`, `.card`, `.group-card`, `.group-head`, `.kv`, `.pill`,
- * `.env-line`, `.ini-head`, `pre.ini`, `.btn`) plus the ported `.badge-restart`
- * chip — no native `<select>`, no jarring motion.
+ * This file owns the tab's STATE: the search filter, per-group collapse, the
+ * busy guard, the "Copied" feedback timer, and the runtime-registry check/
+ * apply/discard state. The cards live in `./gamesettings/` so each one is a
+ * small presentational component with explicit props:
+ *
+ * - `gamesettings/meta.ts`           — group definitions + the grouping rule
+ *                                      (groupOf is re-exported below so the
+ *                                      unit test keeps importing it from here)
+ * - `gamesettings/setting-row.tsx`   — one registry setting row
+ * - `gamesettings/group-card.tsx`    — a collapsible group card
+ * - `gamesettings/registry-update.tsx` — the check → review → apply flow
+ * - `gamesettings/launch-only-card.tsx` — the launch-only settings card
+ * - `gamesettings/ini-preview-card.tsx` — the raw settings.ini preview
+ *
+ * The components render the same DOM the monolith produced, so the
+ * behavior-based tests (DOM queries) stay green.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
-import {
-  api,
-  type AppState,
-  type RegistryDiffRow,
-  type RegistryUpdateCheck,
-  type RegistryUpdateStatus,
-  type SettingRow,
-} from '../lib/api';
+import { api, type AppState, type RegistryUpdateCheck, type RegistryUpdateStatus, type SettingRow } from '../lib/api';
 import { useStore } from '../state';
-import { Dropdown, type DDOption } from '../components/Dropdown';
-import { Pill } from '../components/Pill';
 import { EmptyNote, SearchIcon } from '../components/EmptyNote';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { SettingsLink } from '../components/SettingsLink';
-import { dispVal } from '../lib/format';
+import { GROUPS, groupOf } from './gamesettings/meta';
+import { SettingRowCard } from './gamesettings/setting-row';
+import { GroupCard } from './gamesettings/group-card';
+import { RegistryUpdateCard } from './gamesettings/registry-update';
+import { LaunchOnlyCard } from './gamesettings/launch-only-card';
+import { IniPreviewCard } from './gamesettings/ini-preview-card';
 
-// ── Group definitions (egui render order: Picture, HDR tuning, Experimental) ─
-
-interface GroupDef {
-  id: string;
-  title: string;
-  subtitle: string;
-}
-
-const GROUPS: GroupDef[] = [
-  { id: 'picture', title: 'Picture', subtitle: 'tested on this layer' },
-  { id: 'hdr', title: 'HDR tuning', subtitle: 'only matters with HDR10 on' },
-  {
-    id: 'experimental',
-    title: 'Experimental',
-    subtitle: 'effect on this host not fully confirmed — change one at a time',
-  },
-];
-
-/** The old UI's grouping: Picture keys starting with "hdr" are HDR tuning. */
-export function groupOf(row: SettingRow): string {
-  if (row.page === 'untested') return 'experimental';
-  return row.key.startsWith('hdr') ? 'hdr' : 'picture';
-}
-
-// ── Row primitives ───────────────────────────────────────────────────────────
-
-/** One registry setting: label + restart pill, value control, about + env. */
-function SettingRowCard(props: {
-  row: SettingRow;
-  /** The backend's pending token for this key; '' means Default. */
-  value: string;
-  /** True while a command is in flight — disables the control. */
-  disabled: boolean;
-  onSet: (token: string) => void;
-}): ReactElement {
-  const { row } = props;
-  const restart = row.when.kind === 'start';
-  // Option value is the RAW token (Choice.text); the label is display-formatted.
-  const options: DDOption[] = [
-    { value: '', label: 'Default' },
-    ...row.choices.map(c => ({ value: c.text, label: dispVal(c.text) })),
-  ];
-
-  return (
-    <div className={restart ? 'kv restart' : 'kv'}>
-      <span className="key">
-        {row.label}
-        {restart && (
-          <span className="badge-restart" title={row.when.reason ?? undefined}>
-            restart
-          </span>
-        )}
-      </span>
-      <span className="val">
-        <Dropdown
-          value={props.value}
-          options={options}
-          onChange={props.onSet}
-          disabled={props.disabled}
-          ariaLabel={row.label}
-        />
-      </span>
-      <span className="about">
-        {row.about}
-        {row.env !== null && (
-          <span className="env-line">
-            Overridable via <span className="env-name">{row.env}</span>
-          </span>
-        )}
-      </span>
-    </div>
-  );
-}
-
-/** A collapsible group card with the "{n} settings, {subtitle}" header. */
-function GroupCard(props: {
-  title: string;
-  subtitle: string;
-  rows: SettingRow[];
-  collapsed: boolean;
-  onToggle: () => void;
-  renderRow: (row: SettingRow) => ReactElement;
-}): ReactElement {
-  return (
-    <div className={props.collapsed ? 'card group-card collapsed' : 'card group-card'}>
-      <div
-        className="group-head clickable"
-        role="button"
-        tabIndex={0}
-        aria-expanded={props.collapsed ? 'false' : 'true'}
-        onClick={props.onToggle}
-        onKeyDown={e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            props.onToggle();
-          }
-        }}
-      >
-        <span className="caret" aria-hidden="true">
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </span>
-        <h3>{props.title}</h3>
-        <span className="muted group-sub">
-          {props.rows.length} settings, {props.subtitle}
-        </span>
-      </div>
-      <div className="group-body">{props.rows.map(props.renderRow)}</div>
-    </div>
-  );
-}
-
-// ── Runtime registry update (check → review → apply) ────────────────────────
-
-/** One changed setting in the diff: before → after, with the changed fields. */
-function ChangeRow(props: { change: RegistryDiffRow['changed'][number] }): ReactElement {
-  const { change } = props;
-  return (
-    <div className="kv" key={change.key}>
-      <span className="key">
-        {change.after.label}
-        <span className="muted" style={{ fontSize: 11.5 }}>
-          {' '}({change.key})
-        </span>
-      </span>
-      <span className="val">
-        <span className="muted" style={{ fontSize: 12.5 }}>
-          {change.fields.join(', ')} changed
-        </span>
-      </span>
-      <span className="about">
-        <span className="muted">Before: </span>
-        {change.before.about}
-        <br />
-        <span className="muted">After: </span>
-        {change.after.about}
-      </span>
-    </div>
-  );
-}
-
-/** The review panel: what the check found, with Apply / Discard. */
-function ReviewPanel(props: {
-  check: RegistryUpdateCheck;
-  busy: boolean;
-  onApply: () => void;
-  onDiscard: () => void;
-}): ReactElement {
-  const { check } = props;
-  const d = check.diff;
-  // The row counts are only for the label text; whether anything differs at
-  // all comes straight off the wire (`RegistryDiff::is_empty()`) instead of
-  // being recomputed here from the same counts.
-  const total = d.added.length + d.removed.length + d.changed.length + d.renamed_added.length + d.renamed_removed.length;
-  return (
-    <div className="card">
-      <div className="ini-head">
-        <h3>Registry update — review</h3>
-        <span className="spacer" />
-        <Pill tone={d.is_empty ? 'good' : 'warn'}>
-          {d.is_empty ? 'Up to date' : `${total} change${total === 1 ? '' : 's'}`}
-        </Pill>
-      </div>
-      <p className="desc">
-        Fetched <span className="muted">{check.fetched_at}</span> from{' '}
-        <span className="muted">{check.source_url}</span> — {check.setting_count} settings.
-        Nothing changes until you apply.
-      </p>
-      {d.is_empty ? (
-        <EmptyNote>No drift — the vendored registry matches upstream.</EmptyNote>
-      ) : (
-        <>
-          {d.added.length > 0 && (
-            <div className="kv">
-              <span className="key">Added</span>
-              <span className="val">
-                <Pill tone="good">{d.added.length}</Pill>
-              </span>
-              <span className="about">
-                {d.added.map(s => s.key).join(', ')}
-              </span>
-            </div>
-          )}
-          {d.removed.length > 0 && (
-            <div className="kv">
-              <span className="key">Removed</span>
-              <span className="val">
-                <Pill tone="bad">{d.removed.length}</Pill>
-              </span>
-              <span className="about">
-                {d.removed.map(s => s.key).join(', ')}
-              </span>
-            </div>
-          )}
-          {d.changed.map(change => (
-            <ChangeRow key={change.key} change={change} />
-          ))}
-          {d.renamed_added.length > 0 && (
-            <div className="kv">
-              <span className="key">Renamed keys added</span>
-              <span className="val">
-                <Pill tone="good">{d.renamed_added.length}</Pill>
-              </span>
-              <span className="about">
-                {d.renamed_added.map(r => `${r.old} → ${r.new}`).join(', ')}
-              </span>
-            </div>
-          )}
-          {d.renamed_removed.length > 0 && (
-            <div className="kv">
-              <span className="key">Renamed keys removed</span>
-              <span className="val">
-                <Pill tone="bad">{d.renamed_removed.length}</Pill>
-              </span>
-              <span className="about">
-                {d.renamed_removed.map(r => `${r.old} → ${r.new}`).join(', ')}
-              </span>
-            </div>
-          )}
-        </>
-      )}
-      <div className="subbar" style={{ marginTop: 12 }}>
-        <span className="spacer" />
-        <button type="button" className="btn ghost" disabled={props.busy} onClick={props.onDiscard}>
-          Discard
-        </button>
-        <button type="button" className="btn teal" disabled={props.busy} onClick={props.onApply}>
-          Apply update
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** The runtime-registry card: status line + Check button, or the review panel. */
-function RegistryUpdateCard(props: {
-  status: RegistryUpdateStatus | null;
-  check: RegistryUpdateCheck | null;
-  busy: boolean;
-  onCheck: () => void;
-  onApply: () => void;
-  onDiscard: () => void;
-}): ReactElement {
-  const { status, check } = props;
-  return (
-    <div className="card">
-      <div className="ini-head">
-        <h3>Runtime registry</h3>
-        <span className="spacer" />
-        {status?.active === true ? (
-          <Pill tone="accent" title={status.source_url ?? undefined}>
-            Updated registry active
-          </Pill>
-        ) : (
-          <Pill>Vendored registry</Pill>
-        )}
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={props.busy || check !== null}
-          onClick={props.onCheck}
-        >
-          {props.busy ? 'Checking…' : 'Check for updates'}
-        </button>
-      </div>
-      {status?.active === true && status.fetched_at !== null && (
-        <p className="desc">
-          Applied <span className="muted">{status.fetched_at}</span> from{' '}
-          <span className="muted">{status.source_url}</span>. The editor and its key/value
-          validation now follow upstream.
-        </p>
-      )}
-      {check !== null ? (
-        <ReviewPanel check={check} busy={props.busy} onApply={props.onApply} onDiscard={props.onDiscard} />
-      ) : (
-        <p className="desc">
-          Fetch the layer&apos;s upstream settings registry and review the diff before applying
-          anything. Checking never changes what the app writes.
-        </p>
-      )}
-    </div>
-  );
-}
-
-// ── The tab ──────────────────────────────────────────────────────────────────
+export { groupOf } from './gamesettings/meta';
 
 export function GameSettings() {
   const { state, applyState, layerName, pushToast } = useStore();
@@ -667,60 +380,11 @@ export function GameSettings() {
 
           {/* ── Launch-only settings ───────────────────────────────────── */}
           {settings.launch_only.length > 0 && (
-            <div className="card">
-              <div className="ini-head">
-                <h3>Set at launch, not here</h3>
-                <span className="spacer" />
-                <Pill>
-                  {settings.launch_only.length} Key{settings.launch_only.length === 1 ? '' : 's'}
-                </Pill>
-              </div>
-              {settings.launch_only.map(item => (
-                <div className="kv" key={item.label}>
-                  <span className="key">{item.label}</span>
-                  <span className="val">
-                    <span className="muted" style={{ fontSize: 12.5 }}>
-                      These are passed as a launch option (by the {layerName} launcher, or its
-                      environment variable) instead — change them there.
-                    </span>
-                  </span>
-                  <span className="about">
-                    {item.about}
-                    {item.env !== null && (
-                      <span className="env-line">
-                        Overridable via <span className="env-name">{item.env}</span>
-                      </span>
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <LaunchOnlyCard items={settings.launch_only} layerName={layerName} />
           )}
 
           {/* ── Raw settings.ini preview ───────────────────────────────── */}
-          <div className="card">
-            <div className="ini-head">
-              <h3>Raw settings.ini preview</h3>
-              <span className="spacer" />
-              <button type="button" className="btn small ghost" onClick={copyIni}>
-                {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <pre className="ini">
-              <span className="sec">[ViceBench]</span>
-              {'\n'}
-              {pendingMap.length === 0 ? (
-                <span className="muted">; every setting is at Default — nothing to write</span>
-              ) : (
-                pendingMap.map(([key, value]) => (
-                  <span key={key}>
-                    {'\n'}
-                    <span className="k">{key}</span>=<span className="v">{value}</span>
-                  </span>
-                ))
-              )}
-            </pre>
-          </div>
+          <IniPreviewCard pendingMap={pendingMap} copied={copied} onCopy={copyIni} />
         </>
       )}
 

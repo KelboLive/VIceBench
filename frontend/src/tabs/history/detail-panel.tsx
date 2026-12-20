@@ -1,0 +1,116 @@
+/**
+ * The run detail panel: one run's frame-time graph (time series or
+ * distribution), opened via the row's "Graph" button, plus the Copy Summary /
+ * Share / close controls. Split out of `History.tsx`; the tab file owns the
+ * detail loading state and the share modal, the panel owns its own layout.
+ */
+import type { ReactElement } from 'react';
+import type { RunDetail } from '../../lib/api';
+import type { SparkMode } from '../../state';
+import { FrameGraph } from '../../components/FrameGraph';
+import { EmptyNote } from '../../components/EmptyNote';
+import { FrameHistogram, ACCENT } from './histogram';
+import { buildLabel } from './helpers';
+
+export function DetailPanel({
+  detail,
+  detailMode,
+  onDetailMode,
+  copied,
+  onCopySummary,
+  onShare,
+  onClose,
+  sparkMode,
+}: {
+  /** The loaded detail for the open run, or null while loading / on failure. */
+  detail: RunDetail | null;
+  /** 'series' = time series, 'hist' = distribution. */
+  detailMode: 'series' | 'hist';
+  onDetailMode: (mode: 'series' | 'hist') => void;
+  /** Brief "Copied" feedback on the Copy Summary button. */
+  copied: boolean;
+  onCopySummary: () => void;
+  onShare: () => void;
+  onClose: () => void;
+  sparkMode: SparkMode;
+}): ReactElement {
+  const detailRecord = detail?.record ?? null;
+  return (
+    <div className="card">
+      <div className="row" style={{ marginBottom: 8 }}>
+        <h3 style={{ margin: 0 }}>
+          {detailRecord !== null
+            ? `${detailRecord.scene_name} — ${buildLabel(detailRecord)}`
+            : 'Run detail'}
+        </h3>
+        <span className="spacer" />
+        <div className="sparktoggle">
+          <button
+            type="button"
+            className={detailMode === 'series' ? 'on' : ''}
+            aria-pressed={detailMode === 'series'}
+            onClick={() => onDetailMode('series')}
+          >
+            Time series
+          </button>
+          <button
+            type="button"
+            className={detailMode === 'hist' ? 'on' : ''}
+            aria-pressed={detailMode === 'hist'}
+            onClick={() => onDetailMode('hist')}
+          >
+            Distribution
+          </button>
+        </div>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={detail === null}
+          onClick={onCopySummary}
+        >
+          {copied ? 'Copied' : 'Copy Summary'}
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={detail === null}
+          onClick={onShare}
+        >
+          Share
+        </button>
+        <button
+          type="button"
+          className="btn small ghost quiet"
+          aria-label="Close run detail"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+
+      {detailRecord !== null && (
+        <div className="meta-fine" style={{ marginBottom: 8 }}>
+          Scene hash <span className="mono">{detailRecord.scene_macro_hash}</span>
+        </div>
+      )}
+
+      {detail === null ? (
+        <div className="meta-fine">Loading run detail…</div>
+      ) : detail.samples.length === 0 ? (
+        <EmptyNote>No per-frame samples saved for this run.</EmptyNote>
+      ) : detailMode === 'hist' ? (
+        <FrameHistogram samples={detail.samples} />
+      ) : (
+        <>
+          <FrameGraph samples={detail.samples} mode={sparkMode} />
+          <div className="legend">
+            <span>
+              <span className="sw" style={{ background: ACCENT }} />
+              Frame time (ms)
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,292 @@
+/**
+ * The scene / run controls card: the scene picker + duration/build/driver
+ * draft fields (with the "✓ saved" flash), the Start/Stop/HUD action group,
+ * the checkpoint-confirm banner (auto-apply + settle countdown or the manual
+ * "in position?" gate), the scene-layer relaunch gap banner, and the suite
+ * row (active suite progress or the reference-suite queue button with its
+ * missing-scenes note). Split out of `Dashboard.tsx`; the tab file owns the
+ * draft state and every command callback, the card owns its own layout.
+ */
+import type { ReactElement } from 'react';
+import type { AutoApply, CreatorRunPhase, RunStatus, SuiteStatus, TemplateRow } from '../../lib/api';
+import { fmtMmSs } from '../../lib/format';
+import { Dropdown, type DDOption } from '../../components/Dropdown';
+import { HUD_TIP } from './meta';
+
+export function RunCard({
+  sceneValue,
+  sceneOptions,
+  onSelectScene,
+  effDuration,
+  onDurationChange,
+  onDurationBlur,
+  durationFlash,
+  effBuild,
+  onBuildChange,
+  onBuildBlur,
+  buildFlash,
+  effDriver,
+  onDriverChange,
+  onDriverBlur,
+  driverFlash,
+  runStatus,
+  checkpointPending,
+  autoApply,
+  settleRemaining,
+  suite,
+  suiteHeading,
+  /** The selected scene's starting checkpoint ('' when no scene selected). */
+  startingCheckpoint,
+  creatorRelaunch,
+  runnerValue,
+  relaunchLayerName,
+  sceneName,
+  /** Template scenes not recorded yet — the suite installs the pack first. */
+  missingScenes,
+  busy,
+  onStart,
+  onStop,
+  onToggleHud,
+  onConfirmCheckpoint,
+  onCancelCheckpoint,
+  onCancelSuite,
+  onCancelRelaunch,
+  onQueueSuite,
+  onRecordScenes,
+}: {
+  sceneValue: string;
+  sceneOptions: DDOption[];
+  onSelectScene: (value: string) => void;
+  effDuration: number;
+  /** Raw parsed draft value ('' → null); the tab decides what to keep. */
+  onDurationChange: (n: number | null) => void;
+  onDurationBlur: () => void;
+  durationFlash: boolean;
+  effBuild: string;
+  onBuildChange: (s: string) => void;
+  onBuildBlur: () => void;
+  buildFlash: boolean;
+  effDriver: string;
+  onDriverChange: (s: string) => void;
+  onDriverBlur: () => void;
+  driverFlash: boolean;
+  runStatus: RunStatus | null;
+  checkpointPending: boolean;
+  autoApply: AutoApply | null;
+  /** Non-null only while a verified checkpoint's settle window counts down. */
+  settleRemaining: number | null;
+  suite: SuiteStatus;
+  /** "Reference suite" or "A/B suite — option <arm>". */
+  suiteHeading: string;
+  startingCheckpoint: string;
+  creatorRelaunch: CreatorRunPhase | null;
+  runnerValue: string;
+  relaunchLayerName: string;
+  sceneName: string | null;
+  missingScenes: TemplateRow[];
+  busy: boolean;
+  onStart: () => void;
+  onStop: () => void;
+  onToggleHud: () => void;
+  onConfirmCheckpoint: () => void;
+  onCancelCheckpoint: () => void;
+  onCancelSuite: () => void;
+  onCancelRelaunch: () => void;
+  onQueueSuite: () => void;
+  onRecordScenes: () => void;
+}): ReactElement {
+  return (
+    <div className="card">
+      <div className="row">
+        <label className="field">
+          Scene to replay
+          <Dropdown
+            value={sceneValue}
+            options={sceneOptions}
+            ariaLabel="Scene to replay"
+            onChange={onSelectScene}
+          />
+        </label>
+        <label className="field">
+          Duration
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              step={1}
+              value={effDuration}
+              style={{ width: 90, minWidth: 0 }}
+              onChange={e => {
+                const raw = e.target.value.trim();
+                // An empty field means "no edit yet", not 0: `Number("")` is
+                // 0, which would snap the field to "0" and, on blur, commit
+                // 1 minute. Treat blank as "unset" and fall back to config.
+                const n = raw === '' ? null : Number(raw);
+                onDurationChange(n);
+              }}
+              onBlur={onDurationBlur}
+            />
+            <span className="muted">min</span>
+            {durationFlash && <span className="save-flash">✓ saved</span>}
+          </span>
+        </label>
+        <label className="field">
+          Build tag
+          <input
+            type="text"
+            placeholder="optional, e.g. v0.4.0"
+            value={effBuild}
+            style={{ width: 170, minWidth: 0 }}
+            onChange={e => onBuildChange(e.target.value)}
+            onBlur={onBuildBlur}
+          />
+          {buildFlash && <span className="save-flash">✓ saved</span>}
+        </label>
+        <label className="field">
+          Driver
+          <input
+            type="text"
+            placeholder="optional, e.g. GeForce 581.29"
+            value={effDriver}
+            style={{ width: 190, minWidth: 0 }}
+            onChange={e => onDriverChange(e.target.value)}
+            onBlur={onDriverBlur}
+          />
+          {driverFlash && <span className="save-flash">✓ saved</span>}
+        </label>
+        <span className="spacer" />
+        {runStatus !== null && (
+          <span className="mono muted">
+            {fmtMmSs(runStatus.elapsed_s)} / {fmtMmSs(runStatus.target_s)}
+          </span>
+        )}
+        {runStatus === null && !checkpointPending && (
+          <button type="button" className="btn primary" disabled={busy} onClick={onStart}>
+            ▶ Start Benchmark
+          </button>
+        )}
+        {runStatus !== null && (
+          <button type="button" className="btn danger" disabled={busy} onClick={onStop}>
+            ■ Stop
+          </button>
+        )}
+        <button type="button" className="btn ghost" title={HUD_TIP} disabled={busy} onClick={onToggleHud}>
+          ⧉ HUD Overlay
+        </button>
+      </div>
+
+      {/* ── Checkpoint confirm (per egui checkpoint_confirm_row) ──────── */}
+      {checkpointPending && (
+        <div className="banner warn" style={{ marginTop: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {autoApply !== null && (
+              <div style={{ marginBottom: 6, color: autoApply.applied ? 'var(--good)' : undefined }}>
+                {autoApply.applied
+                  ? 'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.'
+                  : settleRemaining !== null
+                    ? // Auto-confirm converged onto the settle path even though the
+                      // apply failed — "set it up manually" would contradict the
+                      // countdown, so say the run starts anyway.
+                      `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — the run starts automatically anyway; adjust the scene afterwards if it landed wrong.`
+                    : `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — set it up manually.`}
+              </div>
+            )}
+            <div className="row">
+              <span>
+                {suite.active
+                  ? `${suiteHeading}, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
+                  : ''}
+                {settleRemaining !== null
+                  ? `Landed at ${startingCheckpoint} — starting in ${Math.max(1, Math.ceil(settleRemaining))}s…`
+                  : `This scene expects you to start at: ${startingCheckpoint} — in position?`}
+              </span>
+              {settleRemaining !== null ? (
+                // Auto-confirm path: the run starts on its own when the settle
+                // window expires; Cancel backs out (and cancels the suite).
+                <button type="button" className="btn" disabled={busy} onClick={onCancelCheckpoint}>
+                  {suite.active ? 'Cancel Suite' : 'Cancel'}
+                </button>
+              ) : (
+                // Manual fallback: apply failed or nothing was attempted, so
+                // the person confirms (or cancels) themselves.
+                <>
+                  <button type="button" className="btn primary" disabled={busy} onClick={onConfirmCheckpoint}>
+                    Yes, Start
+                  </button>
+                  <button type="button" className="btn" disabled={busy} onClick={onCancelCheckpoint}>
+                    {suite.active ? 'Cancel Suite' : 'Cancel'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Scene-layer relaunch gap (mirrors the backend toasts) ─────── */}
+      {creatorRelaunch !== null && creatorRelaunch !== 'Running' && (
+        <div className="banner warn" style={{ marginTop: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {creatorRelaunch === 'WaitGameClose'
+              ? `Close ${runnerValue} — ViceBench will relaunch ${relaunchLayerName} for "${sceneName ?? 'the scene'}" as soon as it exits.`
+              : `Relaunching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}
+          </div>
+          {/* Escape hatch: a relaunch that never attaches (failed or
+              abandoned launch) would otherwise wedge the app until restart.
+              Hidden while a suite is active — the suite row's Cancel Suite
+              covers the same ground and owns the suite's relaunch too. */}
+          {!suite.active && (
+            <button type="button" className="btn" disabled={busy} onClick={onCancelRelaunch}>
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ── Reference suite row ───────────────────────────────────────── */}
+      {!checkpointPending && suite.active && (
+        <div className="row" style={{ marginTop: 12 }}>
+          <strong>
+            {`${suiteHeading}: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
+          </strong>
+          <button type="button" className="btn danger" disabled={busy} onClick={onCancelSuite}>
+            Cancel Suite
+          </button>
+        </div>
+      )}
+      {!checkpointPending && !suite.active && runStatus === null && (
+        <div className="row" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            title={
+              missingScenes.length > 0
+                ? 'Installs the bundled reference pack first if any scene is missing.'
+                : undefined
+            }
+            onClick={onQueueSuite}
+          >
+            Run Full Reference Suite ({suite.total} scenes)
+          </button>
+          {missingScenes.length > 0 ? (
+            <span className="meta-fine">
+              Not recorded yet: {missingScenes.map(t => t.name).join(', ')} — the suite installs the
+              bundled reference pack first when you run it, and falls back to recording them by hand
+              if the pack is empty.{' '}
+              <button type="button" className="settings-link" onClick={onRecordScenes}>
+                Record them
+              </button>
+            </span>
+          ) : (
+            <span className="meta-fine">
+              Runs the three reference scenes (Fast Highway Driving → Mayhem → Crowded City Walkthrough)
+              back to back; needs all three recorded under exactly those names.
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

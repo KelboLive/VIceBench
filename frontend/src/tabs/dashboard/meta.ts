@@ -1,0 +1,17 @@
+/**
+ * Hover tips carried over from the egui UI (dashboard.rs / mockup), split out
+ * of `Dashboard.tsx` so the sibling bar/card components can import them
+ * without a circular dependency back into the tab file.
+ */
+
+export const RUNNER_TIP =
+  'Active benchmark runner — VODKA runs the title as its own game process; larp-more-better and LARPCity map it in-process into larp.exe. Switch with the Runner picker in the top bar.';
+export const HUD_TIP =
+  'Opens a small always-on-top window with live FPS/frame-time/CPU, so you never have to alt-tab here to check progress.';
+export const LOW_1PCT_TIP =
+  'The average frame rate of the slowest 1% of the most recent frames — a better stutter indicator than average FPS, since a high average can hide frequent dips. The whole-run figure lands in History once the run is saved.';
+export const CPU_TIP = 'Left: just the benchmarked process. Right: the whole system, all processes.';
+export const VRAM_TIP =
+  'VRAM is the GPU memory in use, system-wide for the local memory segment (not strictly per-process) — treat it as an upper bound if anything else is using the GPU.';
+export const RAM_TIP =
+  'System RAM is the total memory in use across the whole machine — browser, game, everything — not just ViceBench or the benchmarked process.';

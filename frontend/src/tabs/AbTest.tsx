@@ -7,61 +7,36 @@
  * aggregates per-arm medians against a noise-band call, with a fairness
  * checklist. Ports the History tab's conventions onto the mockup's markup —
  * only existing globals.css classes, no new CSS.
+ *
+ * This file owns the tab's STATE: the create-form drafts, the open verdict
+ * card and its loading, the "Copied" feedback timer, and the create/delete/
+ * copy callbacks. The cards live in `./abtest/` so each one is a small
+ * presentational component with explicit props:
+ *
+ * - `abtest/active-card.tsx`   — the active tagging card
+ * - `abtest/sessions-card.tsx` — the sessions table
+ * - `abtest/verdict-card.tsx`  — the verdict card
+ * - `abtest/create-card.tsx`   — the new-session create form
+ * - `abtest/meta.ts`           — axis constants + the tone helper (callTone
+ *                                is re-exported below so the unit test keeps
+ *                                importing it from here)
+ *
+ * The components render the same DOM the monolith produced, so the
+ * behavior-based tests (DOM queries) stay green.
  */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import {
-  api,
-  type AbAxis,
-  type AbTest,
-  type AbVerdict,
-  type AppState,
-  type VerdictCall,
-} from '../lib/api';
+import { api, type AbAxis, type AbTest, type AbVerdict, type AppState } from '../lib/api';
 import { useStore } from '../state';
-import { fmtRunDate } from '../lib/format';
-import { Dropdown, type DDOption } from '../components/Dropdown';
-import { Pill } from '../components/Pill';
-import { EmptyNote } from '../components/EmptyNote';
+import type { DDOption } from '../components/Dropdown';
 import { AbReportCard } from '../components/AbReportCard';
 import { ReportModal } from '../components/ReportModal';
+import { ActiveCard } from './abtest/active-card';
+import { SessionsCard } from './abtest/sessions-card';
+import { VerdictCard } from './abtest/verdict-card';
+import { CreateCard } from './abtest/create-card';
+import { DEFAULT_ARMS, type ArmDraft } from './abtest/meta';
 
-/** Axis labels + the fairness rule each one implies. */
-const AXIS_OPTIONS: DDOption[] = [
-  { value: 'Build', label: 'Build' },
-  { value: 'Settings', label: 'Settings' },
-  { value: 'Custom', label: 'Custom' },
-];
-
-const AXIS_ABOUT: Record<AbAxis, string> = {
-  Build: 'Two different builds — everything else stays the same.',
-  Settings: 'One setting differs (the one you pick below); everything else stays the same.',
-  Custom: 'Anything else — a driver, a mod, a config tweak. Settings are not checked.',
-};
-
-/** Noise-band call → pill tone. */
-export function callTone(call: VerdictCall): 'default' | 'good' | 'warn' | 'bad' | 'accent' {
-  switch (call) {
-    case 'LikelyReal':
-      return 'accent';
-    case 'InsufficientData':
-      return 'warn';
-    default:
-      return 'default';
-  }
-}
-
-/** One arm as the create form holds it (raw text, trimmed on submit). */
-interface ArmDraft {
-  arm_id: string;
-  label: string;
-}
-
-/** The create form's default two-arm starting point — also the reset target
- * once a session is successfully created. */
-const DEFAULT_ARMS: ArmDraft[] = [
-  { arm_id: 'a', label: 'Build A' },
-  { arm_id: 'b', label: 'Build B' },
-];
+export { callTone } from './abtest/meta';
 
 export function AbTest(): ReactElement | null {
   const { state, applyState, pushToast } = useStore();
@@ -192,10 +167,6 @@ export function AbTest(): ReactElement | null {
   const suiteIsAb =
     suite.active && activeTest !== null && suite.current_scene === activeTest.scene_name;
 
-  /** Runs tagged with one session (all of them, tagged or not — the verdict
-   * re-checks eligibility itself). */
-  const taggedRuns = (test: AbTest) => state.history.filter(r => r.ab_test_id === test.id);
-
   const armLabel = (test: AbTest, armId: string): string =>
     test.arms.find(a => a.arm_id === armId)?.label ?? armId;
 
@@ -203,14 +174,6 @@ export function AbTest(): ReactElement | null {
   // switching sessions shows "Computing…" instead of the previous session's
   // numbers while the new one loads.
   const shownVerdict = verdict !== null && verdict.test_id === verdictId ? verdict : null;
-
-  // Verdict headline, derived from the per-arm calls so the card reads as a
-  // conclusion before the tables. Only the compared arms count (the control
-  // is the baseline, not a finding); a LikelyReal finding outranks "needs
-  // more runs", which outranks all-within-noise.
-  const comparedDeltas = shownVerdict !== null ? shownVerdict.deltas.filter(d => !d.is_control) : [];
-  const likelyRealDeltas = comparedDeltas.filter(d => d.call === 'LikelyReal');
-  const insufficientDeltas = comparedDeltas.filter(d => d.call === 'InsufficientData');
 
   // ── Create-form handlers ───────────────────────────────────────────────
   const updateArm = (index: number, patch: Partial<ArmDraft>) => {
@@ -331,392 +294,50 @@ export function AbTest(): ReactElement | null {
 
       {/* ── Active tagging ─────────────────────────────────────────────── */}
       {activeAb !== null && (
-        <div className="card">
-          <h3>Tagging runs</h3>
-          {activeTest === null ? (
-            <>
-              <div className="banner warn">
-                ◆&nbsp;
-                <span>
-                  The tagged session <span className="mono">{activeAb.test_id}</span> no longer
-                  exists — clear the tag to stop attributing runs to it.
-                </span>
-              </div>
-              <button type="button" className="btn small ghost" disabled={busy} onClick={() => void run(() => api.clearActiveAb())}>
-                Clear tag
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="desc mt-0">
-                Every run you start is tagged with <b>{activeTest.scene_name}</b> — option{' '}
-                <b>{armLabel(activeTest, activeAb.arm_id)}</b>. Switch options or clear the tag below;
-                the tag persists across runs.
-              </p>
-              <div className="row">
-                <Dropdown
-                  value={activeAb.arm_id}
-                  options={activeArmOptions}
-                  disabled={busy}
-                  ariaLabel="Active option"
-                  onChange={armId => void run(() => api.setActiveAb(activeTest.id, armId))}
-                />
-                <button
-                  type="button"
-                  className="btn small teal"
-                  disabled={busy || state.suite.active}
-                  title={
-                    state.suite.active
-                      ? 'A suite is already running — let it finish or cancel it first.'
-                      : `Queue ${activeTest.repetitions} runs of ${activeTest.scene_name} back to back`
-                  }
-                  onClick={() => void run(() => api.runAbSession())}
-                >
-                  Run {activeTest.repetitions}×
-                </button>
-                <button type="button" className="btn small ghost" disabled={busy} onClick={() => void run(() => api.clearActiveAb())}>
-                  Stop tagging
-                </button>
-              </div>
-              {/* Live progress while this session's "Run N×" suite runs — the
-                  same derivation the Dashboard uses to tell an A/B suite from
-                  the reference suite (current scene == the tagged session's
-                  pinned scene). Keeps the flow visible on this tab too. */}
-              {suiteIsAb && (
-                <div className="row mt-10">
-                  <strong>
-                    {`A/B suite: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
-                  </strong>
-                  <button
-                    type="button"
-                    className="btn danger"
-                    disabled={busy}
-                    onClick={() => void run(() => api.cancelSuite())}
-                  >
-                    Cancel Suite
-                  </button>
-                </div>
-              )}
-              <p className="desc mb-0">
-                “Run {activeTest.repetitions}×” queues this session's repetitions of the pinned scene
-                back to back. Between arms, change the environment and restart the game, pick the next
-                option, and run again — the verdict is notified once every option has its runs.
-              </p>
-            </>
-          )}
-        </div>
+        <ActiveCard
+          activeAb={activeAb}
+          activeTest={activeTest}
+          busy={busy}
+          suite={suite}
+          suiteIsAb={suiteIsAb}
+          activeArmOptions={activeArmOptions}
+          armLabel={armLabel}
+          onSetArm={armId => {
+            // The switcher only renders for a live session, so the guard is
+            // unreachable — it just lets the call keep the non-null `id`.
+            if (activeTest === null) return;
+            void run(() => api.setActiveAb(activeTest.id, armId));
+          }}
+          onRunSession={() => void run(() => api.runAbSession())}
+          onClearTag={() => void run(() => api.clearActiveAb())}
+          onCancelSuite={() => void run(() => api.cancelSuite())}
+        />
       )}
 
       {/* ── Sessions ───────────────────────────────────────────────────── */}
-      <div className="card">
-        <h3>Sessions</h3>
-        {tests.length === 0 ? (
-          <EmptyNote>No A/B sessions yet — create one below, then run the pinned scene once per option.</EmptyNote>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Session</th>
-                  <th>Compare by</th>
-                  <th>Options</th>
-                  <th>Runs</th>
-                  <th>Created</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {tests.map(test => {
-                  const runs = taggedRuns(test);
-                  const isActive = activeAb !== null && activeAb.test_id === test.id;
-                  return (
-                    <tr key={test.id}>
-                      <td>
-                        <b>{test.scene_name}</b>
-                        <div className="mono muted" style={{ fontSize: 11 }}>{test.id}</div>
-                        <div className="muted" style={{ fontSize: 11 }}>
-                          Checkpoint: {test.scene_starting_checkpoint}
-                        </div>
-                      </td>
-                      <td>
-                        <Pill tone="accent">{test.axis}</Pill>
-                        {test.axis === 'Settings' && test.target_setting !== null && (
-                          <div className="muted mono" style={{ fontSize: 11 }}>{test.target_setting}</div>
-                        )}
-                      </td>
-                      <td>
-                        {test.arms.map(a => (
-                          <span key={a.arm_id} style={{ marginRight: 6 }}>
-                            {a.label}
-                            {a.arm_id === test.control_arm_id && (
-                              <span className="ml-4">
-                                <Pill tone="accent">Baseline</Pill>
-                              </span>
-                            )}
-                          </span>
-                        ))}
-                      </td>
-                      <td className="num">
-                        {runs.length} / {test.repetitions}
-                        {isActive && (
-                          <div className="mt-4">
-                            <Pill tone="good">Tagging: {armLabel(test, activeAb?.arm_id ?? '')}</Pill>
-                          </div>
-                        )}
-                      </td>
-                      <td className="mono muted">{fmtRunDate(test.created_at)}</td>
-                      <td>
-                        <div className="row" style={{ gap: 6 }}>
-                          {!isActive && (
-                            <button
-                              type="button"
-                              className="btn small ghost"
-                              disabled={busy}
-                              onClick={() =>
-                                void run(() => api.setActiveAb(test.id, test.control_arm_id))
-                              }
-                            >
-                              Tag runs
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn small ghost"
-                            aria-pressed={verdictId === test.id}
-                            onClick={() => setVerdictId(prev => (prev === test.id ? null : test.id))}
-                          >
-                            Verdict
-                          </button>
-                          <button
-                            type="button"
-                            className="btn small ghost quiet danger-quiet"
-                            disabled={busy}
-                            onClick={() => deleteSession(test.id)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <SessionsCard
+        tests={tests}
+        history={state.history}
+        activeAb={activeAb}
+        busy={busy}
+        verdictId={verdictId}
+        armLabel={armLabel}
+        onTagRuns={test => void run(() => api.setActiveAb(test.id, test.control_arm_id))}
+        onToggleVerdict={id => setVerdictId(prev => (prev === id ? null : id))}
+        onDeleteSession={deleteSession}
+      />
 
       {/* ── Verdict card ───────────────────────────────────────────────── */}
       {verdictId !== null && (
-        <div className="card">
-          <div className="row mb-8">
-            <h3 className="m-0">
-              {shownVerdict !== null ? `Verdict — ${shownVerdict.scene_name}` : 'Verdict'}
-            </h3>
-            <span className="spacer" />
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={shownVerdict === null}
-              onClick={() => {
-                if (shownVerdict !== null) copyVerdict(shownVerdict);
-              }}
-            >
-              {copied ? 'Copied' : 'Copy Summary'}
-            </button>
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={shownVerdict === null}
-              onClick={() => setSharingVerdict(true)}
-            >
-              Share
-            </button>
-            <button
-              type="button"
-              className="btn small ghost quiet"
-              aria-label="Close verdict"
-              onClick={() => setVerdictId(null)}
-            >
-              ✕
-            </button>
-          </div>
-
-          {shownVerdict === null ? (
-            <div className="meta-fine">Computing the verdict…</div>
-          ) : (
-            <>
-              {/* Headline banner — the conclusion at a glance. Skipped for a
-                  control-only session (nothing is compared yet). */}
-              {comparedDeltas.length > 0 && (
-                likelyRealDeltas.length > 0 ? (
-                  <div className="banner warn mb-10">
-                    ◆&nbsp;
-                    <span>
-                      {likelyRealDeltas.length === 1
-                        ? 'One option differs beyond run-to-run noise'
-                        : `${likelyRealDeltas.length} options differ beyond run-to-run noise`}{' '}
-                      — {likelyRealDeltas.map(d => d.label).join(', ')}.
-                    </span>
-                  </div>
-                ) : insufficientDeltas.length > 0 ? (
-                  <div className="banner warn mb-10">
-                    ◆&nbsp;
-                    <span>
-                      {insufficientDeltas.length === 1
-                        ? 'One option still needs more runs before a call lands.'
-                        : `${insufficientDeltas.length} options still need more runs before a call lands.`}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="banner mb-10">
-                    Every option is within run-to-run noise.
-                  </div>
-                )
-              )}
-              <p className="desc mt-0">{shownVerdict.summary}</p>
-
-              {/* Fairness checklist */}
-              <div className="mb-10">
-                {shownVerdict.fairness.map(f => (
-                  <div key={f.label} className="row" style={{ gap: 8, marginBottom: 4 }}>
-                    <Pill tone={f.ok ? 'good' : 'warn'}>{f.ok ? 'OK' : 'Check'}</Pill>
-                    <b>{f.label}</b>
-                    <span className="muted">{f.detail}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Per-arm aggregation */}
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Option</th>
-                      <th>Runs</th>
-                      <th>Avg FPS</th>
-                      <th>1% low</th>
-                      <th>95% frame</th>
-                      <th>Hitches</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownVerdict.arms.map(a => (
-                      <tr key={a.arm_id}>
-                        <td>
-                          <b>{a.label}</b>
-                          {a.is_control && (
-                            <span className="ml-6">
-                              <Pill tone="accent">Baseline</Pill>
-                            </span>
-                          )}
-                          {a.below_repetitions && a.run_count > 0 && (
-                            <span className="ml-6">
-                              <Pill tone="warn" title={`Below the session's ${shownVerdict.repetitions} runs each`}>
-                                {a.run_count}/{shownVerdict.repetitions}
-                              </Pill>
-                            </span>
-                          )}
-                        </td>
-                        <td className="num">{a.run_count}</td>
-                        <td className="num">
-                          {a.run_count > 0 ? (
-                            <>
-                              {a.avg_fps_median.toFixed(1)}
-                              <span className="muted ml-6">
-                                {a.avg_fps_min.toFixed(1)}–{a.avg_fps_max.toFixed(1)}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                        <td className="num">{a.run_count > 0 ? a.low_1pct_median.toFixed(1) : <span className="muted">—</span>}</td>
-                        <td className="num">{a.run_count > 0 ? `${a.frame_ms_p95_median.toFixed(2)} ms` : <span className="muted">—</span>}</td>
-                        <td className="num">
-                          {a.run_count > 0 ? a.hitch_count_median.toFixed(1) : <span className="muted">—</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Deltas vs the control + noise-band calls */}
-              <div className="table-scroll mt-10">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Option</th>
-                      <th>Δ Avg FPS</th>
-                      <th>Δ 1% low</th>
-                      <th>Δ 95% frame</th>
-                      <th>Call</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownVerdict.deltas.map(d => {
-                      const pct = d.avg_fps_delta_pct;
-                      const color =
-                        d.is_control || Math.abs(pct) < 1
-                          ? 'var(--muted)'
-                          : pct > 0
-                            ? 'var(--good)'
-                            : 'var(--bad)';
-                      return (
-                        <tr key={d.arm_id}>
-                          <td>
-                            <b>{d.label}</b>
-                            {d.is_control && (
-                              <span className="ml-6">
-                                <Pill tone="accent">Baseline</Pill>
-                              </span>
-                            )}
-                          </td>
-                          <td className="num">
-                            {d.is_control || d.call === 'InsufficientData' ? (
-                              <span className="muted">—</span>
-                            ) : (
-                              <>
-                                {d.avg_fps_delta >= 0 ? '+' : ''}
-                                {d.avg_fps_delta.toFixed(1)}
-                                <span style={{ color, marginLeft: 6, fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-                                  {pct >= 0 ? '+' : ''}
-                                  {pct.toFixed(1)}%
-                                </span>
-                              </>
-                            )}
-                          </td>
-                          <td className="num">
-                            {d.is_control || d.call === 'InsufficientData'
-                              ? <span className="muted">—</span>
-                              : `${d.low_1pct_delta >= 0 ? '+' : ''}${d.low_1pct_delta.toFixed(1)}`}
-                          </td>
-                          <td className="num">
-                            {d.is_control || d.call === 'InsufficientData'
-                              ? <span className="muted">—</span>
-                              : `${d.frame_ms_p95_delta >= 0 ? '+' : ''}${d.frame_ms_p95_delta.toFixed(2)} ms`}
-                          </td>
-                          <td>
-                            <Pill tone={callTone(d.call)} title={d.summary}>
-                              {d.call === 'LikelyReal'
-                                ? 'Likely real'
-                                : d.call === 'WithinNoise'
-                                  ? 'Within noise'
-                                  : d.call === 'InsufficientData'
-                                    ? 'No call yet'
-                                    : 'Baseline'}
-                            </Pill>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </div>
+        <VerdictCard
+          shownVerdict={shownVerdict}
+          copied={copied}
+          onCopy={() => {
+            if (shownVerdict !== null) copyVerdict(shownVerdict);
+          }}
+          onShare={() => setSharingVerdict(true)}
+          onClose={() => setVerdictId(null)}
+        />
       )}
 
       {sharingVerdict && shownVerdict !== null && (() => {
@@ -733,140 +354,28 @@ export function AbTest(): ReactElement | null {
       })()}
 
       {/* ── Create session ─────────────────────────────────────────────── */}
-      <div className="card">
-        <h3>New session</h3>
-        <p className="desc mt-0">
-          Pins the selected scene (name + content hash + starting checkpoint) and the current
-          settings, hardware, and driver. Runs started afterwards are tagged with the option you pick.
-        </p>
-
-        <div className="kv">
-          <span className="key">Scene</span>
-          <span className="val">
-            <Dropdown
-              value={sceneIndex === null ? '' : String(sceneIndex)}
-              options={sceneOptions}
-              disabled={busy}
-              ariaLabel="Pinned scene"
-              onChange={v => setSceneIndex(v === '' ? null : Number(v))}
-            />
-          </span>
-          <span className="about">The session replays exactly this recording — runs on any other scene are excluded from the verdict.</span>
-        </div>
-
-        <div className="kv">
-          <span className="key">Compare by</span>
-          <span className="val">
-            <Dropdown
-              value={axis}
-              options={AXIS_OPTIONS}
-              disabled={busy}
-              ariaLabel="Compare by"
-              onChange={v => setAxis(v as AbAxis)}
-            />
-          </span>
-          <span className="about">{AXIS_ABOUT[axis]}</span>
-        </div>
-
-        {axis === 'Settings' && (
-          <div className="kv">
-            <span className="key">Setting that differs</span>
-            <span className="val">
-              <Dropdown
-                value={targetSetting}
-                options={settingOptions}
-                disabled={busy || state.settings.registry.length === 0}
-                ariaLabel="Setting that differs"
-                onChange={setTargetSetting}
-              />
-            </span>
-            <span className="about">The one setting allowed to differ; everything else stays the same.</span>
-          </div>
-        )}
-
-        <div className="kv">
-          <span className="key">Options</span>
-          <span className="val" style={{ display: 'block' }}>
-            {arms.map((arm, i) => (
-              <div key={i} className="row" style={{ gap: 6, marginBottom: 6 }}>
-                <input
-                  type="text"
-                  value={arm.arm_id}
-                  placeholder="id"
-                  aria-label={`Option ${i + 1} id`}
-                  style={{ maxWidth: 120 }}
-                  onChange={e => updateArm(i, { arm_id: e.target.value })}
-                />
-                <input
-                  type="text"
-                  value={arm.label}
-                  placeholder="label"
-                  aria-label={`Option ${i + 1} label`}
-                  style={{ maxWidth: 200 }}
-                  onChange={e => updateArm(i, { label: e.target.value })}
-                />
-                <button
-                  type="button"
-                  className="btn small ghost quiet danger-quiet"
-                  disabled={busy || arms.length <= 1}
-                  aria-label={`Remove option ${i + 1}`}
-                  onClick={() => removeArm(i)}
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={busy}
-              onClick={() => setArms(prev => [...prev, { arm_id: '', label: '' }])}
-            >
-              Add option
-            </button>
-          </span>
-          <span className="about">Id + label per option. Ids follow the run-id rules (no path separators, no “..”).</span>
-        </div>
-
-        <div className="kv">
-          <span className="key">Baseline</span>
-          <span className="val">
-            <Dropdown
-              value={controlArmId}
-              options={controlOptions}
-              disabled={busy}
-              ariaLabel="Baseline"
-              onChange={setControlArmId}
-            />
-          </span>
-          <span className="about">Every difference is measured against this option.</span>
-        </div>
-
-        <div className="kv">
-          <span className="key">Runs each</span>
-          <span className="val">
-            <input
-              type="number"
-              min={1}
-              max={20}
-              value={repetitions}
-              aria-label="Runs each option"
-              style={{ maxWidth: 100 }}
-              onChange={e => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n)) setRepetitions(Math.min(20, Math.max(1, Math.round(n))));
-              }}
-            />
-          </span>
-          <span className="about">How many runs to take per option — the verdict notes options below it.</span>
-        </div>
-
-        <div className="row mt-10">
-          <button type="button" className="btn teal" disabled={busy} onClick={createSession}>
-            Create session
-          </button>
-        </div>
-      </div>
+      <CreateCard
+        sceneIndex={sceneIndex}
+        onSceneIndex={setSceneIndex}
+        axis={axis}
+        onAxis={setAxis}
+        targetSetting={targetSetting}
+        onTargetSetting={setTargetSetting}
+        arms={arms}
+        onUpdateArm={updateArm}
+        onRemoveArm={removeArm}
+        onAddArm={() => setArms(prev => [...prev, { arm_id: '', label: '' }])}
+        controlArmId={controlArmId}
+        onControlArmId={setControlArmId}
+        repetitions={repetitions}
+        onRepetitions={setRepetitions}
+        busy={busy}
+        registryEmpty={state.settings.registry.length === 0}
+        sceneOptions={sceneOptions}
+        settingOptions={settingOptions}
+        controlOptions={controlOptions}
+        onCreate={createSession}
+      />
     </>
   );
 }

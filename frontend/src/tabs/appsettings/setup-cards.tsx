@@ -1,0 +1,296 @@
+/**
+ * The App settings cards that describe WHAT runs and WHERE things live: the
+ * hardware snapshot, the runner pick, the configurable paths, the contract-drift
+ * diagnostic and the error-log export. Split out of `AppSettings.tsx` so the tab
+ * file owns the draft/save state and each card owns its own layout.
+ *
+ * Every card is pure presentational — it receives the data and the callbacks it
+ * needs as props and renders the same markup the monolith produced, so the DOM
+ * (and the `.kv` rows the tests query) is unchanged.
+ */
+import type { ReactElement } from 'react';
+import type { AppConfig, ContractCheckReport, HardwareInfo, Runner } from '../../lib/api';
+import { Dropdown, type DDOption } from '../../components/Dropdown';
+import { Pill } from '../../components/Pill';
+import { SettingsLink } from '../../components/SettingsLink';
+import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
+import { mbToGb } from '../../lib/format';
+import { PathRow, TextRow } from './rows';
+import { RUNNER_NAMES } from './meta';
+
+/** The hardware snapshot card: CPU / GPU / RAM tiles + the driver note. */
+export function HardwareCard(props: {
+  hw: HardwareInfo;
+  driverLabel: string;
+  busy: boolean;
+  onRefresh: () => void;
+}): ReactElement {
+  const { hw } = props;
+  return (
+    <div className="card">
+      <div className="row">
+        <h3 style={{ margin: 0 }}>Your hardware</h3>
+        <span className="spacer" />
+        <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRefresh}>
+          Refresh
+        </button>
+      </div>
+      <p className="desc" style={{ marginTop: 6 }}>
+        Recorded with every benchmark run so results stay comparable across machines.
+      </p>
+      <div className="statgrid" style={{ marginTop: 12, marginBottom: 0 }}>
+        <div className="tile">
+          <div className="label">CPU</div>
+          <div className="value" style={{ fontSize: 16 }}>{hw.cpu_name}</div>
+        </div>
+        <div className="tile">
+          <div className="label">GPU</div>
+          <div className="value" style={{ fontSize: 16 }}>
+            {hw.gpu_name} · {Math.round(mbToGb(hw.gpu_vram_total_mb))} GB
+          </div>
+        </div>
+        <div className="tile">
+          <div className="label">RAM</div>
+          <div className="value" style={{ fontSize: 16 }}>{Math.round(mbToGb(hw.ram_total_mb))} GB</div>
+        </div>
+      </div>
+      {props.driverLabel !== '' && (
+        <p className="meta-fine" style={{ marginTop: 10, marginBottom: 0 }}>
+          GPU driver auto-detected: <span className="mono">{props.driverLabel}</span> — stamped on
+          every run and pinned by new A/B sessions.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The runner pick card — the one field applied immediately (not part of the draft). */
+export function RunnerCard(props: {
+  pick: Runner | null;
+  options: DDOption[];
+  autoName: string | null;
+  busy: boolean;
+  onPick: (runner: Runner | null) => void;
+}): ReactElement {
+  return (
+    <div className="card" data-focus-card={FOCUS_CARDS.runner}>
+      <h3>Runner</h3>
+      <p className="desc" style={{ marginBottom: 10 }}>
+        Which compatibility layer to benchmark. Auto-detect picks VODKA, larp-more-better, or LARPCity from the
+        folder you point at.
+      </p>
+      <div className="kv">
+        <span className="key">Runner</span>
+        <span className="val">
+          <Dropdown
+            value={props.pick ?? ''}
+            options={props.options}
+            disabled={props.busy}
+            ariaLabel="Runner"
+            onChange={v => props.onPick(v === '' ? null : (v as Runner))}
+          />
+        </span>
+        <span className="about">
+          {props.autoName !== null ? (
+            `Detected: ${props.autoName}`
+          ) : (
+            <>
+              No layer detected yet — point VIceBench at a folder in{' '}
+              <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.
+            </>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The configurable-paths card: every folder/file field, edited in the draft. */
+export function PathsCard(props: {
+  draft: AppConfig;
+  patch: (partial: Partial<AppConfig>) => void;
+  pickFolderInto: (set: (value: string) => void) => void;
+  pickFileInto: (set: (value: string) => void) => void;
+}): ReactElement {
+  const { draft, patch, pickFolderInto, pickFileInto } = props;
+  return (
+    <div className="card" data-focus-card={FOCUS_CARDS.paths}>
+      <h3>Paths</h3>
+      <PathRow
+        label="VODKA folder"
+        about="Where vodka.exe lives. Used to auto-find settings.ini and, on a git checkout, tag each run with its commit."
+        value={draft.vodka_root ?? ''}
+        placeholder="not set"
+        rowId={FOCUS_ROWS.vodka}
+        onInput={v => patch({ vodka_root: v === '' ? null : v })}
+        onBrowse={() => pickFolderInto(v => patch({ vodka_root: v }))}
+      />
+      <PathRow
+        label="larp-more-better folder"
+        about="The folder whose bin\\larp.exe and bin\\settings-template.ini mark it. Used to auto-find settings.ini and tag runs with its commit."
+        value={draft.larp_more_better_root ?? ''}
+        placeholder="not set"
+        rowId={FOCUS_ROWS.larpMoreBetter}
+        onInput={v => patch({ larp_more_better_root: v === '' ? null : v })}
+        onBrowse={() => pickFolderInto(v => patch({ larp_more_better_root: v }))}
+      />
+      <PathRow
+        label="LARPCity folder"
+        about="The Larp folder whose bin\\larp.exe is the runtime. Used to auto-find settings.ini and tag runs with its commit."
+        value={draft.larp_root ?? ''}
+        placeholder="not set"
+        rowId={FOCUS_ROWS.larpCity}
+        onInput={v => patch({ larp_root: v === '' ? null : v })}
+        onBrowse={() => pickFolderInto(v => patch({ larp_root: v }))}
+      />
+      <PathRow
+        label="ViceBenchNatives plugin dir"
+        about="Optional — where ViceBenchNatives.asi loads from, letting scenes auto-apply their starting position/weather/wanted level."
+        value={draft.vicehook_plugin_dir ?? ''}
+        placeholder="not set"
+        rowId={FOCUS_ROWS.natives}
+        onInput={v => patch({ vicehook_plugin_dir: v === '' ? null : v })}
+        onBrowse={() => pickFolderInto(v => patch({ vicehook_plugin_dir: v }))}
+      />
+      <PathRow
+        label="Kerosene addon dir"
+        about="Optional — where ViceBenchControl.asi writes from, for capturing and respawning a Kerosene-spawned vehicle."
+        value={draft.kerosene_addon_dir ?? ''}
+        placeholder="not set"
+        rowId={FOCUS_ROWS.kerosene}
+        onInput={v => patch({ kerosene_addon_dir: v === '' ? null : v })}
+        onBrowse={() => pickFolderInto(v => patch({ kerosene_addon_dir: v }))}
+      />
+      <PathRow
+        label="Target exe"
+        about="The process name VIceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
+        value={draft.target_exe}
+        onInput={v => patch({ target_exe: v })}
+        onBrowse={() => pickFileInto(v => patch({ target_exe: v.split(/[/\\]/).pop() ?? v }))}
+      />
+      <PathRow
+        label="settings.ini override"
+        about="Leave unset to use the active layer's folder. Set this only if settings.ini lives somewhere the layer doesn't look."
+        value={draft.settings_ini_override ?? ''}
+        placeholder="not set"
+        onInput={v => patch({ settings_ini_override: v === '' ? null : v })}
+        onBrowse={() => pickFileInto(v => patch({ settings_ini_override: v }))}
+      />
+      <PathRow
+        label="PresentMon exe"
+        about="Optional — Intel's PresentMon for a fine-grained per-present frame timeline. Left unset, the window caption is used."
+        value={draft.presentmon_exe ?? ''}
+        placeholder="not set"
+        onInput={v => patch({ presentmon_exe: v === '' ? null : v })}
+        onBrowse={() => pickFileInto(v => patch({ presentmon_exe: v }))}
+      />
+      <TextRow
+        label="PresentMon template"
+        about="How PresentMon is launched; {exe}, {pid} and {out} are filled in automatically."
+        value={draft.presentmon_template}
+        onInput={v => patch({ presentmon_template: v })}
+      />
+      <PathRow
+        label="Output dir"
+        about="Where each run's run.json, samples.csv and hitches.csv are saved. Relative paths resolve next to the tool."
+        value={draft.output_dir}
+        onInput={v => patch({ output_dir: v })}
+        onBrowse={() => pickFolderInto(v => patch({ output_dir: v }))}
+      />
+      <PathRow
+        label="Scenes dir"
+        about="Where recorded input macros (Scenes tab) are saved. Relative paths resolve next to the tool."
+        value={draft.scenes_dir}
+        onInput={v => patch({ scenes_dir: v })}
+        onBrowse={() => pickFolderInto(v => patch({ scenes_dir: v }))}
+      />
+      <PathRow
+        label="Reference scenes dir"
+        about="Where bundled reference scenes are looked for when installing the reference scene pack."
+        value={draft.reference_scenes_dir}
+        onInput={v => patch({ reference_scenes_dir: v })}
+        onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
+      />
+    </div>
+  );
+}
+
+/** The contract-drift diagnostic card: probes the install folder against the pinned contracts. */
+export function ContractCard(props: {
+  report: ContractCheckReport | null;
+  busy: boolean;
+  onRecheck: () => void;
+}): ReactElement {
+  const { report } = props;
+  return (
+    <div className="card">
+      <div className="row">
+        <h3 style={{ margin: 0 }}>Contract check</h3>
+        <span className="spacer" />
+        <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRecheck}>
+          Re-check
+        </button>
+      </div>
+      <p className="desc" style={{ marginTop: 6 }}>
+        Probes the install folder of the layer in effect against the pinned contracts VIceBench
+        depends on — install-folder markers, launch entrypoints and the settings-file layout. A
+        failed row means the layer's files moved or were renamed (or the folder is incomplete).
+        Runtime contracts — window captions, process matching — can only be verified with the
+        game running.
+      </p>
+      {report === null ? (
+        <p className="muted">Checking…</p>
+      ) : (
+        <>
+          <div className="kv">
+            <span className="key">Result</span>
+            <span className="val">
+              {report.all_ok ? (
+                <Pill tone="good">All Checks Passed</Pill>
+              ) : (
+                <Pill tone="bad">Drift Or Missing Files</Pill>
+              )}
+            </span>
+            <span className="about">
+              {report.runner === null
+                ? 'No layer in effect yet.'
+                : `Layer in effect: ${RUNNER_NAMES[report.runner]}`}
+              {report.root !== null ? ` — ${report.root}` : ''}
+            </span>
+          </div>
+          {report.rows.map(row => (
+            <div className="kv" key={row.check}>
+              <span className="key">{row.check}</span>
+              <span className="val">
+                <Pill tone={row.ok ? 'good' : 'bad'}>{row.ok ? 'Passed' : 'Failed'}</Pill>{' '}
+                <span className="meta-fine">Expects: {row.expected}</span>
+              </span>
+              <span className="about">{row.detail}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The error-log export card. */
+export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): ReactElement {
+  return (
+    <div className="card" data-focus-card={FOCUS_CARDS.errorlog}>
+      <div className="row">
+        <h3 style={{ margin: 0 }}>Error log</h3>
+        <span className="spacer" />
+        <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onExport}>
+          Export…
+        </button>
+      </div>
+      <p className="desc" style={{ marginTop: 6 }}>
+        Every error and warning ViceBench hits is logged to a file next to the tool
+        (<span className="mono">vicebench-error-log.txt</span>), so nothing vanishes with its
+        toast. Export a copy to share when something goes wrong — the log survives restarts, so
+        a crash before a relaunch is still in there.
+      </p>
+    </div>
+  );
+}
