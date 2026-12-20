@@ -486,6 +486,49 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
     expect(state.scenes.length).toBe(beforeCount);
   });
 
+  it('save_scene refuses a name that collides with an existing scene, same as the backend Err', async () => {
+    // Backend (`scene_name_collision`, commands/scenes.rs): a name whose
+    // sanitized file stem matches a DIFFERENT scene's file is refused (the
+    // pending is kept so the user can rename and retry), while a same-name
+    // re-save is allowed. The demo mirrors that as a collision on the
+    // sanitized display name. "Downtown Drive" sanitizes to "Downtown_Drive",
+    // so "Downtown_Drive" collides with it.
+    const before = await invoke()('get_state');
+    const [first] = before.scenes;
+    expect(first, 'expected at least one seeded scene').toBeDefined();
+    // Seed a pending scene to save through (the demo needs one to save).
+    await invoke()('start_recording');
+    await invoke()('stop_recording', { name: 'Draft Scene' });
+    const beforeCount = (await invoke()('get_state')).scenes.length;
+    await expect(
+      invoke()('save_scene', { name: 'Downtown_Drive' }),
+    ).rejects.toThrow(
+      `A scene named "${first.name}" already exists — "Downtown_Drive" would replace it. Pick a different name.`,
+    );
+    const after = await invoke()('get_state');
+    // No scene added, and the pending is KEPT (the user can rename and retry).
+    expect(after.scenes.length).toBe(beforeCount);
+    expect(after.pending).not.toBeNull();
+  });
+
+  it('save_scene allows a same-name re-save over its own scene', async () => {
+    // Backend: the collision guard exempts a same-name re-save (the scene is
+    // replacing itself, not a different one). The demo mirrors that: saving
+    // "Downtown Drive" again does not collide with the existing "Downtown Drive".
+    const before = await invoke()('get_state');
+    const [first] = before.scenes;
+    expect(first, 'expected at least one seeded scene').toBeDefined();
+    await invoke()('start_recording');
+    await invoke()('stop_recording', { name: 'Draft Scene' });
+    const beforeCount = (await invoke()('get_state')).scenes.length;
+    const state = await invoke()('save_scene', { name: first.name });
+    // Resolves (no throw) and adds the scene — the same-name re-save is allowed.
+    expect(state.scenes.length).toBe(beforeCount + 1);
+    expect(state.scenes[0].name).toBe(first.name);
+    // Restore the seeded list so later tests' indices stay stable.
+    await invoke()('delete_scene', { index: 0 });
+  });
+
   it('rename_scene refuses a name that already exists, same as the backend Err', async () => {
     // Backend (rename_scene_inner, scenes.rs): the destination file existing
     // is an Err("A scene named {new_name} already exists."), not a silent

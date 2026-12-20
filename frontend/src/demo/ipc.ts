@@ -35,6 +35,7 @@ import {
   demoCreatorSettings,
   demoRegistryCheck,
   defaultSceneState,
+  sanitizeFilename,
 } from './data';
 import { history, setHistory } from './history';
 import { isValidAbId, makeAbId, makeWatchId, toLocalRfc3339 } from './runid';
@@ -117,6 +118,13 @@ function emitBatch(): void {
   } else {
     const elapsedS = (now - s.runStartedAt) / 1000;
     if (elapsedS >= CONFIG.benchmark_duration_s) {
+      // Generate the samples due up to now BEFORE finishing, so the run's tail
+      // isn't truncated: the real backend's duration-end `stop_benchmark(true)`
+      // reads the frame data captured up to the boundary, and the demo's saved
+      // record must carry the same final samples. Advance first, then finish.
+      newSamples = advanceSamples(s, now);
+      newHitches = s.hitches.filter((h) => h.t_ms > lastHitchT);
+      if (newHitches.length > 0) lastHitchT = newHitches[newHitches.length - 1].t_ms;
       // The real backend ends a run on duration via `stop_benchmark(true)`,
       // which advances an active suite immediately — mirror that instead of
       // waiting out the idle gap between scenes.
@@ -227,8 +235,9 @@ export function unregisterCallback(id: number): void {
  * Known divergences (deliberate; documented at each handler):
  * - set_active_ab throws on an unknown session/arm; the backend notifies
  *   (MessageKind::Error) and returns Ok. Same text, different delivery channel.
- * - rename_scene carries none of the backend's guards (empty name, busy,
- *   missing scene, duplicate name) — it silently no-ops instead.
+ * - rename_scene mirrors the backend's stale-scene and duplicate-name guards
+ *   (both throw the backend's Err text) but not its empty-name or busy gates —
+ *   those silently no-op (the demo has no run/recording state to gate on).
  * - delete_scene clamps the selection to 0 after the list shrinks; the backend
  *   clears it when the deleted index was selected and decrements past it.
  * - queue_reference_suite queues the three demo scenes standing in for the
@@ -403,6 +412,20 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       const name = typeof args.name === 'string' ? args.name.trim() : '';
       if (name === '') throw new Error('Name it before saving.');
       if (demo.pending === null) return buildState();
+      // Backend (`scene_name_collision`, commands/scenes.rs): two distinct names
+      // can sanitize to one file stem ("Beach Patrol" and "Beach_Patrol" both →
+      // "Beach_Patrol"), so saving over an existing scene's file would silently
+      // destroy it. Refuse when the target belongs to a DIFFERENT scene and keep
+      // the pending so the user can rename and retry; a same-name re-save is
+      // allowed (the scene is replacing itself). Mirrored here as a collision on
+      // the sanitized display name — the demo's closest equivalent of the file.
+      const stem = sanitizeFilename(name);
+      const occupant = SCENES.find((s) => sanitizeFilename(s.name) === stem && s.name !== name);
+      if (occupant !== undefined) {
+        throw new Error(
+          `A scene named "${occupant.name}" already exists — "${name}" would replace it. Pick a different name.`,
+        );
+      }
       if (typeof args.category === 'string') demo.pending.category = args.category;
       if (typeof args.checkpoint === 'string') demo.pending.starting_checkpoint = args.checkpoint;
       if (Array.isArray(args.requires)) {

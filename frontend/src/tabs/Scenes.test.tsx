@@ -406,7 +406,7 @@ describe('Scenes weapon picker', () => {
   });
 });
 describe('Scenes inline rename race', () => {
-  /** Two distinct scenes, identified by their `content_hash`. */
+  /** Two distinct scenes, identified by their unique `name`. */
   const sceneA = makeScene({ name: 'Alpha Lap', content_hash: 'hash-a' });
   const sceneB = makeScene({ name: 'Bravo Lap', content_hash: 'hash-b' });
 
@@ -449,9 +449,36 @@ describe('Scenes inline rename race', () => {
   it('aborts instead of renaming the wrong scene once the target scene is gone', () => {
     // `resolveRenamedScene` is what `commitRename` consults at commit time;
     // unit-tested directly because the editor's row is keyed on the same
-    // `content_hash` and unmounts itself the instant the scene is deleted, so
-    // there's no way to drive a UI commit against an already-vanished scene.
-    expect(resolveRenamedScene([sceneB], 'hash-a')).toBeUndefined();
-    expect(resolveRenamedScene([sceneA, sceneB], 'hash-a')).toBe(sceneA);
+    // `name` and unmounts itself the instant the scene is deleted, so there's
+    // no way to drive a UI commit against an already-vanished scene.
+    expect(resolveRenamedScene([sceneB], 'Alpha Lap')).toBeUndefined();
+    expect(resolveRenamedScene([sceneA, sceneB], 'Alpha Lap')).toBe(sceneA);
+  });
+
+  it('renames the edited scene when two scenes share a content_hash', async () => {
+    // Regression: `content_hash` hashes only the timed events (deliberately
+    // excluding the name), so two scenes with identical events share one hash.
+    // Keying the rename identity on it made BOTH rows enter rename mode at
+    // once and resolved to the first — renaming the wrong scene. `name` is
+    // unique per scene, so only the edited row opens and it resolves correctly.
+    const twinA = makeScene({ name: 'Twin One', content_hash: 'same-hash' });
+    const twinB = makeScene({ name: 'Twin Two', content_hash: 'same-hash' });
+    await renderWithProbe(makeAppState({ scenes: [twinA, twinB] }), makeAppState({ scenes: [twinA, twinB] }));
+
+    // Open the rename on the SECOND twin.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Rename' })[1]);
+
+    // Exactly one editor is open (the pre-fix bug opened two at once).
+    expect(screen.getAllByRole('textbox', { name: 'Scene name' })).toHaveLength(1);
+
+    const input = screen.getByRole('textbox', { name: 'Scene name' });
+    fireEvent.change(input, { target: { value: 'Twin Two Renamed' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+
+    // Renamed Twin Two (the edited row), never Twin One (what a shared-hash
+    // resolve would have picked).
+    expect(apiMock.renameScene).toHaveBeenCalledTimes(1);
+    expect(apiMock.renameScene).toHaveBeenCalledWith('Twin Two', 'Twin Two Renamed');
   });
 });

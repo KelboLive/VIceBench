@@ -45,54 +45,88 @@ export interface Sim {
 
 export let sim: Sim | null = null;
 
+/**
+ * The mutable generator state shared by the preseed loop and the live tick —
+ * everything that advances from sample to sample. Extracted so both loops call
+ * one `nextSample` instead of carrying two near-identical copies of the math
+ * (the duplication is what let them drift; a single source keeps them in step).
+ */
+interface GenState {
+  rng: () => number;
+  framePhase: number;
+  cpuPhase: number;
+  ramPhase: number;
+  vramPhase: number;
+  spikeCooldown: number;
+  recentFrames: number[];
+}
+
+/**
+ * Advance the generator one sample and return it (plus the hitch it triggered,
+ * if any). Mutates `g`'s phases/cooldown/recent window in place. The frame time
+ * wanders around a ~10.5 ms center with occasional spikes; cpu/ram/vram ride
+ * slow sine phases with noise; a frame more than 2× the rolling 30-sample
+ * baseline is a hitch.
+ */
+function nextSample(g: GenState, t: number): { sample: Snapshot; hitch: Hitch | null } {
+  const wander = Math.sin(g.framePhase) * 1.1 + Math.sin(g.framePhase * 2.7) * 0.45;
+  g.framePhase += 0.011;
+  let frameMs = 10.5 + wander + (g.rng() - 0.5) * 1.6;
+  if (g.spikeCooldown > 0) g.spikeCooldown -= 1;
+  else if (g.rng() < 0.008) {
+    frameMs = 20 + g.rng() * 40;
+    g.spikeCooldown = 2;
+  }
+  frameMs = clamp(frameMs, 8, 60);
+
+  g.recentFrames.push(frameMs);
+  if (g.recentFrames.length > 30) g.recentFrames.shift();
+  let baseline = 0;
+  for (const v of g.recentFrames) baseline += v;
+  baseline /= g.recentFrames.length;
+  let hitch: Hitch | null = null;
+  if (frameMs > Math.max(8, baseline * 2)) {
+    hitch = { t_ms: t, frame_ms: round2(frameMs), over_baseline_ms: round2(frameMs - baseline) };
+  }
+
+  g.cpuPhase += 0.006;
+  g.ramPhase += 0.0025;
+  g.vramPhase += 0.0035;
+  const sample: Snapshot = {
+    t_ms: t,
+    fps: round1(1000 / frameMs),
+    frame_ms: round2(frameMs),
+    cpu_process_percent: round1(clamp(46 + Math.sin(g.cpuPhase) * 9 + (g.rng() - 0.5) * 7, 35, 60)),
+    cpu_system_percent: round1(clamp(29 + Math.sin(g.cpuPhase * 1.31 + 2.1) * 7 + (g.rng() - 0.5) * 5, 20, 40)),
+    ram_process_mb: Math.round(clamp(7400 + Math.sin(g.ramPhase) * 1100 + (g.rng() - 0.5) * 220, 6000, 9000)),
+    ram_system_used_mb: Math.round(clamp(15800 + Math.sin(g.ramPhase * 0.71 + 1.3) * 3200 + (g.rng() - 0.5) * 380, 12000, 20000)),
+    vram_used_mb: Math.round(clamp(7300 + Math.sin(g.vramPhase) * 1050 + (g.rng() - 0.5) * 160, 6000, 9000)),
+    vram_valid: true,
+  };
+  return { sample, hitch };
+}
+
 /** Start (or continue) a run on the given scene, `elapsedS` seconds in. */
 export function startRun(sceneIndex: number, elapsedS: number, seed: number): void {
   const rng = mulberry32(seed);
   const samples: Snapshot[] = [];
   const hitches: Hitch[] = [];
   let t = 0;
-  let framePhase = rng() * 6.283;
-  let cpuPhase = rng() * 6.283;
-  let ramPhase = rng() * 6.283;
-  let vramPhase = rng() * 6.283;
-  let spikeCooldown = 0;
-  const recent: number[] = [];
-  const center = 10.5;
-  const spikeChance = 0.008;
+  const g: GenState = {
+    rng,
+    framePhase: rng() * 6.283,
+    cpuPhase: rng() * 6.283,
+    ramPhase: rng() * 6.283,
+    vramPhase: rng() * 6.283,
+    spikeCooldown: 0,
+    recentFrames: [],
+  };
 
   const preCount = Math.floor((elapsedS * 1000) / SAMPLE_MS);
   for (let i = 0; i < preCount; i++) {
-    const wander = Math.sin(framePhase) * 1.1 + Math.sin(framePhase * 2.7) * 0.45;
-    framePhase += 0.011;
-    let frameMs = center + wander + (rng() - 0.5) * 1.6;
-    if (spikeCooldown > 0) spikeCooldown -= 1;
-    else if (rng() < spikeChance) {
-      frameMs = 20 + rng() * 40;
-      spikeCooldown = 2;
-    }
-    frameMs = clamp(frameMs, 8, 60);
-    recent.push(frameMs);
-    if (recent.length > 30) recent.shift();
-    let baseline = 0;
-    for (const v of recent) baseline += v;
-    baseline /= recent.length;
-    if (frameMs > Math.max(8, baseline * 2)) {
-      hitches.push({ t_ms: t, frame_ms: round2(frameMs), over_baseline_ms: round2(frameMs - baseline) });
-    }
-    cpuPhase += 0.006;
-    ramPhase += 0.0025;
-    vramPhase += 0.0035;
-    samples.push({
-      t_ms: t,
-      fps: round1(1000 / frameMs),
-      frame_ms: round2(frameMs),
-      cpu_process_percent: round1(clamp(46 + Math.sin(cpuPhase) * 9 + (rng() - 0.5) * 7, 35, 60)),
-      cpu_system_percent: round1(clamp(29 + Math.sin(cpuPhase * 1.31 + 2.1) * 7 + (rng() - 0.5) * 5, 20, 40)),
-      ram_process_mb: Math.round(clamp(7400 + Math.sin(ramPhase) * 1100 + (rng() - 0.5) * 220, 6000, 9000)),
-      ram_system_used_mb: Math.round(clamp(15800 + Math.sin(ramPhase * 0.71 + 1.3) * 3200 + (rng() - 0.5) * 380, 12000, 20000)),
-      vram_used_mb: Math.round(clamp(7300 + Math.sin(vramPhase) * 1050 + (rng() - 0.5) * 160, 6000, 9000)),
-      vram_valid: true,
-    });
+    const { sample, hitch } = nextSample(g, t);
+    samples.push(sample);
+    if (hitch !== null) hitches.push(hitch);
     t += SAMPLE_MS;
   }
 
@@ -115,13 +149,13 @@ export function startRun(sceneIndex: number, elapsedS: number, seed: number): vo
     sampleCount,
     hitchCount,
     lastSampleT: t,
-    rng,
-    framePhase,
-    cpuPhase,
-    ramPhase,
-    vramPhase,
-    spikeCooldown,
-    recentFrames: recent,
+    rng: g.rng,
+    framePhase: g.framePhase,
+    cpuPhase: g.cpuPhase,
+    ramPhase: g.ramPhase,
+    vramPhase: g.vramPhase,
+    spikeCooldown: g.spikeCooldown,
+    recentFrames: g.recentFrames,
   };
 }
 
@@ -129,46 +163,34 @@ export function startRun(sceneIndex: number, elapsedS: number, seed: number): vo
 export function advanceSamples(s: Sim, nowMs: number): Snapshot[] {
   const fresh: Snapshot[] = [];
   const targetT = Math.floor((nowMs - s.runStartedAt) / SAMPLE_MS) * SAMPLE_MS;
+  // A `GenState` view over the live sim so `nextSample` drives it the same way
+  // it drives the preseed loop. `recentFrames` is the shared array (its
+  // mutations carry over); the scalar phases are written back after each call.
+  const g: GenState = {
+    rng: s.rng,
+    framePhase: s.framePhase,
+    cpuPhase: s.cpuPhase,
+    ramPhase: s.ramPhase,
+    vramPhase: s.vramPhase,
+    spikeCooldown: s.spikeCooldown,
+    recentFrames: s.recentFrames,
+  };
   while (s.lastSampleT < targetT) {
     const t = s.lastSampleT + SAMPLE_MS;
-    const wander = Math.sin(s.framePhase) * 1.1 + Math.sin(s.framePhase * 2.7) * 0.45;
-    s.framePhase += 0.011;
-    let frameMs = 10.5 + wander + (s.rng() - 0.5) * 1.6;
-    if (s.spikeCooldown > 0) s.spikeCooldown -= 1;
-    else if (s.rng() < 0.008) {
-      frameMs = 20 + s.rng() * 40;
-      s.spikeCooldown = 2;
-    }
-    frameMs = clamp(frameMs, 8, 60);
-
-    s.recentFrames.push(frameMs);
-    if (s.recentFrames.length > 30) s.recentFrames.shift();
-    let baseline = 0;
-    for (const v of s.recentFrames) baseline += v;
-    baseline /= s.recentFrames.length;
-    if (frameMs > Math.max(8, baseline * 2)) {
-      s.hitches.push({ t_ms: t, frame_ms: round2(frameMs), over_baseline_ms: round2(frameMs - baseline) });
+    const { sample, hitch } = nextSample(g, t);
+    s.framePhase = g.framePhase;
+    s.cpuPhase = g.cpuPhase;
+    s.ramPhase = g.ramPhase;
+    s.vramPhase = g.vramPhase;
+    s.spikeCooldown = g.spikeCooldown;
+    if (hitch !== null) {
+      s.hitches.push(hitch);
       s.hitchCount += 1;
       // Cap the stored series (see `SIM_SAMPLE_CAP`): drop the oldest hitch
       // once over the cap so an unusually long run can't grow this array
       // without bound. `hitchCount` keeps the true running total.
       if (s.hitches.length > SIM_SAMPLE_CAP) s.hitches.shift();
     }
-
-    s.cpuPhase += 0.006;
-    s.ramPhase += 0.0025;
-    s.vramPhase += 0.0035;
-    const sample: Snapshot = {
-      t_ms: t,
-      fps: round1(1000 / frameMs),
-      frame_ms: round2(frameMs),
-      cpu_process_percent: round1(clamp(46 + Math.sin(s.cpuPhase) * 9 + (s.rng() - 0.5) * 7, 35, 60)),
-      cpu_system_percent: round1(clamp(29 + Math.sin(s.cpuPhase * 1.31 + 2.1) * 7 + (s.rng() - 0.5) * 5, 20, 40)),
-      ram_process_mb: Math.round(clamp(7400 + Math.sin(s.ramPhase) * 1100 + (s.rng() - 0.5) * 220, 6000, 9000)),
-      ram_system_used_mb: Math.round(clamp(15800 + Math.sin(s.ramPhase * 0.71 + 1.3) * 3200 + (s.rng() - 0.5) * 380, 12000, 20000)),
-      vram_used_mb: Math.round(clamp(7300 + Math.sin(s.vramPhase) * 1050 + (s.rng() - 0.5) * 160, 6000, 9000)),
-      vram_valid: true,
-    };
     s.samples.push(sample);
     s.sampleCount += 1;
     // Cap the stored series (see `SIM_SAMPLE_CAP`): drop the oldest sample

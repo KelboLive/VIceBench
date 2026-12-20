@@ -297,15 +297,34 @@ export const TEMPLATES: TemplateRow[] = [
 
 // ── Scene helpers ───────────────────────────────────────────────────────
 
-/** A deterministic stand-in for a scene file's content hash. */
+/**
+ * A deterministic stand-in for a scene file's content hash. The real backend
+ * hashes the scene's timed events with blake3 (64 hex chars); this mixes four
+ * 32-bit FNV-style lanes over the name and emits the same 64-char shape, so the
+ * History detail panel / watch card show a hash the right length instead of a
+ * truncated stub. Deterministic per name (same input → same hash), which is all
+ * the demo's `scene_macro_hash` equality checks need.
+ */
 export function demoContentHash(name: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x1000193;
+  const lanes = [0x811c9dc5, 0x1000193, 0x9e3779b9, 0x85ebca6b];
   for (let i = 0; i < name.length; i++) {
-    h1 = Math.imul(h1 ^ name.charCodeAt(i), 0x01000193) >>> 0;
-    h2 = Math.imul(h2 + name.charCodeAt(i), 0x85ebca6b) >>> 0;
+    const c = name.charCodeAt(i);
+    lanes[0] = Math.imul(lanes[0] ^ c, 0x01000193) >>> 0;
+    lanes[1] = Math.imul(lanes[1] + c, 0x85ebca6b) >>> 0;
+    lanes[2] = Math.imul(lanes[2] ^ (c + i), 0x9e3779b9) >>> 0;
+    lanes[3] = Math.imul(lanes[3] + (c ^ i), 0x9e3779b1) >>> 0;
   }
-  return (h1.toString(16) + h2.toString(16)).padStart(8, '0').slice(0, 32);
+  return lanes.map((h) => h.toString(16).padStart(8, '0')).join('');
+}
+
+/**
+ * The file-name form of a scene name — mirrors the backend's
+ * `sanitize_filename` (src-tauri/src/input_macro/scene.rs): anything that
+ * isn't alphanumeric, `-` or `_` becomes `_`. Used by the demo's save collision
+ * guard so "Beach Patrol" and "Beach_Patrol" collide the way they do on disk.
+ */
+export function sanitizeFilename(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
 /** The zeroed `SceneState` the backend's `get_or_insert_with(Default)` yields. */

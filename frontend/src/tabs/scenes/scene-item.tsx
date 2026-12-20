@@ -5,7 +5,7 @@
  * the row owns its own layout; pure presentational, every action arrives as a
  * callback prop.
  */
-import type { ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import type { SceneRow } from '../../lib/api';
 import { fmtClock, fmtRecordedDate } from '../../lib/format';
 import { Pill } from '../../components/Pill';
@@ -49,7 +49,11 @@ export function SceneItem({
   onCancelRename: () => void;
   onRenameDraft: (value: string) => void;
 }): ReactElement {
-  const bars = densBars(scene.name);
+  // The strip is a pure deterministic function of the scene name, so memoize
+  // it: a row re-renders on every selection/busy/rename-draft change, and the
+  // 26-bar hash loop is wasted work each time. Keyed on the name, which is the
+  // only input.
+  const bars = useMemo(() => densBars(scene.name), [scene.name]);
   const peak = Math.max(...bars);
   const recorded = fmtRecordedDate(scene.recorded_at);
   return (
