@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 66 #[tauri::command]s in
+ * Scraped from the 68 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -536,6 +536,8 @@ export const api = {
   pickFile: () => invoke<string | null>('pick_file'),
   reportFrontendError: (command: string, message: string) => invoke<void>('report_frontend_error', { command, message }),
   exportErrorLogDialog: () => invoke<AppState>('export_error_log_dialog'),
+  exportReportPngDialog: (bytes: number[], defaultName: string) => invoke<AppState>('export_report_png_dialog', { bytes, defaultName }),
+  exportReportHtmlDialog: (html: string, defaultName: string) => invoke<AppState>('export_report_html_dialog', { html, defaultName }),
   requestStartBenchmark: () => invoke<AppState>('request_start_benchmark'),
   confirmCheckpoint: () => invoke<AppState>('confirm_checkpoint'),
   cancelCheckpoint: () => invoke<AppState>('cancel_checkpoint'),

@@ -22,6 +22,8 @@ import { fmtRunDate } from '../lib/format';
 import { Dropdown, type DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { EmptyNote } from '../components/EmptyNote';
+import { AbReportCard } from '../components/AbReportCard';
+import { ReportModal } from '../components/ReportModal';
 
 /** Axis labels + the fairness rule each one implies. */
 const AXIS_OPTIONS: DDOption[] = [
@@ -79,6 +81,7 @@ export function AbTest(): ReactElement | null {
   // ── Verdict panel (frontend-local) ─────────────────────────────────────
   /** The session whose verdict card is open. */
   const [verdictId, setVerdictId] = useState<string | null>(null);
+  const [sharingVerdict, setSharingVerdict] = useState(false);
   const [verdict, setVerdict] = useState<AbVerdict | null>(null);
   /** Brief "Copied" feedback on the Copy Summary button. */
   const [copied, setCopied] = useState(false);
@@ -523,6 +526,14 @@ export function AbTest(): ReactElement | null {
             </button>
             <button
               type="button"
+              className="btn small ghost"
+              disabled={shownVerdict === null}
+              onClick={() => setSharingVerdict(true)}
+            >
+              Share
+            </button>
+            <button
+              type="button"
               className="btn small ghost quiet"
               aria-label="Close verdict"
               onClick={() => setVerdictId(null)}
@@ -707,6 +718,19 @@ export function AbTest(): ReactElement | null {
           )}
         </div>
       )}
+
+      {sharingVerdict && shownVerdict !== null && (() => {
+        const shownTest = tests.find(t => t.id === shownVerdict.test_id);
+        return shownTest === undefined ? null : (
+          <ReportModal
+            title={`${shownVerdict.scene_name} — A/B shareable report`}
+            baseName={`${shownVerdict.scene_name} comparison`}
+            onClose={() => setSharingVerdict(false)}
+          >
+            <AbReportCard test={shownTest} verdict={shownVerdict} />
+          </ReportModal>
+        );
+      })()}
 
       {/* ── Create session ─────────────────────────────────────────────── */}
       <div className="card">

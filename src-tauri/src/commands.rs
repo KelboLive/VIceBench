@@ -864,3 +864,27 @@ async fn pick_save_file_inner(app: AppHandle) -> Result<Option<String>, String> 
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
+
+/// Like [`pick_save_file_inner`], but pre-fills the dialog with a suggested
+/// file name (e.g. `"downtown-chase-report.png"`) — used by the shareable-
+/// report export, where re-typing the scene name every time would be
+/// needless friction. The person can still change it.
+async fn pick_save_file_named_inner(
+    app: AppHandle,
+    default_name: String,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
+        .file()
+        .set_file_name(default_name)
+        .save_file(move |path| {
+            let _ = tx.send(
+                path.and_then(|p| p.into_path().ok())
+                    .map(|pb| pb.display().to_string()),
+            );
+        });
+    tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}

@@ -15,6 +15,8 @@ import { median } from '../lib/verdict';
 import { FrameGraph } from '../components/FrameGraph';
 import { Pill } from '../components/Pill';
 import { EmptyNote, CompareIcon } from '../components/EmptyNote';
+import { ReportCard } from '../components/ReportCard';
+import { ReportModal } from '../components/ReportModal';
 
 /** `--accent` as a literal so inline SVG/div fills render without var() quirks. */
 const ACCENT = '#4FE8D3';
@@ -113,6 +115,7 @@ export function History(): ReactElement | null {
   const [detailMode, setDetailMode] = useState<'series' | 'hist'>('series');
   /** Brief "Copied" feedback on the Copy Summary button. */
   const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
   /** Pending "Copied" reset timer — tracked so repeat clicks don't stack
    *  timers (which would reset `copied` early) and unmount clears it. */
   const copiedTimer = useRef<number | null>(null);
@@ -576,6 +579,14 @@ export function History(): ReactElement | null {
             </button>
             <button
               type="button"
+              className="btn small ghost"
+              disabled={detail === null}
+              onClick={() => setSharing(true)}
+            >
+              Share
+            </button>
+            <button
+              type="button"
               className="btn small ghost quiet"
               aria-label="Close run detail"
               onClick={() => setDetailId(null)}
@@ -608,6 +619,16 @@ export function History(): ReactElement | null {
             </>
           )}
         </div>
+      )}
+
+      {sharing && detail !== null && (
+        <ReportModal
+          title={`${detail.record.scene_name} — shareable report`}
+          baseName={detail.record.scene_name}
+          onClose={() => setSharing(false)}
+        >
+          <ReportCard record={detail.record} samples={detail.samples} runnerDisplayName={runnerName(detail.record)} />
+        </ReportModal>
       )}
 
       {/* ── Compare builds (frontend-only, over state.history) ─────────── */}

@@ -1028,10 +1028,10 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     expect(result).toBeNull();
   });
 
-  it('the seven commands the demo cannot simulate are inert passthroughs, not throws', async () => {
+  it('the nine commands the demo cannot simulate are inert passthroughs, not throws', async () => {
     // refresh_hardware re-probes hardware (the demo's list is static demo
     // data), install_reference_pack writes scene files (the demo has no
-    // scenes dir), the four dialogs need a native file picker a browser
+    // scenes dir), the six dialogs need a native file picker a browser
     // can't open, and cancel_relaunch escapes a relaunch the demo never
     // simulates (creator_relaunch is always null, so its banner never shows).
     // Each is an explicit inert case answering with the snapshot, so the
@@ -1045,6 +1045,8 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
       'import_runs_folder_dialog',
       'export_all_csv_dialog',
       'export_error_log_dialog',
+      'export_report_png_dialog',
+      'export_report_html_dialog',
       'cancel_relaunch',
     ]) {
       const result = await invoke()(cmd);
