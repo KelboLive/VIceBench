@@ -1,0 +1,150 @@
+//! The poll half of `App`: the telemetry tick's locked phases (monitor poll
+//! extract/commit, hotkey drain) and the plugin overlay toggle, split
+//! out of `app.rs` so the god-struct's `impl App` is one file per concern.
+
+use super::*;
+
+impl App {
+    /// Toggles the plugin's in-game position readout flag and hands back the
+    /// plugin folder so the caller can do the (blocking) round-trip OFF the
+    /// state lock — holding the lock across it would freeze telemetry (H1).
+    /// Best-effort: a failure there just means the checkbox and the game's
+    /// actual state disagree until the next toggle, not a reason to block
+    /// anything else.
+    pub fn set_plugin_overlay(&mut self, on: bool) -> Option<PathBuf> {
+        self.plugin_overlay_on = on;
+        self.config.vicehook_plugin_dir.clone()
+    }
+
+    /// Locked half of [`Self::poll_monitor`]: polls the monitor, surfaces the
+    /// PresentMon/VRAM one-shot warnings, and extracts whatever relaunch-
+    /// lifecycle I/O is due this tick ([`Self::take_swap_recovery_sites`] /
+    /// [`Self::take_relaunch_transition`]) WITHOUT performing it — that's real
+    /// file I/O or a process spawn, so the caller does it UNLOCKED (see
+    /// [`relaunch::apply_swap_recovery`] / [`relaunch::apply_relaunch_transition`])
+    /// and commits the result via [`Self::poll_monitor_commit`]. Split out so
+    /// the telemetry thread (see `crate::telemetry`) can release the global
+    /// lock across that unlocked window; [`Self::poll_monitor`] itself just
+    /// calls this, then the unlocked step, then the commit, back to back, for
+    /// direct `App`-level callers (tests — there's no `Mutex` in sight there,
+    /// so there's no lock to hold open in the first place).
+    pub fn poll_monitor_extract(&mut self) -> PollExtract {
+        let rows = self.monitor.poll();
+        // A PresentMon child that died mid-run stops producing rows but the
+        // session stays attached (it's only replaced when the game process
+        // detaches), so the run would silently end with no frame data.
+        // Surface it once, while it's still actionable.
+        if self.monitor.take_presentmon_child_exited() {
+            self.notify(
+                "PresentMon exited unexpectedly — high-resolution frame timing has stopped \
+                 until 'coming soon' is re-attached (restart it to resume it).",
+                MessageKind::Warn,
+            );
+        }
+        // A VRAM monitor that failed to open makes every sample carry a
+        // silent 0.0 — surface it once, while it's still actionable (pick a
+        // working adapter in App settings), instead of the dashboard showing
+        // a plausible-looking 0 and runs persisting misleading VRAM stats.
+        if self.monitor.take_vram_unavailable() {
+            self.notify(
+                "VRAM monitoring is unavailable — VRAM figures will read 0 until a working \
+                 adapter is picked in App settings.",
+                MessageKind::Warn,
+            );
+        }
+        let swap_sites = self.take_swap_recovery_sites();
+        let transition = self.take_relaunch_transition();
+        PollExtract {
+            rows,
+            swap_sites,
+            transition,
+        }
+    }
+
+    /// Locked half 2 of [`Self::poll_monitor`]: applies the (unlocked) swap-
+    /// recovery and relaunch-transition results — in that order, matching the
+    /// original monolithic `poll_monitor`'s call order exactly, since a
+    /// relaunch transition can start a run this same tick's rows must still
+    /// reach — then ingests the rows into whatever `active_run` is current
+    /// and auto-stops it when the target duration is reached.
+    pub fn poll_monitor_commit(
+        &mut self,
+        rows: Vec<Snapshot>,
+        swap_results: Option<Vec<relaunch::SwapRecoveryResult>>,
+        relaunch_outcome: Option<relaunch::RelaunchOutcome>,
+    ) -> Option<PendingRunSave> {
+        if let Some(results) = swap_results {
+            self.commit_swap_recovery(results);
+        }
+        if let Some(outcome) = relaunch_outcome {
+            self.commit_relaunch_outcome(outcome);
+        }
+        let mut pending = None;
+        if let Some(run) = &mut self.active_run {
+            run.ingest(rows);
+            if run.is_finished() {
+                pending = self.stop_benchmark(true);
+            }
+        }
+        pending
+    }
+
+    /// Polls the monitor once and feeds whatever it produced into the
+    /// active run (auto-stopping it when the target duration is reached).
+    /// Returns the rows this poll produced, so the telemetry thread can
+    /// stream them to the frontend even while no run is active, plus — when
+    /// the auto-stop finished a run — the [`PendingRunSave`] the caller
+    /// completes OFF the lock and publishes via [`App::publish_run_save`].
+    ///
+    /// A fully-synchronous convenience wrapper around
+    /// [`Self::poll_monitor_extract`] / the relaunch module's unlocked apply
+    /// functions / [`Self::poll_monitor_commit`] — see
+    /// [`Self::poll_creator_relaunch`]'s doc comment for why that's safe to do
+    /// here (direct `App`-level callers) but not in the telemetry thread.
+    pub fn poll_monitor(&mut self) -> (Vec<Snapshot>, Option<PendingRunSave>) {
+        let PollExtract {
+            rows,
+            swap_sites,
+            transition,
+        } = self.poll_monitor_extract();
+        let swap_results = swap_sites.map(relaunch::apply_swap_recovery);
+        let relaunch_outcome = transition.map(relaunch::apply_relaunch_transition);
+        let pending = self.poll_monitor_commit(rows.clone(), swap_results, relaunch_outcome);
+        (rows, pending)
+    }
+
+    /// Picks up a recording the global hotkey (rather than the Scenes
+    /// tab's own button) just started or stopped, since that can happen
+    /// at any moment while the window isn't even focused.
+    pub fn poll_hotkey(&mut self) {
+        if self.input.take_hotkey_started() {
+            self.notify("Recording started (hotkey).", MessageKind::Info);
+        }
+        if self.input.take_hotkey_blocked() {
+            self.notify(
+                "Finish or discard the pending scene before starting a new recording (hotkey).",
+                MessageKind::Warn,
+            );
+        }
+        if let Some(macro_) = self.input.take_hotkey_stop() {
+            if macro_.events.is_empty() {
+                self.notify(
+                    "Recording stopped (hotkey) — no input was captured.",
+                    MessageKind::Warn,
+                );
+            } else {
+                self.pending_macro = Some(macro_);
+                self.apply_selected_template();
+                self.notify(
+                    "Recording stopped (hotkey) — name and save it on the Scenes tab.",
+                    MessageKind::Info,
+                );
+            }
+        }
+        // The drain above (or an empty stop) is the point where the block
+        // stops being a hotkey-stop guard and becomes the pending-scene guard.
+        self.input.set_recording_blocked(
+            self.pending_macro.is_some() || self.input.has_pending_hotkey_stop(),
+        );
+    }
+}
