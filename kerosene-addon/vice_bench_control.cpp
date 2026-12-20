@@ -107,18 +107,33 @@ void onEntitySpawned(void*, const KeroEventV1* event) {
     writeLastSpawnFile();
 }
 
-bool readFileToBuffer(const char* path, char* out, size_t capacity) {
+// Reads up to `capacity - 1` bytes (leaving room for the NUL) and returns true
+// when the file was opened and read. Sets `overflow` when the file is larger
+// than the buffer, so the content was truncated mid-way -- for the command JSON
+// that would parse as garbage (a half-field or a wrong number) rather than fail,
+// so the caller must treat an overflow as "command too large" instead of
+// silently misparsing. The current writer emits a tiny fixed-shape command, far
+// under the cap; this is belt-and-braces so a future larger command can't be
+// silently corrupted. Returns false only when the file can't be opened (no
+// command waiting).
+bool readFileToBuffer(const char* path, char* out, size_t capacity, bool& overflow) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
     const size_t n = fread(out, 1, capacity - 1, f);
+    overflow = fgetc(f) != EOF;  // one more byte exists?
     fclose(f);
     out[n] = '\0';
     return true;
 }
 
-// A tiny, deliberately narrow field reader for this addon's own flat
-// command format -- not a general JSON parser, same approach the
-// standalone vicehook-plugin uses for its own command file.
+// A tiny, deliberately narrow field reader for this addon's own flat command
+// format -- not a general JSON parser, same approach the standalone
+// vicehook-plugin uses for its own command file. Both readers locate `"key":`
+// then parse the value. A missing key, a missing colon, or a value that isn't a
+// number (strtoull/strtod consume nothing and return 0) all report false -- so
+// garbage in the command file fails the required-field check and writes a clear
+// error result, instead of silently parsing as 0 and spawning a vehicle at the
+// origin with model key 0.
 bool readUintField(const char* json, const char* key, unsigned long long& out) {
     char needle[64];
     snprintf(needle, sizeof needle, "\"%s\"", key);
@@ -126,7 +141,10 @@ bool readUintField(const char* json, const char* key, unsigned long long& out) {
     if (!k) return false;
     const char* colon = strchr(k, ':');
     if (!colon) return false;
-    out = strtoull(colon + 1, nullptr, 10);
+    char* end = nullptr;
+    const unsigned long long v = strtoull(colon + 1, &end, 10);
+    if (end == colon + 1) return false;  // nothing consumed -- not a number
+    out = v;
     return true;
 }
 
@@ -137,8 +155,32 @@ bool readFloatField(const char* json, const char* key, float& out) {
     if (!k) return false;
     const char* colon = strchr(k, ':');
     if (!colon) return false;
-    out = static_cast<float>(strtod(colon + 1, nullptr));
+    char* end = nullptr;
+    const double v = strtod(colon + 1, &end);
+    if (end == colon + 1) return false;  // nothing consumed -- not a number
+    out = static_cast<float>(v);
     return true;
+}
+
+// Writes `message` into a JSON string slot, escaping the two characters that
+// would break it (`"` and `\`) plus the control chars JSON forbids raw. The
+// current messages are fixed strings with none of these, but the result file is
+// read by vicebench's JSON parser, so an unescaped quote or backslash in a
+// future message would corrupt it -- escape at the source so it can't happen.
+void writeJsonEscaped(FILE* f, const char* s) {
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+        const unsigned char c = *p;
+        switch (c) {
+            case '"': fputs("\\\"", f); break;
+            case '\\': fputs("\\\\", f); break;
+            case '\n': fputs("\\n", f); break;
+            case '\r': fputs("\\r", f); break;
+            case '\t': fputs("\\t", f); break;
+            default:
+                if (c < 0x20) fprintf(f, "\\u%04x", c);  // other control chars
+                else fputc(c, f);
+        }
+    }
 }
 
 void writeSpawnResult(const char* resultPath, bool ok, const char* message) {
@@ -146,11 +188,19 @@ void writeSpawnResult(const char* resultPath, bool ok, const char* message) {
     snprintf(tmpPath, sizeof tmpPath, "%s.tmp", resultPath);
     FILE* f = fopen(tmpPath, "wb");
     if (!f) return;
-    if (ok) fprintf(f, "{\"ok\":true}\n");
-    else fprintf(f, "{\"ok\":false,\"message\":\"%s\"}\n", message);
+    if (ok) {
+        fprintf(f, "{\"ok\":true}\n");
+    } else {
+        fputs("{\"ok\":false,\"message\":\"", f);
+        writeJsonEscaped(f, message);
+        fputs("\"}\n", f);
+    }
     fclose(f);
-    remove(resultPath);
-    rename(tmpPath, resultPath);
+    // Atomic replace (same pattern as the position/last-spawn writes): a
+    // remove()+rename() pair leaves a window where the result file is briefly
+    // absent, so a vicebench poll could miss it; MoveFileEx with REPLACE is a
+    // single atomic swap with no such gap.
+    MoveFileExA(tmpPath, resultPath, MOVEFILE_REPLACE_EXISTING);
 }
 
 // Fire-and-forget acknowledgment: written the moment a spawn command file
@@ -167,8 +217,9 @@ void writeAckFile() {
     if (!f) return;
     fprintf(f, "{\"consumed_at\":%lld}\n", static_cast<long long>(time(nullptr)));
     fclose(f);
-    remove(finalPath);
-    rename(tmpPath, finalPath);
+    // Atomic replace, matching the position/last-spawn/result writes (a
+    // remove()+rename() pair would leave a brief absent-file window).
+    MoveFileExA(tmpPath, finalPath, MOVEFILE_REPLACE_EXISTING);
 }
 
 // Runs on Kerosene's worker fiber via post_job -- spawn_vehicle requires
@@ -176,6 +227,17 @@ void writeAckFile() {
 // frames for it to actually exist.
 void onSpawnJob(void* user) {
     SpawnJob* job = static_cast<SpawnJob*>(user);
+    // Shutdown clears g_api while this job may still be queued on the worker
+    // fiber, and Kerosene still invokes onSpawnJob for a successfully-posted
+    // job -- so guard the null API instead of dereferencing it (a crash on
+    // shutdown). writeSpawnResult only touches the file, not g_api, so it is
+    // safe here; report the failure and free the job either way so a job that
+    // runs after shutdown can't leak or crash.
+    if (g_api == nullptr) {
+        writeSpawnResult(job->resultPath, false, "addon shut down before the spawn ran");
+        delete job;
+        return;
+    }
     uint64_t handle[2] = {0, 0};
     const int32_t rc = g_api->spawn_vehicle(g_api->context, job->modelKey, job->x, job->y, job->z, job->heading, handle);
     if (rc == KEROSENE_OK) {
@@ -196,12 +258,22 @@ void pollForSpawnCommand() {
     char commandPath[620];
     snprintf(commandPath, sizeof commandPath, "%svicebench-command.json", g_dataDir);
     char buf[2048];
-    if (!readFileToBuffer(commandPath, buf, sizeof buf)) return;
+    bool overflow = false;
+    if (!readFileToBuffer(commandPath, buf, sizeof buf, overflow)) return;  // no command waiting
     remove(commandPath);  // consume it immediately so a stuck job can't be re-run on the next poll
     writeAckFile();       // consumed -- stamp it before anything else, so a stuck job still has an ack
 
     char resultPath[620];
     snprintf(resultPath, sizeof resultPath, "%svicebench-result.json", g_dataDir);
+
+    // An over-length command was truncated mid-JSON; parsing it would yield a
+    // half-field or a wrong number. Consume it (done above) and report it as too
+    // large rather than misparsing, so vicebench gets a definite result, not a
+    // timeout against a command that can never be honored.
+    if (overflow) {
+        writeSpawnResult(resultPath, false, "spawn command file too large");
+        return;
+    }
 
     unsigned long long modelKey = 0;
     float x = 0, y = 0, z = 0, heading = 0;
@@ -235,19 +307,29 @@ void pollForSpawnCommand() {
 }
 
 void onTick(void*, double dt) {
-    if (!g_enabled) return;
     g_sinceWrite += dt;
-    if (g_sinceWrite >= kWriteIntervalSeconds) {
-        g_sinceWrite = 0;
-        writePositionFile();
-        pollForSpawnCommand();
-    }
+    if (g_sinceWrite < kWriteIntervalSeconds) return;
+    g_sinceWrite = 0;
+    // The toggle is labeled "Write position file" and gates ONLY that write.
+    // Spawn-command polling must run regardless of it: vicebench's checkpoint
+    // auto-spawn (and the "Capture vehicle" round-trip) posts a spawn command
+    // and waits for the result/ack file, so gating the poll on the position
+    // toggle would silently kill all spawning when the toggle is off -- the
+    // command file would sit unconsumed until vicebench's timeout misdirected
+    // the error. Poll first (always), then write the position file only when
+    // enabled.
+    pollForSpawnCommand();
+    if (g_enabled) writePositionFile();
 }
 
 void onEnabled(void*, int32_t v) { g_enabled = v != 0; }
 
 void onStatusText(void*, char* out, uint32_t capacity) {
-    if (!g_enabled) snprintf(out, capacity, "Off");
+    // The toggle gates only the position write; spawn-command polling runs
+    // regardless, so "Off" here means "not writing position.json", not "the
+    // addon is inert" -- say so, so a user doesn't read it as spawning being
+    // dead (vicebench's checkpoint auto-spawn still works while it's off).
+    if (!g_enabled) snprintf(out, capacity, "Position writes off (spawning still active)");
     else if (g_writeCount == 0) snprintf(out, capacity, "Waiting for first write...");
     else if (g_lastOk) snprintf(out, capacity, "OK (%d writes)", g_writeCount);
     else snprintf(out, capacity, "No player ped yet (%d writes)", g_writeCount);
@@ -286,7 +368,9 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a
     const KeroMenu page = api->menu_create(c, "ViceBench Control");
     const KeroItem enabled = api->add_toggle(
         c, page, "Write position file",
-        "Writes your live position/heading to a file vicebench can check before starting a benchmark run.",
+        "Writes your live position/heading to a file vicebench can check before starting a benchmark run. "
+        "Turning this off only stops the position write; vehicle spawning (including vicebench's "
+        "checkpoint auto-spawn) keeps working.",
         g_enabled ? 1 : 0, onEnabled, nullptr);
     if (KEROSENE_API_HAS(api, item_set_saved)) api->item_set_saved(c, enabled, 1);
     api->add_info(c, page, "Status", "", onStatusText, nullptr);

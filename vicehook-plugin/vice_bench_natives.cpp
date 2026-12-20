@@ -170,8 +170,14 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         return;
     }
 
+    // Most actions drive the player ped, so they need one to exist. The two
+    // that don't (set_weather, set_overlay) must keep working during a loading
+    // screen or before the ped spawns, so the validity gate is per-action
+    // rather than a global early-return -- a global gate would silently fail
+    // those ped-free commands whenever no ped is up yet.
+    const bool pedFree = (action == "set_weather" || action == "set_overlay");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
-    if (!player.valid()) {
+    if (!pedFree && !player.valid()) {
         writeResult(resultPath, false, "no player ped yet");
         return;
     }
