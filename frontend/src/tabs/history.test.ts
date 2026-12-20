@@ -1,11 +1,12 @@
 /**
  * Pure-logic tests for the History tab's display helpers (buildLabel,
- * settingsDiffer). Fixtures mirror the lib/api wire types.
+ * settingsDiffer, driftCallTone, driftCallLabel). Fixtures mirror the
+ * lib/api wire types.
  */
 import { describe, expect, it } from 'vitest';
 
-import type { RunRecord } from '../lib/api';
-import { buildLabel, settingsDiffer } from './History';
+import type { DriftVerdict, RunRecord } from '../lib/api';
+import { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './History';
 
 /** Full RunRecord with neutral defaults; override only what a test cares about. */
 function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
@@ -129,5 +130,51 @@ describe('settingsDiffer', () => {
 
   it('key order does not matter', () => {
     expect(settingsDiffer({ a: '1', b: '2' }, { b: '2', a: '1' })).toBe(false);
+  });
+});
+
+/** Full DriftVerdict with neutral defaults; override only what a test cares about. */
+function driftVerdict(overrides: Partial<DriftVerdict> = {}): DriftVerdict {
+  return {
+    watch_id: 'watch-1',
+    scene_name: 'Downtown Cruise',
+    scene_macro_hash: 'abc123',
+    baseline_run_id: 'run-1',
+    baseline_avg_fps: 60,
+    comparison_run_count: 3,
+    comparison_avg_fps_median: 58,
+    avg_fps_delta: -2,
+    avg_fps_delta_pct: -3.3,
+    noise_band: 1.5,
+    call: 'WithinNoise',
+    summary: 'avg-FPS held within the run-to-run noise band of the baseline.',
+    ...overrides,
+  };
+}
+
+describe('driftCallLabel', () => {
+  it('every call has Title Case pill text', () => {
+    expect(driftCallLabel('BaselineMissing')).toBe('Baseline missing');
+    expect(driftCallLabel('NoComparison')).toBe('No comparison yet');
+    expect(driftCallLabel('InsufficientData')).toBe('No call yet');
+    expect(driftCallLabel('WithinNoise')).toBe('Within noise');
+    expect(driftCallLabel('LikelyReal')).toBe('Likely real');
+  });
+});
+
+describe('driftCallTone', () => {
+  it('a missing baseline or insufficient data warns', () => {
+    expect(driftCallTone(driftVerdict({ call: 'BaselineMissing' }))).toBe('warn');
+    expect(driftCallTone(driftVerdict({ call: 'InsufficientData' }))).toBe('warn');
+  });
+
+  it('a likely-real drop is bad and a likely-real gain is good', () => {
+    expect(driftCallTone(driftVerdict({ call: 'LikelyReal', avg_fps_delta: -8 }))).toBe('bad');
+    expect(driftCallTone(driftVerdict({ call: 'LikelyReal', avg_fps_delta: 8 }))).toBe('good');
+  });
+
+  it('no-comparison and within-noise carry no direction', () => {
+    expect(driftCallTone(driftVerdict({ call: 'NoComparison' }))).toBe('default');
+    expect(driftCallTone(driftVerdict({ call: 'WithinNoise' }))).toBe('default');
   });
 });

@@ -1,0 +1,258 @@
+// @vitest-environment jsdom
+/**
+ * History — the Regression watch panel. The store is real (StoreProvider)
+ * with the api module and the telemetry stream stubbed, exercising the pin
+ * (Watch button), the re-pin confirm, the watch card's drift verdict, and the
+ * delete wiring against the generated command wrappers.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import type { AppState, DriftVerdict, RunRecord, Watch } from '../lib/api';
+import { Toasts } from '../components/Toasts';
+import { StoreProvider } from '../state';
+import { makeAppState } from '../test-fixtures';
+import { History } from './History';
+
+const { apiMock, listenMock } = vi.hoisted(() => ({
+  apiMock: {
+    getState: vi.fn(),
+    setBaseline: vi.fn(),
+    deleteBaseline: vi.fn(),
+    deleteRun: vi.fn(),
+  },
+  listenMock: vi.fn(),
+}));
+
+vi.mock('../lib/api', () => ({ api: apiMock }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
+
+/** Full RunRecord with neutral defaults; override only what a test cares about. */
+function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
+  return {
+    id: 'run-1',
+    scene_name: 'Downtown Cruise',
+    scene_starting_checkpoint: '',
+    scene_requires_mods: [],
+    scene_macro_hash: 'abc123',
+    runner: 'vodka',
+    started_at: '2026-12-10T14:30:00Z',
+    duration_s: 30,
+    frame_source: 'WindowCaption',
+    target_exe: 'GTAVA.exe',
+    build: {
+      git_describe: null,
+      git_commit: null,
+      git_dirty: false,
+      exe_blake3: null,
+      exe_size_bytes: null,
+      exe_modified: null,
+      label: null,
+    },
+    hardware: {
+      cpu_name: 'CPU',
+      logical_cores: 8,
+      physical_cores: 8,
+      ram_total_mb: 32768,
+      os: 'Windows',
+      gpu_name: 'GPU',
+      gpu_vram_total_mb: 8192,
+      tool_version: '1.0',
+    },
+    driver_version: null,
+    settings_snapshot: {},
+    effective_settings: null,
+    ran_with_creator_settings: false,
+    launch_summary: null,
+    ab_test_id: null,
+    arm_id: null,
+    stats: {
+      sample_count: 0,
+      duration_s: 30,
+      avg_fps: 60,
+      min_fps: 0,
+      max_fps: 0,
+      low_1pct_fps: 0,
+      low_0_1pct_fps: 0,
+      frame_ms_p50: 0,
+      frame_ms_p95: 0,
+      frame_ms_p99: 0,
+      avg_cpu_process_percent: 0,
+      peak_cpu_process_percent: 0,
+      avg_cpu_system_percent: 0,
+      avg_vram_mb: 0,
+      peak_vram_mb: 0,
+      vram_available: true,
+      avg_ram_process_mb: 0,
+      peak_ram_process_mb: 0,
+      hitch_count: 0,
+      hitch_total_extra_ms: 0,
+      worst_hitch_ms: 0,
+    },
+    ...overrides,
+  };
+}
+
+/** Full Watch with neutral defaults; override only what a test cares about. */
+function watch(overrides: Partial<Watch> = {}): Watch {
+  return {
+    id: 'watch-1',
+    scene_name: 'Downtown Cruise',
+    scene_macro_hash: 'abc123',
+    baseline_run_id: 'run-1',
+    created_at: '2026-12-11T09:00:00Z',
+    note: null,
+    ...overrides,
+  };
+}
+
+/** Full DriftVerdict with neutral defaults; override only what a test cares about. */
+function driftVerdict(overrides: Partial<DriftVerdict> = {}): DriftVerdict {
+  return {
+    watch_id: 'watch-1',
+    scene_name: 'Downtown Cruise',
+    scene_macro_hash: 'abc123',
+    baseline_run_id: 'run-1',
+    baseline_avg_fps: 60,
+    comparison_run_count: 3,
+    comparison_avg_fps_median: 52,
+    avg_fps_delta: -8,
+    avg_fps_delta_pct: -13.3,
+    noise_band: 1.5,
+    call: 'LikelyReal',
+    summary:
+      'avg-FPS dropped 13.3% vs the baseline — beyond the run-to-run noise band, likely a real regression.',
+    ...overrides,
+  };
+}
+
+/** Flush pending promise chains (bootstrap, command returns) under act. */
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+async function renderHistory(overrides?: Partial<AppState>) {
+  apiMock.getState.mockResolvedValue(makeAppState(overrides));
+  const result = render(
+    <StoreProvider>
+      <History />
+      {/* Mounted alongside the tab so command-failure toasts are observable. */}
+      <Toasts />
+    </StoreProvider>,
+  );
+  await flush();
+  return result;
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(apiMock)) fn.mockReset();
+  listenMock.mockReset();
+  listenMock.mockResolvedValue(() => {});
+});
+
+describe('History — regression watch', () => {
+  it('the Watch button pins the run as its scene baseline', async () => {
+    apiMock.setBaseline.mockResolvedValue(makeAppState({ history: [runRecord()] }));
+    await renderHistory({ history: [runRecord()] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    await flush();
+
+    expect(apiMock.setBaseline).toHaveBeenCalledTimes(1);
+    expect(apiMock.setBaseline).toHaveBeenCalledWith('run-1', null);
+  });
+
+  it('re-pinning a watched scene confirms before replacing the baseline', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    apiMock.setBaseline.mockResolvedValue(makeAppState({ history: [runRecord()] }));
+    await renderHistory({
+      history: [runRecord()],
+      watches: [watch()],
+      drift: [driftVerdict()],
+    });
+
+    // Declining the confirm leaves the existing watch alone.
+    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    await flush();
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(apiMock.setBaseline).not.toHaveBeenCalled();
+
+    // Accepting replaces it.
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    await flush();
+    expect(apiMock.setBaseline).toHaveBeenCalledTimes(1);
+    expect(apiMock.setBaseline).toHaveBeenCalledWith('run-1', null);
+    confirmSpy.mockRestore();
+  });
+
+  it('the watch card shows the scene, baseline, note, and drift verdict', async () => {
+    await renderHistory({
+      history: [runRecord()],
+      watches: [watch({ note: 'after driver 566.36' })],
+      drift: [driftVerdict()],
+    });
+
+    expect(screen.getByRole('heading', { name: 'Regression watch' })).toBeTruthy();
+    // The drift pill carries the call and the shareable summary as its title.
+    const pill = screen.getByText('Likely real');
+    expect(pill.getAttribute('title')).toContain('likely a real regression');
+    // The note is shown verbatim.
+    expect(screen.getByText('after driver 566.36')).toBeTruthy();
+    // The drift numbers: baseline → comparison median, delta, band, run count.
+    expect(screen.getByText(/60\.0 → 52\.0 FPS/)).toBeTruthy();
+    expect(screen.getByText(/-8\.0 \(-13\.3%\)/)).toBeTruthy();
+    expect(screen.getByText(/±1\.5 band · 3 runs/)).toBeTruthy();
+  });
+
+  it('a missing baseline run says so instead of comparing against nothing', async () => {
+    await renderHistory({
+      history: [],
+      watches: [watch({ baseline_run_id: 'gone' })],
+      drift: [
+        driftVerdict({
+          call: 'BaselineMissing',
+          baseline_avg_fps: 0,
+          summary:
+            'The baseline run gone is no longer in the history — re-pin the watch to restore it.',
+        }),
+      ],
+    });
+
+    expect(screen.getByText('run no longer in history')).toBeTruthy();
+    expect(screen.getByText('Baseline missing')).toBeTruthy();
+  });
+
+  it('the watch Delete button removes the watch', async () => {
+    apiMock.deleteBaseline.mockResolvedValue(makeAppState({ history: [runRecord()] }));
+    await renderHistory({
+      history: [runRecord()],
+      watches: [watch()],
+      drift: [driftVerdict()],
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete watch for Downtown Cruise' }));
+    await flush();
+
+    expect(apiMock.deleteBaseline).toHaveBeenCalledTimes(1);
+    expect(apiMock.deleteBaseline).toHaveBeenCalledWith('watch-1');
+  });
+
+  it('an unreadable watch count surfaces a warning banner', async () => {
+    await renderHistory({
+      history: [runRecord()],
+      watches: [watch()],
+      watches_unreadable: 1,
+      drift: [driftVerdict()],
+    });
+
+    expect(screen.getByText(/couldn't be read/)).toBeTruthy();
+  });
+
+  it('the card is absent when no watch is pinned', async () => {
+    await renderHistory({ history: [runRecord()] });
+    expect(screen.queryByRole('heading', { name: 'Regression watch' })).toBeNull();
+  });
+});

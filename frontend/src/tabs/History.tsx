@@ -8,7 +8,15 @@
  * `shortlog_between` (not ported to Tauri); `macro_mismatch_warnings` is.
  */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { api, type AppState, type RunDetail, type RunRecord, type Stats } from '../lib/api';
+import {
+  api,
+  type AppState,
+  type DriftCall,
+  type DriftVerdict,
+  type RunDetail,
+  type RunRecord,
+  type Stats,
+} from '../lib/api';
 import { useStore } from '../state';
 import { fmtRunDate, fmtMmSs } from '../lib/format';
 import { median } from '../lib/verdict';
@@ -36,6 +44,39 @@ export function settingsDiffer(a: Record<string, string>, b: Record<string, stri
     if (a[k] !== b[k]) return true;
   }
   return false;
+}
+
+/** Drift call → pill tone. A likely-real drop is a regression (bad); a
+ *  likely-real gain is an improvement (good). The remaining calls carry no
+ *  direction yet — warn when data is missing/insufficient, default otherwise. */
+export function driftCallTone(
+  verdict: DriftVerdict,
+): 'default' | 'good' | 'warn' | 'bad' | 'accent' {
+  switch (verdict.call) {
+    case 'BaselineMissing':
+    case 'InsufficientData':
+      return 'warn';
+    case 'LikelyReal':
+      return verdict.avg_fps_delta < 0 ? 'bad' : 'good';
+    default:
+      return 'default';
+  }
+}
+
+/** Drift call → Title Case pill text (Pill's UI text rule). */
+export function driftCallLabel(call: DriftCall): string {
+  switch (call) {
+    case 'BaselineMissing':
+      return 'Baseline missing';
+    case 'NoComparison':
+      return 'No comparison yet';
+    case 'InsufficientData':
+      return 'No call yet';
+    case 'WithinNoise':
+      return 'Within noise';
+    case 'LikelyReal':
+      return 'Likely real';
+  }
 }
 
 /**
@@ -236,6 +277,29 @@ export function History(): ReactElement | null {
     void run(() => api.deleteRun(id));
   };
 
+  /** Pin this run as its scene's regression-watch baseline. Re-pinning a scene
+   *  that already has a watch REPLACES its baseline (no history of old
+   *  baselines), so confirm first when one exists — the old baseline choice
+   *  is lost. The scene identity is name + macro hash, the same rule the
+   *  backend's set_baseline uses. */
+  const pinBaseline = (record: RunRecord) => {
+    const existing = state.watches.find(
+      w => w.scene_name === record.scene_name && w.scene_macro_hash === record.scene_macro_hash,
+    );
+    if (existing !== undefined) {
+      const old = history.find(r => r.id === existing.baseline_run_id);
+      const what = old !== undefined ? `run ${old.id}` : existing.baseline_run_id;
+      if (
+        !window.confirm(
+          `Re-pin the baseline for ${record.scene_name}? The current watch (${what}) will be replaced.`,
+        )
+      ) {
+        return;
+      }
+    }
+    void run(() => api.setBaseline(record.id, null));
+  };
+
   /** Plain-text run summary for a quick share (mockup shape, history.rs spirit). */
   const copySummary = (record: RunRecord) => {
     if (!navigator.clipboard) return;
@@ -404,7 +468,8 @@ export function History(): ReactElement | null {
 
       <p className="desc" style={{ marginBottom: 12 }}>
         Check two or more runs to compare builds side by side. Open <b>Graph</b> on any run
-        for its frame-time time series or distribution.
+        for its frame-time time series or distribution. <b>Watch</b> pins a run as its
+        scene's regression baseline.
       </p>
 
       {/* ── Runs table ─────────────────────────────────────────────────── */}
@@ -463,6 +528,15 @@ export function History(): ReactElement | null {
                           onClick={() => toggleGraph(record.id)}
                         >
                           Graph
+                        </button>
+                        <button
+                          type="button"
+                          className="btn small ghost"
+                          disabled={busy}
+                          title="Pin this run as its scene's regression-watch baseline"
+                          onClick={() => pinBaseline(record)}
+                        >
+                          Watch
                         </button>
                         <button
                           type="button"
@@ -536,6 +610,128 @@ export function History(): ReactElement | null {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* ── Regression watch: pinned baselines + drift verdicts ────────── */}
+      {(state.watches.length > 0 || state.watches_unreadable > 0) && (
+        <div className="card">
+          <h3>Regression watch</h3>
+          <p className="desc" style={{ marginTop: 0 }}>
+            A watch pins one saved run as the baseline for its scene. Later runs of the
+            same scene are compared against it — the verdict reuses the A/B noise band,
+            so a call needs at least 3 comparison runs.
+          </p>
+          {state.watches_unreadable > 0 && (
+            <div className="banner warn">
+              ◆&nbsp;
+              <span>
+                <b>Watches</b> — {state.watches_unreadable} saved watch(es) couldn't be
+                read (a corrupt watch.json) and are missing.
+              </span>
+            </div>
+          )}
+          {state.watches.length > 0 && (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Scene</th>
+                    <th>Baseline</th>
+                    <th>Pinned</th>
+                    <th>Note</th>
+                    <th>Drift</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.watches.map(watch => {
+                    const verdict = state.drift.find(d => d.watch_id === watch.id) ?? null;
+                    const baselineRecord =
+                      history.find(r => r.id === watch.baseline_run_id) ?? null;
+                    return (
+                      <tr key={watch.id}>
+                        <td>
+                          <b>{watch.scene_name}</b>
+                          <div className="meta-fine">
+                            <span className="mono">{watch.scene_macro_hash}</span>
+                          </div>
+                        </td>
+                        <td>
+                          {baselineRecord !== null ? (
+                            <>
+                              {fmtRunDate(baselineRecord.started_at)} ·{' '}
+                              {baselineRecord.stats.avg_fps.toFixed(1)} FPS
+                              <div className="meta-fine">
+                                {buildLabel(baselineRecord)} · {runnerName(baselineRecord)} ·{' '}
+                                {baselineRecord.driver_version ?? '—'}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="muted">run no longer in history</span>
+                          )}
+                        </td>
+                        <td className="mono muted">{fmtRunDate(watch.created_at)}</td>
+                        <td>{watch.note ?? '—'}</td>
+                        <td>
+                          {verdict === null ? (
+                            <span className="muted">—</span>
+                          ) : (
+                            <>
+                              <Pill tone={driftCallTone(verdict)} title={verdict.summary}>
+                                {driftCallLabel(verdict.call)}
+                              </Pill>
+                              {(verdict.call === 'WithinNoise' || verdict.call === 'LikelyReal') && (
+                                <div className="meta-fine" style={{ marginTop: 4 }}>
+                                  {verdict.baseline_avg_fps.toFixed(1)} →{' '}
+                                  {verdict.comparison_avg_fps_median.toFixed(1)} FPS
+                                  <span
+                                    style={{
+                                      color:
+                                        Math.abs(verdict.avg_fps_delta_pct) < 1
+                                          ? 'var(--muted)'
+                                          : verdict.avg_fps_delta >= 0
+                                            ? 'var(--good)'
+                                            : 'var(--bad)',
+                                      marginLeft: 6,
+                                      fontFamily: 'var(--font-mono)',
+                                    }}
+                                  >
+                                    {verdict.avg_fps_delta >= 0 ? '+' : ''}
+                                    {verdict.avg_fps_delta.toFixed(1)} (
+                                    {verdict.avg_fps_delta_pct >= 0 ? '+' : ''}
+                                    {verdict.avg_fps_delta_pct.toFixed(1)}%)
+                                  </span>
+                                  <span className="muted">
+                                    {' '}· ±{verdict.noise_band.toFixed(1)} band ·{' '}
+                                    {verdict.comparison_run_count} runs
+                                  </span>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn small ghost quiet danger-quiet"
+                            disabled={busy}
+                            aria-label={`Delete watch for ${watch.scene_name}`}
+                            title="Remove this watch — the runs stay untouched"
+                            onClick={() => {
+                              void run(() => api.deleteBaseline(watch.id));
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
