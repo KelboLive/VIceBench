@@ -477,6 +477,14 @@ describe('Dashboard duration + labels', () => {
 
   it('commits the build tag only when it actually changed', async () => {
     await renderDashboard();
+    // The build tag lives in the collapsed "Advanced" group — the metabar
+    // shows the value in effect, so the field starts out of the daily row.
+    // (Collapsed is CSS-only, so the test proves the state via aria-expanded
+    // and opens the group before interacting, like Scenes.test.tsx.)
+    const head = screen.getByRole('button', { name: 'Advanced — build tag & driver' });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
     const input = screen.getByPlaceholderText('optional, e.g. v0.4.0');
 
     // Blur without editing must not rewrite the label.

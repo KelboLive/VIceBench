@@ -59,11 +59,13 @@ keep mouse sensitivity/FOV unchanged.
 
 ## 4. Run a benchmark
 
-On the **Dashboard** tab: pick a scene, set a duration, optionally fill in a
-build tag and driver version (free text — worth filling in, since both
-affect performance), and click **Start benchmark**. VIceBench brings the
-game window to the foreground, waits out the pre-roll, plays the macro, and
-samples CPU/VRAM/RAM/frame time several times a second for the whole run.
+On the **Dashboard** tab: pick a scene, set a duration, and click **Start
+benchmark**. The build tag and driver version are stamped onto every run's
+record — the driver auto-detects from your GPU, and both can be overridden
+under the run card's **Advanced** disclosure (the metabar shows the values in
+effect). VIceBench brings the game window to the foreground, waits out the
+pre-roll, plays the macro, and samples CPU/VRAM/RAM/frame time several times
+a second for the whole run.
 
 Toggle **HUD** for a small always-on-top window with live
 FPS/frame-time/CPU/VRAM/hitch counts, so you don't have to alt-tab back

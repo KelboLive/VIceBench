@@ -137,11 +137,12 @@ label and the selected scene — so a failed Start says what's missing all
 at once instead of one warning at a time. The frame source shows up in the
 hardware metabar below it, next to the live CPU/GPU/RAM readings.
 
-On the **Dashboard** tab: pick a scene, a duration, and optionally a
-build tag and driver version. The driver version auto-detects from the OS
-(best-effort, via WMI) — the free-text field overrides it when your build
-reports something different, and the build tag stays free text (worth
-filling in, since it affects performance as much as the GPU itself does).
+On the **Dashboard** tab: pick a scene and a duration. The build tag and
+driver version are stamped onto every run's record; the driver version
+auto-detects from the OS (best-effort, via WMI), and both can be overridden
+under the run card's **Advanced** disclosure — the metabar always shows the
+values in effect. The build tag is worth filling in, since it affects
+performance as much as the GPU itself does.
 Click **Start benchmark**. VIceBench brings
 the game window to the foreground, waits out the pre-roll, plays the
 macro, and polls CPU/VRAM/RAM/frame-time several times a second for the

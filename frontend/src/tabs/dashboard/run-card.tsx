@@ -1,13 +1,18 @@
 /**
- * The scene / run controls card: the scene picker + duration/build/driver
- * draft fields (with the "✓ saved" flash), the Start/Stop/HUD action group,
- * the checkpoint-confirm banner (auto-apply + settle countdown or the manual
- * "in position?" gate), the scene-layer relaunch gap banner, and the suite
- * row (active suite progress or the reference-suite queue button with its
- * missing-scenes note). Split out of `Dashboard.tsx`; the tab file owns the
- * draft state and every command callback, the card owns its own layout.
+ * The scene / run controls card: the scene picker + duration field, the
+ * Start/Stop/HUD action group, the checkpoint-confirm banner (auto-apply +
+ * settle countdown or the manual "in position?" gate), the scene-layer
+ * relaunch gap banner, and the suite row (active suite progress or the
+ * reference-suite queue button with its missing-scenes note). Split out of
+ * `Dashboard.tsx`; the tab file owns the draft state and every command
+ * callback, the card owns its own layout.
+ *
+ * The build tag and driver fields live in a collapsed "Advanced" group: they
+ * are stamped onto every run's record, but the metabar already shows both
+ * values and the driver is auto-read from the GPU, so the daily-use row stays
+ * down to the two knobs that change what the run *does* (scene, duration).
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { AutoApply, CreatorRunPhase, RunStatus, SuiteStatus, TemplateRow } from '../../lib/api';
 import { fmtMmSs } from '../../lib/format';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
@@ -95,6 +100,10 @@ export function RunCard({
   onQueueSuite: () => void;
   onRecordScenes: () => void;
 }): ReactElement {
+  // Purely presentational disclosure state — the drafts themselves live in
+  // the tab, so collapsing never loses an in-progress edit (the field blurs
+  // and commits on the way out, same as any other blur).
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   return (
     <div className="card">
       <div className="row">
@@ -131,30 +140,6 @@ export function RunCard({
             {durationFlash && <span className="save-flash">✓ saved</span>}
           </span>
         </label>
-        <label className="field">
-          Build tag
-          <input
-            type="text"
-            placeholder="optional, e.g. v0.4.0"
-            value={effBuild}
-            style={{ width: 170, minWidth: 0 }}
-            onChange={e => onBuildChange(e.target.value)}
-            onBlur={onBuildBlur}
-          />
-          {buildFlash && <span className="save-flash">✓ saved</span>}
-        </label>
-        <label className="field">
-          Driver
-          <input
-            type="text"
-            placeholder="optional, e.g. GeForce 581.29"
-            value={effDriver}
-            style={{ width: 190, minWidth: 0 }}
-            onChange={e => onDriverChange(e.target.value)}
-            onBlur={onDriverBlur}
-          />
-          {driverFlash && <span className="save-flash">✓ saved</span>}
-        </label>
         <span className="spacer" />
         {runStatus !== null && (
           <span className="mono muted">
@@ -174,6 +159,84 @@ export function RunCard({
         <button type="button" className="btn ghost" title={HUD_TIP} disabled={busy} onClick={onToggleHud}>
           ⧉ HUD Overlay
         </button>
+      </div>
+
+      {/* ── Advanced: build tag + driver override ──────────────────────── */}
+      {/* Both are stamped onto every run's record, but neither changes what
+          the run does — and the metabar above already shows the values in
+          effect (the driver is auto-read from the GPU), so they stay out of
+          the daily-use row. */}
+      <div
+        className={advancedOpen ? 'group-card' : 'group-card collapsed'}
+        style={{
+          marginTop: 12,
+          padding: '10px 12px',
+          border: '1px solid var(--glass-border)',
+          borderRadius: 'var(--radius-sm)',
+        }}
+      >
+        <div
+          className="group-head clickable"
+          role="button"
+          tabIndex={0}
+          aria-expanded={advancedOpen ? 'true' : 'false'}
+          onClick={() => setAdvancedOpen(v => !v)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setAdvancedOpen(v => !v);
+            }
+          }}
+        >
+          <span className="caret" aria-hidden="true">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+          <h3>Advanced — build tag &amp; driver</h3>
+        </div>
+        <div className="group-body">
+          <div className="row" style={{ gap: 12 }}>
+            <label className="field">
+              Build tag
+              <input
+                type="text"
+                placeholder="optional, e.g. v0.4.0"
+                value={effBuild}
+                style={{ width: 170, minWidth: 0 }}
+                onChange={e => onBuildChange(e.target.value)}
+                onBlur={onBuildBlur}
+              />
+              {buildFlash && <span className="save-flash">✓ saved</span>}
+            </label>
+            <label className="field">
+              Driver
+              <input
+                type="text"
+                placeholder="optional, e.g. GeForce 581.29"
+                value={effDriver}
+                style={{ width: 190, minWidth: 0 }}
+                onChange={e => onDriverChange(e.target.value)}
+                onBlur={onDriverBlur}
+              />
+              {driverFlash && <span className="save-flash">✓ saved</span>}
+            </label>
+          </div>
+          <p className="desc" style={{ margin: '8px 0 0' }}>
+            Stamped onto every run's record. The driver is read from your GPU
+            automatically — override only when you know better. Both values are
+            shown in the metabar above.
+          </p>
+        </div>
       </div>
 
       {/* ── Checkpoint confirm (per egui checkpoint_confirm_row) ──────── */}
