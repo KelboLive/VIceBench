@@ -45,7 +45,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # rust-toolchain.toml (src-tauri/) pins the exact toolchain. Install it
       # explicitly (the runner may not have it yet) and log the active version,

@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out ViceBench
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node (script uses only Node built-ins, no deps)
         uses: actions/setup-node@v4
@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out ViceBench
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node (scripts use only Node built-ins, no deps)
         uses: actions/setup-node@v4

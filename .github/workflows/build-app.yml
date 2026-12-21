@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out ViceBench
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # All six spots tools/bump-version.mjs writes must agree (see its header):
       # Cargo.toml, Cargo.lock (vicebench package), package.json,
@@ -112,7 +112,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out ViceBench
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # rust-toolchain.toml (src-tauri/) pins the exact toolchain. Install it
       # explicitly (the runner may not have it yet) and log the active version,

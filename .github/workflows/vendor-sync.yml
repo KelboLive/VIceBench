@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out ViceBench
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node (script uses only Node built-ins, no deps)
         uses: actions/setup-node@v4
@@ -73,7 +73,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Check out ViceBench (full history for the PR base)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
