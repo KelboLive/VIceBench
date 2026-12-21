@@ -53,7 +53,7 @@ impl LogLevel {
 /// One logged entry, rendered as the single line it contributes to the
 /// running log file (and, joined by newlines, the body of an export).
 #[derive(Clone, Debug)]
-pub struct LogEntry {
+struct LogEntry {
     /// RFC3339 local timestamp — the same `chrono::Local::now().to_rfc3339()`
     /// shape every other ViceBench timestamp uses.
     pub timestamp: String,

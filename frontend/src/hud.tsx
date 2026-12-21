@@ -91,7 +91,7 @@ export function stutterThreshold(samples: number[]): number {
   return mean + 2 * Math.sqrt(variance)
 }
 
-export interface FrametimeBar {
+interface FrametimeBar {
   x: number
   y: number
   w: number

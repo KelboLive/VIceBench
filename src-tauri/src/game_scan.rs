@@ -77,7 +77,7 @@ pub fn scan(config: &AppConfig) -> Option<GameHit> {
 /// itself, its parent, and its immediate subfolders (the layer is often
 /// nested one level inside the game folder). Bounded to those three spots —
 /// no full-drive walk.
-pub fn scan_layer_root(runner: LayerId, game_dir: &Path) -> Option<PathBuf> {
+fn scan_layer_root(runner: LayerId, game_dir: &Path) -> Option<PathBuf> {
     let mut candidates = vec![game_dir.to_path_buf()];
     if let Some(parent) = game_dir.parent() {
         candidates.push(parent.to_path_buf());

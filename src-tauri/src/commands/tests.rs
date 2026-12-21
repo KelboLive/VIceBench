@@ -1070,13 +1070,6 @@ fn discard_registry_update_clears_the_cached_pending_check() {
                 settings: Vec::new(),
                 renamed_keys: Vec::new(),
             },
-            diff: crate::registry_update::RegistryDiff {
-                added: Vec::new(),
-                removed: Vec::new(),
-                changed: Vec::new(),
-                renamed_added: Vec::new(),
-                renamed_removed: Vec::new(),
-            },
         },
     );
     assert!(crate::registry_update::has_pending_check(runner));

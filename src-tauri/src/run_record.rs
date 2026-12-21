@@ -68,7 +68,7 @@ fn vram_available_default() -> bool {
 /// per-pass measurement windows. Four matches VIrage's "quarter phases": the
 /// first quarter is typically slower (shader compilation, cold caches) and the
 /// last faster (warm caches), so a single whole-run average hides that shape.
-pub const SEGMENT_COUNT: usize = 4;
+const SEGMENT_COUNT: usize = 4;
 
 /// One equal-duration segment of a run's frame-time samples, with the same
 /// stats shape as the whole run. Computed on demand from the sample series

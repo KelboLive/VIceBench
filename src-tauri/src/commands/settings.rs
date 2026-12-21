@@ -951,7 +951,6 @@ pub async fn check_registry_update(
             source_url: source_url.clone(),
             fetched_at: fetched_at.clone(),
             registry: upstream,
-            diff: diff.clone(),
         },
     );
 

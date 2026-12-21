@@ -21,7 +21,7 @@ import { SettingsLink } from '../../components/SettingsLink';
 import { vehicleKeyHex } from './helpers';
 
 /** The four text drafts the bundled Save carries in one call. */
-export interface SaveDrafts {
+interface SaveDrafts {
   name: string;
   onName: (value: string) => void;
   category: string;
@@ -33,7 +33,7 @@ export interface SaveDrafts {
 }
 
 /** The scene-state field drafts + their per-field commit / resolve callbacks. */
-export interface StateDrafts {
+interface StateDrafts {
   weather: string;
   onWeather: (value: string) => void;
   frozen: boolean;

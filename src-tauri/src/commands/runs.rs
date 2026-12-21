@@ -571,6 +571,9 @@ pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail
 /// flight, because the final run folder doesn't exist until save. `None` when
 /// no run is active (or its staging dir couldn't be created). A probe polls
 /// this to find where to write; the dir is merged into the run folder at save.
+///
+/// No in-app frontend caller by design — the consumer is the external metrics
+/// probe that writes the side-channel files, not the UI.
 #[tauri::command]
 pub fn collector_staging_dir(app: State<'_, SharedApp>) -> Result<Option<String>, String> {
     let guard = crate::commands::lock_app(&app);

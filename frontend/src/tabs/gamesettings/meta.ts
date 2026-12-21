@@ -8,7 +8,7 @@ import type { SettingRow } from '../../lib/api';
 
 // ── Group definitions (egui render order: Picture, HDR tuning, Experimental) ─
 
-export interface GroupDef {
+interface GroupDef {
   id: string;
   title: string;
   subtitle: string;

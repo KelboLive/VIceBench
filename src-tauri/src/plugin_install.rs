@@ -256,7 +256,7 @@ pub struct InstallOutcome {
 ///
 /// `None` when neither works (game never launched, no launcher config yet) —
 /// the person can still set the plugin dirs by hand in Paths.
-pub fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
+fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     if let Some(exe) = app.monitor.exe_path()
         && let Some(dir) = exe.parent()
     {

@@ -272,7 +272,7 @@ pub struct LayerDescriptor {
     pub marker: MarkerSpec,
     /// How a run starts the layer, as data.
     pub launch: LaunchSpec,
-    /// Upstream registry source (see [`crate::registry_update::source_for`]).
+    /// Upstream registry source (see `registry_update::source_for`).
     pub registry_repo: &'static str,
     pub registry_ref: &'static str,
     /// Gitea/Forgejo host for non-GitHub repos; `None` = GitHub raw.
@@ -833,7 +833,7 @@ mod tests {
     }
 
     /// The descriptor's slug is what the run-record CSV and the persisted
-    /// override map key off (via [`crate::registry_update::source_for`] and
+    /// override map key off (via `registry_update::source_for` and
     /// friends) — it must never drift from what serde actually emits for
     /// `LayerId`, or a persisted key written under one would be unreadable
     /// under the other.

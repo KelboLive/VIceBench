@@ -102,12 +102,6 @@ impl BackgroundWatch {
         }
     }
 
-    /// Sets the game's executable name (case-insensitive).
-    pub fn set_game_exe(&mut self, game_exe: impl Into<String>) {
-        self.game_exe = game_exe.into();
-        self.last_scan = None; // Force a rescan on the next poll.
-    }
-
     /// Polls the background load. Returns `None` if the scan interval hasn't
     /// elapsed yet (the caller should poll again later).
     pub fn poll(&mut self) -> Option<BackgroundSample> {
@@ -203,8 +197,8 @@ impl BackgroundWatch {
 /// configurable (App settings) or derived from the run's own noise floor.
 ///
 /// Default: 20% avg background CPU or 50% peak background CPU.
-pub const CONTAMINATION_THRESHOLD_AVG_CPU: f32 = 20.0;
-pub const CONTAMINATION_THRESHOLD_PEAK_CPU: f32 = 50.0;
+const CONTAMINATION_THRESHOLD_AVG_CPU: f32 = 20.0;
+const CONTAMINATION_THRESHOLD_PEAK_CPU: f32 = 50.0;
 
 /// Determines whether a run is contaminated based on its background stats.
 pub fn is_contaminated(stats: &BackgroundStats) -> bool {

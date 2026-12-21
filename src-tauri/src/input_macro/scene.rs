@@ -512,7 +512,7 @@ impl Macro {
     /// Files that aren't `.vmacro.json` aren't scene candidates and don't
     /// count as skips. The count lets a caller (or a test) see how many
     /// entries were dropped.
-    pub fn list_with_skipped(dir: &std::path::Path) -> (Vec<(std::path::PathBuf, Macro)>, usize) {
+    fn list_with_skipped(dir: &std::path::Path) -> (Vec<(std::path::PathBuf, Macro)>, usize) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return (Vec::new(), 0);
         };

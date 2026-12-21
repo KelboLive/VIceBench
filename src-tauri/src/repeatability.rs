@@ -6,8 +6,8 @@
 //! place every time. This module measures that claim instead of assuming it.
 //! [`metric_variance`] is wired up today — the A/B noise band in
 //! [`crate::ab_test`] is built from its `std_dev` — but the higher-level
-//! aggregation here ([`assess_repeatability`]/[`RepeatabilityReport`]/
-//! [`SceneRepeatability`], which groups every run by the scene it replayed
+//! aggregation here (`assess_repeatability`/`RepeatabilityReport`/
+//! `SceneRepeatability`, which groups every run by the scene it replayed
 //! and reports per-scene variance across every metric) is an internal,
 //! future-facing measurement API: it has no `#[tauri::command]` and no
 //! frontend consumer yet. There is no "Repeated-runs panel" in the UI today;
@@ -58,8 +58,12 @@ pub struct MetricVariance {
 }
 
 /// One scene's repeated-run group, with its per-metric variance.
+///
+/// No production caller yet — only built by `assess_repeatability` for the
+/// future Repeated-runs panel (see module docs), hence `allow(dead_code)`.
 #[derive(Clone, Debug, Serialize)]
-pub struct SceneRepeatability {
+#[allow(dead_code)]
+struct SceneRepeatability {
     pub scene_name: String,
     pub scene_macro_hash: String,
     /// Clean (non-contaminated) runs in the group — the runs the variance
@@ -79,8 +83,12 @@ pub struct SceneRepeatability {
 }
 
 /// The repeatability picture for a whole run history.
+///
+/// No production caller yet — the future Repeated-runs panel would read it
+/// (see module docs), hence `allow(dead_code)`.
 #[derive(Clone, Debug, Serialize)]
-pub struct RepeatabilityReport {
+#[allow(dead_code)]
+struct RepeatabilityReport {
     /// Scenes run 2+ times, each with its per-metric variance, ordered by
     /// scene name then content hash.
     pub groups: Vec<SceneRepeatability>,
@@ -162,7 +170,11 @@ pub(crate) fn metric_variance(values: &[f64]) -> MetricVariance {
 /// than run-to-run noise); the exclusion counts are surfaced on the group and
 /// the report. Pure: no I/O, no game, no state — unit-tested below on
 /// synthetic paired runs.
-pub fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
+///
+/// No production caller yet — the future Repeated-runs panel would wire it up
+/// (see module docs), hence `allow(dead_code)`.
+#[allow(dead_code)]
+fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
     // Group by scene identity: name + content hash, plus the full scene
     // fingerprint when the run carries one. Two runs with the same
     // fingerprint are definitely the same scene; two runs with the same

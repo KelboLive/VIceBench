@@ -34,7 +34,7 @@ use crate::runner::LayerId;
 /// map in `tools/vendor-sources.mjs` exactly: the repo slugs are
 /// best-effort identification, not pinned provenance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SourceConfig {
+struct SourceConfig {
     pub repo: &'static str,
     pub path: &'static str,
     pub r#ref: &'static str,
@@ -52,7 +52,7 @@ const SETTINGS_PATH: &str = "crates/larp-game/src/settings.rs";
 ///
 /// Sourced from the layer's [`crate::runner::LayerDescriptor`] — the single
 /// place a layer's registry provenance is spelled.
-pub fn source_for(runner: LayerId) -> SourceConfig {
+fn source_for(runner: LayerId) -> SourceConfig {
     let d = runner.descriptor();
     SourceConfig {
         repo: d.registry_repo,
@@ -64,7 +64,7 @@ pub fn source_for(runner: LayerId) -> SourceConfig {
 
 /// The raw-file URL for a source, in the same shape as
 /// `rawUrl` in `tools/vendor-sources.mjs`.
-pub fn raw_url(cfg: &SourceConfig) -> String {
+fn raw_url(cfg: &SourceConfig) -> String {
     match cfg.host {
         None => format!(
             "https://raw.githubusercontent.com/{}/{}/{}",
@@ -1319,7 +1319,7 @@ fn override_path() -> PathBuf {
 /// Reads the persisted override store. A missing file is an empty store
 /// (no overrides); a corrupt one is an error the caller reports — the app
 /// then falls back to the vendored registries for this session.
-pub fn load_overrides() -> Result<OverrideStore> {
+fn load_overrides() -> Result<OverrideStore> {
     let path = override_path();
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
@@ -1332,7 +1332,7 @@ pub fn load_overrides() -> Result<OverrideStore> {
 
 /// Persists the override store atomically (tmp + rename, via
 /// [`crate::store_util::write_atomic`]).
-pub fn save_overrides(store: &OverrideStore) -> Result<()> {
+fn save_overrides(store: &OverrideStore) -> Result<()> {
     let path = override_path();
     let bytes = serde_json::to_vec_pretty(store).context("the override store must serialize")?;
     if let Some(parent) = path.parent() {
@@ -1360,7 +1360,6 @@ pub struct PendingCheck {
     pub source_url: String,
     pub fetched_at: String,
     pub registry: ParsedRegistry,
-    pub diff: RegistryDiff,
 }
 
 fn lock_store() -> std::sync::RwLockReadGuard<'static, Option<Arc<OverrideStore>>> {
@@ -1373,7 +1372,7 @@ fn lock_pending() -> std::sync::RwLockWriteGuard<'static, BTreeMap<String, Pendi
 
 /// Ensures the override store is loaded from disk (once), returning a
 /// clone of the current store.
-pub fn overrides() -> OverrideStore {
+fn overrides() -> OverrideStore {
     let guard = lock_store();
     if let Some(store) = guard.as_ref() {
         return store.as_ref().clone();

@@ -81,7 +81,7 @@ pub struct MetricSummary {
 /// validation (bad JSON, empty `metric`, non-finite `value`) is skipped and
 /// counted — it never fails the whole file. The metric name comes from the file
 /// name (minus `.jsonl`), so a probe can name its file after its metric.
-pub fn parse_collector_file(metric: &str, bytes: &[u8]) -> CollectorFile {
+fn parse_collector_file(metric: &str, bytes: &[u8]) -> CollectorFile {
     let mut file = CollectorFile {
         metric: metric.to_string(),
         lines: Vec::new(),

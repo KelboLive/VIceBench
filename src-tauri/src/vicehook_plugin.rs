@@ -155,7 +155,7 @@ pub fn teleport(plugin_dir: &Path, x: f32, y: f32, z: f32, heading: Option<f32>)
     Ok(())
 }
 
-pub fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
+fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
     send_command(
         plugin_dir,
         &json!({"action": "set_weather", "name": weather_id, "frozen": frozen}),
@@ -173,7 +173,7 @@ pub fn clear_wanted_level(plugin_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Not called anywhere yet — `SceneState` only captures a boolean "clear
+/// No production caller yet — `SceneState` only captures a boolean "clear
 /// wanted level" (see `clear_wanted_level` above), not a specific captured
 /// level. Kept because the plugin already supports it and a future
 /// "capture wanted level" button, mirroring position/weapon/vehicle,
@@ -233,7 +233,7 @@ pub fn get_weapon(plugin_dir: &Path) -> Result<u32> {
 
 /// Re-equips a weapon by its captured hash (from `get_weapon`, saved in a
 /// scene's `weapon_hash`).
-pub fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
+fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
     send_command(
         plugin_dir,
         &json!({"action": "give_weapon", "weapon_hash": weapon_hash}),
@@ -246,7 +246,7 @@ pub fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
 /// that reads this back, so unlike position/weather/weapon this can only
 /// ever be *set*, never *captured* -- callers get the desired value from a
 /// plain checkbox the user ticks themselves.
-pub fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
+fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
     send_command(
         plugin_dir,
         &json!({"action": "set_invincible", "on": on}),
