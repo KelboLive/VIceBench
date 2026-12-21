@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 80 #[tauri::command]s in
+ * Scraped from the 81 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -598,6 +598,14 @@ export interface Watch {
   note: string | null;
 }
 
+export interface Waypoint {
+  t_ms: number;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+}
+
 export interface WhenRow {
   kind: 'now' | 'reset' | 'start';
   reason: string | null;
@@ -650,6 +658,7 @@ export const api = {
   startRecording: () => invoke<AppState>('start_recording'),
   stopRecording: () => invoke<AppState>('stop_recording'),
   startFreecamScene: () => invoke<AppState>('start_freecam_scene'),
+  generateRouteScene: (name: string, category: string, waypoints: Waypoint[]) => invoke<AppState>('generate_route_scene', { name, category, waypoints }),
   addCamWaypoint: () => invoke<AppState>('add_cam_waypoint'),
   previewPending: () => invoke<AppState>('preview_pending'),
   stopPreview: () => invoke<AppState>('stop_preview'),

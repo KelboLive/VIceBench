@@ -448,6 +448,35 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         notify(`Camera waypoint ${demo.pending.cam_waypoint_count} added.`, 'Info');
       }
       return buildState();
+    case 'generate_route_scene': {
+      // "Generate, don't drive": the whole waypoint list arrives in one call
+      // (from a script or an agent, not the recorder or the freecam capture
+      // loop), so it lands straight in pending — same guard chain as
+      // start_freecam_scene above, plus the empty-list refusal
+      // generate_route_scene_inner adds.
+      if (demo.pending !== null) {
+        notify('Finish or discard the pending scene before generating a new route.', 'Warn');
+        return buildState();
+      }
+      const category = typeof args.category === 'string' ? args.category : '';
+      const waypoints = Array.isArray(args.waypoints) ? args.waypoints : [];
+      if (waypoints.length === 0) {
+        notify("Can't generate a route with no waypoints.", 'Warn');
+        return buildState();
+      }
+      demo.pending = {
+        duration_s: 0,
+        event_count: 0,
+        category,
+        requires_mods: [],
+        starting_checkpoint: '',
+        scene_state: null,
+        waypoint_count: waypoints.length,
+        cam_waypoint_count: 0,
+      };
+      notify(`Route generated — ${waypoints.length} waypoints. Name and save it here.`, 'Info');
+      return buildState();
+    }
     case 'save_scene': {
       // The bundled save: ONE call carries the name plus the pending card's
       // category/checkpoint/requires drafts (the blur-commit setters are gone
