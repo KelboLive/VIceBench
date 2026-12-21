@@ -20,6 +20,9 @@
 // Plain Node, no dependencies. Usage:
 //   node tools/check-workflow-path-filters.mjs
 // Exit 0: clean. Exit 1: at least one invoked script missing from a filter.
+// checkFile() is exported and main() only runs on direct invocation (the
+// gen-api.mjs guard), so tools/check-workflow-path-filters.test.mjs can
+// import it and run fixtures through it without this scan firing on import.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +47,7 @@ function invokedScripts(lines) {
   return found;
 }
 
-function checkFile(file) {
+export function checkFile(file) {
   const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
   const rel = path.relative(repoRoot, file);
   const pushPaths = pathsUnder(lines, 'push');
@@ -85,4 +88,8 @@ function main() {
   process.exit(0);
 }
 
-main();
+// Only run the scan when invoked directly — importing this module (the
+// regression test) must not fire it. Same guard shape as gen-api.mjs.
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main();
+}

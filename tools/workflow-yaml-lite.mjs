@@ -7,7 +7,10 @@
 
 // Pull the `paths:` list nested directly under a top-level trigger key
 // (`push:` or `pull_request:`), by indentation — returns null if that
-// trigger or its `paths:` isn't present at all.
+// trigger or its `paths:` isn't present at all. "No `paths:` key" means the
+// trigger is unfiltered (e.g. repo-meta.yml's push trigger, deliberately
+// unfiltered so every push re-checks) — null, NOT an empty list, so callers
+// skip it instead of reading a missing filter as one that lists nothing.
 //
 // Known limitation: only matches a quoted list entry (`- "foo"` / `- 'foo'`),
 // which is every `paths:` entry in this repo's workflows today, but not an
@@ -17,6 +20,7 @@ export function pathsUnder(lines, triggerKey) {
   let triggerIndent = null;
   let pathsIndent = null;
   let inPaths = false;
+  let sawPathsKey = false;
   const paths = [];
   for (const raw of lines) {
     if (!raw.trim()) continue;
@@ -32,6 +36,7 @@ export function pathsUnder(lines, triggerKey) {
       if (/^paths:\s*$/.test(trimmed)) {
         inPaths = true;
         pathsIndent = indent;
+        sawPathsKey = true;
       }
       continue;
     }
@@ -39,5 +44,6 @@ export function pathsUnder(lines, triggerKey) {
     const m = /^-\s*["'](.+)["']\s*$/.exec(trimmed);
     if (m) paths.push(m[1]);
   }
-  return triggerIndent === null ? null : paths;
+  if (triggerIndent === null || !sawPathsKey) return null;
+  return paths;
 }
