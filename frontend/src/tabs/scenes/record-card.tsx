@@ -35,6 +35,12 @@ export function RecordCard(props: {
   /** A pending scene exists — Start is hidden while its editor is open. */
   pendingExists: boolean;
   hotkeys: string[];
+  /** ViceBenchNatives plugin dir is set — freecam needs the same camera
+   * natives Capture Position already uses, so it shares that gate. */
+  onStartFreecam: () => void;
+  /** One-click built-in generator: an orbit around the player's current
+   * position, with no manual waypoint-by-waypoint capture. */
+  onGenerateOrbit: () => void;
   busy: boolean;
   onStart: () => void;
   onStop: () => void;
@@ -113,9 +119,37 @@ export function RecordCard(props: {
               ■ Stop & Save
             </button>
           ) : props.pendingExists ? null : (
-            <button type="button" className="btn primary" disabled={props.busy} onClick={props.onStart}>
-              ● Start Recording
-            </button>
+            <>
+              <button type="button" className="btn primary" disabled={props.busy} onClick={props.onStart}>
+                ● Start Recording
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={props.busy || !props.hasVicehook}
+                title={
+                  props.hasVicehook
+                    ? 'Fly or walk to a spot, then mark it as a camera stop — no timed input recorded, just an ordered list of places the camera glides between on playback.'
+                    : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                }
+                onClick={props.onStartFreecam}
+              >
+                ◆ Start Freecam Scene
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={props.busy || !props.hasVicehook}
+                title={
+                  props.hasVicehook
+                    ? 'One click: generates a 12-stop camera orbit around wherever you\'re standing right now — no manual waypoint capture needed. Edit the stops afterward like any freecam scene.'
+                    : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                }
+                onClick={props.onGenerateOrbit}
+              >
+                ↻ Generate Orbit Here
+              </button>
+            </>
           )}
         </div>
       )}

@@ -225,6 +225,13 @@ function hudHotkeyLabel(): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
+function camWaypointHotkeyLabel(): string | null {
+  const raw = CONFIG.cam_waypoint_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
 export function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
   const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
@@ -390,6 +397,7 @@ export function buildState(): AppState {
     // Derived from CONFIG.hud_hotkey (null by default, mirroring the Rust
     // default) — see hudHotkeyLabel().
     hud_hotkey_label: hudHotkeyLabel(),
+    cam_waypoint_hotkey_label: camWaypointHotkeyLabel(),
     listener_error: null,
     playback_error: null,
     hud_enabled: demo.hudEnabled,

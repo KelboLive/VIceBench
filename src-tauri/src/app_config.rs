@@ -103,6 +103,13 @@ pub struct AppConfig {
     /// answer to F9/F10, so a default that swallows those keys would
     /// fight the game — the person picks a key they don't use.
     pub hud_hotkey: Option<String>,
+    /// Global key that adds a camera waypoint to the freecam flythrough
+    /// currently being authored (see [`crate::input_macro::CamWaypoint`]),
+    /// without vicebench needing focus — `None` to disable. Same key-name
+    /// rules as [`Self::recording_hotkey`]. Off by default, same reasoning
+    /// as [`Self::hud_hotkey`]: the person picks a key that's free in
+    /// whatever they're running.
+    pub cam_waypoint_hotkey: Option<String>,
     pub output_dir: PathBuf,
     pub scenes_dir: PathBuf,
     /// Where bundled reference scenes (see `reference-scenes/README.md`
@@ -157,6 +164,7 @@ impl Default for AppConfig {
             auto_detect_vram_adapter: true,
             recording_hotkey: Some("F10".to_string()),
             hud_hotkey: None,
+            cam_waypoint_hotkey: None,
             output_dir: PathBuf::from("benchmark-runs"),
             scenes_dir: PathBuf::from("scenes"),
             reference_scenes_dir: PathBuf::from("reference-scenes"),

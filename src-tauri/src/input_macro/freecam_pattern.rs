@@ -1,0 +1,139 @@
+//! Pure generators for a freecam flythrough's waypoint list -- the
+//! "generate, don't capture" counterpart to manually walking/driving/flying
+//! around and pressing Add camera waypoint at each stop (see
+//! `commands/scenes.rs::add_cam_waypoint_inner`). No map or road knowledge
+//! is assumed or needed: an orbit is pure geometry around a center point.
+//! That's honest about what it can promise -- unlike a driving route (see
+//! `route_pack::generate_route`), nothing here needs to follow a road,
+//! because freecam has no collision at all: the camera is detached from the
+//! simulation entirely, and only the player's own ped (not the camera) is
+//! frozen/hidden for the duration (see `vice_bench_natives.cpp`'s
+//! `freecam_start`). A generated orbit can happily pass through geometry a
+//! driven route never could.
+//!
+//! Deliberately a single pattern for now (an orbit) rather than a pattern
+//! library -- the thing worth shipping first is "stand somewhere, one
+//! click, get a usable establishing shot," not a menu of camera moves no one
+//! has asked for yet.
+
+use super::CamWaypoint;
+
+/// How long each leg of a generated orbit takes by default -- matches
+/// `DEFAULT_CAM_WAYPOINT_LEG_MS` in `commands/scenes.rs` (manually captured
+/// waypoints use the same spacing), so a generated and a hand-captured
+/// flythrough glide at the same pace and feel like the same feature.
+pub const DEFAULT_ORBIT_LEG_MS: u64 = 3_000;
+
+/// A sensible one-click default: a loop wide enough to read as establishing
+/// rather than claustrophobic, a little above head height so it clears most
+/// street furniture, and enough points to look smooth without the flythrough
+/// dragging on.
+pub const DEFAULT_ORBIT_RADIUS: f32 = 15.0;
+pub const DEFAULT_ORBIT_HEIGHT: f32 = 3.0;
+pub const DEFAULT_ORBIT_POINT_COUNT: u32 = 12;
+
+/// Builds an evenly spaced circular orbit of `point_count` camera stops
+/// around `(center_x, center_y, center_z)`, `radius` world units out and
+/// `height` world units up from the center's own z, each stop facing inward
+/// toward the center -- a classic establishing-shot pan around a subject.
+///
+/// The look-at-center yaw assumes the same heading convention
+/// `add_cam_waypoint_inner` already relies on for a captured stop's yaw
+/// (`ENTITY::GET_ENTITY_HEADING`, converted degrees, the plugin's own
+/// `freecam_set`/`freecam_start` convention) -- but unlike that captured
+/// value (read straight from the game), this one is *computed* from plain
+/// trigonometry against that same convention, which hasn't been confirmed
+/// against the game's actual axis/rotation direction. If a generated orbit
+/// faces outward instead of inward once tried in-game, the fix is a sign
+/// flip or a 90-degree offset here, not a rethink of the approach.
+///
+/// Total: `point_count` of `0` returns an empty list rather than panicking
+/// (an empty flythrough is a caller error the pending-scene refusal in
+/// `commands/scenes.rs` already catches, not something this function needs
+/// to guard against itself).
+pub fn generate_orbit(
+    center_x: f32,
+    center_y: f32,
+    center_z: f32,
+    radius: f32,
+    height: f32,
+    point_count: u32,
+) -> Vec<CamWaypoint> {
+    (0..point_count)
+        .map(|i| {
+            let angle = (i as f32) / (point_count as f32) * std::f32::consts::TAU;
+            let x = center_x + radius * angle.cos();
+            let y = center_y + radius * angle.sin();
+            let z = center_z + height;
+            // Face back toward the center -- see the confidence note above.
+            let yaw = (center_y - y).atan2(center_x - x).to_degrees();
+            CamWaypoint {
+                t_ms: (i as u64) * DEFAULT_ORBIT_LEG_MS,
+                x,
+                y,
+                z,
+                pitch: 0.0,
+                yaw,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generate_orbit_produces_the_requested_point_count() {
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 12);
+        assert_eq!(points.len(), 12);
+    }
+
+    #[test]
+    fn generate_orbit_with_zero_points_is_total() {
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 0);
+        assert!(points.is_empty());
+    }
+
+    #[test]
+    fn generate_orbit_every_point_sits_at_radius_and_height_from_center() {
+        let (cx, cy, cz) = (100.0, -50.0, 20.0);
+        let (radius, height) = (15.0, 3.0);
+        let points = generate_orbit(cx, cy, cz, radius, height, 8);
+        for p in &points {
+            let dx = p.x - cx;
+            let dy = p.y - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            assert!(
+                (dist - radius).abs() < 0.001,
+                "point ({}, {}) is {dist} from center, expected radius {radius}",
+                p.x,
+                p.y
+            );
+            assert!((p.z - (cz + height)).abs() < 0.001);
+            assert_eq!(p.pitch, 0.0, "orbit stays level");
+        }
+    }
+
+    #[test]
+    fn generate_orbit_spaces_waypoints_evenly_in_time() {
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 4);
+        let gaps: Vec<u64> = points.windows(2).map(|w| w[1].t_ms - w[0].t_ms).collect();
+        assert!(
+            gaps.iter().all(|&g| g == DEFAULT_ORBIT_LEG_MS),
+            "every leg should take the same default duration: {gaps:?}"
+        );
+    }
+
+    #[test]
+    fn generate_orbit_is_deterministic() {
+        let a = generate_orbit(1.0, 2.0, 3.0, 15.0, 3.0, 12);
+        let b = generate_orbit(1.0, 2.0, 3.0, 15.0, 3.0, 12);
+        assert_eq!(a.len(), b.len());
+        for (pa, pb) in a.iter().zip(b.iter()) {
+            assert_eq!(pa.x, pb.x);
+            assert_eq!(pa.y, pb.y);
+            assert_eq!(pa.yaw, pb.yaw);
+        }
+    }
+}

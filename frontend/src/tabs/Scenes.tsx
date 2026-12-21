@@ -255,6 +255,8 @@ export function Scenes() {
   const templateValue = state.selected_template === null ? '' : String(state.selected_template);
 
   const hotkeys = state.hotkey_label === null ? [] : state.hotkey_label.split(' + ');
+  const camWaypointHotkeys =
+    state.cam_waypoint_hotkey_label === null ? [] : state.cam_waypoint_hotkey_label.split(' + ');
 
   /**
    * `api.updateSceneState` takes the WHOLE struct, so the manual fields merge
@@ -353,6 +355,8 @@ export function Scenes() {
         tpl={tpl}
         pendingExists={pending !== null}
         hotkeys={hotkeys}
+        onStartFreecam={() => void run(() => api.startFreecamScene())}
+        onGenerateOrbit={() => void run(() => api.generateFreecamOrbit(null, null, null))}
         busy={busy}
         onStart={() => void run(() => api.startRecording())}
         onStop={() => void run(() => api.stopRecording())}
@@ -417,6 +421,9 @@ export function Scenes() {
           onDiscard={() => void run(() => api.discardPending())}
           onPreview={() => void run(() => api.previewPending())}
           onStopPreview={() => void run(() => api.stopPreview())}
+          isFreecam={pending.category === 'Freecam'}
+          onAddCamWaypoint={() => void run(() => api.addCamWaypoint())}
+          camWaypointHotkeys={camWaypointHotkeys}
         />
       )}
 
@@ -494,6 +501,9 @@ export function Scenes() {
               }}
               onDrive={() => {
                 void run(() => api.driveScene(scene.name));
+              }}
+              onFly={() => {
+                void run(() => api.flyScene(scene.name));
               }}
               onDelete={() => {
                 if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;
