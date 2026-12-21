@@ -10,6 +10,7 @@
 //! so it only sees events, never window content.
 
 use std::{
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -23,10 +24,12 @@ use rdev::{Event, EventType};
 mod codec;
 mod compiler;
 mod playback;
+mod sampler;
 mod scene;
 mod timeline;
 
 pub(crate) use compiler::{CompileOptions, compile};
+pub(crate) use sampler::PositionSampler;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
 
@@ -53,10 +56,10 @@ struct RecorderState {
 /// macro. A start is refused while `blocked` is set — in particular while an
 /// unsaved pending scene exists — and latches `hotkey_blocked` so the next
 /// telemetry poll can tell the person instead of silently ignoring the key.
-// Eight parameters: the recorder plus the shared hotkey flags/generations the
-// listener thread hands in. Bundling them into a struct would just move the
-// same fields the Engine already owns, so the allow is narrower than the
-// refactor (same call as `player_loop`).
+// Nine parameters: the recorder plus the shared hotkey flags/generations the
+// listener thread hands in, plus the scout position sampler. Bundling them into
+// a struct would just move the same fields the Engine already owns, so the
+// allow is narrower than the refactor (same call as `player_loop`).
 #[allow(clippy::too_many_arguments)]
 fn toggle_recording_hotkey(
     recorder: &Mutex<RecorderState>,
@@ -67,6 +70,7 @@ fn toggle_recording_hotkey(
     hotkey_blocked: &AtomicBool,
     hotkey_blocked_playback: &AtomicBool,
     mid_idle_trim_ms: &AtomicU64,
+    sampler: &PositionSampler,
 ) {
     let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
     if state.active {
@@ -77,11 +81,15 @@ fn toggle_recording_hotkey(
         let events = trim_leading_idle(events);
         let events = trim_mid_idle(events, mid_idle_trim_ms.load(Ordering::Relaxed));
         let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
+        // Scout waypoints sampled while this recording ran (empty when the
+        // plugin isn't loaded — sampling is best-effort metadata).
+        let waypoints = sampler.stop();
         *hotkey_stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(Macro {
             name: String::new(),
             created_at: chrono::Local::now().to_rfc3339(),
             duration_ms,
             events,
+            waypoints,
             ..Macro::default()
         });
         return;
@@ -107,6 +115,10 @@ fn toggle_recording_hotkey(
     state.started = Some(Instant::now());
     state.active = true;
     hotkey_started.store(true, Ordering::Release);
+    // Start sampling scout waypoints for this recording (no-op without a
+    // plugin dir). Spawned under the recorder lock, but spawning a thread never
+    // blocks, so the lock is held only for microseconds.
+    sampler.start();
 }
 
 /// Owns the one persistent global input hook for the app's lifetime, plus
@@ -160,6 +172,12 @@ pub struct Engine {
     /// listener thread so the hotkey-triggered stop path can apply the
     /// same trimming as the manual Stop button. `0` disables it.
     mid_idle_trim_ms: Arc<std::sync::atomic::AtomicU64>,
+    /// Scout-mode position sampler: buffers world-space waypoints while a
+    /// recording runs (polled from the companion plugin). Shared with the
+    /// hotkey listener thread via a clone, so both stop paths attach the same
+    /// samples. Owned here; the plugin dir is pushed in via
+    /// [`Self::set_scout_plugin_dir`].
+    sampler: PositionSampler,
 }
 
 impl Engine {
@@ -190,6 +208,8 @@ impl Engine {
         let hud_hotkey_name = Arc::new(Mutex::new(None));
         let hud_toggles = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let sampler = PositionSampler::default();
+        let sampler_cb = sampler.clone();
         let hotkey_name_cb = hotkey_name.clone();
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
@@ -222,6 +242,7 @@ impl Engine {
                                 &hotkey_blocked_cb,
                                 &hotkey_blocked_playback_cb,
                                 &mid_idle_trim_ms_cb,
+                                &sampler_cb,
                             );
                             return;
                         }
@@ -269,7 +290,16 @@ impl Engine {
             hud_hotkey_name,
             hud_toggles,
             mid_idle_trim_ms,
+            sampler,
         }
+    }
+
+    /// Sets the plugin dir the scout position sampler polls during recordings.
+    /// `None` disables waypoint sampling — recordings still work, they just
+    /// carry no waypoints. Called at startup (from the loaded config) and
+    /// whenever the plugin dir changes (plugin install).
+    pub fn set_scout_plugin_dir(&self, dir: Option<PathBuf>) {
+        self.sampler.set_plugin_dir(dir);
     }
 
     /// Sets the mid-recording idle-gap threshold, in milliseconds — `0`
@@ -438,6 +468,10 @@ impl Engine {
         state.events.clear();
         state.started = Some(Instant::now());
         state.active = true;
+        // Start sampling scout waypoints for this recording (no-op without a
+        // plugin dir). Spawned under the recorder lock, but spawning a thread
+        // never blocks, so the lock is held only for microseconds.
+        self.sampler.start();
         true
     }
 
@@ -477,11 +511,17 @@ impl Engine {
         let events = trim_leading_idle(events);
         let events = trim_mid_idle(events, self.mid_idle_trim_ms.load(Ordering::Relaxed));
         let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
+        // Scout waypoints sampled while this recording ran (empty when the
+        // plugin isn't loaded — sampling is best-effort metadata). Stopped after
+        // the recorder lock is released, and never joined, so a stuck plugin
+        // can't hold the lock for its full timeout.
+        let waypoints = self.sampler.stop();
         Macro {
             name,
             created_at: chrono::Local::now().to_rfc3339(),
             duration_ms,
             events,
+            waypoints,
             ..Macro::default()
         }
     }
@@ -498,6 +538,7 @@ impl Engine {
             &self.hotkey_blocked,
             &self.hotkey_blocked_playback,
             &self.mid_idle_trim_ms,
+            &self.sampler,
         );
     }
 

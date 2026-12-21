@@ -544,6 +544,9 @@ impl App {
             startup_warnings.push(msg);
         }
         input.set_mid_idle_trim_ms((config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
+        // Scout-mode waypoint sampling polls this plugin dir during recordings;
+        // `None` (plugin not installed) just means recordings carry no waypoints.
+        input.set_scout_plugin_dir(config.vicehook_plugin_dir.clone());
 
         let run_store = RunStore::new(config.output_dir_abs());
         let ab_store = AbTestStore::new(config.output_dir_abs().join("ab-tests"));

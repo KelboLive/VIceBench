@@ -660,6 +660,10 @@ pub async fn install_companion_plugin(
         if let Some(dir) = outcome.kerosene_addon_dir {
             guard.config.kerosene_addon_dir = Some(dir);
         }
+        // Keep the scout sampler's plugin dir in sync with the config just set,
+        // so a recording started after this install samples waypoints.
+        let scout_dir = guard.config.vicehook_plugin_dir.clone();
+        guard.input.set_scout_plugin_dir(scout_dir);
         guard.config.clone()
     };
 
@@ -759,6 +763,9 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
         {
             guard.config.kerosene_addon_dir = Some(dir);
         }
+        // Keep the scout sampler's plugin dir in sync with the config just set.
+        let scout_dir = guard.config.vicehook_plugin_dir.clone();
+        guard.input.set_scout_plugin_dir(scout_dir);
         guard.config.clone()
     };
 
