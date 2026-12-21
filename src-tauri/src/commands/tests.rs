@@ -145,6 +145,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             category: String::new(),
             reference: false,
             waypoints: vec![],
+            cam_waypoints: vec![],
             content_hash_cache: Default::default(),
             fingerprint_cache: Default::default(),
         },

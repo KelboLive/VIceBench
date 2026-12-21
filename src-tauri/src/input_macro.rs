@@ -34,7 +34,7 @@ pub(crate) use drive::drive_loop;
 pub use drive::{DriveOptions, DriveStatus};
 pub(crate) use sampler::PositionSampler;
 pub(crate) use scene::sanitize_filename;
-pub use scene::{CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
+pub use scene::{CamWaypoint, CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
 
 use codec::{key_from_name, key_name, to_kind};
 use playback::player_loop;
@@ -170,7 +170,12 @@ pub struct Engine {
     /// drains; one drain = one toggle, so a press pair landing inside a
     /// single poll can't double-fire the window.
     hud_hotkey_name: Arc<Mutex<Option<String>>>,
+    /// Like the HUD hotkey, swallowed and never recorded. A press just bumps
+    /// a counter the telemetry thread drains and turns into an
+    /// `add_cam_waypoint` call — see [`Self::take_cam_waypoint_presses`].
+    cam_waypoint_hotkey_name: Arc<Mutex<Option<String>>>,
     hud_toggles: Arc<AtomicU64>,
+    cam_waypoint_presses: Arc<AtomicU64>,
     /// Mid-recording idle-gap threshold in milliseconds, shared with the
     /// listener thread so the hotkey-triggered stop path can apply the
     /// same trimming as the manual Stop button. `0` disables it.
@@ -215,6 +220,8 @@ impl Engine {
         let hotkey_blocked_playback = Arc::new(AtomicBool::new(false));
         let hud_hotkey_name = Arc::new(Mutex::new(None));
         let hud_toggles = Arc::new(AtomicU64::new(0));
+        let cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
+        let cam_waypoint_presses = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let sampler = PositionSampler::default();
         let sampler_cb = sampler.clone();
@@ -226,6 +233,8 @@ impl Engine {
         let playback_active_cb = playback_active.clone();
         let hud_hotkey_cb = hud_hotkey_name.clone();
         let hud_toggles_cb = hud_toggles.clone();
+        let cam_waypoint_hotkey_cb = cam_waypoint_hotkey_name.clone();
+        let cam_waypoint_presses_cb = cam_waypoint_presses.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
         // Spawn failure degrades instead of propagating: the only caller chain
         // (`App::new` -> `main.rs`) can't recover from a failing constructor,
@@ -260,6 +269,18 @@ impl Engine {
                         let wants_hud = hud_hotkey_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         if let Some(wants) = wants_hud && key_name(k) == wants {
                             hud_toggles_cb.fetch_add(1, Ordering::Relaxed);
+                            return;
+                        }
+                        // Same treatment again for the camera-waypoint
+                        // hotkey: swallowed, never recorded, just bumps a
+                        // counter the telemetry thread drains into an
+                        // `add_cam_waypoint` call.
+                        let wants_cam = cam_waypoint_hotkey_cb
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone();
+                        if let Some(wants) = wants_cam && key_name(k) == wants {
+                            cam_waypoint_presses_cb.fetch_add(1, Ordering::Relaxed);
                             return;
                         }
                     }
@@ -297,6 +318,8 @@ impl Engine {
             hotkey_blocked_playback,
             hud_hotkey_name,
             hud_toggles,
+            cam_waypoint_hotkey_name,
+            cam_waypoint_presses,
             mid_idle_trim_ms,
             sampler,
             drive_plugin_dir: Arc::new(Mutex::new(None)),
@@ -437,6 +460,40 @@ impl Engine {
     /// window open/close.
     pub fn take_hud_toggle(&self) -> bool {
         self.hud_toggles.swap(0, Ordering::Relaxed) > 0
+    }
+
+    /// Sets (or, with `None`, disables) the global camera-waypoint hotkey.
+    /// Same key-name rules and disable-on-bad-name as [`Self::set_hotkey`].
+    pub fn set_cam_waypoint_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
+        let resolved = raw.and_then(key_from_name).map(key_name);
+        let message = match (raw, &resolved) {
+            (Some(name), None) => Some(format!(
+                "\"{name}\" isn't a key this app understands — the camera-waypoint hotkey is off."
+            )),
+            _ => None,
+        };
+        *self
+            .cam_waypoint_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = resolved;
+        message
+    }
+
+    pub fn cam_waypoint_hotkey_label(&self) -> Option<String> {
+        self.cam_waypoint_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// How many camera-waypoint hotkey presses landed since the last drain.
+    /// Unlike [`Self::take_hud_toggle`] (a press is a toggle, so only
+    /// "at least one" matters), each press here should add its own waypoint
+    /// if the person taps it quickly a few times in a row, so this returns
+    /// the count rather than collapsing it to a bool.
+    pub fn take_cam_waypoint_presses(&self) -> u64 {
+        self.cam_waypoint_presses.swap(0, Ordering::Relaxed)
     }
 
     pub fn listener_error(&self) -> Option<String> {
@@ -936,6 +993,27 @@ mod tests {
         engine.hud_toggles.store(3, Ordering::Relaxed);
         assert!(engine.take_hud_toggle());
         assert!(!engine.take_hud_toggle());
+    }
+
+    #[test]
+    fn cam_waypoint_hotkey_names_parse_and_presses_drain_as_count() {
+        let engine = Engine::new();
+        assert!(
+            engine
+                .set_cam_waypoint_hotkey(Some("DefinitelyNotAKey"))
+                .is_some()
+        );
+        assert_eq!(engine.cam_waypoint_hotkey_label(), None);
+        assert_eq!(engine.set_cam_waypoint_hotkey(Some("F8")), None);
+        assert_eq!(engine.cam_waypoint_hotkey_label().as_deref(), Some("F8"));
+
+        // No presses yet.
+        assert_eq!(engine.take_cam_waypoint_presses(), 0);
+        // Unlike the HUD toggle, each press should add its own waypoint, so
+        // a burst of three drains as three, not collapsed to one.
+        engine.cam_waypoint_presses.store(3, Ordering::Relaxed);
+        assert_eq!(engine.take_cam_waypoint_presses(), 3);
+        assert_eq!(engine.take_cam_waypoint_presses(), 0);
     }
 
     /// A scene carrying an event whose key name this build can't map

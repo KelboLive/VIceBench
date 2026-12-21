@@ -1,7 +1,7 @@
 // ViceBench Natives: a minimal standalone ViceHook plugin (NOT a Kerosene
 // addon -- it works with or without Kerosene installed) that drives the game's
-// own script natives directly: teleport, weather, wanted level, god mode and
-// re-equipping a previously captured weapon. This is
+// own script natives directly: teleport, weather, wanted level, god mode,
+// re-equipping a previously captured weapon, and a scripted freecam. This is
 // the "no memory offsets needed" path: ViceHook calls the game's own native
 // function table by 64-bit hash id, the same mechanism Script Hook V uses
 // for GTA V, and the same one Kerosene itself and every other ViceHook
@@ -36,6 +36,84 @@
 namespace {
 HMODULE g_module = nullptr;
 bool g_overlayOn = false;  // off by default -- vicebench turns it on only while its own capture UI is open
+
+// Freecam: a scripted camera (CAM::*) that replaces the rendered viewpoint
+// without touching the simulation at all -- unlike teleport/set_wanted_level
+// above, nothing here freezes the world, the AI scheduler, or physics. Only
+// the player's own ped is frozen/hidden/made non-collidable for the duration,
+// the same way every GTA V noclip/spectate trainer mode does it, so it can't
+// wander into traffic or take damage while the camera is pointed elsewhere --
+// every other ped and vehicle keeps simulating exactly as in normal play.
+//
+// vicebench sends `freecam_set` at its own command-polling cadence (see
+// kCommandCheckFrames below -- about 4/second), far too coarse to move a
+// camera smoothly on its own. Rather than poll faster (more disk I/O for
+// every command, not just this one), each `freecam_set` is treated as a new
+// *target* pose, and every rendered frame -- regardless of the command-check
+// cadence -- eases the cam a fraction of the way from wherever it actually is
+// toward that target (see `tickFreecam` below). The result is continuous
+// motion from sparse setpoints, the same tradeoff `input_macro/drive.rs`
+// documents for its own ~4 Hz position feedback.
+Camera g_freecamHandle = 0;
+bool g_freecamActive = false;
+Vector3 g_freecamPos{};  // the cam's actual current (eased) position
+Vector3 g_freecamRot{};  // the cam's actual current (eased) rotation (x=pitch, z=yaw, y=roll, degrees)
+Vector3 g_freecamTargetPos{};
+Vector3 g_freecamTargetRot{};
+// Eased this fraction of the remaining distance per frame, not a fixed speed
+// -- stays smooth whether the next setpoint is near or far, and never
+// overshoots. Untuned guess; the one knob to adjust against how it actually
+// feels in game (lower = smoother but laggier, higher = snappier but closer
+// to visibly stepping between setpoints).
+constexpr float kFreecamEasePerFrame = 0.18f;
+
+float easeTowards(float current, float target) {
+    return current + (target - current) * kFreecamEasePerFrame;
+}
+
+// Shared by the ordinary `freecam_stop` command and the F10 failsafe below --
+// restores the player ped and hands the camera back to the game exactly the
+// same way either path is reached.
+void stopFreecam(const Entity& player) {
+    if (!g_freecamActive) return;
+    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE);  // verified-medium
+    CAM::DESTROY_CAM(g_freecamHandle, FALSE);               // verified-medium
+    g_freecamHandle = 0;
+    g_freecamActive = false;
+    if (player.valid()) {
+        ENTITY::FREEZE_ENTITY_POSITION(player, FALSE);
+        ENTITY::SET_ENTITY_VISIBLE(player, TRUE, FALSE);
+        ENTITY::SET_ENTITY_COLLISION(player, TRUE, FALSE);
+        ENTITY::SET_ENTITY_INVINCIBLE(player, FALSE);
+        PLAYER::SET_PLAYER_CONTROL(player, TRUE, 0);
+    }
+}
+
+// Called every frame freecam is active, independent of the command-check
+// cadence -- see the block comment above. Applies the eased pose to the cam
+// each frame regardless of whether a new command arrived that frame, and
+// checks the F10 failsafe: freecam freezes/hides/disables control on the
+// player ped for as long as it's active, so if vicebench (or the command
+// file round-trip) ever hangs or crashes mid-session, the person needs a way
+// back into their own ped that doesn't depend on vicebench at all. F10 is
+// checked here (every frame, Win32 GetAsyncKeyState, no native/game
+// involvement) rather than through the command-file protocol for exactly
+// that reason -- it works even if vicebench's own process is gone.
+void tickFreecam() {
+    if (!g_freecamActive) return;
+    if (GetAsyncKeyState(VK_F10) & 0x8000) {
+        stopFreecam(PLAYER::PLAYER_PED_ID());
+        return;
+    }
+    g_freecamPos.x = easeTowards(g_freecamPos.x, g_freecamTargetPos.x);
+    g_freecamPos.y = easeTowards(g_freecamPos.y, g_freecamTargetPos.y);
+    g_freecamPos.z = easeTowards(g_freecamPos.z, g_freecamTargetPos.z);
+    g_freecamRot.x = easeTowards(g_freecamRot.x, g_freecamTargetRot.x);
+    g_freecamRot.y = easeTowards(g_freecamRot.y, g_freecamTargetRot.y);
+    g_freecamRot.z = easeTowards(g_freecamRot.z, g_freecamTargetRot.z);
+    CAM::SET_CAM_COORD(g_freecamHandle, g_freecamPos);      // verified-medium (mirrors teleport's SET_ENTITY_COORDS confidence)
+    CAM::SET_CAM_ROT(g_freecamHandle, g_freecamRot, 2);     // guide confidence: the trailing int (rotation order) is a common default, unconfirmed here
+}
 
 // GetModuleFileNameA returns the string length written to `path` (excluding
 // the terminator) on success, 0 on failure, and on a too-small buffer returns
@@ -175,7 +253,12 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // screen or before the ped spawns, so the validity gate is per-action
     // rather than a global early-return -- a global gate would silently fail
     // those ped-free commands whenever no ped is up yet.
-    const bool pedFree = (action == "set_weather" || action == "set_overlay");
+    // freecam_stop must keep working even with no valid player ped (an edge
+    // case stopFreecam() itself guards for) -- otherwise a lost ped would
+    // leave the scripted camera rendering forever with no way to clear it
+    // through the command protocol (the F10 failsafe still would, since it
+    // doesn't gate on the ped at all).
+    const bool pedFree = (action == "set_weather" || action == "set_overlay" || action == "freecam_stop");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
     if (!pedFree && !player.valid()) {
         writeResult(resultPath, false, "no player ped yet");
@@ -279,6 +362,80 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         // to the player's inventory and have it ready to use.
         const bool ok = giveWeapon(player, static_cast<uint32_t>(strtoull(hashStr.c_str(), nullptr, 10)));
         writeResult(resultPath, ok, ok ? "weapon given" : "giveWeapon failed");
+    } else if (action == "freecam_start") {
+        if (g_freecamActive) {
+            writeResult(resultPath, false, "freecam already active -- freecam_stop first");
+            return;
+        }
+        // Optional explicit start pose (an authored flythrough's first
+        // keyframe); falls back to the player's current position/heading so
+        // the common case -- "detach the camera right where I'm standing" --
+        // needs no fields at all.
+        std::string xs, ys, zs, pitchs, yaws;
+        Vector3 pos{};
+        Vector3 rot{};
+        if (readField(json, "x", xs) && readField(json, "y", ys) && readField(json, "z", zs)) {
+            pos.x = static_cast<float>(atof(xs.c_str()));
+            pos.y = static_cast<float>(atof(ys.c_str()));
+            pos.z = static_cast<float>(atof(zs.c_str()));
+        } else {
+            pos = ENTITY::GET_ENTITY_COORDS(player, FALSE);  // verified-medium, same call as get_position
+        }
+        rot.x = readField(json, "pitch", pitchs) ? static_cast<float>(atof(pitchs.c_str())) : 0.0f;
+        rot.z = readField(json, "yaw", yaws) ? static_cast<float>(atof(yaws.c_str())) : ENTITY::GET_ENTITY_HEADING(player);
+        rot.y = 0.0f;  // roll -- freecam never rolls the horizon, keeps orientation simple to author and to fly
+
+        // inferred-medium: CREATE_CAM_WITH_PARAMS's camName is conventionally
+        // "DEFAULT_SCRIPTED_CAMERA" in every public reference; the trailing
+        // two params (p6, p7) are an unconfirmed best guess (0/0).
+        g_freecamHandle = CAM::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", pos, rot, 50.0f, TRUE, 0);
+        if (g_freecamHandle == 0) {
+            writeResult(resultPath, false, "CREATE_CAM_WITH_PARAMS failed");
+            return;
+        }
+        g_freecamPos = pos;
+        g_freecamRot = rot;
+        g_freecamTargetPos = pos;
+        g_freecamTargetRot = rot;
+        CAM::SET_CAM_ACTIVE(g_freecamHandle, TRUE);                  // verified-medium
+        CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE);        // verified-medium
+        // The player ped stays exactly where it was, out of frame, inert:
+        // frozen (won't fall/walk), invisible and non-collidable (can't be
+        // seen or hit), with control handed away from it (so held movement
+        // keys drive the cam only, never the ped underneath). None of this
+        // touches any OTHER entity -- every other ped/vehicle keeps
+        // simulating untouched.
+        ENTITY::FREEZE_ENTITY_POSITION(player, TRUE);                // verified-medium
+        ENTITY::SET_ENTITY_VISIBLE(player, FALSE, FALSE);            // corroborated
+        ENTITY::SET_ENTITY_COLLISION(player, FALSE, FALSE);          // corroborated
+        ENTITY::SET_ENTITY_INVINCIBLE(player, TRUE);                 // verified-medium, same native set_invincible uses
+        PLAYER::SET_PLAYER_CONTROL(player, FALSE, 0);                // inferred-medium
+        g_freecamActive = true;
+        writeResult(resultPath, true, "freecam started");
+    } else if (action == "freecam_set") {
+        if (!g_freecamActive) {
+            writeResult(resultPath, false, "freecam not active -- freecam_start first");
+            return;
+        }
+        std::string xs, ys, zs, pitchs, yaws;
+        if (!readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs) ||
+            !readField(json, "pitch", pitchs) || !readField(json, "yaw", yaws)) {
+            writeResult(resultPath, false, "freecam_set needs x, y, z, pitch, yaw");
+            return;
+        }
+        g_freecamTargetPos.x = static_cast<float>(atof(xs.c_str()));
+        g_freecamTargetPos.y = static_cast<float>(atof(ys.c_str()));
+        g_freecamTargetPos.z = static_cast<float>(atof(zs.c_str()));
+        g_freecamTargetRot.x = static_cast<float>(atof(pitchs.c_str()));
+        g_freecamTargetRot.z = static_cast<float>(atof(yaws.c_str()));
+        g_freecamTargetRot.y = 0.0f;
+        // tickFreecam() (called every frame from uiMain) eases toward this
+        // target -- nothing else to do here but record it.
+        writeResult(resultPath, true, "target set");
+    } else if (action == "freecam_stop") {
+        const bool was_active = g_freecamActive;
+        stopFreecam(player);
+        writeResult(resultPath, true, was_active ? "freecam stopped" : "freecam already stopped");
     } else if (action == "set_invincible") {
         std::string onStr;
         const bool on = readField(json, "on", onStr) && onStr == "true";
@@ -318,6 +475,7 @@ void uiMain() {
     int framesSinceCheck = 0;
     for (;;) {
         drawOverlay();
+        tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
         if (++framesSinceCheck >= kCommandCheckFrames) {
             framesSinceCheck = 0;
             std::string json;

@@ -255,6 +255,68 @@ fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Detaches the rendered camera into a scripted one, leaving the rest of the
+/// game simulating untouched (see the plugin's own doc comment on
+/// `g_freecamHandle` for why that's true). `start` is the camera's first
+/// pose; `None` tells the plugin to start from wherever the player currently
+/// is, which is the common case — a freecam recording usually starts "right
+/// here", not at an authored coordinate.
+pub fn freecam_start(plugin_dir: &Path, start: Option<CamPose>) -> Result<()> {
+    let mut command = json!({"action": "freecam_start"});
+    if let Some(pose) = start {
+        command["x"] = json!(pose.x);
+        command["y"] = json!(pose.y);
+        command["z"] = json!(pose.z);
+        command["pitch"] = json!(pose.pitch);
+        command["yaw"] = json!(pose.yaw);
+    }
+    send_command(plugin_dir, &command, DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+/// Moves the freecam toward a new pose. Fire-and-forget by design: the
+/// plugin eases toward this target every rendered frame on its own (see its
+/// doc comment), so the caller doesn't need to wait for the camera to
+/// arrive before sending the next one — a steady stream of these, at
+/// whatever cadence the caller can manage, is what makes the motion
+/// continuous rather than a slideshow.
+pub fn freecam_set(plugin_dir: &Path, pose: CamPose) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({
+            "action": "freecam_set",
+            "x": pose.x, "y": pose.y, "z": pose.z,
+            "pitch": pose.pitch, "yaw": pose.yaw,
+        }),
+        DEFAULT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+/// Hands the camera back and restores the player ped. Safe to call even if
+/// freecam isn't active (the plugin no-ops). Also recoverable in-game with
+/// F10 if vicebench itself hangs or crashes mid-session — see the plugin's
+/// own doc comment.
+pub fn freecam_stop(plugin_dir: &Path) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({"action": "freecam_stop"}),
+        DEFAULT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+/// A camera pose: world position plus pitch/yaw in degrees. No roll — freecam
+/// never tilts the horizon, keeping it simple to both fly and author.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CamPose {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub pitch: f32,
+    pub yaw: f32,
+}
+
 /// Replays a scene's captured starting state: teleport, weather, wanted
 /// level, weapon, god mode, in that order, stopping at the first failure.
 /// Vehicle spawning isn't here -- it goes through the Kerosene addon (see
@@ -640,6 +702,72 @@ mod tests {
         );
         let without_heading: Value = serde_json::from_str(&recorded[1]).unwrap();
         assert!(without_heading.get("heading").is_none());
+    }
+
+    #[test]
+    fn freecam_start_sends_pose_only_when_given_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 2, r#"{"ok":true}"#);
+        freecam_start(
+            dir.path(),
+            Some(CamPose {
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                pitch: -10.0,
+                yaw: 90.0,
+            }),
+        )
+        .unwrap();
+        freecam_start(dir.path(), None).unwrap();
+        let recorded = plugin.join().unwrap();
+        assert_eq!(recorded.len(), 2);
+        let with_pose: Value = serde_json::from_str(&recorded[0]).unwrap();
+        assert_eq!(
+            with_pose.get("action").and_then(Value::as_str),
+            Some("freecam_start"),
+        );
+        assert_eq!(with_pose.get("x").and_then(Value::as_f64), Some(1.0));
+        assert_eq!(with_pose.get("yaw").and_then(Value::as_f64), Some(90.0));
+        let without_pose: Value = serde_json::from_str(&recorded[1]).unwrap();
+        assert_eq!(
+            without_pose.get("action").and_then(Value::as_str),
+            Some("freecam_start"),
+        );
+        assert!(without_pose.get("x").is_none());
+        assert!(without_pose.get("pitch").is_none());
+    }
+
+    #[test]
+    fn freecam_set_and_stop_send_expected_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 2, r#"{"ok":true}"#);
+        freecam_set(
+            dir.path(),
+            CamPose {
+                x: 4.0,
+                y: 5.0,
+                z: 6.0,
+                pitch: 15.0,
+                yaw: -45.0,
+            },
+        )
+        .unwrap();
+        freecam_stop(dir.path()).unwrap();
+        let recorded = plugin.join().unwrap();
+        assert_eq!(recorded.len(), 2);
+        let set: Value = serde_json::from_str(&recorded[0]).unwrap();
+        assert_eq!(
+            set.get("action").and_then(Value::as_str),
+            Some("freecam_set")
+        );
+        assert_eq!(set.get("z").and_then(Value::as_f64), Some(6.0));
+        assert_eq!(set.get("pitch").and_then(Value::as_f64), Some(15.0));
+        let stop: Value = serde_json::from_str(&recorded[1]).unwrap();
+        assert_eq!(
+            stop.get("action").and_then(Value::as_str),
+            Some("freecam_stop"),
+        );
     }
 
     #[test]

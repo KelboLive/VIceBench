@@ -278,6 +278,7 @@ const pendingScene = {
   starting_checkpoint: '',
   scene_state: null,
   waypoint_count: 0,
+  cam_waypoint_count: 0,
 };
 
 describe('Scenes pending editor surfacing', () => {
@@ -338,6 +339,7 @@ describe('Scenes bundled save & capture', () => {
     starting_checkpoint: 'Highway bookmark',
     scene_state: null,
     waypoint_count: 0,
+    cam_waypoint_count: 0,
   };
 
   it('Save Scene carries the card drafts into one saveScene call', async () => {
@@ -430,6 +432,7 @@ describe('Scenes name pickers', () => {
     starting_checkpoint: '',
     scene_state: sceneState,
     waypoint_count: 0,
+    cam_waypoint_count: 0,
   };
 
   it('resolves a typed vehicle name and stamps vehicle_name without storing the key', async () => {

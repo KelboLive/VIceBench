@@ -139,6 +139,10 @@ pub struct AppState {
     /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
     /// didn't parse.
     pub hud_hotkey_label: Option<String>,
+    /// The resolved camera-waypoint hotkey, if one is set — same rules as
+    /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
+    /// didn't parse.
+    pub cam_waypoint_hotkey_label: Option<String>,
     pub listener_error: Option<String>,
     /// The last playback's injection failure, if any — mirrors `listener_error`.
     pub playback_error: Option<String>,
@@ -598,6 +602,7 @@ fn snapshot(app: &App) -> AppState {
         frame_time_column_missing: app.monitor.frame_time_column_missing(),
         hotkey_label: app.input.hotkey_label(),
         hud_hotkey_label: app.input.hud_hotkey_label(),
+        cam_waypoint_hotkey_label: app.input.cam_waypoint_hotkey_label(),
         listener_error: app.input.listener_error(),
         playback_error: app.input.playback_error(),
         hud_enabled: app.hud_enabled,
@@ -720,6 +725,7 @@ fn pending_summary(m: &Macro) -> PendingSummary {
         starting_checkpoint: m.starting_checkpoint.clone(),
         scene_state: m.scene_state.clone(),
         waypoint_count: m.waypoints.len(),
+        cam_waypoint_count: m.cam_waypoints.len(),
     }
 }
 

@@ -47,6 +47,8 @@ fn main() {
             commands::discard_pending,
             commands::start_recording,
             commands::stop_recording,
+            commands::start_freecam_scene,
+            commands::add_cam_waypoint,
             commands::preview_pending,
             commands::stop_preview,
             commands::drive_scene,

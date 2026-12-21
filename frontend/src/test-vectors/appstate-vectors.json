@@ -51,6 +51,7 @@
             ]
           },
           "hud_hotkey": null,
+          "cam_waypoint_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
@@ -89,6 +90,7 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
+        "cam_waypoint_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Info",
@@ -220,6 +222,7 @@
             ]
           },
           "hud_hotkey": null,
+          "cam_waypoint_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
@@ -341,6 +344,7 @@
         "hotkey_label": "F10",
         "hud_enabled": true,
         "hud_hotkey_label": null,
+        "cam_waypoint_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Warn",
@@ -719,6 +723,7 @@
             ]
           },
           "hud_hotkey": null,
+          "cam_waypoint_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
@@ -773,6 +778,7 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
+        "cam_waypoint_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Error",
@@ -1086,7 +1092,8 @@
             "z": 15.75
           },
           "starting_checkpoint": "Downtown apartment",
-          "waypoint_count": 0
+          "waypoint_count": 0,
+          "cam_waypoint_count": 0
         },
         "playing": false,
         "recording": {

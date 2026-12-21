@@ -76,6 +76,8 @@ export const CONFIG: AppConfig = {
   // Mirrors `AppConfig::default()` — the HUD-toggle hotkey ships disabled
   // until the person picks a key in App settings.
   hud_hotkey: null,
+  // Same default-off reasoning as hud_hotkey.
+  cam_waypoint_hotkey: null,
   output_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\benchmark-runs',
   scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\scenes',
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',

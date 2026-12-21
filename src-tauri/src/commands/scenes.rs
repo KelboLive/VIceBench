@@ -404,6 +404,115 @@ pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
     stop_recording_inner(&app)
 }
 
+/// Starts authoring a freecam flythrough: a scene with no recorded input at
+/// all, just an ordered list of camera stops built up by walking/driving
+/// around and pressing [`add_cam_waypoint`] at each one (see
+/// [`crate::input_macro::CamWaypoint`]). Deliberately bypasses the ordinary
+/// recorder entirely — there's no key/mouse replay to capture, so going
+/// through `a.input.start_recording()`/`stop_recording()` (which refuses an
+/// events-empty result, see `stop_recording_inner` above) would be fighting
+/// the wrong tool for the job. This creates the same `pending_macro` the
+/// ordinary flow produces after a stop, so every downstream step — naming,
+/// saving, discarding — is the exact same UI already used for any other
+/// scene.
+pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
+        // Same re-entry guards as `start_recording_inner` above, minus the
+        // ones specific to the key/mouse recorder (recording_blocked,
+        // has_pending_hotkey_stop), which this path never touches.
+        if a.active_run.is_some() || a.input.is_playing() {
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        if a.pending_macro.is_some() {
+            a.notify(
+                "Finish or discard the pending scene before starting a new freecam flythrough.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        a.pending_macro = Some(Macro {
+            category: "Freecam".to_string(),
+            ..Macro::default()
+        });
+        a.notify(
+            "Freecam flythrough started — walk or drive to a spot and add a camera waypoint.",
+            MessageKind::Info,
+        );
+    })
+}
+
+#[tauri::command]
+pub fn start_freecam_scene(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    start_freecam_scene_inner(&app)
+}
+
+/// How long, by default, the camera takes to travel from one waypoint to the
+/// next and linger there before moving on. Fixed and even rather than timed
+/// from how long the person actually took to walk between the two spots
+/// while authoring — a glide duration tied to authoring pace would be
+/// unpredictable (a two-minute walk shouldn't become a two-minute glide),
+/// and even spacing is also what a generated flythrough (Phase 3c-style
+/// autonomous authoring, same as `route_pack::generate_route`) would want by
+/// default too.
+const DEFAULT_CAM_WAYPOINT_LEG_MS: u64 = 3_000;
+
+/// Captures the player's current position as the next stop in a freecam
+/// flythrough (see [`start_freecam_scene`]). Same plugin round-trip as
+/// [`capture_position`], reused as-is — the only new thing is where the
+/// result goes and the camera-specific fields it adds: `pitch` defaults to
+/// level (`0.0`), since the player ped has no meaningful pitch of its own to
+/// capture it from, and `yaw` converts the player's heading from radians
+/// (this plugin's convention for everything ped/vehicle-related) to degrees
+/// (the camera natives' convention — see [`crate::input_macro::CamWaypoint::yaw`]).
+pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
+    let Some(dir) = dir else {
+        return mutate(app, |a| {
+            a.notify(
+                "Can't add a camera waypoint — no ViceHook plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
+    let captured = crate::vicehook_plugin::get_position(&dir);
+    mutate(app, |a| match captured {
+        Ok((x, y, z, heading)) => {
+            let Some(pending) = &mut a.pending_macro else {
+                a.notify(
+                    "Start a freecam flythrough before adding a camera waypoint.",
+                    MessageKind::Warn,
+                );
+                return;
+            };
+            let t_ms = pending.cam_waypoints.len() as u64 * DEFAULT_CAM_WAYPOINT_LEG_MS;
+            pending.cam_waypoints.push(crate::input_macro::CamWaypoint {
+                t_ms,
+                x,
+                y,
+                z,
+                pitch: 0.0,
+                yaw: heading.to_degrees(),
+            });
+            let count = pending.cam_waypoints.len();
+            a.notify(format!("Camera waypoint {count} added."), MessageKind::Info);
+        }
+        Err(e) => a.notify(
+            format!("Couldn't add camera waypoint: {e:#}"),
+            MessageKind::Error,
+        ),
+    })
+}
+
+#[tauri::command]
+pub fn add_cam_waypoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    add_cam_waypoint_inner(&app)
+}
+
 pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
         let Some(pending) = a.pending_macro.clone() else {

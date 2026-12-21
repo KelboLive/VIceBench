@@ -406,6 +406,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // never a scout route (0 waypoints). The real backend fills this from
         // the position sampler when the plugin is loaded.
         waypoint_count: 0,
+        // An ordinary recording is never a freecam flythrough either — that
+        // path goes through start_freecam_scene/add_cam_waypoint instead.
+        cam_waypoint_count: 0,
       };
       // `apply_selected_template` stamps the selected template's name onto
       // the pending card's name field (and its category/requires).
@@ -418,6 +421,33 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify('Recording stopped — name and save it here.', 'Info');
       return buildState();
     }
+    case 'start_freecam_scene':
+      // Same re-entry guard the real backend uses (minus the recorder-only
+      // checks, which this path never touches — see start_freecam_scene_inner).
+      if (demo.pending !== null) {
+        notify('Finish or discard the pending scene before starting a new freecam flythrough.', 'Warn');
+      } else {
+        demo.pending = {
+          duration_s: 0,
+          event_count: 0,
+          category: 'Freecam',
+          requires_mods: [],
+          starting_checkpoint: '',
+          scene_state: null,
+          waypoint_count: 0,
+          cam_waypoint_count: 0,
+        };
+        notify('Freecam flythrough started — walk or drive to a spot and add a camera waypoint.', 'Info');
+      }
+      return buildState();
+    case 'add_cam_waypoint':
+      if (demo.pending === null) {
+        notify('Start a freecam flythrough before adding a camera waypoint.', 'Warn');
+      } else {
+        demo.pending.cam_waypoint_count += 1;
+        notify(`Camera waypoint ${demo.pending.cam_waypoint_count} added.`, 'Info');
+      }
+      return buildState();
     case 'save_scene': {
       // The bundled save: ONE call carries the name plus the pending card's
       // category/checkpoint/requires drafts (the blur-commit setters are gone

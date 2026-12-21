@@ -428,6 +428,7 @@ const appConfigShape: AppConfig = {
   auto_detect_vram_adapter: true,
   recording_hotkey: null,
   hud_hotkey: null,
+  cam_waypoint_hotkey: null,
   output_dir: '',
   scenes_dir: '',
   reference_scenes_dir: '',
@@ -475,6 +476,7 @@ const pendingSummaryShape: PendingSummary = {
   starting_checkpoint: '',
   scene_state: sceneStateShape,
   waypoint_count: 0,
+  cam_waypoint_count: 0,
 };
 
 const toastShape: Toast = { text: '', kind: 'Info' };
@@ -512,6 +514,7 @@ const appStateShape: AppState = {
   frame_time_column_missing: false,
   hotkey_label: null,
   hud_hotkey_label: null,
+  cam_waypoint_hotkey_label: null,
   listener_error: null,
   playback_error: null,
   hud_enabled: false,
