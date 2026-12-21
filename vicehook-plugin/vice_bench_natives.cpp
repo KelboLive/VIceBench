@@ -37,6 +37,12 @@
 #include <utility>
 #include <vector>
 
+// GetAsyncKeyState (used by tickFreecam's F10 failsafe below) lives in
+// user32.lib, which build.bat's link line doesn't add by default (it only
+// links ViceHook.lib) -- pulled in here instead of touching the build
+// script, so the link step doesn't need a separate /link user32.lib flag.
+#pragma comment(lib, "user32.lib")
+
 namespace {
 HMODULE g_module = nullptr;
 bool g_overlayOn = false;  // off by default -- vicebench turns it on only while its own capture UI is open
