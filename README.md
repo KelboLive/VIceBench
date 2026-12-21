@@ -15,11 +15,13 @@ actually be compared like for like instead of eyeballed.
 Which layer is benchmarked is picked automatically: whichever layer's install
 folder is found first wins (VODKA checked first, so an existing VODKA setup
 keeps working untouched), and a manual pick — in **App settings → Runner**
-or the top-bar layer picker — always wins and is remembered. Everything that differs per layer — where it
-installs, where its `settings.ini` lives, which process runs the title, what
-its window caption's stats marker looks like — is one place in the code
-(`src-tauri/src/runner.rs`), so the rest of the app never branches on the
-layer by name.
+or the top-bar layer picker — always wins and is remembered. The layer set is
+open: everything that differs per layer — where it installs, where its
+`settings.ini` lives, which process runs the title, what its window caption's
+stats marker looks like — is one per-layer descriptor in the `LayerId`
+registry (`src-tauri/src/runner.rs`), so the rest of the app never branches
+on the layer by name, and a new port is described by its descriptor instead
+of patched into code.
 
 It's a [Tauri v2](https://v2.tauri.app/) app: the benchmark engine and all
 capture logic are Rust (`src-tauri/`, Tauri 2.13), and the UI is React 19.3 +
@@ -31,10 +33,10 @@ anywhere.
 ## Screenshots
 
 ![Dashboard](assets/screenshots/dashboard.png)
-*Dashboard — scene picker, run controls, live stat tiles, and the detection/runner metabar.*
+*Dashboard — scene picker, run controls (including the Run Matrix weather × repetition queue), live stat tiles, and the detection/runner metabar.*
 
 ![Scenes](assets/screenshots/scenes.png)
-*Scenes — record a lap by hand, preview it, and capture starting state (position, weapon via the verified catalog picker, vehicle, weather).*
+*Scenes — record a lap by hand, preview it, and capture starting state (position, weapon via the verified catalog picker, vehicle, weather). Scout mode marks world-space waypoints while recording, and a scouted scene gets a Drive route button that steers it closed-loop with no trainer.*
 
 ![History](assets/screenshots/history.png)
 *History — every run newest-first, run-to-run repeatability per scene, a regression watch against pinned baselines, and side-by-side Compare.*
