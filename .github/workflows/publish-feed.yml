@@ -33,10 +33,17 @@ permissions:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # The feed publisher is a bin in the vicebench crate, so building it compiles
+    # the whole lib — which uses Windows-only APIs (windows::Win32, wmi, DXGI)
+    # unconditionally, with no cfg(windows) gating. It therefore cannot compile on
+    # Linux (the first CI run failed exactly here: glib-sys needs glib-2.0, and
+    # even with the GTK deps the crate's own Windows code wouldn't build). Build on
+    # windows-latest, matching build-app.yml, where Tauri uses WebView2 and the
+    # Windows APIs exist.
+    runs-on: windows-latest
     defaults:
       run:
-        shell: bash
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
 
@@ -46,8 +53,9 @@ jobs:
       - name: Install the pinned Rust toolchain
         working-directory: src-tauri
         run: |
-          channel="$(grep -oP 'channel = "\K[^"]+' rust-toolchain.toml)"
-          rustup toolchain install "$channel"
+          $content = Get-Content rust-toolchain.toml -Raw
+          $channel = [regex]::Match($content, 'channel\s*=\s*"([^"]+)"').Groups[1].Value
+          rustup toolchain install $channel
           rustup show active-toolchain
 
       - name: Cache Rust build artifacts
@@ -63,27 +71,34 @@ jobs:
         env:
           FEED_TOKEN: ${{ secrets.FEED_TOKEN }}
         run: |
-          out="$(mktemp -d)"
-          ./src-tauri/target/release/feed_publish "$out"
+          # Clone the feed repo with the token. The publisher writes its JSON
+          # straight into the clone, so there's no temp dir or copy step.
+          git clone "https://x-access-token:${env:FEED_TOKEN}@github.com/KelboLive/vicebench-feed.git" feed
+          # Keep line endings untouched: the publisher emits LF JSON, and we want
+          # byte-identical comparison between runs (no autocrlf translation).
+          git -C feed config core.autocrlf false
+          # Publish into the clone (the publisher creates the dir if missing).
+          ./src-tauri/target/release/feed_publish.exe feed
 
-          # Clone the feed repo with the token and replace the JSON files.
-          git clone "https://x-access-token:${FEED_TOKEN}@github.com/KelboLive/vicebench-feed.git" feed
-          cp "$out"/*.json feed/
-          cd feed
-          git config user.name "vicebench-feed-bot"
-          git config user.email "feed-bot@users.noreply.github.com"
+          git -C feed config user.name "vicebench-feed-bot"
+          git -C feed config user.email "feed-bot@users.noreply.github.com"
           # The app reads the feed repo's `main` branch (registry_feed::
           # FEED_REF): force the local branch to `main` so the first push (the
           # repo starts empty) and every later push land on the branch the app
           # reads, whatever the runner's git default happens to be.
-          git checkout -B main
-          git add -A -- '*.json'
+          git -C feed checkout -B main
+          git -C feed add -A -- '*.json'
           # Push only when something actually changed — a no-op run shouldn't
           # create an empty commit. The first publish has no HEAD yet (the
           # repo is empty), so it always commits and pushes.
-          if git rev-parse --verify HEAD >/dev/null 2>&1 && git diff --cached --quiet -- '*.json'; then
-            echo "Feed unchanged — nothing to push."
+          git -C feed rev-parse --verify HEAD *>$null
+          $headExists = $LASTEXITCODE -eq 0
+          git -C feed diff --cached --quiet -- '*.json'
+          $unchanged = $LASTEXITCODE -eq 0
+          if ($headExists -and $unchanged) {
+            Write-Host "Feed unchanged - nothing to push."
             exit 0
-          fi
-          git commit -m "Publish feed $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          git push origin main
+          }
+          $stamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+          git -C feed commit -m "Publish feed $stamp"
+          git -C feed push origin main
