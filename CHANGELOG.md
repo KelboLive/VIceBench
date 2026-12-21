@@ -5,6 +5,42 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.10.0] - 2026-12-20
+
+The reproducibility and collector release. Runs are now comparable on more than
+their scene hash: a dedicated scene fingerprint covers input, route, and start
+state; background load is sampled during a run and a contaminated run is dropped
+from A/B, drift, and repeatability comparisons; and the sample series is split
+into per-pass measurement windows. A third-party probe can now feed a
+`metrics/*.jsonl` side-channel that is validated, merged at save, and surfaced
+per metric in the run detail.
+
+### Added
+
+- **Scene fingerprint** — `Macro::scene_fingerprint` (blake3 over input, route,
+  and start state) is the comparability gate for A/B, drift, and repeatability,
+  kept separate from `content_hash`; legacy records without one fall back to the
+  content hash.
+- **Contamination detection** — background load is sampled during a run by a
+  self-throttling sampler that excludes ViceBench and the game itself; a run is
+  flagged `contaminated` above threshold and dropped from A/B, drift, and
+  repeatability comparisons, with the exclusion count surfaced.
+- **Per-pass measurement windows** — the sample series is split into four
+  timestamp-quartile segments with per-segment stats, computed on demand in the
+  run detail.
+- **Collector contract** — a probe writes `metrics/*.jsonl` (one `{metric, value,
+  qpc_ns}` object per line) into a staging dir created at run start; malformed
+  lines are skipped and counted, files are merged into the run folder at save,
+  and the run detail shows a per-metric table.
+
+### Changed
+
+- The command surface grew to 75 commands / 64 wire types; the generated API,
+  demo IPC mirrors, and wire/demo-parity tests were regenerated.
+- `RunDetail` carries segments and collected metrics; `RunRecord`, `AbTest`, and
+  `Watch` carry the scene fingerprint and contamination flag with serde defaults
+  so legacy records deserialize unchanged.
+
 ## [0.9.0] - 2026-12-20
 
 The port-agnostic release. The layer set is open: a `LayerId` registry replaces
