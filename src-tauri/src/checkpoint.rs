@@ -57,6 +57,29 @@ pub(crate) fn resolve_checkpoint_vehicle(
     (vehicle, vehicle_unavailable)
 }
 
+/// Whether a scene's captured state carries a vehicle that can only be spawned
+/// through the Kerosene addon — the one scene-setup dependency the app actually
+/// enforces (Phase 2). Pure and lock-free so the scene list can flag it upfront,
+/// instead of letting the vehicle step fail at checkpoint-apply time.
+///
+/// True when the scene state carries a vehicle (a captured model key, or a
+/// non-empty authored name) AND no Kerosene addon folder is configured. A scene
+/// with no vehicle, or one with the addon folder set, is false. This mirrors the
+/// addon half of [`resolve_checkpoint_vehicle`]: the bare-plugin scene-state step
+/// (teleport/weather/weapon) is unaffected either way, so this flags only the
+/// vehicle gap.
+pub(crate) fn vehicle_needs_kerosene(
+    state: &crate::input_macro::SceneState,
+    addon_dir: Option<&Path>,
+) -> bool {
+    let has_vehicle = state.vehicle_model_key.is_some()
+        || state
+            .vehicle_name
+            .as_deref()
+            .is_some_and(|n| !n.trim().is_empty());
+    has_vehicle && addon_dir.is_none()
+}
+
 /// Resolves a checkpointed scene's weapon to its 32-bit item-catalog hash —
 /// the pure half of [`crate::app::App::checkpoint_prepare`]'s weapon handling,
 /// mirroring [`resolve_checkpoint_vehicle`].
@@ -464,6 +487,54 @@ mod tests {
         };
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, None);
         assert!(vehicle.is_none() && unavailable.is_some());
+    }
+
+    // ── scene-setup vehicle flag (Phase 2) ─────────────────────────────
+
+    /// A scene carrying a vehicle with no addon folder configured is flagged —
+    /// the vehicle step would fail at apply time, so the scene list says so
+    /// upfront. Both a captured key and an authored name count.
+    #[test]
+    fn a_vehicle_scene_without_an_addon_folder_is_flagged() {
+        let keyed = crate::input_macro::SceneState {
+            vehicle_model_key: Some(0x96F79E5E3405B7E9),
+            ..Default::default()
+        };
+        assert!(vehicle_needs_kerosene(&keyed, None));
+
+        let named = crate::input_macro::SceneState {
+            vehicle_name: Some("coquette4".to_string()),
+            ..Default::default()
+        };
+        assert!(vehicle_needs_kerosene(&named, None));
+    }
+
+    /// With the addon folder configured the flag clears — the vehicle can spawn.
+    #[test]
+    fn a_vehicle_scene_with_an_addon_folder_is_not_flagged() {
+        let state = crate::input_macro::SceneState {
+            vehicle_model_key: Some(0x96F79E5E3405B7E9),
+            ..Default::default()
+        };
+        assert!(!vehicle_needs_kerosene(
+            &state,
+            Some(Path::new("kerosene-addons"))
+        ));
+    }
+
+    /// No vehicle — including a blank/whitespace-only name — is never flagged,
+    /// whether or not the addon folder is configured. The flag tracks the real
+    /// dependency, not a declared string.
+    #[test]
+    fn a_scene_without_a_vehicle_is_never_flagged() {
+        let mut state = crate::input_macro::SceneState::default();
+        assert!(!vehicle_needs_kerosene(&state, None));
+
+        state.vehicle_name = Some("   ".to_string());
+        assert!(
+            !vehicle_needs_kerosene(&state, None),
+            "a blank name is no vehicle, so nothing to flag"
+        );
     }
 
     // ── checkpoint weapon resolution ───────────────────────────────────

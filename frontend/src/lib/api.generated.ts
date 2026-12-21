@@ -472,6 +472,7 @@ export interface SceneRow {
   layer: Runner | null;
   reference: boolean;
   waypoint_count: number;
+  vehicle_needs_kerosene: boolean;
 }
 
 export interface SettingRow {

@@ -46,6 +46,7 @@ function makeScene(overrides?: Partial<SceneRow>): SceneRow {
     layer: null,
     reference: false,
     waypoint_count: 0,
+    vehicle_needs_kerosene: false,
     ...overrides,
   };
 }
@@ -207,6 +208,22 @@ describe('Scenes route drive', () => {
     await flush();
     expect(apiMock.driveScene).toHaveBeenCalledTimes(1);
     expect(apiMock.driveScene).toHaveBeenCalledWith('Harbor Loop');
+  });
+});
+
+describe('Scenes vehicle dependency flag', () => {
+  it('flags a scene whose vehicle needs Kerosene but none is configured', async () => {
+    // The backend sets `vehicle_needs_kerosene` when the scene carries a vehicle
+    // and no addon folder is configured — the row warns before a run.
+    await renderScenes({ scenes: [makeScene({ vehicle_needs_kerosene: true })] });
+    expect(screen.getByText('Vehicle needs Kerosene')).toBeInTheDocument();
+  });
+
+  it('does not flag a scene whose vehicle dependency is satisfied', async () => {
+    // No vehicle, or the addon folder configured — the flag stays absent (the
+    // default `vehicle_needs_kerosene: false`).
+    await renderScenes({ scenes: [makeScene({ vehicle_needs_kerosene: false })] });
+    expect(screen.queryByText('Vehicle needs Kerosene')).toBeNull();
   });
 });
 

@@ -1704,6 +1704,7 @@ fn wire_scene_row() -> crate::commands::SceneRow {
         layer: Some(LayerId::VODKA),
         reference: false,
         waypoint_count: 0,
+        vehicle_needs_kerosene: true,
     }
 }
 

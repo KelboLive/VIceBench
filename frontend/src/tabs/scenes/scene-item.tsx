@@ -97,7 +97,8 @@ export function SceneItem({
         {(scene.starting_checkpoint !== '' ||
           scene.requires_mods.length > 0 ||
           layerName !== null ||
-          scene.waypoint_count > 0) && (
+          scene.waypoint_count > 0 ||
+          scene.vehicle_needs_kerosene) && (
           <div className="row" style={{ marginTop: 6, gap: 6 }}>
             {scene.starting_checkpoint !== '' && (
               <Pill tone="accent">Starts at: {scene.starting_checkpoint}</Pill>
@@ -105,6 +106,14 @@ export function SceneItem({
             {scene.requires_mods.map((m, i) => (
               <Pill key={`${i}:${m}`} tone="warn">Requires {m}</Pill>
             ))}
+            {scene.vehicle_needs_kerosene && (
+              <Pill
+                tone="bad"
+                title="This scene spawns a vehicle, but no Kerosene addon folder is configured — the vehicle step will fail until you set one in App settings → Paths (or install Kerosene). The rest of the scene still runs."
+              >
+                Vehicle needs Kerosene
+              </Pill>
+            )}
             {layerName !== null &&
               (needsSetup ? (
                 <button

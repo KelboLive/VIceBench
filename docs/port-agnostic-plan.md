@@ -13,12 +13,20 @@ which is already port-agnostic.
 - **Phase 1 — shipped** (PRs #4–#8): the closed `Runner` enum is replaced by a
   `LayerId` registry plus per-layer descriptors; the three built-ins behave
   exactly as before.
+- **Phase 2 — shipped** (PR #11): scene-setup dependencies are flagged upfront.
+  The two-swappable-providers premise below didn't match the code —
+  ViceBenchNatives is already the trainer-free path, and the Kerosene addon is
+  complementary, not interchangeable — so Phase 2 landed as the concrete
+  dependency the app enforces: a scene carrying a vehicle with no Kerosene
+  addon folder configured is flagged in the Scenes tab before a run, instead of
+  failing at checkpoint-apply time. `docs/port-agnostic-phase2-design.md`
+  carries the premise correction and the deferred `SceneProvider` trait.
 - **Phase 3 — shipped** (PR #9): the trainer-free route path landed — scout mode
   (waypoint sampling, route format, compiler), the closed-loop drive, route
   sources (bundled pack + waypoint generator), and the run matrix + unattended
   suite orchestration. `docs/port-agnostic-phase3-design.md` carries the detail
   and records where the implementation deviated from it.
-- **Phases 2, 4, 5 — still ahead.**
+- **Phases 4, 5 — still ahead.**
 
 ## Goal
 
@@ -102,12 +110,18 @@ but make the set extensible — a descriptor file, or a "generic" descriptor tha
 needs only the game folder and a caption marker. This removes "add a layer =
 edit the enum." The three built-ins must behave exactly as they do now.
 
-**Phase 2 — Make scene setup a pluggable provider.** Define a `SceneProvider`
-interface: capture position / weapon / vehicle / weather, and reapply them
-before a run. Kerosene becomes one provider; a trainer-free provider (input
-macros only, or a future in-process camera) is another. A scene records which
-provider it needs, so a scene authored with Kerosene is clearly flagged when
-Kerosene is not available.
+**Phase 2 — Scene-setup dependencies, flagged where they bite.** The original
+plan here — two swappable `SceneProvider`s (Kerosene vs trainer-free) — didn't
+match the code: ViceBenchNatives is already the trainer-free path (standalone
+ViceHook plugin), and the Kerosene addon is complementary (vehicle capture /
+respawn only). They compose in a fixed order at checkpoint apply, not
+interchangeably, so a trait with one composition would be speculative — it stays
+deferred (`docs/tradeoffs.md`). What landed instead is the one setup dependency
+the app actually enforces: spawning a scene's vehicle needs the Kerosene addon
+folder. The scene row carries that fact (`vehicle_needs_kerosene`) and the
+Scenes tab flags it before a run, rather than letting the vehicle step fail at
+checkpoint-apply time. Declared `requires_mods` stays informational — author
+intent like riot mode can't be enforced and would false-alarm.
 
 **Phase 3 — A Kerosene-free scene / route path.** This is where the paused
 freecam work lands, re-scoped: an open-loop route compiler feeding timed input
