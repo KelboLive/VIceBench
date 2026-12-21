@@ -2342,6 +2342,10 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         record: wire_run_record(true),
         samples: vec![wire_snapshot(0), wire_snapshot(1000)],
         hitches: vec![wire_hitch(45000)],
+        segments: crate::run_record::compute_segments(
+            &[wire_snapshot(0), wire_snapshot(1000)],
+            &[wire_hitch(45000)],
+        ),
     };
 
     let adapters = serde_json::to_value(vec![

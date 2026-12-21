@@ -4,7 +4,7 @@
  * the leaf helpers (rng, constants), so nothing here can cycle.
  */
 
-import type { Hitch, Snapshot, Stats } from '../lib/api';
+import type { Hitch, SegmentStats, Snapshot, Stats } from '../lib/api';
 import { SAMPLE_MS } from './constants';
 import { clamp, mulberry32, round1, round2 } from './rng';
 
@@ -146,4 +146,31 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
     hitch_total_extra_ms: round1(hitches.reduce((a, h) => a + h.over_baseline_ms, 0)),
     worst_hitch_ms: round1(hitches.reduce((a, h) => Math.max(a, h.frame_ms), 0)),
   };
+}
+
+/** How many equal-duration segments a run splits into — mirrors the backend's
+ *  `run_record::SEGMENT_COUNT` (four, VIrage's "quarter phases"). */
+const SEGMENT_COUNT = 4;
+
+/**
+ * Splits a run's samples into four equal-duration segments by timestamp and
+ * computes per-segment stats — mirrors `run_record::compute_segments`. The
+ * demo's stand-in so the detail panel exercises the per-pass breakdown.
+ */
+export function computeSegments(samples: Snapshot[], hitches: Hitch[]): SegmentStats[] {
+  if (samples.length === 0) return [];
+  const firstT = samples[0].t_ms;
+  const lastT = samples[samples.length - 1].t_ms;
+  const totalMs = lastT - firstT;
+  const totalFrames = samples.reduce((a, s) => a + s.frame_ms, 0);
+  const segments: SegmentStats[] = [];
+  for (let i = 0; i < SEGMENT_COUNT; i++) {
+    const start = firstT + (totalMs * i) / SEGMENT_COUNT;
+    const end = i + 1 === SEGMENT_COUNT ? lastT : firstT + (totalMs * (i + 1)) / SEGMENT_COUNT;
+    const segSamples = samples.filter((s) => s.t_ms >= start && (i + 1 === SEGMENT_COUNT || s.t_ms < end));
+    const segHitches = hitches.filter((h) => h.t_ms >= start && (i + 1 === SEGMENT_COUNT || h.t_ms < end));
+    const share = totalFrames > 0 ? (100 * segSamples.reduce((a, s) => a + s.frame_ms, 0)) / totalFrames : 0;
+    segments.push({ index: i, frame_share_percent: round1(share), stats: computeStats(segSamples, segHitches) });
+  }
+  return segments;
 }

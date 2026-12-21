@@ -64,6 +64,83 @@ fn vram_available_default() -> bool {
     true
 }
 
+/// How many equal-duration segments a run's samples are split into for the
+/// per-pass measurement windows. Four matches VIrage's "quarter phases": the
+/// first quarter is typically slower (shader compilation, cold caches) and the
+/// last faster (warm caches), so a single whole-run average hides that shape.
+pub const SEGMENT_COUNT: usize = 4;
+
+/// One equal-duration segment of a run's frame-time samples, with the same
+/// stats shape as the whole run. Computed on demand from the sample series
+/// (the series is already stored), so it adds no storage overhead and old
+/// runs get the breakdown for free.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SegmentStats {
+    /// Zero-based segment index (0 = first quarter).
+    pub index: usize,
+    /// Segment's share of the run's total frame time, as a percent (0–100).
+    pub frame_share_percent: f64,
+    /// Stats over this segment's samples — same shape as [`Stats`], so the
+    /// detail view can show avg FPS / percentiles / hitches per segment.
+    pub stats: Stats,
+}
+
+/// Splits a run's samples into [`SEGMENT_COUNT`] equal-duration segments by
+/// timestamp and computes per-segment stats. Segment boundaries are taken at
+/// the exact quartile timestamps of the run's total duration, so a segment
+/// holds every sample whose timestamp falls in [start, end) — the last
+/// segment closes at the run's end. Returns an empty vec for an empty sample
+/// series (there is nothing to segment).
+pub fn compute_segments(samples: &[Snapshot], hitches: &[Hitch]) -> Vec<SegmentStats> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let first_t_ms = samples.first().map_or(0, |s| s.t_ms);
+    let last_t_ms = samples.last().map_or(0, |s| s.t_ms);
+    let total_ms = last_t_ms.saturating_sub(first_t_ms) as f64;
+    let total_frames: f64 = samples.iter().map(|s| s.frame_ms).sum();
+
+    let mut segments = Vec::with_capacity(SEGMENT_COUNT);
+    for i in 0..SEGMENT_COUNT {
+        // Segment i covers [first + i·quarter, first + (i+1)·quarter); the
+        // last segment closes at the run's end so its samples aren't dropped.
+        let start = first_t_ms as f64 + total_ms * (i as f64 / SEGMENT_COUNT as f64);
+        let end = if i + 1 == SEGMENT_COUNT {
+            last_t_ms as f64
+        } else {
+            first_t_ms as f64 + total_ms * ((i + 1) as f64 / SEGMENT_COUNT as f64)
+        };
+        let seg_samples: Vec<Snapshot> = samples
+            .iter()
+            .copied()
+            .filter(|s| {
+                let t = s.t_ms as f64;
+                t >= start && (i + 1 == SEGMENT_COUNT || t < end)
+            })
+            .collect();
+        let seg_hitches: Vec<Hitch> = hitches
+            .iter()
+            .copied()
+            .filter(|h| {
+                let t = h.t_ms as f64;
+                t >= start && (i + 1 == SEGMENT_COUNT || t < end)
+            })
+            .collect();
+        let stats = Stats::compute(&seg_samples, &seg_hitches);
+        let frame_share_percent = if total_frames > 0.0 {
+            100.0 * (seg_samples.iter().map(|s| s.frame_ms).sum::<f64>()) / total_frames
+        } else {
+            0.0
+        };
+        segments.push(SegmentStats {
+            index: i,
+            frame_share_percent,
+            stats,
+        });
+    }
+    segments
+}
+
 impl Stats {
     /// The VRAM fields come only from samples whose poll actually returned a
     /// reading (`Snapshot::vram_valid`): a monitor that's down, or a poll that
@@ -805,11 +882,12 @@ mod tests {
 
     use super::{
         EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource, RunRecord, RunStore,
-        Stats, build_run_id, make_run_id, run_id_slug, scene_identities_match, validate_run_id,
+        SEGMENT_COUNT, Stats, build_run_id, compute_segments, make_run_id, run_id_slug,
+        scene_identities_match, validate_run_id,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
-    use crate::metrics::{FrameSourceKind, Snapshot};
+    use crate::metrics::{FrameSourceKind, Hitch, Snapshot};
     use crate::runner::LayerId;
 
     /// A snapshot with only the fields `Stats::compute` reads set to known
@@ -1460,5 +1538,83 @@ mod tests {
             stats.vram_available,
             "a pre-flag record must default to available"
         );
+    }
+
+    /// An empty sample series segments into nothing — there is no run to
+    /// split, and the detail view must not show phantom segments.
+    #[test]
+    fn compute_segments_of_no_samples_is_empty() {
+        assert!(compute_segments(&[], &[]).is_empty());
+    }
+
+    /// A run split into four equal-duration segments: each segment holds the
+    /// samples whose timestamp falls in its quarter, the last segment closes
+    /// at the run's end, and the frame shares sum to 100%.
+    #[test]
+    fn compute_segments_splits_by_quartiles_and_closes_at_the_end() {
+        // 8 samples over 0–700 ms: quartile boundaries at 0, 175, 350, 525, 700.
+        let samples: Vec<Snapshot> = (0..8).map(|i| snapshot(i * 100, 60.0, 16.0)).collect();
+        let segments = compute_segments(&samples, &[]);
+        assert_eq!(segments.len(), SEGMENT_COUNT);
+        // Segment 0: t in [0, 175) → samples at 0, 100.
+        assert_eq!(segments[0].stats.sample_count, 2);
+        // Segment 1: t in [175, 350) → samples at 200, 300.
+        assert_eq!(segments[1].stats.sample_count, 2);
+        // Segment 2: t in [350, 525) → samples at 400, 500.
+        assert_eq!(segments[2].stats.sample_count, 2);
+        // Segment 3: t in [525, 700] → samples at 600, 700 (end inclusive).
+        assert_eq!(segments[3].stats.sample_count, 2);
+        // Frame shares sum to 100% (each segment has 2 × 16 ms of 8 × 16 ms).
+        let share_sum: f64 = segments.iter().map(|s| s.frame_share_percent).sum();
+        assert!((share_sum - 100.0).abs() < 1e-9);
+        for (i, seg) in segments.iter().enumerate() {
+            assert_eq!(seg.index, i);
+            assert!((seg.frame_share_percent - 25.0).abs() < 1e-9);
+        }
+    }
+
+    /// Hitches are attributed to the segment containing their timestamp, so
+    /// the per-segment hitch stats line up with the per-segment samples.
+    #[test]
+    fn compute_segments_attributes_hitches_to_their_segment() {
+        let samples: Vec<Snapshot> = (0..8).map(|i| snapshot(i * 100, 60.0, 16.0)).collect();
+        // One hitch at t=200 (segment 1) and one at t=600 (segment 3).
+        let hitches = [
+            Hitch {
+                t_ms: 200,
+                frame_ms: 50.0,
+                over_baseline_ms: 34.0,
+            },
+            Hitch {
+                t_ms: 600,
+                frame_ms: 60.0,
+                over_baseline_ms: 44.0,
+            },
+        ];
+        let segments = compute_segments(&samples, &hitches);
+        assert_eq!(segments[0].stats.hitch_count, 0);
+        assert_eq!(segments[1].stats.hitch_count, 1);
+        assert_eq!(segments[2].stats.hitch_count, 0);
+        assert_eq!(segments[3].stats.hitch_count, 1);
+        assert_eq!(segments[3].stats.worst_hitch_ms, 60.0);
+    }
+
+    /// A single-sample run still segments into four segments — three empty
+    /// (zero samples, zero stats) and one holding the sample. With a zero
+    /// duration every boundary collapses onto the sample's timestamp, so the
+    /// sample lands in the LAST segment (its range closes at the run's end and
+    /// includes the endpoint); the empty segments must not panic and must
+    /// report zero stats.
+    #[test]
+    fn compute_segments_of_one_sample_collapse_to_the_last_segment() {
+        let samples = [snapshot(1000, 62.5, 16.0)];
+        let segments = compute_segments(&samples, &[]);
+        assert_eq!(segments.len(), SEGMENT_COUNT);
+        // Zero-duration run: all quartile boundaries are t=1000, so only the
+        // last segment's [start, end] range contains the sample.
+        assert_eq!(segments[0].stats.sample_count, 0);
+        assert_eq!(segments[1].stats.sample_count, 0);
+        assert_eq!(segments[2].stats.sample_count, 0);
+        assert_eq!(segments[3].stats.sample_count, 1);
     }
 }

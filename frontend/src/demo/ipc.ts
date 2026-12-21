@@ -39,6 +39,7 @@ import {
   sanitizeFilename,
 } from './data';
 import { history, setHistory } from './history';
+import { computeSegments } from './series';
 import { isValidAbId, makeAbId, makeWatchId, toLocalRfc3339 } from './runid';
 import { clamp, round1 } from './rng';
 import { advanceSamples, runStatusOf, sim, startRun } from './sim';
@@ -305,6 +306,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         record: entry.record,
         samples: entry.samples,
         hitches: entry.hitches,
+        segments: computeSegments(entry.samples, entry.hitches),
       };
       return detail;
     }

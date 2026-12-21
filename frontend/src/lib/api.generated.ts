@@ -415,6 +415,7 @@ export interface RunDetail {
   record: RunRecord;
   samples: Snapshot[];
   hitches: Hitch[];
+  segments: SegmentStats[];
 }
 
 export interface RunRecord {
@@ -486,6 +487,12 @@ export interface SceneRow {
   reference: boolean;
   waypoint_count: number;
   vehicle_needs_kerosene: boolean;
+}
+
+export interface SegmentStats {
+  index: number;
+  frame_share_percent: number;
+  stats: Stats;
 }
 
 export interface SettingRow {

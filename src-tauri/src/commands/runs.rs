@@ -536,10 +536,15 @@ pub(crate) fn get_run_detail_inner(app: &SharedApp, id: String) -> Result<RunDet
     // Phase 2 (UNLOCKED): CSV parsing.
     let samples = store.load_samples(&id).map_err(|e| format!("{e:#}"))?;
     let hitches = store.load_hitches(&id).map_err(|e| format!("{e:#}"))?;
+    // Per-pass measurement windows: segment the sample series by timestamp
+    // and compute per-segment stats. Pure computation over already-loaded
+    // data, so it stays in the unlocked phase.
+    let segments = crate::run_record::compute_segments(&samples, &hitches);
     Ok(RunDetail {
         record,
         samples,
         hitches,
+        segments,
     })
 }
 

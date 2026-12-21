@@ -298,7 +298,7 @@ describe('History — contamination surfacing', () => {
         sample_count: 30,
       },
     });
-    apiMock.getRunDetail.mockResolvedValue({ record, samples: [], hitches: [] });
+    apiMock.getRunDetail.mockResolvedValue({ record, samples: [], hitches: [], segments: [] });
     await renderHistory({ history: [record] });
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
@@ -307,6 +307,56 @@ describe('History — contamination surfacing', () => {
     expect(screen.getByText(/Background load/)).toBeTruthy();
     expect(screen.getByText(/35\.0%/)).toBeTruthy();
     expect(screen.getByText(/contaminated: this run is excluded/)).toBeTruthy();
+  });
+});
+
+describe('History — per-pass measurement windows', () => {
+  // A minimal sample so the detail panel renders the graph + segment table
+  // rather than the empty-sample note.
+  const oneSample = {
+    t_ms: 0, fps: 60, frame_ms: 16.6, cpu_process_percent: 25, cpu_system_percent: 12,
+    ram_process_mb: 2048, ram_system_used_mb: 16384, vram_used_mb: 4096, vram_valid: true,
+  };
+
+  it('the detail panel shows the per-segment breakdown of a run', async () => {
+    const record = runRecord();
+    // Four segments with distinct avg FPS so the table is verifiable.
+    const segments = [0, 1, 2, 3].map(i => ({
+      index: i,
+      frame_share_percent: 25,
+      stats: {
+        sample_count: 10, duration_s: 30, avg_fps: 50 + i * 10, min_fps: 40, max_fps: 60,
+        low_1pct_fps: 45, low_0_1pct_fps: 42, frame_ms_p50: 20, frame_ms_p95: 22, frame_ms_p99: 24,
+        avg_cpu_process_percent: 25, peak_cpu_process_percent: 40, avg_cpu_system_percent: 12,
+        avg_vram_mb: 4096, peak_vram_mb: 6144, vram_available: true,
+        avg_ram_process_mb: 2048, peak_ram_process_mb: 3072,
+        hitch_count: i, hitch_total_extra_ms: i * 5, worst_hitch_ms: 80,
+      },
+    }));
+    apiMock.getRunDetail.mockResolvedValue({ record, samples: [oneSample], hitches: [], segments });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+
+    // The table header and the four pass rows render.
+    expect(screen.getByText('Pass')).toBeTruthy();
+    expect(screen.getByText('first quarter')).toBeTruthy();
+    expect(screen.getByText('last quarter')).toBeTruthy();
+    // Segment 0 avg FPS 50.0, segment 3 avg FPS 80.0.
+    expect(screen.getByText('50.0')).toBeTruthy();
+    expect(screen.getByText('80.0')).toBeTruthy();
+  });
+
+  it('the segment table is absent for a run with no segments', async () => {
+    const record = runRecord();
+    apiMock.getRunDetail.mockResolvedValue({ record, samples: [oneSample], hitches: [], segments: [] });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+
+    expect(screen.queryByText('Pass')).toBeNull();
   });
 });
 

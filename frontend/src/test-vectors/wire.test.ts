@@ -57,6 +57,7 @@ import type {
   RunnerOption,
   SceneRow,
   SceneState,
+  SegmentStats,
   SettingRow,
   SettingsState,
   Snapshot,
@@ -370,10 +371,17 @@ const settingsStateShape: SettingsState = {
 
 const runTailShape: RunTail = { samples: [snapshotShape], hitches: [hitchShape] };
 
+const segmentStatsShape: SegmentStats = {
+  index: 0,
+  frame_share_percent: 25,
+  stats: statsShape,
+};
+
 const runDetailShape: RunDetail = {
   record: runRecordShape,
   samples: [snapshotShape],
   hitches: [hitchShape],
+  segments: [segmentStatsShape],
 };
 
 const adapterRowShape: AdapterRow = { index: 0, name: '', dedicated_vram_mb: 0 };

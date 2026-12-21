@@ -61,7 +61,7 @@ registry_update, launch, settings_apply, the weapon catalog, regression watch
 and repeatability, the contract check, the startup game scan, the Kerosene
 installer, the layer registry, checkpoint resolution, the route compiler and
 drive, the route pack, the run matrix, and the vendored settings registries —
-and `cargo test` from `src-tauri/` runs them (currently 590 unit tests, plus 2
+and `cargo test` from `src-tauri/` runs them (currently 594 unit tests, plus 2
 ignored and a 3-test end-to-end rehearsal). What they can't cover is the
 hardware-in-the-loop side: this is a
 Windows app that talks to real hardware and a real game process, which

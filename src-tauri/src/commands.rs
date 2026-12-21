@@ -362,6 +362,10 @@ pub struct RunDetail {
     pub record: RunRecord,
     pub samples: Vec<Snapshot>,
     pub hitches: Vec<Hitch>,
+    /// Per-pass measurement windows: the run's samples split into equal
+    /// segments with per-segment stats, computed on demand from the sample
+    /// series. Empty for a run with no samples.
+    pub segments: Vec<crate::run_record::SegmentStats>,
 }
 
 #[derive(Clone, Serialize)]

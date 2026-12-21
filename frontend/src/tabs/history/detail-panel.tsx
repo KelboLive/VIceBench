@@ -1,8 +1,10 @@
 /**
  * The run detail panel: one run's frame-time graph (time series or
- * distribution), opened via the row's "Graph" button, plus the Copy Summary /
- * Share / close controls. Split out of `History.tsx`; the tab file owns the
- * detail loading state and the share modal, the panel owns its own layout.
+ * distribution), the per-pass measurement windows (the run split into four
+ * equal segments with per-segment stats), opened via the row's "Graph"
+ * button, plus the Copy Summary / Share / close controls. Split out of
+ * `History.tsx`; the tab file owns the detail loading state and the share
+ * modal, the panel owns its own layout.
  */
 import type { ReactElement } from 'react';
 import type { RunDetail } from '../../lib/api';
@@ -115,17 +117,52 @@ export function DetailPanel({
         <div className="meta-fine">Loading run detail…</div>
       ) : detail.samples.length === 0 ? (
         <EmptyNote>No per-frame samples saved for this run.</EmptyNote>
-      ) : detailMode === 'hist' ? (
-        <FrameHistogram samples={detail.samples} />
       ) : (
         <>
-          <FrameGraph samples={detail.samples} mode={sparkMode} />
-          <div className="legend">
-            <span>
-              <span className="sw" style={{ background: ACCENT }} />
-              Frame time (ms)
-            </span>
-          </div>
+          {detailMode === 'hist' ? (
+            <FrameHistogram samples={detail.samples} />
+          ) : (
+            <>
+              <FrameGraph samples={detail.samples} mode={sparkMode} />
+              <div className="legend">
+                <span>
+                  <span className="sw" style={{ background: ACCENT }} />
+                  Frame time (ms)
+                </span>
+              </div>
+            </>
+          )}
+          {detail.segments.length > 0 && (
+            <div className="table-scroll" style={{ marginTop: 10 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Pass</th>
+                    <th>Avg FPS</th>
+                    <th>1% Low</th>
+                    <th>Hitches</th>
+                    <th>Frame share</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.segments.map(seg => (
+                    <tr key={seg.index}>
+                      <td>
+                        <b>{seg.index + 1}</b>
+                        <span className="muted" style={{ marginLeft: 6 }}>
+                          {seg.index === 0 ? 'first quarter' : seg.index === 3 ? 'last quarter' : `quarter ${seg.index + 1}`}
+                        </span>
+                      </td>
+                      <td className="num">{seg.stats.avg_fps.toFixed(1)}</td>
+                      <td className="num">{seg.stats.low_1pct_fps.toFixed(1)}</td>
+                      <td className="num">{seg.stats.hitch_count}</td>
+                      <td className="num">{seg.frame_share_percent.toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </div>

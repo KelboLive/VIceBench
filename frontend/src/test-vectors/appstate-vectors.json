@@ -1350,6 +1350,116 @@
             "vram_used_mb": 4096.5,
             "vram_valid": true
           }
+        ],
+        "segments": [
+          {
+            "frame_share_percent": 50.0,
+            "index": 0,
+            "stats": {
+              "avg_cpu_process_percent": 25.5,
+              "avg_cpu_system_percent": 12.75,
+              "avg_fps": 80.0,
+              "avg_ram_process_mb": 2048.5,
+              "avg_vram_mb": 4096.5,
+              "duration_s": 0.0,
+              "frame_ms_p50": 12.5,
+              "frame_ms_p95": 12.5,
+              "frame_ms_p99": 12.5,
+              "hitch_count": 0,
+              "hitch_total_extra_ms": -0.0,
+              "low_0_1pct_fps": 80.0,
+              "low_1pct_fps": 80.0,
+              "max_fps": 80.0,
+              "min_fps": 80.0,
+              "peak_cpu_process_percent": 25.5,
+              "peak_ram_process_mb": 2048.5,
+              "peak_vram_mb": 4096.5,
+              "sample_count": 1,
+              "vram_available": true,
+              "worst_hitch_ms": 0.0
+            }
+          },
+          {
+            "frame_share_percent": -0.0,
+            "index": 1,
+            "stats": {
+              "avg_cpu_process_percent": 0.0,
+              "avg_cpu_system_percent": 0.0,
+              "avg_fps": 0.0,
+              "avg_ram_process_mb": 0.0,
+              "avg_vram_mb": 0.0,
+              "duration_s": 0.0,
+              "frame_ms_p50": 0.0,
+              "frame_ms_p95": 0.0,
+              "frame_ms_p99": 0.0,
+              "hitch_count": 0,
+              "hitch_total_extra_ms": 0.0,
+              "low_0_1pct_fps": 0.0,
+              "low_1pct_fps": 0.0,
+              "max_fps": 0.0,
+              "min_fps": 0.0,
+              "peak_cpu_process_percent": 0.0,
+              "peak_ram_process_mb": 0.0,
+              "peak_vram_mb": 0.0,
+              "sample_count": 0,
+              "vram_available": false,
+              "worst_hitch_ms": 0.0
+            }
+          },
+          {
+            "frame_share_percent": -0.0,
+            "index": 2,
+            "stats": {
+              "avg_cpu_process_percent": 0.0,
+              "avg_cpu_system_percent": 0.0,
+              "avg_fps": 0.0,
+              "avg_ram_process_mb": 0.0,
+              "avg_vram_mb": 0.0,
+              "duration_s": 0.0,
+              "frame_ms_p50": 0.0,
+              "frame_ms_p95": 0.0,
+              "frame_ms_p99": 0.0,
+              "hitch_count": 0,
+              "hitch_total_extra_ms": 0.0,
+              "low_0_1pct_fps": 0.0,
+              "low_1pct_fps": 0.0,
+              "max_fps": 0.0,
+              "min_fps": 0.0,
+              "peak_cpu_process_percent": 0.0,
+              "peak_ram_process_mb": 0.0,
+              "peak_vram_mb": 0.0,
+              "sample_count": 0,
+              "vram_available": false,
+              "worst_hitch_ms": 0.0
+            }
+          },
+          {
+            "frame_share_percent": 50.0,
+            "index": 3,
+            "stats": {
+              "avg_cpu_process_percent": 25.5,
+              "avg_cpu_system_percent": 12.75,
+              "avg_fps": 80.0,
+              "avg_ram_process_mb": 2048.5,
+              "avg_vram_mb": 4096.5,
+              "duration_s": 0.0,
+              "frame_ms_p50": 12.5,
+              "frame_ms_p95": 12.5,
+              "frame_ms_p99": 12.5,
+              "hitch_count": 1,
+              "hitch_total_extra_ms": 45.5,
+              "low_0_1pct_fps": 80.0,
+              "low_1pct_fps": 80.0,
+              "max_fps": 80.0,
+              "min_fps": 80.0,
+              "peak_cpu_process_percent": 25.5,
+              "peak_ram_process_mb": 2048.5,
+              "peak_vram_mb": 4096.5,
+              "sample_count": 1,
+              "vram_available": true,
+              "worst_hitch_ms": 87.5
+            }
+          }
         ]
       },
       "name": "run-detail"
