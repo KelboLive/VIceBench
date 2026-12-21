@@ -6,10 +6,18 @@ name: Repo meta check
 # deleted screenshots, docs, plugin folders, or source paths). Both are checked
 # by tools/check-repo-description.mjs.
 #
+# The workflow-lint job below lints the workflow files themselves: four narrow
+# dependency-free Node checkers (see tools/README.md's "Workflow lint" section)
+# that each pin one GitHub-Actions bug class that has actually recurred in this
+# repo — a path filter missing an invoked script, an `if:` that replaces the
+# skip-after-failure default, rust-cache's invalid `workdir:` input, and a
+# vendor-sync trigger that stops covering the sync tooling it guards. They run
+# on every push, so a workflow edit can't land without them.
+#
 # The push trigger has NO path filter on purpose: the description can drift
 # with no repo change at all, so every push to main re-checks it. PRs only
 # trigger on changes to the checked files (the README, the canonical text, the
-# script, this workflow), and the weekly cron — same slot as vendor-sync —
+# scripts, any workflow file), and the weekly cron — same slot as vendor-sync —
 # catches drift that happens purely on github.com between pushes.
 
 on:
@@ -20,7 +28,13 @@ on:
       - "README.md"
       - "tools/repo-description.txt"
       - "tools/check-repo-description.mjs"
-      - ".github/workflows/repo-meta.yml"
+      - "tools/check-workflow-path-filters.mjs"
+      - "tools/check-workflow-path-filters.test.mjs"
+      - "tools/check-workflow-gating.mjs"
+      - "tools/check-workflow-rust-cache.mjs"
+      - "tools/check-vendor-sync-trigger.mjs"
+      - "tools/workflow-yaml-lite.mjs"
+      - ".github/workflows/**"
   schedule:
     - cron: '0 12 * * 1' # Mondays at 12:00 UTC
   workflow_dispatch:
@@ -48,3 +62,34 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/check-repo-description.mjs
+
+  workflow-lint:
+    # The four checkers below are dependency-free Node scripts (same setup as
+    # the job above) — each pins one recurring GitHub-Actions bug class in this
+    # repo's own workflows; see each script's header for the bug it catches.
+    # The path-filter checker's own regression test runs first, so a regression
+    # in the checker fails the gate instead of silently passing bad workflows.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ViceBench
+        uses: actions/checkout@v4
+
+      - name: Set up Node (scripts use only Node built-ins, no deps)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Regression-test the path-filter checker itself
+        run: node tools/check-workflow-path-filters.test.mjs
+
+      - name: Path filters list every invoked tools script
+        run: node tools/check-workflow-path-filters.mjs
+
+      - name: Step if-conditions keep the skip-after-failure default
+        run: node tools/check-workflow-gating.mjs
+
+      - name: rust-cache steps use workspaces, not workdir
+        run: node tools/check-workflow-rust-cache.mjs
+
+      - name: vendor-sync trigger covers the sync tooling it guards
+        run: node tools/check-vendor-sync-trigger.mjs

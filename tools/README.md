@@ -5,11 +5,12 @@ tooling for the vendored settings registries (on-demand drift check, automated
 re-sync, weekly CI), the app version (one-command bump across all six version
 spots), the generated frontend API (scrape the Rust command surface, emit the
 invoke wrappers + wire types), the repo's public face (About-description sync
-+ README reference check, every-push CI), a dependency-free smoke test that
-launches the built app and checks it stays alive and opens its window, and a
-rehearsal harness that exercises the whole benchmark pipeline against a stub
-layer when the game isn't installed. A clean clone can produce identical
-assets without any temp-dir leftovers.
++ README reference check, every-push CI), the workflow files themselves (four
+narrow lint checkers riding the same every-push CI), a dependency-free smoke
+test that launches the built app and checks it stays alive and opens its
+window, and a rehearsal harness that exercises the whole benchmark pipeline
+against a stub layer when the game isn't installed. A clean clone can produce
+identical assets without any temp-dir leftovers.
 
 ## Prerequisites
 
@@ -248,7 +249,48 @@ CI: `.github/workflows/repo-meta.yml` runs it on **every push to main** (no
 path filter — the description can drift with no repo change at all), on PRs
 touching the checked files, and weekly (Mondays 12:00 UTC, same slot as
 vendor-sync). When it goes red: fix the canonical file or the README, run
-`--fix` if the description drifted, and commit.
+`--fix` if the description drifted, and commit. The same workflow's
+`workflow-lint` job runs the four workflow checkers documented in the next
+section.
+
+## Workflow lint
+
+Four narrow, dependency-free checkers lint the workflow files themselves. Each
+pins one GitHub-Actions bug class that has actually recurred in this repo, and
+each is a regex/indentation scan — not a general YAML or Actions-expression
+engine (see each script's header for the exact bug it catches):
+
+- `check-workflow-path-filters.mjs` — a workflow that gates on `paths:` but
+  invokes a `tools/*.mjs` script it doesn't list there silently skips
+  re-running when that script changes. Its own regression test,
+  `check-workflow-path-filters.test.mjs`, pins the checker's behavior.
+- `check-workflow-gating.mjs` — a step whose `if:` names `github.event_name`
+  but never calls `success()`/`failure()`/`always()` replaces GitHub's
+  implicit "skip after a prior step failed" default and runs anyway.
+- `check-workflow-rust-cache.mjs` — a `Swatinem/rust-cache@v2` step using the
+  invalid `workdir:` input gets zero Rust caching, silently.
+- `check-vendor-sync-trigger.mjs` — vendor-sync.yml's push/PR trigger must
+  cover the sync tooling it guards, so a tooling regression is caught on the
+  PR that introduced it instead of at the next Monday cron.
+
+The path-filter and vendor-sync-trigger checkers share
+`workflow-yaml-lite.mjs`'s `pathsUnder()` extractor. Run them all from a clean
+clone (plain Node, no `npm install`):
+
+```powershell
+node tools/check-workflow-path-filters.test.mjs
+node tools/check-workflow-path-filters.mjs
+node tools/check-workflow-gating.mjs
+node tools/check-workflow-rust-cache.mjs
+node tools/check-vendor-sync-trigger.mjs
+```
+
+Exit codes: `0` clean, `1` a violation found. `check-workflow-gating.mjs` also
+exits `2` on a multi-line `if:` — a shape it doesn't support, so it fails
+loudly rather than silently skipping it — and `check-vendor-sync-trigger.mjs`
+exits `2` if vendor-sync.yml is missing. CI: the `workflow-lint` job in
+`.github/workflows/repo-meta.yml` runs all five on every push to main, on PRs
+touching a workflow file or the checkers, and weekly (Mondays 12:00 UTC).
 
 ## App smoke test
 
