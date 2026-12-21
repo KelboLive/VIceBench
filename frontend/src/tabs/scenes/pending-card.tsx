@@ -1,11 +1,12 @@
 /**
  * The "Pending scene" card: a freshly recorded scene that isn't saved yet.
  * Name/category/checkpoint/requires drafts (which ride along with the bundled
- * Save), the collapsible "Advanced setup" group with the capture buttons and
- * the scene-state fields (position readout, vehicle/weapon name resolution,
- * weather toggles), and the Save/Discard/Preview action row. Split out of
- * `Scenes.tsx` so the tab file owns the draft state and the card owns its own
- * layout; pure presentational, every action arrives as a callback prop.
+ * Save), the surfaced "Starting state" row (capture buttons + what got
+ * captured), the collapsible "Advanced setup" group holding Requires and the
+ * detailed scene-state editing (vehicle/weapon name resolution, weather
+ * toggles), and the Save/Discard/Preview action row. Split out of `Scenes.tsx`
+ * so the tab file owns the draft state and the card owns its own layout; pure
+ * presentational, every action arrives as a callback prop.
  *
  * The drafts are bundled into two cohesive prop groups — `saveDrafts` (the
  * four text fields the bundled Save carries) and `stateDrafts` (the
@@ -99,13 +100,20 @@ export function PendingCard(props: {
             </Pill>
           </span>
         )}
-        {pending.waypoint_count > 0 && (
+        {!props.isFreecam && pending.waypoint_count > 0 && (
           <span className="ml-8">
             <Pill
               tone="accent"
-              title={`${pending.waypoint_count} world-space positions were sampled along this route while you recorded — a scout route. Replay still uses the timed input; the waypoints describe the path it traced.`}
+              title={`${pending.waypoint_count} world-space positions were sampled along this route while you recorded, so it can be driven as well as previewed. Replay still uses the timed input; the waypoints describe the path it traced.`}
             >
-              Scouted · {pending.waypoint_count} waypoints
+              Drivable route · {pending.waypoint_count} waypoints
+            </Pill>
+          </span>
+        )}
+        {!props.isFreecam && pending.waypoint_count === 0 && (
+          <span className="ml-8">
+            <Pill title="No route positions were sampled while recording, so there's nothing to drive — this scene can only be previewed.">
+              Walkthrough only
             </Pill>
           </span>
         )}
@@ -195,6 +203,115 @@ export function PendingCard(props: {
         </div>
       )}
 
+      {/* Surfaced out of the collapsed "Advanced setup" group: capturing the
+          start state is the step people miss, so the capture buttons and a
+          readout of what got captured stay visible without expanding anything.
+          The detailed editing (vehicle/weapon names, weather) stays in Advanced. */}
+      <div className="mt-12">
+        <div className="muted" style={{ fontSize: 11.5 }}>Starting state</div>
+        <p className="desc" style={{ margin: '5px 0 0' }}>
+          Capture what you just set up so this scene applies it automatically next
+          run, instead of needing it redone by hand every time. The starting
+          position is captured automatically while you record.
+        </p>
+      </div>
+
+      <div className="row" style={{ marginTop: 8, gap: 8 }}>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy || !hasVicehook || !hasKerosene}
+          title={
+            hasVicehook && hasKerosene
+              ? 'Capture position, weapon, and vehicle in one click — stand where the scene should start, equip its weapon, spawn its vehicle, then click this.'
+              : undefined
+          }
+          onClick={props.onCaptureAll}
+        >
+          Capture All
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy || !hasVicehook}
+          title={hasVicehook ? 'Stand where this scene should start, then click this.' : undefined}
+          onClick={props.onCapturePosition}
+        >
+          Capture Position
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy || !hasVicehook}
+          title={hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined}
+          onClick={props.onCaptureWeapon}
+        >
+          Capture Weapon
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy || !hasKerosene}
+          title={
+            hasKerosene
+              ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
+              : undefined
+          }
+          onClick={props.onCaptureVehicle}
+        >
+          Capture Vehicle
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy || sceneState === null}
+          title="Clears everything captured here for this scene."
+          onClick={props.onClearState}
+        >
+          Clear
+        </button>
+      </div>
+
+      {/* Visible prompts replace the old tooltip-only hints: a disabled
+          button with a hover-only reason is a dead end — the prompt sits
+          next to the buttons and deep-links to the exact row to fill. */}
+      {!hasVicehook && (
+        <p className="meta-fine mt-8">
+          Capture Position and Capture Weapon need the ViceBenchNatives plugin dir —{' '}
+          <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
+            set it in App settings
+          </SettingsLink>
+          .
+        </p>
+      )}
+      {!hasKerosene && (
+        <p className="meta-fine mt-8">
+          Capture Vehicle needs a Kerosene addon dir —{' '}
+          <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.kerosene}>
+            set it in App settings
+          </SettingsLink>
+          .
+        </p>
+      )}
+
+      {sceneState !== null && (
+        <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
+          {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
+          {(sceneState.weapon_hash !== null || sceneState.weapon_name !== null) &&
+            `  •  weapon ${
+              sceneState.weapon_hash !== null
+                ? `${sceneState.weapon_name !== null ? `${sceneState.weapon_name} ` : ''}0x${sceneState.weapon_hash.toString(16)}`
+                : sceneState.weapon_name
+            }`}
+          {(sceneState.vehicle_model_key !== null || sceneState.vehicle_name !== null) &&
+            `  •  vehicle ${
+              sceneState.vehicle_model_key !== null
+                ? `${sceneState.vehicle_name !== null ? `${sceneState.vehicle_name} ` : ''}${vehicleKeyHex(sceneState.vehicle_model_key)}`
+                : sceneState.vehicle_name
+            }`}
+        </div>
+      )}
+
       <div
         className={props.advancedOpen ? 'group-card' : 'group-card collapsed'}
         style={{
@@ -249,109 +366,8 @@ export function PendingCard(props: {
             />
           </label>
 
-          <div className="mt-12">
-            <div className="muted" style={{ fontSize: 11.5 }}>Starting state</div>
-            <p className="desc" style={{ margin: '5px 0 0' }}>
-              Capture what you just set up so this scene applies it automatically next
-              run, instead of needing it redone by hand every time.
-            </p>
-          </div>
-
-          <div className="row" style={{ marginTop: 8, gap: 8 }}>
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={busy || !hasVicehook || !hasKerosene}
-              title={
-                hasVicehook && hasKerosene
-                  ? 'Capture position, weapon, and vehicle in one click — stand where the scene should start, equip its weapon, spawn its vehicle, then click this.'
-                  : undefined
-              }
-              onClick={props.onCaptureAll}
-            >
-              Capture All
-            </button>
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={busy || !hasVicehook}
-              title={hasVicehook ? 'Stand where this scene should start, then click this.' : undefined}
-              onClick={props.onCapturePosition}
-            >
-              Capture Position
-            </button>
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={busy || !hasVicehook}
-              title={hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined}
-              onClick={props.onCaptureWeapon}
-            >
-              Capture Weapon
-            </button>
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={busy || !hasKerosene}
-              title={
-                hasKerosene
-                  ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
-                  : undefined
-              }
-              onClick={props.onCaptureVehicle}
-            >
-              Capture Vehicle
-            </button>
-            <button
-              type="button"
-              className="btn small ghost"
-              disabled={busy || sceneState === null}
-              title="Clears everything captured here for this scene."
-              onClick={props.onClearState}
-            >
-              Clear
-            </button>
-          </div>
-
-          {/* Visible prompts replace the old tooltip-only hints: a disabled
-              button with a hover-only reason is a dead end — the prompt sits
-              next to the buttons and deep-links to the exact row to fill. */}
-          {!hasVicehook && (
-            <p className="meta-fine mt-8">
-              Capture Position and Capture Weapon need the ViceBenchNatives plugin dir —{' '}
-              <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
-                set it in App settings
-              </SettingsLink>
-              .
-            </p>
-          )}
-          {!hasKerosene && (
-            <p className="meta-fine mt-8">
-              Capture Vehicle needs a Kerosene addon dir —{' '}
-              <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.kerosene}>
-                set it in App settings
-              </SettingsLink>
-              .
-            </p>
-          )}
-
           {sceneState !== null && (
             <>
-              <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
-                {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
-                {(sceneState.weapon_hash !== null || sceneState.weapon_name !== null) &&
-                  `  •  weapon ${
-                    sceneState.weapon_hash !== null
-                      ? `${sceneState.weapon_name !== null ? `${sceneState.weapon_name} ` : ''}0x${sceneState.weapon_hash.toString(16)}`
-                      : sceneState.weapon_name
-                  }`}
-                {(sceneState.vehicle_model_key !== null || sceneState.vehicle_name !== null) &&
-                  `  •  vehicle ${
-                    sceneState.vehicle_model_key !== null
-                      ? `${sceneState.vehicle_name !== null ? `${sceneState.vehicle_name} ` : ''}${vehicleKeyHex(sceneState.vehicle_model_key)}`
-                      : sceneState.vehicle_name
-                  }`}
-              </div>
               <div className="row" style={{ marginTop: 10, gap: 8 }}>
                 <label className="field">
                   Vehicle name

@@ -156,7 +156,11 @@ impl App {
                     max_gap_ms: (self.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
                     speed_scale: 1.0,
                 };
-                let macro_ = input_macro::compile(&macro_, &opts);
+                let mut macro_ = input_macro::compile(&macro_, &opts);
+                // Auto-stamp the starting position from the position sampler's
+                // first waypoint — same as the button path (see `stop_recording_inner`),
+                // a no-op when no plugin dir is set.
+                macro_.stamp_starting_position();
                 self.pending_macro = Some(macro_);
                 self.apply_selected_template();
                 self.notify(

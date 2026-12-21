@@ -1,5 +1,7 @@
-//! Scout-mode position sampler: buffers world-space waypoints while a
-//! recording runs, polled from the companion plugin's `get_position`.
+//! Position sampler: buffers world-space waypoints while a recording runs,
+//! polled from the companion plugin's `get_position`. (The sampler starts
+//! automatically on every recording once a plugin dir is set — there is no
+//! separate "scout mode" to switch on.)
 //!
 //! Waypoints are pure metadata on the pure-input path — replay uses the timed
 //! events, never these — so they feed the route's shape (fingerprint, map
@@ -146,6 +148,30 @@ impl PositionSampler {
         self.generation.fetch_add(1, Ordering::AcqRel);
         *self.started.lock().unwrap_or_else(|e| e.into_inner()) = None;
         std::mem::take(&mut *self.samples.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Test-only seam: buffers one waypoint as if the plugin had answered with
+    /// this position, so tests can exercise the stop path's starting-position
+    /// auto-stamp without a live plugin. Stamps `t_ms` from the current run's
+    /// start, exactly like the sampling loop does.
+    #[cfg(test)]
+    pub(crate) fn push_sample_for_test(&self, x: f32, y: f32, z: f32, heading: f32) {
+        let t_ms = self
+            .started
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(|s| s.elapsed().as_millis() as u64)
+            .unwrap_or(0);
+        self.samples
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Waypoint {
+                t_ms,
+                x,
+                y,
+                z,
+                heading,
+            });
     }
 }
 

@@ -421,7 +421,12 @@ pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> 
             max_gap_ms: (a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
             speed_scale: 1.0,
         };
-        let macro_ = compile(&macro_, &opts);
+        let mut macro_ = compile(&macro_, &opts);
+        // Auto-stamp the starting position from the position sampler's first
+        // waypoint, so the recording carries where the player began without a
+        // manual "Capture position" step (a no-op when no plugin dir is set, so
+        // the recording simply stays position-less).
+        macro_.stamp_starting_position();
         event_count = Some(macro_.events.len());
         a.pending_macro = Some(macro_);
         a.apply_selected_template();
@@ -871,7 +876,7 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
         if waypoints.is_empty() {
             a.notify(
                 format!(
-                    "Scene \"{name}\" has no scouted waypoints — record it in scout mode (or install a route pack) before driving it."
+                    "Scene \"{name}\" has no scouted waypoints — record it with the position plugin enabled (or install a route pack) before driving it."
                 ),
                 MessageKind::Warn,
             );

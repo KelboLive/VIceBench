@@ -192,7 +192,7 @@ impl CreatorSettings {
     }
 }
 
-/// A world-space position sampled during a scout recording: where the player
+/// A world-space position sampled during a recording: where the player
 /// actually was, and when. Purely metadata on the pure-input path — the replay
 /// uses the timed [`Macro::events`], never these — so they feed the route's
 /// shape (fingerprint, map visualization) and let a future closed-loop drive
@@ -317,11 +317,13 @@ pub struct Macro {
     /// `content_hash` (it's metadata about intent, not about the input).
     #[serde(default, skip_serializing_if = "is_false")]
     pub reference: bool,
-    /// World-space positions sampled during a scout recording (see [`Waypoint`]).
-    /// Empty for every scene recorded the ordinary way; scout mode fills these as
-    /// metadata about the route's shape. They don't change [`Self::content_hash`]
-    /// (which hashes only the timed events) — same rule as [`Self::scene_state`]:
-    /// they describe the route, not the input that gets replayed.
+    /// World-space positions sampled during a recording (see [`Waypoint`]).
+    /// Empty when the position plugin isn't installed — the sampler runs
+    /// automatically on every recording once the plugin dir is set, filling
+    /// these as metadata about the route's shape. They don't change
+    /// [`Self::content_hash`] (which hashes only the timed events) — same rule
+    /// as [`Self::scene_state`]: they describe the route, not the input that
+    /// gets replayed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waypoints: Vec<Waypoint>,
     /// The flythrough for a freecam scene: an ordered list of camera stops,
@@ -381,6 +383,32 @@ fn hash_opt_str(hasher: &mut blake3::Hasher, s: Option<&str>) {
 }
 
 impl Macro {
+    /// Stamps the recording's starting position from the position sampler's
+    /// first waypoint, so a fresh recording carries where the player actually began
+    /// without a manual "Capture position" step. Fills only the position
+    /// (x/y/z/heading) — weather, vehicle and weapon stay at their defaults —
+    /// and only when the macro has no start state yet and the sampler produced
+    /// at least one sample. A no-op otherwise: with no plugin dir there are no
+    /// waypoints, so the recording simply stays position-less, exactly as before.
+    /// Doesn't touch [`Self::content_hash`] (it hashes only the timed events);
+    /// it does change [`Self::scene_fingerprint`], which is why this runs only
+    /// at stop time on a freshly recorded macro, never on an existing scene.
+    pub fn stamp_starting_position(&mut self) {
+        if self.scene_state.is_some() {
+            return;
+        }
+        let Some(first) = self.waypoints.first() else {
+            return;
+        };
+        self.scene_state = Some(SceneState {
+            x: first.x,
+            y: first.y,
+            z: first.z,
+            heading: first.heading,
+            ..SceneState::default()
+        });
+    }
+
     /// A stable identity for *what this recording actually does*,
     /// independent of its name, category or metadata — two `.vmacro.json`
     /// files with the same events hash the same even if renamed; two
@@ -904,6 +932,71 @@ mod tests {
             ..Macro::default()
         };
         assert_eq!(without.content_hash(), with.content_hash());
+    }
+
+    /// Auto-stamping the starting position fills only the position from the
+    /// sampler's FIRST waypoint (the recording's start), leaving weather/vehicle/
+    /// weapon at their defaults.
+    #[test]
+    fn stamp_starting_position_fills_only_position_from_the_first_waypoint() {
+        let mut scene = Macro {
+            waypoints: vec![
+                Waypoint {
+                    t_ms: 0,
+                    x: 1.0,
+                    y: 2.0,
+                    z: 3.0,
+                    heading: 0.5,
+                },
+                Waypoint {
+                    t_ms: 250,
+                    x: 9.0,
+                    y: 8.0,
+                    z: 7.0,
+                    heading: 0.0,
+                },
+            ],
+            ..Macro::default()
+        };
+        scene.stamp_starting_position();
+        let state = scene
+            .scene_state
+            .expect("the first waypoint stamps a start state");
+        assert_eq!(state.x, 1.0);
+        assert_eq!(state.y, 2.0);
+        assert_eq!(state.z, 3.0);
+        assert_eq!(state.heading, 0.5);
+        // Only position is filled — the rest stay at their defaults.
+        assert_eq!(state.weather, "");
+        assert!(state.weapon_hash.is_none());
+        assert!(state.vehicle_model_key.is_none());
+        assert!(!state.invincible);
+    }
+
+    /// With no waypoints there's nothing to stamp, and an already-captured state
+    /// is never overwritten — the manual "Capture position" still wins.
+    #[test]
+    fn stamp_starting_position_is_a_noop_without_waypoints_or_over_existing_state() {
+        let mut plain = Macro::default();
+        plain.stamp_starting_position();
+        assert!(plain.scene_state.is_none());
+
+        let mut captured = Macro {
+            scene_state: Some(SceneState {
+                x: 7.0,
+                ..SceneState::default()
+            }),
+            waypoints: vec![Waypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                heading: 0.0,
+            }],
+            ..Macro::default()
+        };
+        captured.stamp_starting_position();
+        assert_eq!(captured.scene_state.expect("state kept").x, 7.0);
     }
 
     /// `scene_fingerprint` is the full comparability identity: the same scene
