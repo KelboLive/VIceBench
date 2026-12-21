@@ -207,6 +207,13 @@ pub struct SceneRow {
     /// the frontend only badges the route, and the full positions stay on the
     /// backend for the closed-loop drive (Phase 3b).
     pub waypoint_count: usize,
+    /// Whether this scene's captured state carries a vehicle that can only be
+    /// spawned through the Kerosene addon, and no addon folder is configured
+    /// (see [`crate::checkpoint::vehicle_needs_kerosene`]). `true` is the one
+    /// scene-setup dependency the app enforces, flagged upfront (Phase 2) so the
+    /// Scenes tab can warn before a run instead of letting the vehicle step fail
+    /// at checkpoint-apply time. The bare-plugin scene-state step is unaffected.
+    pub vehicle_needs_kerosene: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -418,6 +425,7 @@ fn snapshot(app: &App) -> AppState {
         })
         .collect();
 
+    let addon_dir = app.config.kerosene_addon_dir.as_deref();
     let scenes = app
         .scenes
         .iter()
@@ -435,6 +443,10 @@ fn snapshot(app: &App) -> AppState {
             layer: m.layer(),
             reference: m.reference,
             waypoint_count: m.waypoints.len(),
+            vehicle_needs_kerosene: m
+                .scene_state
+                .as_ref()
+                .is_some_and(|s| crate::checkpoint::vehicle_needs_kerosene(s, addon_dir)),
         })
         .collect();
 

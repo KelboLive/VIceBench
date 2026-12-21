@@ -464,6 +464,7 @@
               "z": 15.75
             },
             "starting_checkpoint": "Downtown apartment",
+            "vehicle_needs_kerosene": true,
             "waypoint_count": 0
           }
         ],
@@ -868,6 +869,7 @@
               "z": 15.75
             },
             "starting_checkpoint": "Downtown apartment",
+            "vehicle_needs_kerosene": true,
             "waypoint_count": 0
           }
         ],

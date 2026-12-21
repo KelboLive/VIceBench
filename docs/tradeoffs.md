@@ -172,3 +172,36 @@ time-of-day lighting or traffic-load differences through the matrix.
 `SceneState` grows those fields), widening the matrix axes is a small change —
 each suite entry carries its own conditions, so adding an axis is a generator
 change, not a rewiring.
+
+## No `SceneProvider` trait — one composition, flagged dependencies
+
+**What it is.** The port-agnostic plan's Phase 2 originally called for a
+`SceneProvider` interface with swappable implementations (Kerosene vs
+trainer-free). That trait was not built. Scene setup stays one fixed
+composition — `apply_checkpoint` runs the bare-plugin scene-state step
+(ViceBenchNatives: teleport/weather/weapon/invincible) first, then appends the
+Kerosene `spawn_vehicle` step — and the one setup dependency the app actually
+enforces (a scene's vehicle needs the Kerosene addon folder) is flagged on the
+scene row (`vehicle_needs_kerosene`) instead of abstracted behind a provider.
+
+**Why it is deliberate.** The premise didn't match the code: ViceBenchNatives
+is already the trainer-free path, and the Kerosene addon is complementary
+(vehicle capture/respawn only), not a second way to do position/weather/weapon.
+The two plugins are halves of one composition, composed in a fixed order —
+there is no seam where one provider replaces the other. A trait with a single
+implementation and no second caller is speculative generality: indirection with
+no payoff. Flagging the concrete dependency delivers the plan's actual goal —
+"a scene authored with Kerosene is clearly flagged when Kerosene is not
+available" — without the abstraction. Declared `requires_mods` stays
+informational on purpose: the app can't act on most of what an author declares
+(riot mode, unique variants), and enforcing the string would false-alarm.
+
+**What it costs.** A future second setup backend (a port's own mechanism, a
+detached freecam provider) has no plug-in point today — it would extend the
+checkpoint apply path directly. The seam is already visible, though: the
+plugin-step / vehicle-step split in `apply_checkpoint`, and the two config
+plugin dirs (`vicehook_plugin_dir`, `kerosene_addon_dir`).
+
+**When to revisit.** When a second setup backend appears, the trait earns its
+keep — adding it then is a refactor of two call sites, not a rewrite. The seam
+is documented in `docs/port-agnostic-phase2-design.md` (untracked).

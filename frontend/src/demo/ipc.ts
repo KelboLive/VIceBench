@@ -472,6 +472,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // The demo's pending recording carries whatever waypoint count the
         // fake sampler produced (0 unless a scout route was recorded).
         waypoint_count: demo.pending.waypoint_count,
+        // The demo's config always has the Kerosene addon folder set, so no
+        // saved demo scene is ever flagged for a missing vehicle dependency.
+        vehicle_needs_kerosene: false,
       });
       demo.pending = null;
       demo.recordingName = '';
@@ -1134,6 +1137,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           layer: RUNNER_INFO.auto,
           reference: false,
           waypoint_count: 0,
+          vehicle_needs_kerosene: false,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
       }
