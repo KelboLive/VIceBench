@@ -26,7 +26,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::runner::Runner;
+use crate::runner::LayerId;
 
 // ── Source config (mirrors tools/vendor-sources.mjs SOURCES) ─────────────
 
@@ -52,7 +52,7 @@ const SETTINGS_PATH: &str = "crates/larp-game/src/settings.rs";
 ///
 /// Sourced from the layer's [`crate::runner::LayerDescriptor`] — the single
 /// place a layer's registry provenance is spelled.
-pub fn source_for(runner: Runner) -> SourceConfig {
+pub fn source_for(runner: LayerId) -> SourceConfig {
     let d = runner.descriptor();
     SourceConfig {
         repo: d.registry_repo,
@@ -100,7 +100,7 @@ fn agent() -> ureq::Agent {
 /// Fetches one runner's upstream `settings.rs`, returning the URL it came
 /// from and the raw text. Status hints mirror `fetchUpstream` in
 /// `tools/vendor-sources.mjs` (404: slug/path/ref; 403/451: host refusing).
-pub fn fetch_upstream(runner: Runner) -> Result<(String, String)> {
+pub fn fetch_upstream(runner: LayerId) -> Result<(String, String)> {
     let url = raw_url(&source_for(runner));
     let mut response = match agent().get(&url).header("User-Agent", USER_AGENT).call() {
         Ok(r) => r,
@@ -1406,7 +1406,7 @@ pub fn set_overrides(store: OverrideStore) {
 /// disk. Returns the new store so the caller can swap it in with
 /// [`set_overrides`]. The disk write is real I/O — the caller runs this off
 /// the lock (same discipline as the ini/config saves).
-pub fn persist_override(runner: Runner, check: PendingCheck) -> Result<OverrideStore> {
+pub fn persist_override(runner: LayerId, check: PendingCheck) -> Result<OverrideStore> {
     let mut store = overrides();
     store.insert(
         runner_id(runner).to_string(),
@@ -1425,36 +1425,35 @@ pub fn persist_override(runner: Runner, check: PendingCheck) -> Result<OverrideS
 /// disk on first access (a failed load yields `None` — the vendored
 /// registries stay in effect). [`crate::settings_ini`] dispatches to this
 /// instead of the vendored snapshot.
-pub fn override_for(runner: Runner) -> Option<Arc<RunnerOverride>> {
+pub fn override_for(runner: LayerId) -> Option<Arc<RunnerOverride>> {
     let store = overrides();
     store.get(runner_id(runner)).cloned()
 }
 
 /// Caches one runner's check result.
-pub fn cache_pending_check(runner: Runner, check: PendingCheck) {
+pub fn cache_pending_check(runner: LayerId, check: PendingCheck) {
     let mut guard = lock_pending();
     guard.insert(runner_id(runner).to_string(), check);
 }
 
 /// Takes one runner's cached check result (apply consumes it).
-pub fn take_pending_check(runner: Runner) -> Option<PendingCheck> {
+pub fn take_pending_check(runner: LayerId) -> Option<PendingCheck> {
     let mut guard = lock_pending();
     guard.remove(&runner_id(runner).to_string())
 }
 
 /// Whether a check is pending for one runner (apply requires it).
-pub fn has_pending_check(runner: Runner) -> bool {
+pub fn has_pending_check(runner: LayerId) -> bool {
     lock_pending().contains_key(&runner_id(runner).to_string())
 }
 
-// ── Runner serde id ──────────────────────────────────────────────────────
+// ── LayerId serde id ──────────────────────────────────────────────────────
 
 /// The runner's serde id ("vodka"/"larpmorebetter"/"larpcity") — the key
-/// shape the persisted override map uses. `Runner` derives Serialize with
-/// `rename_all = "lowercase"`, so this mirrors what serde emits; pinned
-/// against the real serde output by
-/// `runner::tests::descriptor_ids_match_the_serde_wire_tokens`.
-fn runner_id(runner: Runner) -> &'static str {
+/// shape the persisted override map uses. `LayerId` serializes as this bare
+/// id string, so this mirrors what serde emits; pinned against the real
+/// serde output by `runner::tests::descriptor_ids_match_the_serde_wire_tokens`.
+fn runner_id(runner: LayerId) -> &'static str {
     runner.descriptor().id
 }
 
@@ -1462,14 +1461,11 @@ fn runner_id(runner: Runner) -> &'static str {
 
 /// Parses the vendored registry for one runner, for the diff baseline and
 /// the parser's equivalence tests. The vendored files already carry
-/// scrubbed text, so they are parsed WITHOUT re-scrubbing.
-pub fn vendored_registry(runner: Runner) -> Result<ParsedRegistry> {
-    let text = match runner {
-        Runner::Vodka => include_str!("vendor/settings_registry.rs"),
-        Runner::LarpMoreBetter => include_str!("vendor/larp_more_better_settings_registry.rs"),
-        Runner::LarpCity => include_str!("vendor/larp_settings_registry.rs"),
-    };
-    parse_settings(text)
+/// scrubbed text, so they are parsed WITHOUT re-scrubbing. The text itself
+/// is the descriptor's own [`crate::runner::LayerDescriptor::settings_source`]
+/// — a lookup, not a match, so a new layer needs only a new descriptor.
+pub fn vendored_registry(runner: LayerId) -> Result<ParsedRegistry> {
+    parse_settings(runner.descriptor().settings_source)
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────
@@ -1513,7 +1509,7 @@ mod tests {
 
     #[test]
     fn parser_matches_the_vendored_vodka_registry() {
-        let parsed = vendored_registry(Runner::Vodka).expect("the vendored vodka file must parse");
+        let parsed = vendored_registry(LayerId::VODKA).expect("the vendored vodka file must parse");
         let vendored = vodka::SETTINGS;
         assert_eq!(parsed.settings.len(), vendored.len(), "setting count");
         assert!(parsed.renamed_keys.is_empty(), "vodka has no renamed keys");
@@ -1558,7 +1554,7 @@ mod tests {
     #[test]
     fn parser_matches_the_vendored_larp_registry() {
         let parsed =
-            vendored_registry(Runner::LarpCity).expect("the vendored larp file must parse");
+            vendored_registry(LayerId::LARP_CITY).expect("the vendored larp file must parse");
         let vendored = larp::SETTINGS;
         assert_eq!(parsed.settings.len(), vendored.len(), "setting count");
         for (v, p) in vendored.iter().zip(&parsed.settings) {
@@ -1618,7 +1614,7 @@ mod tests {
     #[test]
     fn parser_matches_the_vendored_lmb_registry() {
         let parsed =
-            vendored_registry(Runner::LarpMoreBetter).expect("the vendored lmb file must parse");
+            vendored_registry(LayerId::LARP_MORE_BETTER).expect("the vendored lmb file must parse");
         let vendored = lmb::SETTINGS;
         assert_eq!(parsed.settings.len(), vendored.len(), "setting count");
         assert!(parsed.renamed_keys.is_empty(), "lmb has no renamed keys");
@@ -1672,7 +1668,7 @@ mod tests {
         // VODKA's first_person_fov uses an inline `numbers![70, …, 120]`;
         // the text is stringify!'d ("70", never "70.0") and the value is
         // the integer as f64.
-        let parsed = vendored_registry(Runner::Vodka).unwrap();
+        let parsed = vendored_registry(LayerId::VODKA).unwrap();
         let fov = parsed
             .settings
             .iter()
@@ -1839,7 +1835,7 @@ mod tests {
 
     #[test]
     fn diff_of_identical_registries_is_empty() {
-        let parsed = vendored_registry(Runner::Vodka).unwrap();
+        let parsed = vendored_registry(LayerId::VODKA).unwrap();
         let diff = diff_registries(&parsed, &parsed);
         assert!(diff.is_empty());
     }

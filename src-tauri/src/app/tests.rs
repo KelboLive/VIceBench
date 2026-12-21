@@ -255,7 +255,7 @@ fn settle_complete_start_is_a_noop_when_the_gate_isnt_armed() {
 // ── Creator-settings relaunch lifecycle ───────────────────────────────
 
 /// A scene carrying the creator's captured picture for `runner`.
-fn creator_scene(runner: Runner, values: &[(&str, &str)]) -> crate::input_macro::Macro {
+fn creator_scene(runner: LayerId, values: &[(&str, &str)]) -> crate::input_macro::Macro {
     crate::input_macro::Macro {
         name: "Creator Scene".to_string(),
         creator_settings: Some(crate::input_macro::CreatorSettings {
@@ -300,10 +300,10 @@ fn creator_run_carries_the_full_relaunch_lifecycle() {
     std::fs::write(&ini, "hdr=off\r\nframe_rate=30\r\n").unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::Vodka);
-    app.config.set_root(Runner::Vodka, root.clone());
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root.clone());
     app.config.settings_ini_override = Some(ini.clone());
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on"), ("frame_rate", "60")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on"), ("frame_rate", "60")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
 
@@ -374,9 +374,9 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     std::fs::write(title.join("saves").join("slot1.bin"), "save").unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::LarpMoreBetter);
-    app.config.set_root(Runner::LarpMoreBetter, root.clone());
-    let scene = creator_scene(Runner::LarpMoreBetter, &[("hdr", "on")]);
+    app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+    app.config.set_root(LayerId::LARP_MORE_BETTER, root.clone());
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
 
@@ -488,9 +488,9 @@ fn relaunch_releases_the_lock_during_the_data_root_copy() {
     }
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::LarpMoreBetter);
-    app.config.set_root(Runner::LarpMoreBetter, root.clone());
-    let scene = creator_scene(Runner::LarpMoreBetter, &[("hdr", "on")]);
+    app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+    app.config.set_root(LayerId::LARP_MORE_BETTER, root.clone());
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
     // Arms WaitGameClose — cheap, no I/O (the game isn't attached, so the
@@ -572,15 +572,15 @@ fn a_scene_dictates_its_layer_and_relaunches_it() {
     std::fs::write(&ini, "hdr=off\r\n").unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::LarpCity);
-    app.config.set_root(Runner::LarpCity, larp_root);
+    app.config.runner = Some(LayerId::LARP_CITY);
+    app.config.set_root(LayerId::LARP_CITY, larp_root);
     // The scene layer's root is set explicitly (no auto-detect needed).
-    app.config.set_root(Runner::Vodka, vodka_root.clone());
+    app.config.set_root(LayerId::VODKA, vodka_root.clone());
     // The override keeps the settings path on one temp file for both layers.
     app.config.settings_ini_override = Some(ini.clone());
     // Recorded with VODKA's picture; LARPCity is in effect. No `created_on`
     // on this scene — the picture's layer is the fallback.
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
     // The layer in effect is running: the run waits for it to close.
@@ -610,8 +610,11 @@ fn a_scene_dictates_its_layer_and_relaunches_it() {
     assert_eq!(spawns.len(), 1);
     assert_eq!(spawns[0].program, vodka_root.join("larp-launcher.exe"));
     assert_eq!(spawns[0].args, ["--play"]);
-    assert_eq!(app.monitor.exe_name(), Runner::Vodka.default_target_exe());
-    assert_eq!(app.monitor.caption_marker(), Runner::Vodka.caption_marker());
+    assert_eq!(app.monitor.exe_name(), LayerId::VODKA.default_target_exe());
+    assert_eq!(
+        app.monitor.caption_marker(),
+        LayerId::VODKA.caption_marker()
+    );
 
     // The relaunched game attaches: the run starts with the creator's
     // picture, on the scene's layer.
@@ -619,7 +622,7 @@ fn a_scene_dictates_its_layer_and_relaunches_it() {
     app.poll_creator_relaunch();
     let run = app.active_run.as_ref().unwrap();
     assert!(run.ran_with_creator_settings);
-    assert_eq!(run.runner, Some(Runner::Vodka));
+    assert_eq!(run.runner, Some(LayerId::VODKA));
 
     // The game exits: the layer in effect is restored — settings and watcher.
     app.monitor.set_attached_for_test(false);
@@ -629,7 +632,7 @@ fn a_scene_dictates_its_layer_and_relaunches_it() {
     assert_eq!(app.monitor.exe_name(), app.config.target_exe);
     assert_eq!(
         app.monitor.caption_marker(),
-        Runner::LarpCity.caption_marker()
+        LayerId::LARP_CITY.caption_marker()
     );
 }
 
@@ -668,13 +671,13 @@ fn a_cross_layer_picture_lands_in_the_scene_layers_own_settings() {
         .join(crate::runner::contracts::SETTINGS_INI);
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::LarpCity);
-    app.config.set_root(Runner::LarpCity, larp_root);
+    app.config.runner = Some(LayerId::LARP_CITY);
+    app.config.set_root(LayerId::LARP_CITY, larp_root);
     // The scene layer's root is set explicitly (no auto-detect needed).
-    app.config.set_root(Runner::Vodka, vodka_root.clone());
+    app.config.set_root(LayerId::VODKA, vodka_root.clone());
     // Recorded with VODKA's picture; LARPCity is in effect. No `created_on`
     // on this scene — the picture's layer is the fallback.
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
     // The layer in effect is running: the run waits for it to close.
@@ -713,7 +716,7 @@ fn a_cross_layer_picture_lands_in_the_scene_layers_own_settings() {
     app.poll_creator_relaunch();
     let run = app.active_run.as_ref().unwrap();
     assert!(run.ran_with_creator_settings);
-    assert_eq!(run.runner, Some(Runner::Vodka));
+    assert_eq!(run.runner, Some(LayerId::VODKA));
 
     // The game exits: VODKA's settings.ini is back to its pre-swap state
     // (it didn't exist before the swap, so it's removed), and the watcher
@@ -726,7 +729,7 @@ fn a_cross_layer_picture_lands_in_the_scene_layers_own_settings() {
     assert_eq!(app.monitor.exe_name(), app.config.target_exe);
     assert_eq!(
         app.monitor.caption_marker(),
-        Runner::LarpCity.caption_marker()
+        LayerId::LARP_CITY.caption_marker()
     );
 }
 
@@ -745,10 +748,10 @@ fn a_creator_run_is_refused_during_an_ab_session() {
     std::fs::write(&ini, "hdr=off\r\n").unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::Vodka);
-    app.config.set_root(Runner::Vodka, root);
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root);
     app.config.settings_ini_override = Some(ini.clone());
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene.clone())];
     app.selected_scene = Some(0);
 
@@ -811,16 +814,16 @@ fn start_benchmark_is_guarded_while_a_relaunch_is_in_flight() {
     std::fs::create_dir_all(&root).unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::Vodka);
-    app.config.set_root(Runner::Vodka, root.clone());
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root.clone());
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene.clone())];
     app.selected_scene = Some(0);
     // A relaunch already in flight: waiting for the game to close.
     let creator = scene.creator_settings.clone().unwrap();
     app.pending_creator_run = Some(PendingCreatorRun {
         scene,
-        runner: Runner::Vodka,
+        runner: LayerId::VODKA,
         root,
         creator: Some(creator),
         phase: CreatorRunPhase::WaitGameClose,
@@ -854,12 +857,16 @@ fn startup_recovery_is_deferred_while_the_game_is_live() {
     std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
     std::fs::write(&ini, "hdr=off\r\n").unwrap();
     // A swap marker in flight from a run that died before restoring.
-    settings_apply::begin_swap(Runner::LarpCity, &ini, &crate::settings_ini::Values::new())
-        .unwrap();
+    settings_apply::begin_swap(
+        LayerId::LARP_CITY,
+        &ini,
+        &crate::settings_ini::Values::new(),
+    )
+    .unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::LarpCity);
-    app.config.set_root(Runner::LarpCity, root);
+    app.config.runner = Some(LayerId::LARP_CITY);
+    app.config.set_root(LayerId::LARP_CITY, root);
 
     // Game still live: recovery is deferred, the marker stays in flight.
     app.monitor.set_attached_for_test(true);
@@ -888,11 +895,11 @@ fn cancel_suite_handles_each_relaunch_phase() {
 
     // WaitGameClose: nothing applied yet — the record is dropped.
     let mut app = epoch_app();
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     let creator = scene.creator_settings.clone().unwrap();
     app.pending_creator_run = Some(PendingCreatorRun {
         scene,
-        runner: Runner::Vodka,
+        runner: LayerId::VODKA,
         root: root.clone(),
         creator: Some(creator),
         phase: CreatorRunPhase::WaitGameClose,
@@ -907,11 +914,11 @@ fn cancel_suite_handles_each_relaunch_phase() {
     // WaitAttach: the relaunch already happened — keep the record (restore
     // on exit), but suppress the run start.
     let mut app = epoch_app();
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     let creator = scene.creator_settings.clone().unwrap();
     app.pending_creator_run = Some(PendingCreatorRun {
         scene,
-        runner: Runner::Vodka,
+        runner: LayerId::VODKA,
         root: root.clone(),
         creator: Some(creator),
         phase: CreatorRunPhase::WaitAttach,
@@ -940,10 +947,10 @@ fn cancel_relaunch_drops_a_wait_game_close_relaunch_and_unblocks_start() {
     std::fs::write(&ini, "hdr=off\r\n").unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::Vodka);
-    app.config.set_root(Runner::Vodka, root.clone());
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root.clone());
     app.config.settings_ini_override = Some(ini.clone());
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
 
@@ -986,10 +993,10 @@ fn cancel_relaunch_escapes_a_wait_attach_relaunch_that_never_attaches() {
     std::fs::write(&ini, "hdr=off\r\nframe_rate=30\r\n").unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::Vodka);
-    app.config.set_root(Runner::Vodka, root.clone());
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root.clone());
     app.config.settings_ini_override = Some(ini.clone());
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on"), ("frame_rate", "60")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on"), ("frame_rate", "60")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
 
@@ -1037,10 +1044,10 @@ fn cancel_relaunch_suppresses_the_start_when_a_cancelled_relaunch_still_attaches
     std::fs::write(&ini, "hdr=off\r\n").unwrap();
 
     let mut app = epoch_app();
-    app.config.runner = Some(Runner::Vodka);
-    app.config.set_root(Runner::Vodka, root.clone());
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root.clone());
     app.config.settings_ini_override = Some(ini.clone());
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
 
@@ -1085,11 +1092,11 @@ fn fail_suite_if_start_failed_keeps_the_suite_when_a_relaunch_is_pending() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_queue = ["Scene B".to_string()].into();
-    let scene = creator_scene(Runner::Vodka, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     let creator = scene.creator_settings.clone().unwrap();
     app.pending_creator_run = Some(PendingCreatorRun {
         scene,
-        runner: Runner::Vodka,
+        runner: LayerId::VODKA,
         root,
         creator: Some(creator),
         phase: CreatorRunPhase::WaitGameClose,
@@ -1513,7 +1520,7 @@ fn wire_scene_state() -> crate::input_macro::SceneState {
 /// captured_at) — the machine-specific paths are deliberately absent.
 fn wire_creator_settings() -> crate::input_macro::CreatorSettings {
     crate::input_macro::CreatorSettings {
-        runner: Runner::Vodka,
+        runner: LayerId::VODKA,
         values: {
             let mut v = std::collections::BTreeMap::new();
             v.insert("display_mode".to_string(), "1".to_string());
@@ -1542,7 +1549,7 @@ fn wire_scene_row() -> crate::commands::SceneRow {
         scene_state: Some(wire_scene_state()),
         creator_settings: Some(wire_creator_settings()),
         recorded_at: Some("2026-12-10T18:30:00+01:00".to_string()),
-        layer: Some(Runner::Vodka),
+        layer: Some(LayerId::VODKA),
         reference: false,
     }
 }
@@ -1566,7 +1573,7 @@ fn wire_template_row() -> crate::commands::TemplateRow {
 }
 
 fn wire_runner_options() -> Vec<crate::commands::RunnerOption> {
-    Runner::ALL
+    LayerId::ALL
         .iter()
         .map(|r| crate::commands::RunnerOption {
             id: *r,
@@ -1639,7 +1646,7 @@ fn wire_run_record(ab_tagged: bool) -> crate::run_record::RunRecord {
         scene_requires_mods: Vec::new(),
         scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
             .to_string(),
-        runner: Some(Runner::Vodka),
+        runner: Some(LayerId::VODKA),
         started_at: "2026-12-17T14:05:12+01:00".to_string(),
         duration_s: 120.0,
         frame_source: Some(crate::metrics::FrameSourceKind::PresentMon),
@@ -1880,15 +1887,15 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
     };
 
     let run_active_config = AppConfig {
-        runner: Some(Runner::Vodka),
+        runner: Some(LayerId::VODKA),
         ..AppConfig::default()
     };
     let run_active = crate::commands::AppState {
         config: run_active_config,
         hardware: wire_hardware(),
         runner: crate::commands::RunnerInfo {
-            pick: Some(Runner::Vodka),
-            auto: Some(Runner::Vodka),
+            pick: Some(LayerId::VODKA),
+            auto: Some(LayerId::VODKA),
             options: wire_runner_options(),
         },
         scenes: vec![wire_scene_row()],
@@ -1973,7 +1980,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         hardware: wire_hardware(),
         runner: crate::commands::RunnerInfo {
             pick: None,
-            auto: Some(Runner::LarpMoreBetter),
+            auto: Some(LayerId::LARP_MORE_BETTER),
             options: wire_runner_options(),
         },
         scenes: vec![wire_scene_row()],

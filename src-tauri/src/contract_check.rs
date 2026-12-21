@@ -24,7 +24,7 @@
 use serde::Serialize;
 
 use crate::app_config::AppConfig;
-use crate::runner::{Runner, contracts};
+use crate::runner::{LayerId, contracts};
 
 /// One probe of a contract against the install folder on disk.
 #[derive(Clone, Debug, Serialize)]
@@ -43,7 +43,7 @@ pub struct ContractCheckRow {
 #[derive(Clone, Debug, Serialize)]
 pub struct ContractCheckReport {
     /// The layer in effect, if one could be resolved.
-    pub runner: Option<Runner>,
+    pub runner: Option<LayerId>,
     /// The install folder checked, if known.
     pub root: Option<String>,
     /// One row per probe.
@@ -88,40 +88,40 @@ pub fn check(config: &AppConfig) -> ContractCheckReport {
 
 /// The probes for one layer's install folder: the folder marker, the launch
 /// entrypoint a run actually spawns, and where `settings.ini` resolves to.
-fn layer_rows(runner: Runner, root: &std::path::Path) -> Vec<ContractCheckRow> {
+fn layer_rows(runner: LayerId, root: &std::path::Path) -> Vec<ContractCheckRow> {
     let mut rows = vec![row(
         "Install folder marker",
         marker_description(runner),
         runner.has_root_marker(root),
         root.display().to_string(),
     )];
-    match runner {
-        Runner::Vodka => {
-            rows.push(path_row(
-                "Launcher config",
-                contracts::LAUNCHER_CONFIG_JSON,
-                &root.join(contracts::LAUNCHER_CONFIG_JSON),
-            ));
-            // The marker accepts either executable, but a run spawns
-            // `larp-launcher.exe` (see [`crate::launch::launch_command`]) —
-            // a folder carrying only `vodka.exe` passes the marker yet
-            // can't launch, so the launcher itself gets its own probe.
-            rows.push(path_row(
-                "Launcher executable",
-                contracts::VODKA_LAUNCHER_EXE,
-                &root.join(contracts::VODKA_LAUNCHER_EXE),
-            ));
-        }
-        Runner::LarpMoreBetter | Runner::LarpCity => {
-            rows.push(path_row(
-                "Launch script",
-                format!("{}/{}", contracts::BIN_DIR, contracts::LAUNCH_SCRIPT),
-                &root.join(contracts::BIN_DIR).join(contracts::LAUNCH_SCRIPT),
-            ));
-        }
+    let descriptor = runner.descriptor();
+    if descriptor.settings_layout == crate::runner::SettingsLayout::LauncherConfigJson {
+        rows.push(path_row(
+            "Launcher config",
+            contracts::LAUNCHER_CONFIG_JSON,
+            &root.join(contracts::LAUNCHER_CONFIG_JSON),
+        ));
+    }
+    if let Some(launcher) = descriptor.launch.launcher {
+        // The marker accepts either executable, but a run spawns
+        // `larp-launcher.exe` (see [`crate::launch::launch_command`]) — a
+        // folder carrying only `vodka.exe` passes the marker yet can't
+        // launch, so the launcher itself gets its own probe.
+        rows.push(path_row(
+            "Launcher executable",
+            launcher,
+            &root.join(launcher),
+        ));
+    } else if let Some(script) = descriptor.launch.script {
+        rows.push(path_row(
+            "Launch script",
+            script.join("/"),
+            &script.iter().fold(root.to_path_buf(), |p, seg| p.join(seg)),
+        ));
     }
     // Where settings.ini resolves — the layout contract the settings-apply
-    // machinery reads through [`Runner::resolve_settings_ini`]. A larp
+    // machinery reads through [`LayerId::resolve_settings_ini`]. A larp
     // layer always resolves (the placeholder title id means saving creates
     // the file), so "not created yet" is a detail, not a failure; VODKA
     // needs a readable `launcher-config.json` with a `dataDir`, and failing
@@ -151,31 +151,37 @@ fn layer_rows(runner: Runner, root: &std::path::Path) -> Vec<ContractCheckRow> {
     rows
 }
 
-/// The marker contract in words, spelled from the pinned constants so the
-/// description can't drift from what [`Runner::has_root_marker`] checks.
-fn marker_description(runner: Runner) -> String {
-    match runner {
-        Runner::Vodka => format!(
-            "{} + {} or {}",
-            contracts::LAUNCHER_CONFIG_JSON,
-            contracts::VODKA_EXE,
-            contracts::VODKA_LAUNCHER_EXE,
-        ),
-        Runner::LarpMoreBetter => format!(
-            "{}/{} + {}/{}",
-            contracts::BIN_DIR,
-            contracts::LARP_EXE,
-            contracts::BIN_DIR,
-            contracts::SETTINGS_TEMPLATE_INI,
-        ),
-        Runner::LarpCity => format!(
-            "{}/{} without {}/{}",
-            contracts::BIN_DIR,
-            contracts::LARP_EXE,
-            contracts::BIN_DIR,
-            contracts::SETTINGS_TEMPLATE_INI,
-        ),
+/// The marker contract in words, built generically from the descriptor's
+/// [`MarkerSpec`](crate::runner::MarkerSpec) — the same data
+/// [`LayerId::has_root_marker`] evaluates — so the description can neither
+/// drift from the check nor needs a new arm for a new layer.
+fn marker_description(runner: LayerId) -> String {
+    let path = |segments: &&[&str]| segments.join("/");
+    let marker = &runner.descriptor().marker;
+    let mut parts: Vec<String> = marker.required.iter().map(path).collect();
+    if !marker.any_of.is_empty() {
+        parts.push(
+            marker
+                .any_of
+                .iter()
+                .map(path)
+                .collect::<Vec<_>>()
+                .join(" or "),
+        );
     }
+    let mut description = parts.join(" + ");
+    if !marker.forbidden.is_empty() {
+        description = format!(
+            "{description} without {}",
+            marker
+                .forbidden
+                .iter()
+                .map(path)
+                .collect::<Vec<_>>()
+                .join(" or ")
+        );
+    }
+    description
 }
 
 fn row(
@@ -209,7 +215,7 @@ mod tests {
     use crate::runner::set_localappdata_for_test;
 
     /// A config with `runner` picked and its root pointed at `root`.
-    fn config_at(root: &std::path::Path, runner: Runner) -> AppConfig {
+    fn config_at(root: &std::path::Path, runner: LayerId) -> AppConfig {
         AppConfig {
             runner: Some(runner),
             ..Default::default()
@@ -235,8 +241,8 @@ mod tests {
     fn vodka_folder_passes_every_probe() {
         let dir = tempfile::tempdir().unwrap();
         make_vodka_root(dir.path());
-        let report = check(&config_at(dir.path(), Runner::Vodka));
-        assert_eq!(report.runner, Some(Runner::Vodka));
+        let report = check(&config_at(dir.path(), LayerId::VODKA));
+        assert_eq!(report.runner, Some(LayerId::VODKA));
         let expected_root = dir.path().display().to_string();
         assert_eq!(report.root.as_deref(), Some(expected_root.as_str()));
         assert!(report.all_ok, "rows: {:?}", report.rows);
@@ -249,7 +255,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         make_vodka_root(dir.path());
         fs::remove_file(dir.path().join(contracts::VODKA_LAUNCHER_EXE)).unwrap();
-        let report = check(&config_at(dir.path(), Runner::Vodka));
+        let report = check(&config_at(dir.path(), LayerId::VODKA));
         assert!(!report.all_ok);
         let failed: Vec<&str> = report
             .rows
@@ -267,7 +273,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(contracts::VODKA_EXE), b"").unwrap();
         fs::write(dir.path().join(contracts::VODKA_LAUNCHER_EXE), b"").unwrap();
-        let report = check(&config_at(dir.path(), Runner::Vodka));
+        let report = check(&config_at(dir.path(), LayerId::VODKA));
         assert!(!report.all_ok);
         let settings_row = report
             .rows
@@ -285,7 +291,7 @@ mod tests {
         fs::write(bin.join(contracts::LARP_EXE), b"").unwrap();
         fs::write(bin.join(contracts::SETTINGS_TEMPLATE_INI), b"").unwrap();
         fs::write(bin.join(contracts::LAUNCH_SCRIPT), b"").unwrap();
-        let report = check(&config_at(dir.path(), Runner::LarpMoreBetter));
+        let report = check(&config_at(dir.path(), LayerId::LARP_MORE_BETTER));
         assert!(report.all_ok, "rows: {:?}", report.rows);
         // The settings.ini row resolves to the placeholder title id and is
         // "not created yet" — a detail, not a failure.
@@ -309,7 +315,7 @@ mod tests {
         fs::write(bin.join(contracts::LARP_EXE), b"").unwrap();
         fs::write(bin.join(contracts::SETTINGS_TEMPLATE_INI), b"").unwrap();
         fs::write(bin.join(contracts::LAUNCH_SCRIPT), b"").unwrap();
-        let report = check(&config_at(dir.path(), Runner::LarpCity));
+        let report = check(&config_at(dir.path(), LayerId::LARP_CITY));
         assert!(!report.all_ok);
         let marker_row = report
             .rows

@@ -57,6 +57,16 @@ const EXPECTED_COMMAND_COUNT = 71;
 // the lib/api barrel).
 const EXTERNAL_TYPES = new Set(['FrameSourceKind', 'MessageKind', 'Runner', 'SceneState']);
 
+// Rust-side renames that haven't reached their frontend counterpart yet: the
+// Rust type on the left now carries the wire shape that used to belong to
+// the external type on the right, so it resolves to that external type's
+// name rather than failing as unknown. Port-agnostic Phase 1b split the
+// closed `Runner` enum (vendored/runner.rs) into a `LayerId` newtype on the
+// Rust side (Steps 2+3) ahead of the frontend's own widening (Step 4, its
+// own PR) — remove this entry once Step 4 lands and add the frontend's new
+// name to EXTERNAL_TYPES directly.
+const RENAMED_EXTERNAL_TYPES = { LayerId: 'Runner' };
+
 // Field-level narrowing: the frontend compares against these literals
 // (GameSettings.tsx), so the generated union must stay narrow — whether Rust
 // types the field as `&'static str` or `String`. Keyed "Type.field".
@@ -615,6 +625,11 @@ function resolveType(raw, ctx) {
 
   if (ctx.aliases.has(t)) return resolveType(ctx.aliases.get(t), ctx);
 
+  if (RENAMED_EXTERNAL_TYPES[t]) {
+    const name = RENAMED_EXTERNAL_TYPES[t];
+    ctx.externals.add(name);
+    return { ts: name, refs: [] };
+  }
   if (EXTERNAL_TYPES.has(t)) {
     ctx.externals.add(t);
     return { ts: t, refs: [] };

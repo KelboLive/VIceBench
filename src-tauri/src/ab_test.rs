@@ -681,7 +681,7 @@ mod tests {
     use crate::hardware::HardwareInfo;
     use crate::metrics::FrameSourceKind;
     use crate::run_record::Stats;
-    use crate::runner::Runner;
+    use crate::runner::LayerId;
 
     fn hardware() -> HardwareInfo {
         HardwareInfo {
@@ -711,7 +711,7 @@ mod tests {
             scene_starting_checkpoint: test.scene_starting_checkpoint.clone(),
             scene_requires_mods: Vec::new(),
             scene_macro_hash: test.scene_macro_hash.clone(),
-            runner: Some(Runner::Vodka),
+            runner: Some(LayerId::VODKA),
             started_at: "2026-12-17T12:00:00-05:00".to_string(),
             duration_s: 60.0,
             frame_source: Some(FrameSourceKind::PresentMon),

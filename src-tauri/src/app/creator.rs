@@ -158,9 +158,10 @@ impl App {
                     self.restore_watcher();
                 }
                 let detail = if pending.creator.is_some() {
-                    match pending.runner {
-                        Runner::LarpMoreBetter => "the temporary settings copy was removed.",
-                        Runner::Vodka | Runner::LarpCity => "your settings.ini was restored.",
+                    if pending.runner.descriptor().launch.data_root {
+                        "the temporary settings copy was removed."
+                    } else {
+                        "your settings.ini was restored."
                     }
                 } else {
                     "the layer in effect was restored."
@@ -361,7 +362,7 @@ impl App {
         }
         self.startup_swap_recovered = true;
         Some(
-            [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity]
+            LayerId::ALL
                 .into_iter()
                 .filter_map(|runner| {
                     self.settings_ini_for(runner)
@@ -404,14 +405,14 @@ impl App {
             .config
             .active_runner()
             .map(|r| r.caption_marker())
-            .unwrap_or(Runner::Vodka.caption_marker());
+            .unwrap_or(LayerId::VODKA.caption_marker());
         self.monitor.set_exe_name(self.config.target_exe.clone());
         self.monitor.set_caption_marker(marker);
     }
 
     /// The resolved `settings.ini` for `runner`, if its install root is set and
     /// the path resolves. Owned result so no borrow of `self` spans a notify.
-    fn settings_ini_for(&self, runner: Runner) -> Option<PathBuf> {
+    fn settings_ini_for(&self, runner: LayerId) -> Option<PathBuf> {
         let root = self.config.root_for(runner)?;
         runner.resolve_settings_ini(root)
     }

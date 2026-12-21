@@ -27,7 +27,7 @@ use crate::{
     input_macro::{CreatorSettings, Macro, SceneState},
     metrics::{FrameSourceKind, Hitch, Snapshot},
     run_record::RunRecord,
-    runner::Runner,
+    runner::LayerId,
     scene_templates::SCENE_TEMPLATES,
     settings_ini::{self, SettingView, Values, When},
     telemetry::{
@@ -154,15 +154,15 @@ pub struct AppState {
 #[derive(Clone, Serialize)]
 pub struct RunnerInfo {
     /// The manual pick, if any.
-    pub pick: Option<Runner>,
+    pub pick: Option<LayerId>,
     /// The layer in effect right now (pick, or auto-detect).
-    pub auto: Option<Runner>,
+    pub auto: Option<LayerId>,
     pub options: Vec<RunnerOption>,
 }
 
 #[derive(Clone, Serialize)]
 pub struct RunnerOption {
-    pub id: Runner,
+    pub id: LayerId,
     pub display_name: &'static str,
     pub blurb: &'static str,
 }
@@ -194,7 +194,7 @@ pub struct SceneRow {
     /// layer info — it runs against the layer in effect, as always. The Scenes
     /// tab renders it as a pill so the runner can see which layer Start will
     /// launch for the scene.
-    pub layer: Option<Runner>,
+    pub layer: Option<LayerId>,
     /// Whether this scene is one of the reference benchmark scenes (see
     /// [`crate::input_macro::Macro::reference`]) — the reference suite runs it
     /// regardless of its exact name. `true` for scenes saved from a template or
@@ -402,7 +402,7 @@ fn checkpoint_settle_remaining(app: &App) -> Option<f64> {
 }
 
 fn snapshot(app: &App) -> AppState {
-    let runner_options = Runner::ALL
+    let runner_options = LayerId::ALL
         .iter()
         .map(|r| RunnerOption {
             id: *r,

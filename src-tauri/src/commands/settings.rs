@@ -8,7 +8,7 @@ use crate::{
     app::MessageKind,
     app_config::AppConfig,
     hud_config::HudConfig,
-    runner::Runner,
+    runner::LayerId,
     settings_ini::{self, Values},
 };
 
@@ -286,7 +286,7 @@ pub fn clear_settings_pending(app: State<'_, SharedApp>) -> Result<AppState, Str
 
 pub(crate) fn set_runner_pick_inner(
     app: &SharedApp,
-    runner: Option<Runner>,
+    runner: Option<LayerId>,
 ) -> Result<AppState, String> {
     // Refusing mid-run returns an Err (not a warn + Ok) so the caller knows
     // the pick didn't apply — the frontend surfaces command-level errors as
@@ -375,7 +375,7 @@ pub(crate) fn set_runner_pick_inner(
 #[tauri::command]
 pub fn set_runner_pick(
     app: State<'_, SharedApp>,
-    runner: Option<Runner>,
+    runner: Option<LayerId>,
 ) -> Result<AppState, String> {
     set_runner_pick_inner(&app, runner)
 }
@@ -577,9 +577,9 @@ pub fn check_contracts(
 /// effect and says what VIceBench looked for (a running game process, or — for
 /// VODKA — its `launcher-config.json`), so the message is actionable instead of
 /// a placeholder that never names the layer.
-fn game_dir_missing_message(layer: Option<Runner>) -> String {
+fn game_dir_missing_message(layer: Option<LayerId>) -> String {
     match layer {
-        Some(Runner::Vodka) => "Couldn't find the game folder — VIceBench looks for a running VODKA game or VODKA's launcher-config.json. Launch the game through VODKA first, or set the plugin dirs by hand in Paths.".to_string(),
+        Some(LayerId::VODKA) => "Couldn't find the game folder — VIceBench looks for a running VODKA game or VODKA's launcher-config.json. Launch the game through VODKA first, or set the plugin dirs by hand in Paths.".to_string(),
         Some(runner) => format!(
             "Couldn't find the game folder — VIceBench looks for a running {} game. Launch the game through {} first, or set the plugin dirs by hand in Paths.",
             runner.display_name(),

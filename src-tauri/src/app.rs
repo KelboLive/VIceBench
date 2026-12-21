@@ -21,7 +21,7 @@ use crate::{
     metrics::{Hitch, Snapshot},
     presentmon,
     run_record::{self, EffectiveSettings, RunRecord, RunStore, Stats},
-    runner::Runner,
+    runner::LayerId,
     settings_ini,
     watch::{Watch, WatchStore},
     wmi,
@@ -61,7 +61,7 @@ pub struct ActiveRun {
     pub scene_macro_hash: String,
     /// The layer this run was started under, captured here (not at finish)
     /// so the record can't be mis-attributed if the pick changes mid-run.
-    pub runner: Option<crate::runner::Runner>,
+    pub runner: Option<crate::runner::LayerId>,
     /// The full settings picture in effect at START (see
     /// [`EffectiveSettings`]), captured here so a mid-run settings save can't
     /// misattribute. `None` when no runner was in effect.
@@ -167,7 +167,7 @@ pub struct PendingCreatorRun {
     /// changes mid-relaunch. This is the scene's layer (see
     /// [`crate::input_macro::Macro::layer`]), which may differ from the
     /// active runner pick.
-    pub runner: Runner,
+    pub runner: LayerId,
     /// The layer's install folder, captured at Start for the same reason.
     pub root: PathBuf,
     /// The creator's captured settings picture being applied for this run, if
@@ -214,7 +214,7 @@ pub struct PendingRunSave {
     /// The active layer + its install root, snapshotted so the settings.ini
     /// fallback (which does real file I/O inside `resolve_settings_ini`) can
     /// run unlocked.
-    launcher_runner: Option<Runner>,
+    launcher_runner: Option<LayerId>,
     launcher_root: Option<PathBuf>,
     probe_exe: Option<PathBuf>,
     build_label: Option<String>,
@@ -492,7 +492,7 @@ impl App {
             config
                 .active_runner()
                 .map(|r| r.caption_marker())
-                .unwrap_or(Runner::Vodka.caption_marker()),
+                .unwrap_or(LayerId::VODKA.caption_marker()),
         );
         monitor.set_vram_adapter(config.vram_adapter_index);
         // PresentMon auto-locate (Wave 3): no path configured yet → search

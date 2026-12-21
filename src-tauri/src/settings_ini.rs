@@ -2,14 +2,20 @@
 //! the registry of options the layer itself ships — so this editor can
 //! never write a key or value the layer wouldn't recognize.
 //!
-//! There are three registries, one per runner ([`Runner`]): VODKA's,
-//! larp-more-better's and LARPCity's, each a vendored, manually-synced
-//! snapshot of that repo's `crates/larp-game/src/settings.rs` (see
-//! [`crate::vendor`]). They have the same shape but different types and
-//! different option sets, so this module presents one runner-agnostic
-//! surface — [`SettingView`], [`ini_settings`], [`launch_only_settings`],
-//! [`load`], [`save`] — that dispatches to whichever registry the active
-//! runner ships. The UI only ever sees the view types.
+//! Every layer's registry — VODKA's, larp-more-better's, LARPCity's, or a
+//! future layer's — is consumed the same way: through
+//! [`crate::registry_update`]'s runtime [`ParsedRegistry`][pr] shape,
+//! whether it comes from the vendored, manually-synced snapshot of that
+//! layer's upstream `crates/larp-game/src/settings.rs` (see
+//! [`LayerDescriptor::settings_source`][lds]) or from a fetched-and-applied
+//! override (see [`registry_update::override_for`]) — [`active_registry`]
+//! is the one lookup, cached per layer, that picks whichever is active. This
+//! module then presents one layer-agnostic surface — [`SettingView`],
+//! [`ini_settings`], [`launch_only_settings`], [`load`], [`save`] — over
+//! that registry. The UI only ever sees the view types.
+//!
+//! [pr]: registry_update::ParsedRegistry
+//! [lds]: crate::runner::LayerDescriptor::settings_source
 //!
 //! The file format: `key=value` lines, `;` or `#` start a comment (to end
 //! of line), `[section]` lines are ignored (cosmetic only), and a key
@@ -17,18 +23,24 @@
 //! why saving never writes a line for a setting left at Default, and
 //! instead removes any existing line for it.
 //!
-//! LARPCity additionally renames some keys (its [`renamed_key`]): a file
-//! still carrying an old key loads under the current key, and saving
-//! drops the old line — the same thing the layer itself does.
+//! LARPCity additionally renames some keys: a file still carrying an old
+//! key loads under the current key, and saving drops the old line — the
+//! same thing the layer itself does. Every layer's renamed pairs (empty for
+//! the two that have none) live in its [`ParsedRegistry::renamed_keys`],
+//! read the same way whether vendored or overridden.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, RwLock},
+};
 
 use anyhow::{Context, Result};
 
 use crate::{
-    registry_update::{self, SettingRecord},
+    registry_update::{self, ParsedRegistry, SettingRecord},
     run_record::{EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource},
-    runner::Runner,
+    runner::LayerId,
     vendor::{larp_more_better_settings_registry, larp_settings_registry, settings_registry},
 };
 
@@ -72,26 +84,26 @@ pub struct SettingView {
     pub env: Option<String>,
 }
 
-/// Per-runner [`ini_settings`] cache: rebuilding it clones a whole vendored
-/// (or override) registry into owned [`SettingView`]s, and `commands.rs`'s
-/// `snapshot()` calls it on every command dispatch that returns `AppState`
-/// with an active runner — unbounded work paid on almost every click for a
-/// result that changes only when the registry override does. Three slots,
-/// one per [`Runner`] variant (see [`runner_slot`]); invalidated by
-/// [`invalidate_ini_settings_cache`], called from
+/// Per-layer [`active_registry`] cache: parsing the vendored source (or
+/// cloning an active override) is the only non-trivial work here, and
+/// `commands.rs`'s `snapshot()` reads through it on every command dispatch
+/// that returns `AppState` with an active runner — unbounded work paid on
+/// almost every click for a result that changes only when the registry
+/// override does. Keyed by the layer's descriptor id rather than a fixed
+/// per-runner slot, so a newly registered layer costs no code change here;
+/// invalidated by [`invalidate_ini_settings_cache`], called from
 /// [`registry_update::set_overrides`] — the only thing this result depends
 /// on besides the (immutable, process-lifetime) vendored registries.
-static INI_SETTINGS_CACHE: std::sync::RwLock<[Option<std::sync::Arc<Vec<SettingView>>>; 3]> =
-    std::sync::RwLock::new([None, None, None]);
+static REGISTRY_CACHE: RwLock<BTreeMap<String, Arc<ParsedRegistry>>> = RwLock::new(BTreeMap::new());
 
-// Test-only observation of the memoization: how many times `ini_settings`
+// Test-only observation of the memoization: how many times `active_registry`
 // has been served from the cache vs. recomputed, counted PER THREAD. Lets the
 // cache regression test prove the hit/miss behavior WITHOUT seeding a sentinel
 // into the shared static — seeding one would leak into every concurrently
-// running test that reads the same slot (libtest runs tests in parallel),
-// which is exactly the flakiness this counter replaces. Thread-local, so a
-// test's count reflects only ITS OWN calls — a concurrent test hitting the
-// same slot can't perturb it. Zero cost in release builds.
+// running test that reads the same layer's entry (libtest runs tests in
+// parallel), which is exactly the flakiness this counter replaces.
+// Thread-local, so a test's count reflects only ITS OWN calls — a concurrent
+// test hitting the same entry can't perturb it. Zero cost in release builds.
 #[cfg(test)]
 thread_local! {
     static INI_SETTINGS_CACHE_HITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -110,186 +122,83 @@ fn reset_ini_settings_cache_hits() {
     INI_SETTINGS_CACHE_HITS.with(|c| c.set(0));
 }
 
-fn runner_slot(runner: Runner) -> usize {
-    match runner {
-        Runner::Vodka => 0,
-        Runner::LarpMoreBetter => 1,
-        Runner::LarpCity => 2,
-    }
-}
-
-/// Drops every cached [`ini_settings`] result. Call whenever the registry
+/// Drops every cached [`active_registry`] result. Call whenever the registry
 /// override changes — [`registry_update::set_overrides`] does this for both
 /// of its callers (the apply flow and the test-only vendored-registry pin).
 pub fn invalidate_ini_settings_cache() {
-    let mut guard = INI_SETTINGS_CACHE
+    REGISTRY_CACHE
         .write()
-        .unwrap_or_else(|e| e.into_inner());
-    *guard = [None, None, None];
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+}
+
+/// The registry in effect for `runner`: its active override when one is
+/// set, or its vendored baseline parsed fresh — the one place that decides
+/// which of the two is live, read by every function below. Memoized per
+/// layer (see [`REGISTRY_CACHE`]); rebuilt only the first time a layer is
+/// asked for, or again after [`invalidate_ini_settings_cache`].
+fn active_registry(runner: LayerId) -> Arc<ParsedRegistry> {
+    let id = runner.descriptor().id;
+    if let Some(cached) = REGISTRY_CACHE
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .cloned()
+    {
+        #[cfg(test)]
+        INI_SETTINGS_CACHE_HITS.with(|c| c.set(c.get() + 1));
+        return cached;
+    }
+    let registry = match registry_update::override_for(runner) {
+        Some(ovr) => ParsedRegistry {
+            settings: ovr.settings.clone(),
+            renamed_keys: ovr.renamed_keys.clone(),
+        },
+        None => registry_update::vendored_registry(runner)
+            .unwrap_or_else(|e| panic!("vendored registry for {id:?} failed to parse: {e:#}")),
+    };
+    let arc = Arc::new(registry);
+    REGISTRY_CACHE
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id.to_string(), arc.clone());
+    arc
 }
 
 /// Only the settings that live in `settings.ini` at all. VODKA excludes
 /// the handful that are launch-time-only (Resolution, passed through
 /// `LARP_RESOLUTION` instead of written into the file); larp-more-better
 /// and LARPCity have no such exclusion — their own docs have people edit
-/// `resolution` in `settings.ini` directly, so every option they ship is
-/// a file setting there. When a runtime override is applied for the runner
-/// (see [`crate::registry_update`]), the override's records replace the
-/// vendored snapshot; the launch-only split follows the same rule.
-///
-/// Memoized per runner (see [`INI_SETTINGS_CACHE`]) — rebuilt only the first
-/// time a runner is asked for, or again after the cache is invalidated.
-pub fn ini_settings(runner: Runner) -> Vec<SettingView> {
-    let slot = runner_slot(runner);
-    if let Some(cached) = INI_SETTINGS_CACHE.read().unwrap_or_else(|e| e.into_inner())[slot].clone()
-    {
-        #[cfg(test)]
-        INI_SETTINGS_CACHE_HITS.with(|c| c.set(c.get() + 1));
-        return (*cached).clone();
-    }
-    let computed = compute_ini_settings(runner);
-    INI_SETTINGS_CACHE
-        .write()
-        .unwrap_or_else(|e| e.into_inner())[slot] = Some(std::sync::Arc::new(computed.clone()));
-    computed
-}
-
-fn compute_ini_settings(runner: Runner) -> Vec<SettingView> {
-    if let Some(ovr) = registry_update::override_for(runner) {
-        return match runner {
-            Runner::Vodka => ovr
-                .settings
-                .iter()
-                .filter(|s| !s.at_launch)
-                .map(record_view)
-                .collect(),
-            Runner::LarpMoreBetter | Runner::LarpCity => {
-                ovr.settings.iter().map(record_view).collect()
-            }
-        };
-    }
-    match runner {
-        Runner::Vodka => settings_registry::SETTINGS
-            .iter()
-            .filter(|s| !s.at_launch())
-            .map(vodka_view)
-            .collect(),
-        Runner::LarpMoreBetter => larp_more_better_settings_registry::SETTINGS
-            .iter()
-            .map(lmb_view)
-            .collect(),
-        Runner::LarpCity => larp_settings_registry::SETTINGS
-            .iter()
-            .map(larp_view)
-            .collect(),
-    }
+/// `resolution` in `settings.ini` directly. The parser's `at_launch` is
+/// derived purely from the setting's shape (any `Target::OutputSize` is
+/// `at_launch: true`, the same for all three layers), so which side of
+/// that split Resolution lands on is a per-layer fact, not a parser one —
+/// [`crate::runner::LayerDescriptor::output_size_is_file_setting`] carries
+/// it.
+pub fn ini_settings(runner: LayerId) -> Vec<SettingView> {
+    let keep_at_launch = runner.descriptor().output_size_is_file_setting;
+    active_registry(runner)
+        .settings
+        .iter()
+        .filter(|s| !s.at_launch || keep_at_launch)
+        .map(record_view)
+        .collect()
 }
 
 /// Settings the layer passes at launch instead of writing to the file
 /// (VODKA's Resolution). Shown read-only in the editor with a note
 /// pointing at the launcher; empty for larp-more-better and LARPCity,
-/// which have none.
-pub fn launch_only_settings(runner: Runner) -> Vec<SettingView> {
-    if let Some(ovr) = registry_update::override_for(runner) {
-        return match runner {
-            Runner::Vodka => ovr
-                .settings
-                .iter()
-                .filter(|s| s.at_launch)
-                .map(record_view)
-                .collect(),
-            Runner::LarpMoreBetter | Runner::LarpCity => Vec::new(),
-        };
-    }
-    match runner {
-        Runner::Vodka => settings_registry::SETTINGS
-            .iter()
-            .filter(|s| s.at_launch())
-            .map(vodka_view)
-            .collect(),
-        Runner::LarpMoreBetter => Vec::new(),
-        Runner::LarpCity => Vec::new(),
-    }
-}
-
-fn vodka_view(s: &settings_registry::Setting) -> SettingView {
-    SettingView {
-        key: s.key.to_string(),
-        label: s.label.to_string(),
-        about: s.about.to_string(),
-        page: match s.page {
-            settings_registry::Page::Picture => Page::Picture,
-            settings_registry::Page::Untested => Page::Untested,
-        },
-        choices: s
-            .choices
-            .iter()
-            .map(|c| Choice {
-                text: c.text.to_string(),
-                value: c.value,
-            })
-            .collect(),
-        when: match s.when {
-            settings_registry::When::Now => When::Now,
-            settings_registry::When::Reset => When::Reset,
-            settings_registry::When::Start(reason) => When::Start(reason.to_string()),
-        },
-        env: s.env.map(str::to_string),
-    }
-}
-
-fn larp_view(s: &larp_settings_registry::Setting) -> SettingView {
-    SettingView {
-        key: s.key.to_string(),
-        label: s.label.to_string(),
-        about: s.about.to_string(),
-        page: match s.page {
-            larp_settings_registry::Page::Picture => Page::Picture,
-            larp_settings_registry::Page::Untested => Page::Untested,
-        },
-        choices: s
-            .choices
-            .iter()
-            .map(|c| Choice {
-                text: c.text.to_string(),
-                value: c.value,
-            })
-            .collect(),
-        when: match s.when {
-            larp_settings_registry::When::Now => When::Now,
-            larp_settings_registry::When::Reset => When::Reset,
-            larp_settings_registry::When::Start(reason) => When::Start(reason.to_string()),
-        },
-        env: s.env.map(str::to_string),
-    }
-}
-
-fn lmb_view(s: &larp_more_better_settings_registry::Setting) -> SettingView {
-    SettingView {
-        key: s.key.to_string(),
-        label: s.label.to_string(),
-        about: s.about.to_string(),
-        page: match s.page {
-            larp_more_better_settings_registry::Page::Picture => Page::Picture,
-            larp_more_better_settings_registry::Page::Untested => Page::Untested,
-        },
-        choices: s
-            .choices
-            .iter()
-            .map(|c| Choice {
-                text: c.text.to_string(),
-                value: c.value,
-            })
-            .collect(),
-        when: match s.when {
-            larp_more_better_settings_registry::When::Now => When::Now,
-            larp_more_better_settings_registry::When::Reset => When::Reset,
-            larp_more_better_settings_registry::When::Start(reason) => {
-                When::Start(reason.to_string())
-            }
-        },
-        env: s.env.map(str::to_string),
-    }
+/// which treat Resolution as a file setting instead (see
+/// [`crate::runner::LayerDescriptor::output_size_is_file_setting`] and
+/// [`ini_settings`], the other half of the same split).
+pub fn launch_only_settings(runner: LayerId) -> Vec<SettingView> {
+    let keep_at_launch = runner.descriptor().output_size_is_file_setting;
+    active_registry(runner)
+        .settings
+        .iter()
+        .filter(|s| s.at_launch && !keep_at_launch)
+        .map(record_view)
+        .collect()
 }
 
 /// Builds a view from a runtime override's record (see
@@ -334,50 +243,38 @@ fn parsed_entry(line: &str) -> Option<(&str, &str)> {
     Some((key.trim(), value))
 }
 
-/// Whether a value means "no override" (the layer's own default). VODKA's
-/// registry carries this rule itself (its launcher writes `auto` for the
-/// profile-dependent upscaler default); larp-more-better's and LARPCity's
-/// is just `default`. With a runtime override applied, VODKA's rule is
-/// reconstructed from the record's `upscaler_scale` flag; larp-more-better
-/// and LARPCity keep the plain rule regardless of the override.
-fn is_default_value(runner: Runner, key: &str, value: &str) -> bool {
-    match runner {
-        Runner::Vodka => {
-            if let Some(ovr) = registry_update::override_for(runner) {
-                return ovr.settings.iter().find(|s| s.key == key).is_some_and(|s| {
-                    value.eq_ignore_ascii_case("default")
-                        || (s.upscaler_scale && value.eq_ignore_ascii_case("auto"))
-                });
-            }
-            settings_registry::SETTINGS
-                .iter()
-                .find(|s| s.key == key)
-                .is_some_and(|s| s.is_default_value(value))
-        }
-        Runner::LarpMoreBetter => value.eq_ignore_ascii_case("default"),
-        Runner::LarpCity => value.eq_ignore_ascii_case("default"),
-    }
+/// Whether a value means "no override" (the layer's own default): `default`
+/// always does, and so does `auto` when the key's record is flagged
+/// `upscaler_scale` (VODKA's profile-dependent upscaler default; every
+/// other layer's records carry the flag `false`, so this is a no-op rule
+/// for them rather than a per-layer branch). The flag comes from
+/// [`active_registry`] either way — parsed from the vendored source or
+/// carried on an applied override's records — so this needs no layer
+/// identity at all.
+fn is_default_value(runner: LayerId, key: &str, value: &str) -> bool {
+    active_registry(runner)
+        .settings
+        .iter()
+        .find(|s| s.key == key)
+        .is_some_and(|s| {
+            value.eq_ignore_ascii_case("default")
+                || (s.upscaler_scale && value.eq_ignore_ascii_case("auto"))
+        })
 }
 
 /// The current key a file's key resolves to: LARPCity renames some keys
 /// (an old key still loads, under the current one); every other key — and
-/// all of VODKA's and larp-more-better's — resolves to itself. With a
-/// runtime override applied, LARPCity's renamed pairs come from the
-/// override's records. Owned, because an override's pairs are owned.
-fn resolved_key(runner: Runner, key: &str) -> String {
-    match runner {
-        Runner::Vodka | Runner::LarpMoreBetter => key.to_string(),
-        Runner::LarpCity => {
-            if let Some(ovr) = registry_update::override_for(runner)
-                && let Some((_, new)) = ovr.renamed_keys.iter().find(|(old, _)| old == key)
-            {
-                return new.clone();
-            }
-            larp_settings_registry::renamed_key(key)
-                .unwrap_or(key)
-                .to_string()
-        }
-    }
+/// all of VODKA's and larp-more-better's — resolves to itself, since their
+/// registries' `renamed_keys` are empty. The pairs come from
+/// [`active_registry`] either way — vendored or overridden — so this needs
+/// no layer identity either. Owned, because an override's pairs are owned.
+fn resolved_key(runner: LayerId, key: &str) -> String {
+    active_registry(runner)
+        .renamed_keys
+        .iter()
+        .find(|(old, _)| old == key)
+        .map(|(_, new)| new.clone())
+        .unwrap_or_else(|| key.to_string())
 }
 
 /// The text of the choice `value` names, if it names one (case-insensitively
@@ -401,7 +298,7 @@ fn matched_choice<'a>(choices: &'a [Choice], value: &str) -> Option<&'a str> {
 /// either foreign/future content or none of this editor's business. A
 /// LARPCity file still carrying a renamed (old) key loads under the
 /// current key.
-pub fn load(runner: Runner, path: &Path) -> Result<Values> {
+pub fn load(runner: LayerId, path: &Path) -> Result<Values> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Values::new()),
@@ -445,7 +342,7 @@ pub fn load(runner: Runner, path: &Path) -> Result<Values> {
 /// For LARPCity, a line carrying a renamed (old) key is always dropped:
 /// its value has been folded into the current key's line (see [`load`]),
 /// which is exactly what the layer itself does when it re-saves.
-pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
+pub fn save(runner: LayerId, path: &Path, values: &Values) -> Result<()> {
     let existing = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -455,22 +352,11 @@ pub fn save(runner: Runner, path: &Path, values: &Values) -> Result<()> {
     let settings = ini_settings(runner);
     let managed_keys: std::collections::HashSet<String> =
         settings.iter().map(|s| s.key.clone()).collect();
-    let renamed_away: std::collections::HashSet<String> = match runner {
-        Runner::Vodka | Runner::LarpMoreBetter => std::collections::HashSet::new(),
-        Runner::LarpCity => {
-            if let Some(ovr) = registry_update::override_for(runner) {
-                ovr.renamed_keys
-                    .iter()
-                    .map(|(old, _)| old.clone())
-                    .collect()
-            } else {
-                larp_settings_registry::RENAMED_KEYS
-                    .iter()
-                    .map(|&(old, _)| old.to_string())
-                    .collect()
-            }
-        }
-    };
+    let renamed_away: std::collections::HashSet<String> = active_registry(runner)
+        .renamed_keys
+        .iter()
+        .map(|(old, _)| old.clone())
+        .collect();
     let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut lines: Vec<String> = Vec::new();
 
@@ -570,29 +456,18 @@ fn write_ini(path: &Path, lines: &[String]) -> Result<()> {
 /// records — so launch-only settings (VODKA's Resolution) carry
 /// [`NO_DEFAULT_TEXT`] and are never written: the layer passes them at
 /// launch, not from the file. A file that doesn't exist yet is created.
-pub fn apply_creator(runner: Runner, path: &Path, values: &Values) -> Result<()> {
+pub fn apply_creator(runner: LayerId, path: &Path, values: &Values) -> Result<()> {
     let existing = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
 
-    let renamed_away: std::collections::HashSet<String> = match runner {
-        Runner::Vodka | Runner::LarpMoreBetter => std::collections::HashSet::new(),
-        Runner::LarpCity => {
-            if let Some(ovr) = registry_update::override_for(runner) {
-                ovr.renamed_keys
-                    .iter()
-                    .map(|(old, _)| old.clone())
-                    .collect()
-            } else {
-                larp_settings_registry::RENAMED_KEYS
-                    .iter()
-                    .map(|&(old, _)| old.to_string())
-                    .collect()
-            }
-        }
-    };
+    let renamed_away: std::collections::HashSet<String> = active_registry(runner)
+        .renamed_keys
+        .iter()
+        .map(|(old, _)| old.clone())
+        .collect();
 
     let mut written: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut lines: Vec<String> = Vec::new();
@@ -655,7 +530,7 @@ pub fn apply_creator(runner: Runner, path: &Path, values: &Values) -> Result<()>
 /// context. Returns `Err` only when the file exists but can't be read; a
 /// missing file is not an error.
 pub fn capture_effective(
-    runner: Runner,
+    runner: LayerId,
     ini_path: Option<&Path>,
     runner_root: Option<&Path>,
 ) -> Result<EffectiveSettings> {
@@ -688,7 +563,7 @@ pub fn capture_effective(
 /// LARPCity's renamed (old) keys fold into the current key here, exactly
 /// as [`load`] does. A missing file yields an empty map (not an error); a
 /// file that exists but can't be read is an error.
-fn read_raw_settings(runner: Runner, ini_path: Option<&Path>) -> Result<BTreeMap<String, String>> {
+fn read_raw_settings(runner: LayerId, ini_path: Option<&Path>) -> Result<BTreeMap<String, String>> {
     let mut raw: BTreeMap<String, String> = BTreeMap::new();
     if let Some(path) = ini_path {
         let text = match std::fs::read_to_string(path) {
@@ -707,72 +582,67 @@ fn read_raw_settings(runner: Runner, ini_path: Option<&Path>) -> Result<BTreeMap
     Ok(raw)
 }
 
+/// A key's layer-specific default text from the TYPED vendored registry —
+/// the one piece of information the parsed/override [`SettingRecord`] shape
+/// doesn't carry at all (it has no default-value field; see
+/// [`registry_update::SettingRecord`]), so only the no-override path can
+/// show it — under an override, every absent key is [`NO_DEFAULT_TEXT`]
+/// regardless (see [`resolve_effective_values`]). Keyed on the descriptor's
+/// bare id rather than layer identity, so a layer with no typed registry of
+/// its own (a future one, or any built-in once its typed registry is
+/// retired) falls through to `None` — the same "(layer default)" an
+/// override shows — rather than failing to compile.
+fn vendored_default_for(runner: LayerId, key: &str) -> Option<&'static str> {
+    match runner.descriptor().id {
+        "vodka" => settings_registry::SETTINGS
+            .iter()
+            .find(|s| s.key == key)
+            .and_then(|s| s.target.layer_default()),
+        "larpmorebetter" => larp_more_better_settings_registry::SETTINGS
+            .iter()
+            .find(|s| s.key == key)
+            .and_then(|s| s.target.layer_default()),
+        "larpcity" => larp_settings_registry::SETTINGS
+            .iter()
+            .find(|s| s.key == key)
+            .and_then(|s| s.target.layer_default()),
+        _ => None,
+    }
+}
+
 /// Resolves every registry setting to its effective value — pure, no I/O,
 /// no global state, so tests can drive both branches directly. With an
 /// override, the override's records are the registry: a key the file doesn't
 /// set is [`NO_DEFAULT_TEXT`], since override records carry no default text.
 /// Launch-only settings (VODKA only) are never read from the file — the
-/// launcher passes them, and `launch_summary` carries what was passed.
-/// Without an override, the vendored registry supplies each setting's
-/// default via [`Target::layer_default`].
+/// launcher passes them, and `launch_summary` carries what was passed; every
+/// other layer's records are never `at_launch`, so the check is a no-op for
+/// them rather than a per-layer branch. Without an override, the vendored
+/// registry supplies each setting's default via [`vendored_default_for`].
 fn resolve_effective_values(
-    runner: Runner,
+    runner: LayerId,
     raw: &BTreeMap<String, String>,
     ovr: Option<&registry_update::RunnerOverride>,
 ) -> BTreeMap<String, String> {
     let mut values: BTreeMap<String, String> = BTreeMap::new();
-    if let Some(ovr) = ovr {
-        for s in &ovr.settings {
-            let launch_only = runner == Runner::Vodka && s.at_launch;
-            let value = if launch_only {
-                NO_DEFAULT_TEXT.to_string()
-            } else {
-                raw.get(&s.key)
-                    .cloned()
-                    .unwrap_or_else(|| NO_DEFAULT_TEXT.to_string())
-            };
-            values.insert(s.key.clone(), value);
-        }
-        return values;
-    }
-    match runner {
-        Runner::Vodka => {
-            for s in settings_registry::SETTINGS.iter() {
-                let value = if s.at_launch() {
-                    NO_DEFAULT_TEXT.to_string()
-                } else {
-                    raw.get(s.key).cloned().unwrap_or_else(|| {
-                        s.target
-                            .layer_default()
-                            .unwrap_or(NO_DEFAULT_TEXT)
-                            .to_string()
-                    })
-                };
-                values.insert(s.key.to_string(), value);
-            }
-        }
-        Runner::LarpMoreBetter => {
-            for s in larp_more_better_settings_registry::SETTINGS.iter() {
-                let value = raw.get(s.key).cloned().unwrap_or_else(|| {
-                    s.target
-                        .layer_default()
-                        .unwrap_or(NO_DEFAULT_TEXT)
-                        .to_string()
-                });
-                values.insert(s.key.to_string(), value);
-            }
-        }
-        Runner::LarpCity => {
-            for s in larp_settings_registry::SETTINGS.iter() {
-                let value = raw.get(s.key).cloned().unwrap_or_else(|| {
-                    s.target
-                        .layer_default()
-                        .unwrap_or(NO_DEFAULT_TEXT)
-                        .to_string()
-                });
-                values.insert(s.key.to_string(), value);
-            }
-        }
+    let settings: Vec<SettingRecord> = match ovr {
+        Some(ovr) => ovr.settings.clone(),
+        None => registry_update::vendored_registry(runner)
+            .map(|r| r.settings)
+            .unwrap_or_default(),
+    };
+    for s in &settings {
+        let value = if s.at_launch {
+            NO_DEFAULT_TEXT.to_string()
+        } else {
+            raw.get(&s.key).cloned().unwrap_or_else(|| match ovr {
+                Some(_) => NO_DEFAULT_TEXT.to_string(),
+                None => vendored_default_for(runner, &s.key)
+                    .unwrap_or(NO_DEFAULT_TEXT)
+                    .to_string(),
+            })
+        };
+        values.insert(s.key.clone(), value);
     }
     values
 }
@@ -793,12 +663,12 @@ mod tests {
         )
         .unwrap();
 
-        let mut values = load(Runner::Vodka, &path).unwrap();
+        let mut values = load(LayerId::VODKA, &path).unwrap();
         assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
 
         values.insert("display_mode".into(), "windowed".into());
         values.remove("hdr");
-        save(Runner::Vodka, &path, &values).unwrap();
+        save(LayerId::VODKA, &path, &values).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("; a user comment"));
@@ -818,9 +688,9 @@ mod tests {
         let path = dir.path().join("settings.ini");
         std::fs::write(&path, "[Settings]\nhdr=on\nhdr=off\n").unwrap();
 
-        let mut values = load(Runner::Vodka, &path).unwrap();
+        let mut values = load(LayerId::VODKA, &path).unwrap();
         values.insert("hdr".into(), "on".into());
-        save(Runner::Vodka, &path, &values).unwrap();
+        save(LayerId::VODKA, &path, &values).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         let hdr_lines: Vec<&str> = text.lines().filter(|l| l.starts_with("hdr=")).collect();
@@ -842,12 +712,12 @@ mod tests {
         )
         .unwrap();
 
-        let mut values = load(Runner::LarpCity, &path).unwrap();
+        let mut values = load(LayerId::LARP_CITY, &path).unwrap();
         assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
 
         values.insert("frame_rate".into(), "30".into());
         values.remove("hdr");
-        save(Runner::LarpCity, &path, &values).unwrap();
+        save(LayerId::LARP_CITY, &path, &values).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("; a user comment"));
@@ -864,13 +734,13 @@ mod tests {
         // `object_detail_distance`.
         std::fs::write(&path, "lod_scale=0.5\n").unwrap();
 
-        let values = load(Runner::LarpCity, &path).unwrap();
+        let values = load(LayerId::LARP_CITY, &path).unwrap();
         assert_eq!(
             values.get("object_detail_distance").map(String::as_str),
             Some("0.5")
         );
 
-        save(Runner::LarpCity, &path, &values).unwrap();
+        save(LayerId::LARP_CITY, &path, &values).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("lod_scale="));
@@ -883,7 +753,7 @@ mod tests {
         let path = dir.path().join("settings.ini");
         std::fs::write(&path, "hdr=on\nnot_a_real_choice=banana\n").unwrap();
 
-        let values = load(Runner::Vodka, &path).unwrap();
+        let values = load(LayerId::VODKA, &path).unwrap();
         assert_eq!(values.len(), 1);
         assert!(values.contains_key("hdr"));
     }
@@ -897,13 +767,13 @@ mod tests {
         // `values` — exactly the custom/mod value M4 is about.
         std::fs::write(&path, "hdr=banana\n").unwrap();
 
-        let values = load(Runner::Vodka, &path).unwrap();
+        let values = load(LayerId::VODKA, &path).unwrap();
         assert!(values.is_empty(), "an unrecognized value must not load");
 
         // Saving without touching `hdr` must preserve the custom value: the
         // editor can't represent it in its dropdowns, so dropping it would
         // silently destroy data the user never asked to change.
-        save(Runner::Vodka, &path, &values).unwrap();
+        save(LayerId::VODKA, &path, &values).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
@@ -938,7 +808,7 @@ mod tests {
         // launch, never from the file.
         values.insert("resolution".into(), NO_DEFAULT_TEXT.to_string());
 
-        apply_creator(Runner::Vodka, &path, &values).unwrap();
+        apply_creator(LayerId::VODKA, &path, &values).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("; a user comment"));
@@ -962,7 +832,7 @@ mod tests {
         let mut values = Values::new();
         values.insert("hdr".into(), "on".into());
 
-        apply_creator(Runner::Vodka, &path, &values).unwrap();
+        apply_creator(LayerId::VODKA, &path, &values).unwrap();
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
@@ -981,7 +851,7 @@ mod tests {
         let mut values = Values::new();
         values.insert("object_detail_distance".into(), "0.5".into());
 
-        apply_creator(Runner::LarpCity, &path, &values).unwrap();
+        apply_creator(LayerId::LARP_CITY, &path, &values).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("lod_scale="));
@@ -996,7 +866,7 @@ mod tests {
         // through the pure resolution helpers (no process-global override
         // store), the same path `capture_effective` takes with the vendored
         // registry.
-        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
+        for runner in LayerId::ALL {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             std::fs::write(
@@ -1058,7 +928,7 @@ mod tests {
         )
         .unwrap();
 
-        let raw = read_raw_settings(Runner::Vodka, Some(&path)).unwrap();
+        let raw = read_raw_settings(LayerId::VODKA, Some(&path)).unwrap();
         assert_eq!(raw.get("hdr").map(String::as_str), Some("off"));
         assert_eq!(raw.get("not_a_setting").map(String::as_str), Some("banana"));
     }
@@ -1069,7 +939,7 @@ mod tests {
         let path = dir.path().join("settings.ini");
         std::fs::write(&path, "lod_scale=0.5\n").unwrap();
 
-        let raw = read_raw_settings(Runner::LarpCity, Some(&path)).unwrap();
+        let raw = read_raw_settings(LayerId::LARP_CITY, Some(&path)).unwrap();
         assert_eq!(
             raw.get("object_detail_distance").map(String::as_str),
             Some("0.5")
@@ -1082,7 +952,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.ini"); // never created
         assert!(
-            read_raw_settings(Runner::Vodka, Some(&path))
+            read_raw_settings(LayerId::VODKA, Some(&path))
                 .unwrap()
                 .is_empty()
         );
@@ -1096,7 +966,7 @@ mod tests {
         raw.insert("hdr".into(), "banana".into());
         raw.insert("display_mode".into(), "windowed".into());
 
-        let values = resolve_effective_values(Runner::Vodka, &raw, None);
+        let values = resolve_effective_values(LayerId::VODKA, &raw, None);
 
         assert_eq!(values.get("hdr").map(String::as_str), Some("banana"));
         assert_eq!(
@@ -1119,7 +989,7 @@ mod tests {
         // file, even when the file carries it.
         raw.insert("resolution".into(), "1920x1080".into());
 
-        let values = resolve_effective_values(Runner::Vodka, &raw, None);
+        let values = resolve_effective_values(LayerId::VODKA, &raw, None);
         assert_eq!(
             values.get("resolution").map(String::as_str),
             Some(NO_DEFAULT_TEXT)
@@ -1140,7 +1010,7 @@ mod tests {
         let mut raw: BTreeMap<String, String> = BTreeMap::new();
         raw.insert("hdr".into(), "on".into());
 
-        let values = resolve_effective_values(Runner::Vodka, &raw, Some(&ovr));
+        let values = resolve_effective_values(LayerId::VODKA, &raw, Some(&ovr));
         assert_eq!(values.len(), 2);
         assert_eq!(values.get("hdr").map(String::as_str), Some("on"));
         // An absent key under an override -> "(layer default)" (override
@@ -1158,7 +1028,7 @@ mod tests {
         // No ini path resolved; the runner root is recorded for context. The
         // values depend on the active registry, so only the deterministic
         // path/root assembly is asserted here.
-        let captured = capture_effective(Runner::Vodka, None, Some(&root)).unwrap();
+        let captured = capture_effective(LayerId::VODKA, None, Some(&root)).unwrap();
         assert_eq!(captured.settings_ini_path, None);
         assert_eq!(
             captured.runner_root.as_deref(),
@@ -1189,7 +1059,7 @@ mod tests {
         invalidate_ini_settings_cache();
         reset_ini_settings_cache_hits();
         // Prime the slot with a real recompute (a miss).
-        let first = ini_settings(Runner::Vodka);
+        let first = ini_settings(LayerId::VODKA);
         assert!(
             first.len() > 1,
             "the real Vodka registry has more than one setting"
@@ -1201,7 +1071,7 @@ mod tests {
         );
 
         // A second call is served from the cache: same content, hit count up.
-        let cached = ini_settings(Runner::Vodka);
+        let cached = ini_settings(LayerId::VODKA);
         assert_eq!(
             cached.iter().map(|s| &s.key).collect::<Vec<_>>(),
             first.iter().map(|s| &s.key).collect::<Vec<_>>(),
@@ -1214,7 +1084,7 @@ mod tests {
         );
 
         invalidate_ini_settings_cache();
-        let fresh = ini_settings(Runner::Vodka);
+        let fresh = ini_settings(LayerId::VODKA);
         assert_eq!(
             ini_settings_cache_hits(),
             1,
@@ -1238,7 +1108,7 @@ mod tests {
 
     /// Every choice of every setting must be dropdown-safe: non-empty, unique
     /// within its setting, and free of characters that would break an ini line.
-    fn assert_registry_is_dropdown_safe(runner: Runner) {
+    fn assert_registry_is_dropdown_safe(runner: LayerId) {
         for s in ini_settings(runner) {
             assert!(!s.choices.is_empty(), "{} ships no choices", s.key);
             let mut seen = std::collections::HashSet::new();
@@ -1261,7 +1131,7 @@ mod tests {
     }
 
     /// A choice the engine does NOT treat as Default, so `load` keeps it.
-    fn non_default_choice(runner: Runner, s: &SettingView) -> Option<&str> {
+    fn non_default_choice(runner: LayerId, s: &SettingView) -> Option<&str> {
         s.choices
             .iter()
             .find(|c| !is_default_value(runner, &s.key, &c.text))
@@ -1271,7 +1141,7 @@ mod tests {
     /// Stage one choice's raw text (exactly what the dropdown sends), save, and
     /// assert the file carries `key=text` — and, when the numeric value renders
     /// differently, does NOT carry the value. Then `load` must read it back.
-    fn assert_choice_writes_raw_text(runner: Runner, path: &Path, key: &str, choice: &Choice) {
+    fn assert_choice_writes_raw_text(runner: LayerId, path: &Path, key: &str, choice: &Choice) {
         std::fs::write(path, "").unwrap();
         let mut pending = Values::new();
         pending.insert(key.to_string(), choice.text.to_string());
@@ -1313,7 +1183,7 @@ mod tests {
 
     #[test]
     fn every_dropdown_choice_writes_its_raw_text_to_the_file() {
-        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
+        for runner in LayerId::ALL {
             assert_registry_is_dropdown_safe(runner);
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
@@ -1327,7 +1197,7 @@ mod tests {
 
     #[test]
     fn choosing_default_writes_no_line_for_that_setting() {
-        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
+        for runner in LayerId::ALL {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             for s in ini_settings(runner) {
@@ -1353,7 +1223,7 @@ mod tests {
         // with comments, a foreign key, and two existing settings. Change one
         // dropdown and save; the change lands, the others and the foreign
         // content survive byte-for-byte.
-        for runner in [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity] {
+        for runner in LayerId::ALL {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("settings.ini");
             let settings = ini_settings(runner);
@@ -1440,17 +1310,6 @@ mod tests {
         'cargo test write_registry_snapshot_fixture -- --ignored' in src-tauri (the weekly \
         vendor-sync workflow does this automatically). Do not hand-edit.";
 
-    /// The snapshot's registry key for a runner — the vendored module's own
-    /// name shape, not the runner's serde id ("larpmorebetter" vs
-    /// "larp_more_better").
-    fn registry_name(runner: Runner) -> &'static str {
-        match runner {
-            Runner::Vodka => "vodka",
-            Runner::LarpMoreBetter => "larp_more_better",
-            Runner::LarpCity => "larp_city",
-        }
-    }
-
     /// One pinned row: the three text fields the demo parity suite mirrors.
     /// Field order is the file's key order (about, key, label).
     #[derive(Serialize)]
@@ -1470,7 +1329,7 @@ mod tests {
     struct SnapshotRunnerOption {
         display_name: &'static str,
         /// The runner's own serde id (lowercase): "vodka"/"larpmorebetter"/"larpcity".
-        id: Runner,
+        id: LayerId,
     }
 
     #[derive(Serialize)]
@@ -1479,7 +1338,7 @@ mod tests {
         comment: &'static str,
         /// BTreeMap ⇒ alphabetical keys (larp_city, larp_more_better, vodka).
         registries: BTreeMap<&'static str, SnapshotRegistry>,
-        /// Vec ⇒ Runner::ALL order.
+        /// Vec ⇒ LayerId::ALL order.
         runner_options: Vec<SnapshotRunnerOption>,
     }
 
@@ -1496,9 +1355,9 @@ mod tests {
 
     fn registry_snapshot() -> Snapshot {
         let mut registries = BTreeMap::new();
-        for runner in Runner::ALL {
+        for runner in LayerId::ALL {
             registries.insert(
-                registry_name(runner),
+                runner.descriptor().snapshot_key,
                 SnapshotRegistry {
                     ini: snapshot_rows(&ini_settings(runner)),
                     launch_only: snapshot_rows(&launch_only_settings(runner)),
@@ -1508,7 +1367,7 @@ mod tests {
         Snapshot {
             comment: SNAPSHOT_COMMENT,
             registries,
-            runner_options: Runner::ALL
+            runner_options: LayerId::ALL
                 .iter()
                 .map(|r| SnapshotRunnerOption {
                     display_name: r.display_name(),

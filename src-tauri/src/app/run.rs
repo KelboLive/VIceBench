@@ -254,7 +254,7 @@ impl App {
     /// demanding a browse). `None` when the layer isn't installed / its root is
     /// unset — the caller refuses the run and points the person at App settings
     /// → Paths.
-    fn resolve_layer_root(&mut self, layer: Runner) -> Option<PathBuf> {
+    fn resolve_layer_root(&mut self, layer: LayerId) -> Option<PathBuf> {
         if let Some(root) = self.config.root_for(layer) {
             return Some(root.to_path_buf());
         }
@@ -296,7 +296,7 @@ impl App {
     fn begin_layer_run(
         &mut self,
         scene: input_macro::Macro,
-        runner: Runner,
+        runner: LayerId,
         root: PathBuf,
         creator: Option<input_macro::CreatorSettings>,
         _watcher_switch: bool,
@@ -390,7 +390,7 @@ impl App {
         // settings path itself comes from that config, so it usually stays
         // `None` then).
         let launcher_config_path = match run_runner {
-            Some(Runner::Vodka) => run_root.map(|r| r.join("launcher-config.json")),
+            Some(LayerId::VODKA) => run_root.map(|r| r.join("launcher-config.json")),
             _ => None,
         };
         let record = RunRecord {

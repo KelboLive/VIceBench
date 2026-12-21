@@ -5,7 +5,7 @@
 //! like, and which process actually runs the title (VODKA runs it as its
 //! own `game_scarlett_master.exe`; larp-more-better and LARPCity map it
 //! in-process into `larp.exe`, so that's the process to watch). Everything
-//! that differs per layer is one method on [`Runner`] here, so the rest
+//! that differs per layer is one method on [`LayerId`] here, so the rest
 //! of the app never branches on the layer by name.
 //!
 //! The layer in effect is picked once at launch: a manual pick in App
@@ -43,7 +43,7 @@ pub(crate) mod contracts {
     // -- Process names ---------------------------------------------------------
     //
     // The executable ViceBench watches for each layer
-    // ([`crate::runner::Runner::default_target_exe`]), matched
+    // ([`crate::runner::LayerId::default_target_exe`]), matched
     // case-insensitively against running processes by
     // [`crate::process_util::ProcessWatch`].
 
@@ -51,14 +51,14 @@ pub(crate) mod contracts {
     pub const VODKA_TARGET_EXE: &str = "game_scarlett_master.exe";
     /// Both larp layers map the title in-process into this executable, so it
     /// is both the process to watch and the `bin\` install marker
-    /// ([`crate::runner::Runner::has_root_marker`]).
+    /// ([`crate::runner::LayerId::has_root_marker`]).
     pub const LARP_EXE: &str = "larp.exe";
 
     // -- Window caption markers ---------------------------------------------------
     //
     // The stats suffix each layer appends to its window caption every frame,
     // searched for with `rfind` by [`crate::window_util::parse_caption_stats`]
-    // ([`crate::runner::Runner::caption_marker`]). The trailing space is part
+    // ([`crate::runner::LayerId::caption_marker`]). The trailing space is part
     // of the contract: the numbers follow it directly.
 
     /// VODKA and larp-more-better both write `" | larp 87 fps …"`.
@@ -70,7 +70,7 @@ pub(crate) mod contracts {
     // -- Install-folder markers ----------------------------------------------------
     //
     // The files that identify each layer's install folder
-    // ([`crate::runner::Runner::has_root_marker`]).
+    // ([`crate::runner::LayerId::has_root_marker`]).
 
     /// VODKA's marker: its launcher executable beside its own
     /// `launcher-config.json`. Both are required — larp-more-better also
@@ -104,7 +104,7 @@ pub(crate) mod contracts {
     // -- Settings-file layout --------------------------------------------------------
     //
     // Where each layer keeps `settings.ini`
-    // ([`crate::runner::Runner::resolve_settings_ini`]).
+    // ([`crate::runner::LayerId::resolve_settings_ini`]).
 
     /// VODKA's launcher config, which owns the `dataDir` the settings file
     /// lives under.
@@ -127,7 +127,7 @@ pub(crate) mod contracts {
     // -- Auto-detect locations --------------------------------------------------------
     //
     // Where layers are commonly dropped or installed, probed before asking
-    // the person to browse ([`crate::runner::Runner::autodetect_root`]).
+    // the person to browse ([`crate::runner::LayerId::autodetect_root`]).
 
     /// The drives probed, in order.
     pub const AUTODETECT_DRIVES: &[&str] = &["C:", "D:", "E:"];
@@ -155,31 +155,108 @@ pub(crate) mod contracts {
     pub const LOCALAPPDATA_LARP_CITY_DIR: &str = "CNF-Larp-Community";
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Runner {
+/// A layer's stable identity: the descriptor id ("vodka",
+/// "larpmorebetter", "larpcity", or a future layer's own id), as a
+/// `'static` string rather than a closed enum variant — so a layer can be
+/// registered (added to [`LAYERS`]) without this type changing at all.
+///
+/// Wraps `&'static str` rather than an owned `String` so the three built-in
+/// identities stay `const`-constructible (see [`LayerId::VODKA`] etc.) and
+/// `Copy`, matching how the closed enum this replaces used to behave
+/// everywhere it was passed around. [`descriptor`](LayerId::descriptor) is
+/// the one lookup that replaces the old enum match: a registry scan instead
+/// of a closed set of arms.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LayerId(&'static str);
+
+impl std::fmt::Debug for LayerId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl Serialize for LayerId {
+    /// Serializes as its bare id string — the same wire token the old
+    /// `#[serde(rename_all = "lowercase")]` enum produced ("vodka" etc.),
+    /// pinned by [`tests::descriptor_ids_match_the_serde_wire_tokens`].
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for LayerId {
+    /// Accepts only a string matching a registered [`LAYERS`] id — an
+    /// unknown id is a deserialize error (an on-disk config can't name a
+    /// layer this build doesn't know), not a silently-unrecognized value.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        LAYERS
+            .iter()
+            .find(|desc| desc.id == s)
+            .map(|desc| LayerId(desc.id))
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown layer id {s:?}")))
+    }
+}
+
+impl LayerId {
     /// VODKA — the layer ViceBench was built for.
-    Vodka,
+    pub const VODKA: LayerId = LayerId("vodka");
     /// larp-more-better — the general-purpose in-process runtime, with
     /// the widest picture-settings surface (HDR grading, ray
     /// reconstruction, and more).
-    LarpMoreBetter,
+    pub const LARP_MORE_BETTER: LayerId = LayerId("larpmorebetter");
     /// LARPCity — the third layer, mapped in-process.
-    LarpCity,
+    pub const LARP_CITY: LayerId = LayerId("larpcity");
+
+    /// The static descriptor for this layer — a registry lookup (Phase 1b),
+    /// replacing Phase 1a's one remaining enum match. Every data accessor
+    /// below delegates to it, so "what a layer is" lives in one place.
+    /// Panics only if `self` names an id absent from [`LAYERS`], which can't
+    /// happen for a `LayerId` built through [`LayerId::ALL`] or
+    /// deserialized (deserialize already rejects an unregistered id).
+    pub fn descriptor(self) -> &'static LayerDescriptor {
+        LAYERS
+            .iter()
+            .find(|d| d.id == self.0)
+            .unwrap_or_else(|| panic!("no registered layer descriptor for id {:?}", self.0))
+    }
+
+    /// All built-in layers, in the order auto-detection checks them: VODKA
+    /// first, so an existing VODKA setup keeps working untouched when
+    /// another layer is installed alongside it. larp-more-better is
+    /// checked before LARPCity because the two share `bin\larp.exe` as a
+    /// root marker; larp-more-better's marker is the stricter of the two
+    /// (it also requires `bin\settings-template.ini`, which LARPCity
+    /// never ships), so checking it first means an larp-more-better
+    /// folder is never mistaken for LARPCity's.
+    pub const ALL: [LayerId; 3] = [Self::VODKA, Self::LARP_MORE_BETTER, Self::LARP_CITY];
+}
+
+/// The per-layer strategy [`LayerId::resolve_settings_ini`] dispatches on —
+/// a closed, small set of genuinely different algorithms (not layer
+/// identity: a future layer reuses whichever of these its install actually
+/// follows, rather than earning a new arm). See that method's doc comment
+/// for what each strategy does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsLayout {
+    LauncherConfigJson,
+    TitleIdScan,
+    BundledOrLocalAppdata,
 }
 
 /// Everything that *describes* a layer — the data a layer differs by.
-/// The three built-ins are the three `static` descriptors below; `Runner`'s
-/// data accessors delegate to them, so "what a layer is" lives in one place.
-/// This is a behavior-preserving extraction (Phase 1a of
-/// `docs/port-agnostic-plan.md`): the three statics compose their values
-/// from the pinned [`contracts`] constants, never re-spelling a literal, so
-/// the existing contract-pin tests transitively pin these too.
+/// The three built-ins are the three `const` descriptors below, composing
+/// [`LAYERS`]; [`LayerId`]'s data accessors delegate to them, so "what a
+/// layer is" lives in one place. Phase 1a (behavior-preserving) extracted
+/// this shape with the old closed `Runner` enum's `descriptor` method as its
+/// one remaining enum match; Phase 1b (`docs/port-agnostic-plan.md`)
+/// replaces both the match and the enum with [`LayerId::descriptor`], a
+/// lookup, so a new layer is a new entry in [`LAYERS`], not a new enum
+/// variant.
 pub struct LayerDescriptor {
-    /// Stable slug — the serde wire token (`Runner` is `#[serde(rename_all =
-    /// "lowercase")]`). Used by the run-record CSV and the persisted
-    /// override map. Pinned against serde by
-    /// [`tests::descriptor_ids_match_the_serde_wire_tokens`].
+    /// Stable slug — the serde wire token [`LayerId`] serializes as. Used by
+    /// the run-record CSV and the persisted override map. Pinned against
+    /// serde by [`tests::descriptor_ids_match_the_serde_wire_tokens`].
     pub id: &'static str,
     pub display_name: &'static str,
     pub blurb: &'static str,
@@ -200,11 +277,37 @@ pub struct LayerDescriptor {
     pub registry_ref: &'static str,
     /// Gitea/Forgejo host for non-GitHub repos; `None` = GitHub raw.
     pub registry_host: Option<&'static str>,
+    /// The vendored, offline-baseline copy of this layer's upstream
+    /// `crates/larp-game/src/settings.rs` — parsed at runtime by
+    /// [`crate::registry_update::parse_settings`] into the same
+    /// [`crate::registry_update::ParsedRegistry`] shape a fetched override
+    /// parses into, so [`crate::settings_ini`] consumes every layer, vendored
+    /// or overridden, through one path (Phase 1b §3c).
+    pub settings_source: &'static str,
+    /// The registry snapshot fixture's key for this layer (the vendored
+    /// module's own name shape, e.g. "larp_more_better" — not the wire id
+    /// "larpmorebetter"), so the demo-parity snapshot's key names stay
+    /// stable across this phase.
+    pub snapshot_key: &'static str,
+    /// Which `settings.ini`-finding algorithm this layer's install follows
+    /// (see [`LayerId::resolve_settings_ini`]).
+    pub settings_layout: SettingsLayout,
+    /// Whether this layer treats its `Target::OutputSize` setting
+    /// (Resolution) as an ordinary file setting, editable in
+    /// [`crate::settings_ini::ini_settings`], rather than a launch-only one
+    /// shown in [`crate::settings_ini::launch_only_settings`]. `false` for
+    /// VODKA (Resolution is passed via `LARP_RESOLUTION` at launch, not
+    /// written into `settings.ini`); `true` for larp-more-better and
+    /// LARPCity, whose own docs have people edit `resolution` in
+    /// `settings.ini` directly. The parser's generic `at_launch` derivation
+    /// (any `OutputSize` target) is the same for all three layers — this
+    /// flag is what actually varies per layer, not a parser quirk.
+    pub output_size_is_file_setting: bool,
 }
 
 /// The install-folder marker as data. Each path is a segment list relative
 /// to the folder root, spelled from the pinned [`contracts`] constants.
-/// [`Runner::has_root_marker`] evaluates this generically: every `required`
+/// [`LayerId::has_root_marker`] evaluates this generically: every `required`
 /// path must exist, at least one `any_of` path must exist (when non-empty),
 /// and no `forbidden` path may exist.
 pub struct MarkerSpec {
@@ -231,7 +334,7 @@ pub struct LaunchSpec {
     pub data_root: bool,
 }
 
-static VODKA: LayerDescriptor = LayerDescriptor {
+const VODKA: LayerDescriptor = LayerDescriptor {
     id: "vodka",
     display_name: "VODKA",
     blurb: "Runs the title as its own game process; VIceBench watches that process.",
@@ -253,9 +356,13 @@ static VODKA: LayerDescriptor = LayerDescriptor {
     registry_repo: "skuza-oss/vodka",
     registry_ref: "main",
     registry_host: None,
+    settings_source: include_str!("vendor/settings_registry.rs"),
+    snapshot_key: "vodka",
+    settings_layout: SettingsLayout::LauncherConfigJson,
+    output_size_is_file_setting: false,
 };
 
-static LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
+const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
     id: "larpmorebetter",
     display_name: "larp-more-better",
     blurb: "Maps the title in-process into larp.exe; the general-purpose runtime with the widest settings surface.",
@@ -280,9 +387,13 @@ static LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
     registry_repo: "larp-more-better/larp-more-better",
     registry_ref: "main",
     registry_host: None,
+    settings_source: include_str!("vendor/larp_more_better_settings_registry.rs"),
+    snapshot_key: "larp_more_better",
+    settings_layout: SettingsLayout::TitleIdScan,
+    output_size_is_file_setting: true,
 };
 
-static LARP_CITY: LayerDescriptor = LayerDescriptor {
+const LARP_CITY: LayerDescriptor = LayerDescriptor {
     id: "larpcity",
     display_name: "LARPCity",
     blurb: "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
@@ -304,7 +415,17 @@ static LARP_CITY: LayerDescriptor = LayerDescriptor {
     registry_repo: "larpcity/larp",
     registry_ref: "main",
     registry_host: Some("git.larpcity.xyz"),
+    settings_source: include_str!("vendor/larp_settings_registry.rs"),
+    snapshot_key: "larp_city",
+    settings_layout: SettingsLayout::BundledOrLocalAppdata,
+    output_size_is_file_setting: true,
 };
+
+/// Every registered layer, in [`LayerId::ALL`] order. The single table
+/// [`LayerId::descriptor`] scans — adding a layer means adding an entry
+/// here (and to [`LayerId`]'s built-in constants, for a built-in layer),
+/// not a new enum variant.
+pub static LAYERS: [LayerDescriptor; 3] = [VODKA, LARP_MORE_BETTER, LARP_CITY];
 
 /// Joins path segments onto `dir`, one at a time ([`Path::join`] only takes
 /// one component).
@@ -317,30 +438,7 @@ fn join_segments(dir: &Path, segments: &[&str]) -> PathBuf {
         })
 }
 
-impl Runner {
-    /// The static descriptor for this layer — the one remaining match
-    /// (enum variant → data). Every data accessor below delegates to it, so
-    /// "what a layer is" lives in one place; Phase 1b replaces this match
-    /// with a registry lookup so a layer can be added without touching the
-    /// `Runner` enum.
-    pub fn descriptor(self) -> &'static LayerDescriptor {
-        match self {
-            Runner::Vodka => &VODKA,
-            Runner::LarpMoreBetter => &LARP_MORE_BETTER,
-            Runner::LarpCity => &LARP_CITY,
-        }
-    }
-
-    /// All three layers, in the order auto-detection checks them: VODKA
-    /// first, so an existing VODKA setup keeps working untouched when
-    /// another layer is installed alongside it. larp-more-better is
-    /// checked before LARPCity because the two share `bin\larp.exe` as a
-    /// root marker; larp-more-better's marker is the stricter of the two
-    /// (it also requires `bin\settings-template.ini`, which LARPCity
-    /// never ships), so checking it first means an larp-more-better
-    /// folder is never mistaken for LARPCity's.
-    pub const ALL: [Runner; 3] = [Runner::Vodka, Runner::LarpMoreBetter, Runner::LarpCity];
-
+impl LayerId {
     pub fn display_name(self) -> &'static str {
         self.descriptor().display_name
     }
@@ -462,13 +560,13 @@ impl Runner {
     ///   two actually has a `settings.ini` wins; with neither yet, the
     ///   root-relative one is the default (saving creates it).
     pub fn resolve_settings_ini(self, root: &Path) -> Option<PathBuf> {
-        match self {
-            Runner::Vodka => {
+        match self.descriptor().settings_layout {
+            SettingsLayout::LauncherConfigJson => {
                 let launcher_config = root.join(contracts::LAUNCHER_CONFIG_JSON);
                 let data_dir = config_snapshot::read(&launcher_config)?.data_dir?;
                 Some(config_snapshot::settings_ini_path(&data_dir))
             }
-            Runner::LarpMoreBetter => {
+            SettingsLayout::TitleIdScan => {
                 // The game writes settings.ini under `data\<title-id>\`,
                 // where the title id is an 8-hex-named subdirectory of
                 // `data\` (the game manifest's <TitleId>, else the
@@ -501,7 +599,7 @@ impl Runner {
                     .unwrap_or_else(|| data.join(contracts::PLACEHOLDER_TITLE_ID));
                 Some(title_dir.join(contracts::SETTINGS_INI))
             }
-            Runner::LarpCity => {
+            SettingsLayout::BundledOrLocalAppdata => {
                 let bundled = root
                     .join(contracts::DATA_DIR)
                     .join(config_snapshot::SETTINGS_SUBDIR)
@@ -551,7 +649,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::Runner;
+    use super::LayerId;
     use super::contracts;
     use crate::config_snapshot;
 
@@ -604,18 +702,18 @@ mod tests {
 
     #[test]
     fn display_names_are_the_layers_own_names() {
-        assert_eq!(Runner::Vodka.display_name(), "VODKA");
-        assert_eq!(Runner::LarpMoreBetter.display_name(), "larp-more-better");
-        assert_eq!(Runner::LarpCity.display_name(), "LARPCity");
+        assert_eq!(LayerId::VODKA.display_name(), "VODKA");
+        assert_eq!(LayerId::LARP_MORE_BETTER.display_name(), "larp-more-better");
+        assert_eq!(LayerId::LARP_CITY.display_name(), "LARPCity");
     }
 
     /// Each blurb is a real one-liner and the three never share one.
     #[test]
     fn blurbs_are_present_and_distinct() {
         let blurbs = [
-            Runner::Vodka.blurb(),
-            Runner::LarpMoreBetter.blurb(),
-            Runner::LarpCity.blurb(),
+            LayerId::VODKA.blurb(),
+            LayerId::LARP_MORE_BETTER.blurb(),
+            LayerId::LARP_CITY.blurb(),
         ];
         for blurb in blurbs {
             assert!(!blurb.trim().is_empty(), "blurb must not be empty");
@@ -630,20 +728,20 @@ mod tests {
     #[test]
     fn default_target_exe_points_at_the_watched_process() {
         assert_eq!(
-            Runner::Vodka.default_target_exe(),
+            LayerId::VODKA.default_target_exe(),
             "game_scarlett_master.exe"
         );
-        assert_eq!(Runner::LarpMoreBetter.default_target_exe(), "larp.exe");
-        assert_eq!(Runner::LarpCity.default_target_exe(), "larp.exe");
+        assert_eq!(LayerId::LARP_MORE_BETTER.default_target_exe(), "larp.exe");
+        assert_eq!(LayerId::LARP_CITY.default_target_exe(), "larp.exe");
     }
 
     /// VODKA and larp-more-better share the same `Meter::frame` suffix
     /// marker; LARPCity's carries a build token between marker and numbers.
     #[test]
     fn caption_markers_match_the_layers_stats_suffix() {
-        assert_eq!(Runner::Vodka.caption_marker(), "| larp ");
-        assert_eq!(Runner::LarpMoreBetter.caption_marker(), "| larp ");
-        assert_eq!(Runner::LarpCity.caption_marker(), "| LarpCity ");
+        assert_eq!(LayerId::VODKA.caption_marker(), "| larp ");
+        assert_eq!(LayerId::LARP_MORE_BETTER.caption_marker(), "| larp ");
+        assert_eq!(LayerId::LARP_CITY.caption_marker(), "| LarpCity ");
     }
 
     // -- External-contract pins -------------------------------------------------
@@ -712,24 +810,24 @@ mod tests {
     #[test]
     fn accessors_serve_the_pinned_contracts() {
         assert_eq!(
-            Runner::Vodka.default_target_exe(),
+            LayerId::VODKA.default_target_exe(),
             contracts::VODKA_TARGET_EXE
         );
         assert_eq!(
-            Runner::LarpMoreBetter.default_target_exe(),
+            LayerId::LARP_MORE_BETTER.default_target_exe(),
             contracts::LARP_EXE
         );
-        assert_eq!(Runner::LarpCity.default_target_exe(), contracts::LARP_EXE);
+        assert_eq!(LayerId::LARP_CITY.default_target_exe(), contracts::LARP_EXE);
         assert_eq!(
-            Runner::Vodka.caption_marker(),
+            LayerId::VODKA.caption_marker(),
             contracts::LARP_CAPTION_MARKER
         );
         assert_eq!(
-            Runner::LarpMoreBetter.caption_marker(),
+            LayerId::LARP_MORE_BETTER.caption_marker(),
             contracts::LARP_CAPTION_MARKER
         );
         assert_eq!(
-            Runner::LarpCity.caption_marker(),
+            LayerId::LARP_CITY.caption_marker(),
             contracts::LARPCITY_CAPTION_MARKER
         );
     }
@@ -737,14 +835,14 @@ mod tests {
     /// The descriptor's slug is what the run-record CSV and the persisted
     /// override map key off (via [`crate::registry_update::source_for`] and
     /// friends) — it must never drift from what serde actually emits for
-    /// `Runner`, or a persisted key written under one would be unreadable
+    /// `LayerId`, or a persisted key written under one would be unreadable
     /// under the other.
     #[test]
     fn descriptor_ids_match_the_serde_wire_tokens() {
-        for runner in Runner::ALL {
-            // serde_json::to_string of a unit-variant enum yields a quoted
-            // JSON string (`"vodka"`); round-trip it back into a `String` to
-            // get the bare wire token to compare against the descriptor id.
+        for runner in LayerId::ALL {
+            // serde_json::to_string of a bare string yields a quoted JSON
+            // string (`"vodka"`); round-trip it back into a `String` to get
+            // the bare wire token to compare against the descriptor id.
             let json = serde_json::to_string(&runner).unwrap();
             let token: String = serde_json::from_str(&json).unwrap();
             assert_eq!(token, runner.descriptor().id);
@@ -914,7 +1012,7 @@ mod tests {
     fn vodka_matches_on_its_launcher_beside_its_config() {
         let root = TempRoot::new("vodka");
         assert!(
-            !Runner::Vodka.has_root_marker(root.path()),
+            !LayerId::VODKA.has_root_marker(root.path()),
             "an empty folder is not VODKA"
         );
 
@@ -925,7 +1023,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !Runner::Vodka.has_root_marker(empty_config.path()),
+            !LayerId::VODKA.has_root_marker(empty_config.path()),
             "the config alone (no launcher executable) is not VODKA"
         );
 
@@ -936,21 +1034,21 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !Runner::Vodka.has_root_marker(launcher_only.path()),
+            !LayerId::VODKA.has_root_marker(launcher_only.path()),
             "larp-launcher.exe alone is larp-more-better's shape, not VODKA's"
         );
 
         let vodka_exe_only = TempRoot::new("vodka-exe-only");
         std::fs::write(vodka_exe_only.path().join(contracts::VODKA_EXE), b"").unwrap();
         assert!(
-            !Runner::Vodka.has_root_marker(vodka_exe_only.path()),
+            !LayerId::VODKA.has_root_marker(vodka_exe_only.path()),
             "vodka.exe without the launcher config is not the VODKA install root"
         );
 
         std::fs::write(root.path().join(contracts::VODKA_LAUNCHER_EXE), b"").unwrap();
         std::fs::write(root.path().join(contracts::LAUNCHER_CONFIG_JSON), b"{}").unwrap();
         assert!(
-            Runner::Vodka.has_root_marker(root.path()),
+            LayerId::VODKA.has_root_marker(root.path()),
             "the launcher beside its config marks VODKA"
         );
 
@@ -962,7 +1060,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            Runner::Vodka.has_root_marker(with_vodka_exe.path()),
+            LayerId::VODKA.has_root_marker(with_vodka_exe.path()),
             "vodka.exe beside the config also marks VODKA"
         );
     }
@@ -978,11 +1076,11 @@ mod tests {
         write_larp_exe(lmb.path());
         write_settings_template(lmb.path());
         assert!(
-            Runner::LarpMoreBetter.has_root_marker(lmb.path()),
+            LayerId::LARP_MORE_BETTER.has_root_marker(lmb.path()),
             "larp.exe + template marks larp-more-better"
         );
         assert!(
-            !Runner::LarpCity.has_root_marker(lmb.path()),
+            !LayerId::LARP_CITY.has_root_marker(lmb.path()),
             "the template excludes LARPCity"
         );
 
@@ -990,19 +1088,19 @@ mod tests {
         let lc = TempRoot::new("lc-marker");
         write_larp_exe(lc.path());
         assert!(
-            Runner::LarpCity.has_root_marker(lc.path()),
+            LayerId::LARP_CITY.has_root_marker(lc.path()),
             "larp.exe alone marks LARPCity"
         );
         assert!(
-            !Runner::LarpMoreBetter.has_root_marker(lc.path()),
+            !LayerId::LARP_MORE_BETTER.has_root_marker(lc.path()),
             "without the template it is not larp-more-better"
         );
 
         // The template alone (no larp.exe) marks neither.
         let bare = TempRoot::new("template-only");
         write_settings_template(bare.path());
-        assert!(!Runner::LarpMoreBetter.has_root_marker(bare.path()));
-        assert!(!Runner::LarpCity.has_root_marker(bare.path()));
+        assert!(!LayerId::LARP_MORE_BETTER.has_root_marker(bare.path()));
+        assert!(!LayerId::LARP_CITY.has_root_marker(bare.path()));
     }
 
     /// VODKA's settings path comes from its `launcher-config.json`'s own
@@ -1018,7 +1116,7 @@ mod tests {
         )
         .unwrap();
 
-        let resolved = Runner::Vodka
+        let resolved = LayerId::VODKA
             .resolve_settings_ini(root.path())
             .expect("a readable config must resolve");
         assert_eq!(resolved, config_snapshot::settings_ini_path(&data_dir));
@@ -1036,7 +1134,7 @@ mod tests {
     fn vodka_settings_ini_is_none_without_a_usable_config() {
         let root = TempRoot::new("vodka-no-config");
         assert!(
-            Runner::Vodka.resolve_settings_ini(root.path()).is_none(),
+            LayerId::VODKA.resolve_settings_ini(root.path()).is_none(),
             "no config at all"
         );
 
@@ -1046,7 +1144,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            Runner::Vodka.resolve_settings_ini(root.path()).is_none(),
+            LayerId::VODKA.resolve_settings_ini(root.path()).is_none(),
             "config without a dataDir"
         );
     }
@@ -1061,7 +1159,7 @@ mod tests {
         std::fs::create_dir_all(data.join("1A2B3C4D")).unwrap();
         std::fs::write(data.join("1A2B3C4D").join(contracts::SETTINGS_INI), b"").unwrap();
 
-        let resolved = Runner::LarpMoreBetter
+        let resolved = LayerId::LARP_MORE_BETTER
             .resolve_settings_ini(root.path())
             .unwrap();
         assert_eq!(
@@ -1084,7 +1182,7 @@ mod tests {
         std::fs::create_dir_all(data.join("deadbee")).unwrap();
         std::fs::create_dir_all(data.join("deadbeefg")).unwrap();
 
-        let resolved = Runner::LarpMoreBetter
+        let resolved = LayerId::LARP_MORE_BETTER
             .resolve_settings_ini(root.path())
             .unwrap();
         assert_eq!(
@@ -1098,7 +1196,7 @@ mod tests {
     #[test]
     fn larp_more_better_uses_the_placeholder_when_no_title_dir_exists() {
         let root = TempRoot::new("lmb-placeholder");
-        let resolved = Runner::LarpMoreBetter
+        let resolved = LayerId::LARP_MORE_BETTER
             .resolve_settings_ini(root.path())
             .unwrap();
         assert_eq!(
@@ -1123,7 +1221,9 @@ mod tests {
         std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
         std::fs::write(&bundled, b"").unwrap();
 
-        let resolved = Runner::LarpCity.resolve_settings_ini(root.path()).unwrap();
+        let resolved = LayerId::LARP_CITY
+            .resolve_settings_ini(root.path())
+            .unwrap();
         assert_eq!(resolved, bundled);
     }
 
@@ -1155,7 +1255,9 @@ mod tests {
         set_localappdata(local.path());
 
         let root = TempRoot::new("lc-no-bundled");
-        let resolved = Runner::LarpCity.resolve_settings_ini(root.path()).unwrap();
+        let resolved = LayerId::LARP_CITY
+            .resolve_settings_ini(root.path())
+            .unwrap();
         assert_eq!(resolved, local_settings);
     }
 
@@ -1168,7 +1270,9 @@ mod tests {
         set_localappdata(empty.path());
 
         let root = TempRoot::new("lc-default");
-        let resolved = Runner::LarpCity.resolve_settings_ini(root.path()).unwrap();
+        let resolved = LayerId::LARP_CITY
+            .resolve_settings_ini(root.path())
+            .unwrap();
         assert_eq!(
             resolved,
             root.path()
@@ -1183,13 +1287,13 @@ mod tests {
     #[test]
     fn local_appdata_probe_folders_are_the_installers_folders() {
         assert_eq!(
-            Runner::LarpMoreBetter.local_appdata_folder_names(),
+            LayerId::LARP_MORE_BETTER.local_appdata_folder_names(),
             &[contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR]
         );
         assert_eq!(
-            Runner::LarpCity.local_appdata_folder_names(),
+            LayerId::LARP_CITY.local_appdata_folder_names(),
             &[contracts::LOCALAPPDATA_LARP_CITY_DIR]
         );
-        assert!(Runner::Vodka.local_appdata_folder_names().is_empty());
+        assert!(LayerId::VODKA.local_appdata_folder_names().is_empty());
     }
 }

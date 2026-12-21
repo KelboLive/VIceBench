@@ -775,11 +775,11 @@ fn a_scene_layer_run_is_attributed_to_the_run_s_layer_not_the_active_pick() {
     // scene-layer relaunch leaves the pick untouched).
     let vodka_root = tempfile::tempdir().unwrap().keep();
     let larp_root = tempfile::tempdir().unwrap().keep();
-    app.config.runner = Some(crate::runner::Runner::Vodka);
+    app.config.runner = Some(crate::runner::LayerId::VODKA);
     app.config
-        .set_root(crate::runner::Runner::Vodka, vodka_root.clone());
+        .set_root(crate::runner::LayerId::VODKA, vodka_root.clone());
     app.config
-        .set_root(crate::runner::Runner::LarpCity, larp_root.clone());
+        .set_root(crate::runner::LayerId::LARP_CITY, larp_root.clone());
     // A settings.ini under the RUN's layer root, so the launch-summary
     // fallback resolves to a file that only exists there — the pick's root
     // has none, so a summary pointing at the run's file can only come from
@@ -792,14 +792,14 @@ fn a_scene_layer_run_is_attributed_to_the_run_s_layer_not_the_active_pick() {
     std::fs::write(&run_settings, "Quality=High\n").unwrap();
 
     let mut run = running_run("Mayhem", vec![sample(0), sample(1000)]);
-    run.runner = Some(crate::runner::Runner::LarpCity);
+    run.runner = Some(crate::runner::LayerId::LARP_CITY);
     app.active_run = Some(run);
 
     let pending = app.stop_benchmark(true).unwrap();
     // Phase 1 (locked): the record's runner is the run's own layer.
     assert_eq!(
         pending.record.runner,
-        Some(crate::runner::Runner::LarpCity),
+        Some(crate::runner::LayerId::LARP_CITY),
         "the record must carry the run's layer"
     );
     // Phase 2 (unlocked): the launch-summary fallback resolves the RUN's
