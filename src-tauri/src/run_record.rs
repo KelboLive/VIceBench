@@ -331,6 +331,19 @@ pub struct RunRecord {
     pub ab_test_id: Option<String>,
     #[serde(default)]
     pub arm_id: Option<String>,
+    /// True when this run was contaminated by excessive background load (CPU/RAM
+    /// from non-game processes competing for resources). Contaminated runs are
+    /// excluded from strict comparisons (A/B eligibility, drift verdict) or
+    /// surfaced prominently. `#[serde(default)]` so older run.json files load
+    /// as `false` (pre-fingerprint runs are assumed clean).
+    #[serde(default)]
+    pub contaminated: bool,
+    /// Background-load stats captured during the run (CPU/RAM from non-game
+    /// processes). `None` for runs recorded before this field existed, or for
+    /// runs where background sampling was disabled. `#[serde(default)]` so
+    /// older run.json files still load.
+    #[serde(default)]
+    pub background_stats: Option<crate::background_load::BackgroundStats>,
     pub stats: Stats,
 }
 
@@ -896,6 +909,8 @@ mod tests {
                 hitch_total_extra_ms: 45.0,
                 worst_hitch_ms: 20.0,
             },
+            contaminated: false,
+            background_stats: None,
         }
     }
 

@@ -431,6 +431,12 @@ impl App {
             launch_summary: None,
             ab_test_id: self.active_ab.as_ref().map(|ab| ab.test_id.clone()),
             arm_id: self.active_ab.as_ref().map(|ab| ab.arm_id.clone()),
+            // Phase 4b: background-load contamination. Filled at run stop
+            // (when the background sampler has accumulated stats). For now,
+            // default to `false`/`None` — the telemetry integration will
+            // populate these later.
+            contaminated: false,
+            background_stats: None,
             stats,
         };
 

@@ -303,6 +303,8 @@ mod tests {
                 hitch_total_extra_ms: 0.0,
                 worst_hitch_ms: 0.0,
             },
+            contaminated: false,
+            background_stats: None,
         }
     }
 

@@ -774,6 +774,8 @@ mod tests {
             },
             ab_test_id: Some(test.id.clone()),
             arm_id: Some(arm_id.to_string()),
+            contaminated: false,
+            background_stats: None,
         }
     }
 

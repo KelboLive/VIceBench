@@ -257,6 +257,7 @@
           {
             "ab_test_id": null,
             "arm_id": null,
+            "background_stats": null,
             "build": {
               "exe_blake3": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
               "exe_modified": "2026-12-01T10:00:00+01:00",
@@ -266,6 +267,7 @@
               "git_dirty": false,
               "label": "v0.4.0 release"
             },
+            "contaminated": false,
             "driver_version": "GeForce 581.29",
             "duration_s": 120.0,
             "effective_settings": {
@@ -1245,6 +1247,7 @@
         "record": {
           "ab_test_id": "2026-12-17_140512_build-compare",
           "arm_id": "build-b",
+          "background_stats": null,
           "build": {
             "exe_blake3": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
             "exe_modified": "2026-12-01T10:00:00+01:00",
@@ -1254,6 +1257,7 @@
             "git_dirty": false,
             "label": "v0.4.0 release"
           },
+          "contaminated": false,
           "driver_version": "GeForce 581.29",
           "duration_s": 120.0,
           "effective_settings": {

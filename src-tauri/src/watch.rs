@@ -396,6 +396,8 @@ mod tests {
             },
             ab_test_id: None,
             arm_id: None,
+            contaminated: false,
+            background_stats: None,
         }
     }
 

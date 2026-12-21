@@ -1675,6 +1675,8 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
             hitch_total_extra_ms: 0.0,
             worst_hitch_ms: 0.0,
         },
+        contaminated: false,
+        background_stats: None,
     }
 }
 

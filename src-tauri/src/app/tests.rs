@@ -1219,6 +1219,8 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
             hitch_total_extra_ms: 30.0,
             worst_hitch_ms: 15.0,
         },
+        contaminated: false,
+        background_stats: None,
     }
 }
 
@@ -1880,6 +1882,8 @@ fn wire_run_record(ab_tagged: bool) -> crate::run_record::RunRecord {
             hitch_total_extra_ms: 45.5,
             worst_hitch_ms: 87.25,
         },
+        contaminated: false,
+        background_stats: None,
     }
 }
 
