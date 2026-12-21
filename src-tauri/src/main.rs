@@ -114,13 +114,18 @@ fn main() {
             commands::apply_registry_update,
             commands::discard_registry_update,
             commands::registry_update_status,
+            commands::layer_freshness,
             commands::pick_folder,
             commands::pick_file,
             commands::report_frontend_error,
             commands::export_error_log_dialog,
         ])
         .setup(move |app| {
-            telemetry::spawn(app.handle().clone(), state);
+            telemetry::spawn(app.handle().clone(), state.clone());
+            // Background freshness pass: re-checks every layer's upstream
+            // registry on an interval and toasts when the active runner's
+            // registry has updates (see `vicebench::layer_freshness`).
+            vicebench::layer_freshness::spawn(state);
             Ok(())
         })
         .run(tauri::generate_context!())

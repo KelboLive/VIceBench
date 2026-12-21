@@ -1206,6 +1206,24 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         check_pending: demo.pendingCheck !== null,
       };
     }
+    case 'layer_freshness': {
+      // The real command reports what the background freshness thread stored
+      // for every layer; the demo has no background thread, so it reports the
+      // same shape for the demo's layers — the active runner's row mirrors
+      // whatever the demo's own pending check says (so the badge stays
+      // consistent with the review flow), the others report up-to-date.
+      const now = toLocalRfc3339(new Date());
+      return RUNNER_INFO.options.map((o) => ({
+        runner: o.id,
+        display_name: o.display_name,
+        status: o.id === CONFIG.runner && demo.pendingCheck !== null ? 'update_available' : 'up_to_date',
+        checked_at: now,
+        source_url: o.id === CONFIG.runner && demo.pendingCheck !== null ? demo.pendingCheck.check.source_url : null,
+        setting_count: o.id === CONFIG.runner && demo.pendingCheck !== null ? demo.pendingCheck.check.setting_count : null,
+        change_count: o.id === CONFIG.runner && demo.pendingCheck !== null ? demo.pendingCheck.check.diff.added.length + demo.pendingCheck.check.diff.removed.length + demo.pendingCheck.check.diff.changed.length : 0,
+        error: null,
+      }));
+    }
 
     // ── App settings ───────────────────────────────────────────────────
     case 'set_runner_pick': {

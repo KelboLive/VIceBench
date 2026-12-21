@@ -368,6 +368,35 @@ pub struct RegistryUpdateStatus {
     pub check_pending: bool,
 }
 
+// ── Background layer freshness (see crate::layer_freshness) ──────────────
+
+/// What one layer's latest background freshness pass found, as the Game
+/// settings badge sees it. Mirrors [`crate::layer_freshness::LayerFreshness`];
+/// the status token is a `'static` str like [`WhenRow.kind`] (the generator
+/// renders `&'static str` verbatim — the same shape `page` already uses).
+#[derive(Clone, Serialize)]
+pub struct LayerFreshnessRow {
+    /// The layer's serde id (the [`Runner`](crate::commands::Runner) token).
+    pub runner: String,
+    /// The layer's display name, for the badge's label.
+    pub display_name: String,
+    /// One of the `crate::layer_freshness::STATUS_*` tokens:
+    /// "never_checked", "up_to_date", "update_available", "no_registry", "error".
+    pub status: &'static str,
+    /// When the background pass checked this layer, RFC3339 local time
+    /// (None for `never_checked`).
+    pub checked_at: Option<String>,
+    /// Where the upstream registry came from (None for no-registry/error).
+    pub source_url: Option<String>,
+    /// How many settings the upstream registry carries (None for
+    /// no-registry/error).
+    pub setting_count: Option<usize>,
+    /// Total diff size (added + removed + changed + renamed pairs).
+    pub change_count: usize,
+    /// The failure reason when status is "error".
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Serialize)]
 pub struct RunTail {
     pub samples: Vec<Snapshot>,

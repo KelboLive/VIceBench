@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 83 #[tauri::command]s in
+ * Scraped from the 84 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -326,6 +326,17 @@ export interface LaunchOnlyRow {
   label: string;
   about: string;
   env: string | null;
+}
+
+export interface LayerFreshnessRow {
+  runner: string;
+  display_name: string;
+  status: string;
+  checked_at: string | null;
+  source_url: string | null;
+  setting_count: number | null;
+  change_count: number;
+  error: string | null;
 }
 
 export interface MetricSummary {
@@ -702,6 +713,7 @@ export const api = {
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
   discardRegistryUpdate: () => invoke<AppState>('discard_registry_update'),
   registryUpdateStatus: () => invoke<RegistryUpdateStatus>('registry_update_status'),
+  layerFreshness: () => invoke<LayerFreshnessRow[]>('layer_freshness'),
   setBaseline: (runId: string, note: string | null) => invoke<AppState>('set_baseline', { runId, note }),
   deleteBaseline: (id: string) => invoke<AppState>('delete_baseline', { id }),
 };

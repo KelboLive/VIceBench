@@ -19,6 +19,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
   apiMock: {
     getState: vi.fn(),
     registryUpdateStatus: vi.fn(),
+    layerFreshness: vi.fn(),
     setSettingPending: vi.fn(),
     checkRegistryUpdate: vi.fn(),
     applyRegistryUpdate: vi.fn(),
@@ -105,6 +106,7 @@ const editorSettings = {
 beforeEach(() => {
   apiMock.getState.mockReset();
   apiMock.registryUpdateStatus.mockReset();
+  apiMock.layerFreshness.mockReset();
   apiMock.setSettingPending.mockReset();
   apiMock.checkRegistryUpdate.mockReset();
   apiMock.applyRegistryUpdate.mockReset();
@@ -118,6 +120,8 @@ beforeEach(() => {
     fetched_at: null,
     check_pending: false,
   });
+  // Same for the background freshness rows: an empty list keeps the badge quiet.
+  apiMock.layerFreshness.mockResolvedValue([]);
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -217,6 +221,56 @@ describe('GameSettings runtime registry update', () => {
     fireEvent.click(result.getByRole('button', { name: 'apply-external-state' }));
     await flush();
     expect(result.queryByText('Registry update — review')).not.toBeInTheDocument();
+  });
+
+  it('shows the freshness badge when the background pass found updates', async () => {
+    // The background pass reports per-layer freshness; the active runner's
+    // row drives the badge — the user hears about a pending update without
+    // clicking Check first.
+    apiMock.layerFreshness.mockResolvedValue([
+      {
+        runner: 'vodka',
+        display_name: 'VODKA',
+        status: 'update_available',
+        checked_at: '2026-12-21T12:00:00+00:00',
+        source_url: 'https://example.test/settings.rs',
+        setting_count: 42,
+        change_count: 3,
+        error: null,
+      },
+      {
+        runner: 'larpcity',
+        display_name: 'LARPCity',
+        status: 'up_to_date',
+        checked_at: '2026-12-21T12:00:00+00:00',
+        source_url: 'https://example.test/settings.rs',
+        setting_count: 42,
+        change_count: 0,
+        error: null,
+      },
+    ]);
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    openRegistryDisclosure();
+    expect(screen.getByText('Update available')).toBeInTheDocument();
+    expect(screen.getByText(/3 changes upstream/)).toBeInTheDocument();
+  });
+
+  it('keeps the badge quiet when every layer is up to date', async () => {
+    apiMock.layerFreshness.mockResolvedValue([
+      {
+        runner: 'vodka',
+        display_name: 'VODKA',
+        status: 'up_to_date',
+        checked_at: '2026-12-21T12:00:00+00:00',
+        source_url: 'https://example.test/settings.rs',
+        setting_count: 42,
+        change_count: 0,
+        error: null,
+      },
+    ]);
+    await renderGameSettings({ runner: editorRunner, settings: editorSettings });
+    openRegistryDisclosure();
+    expect(screen.queryByText('Update available')).not.toBeInTheDocument();
   });
 });
 
