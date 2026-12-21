@@ -148,9 +148,9 @@ export function SceneItem({
             {scene.waypoint_count > 0 && (
               <Pill
                 tone="accent"
-                title={`${scene.waypoint_count} world-space positions were sampled along this route — a scout route. Replay still uses the timed input; the waypoints describe the path it traced.`}
+                title={`${scene.waypoint_count} world-space positions were sampled along this route, so it can be driven as well as previewed. Replay still uses the timed input; the waypoints describe the path it traced.`}
               >
-                Scouted · {scene.waypoint_count} waypoints
+                Drivable route · {scene.waypoint_count} waypoints
               </Pill>
             )}
             {scene.cam_waypoint_count > 0 && (
@@ -182,7 +182,7 @@ export function SceneItem({
           type="button"
           className="btn small ghost"
           disabled={busy}
-          title="Steer this scene's scouted waypoints in closed loop using the companion plugin's position feedback — traverses the route without replaying timed input. Stop ends the drive."
+          title="Steer this scene's route waypoints in closed loop using the companion plugin's position feedback — traverses the route without replaying timed input. Stop ends the drive."
           onClick={onDrive}
         >
           Drive route

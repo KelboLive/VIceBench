@@ -34,14 +34,24 @@ import { RunCard } from './dashboard/run-card';
 import { StatTiles } from './dashboard/stat-tiles';
 import { HitchesCard } from './dashboard/hitches-card';
 
-/** Default run-matrix conditions: the weather ids the companion plugin can set
- * (the same ids a scene's captured state carries — `am_clear` / `am_rain` are
- * the ones the codebase and wire vectors use) and how many passes per weather.
- * The matrix button queues the selected scene across this cross product; the
- * backend applies each pass's weather (frozen) through the checkpoint path.
- * Customization (a weather picker / repetition input) is a follow-up. */
-const MATRIX_WEATHERS = ['am_clear', 'am_rain'];
-const MATRIX_REPETITIONS = 2;
+/** The weather conditions a run matrix can vary — ids from the game's own
+ * weather list (the same ids a scene's captured state carries, verified
+ * against the companion plugin's `set_weather`) with display labels. The
+ * matrix queues the selected scene across the checked conditions × the
+ * repetition count; the backend applies each pass's weather (frozen) through
+ * the checkpoint path. The default selection keeps the original one-click
+ * clear-vs-rain behavior; the run card surfaces the full set so the queue is
+ * visible before it's queued. Anything beyond weather/repetitions (time of
+ * day / traffic) is aspirational — the plugin has no command for either. */
+const MATRIX_WEATHER_OPTIONS = [
+  { id: 'am_clear', label: 'Clear' },
+  { id: 'am_sunny', label: 'Sunny' },
+  { id: 'am_overcast', label: 'Overcast' },
+  { id: 'am_rain', label: 'Rain' },
+];
+const MATRIX_DEFAULT_WEATHERS = ['am_clear', 'am_rain'];
+const MATRIX_DEFAULT_REPETITIONS = 2;
+const MATRIX_MAX_REPETITIONS = 10;
 
 export function Dashboard(): ReactElement | null {
   const { state, live, samples, hitches, sparkMode, detected, layerName, applyState, pushToast, setTab } =
@@ -57,6 +67,11 @@ export function Dashboard(): ReactElement | null {
    * the silent background commit is visible. `null` = no flash pending. */
   const [savedFlash, setSavedFlash] = useState<'duration' | 'build' | 'driver' | null>(null);
   const flashTimer = useRef<number | null>(null);
+  // Matrix-condition drafts: which weathers to vary and how many passes per
+  // weather. The run card surfaces both as a picker; the defaults keep the
+  // original one-click clear-vs-rain × 2 behavior.
+  const [matrixWeathers, setMatrixWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
+  const [matrixReps, setMatrixReps] = useState(MATRIX_DEFAULT_REPETITIONS);
 
   // Clear the flash timer on unmount so it can't fire against a torn-down
   // component; repeat flashes replace the pending timer instead of stacking.
@@ -303,6 +318,14 @@ export function Dashboard(): ReactElement | null {
     }
   };
 
+  const onToggleMatrixWeather = (id: string) => {
+    setMatrixWeathers(ws => (ws.includes(id) ? ws.filter(w => w !== id) : [...ws, id]));
+  };
+
+  const onMatrixRepsChange = (n: number) => {
+    setMatrixReps(Math.min(MATRIX_MAX_REPETITIONS, Math.max(1, Math.round(n))));
+  };
+
   return (
     <>
       {/* ── Persistent input errors (mirrors the Scenes tab's banners) ──── */}
@@ -366,12 +389,19 @@ export function Dashboard(): ReactElement | null {
         onCancelSuite={() => void run(() => api.cancelSuite())}
         onCancelRelaunch={() => void run(() => api.cancelRelaunch())}
         onQueueSuite={() => void run(() => api.queueReferenceSuite())}
+        matrixWeatherOptions={MATRIX_WEATHER_OPTIONS}
+        matrixWeathers={matrixWeathers}
+        onToggleMatrixWeather={onToggleMatrixWeather}
+        matrixReps={matrixReps}
+        onMatrixRepsChange={onMatrixRepsChange}
+        matrixMaxReps={MATRIX_MAX_REPETITIONS}
         onQueueMatrix={() => {
           // The matrix is per-scene: it replays the SELECTED scene under each
-          // weather. The button only renders when a scene is selected, so the
-          // guard is a type-narrowing no-op at runtime.
+          // checked weather × the repetition count. The button only renders
+          // when a scene is selected, so the guard is a type-narrowing no-op
+          // at runtime.
           if (sceneName === null) return;
-          void run(() => api.queueMatrixSuite(sceneName, MATRIX_WEATHERS, MATRIX_REPETITIONS));
+          void run(() => api.queueMatrixSuite(sceneName, matrixWeathers, matrixReps));
         }}
         onRecordScenes={() => setTab('scenes')}
       />

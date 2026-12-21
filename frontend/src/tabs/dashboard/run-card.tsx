@@ -59,6 +59,16 @@ export function RunCard({
   onCancelSuite,
   onCancelRelaunch,
   onQueueSuite,
+  /** Weather conditions the matrix can vary (game weather id + display label). */
+  matrixWeatherOptions,
+  /** The checked weather ids — the matrix varies exactly these. */
+  matrixWeathers,
+  onToggleMatrixWeather,
+  /** How many back-to-back runs each checked weather gets. */
+  matrixReps,
+  onMatrixRepsChange,
+  /** Upper bound for the repetitions field (the tab clamps to it). */
+  matrixMaxReps,
   onQueueMatrix,
   onRecordScenes,
 }: {
@@ -102,6 +112,16 @@ export function RunCard({
   onCancelSuite: () => void;
   onCancelRelaunch: () => void;
   onQueueSuite: () => void;
+  /** Weather conditions the matrix can vary (game weather id + display label). */
+  matrixWeatherOptions: { id: string; label: string }[];
+  /** The checked weather ids — the matrix varies exactly these. */
+  matrixWeathers: string[];
+  onToggleMatrixWeather: (id: string) => void;
+  /** How many back-to-back runs each checked weather gets. */
+  matrixReps: number;
+  onMatrixRepsChange: (n: number) => void;
+  /** Upper bound for the repetitions field (the tab clamps to it). */
+  matrixMaxReps: number;
   /** Queues a run matrix of the selected scene across weather × repetitions. */
   onQueueMatrix: () => void;
   onRecordScenes: () => void;
@@ -360,8 +380,12 @@ export function RunCard({
             <button
               type="button"
               className="btn"
-              disabled={busy}
-              title="Runs the selected scene back to back under varied weather (clear vs rain), so one click yields a benchmark matrix of conditions."
+              disabled={busy || matrixWeathers.length === 0}
+              title={
+                matrixWeathers.length === 0
+                  ? 'Check at least one weather condition below to build the matrix.'
+                  : `Runs the selected scene back to back under the checked weather conditions — ${matrixWeathers.length} weather × ${matrixReps} run${matrixReps === 1 ? '' : 's'} each. Each pass applies its weather frozen through the checkpoint path.`
+              }
               onClick={onQueueMatrix}
             >
               Run Matrix
@@ -382,6 +406,61 @@ export function RunCard({
               back to back.
             </span>
           )}
+        </div>
+      )}
+
+      {/* ── Matrix conditions ───────────────────────────────────────────
+          The Run Matrix button's weather × repetition inputs, surfaced right
+          below it so the queue it will build is visible before it's queued.
+          The ids are the game's own weather list (the same ones a scene's
+          captured state carries) — the companion plugin sets each pass's
+          weather frozen through the checkpoint path. */}
+      {!checkpointPending && !suite.active && runStatus === null && sceneName !== null && (
+        <div
+          className="row"
+          style={{
+            marginTop: 8,
+            gap: 10,
+            padding: '6px 10px',
+            border: '1px solid var(--glass-border)',
+            borderRadius: 'var(--radius-sm)',
+          }}
+        >
+          <span className="meta-fine">Matrix conditions:</span>
+          {matrixWeatherOptions.map(opt => (
+            <label
+              key={opt.id}
+              className="row"
+              style={{ gap: 5, cursor: 'pointer' }}
+              title={`Weather id ${opt.id} — applied frozen before each pass.`}
+            >
+              <input
+                type="checkbox"
+                checked={matrixWeathers.includes(opt.id)}
+                disabled={busy}
+                onChange={() => onToggleMatrixWeather(opt.id)}
+              />
+              {opt.label}
+            </label>
+          ))}
+          <label className="row" style={{ gap: 6 }}>
+            <span className="meta-fine">Runs each:</span>
+            <input
+              type="number"
+              min={1}
+              max={matrixMaxReps}
+              value={matrixReps}
+              disabled={busy}
+              onChange={e => {
+                const n = Number(e.target.value);
+                onMatrixRepsChange(Number.isFinite(n) ? n : 1);
+              }}
+              style={{ width: 56 }}
+            />
+          </label>
+          <span className="meta-fine">
+            {`→ ${matrixWeathers.length * matrixReps} run${matrixWeathers.length * matrixReps === 1 ? '' : 's'}`}
+          </span>
         </div>
       )}
     </div>
