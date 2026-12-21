@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 82 #[tauri::command]s in
+ * Scraped from the 83 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -347,6 +347,7 @@ export interface OnboardingStep {
   label: string;
   done: boolean;
   tab: string;
+  focus: StepFocus | null;
 }
 
 export interface PendingSummary {
@@ -567,6 +568,11 @@ export interface Stats {
   worst_hitch_ms: number;
 }
 
+export interface StepFocus {
+  card: string;
+  row: string | null;
+}
+
 export interface SuiteStatus {
   active: boolean;
   remaining: number;
@@ -625,6 +631,7 @@ export const api = {
   listAdapters: () => invoke<AdapterRow[]>('list_adapters'),
   getState: () => invoke<AppState>('get_state'),
   dismissOnboarding: () => invoke<AppState>('dismiss_onboarding'),
+  reopenOnboarding: () => invoke<AppState>('reopen_onboarding'),
   installReferencePack: () => invoke<AppState>('install_reference_pack'),
   installRoutePack: () => invoke<AppState>('install_route_pack'),
   pickFolder: () => invoke<string | null>('pick_folder'),

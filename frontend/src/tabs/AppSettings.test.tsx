@@ -32,6 +32,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     installKerosene: vi.fn(),
     listAdapters: vi.fn(),
     saveAppConfig: vi.fn(),
+    reopenOnboarding: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -733,6 +734,30 @@ describe('AppSettings internal deep-links', () => {
     const card = document.querySelector('[data-focus-card="paths"]');
     expect(card).not.toBeNull();
     expect(card).toHaveClass('focus-flash');
+  });
+});
+
+describe('AppSettings getting-started card', () => {
+  // The card is the inverse of the banner's ✕: it only exists while the
+  // banner is dismissed, and brings it back via reopen_onboarding.
+  it('is hidden while the banner is still showing', async () => {
+    await renderAppSettings();
+    expect(screen.queryByText('Getting started')).not.toBeInTheDocument();
+  });
+
+  it('brings the dismissed checklist back via reopen_onboarding', async () => {
+    apiMock.reopenOnboarding.mockResolvedValue(
+      makeAppState({ config: { ...makeAppState().config, onboarding_dismissed: false } }),
+    );
+    await renderAppSettings({
+      config: { ...makeAppState().config, onboarding_dismissed: true },
+    });
+    expect(screen.getByText('Getting started')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the checklist' }));
+    await flush();
+    expect(apiMock.reopenOnboarding).toHaveBeenCalledTimes(1);
+    // The fresh state lands in the store: the banner is back, the card is not.
+    expect(screen.queryByText('Getting started')).not.toBeInTheDocument();
   });
 });
 

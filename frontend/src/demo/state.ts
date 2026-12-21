@@ -252,19 +252,28 @@ function camWaypointHotkeyLabel(): string | null {
 export function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
   const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
+  // The two folder steps deep-link to the Paths card (the runner's folder row
+  // when one is known); plugins lands card-only; scenes/dashboard are whole-tab.
+  const folderFocus = { card: 'paths', row: CONFIG.runner } as const;
   const steps = [
-    { label: `Point VIceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
+    {
+      label: `Point VIceBench at your ${layer} folder`,
+      done: activeRoot() !== null,
+      tab: 'app',
+      focus: folderFocus,
+    },
     {
       label: 'Install both companion plugins',
       done: CONFIG.vicehook_plugin_dir !== null && CONFIG.kerosene_addon_dir !== null,
       tab: 'app',
+      focus: { card: 'plugins', row: null } as const,
     },
-    { label: 'Record or install the first scene', done: SCENES.length > 0, tab: 'scenes' },
-    { label: 'Run the first benchmark', done: history.length > 0, tab: 'dashboard' },
+    { label: 'Record or install the first scene', done: SCENES.length > 0, tab: 'scenes', focus: null },
+    { label: 'Run the first benchmark', done: history.length > 0, tab: 'dashboard', focus: null },
     // The demo has no real disk to scan, so it simulates the game-found step
     // off the layer root (the backend's larp layers collapse the two together;
     // the demo's config always has a root set, so this reads as done).
-    { label: 'Find the game folder', done: activeRoot() !== null, tab: 'app' },
+    { label: 'Find the game folder', done: activeRoot() !== null, tab: 'app', focus: folderFocus },
   ];
   const next = steps.find((s) => !s.done);
   return { steps, next_tab: next ? next.tab : null };

@@ -64,6 +64,7 @@ import type {
   SettingsState,
   Snapshot,
   Stats,
+  StepFocus,
   SuiteStatus,
   Telemetry,
   TemplateRow,
@@ -442,7 +443,14 @@ const appConfigShape: AppConfig = {
   onboarding_dismissed: false,
 };
 
-const onboardingStepShape: OnboardingStep = { label: '', done: false, tab: '' };
+const stepFocusShape: StepFocus = { card: '', row: null };
+
+const onboardingStepShape: OnboardingStep = {
+  label: '',
+  done: false,
+  tab: '',
+  focus: stepFocusShape,
+};
 
 const onboardingStateShape: OnboardingState = {
   steps: [onboardingStepShape],

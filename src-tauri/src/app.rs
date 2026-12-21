@@ -44,6 +44,16 @@ pub enum MessageKind {
     Error,
 }
 
+/// The App-settings deep-link a step click lands on: a card id (matching the
+/// frontend's `FOCUS_CARDS` vocabulary), plus an optional row inside that card
+/// (a layer id for the Paths card's folder rows, matching `layerRow`'s input).
+/// `None` row = card-only jump (no row to scroll to).
+#[derive(Clone, Debug, Serialize)]
+pub struct StepFocus {
+    pub card: &'static str,
+    pub row: Option<&'static str>,
+}
+
 /// One step of the first-run "getting started" checklist, as the frontend
 /// renders it: a label, whether it's already done, and which tab the
 /// frontend should jump to when the person clicks it (a tab id, not a Rust
@@ -53,6 +63,11 @@ pub struct OnboardingStep {
     pub label: String,
     pub done: bool,
     pub tab: &'static str,
+    /// The App-settings card (and optional row) the click deep-links to when
+    /// the step's work lives in a card within that tab — `None` for steps
+    /// whose destination is the whole tab (scenes / dashboard), where the
+    /// plain tab jump is the landing.
+    pub focus: Option<StepFocus>,
 }
 
 pub struct ActiveRun {
@@ -533,6 +548,13 @@ pub struct App {
     /// reads this.
     pub game_scan: Option<game_scan::GameHit>,
 
+    /// True once [`Self::reopen_onboarding`] has brought the dismissed banner
+    /// back this session. Runtime-only (never persisted, never on the wire):
+    /// it suppresses [`Self::onboarding_tick`]'s auto-dismiss so the banner the
+    /// person explicitly asked for stays until they ✕ it again, instead of
+    /// flashing back on and off every tick while all steps are done.
+    pub onboarding_reopened: bool,
+
     pub message: Option<(String, MessageKind, Instant)>,
 }
 
@@ -711,6 +733,7 @@ impl App {
             settings_pending: settings_values,
             settings_path,
             game_scan,
+            onboarding_reopened: false,
             message: None,
         };
         // A corrupt config file reset everything to defaults — tell the person
@@ -802,6 +825,7 @@ pub(crate) fn epoch_app() -> App {
         settings_pending: crate::settings_ini::Values::new(),
         settings_path: None,
         game_scan: None,
+        onboarding_reopened: false,
         message: None,
     }
 }

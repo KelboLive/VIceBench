@@ -53,7 +53,7 @@ import { useStore } from '../state';
 import type { DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
-import { ContractCard, ErrorLogCard, HardwareCard, PathsCard, RunnerCard } from './appsettings/setup-cards';
+import { ContractCard, ErrorLogCard, GettingStartedCard, HardwareCard, PathsCard, RunnerCard } from './appsettings/setup-cards';
 import { FrameTimingCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
 
 export function AppSettings() {
@@ -213,6 +213,28 @@ export function AppSettings() {
     },
     [applyState, pushToast],
   );
+
+  /**
+   * Brings the dismissed getting-started banner back (the inverse of the
+   * banner's ✕). Same re-entry guard as `run`; the fresh AppState lands in the
+   * store, so the banner reappears on the next render.
+   */
+  const reopenOnboarding = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      applyState(await api.reopenOnboarding());
+    } catch (err) {
+      // Command-level `Err` rejects `invoke` and never reaches the telemetry
+      // toast slot, so surface it here — otherwise the failure is silent.
+      console.error('reopen_onboarding failed', err);
+      pushToast(err instanceof Error ? err.message : String(err), 'Error');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, [applyState, pushToast]);
 
   /**
    * Downloads + installs one companion plugin from the latest release, then
@@ -473,6 +495,14 @@ export function AppSettings() {
       />
       <RunDefaultsCard draft={draft} patch={patch} />
       <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
+
+      {/* ── Getting started ───────────────────────────────────────────
+          Only while the banner is dismissed: the ✕ hides it for good, so this
+          is the way back. Renders nowhere else, so it never competes with the
+          banner itself. */}
+      {state.config.onboarding_dismissed && (
+        <GettingStartedCard busy={busy} onReopen={() => void reopenOnboarding()} />
+      )}
 
       {/* ── Advanced: measurement tuning ─────────────────────────────── */}
       {/* Collapsed by default — set once, rarely revisited; the Dashboard

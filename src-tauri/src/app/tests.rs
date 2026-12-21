@@ -1965,20 +1965,28 @@ fn wire_drift_verdict() -> crate::watch::DriftVerdict {
 fn wire_onboarding() -> crate::telemetry::OnboardingState {
     crate::telemetry::OnboardingState {
         steps: vec![
+            // A card deep-link WITH a row (the Paths card's layer folder row).
             crate::app::OnboardingStep {
                 label: "Point VIceBench at your VODKA folder".to_string(),
                 done: true,
                 tab: "app",
+                focus: Some(crate::app::StepFocus {
+                    card: "paths",
+                    row: Some("vodka"),
+                }),
             },
+            // No deep-link — the whole tab is the destination.
             crate::app::OnboardingStep {
                 label: "Record or install a scene".to_string(),
                 done: true,
                 tab: "scenes",
+                focus: None,
             },
             crate::app::OnboardingStep {
                 label: "Run a benchmark".to_string(),
                 done: false,
                 tab: "dashboard",
+                focus: None,
             },
         ],
         next_tab: Some("dashboard".to_string()),
