@@ -106,6 +106,19 @@ GPU, driver, settings) varies.
 - **Import Scene…** drops in a scene file someone shared (`.vmacro.json`) — it's validated
   and ready to replay, no recording needed.
 
+**Free camera (flythroughs)**
+- **Start Freecam Scene** detaches the rendered camera into a scripted one: fly or walk
+  to a spot, then mark it as a camera waypoint — no timed input is recorded, just an
+  ordered list of places. On playback the camera glides smoothly between them in order
+  while the game world keeps simulating (only the player ped is frozen/hidden; AI and
+  traffic are untouched). A third global hotkey adds a waypoint without leaving the game;
+  an in-game toast confirms each action, and an F10 failsafe restores the player if the
+  app hangs mid-session. Saved freecam scenes get a **Fly** button on the Scenes tab.
+- **Generate Orbit Here** is a one-click built-in generator: it computes a geometric
+  orbit around wherever you're standing (12 stops by default, radius/height/point-count
+  overridable) entirely in-app — no manual waypoint capture. A waypoint list can also be
+  handed straight to a scene from a script or agent, bypassing the recorder.
+
 **Capturing starting state automatically (optional, see Companion plugins below)**
 - Capture position, the currently-equipped weapon, and a vehicle spawned through
   Kerosene's own Vehicle Spawner, plus weather and wanted level — then have all of it
@@ -142,6 +155,11 @@ GPU, driver, settings) varies.
   screen corner, opacity, scale, and which tiles show — and their order. A configurable
   global hotkey shows or hides it from anywhere; the press is swallowed, so it never lands
   in a scene recording.
+- **Graphics pills** on the HUD show the configured graphics the game launches with —
+  the upscaler + its mode (DLSS/FSR/XeSS + quality tier; DLSS at native reads DLAA) and
+  frame generation + its generator — read from the cached settings.ini overrides. A
+  "Graphics pills" checkbox hides the row. These reflect configured state, not
+  runtime-verified values.
 - Run the whole reference suite — every reference scene, back to back — in one
   click.
 
@@ -207,6 +225,13 @@ GPU, driver, settings) varies.
   action. The vendored copy stays the offline baseline; a runtime layer with no
   vendored baseline starts from an empty one, so its first check lists every
   upstream setting as added.
+- **Automatic freshness checks** — a background pass re-checks every layer's upstream
+  registry every 30 minutes (feed-first, direct-fetch fallback) and surfaces a per-layer
+  badge on the runtime-registry card, with a toast when the active runner newly reports
+  an update. It never writes on its own; the only exception is the opt-in **additive-only
+  auto-apply** (App settings → Run defaults, default off), which applies a built-in
+  layer's upstream registry without review only when the diff is purely additive (new
+  settings only) — never runtime layers, never mid-run, never while off.
 
 **Error log**
 - Every warning and error the app hits is written to `vicebench-error-log.txt` next to
@@ -340,17 +365,24 @@ check whether an upstream registry has drifted since the copy, run
 
 **Your data stays on your machine.** VIceBench has no account, no telemetry, and
 no analytics — your scenes, settings, run history, and benchmark results are
-written to local files on your machine and are never uploaded anywhere. The app
-makes no network calls on its own; nothing phones home on launch or mid-run.
+written to local files on your machine and are never uploaded anywhere. Nothing
+you record or configure is sent off your machine.
 
-The only downloads are ones you explicitly trigger, and none of them send any of
-your data — they're plain downloads of public files:
+The app makes network calls in two situations, and both are plain downloads of
+public files that send nothing of yours:
 
-- **Companion plugins** and the **Kerosene addon**, fetched from GitHub releases
-  when you click install — each verified against its pinned SHA-256 (the plugins
-  also against an ed25519 signature).
-- The optional **"check for updates"** settings-registry fetch, which downloads a
-  public upstream file for you to review before applying anything.
+- **A background registry-freshness check.** Every 30 minutes a background pass
+  fetches each layer's upstream settings registry — from the public
+  `vicebench-feed` JSON when it's fresh, otherwise the layer's own upstream file —
+  to see whether it has drifted, and surfaces a badge on the runtime-registry
+  card. It never changes your settings on its own: review-then-apply stays the
+  only path that writes, unless you opt in to additive-only auto-apply (App
+  settings → Run defaults), which applies only brand-new settings, never runtime
+  layers, and never mid-run.
+- **Downloads you trigger.** The **Companion plugins** and **Kerosene addon**
+  (fetched from GitHub releases when you click install — each verified against
+  its pinned SHA-256, the plugins also against an ed25519 signature), and the
+  manual **"check for updates"** settings-registry fetch.
 
 Everything else is local: the filesystem auto-detection that locates your layer's
 install folder, the frame-time and hardware capture, and the input recording and

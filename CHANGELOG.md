@@ -5,6 +5,105 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.12.0] - 2026-12-21
+
+The free-camera and feed-first release. A scripted camera lets you fly to spots
+in-game, capture them as ordered waypoints, and play them back as smooth
+flythroughs while the world keeps simulating; a public registry feed keeps every
+layer's upstream settings fresh with one small JSON fetch instead of a full
+upstream pull, with an opt-in additive-only auto-apply on top. The HUD grows
+graphics pills, onboarding steps deep-link to their settings cards, and a
+52-finding pre-release sweep hardens the app before it ships.
+
+### Added
+
+- **Freecam camera scenes** — a scripted free camera: start a scene, fly or walk
+  to spots and capture them as ordered camera waypoints (no timed input is
+  recorded), then play them back as a smooth open-loop flythrough while the game
+  world keeps simulating (only the player ped is frozen/hidden; AI and traffic are
+  untouched). New commands `start_freecam_scene`, `add_cam_waypoint`, and
+  `fly_scene`; the native side drives `CREATE_CAMERA_WITH_PARAMS` /
+  `SET_CAM_COORD` / `SET_CAM_ROT` with per-frame easing, signatures verified
+  against the pinned Kerosene SDK. An F10 in-game failsafe (plain
+  `GetAsyncKeyState`, independent of the app) restores the player if the app hangs
+  mid-session. Saved scenes with waypoints get a **Fly** button, and the Scenes tab
+  gains a bordered "Camera scene — no timed input" group.
+- **Camera-waypoint generators** — `generate_freecam_orbit` computes a geometric
+  orbit around the player's current position (12 stops by default, radius/height/
+  point-count overridable) entirely in-app; `generate_route_scene` lands a
+  caller-supplied waypoint list straight into the pending macro, bypassing the
+  recorder and capture loop — the "generate, don't drive" entry point for scripts
+  and agents.
+- **In-game toasts** — the plugin's `show_toast` action confirms scene actions
+  (start/stop recording, capture, freecam start, add waypoint, save) in-game, so
+  they no longer require alt-tabbing to the dashboard.
+- **Camera-waypoint hotkey** — a third global hotkey (alongside recording and HUD)
+  adds a camera waypoint without leaving the game; the press is swallowed and never
+  recorded into a scene. Existing scenes keep hashing identically, since waypoints
+  only affect the content hash when non-empty.
+- **Layer freshness** — a background thread re-checks every registered layer's
+  upstream registry every 30 minutes (fetch + strict parse + diff) and stores the
+  result; it never writes, so review-then-apply stays the only mutating path. The
+  Game settings registry card shows a per-layer badge, and a toast fires once when
+  the active runner newly reports an update. New `layer_freshness` command.
+- **Additive-only auto-apply** — an opt-in setting (`auto_apply_additive`, default
+  off) lets the freshness pass apply a built-in layer's upstream registry without
+  review only when the diff is purely additive (new settings only). Anything else
+  stays manual, runtime layers are never auto-applied, and it never writes while
+  off or mid-run.
+- **Registry feed** — a scheduled CI job (every 6h + manual dispatch) publishes each
+  built-in layer's upstream registry as normalized JSON to the public
+  `KelboLive/vicebench-feed` repo. The freshness pass reads the feed first — one
+  small JSON fetch per layer instead of a full upstream pull — falling back to a
+  direct fetch when the feed is missing, stale (older than 24h), off-shape, or
+  mismatched. A broken feed degrades to the previous behavior.
+- **HUD graphics pills** — the overlay shows two pills read from the cached
+  settings.ini overrides: upscaler + mode (DLSS/FSR/XeSS + quality tier; DLSS at
+  native reads DLAA) and frame-gen multiplier + generator. A "Graphics pills"
+  checkbox (`show_graphics`, default on) hides them. These reflect configured
+  state, not runtime-verified values.
+- **Onboarding deep-links** — each getting-started step deep-links to its settings
+  card (new `StepFocus { card, row }`), the first-run SetupHint hands off to the
+  banner once the game folder is detected, a "Show the checklist" button re-opens
+  the dismissed banner (new `reopen_onboarding` command), and the Scenes empty
+  state is actionable.
+
+### Changed
+
+- The command surface grew to 84 commands / 67 wire types; the generated API, demo
+  IPC mirrors, and wire/demo-parity tests were regenerated.
+- Run Matrix surfaces a weather picker (Clear/Sunny/Overcast/Rain) and a
+  repetitions input (1–10) instead of a hardcoded clear-vs-rain × 2; the button
+  shows the exact queue it will build.
+- Scene wording drops "scout mode" jargon: the pending pill reads "Drivable route"
+  vs "Walkthrough only", Stop & Save auto-stamps the starting position, and the
+  starting-state capture row stays visible outside the collapsed Advanced group.
+- The "coming soon" copy scrub is reverted — vendored registries, the frozen
+  registry-snapshot vector, demo data, and hand-written copy read "the game" again,
+  and the scrub tooling and its parity test are removed.
+- The plugin's game/mods folders resolve from the layer descriptor instead of
+  hardcoding VODKA, and App Settings layer rows, copy, and deep-links are driven
+  from `runner.options`. The `ViceBenchNatives.asi` SHA-256 pin is re-pinned to the
+  latest reproducible build (freecam changed the natives plugin).
+- `baseline_registry` is override-aware, so the freshness badge goes quiet after an
+  apply instead of re-reporting the same drift.
+
+### Fixed
+
+- **Pre-release sweep — 52 audit findings** across correctness, UX, performance,
+  and UI: a shared `useCommandRunner` busy-guard hook, `Disclosure` and `WarnBanner`
+  components, confirm dialogs on Watch delete and Reset-to-defaults, consolidated
+  color/spacing tokens, FrameGraph downsampling, and the rehearsal harness
+  restored.
+- **Collector staging leak** closed, and the stale `REGISTRY_CACHE` race fixed by
+  re-verifying under the cache write lock before inserting.
+- **The rehearsal harness compiles again** — `poll_monitor` and `AbTestStore::load`
+  were wrongly `#[cfg(test)]`-gated, which hid them from the integration test; the
+  gates are removed.
+- **The registry-cache regression test is deterministic** — its hit-count
+  assertions now retry from a cold slot instead of flaking when a concurrent test
+  repopulates the shared cache.
+
 ## [0.11.0] - 2026-12-21
 
 The data-driven layers release. Compatibility layers no longer have to be

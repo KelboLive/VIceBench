@@ -604,6 +604,21 @@ The vendored sync tooling stays as the offline baseline, and every run records
 which registry resolved its settings (vendored vs override), so a run's
 provenance is always visible.
 
+Beyond the manual check, a **background freshness pass** re-checks every
+registered layer's upstream registry every 30 minutes and stores what it finds.
+It reads the public `vicebench-feed` JSON first (one small fetch per layer,
+republished by CI every 6 hours) and falls back to the layer's own upstream file
+when the feed is missing, stale (older than 24h), off-shape, or mismatched — so a
+broken feed degrades to the manual behavior. The pass never writes: it surfaces a
+per-layer badge on the runtime-registry card and a toast when the active runner
+newly reports an update. The one exception is the opt-in **additive-only
+auto-apply** (App settings → Run defaults, `auto_apply_additive`, default off):
+when on, a pass applies a built-in layer's upstream registry without review only
+when the diff is purely additive — new settings only, zero removals, zero changed
+values, zero renames. Anything else stays a manual review-then-apply, runtime
+layers are never auto-applied, and nothing is written while the toggle is off or a
+run is in flight.
+
 ### Raw settings.ini editor for layers with no registry
 
 A layer with no settings registry — a runtime layer from `layers.json` that
@@ -677,6 +692,25 @@ coarse, a tour rather than a race, and the plugin answers position at its own
 - A **waypoint generator** turns a known map waypoint list into a route scene,
   deriving the starting state from the first waypoint.
 
+**Freecam flythroughs** are a different kind of waypoint — camera stops, not
+route waypoints. **Start Freecam Scene** on the Scenes tab detaches the rendered
+camera into a scripted one (the native side drives `CREATE_CAMERA_WITH_PARAMS` /
+`SET_CAM_COORD` / `SET_CAM_ROT`, signatures verified against the pinned Kerosene
+SDK): fly or walk to a spot, then **Add camera waypoint** (or press the
+camera-waypoint hotkey) to mark it. No timed input is recorded — just an ordered
+list of places. On playback the camera glides smoothly between them in order
+while the game world keeps simulating; only the player ped is frozen/hidden, AI
+and traffic are untouched. A saved freecam scene gets a **Fly** button that plays
+the flythrough (Stop ends it). **Generate Orbit Here** computes a geometric orbit
+around your current position (12 stops by default, radius/height/point-count
+overridable) entirely in-app, and a waypoint list can be handed straight to a
+scene from a script or agent (`generate_route_scene`), bypassing the recorder.
+In-game toasts confirm each action, and an F10 failsafe (plain `GetAsyncKeyState`,
+independent of the app) restores the player if the app hangs mid-session.
+*In-game behavior — easing smoothness, orbit yaw direction, toast placement — is
+not verified in-game; only signature-correctness against the pinned SDK and a CI
+compile are.*
+
 **Run matrix** — **Run Matrix** on the Dashboard (with a scene selected) queues
 that scene across a set of weather presets × repetitions as one tracked suite.
 Each pass applies its weather through the checkpoint path (frozen, applied off
@@ -694,6 +728,12 @@ has no time-of-day or traffic-density commands, so those axes aren't offered.
   with live FPS/frame-time/CPU/VRAM/hitch count, so you don't have to
   alt-tab back here mid-run to check progress. Closing its window turns
   it off; re-opening it from the Dashboard is instant.
+- **Graphics pills** on the HUD show the configured graphics the game
+  launches with — the upscaler + its mode (DLSS/FSR/XeSS + quality tier;
+  DLSS at native reads DLAA) and frame generation + its generator — read
+  from the cached `settings.ini` overrides. A "Graphics pills" checkbox
+  (App settings → HUD overlay, `show_graphics`, default on) hides the row.
+  These reflect configured state, not runtime-verified values.
 - **Trim long mid-recording pauses** (App settings → Frame timing &
   hitches, "Mid-recording idle trim") collapses any single gap longer
   than a threshold you set down to a fixed short gap, so stepping away
