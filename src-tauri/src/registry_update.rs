@@ -1417,13 +1417,34 @@ pub fn vendored_registry(runner: LayerId) -> Result<ParsedRegistry> {
     parse_settings(runner.descriptor().settings_source)
 }
 
-/// The diff baseline for a runner's upstream check: its vendored registry, or
-/// an empty registry for a runtime layer that ships none (`settings_source`
-/// is empty — see [`crate::runtime_registry`]), so the first check reads every
-/// upstream setting as added instead of failing on the missing baseline. The
-/// empty arm mirrors `settings_ini::active_registry`; a built-in's parse
-/// failure is still an error.
+/// The diff baseline for a runner's upstream check: the active override when
+/// one is set (the user is already on it, so the diff shows what's new since
+/// the last apply and the freshness badge goes quiet instead of re-reporting
+/// the same drift), else the vendored registry, else an empty registry for a
+/// runtime layer that ships none (`settings_source` is empty — see
+/// [`crate::runtime_registry`]), so the first check reads every upstream
+/// setting as added instead of failing on the missing baseline. The empty arm
+/// mirrors `settings_ini::active_registry`; a built-in's parse failure is still
+/// an error.
 pub fn baseline_registry(runner: LayerId) -> Result<ParsedRegistry> {
+    baseline_from_override(runner, override_for(runner))
+}
+
+/// The baseline decision, split out from [`baseline_registry`] so the
+/// override-aware branch is testable without mutating the process-global
+/// override store — libtest runs tests in parallel, and a shared static would
+/// race a concurrent `set_overrides`. [`baseline_registry`] is the disk-aware
+/// entry point; this is the pure decision it delegates to.
+fn baseline_from_override(
+    runner: LayerId,
+    ovr: Option<Arc<RunnerOverride>>,
+) -> Result<ParsedRegistry> {
+    if let Some(ovr) = ovr {
+        return Ok(ParsedRegistry {
+            settings: ovr.settings.clone(),
+            renamed_keys: ovr.renamed_keys.clone(),
+        });
+    }
     if runner.descriptor().settings_source.is_empty() {
         return Ok(ParsedRegistry {
             settings: Vec::new(),
@@ -1805,13 +1826,34 @@ mod tests {
         assert!(diff.changed.is_empty());
     }
 
-    /// A built-in still uses its parsed vendored registry as the baseline —
-    /// the empty arm is only for a layer that ships no source at all.
+    /// A built-in with no active override uses its parsed vendored registry as
+    /// the baseline — the override-aware arm only kicks in when an override
+    /// exists. Driven through [`baseline_from_override`] with `None` so the
+    /// process-global override store stays untouched (parallel-test safe).
     #[test]
     fn baseline_registry_is_the_vendored_registry_for_a_builtin() {
-        let baseline = baseline_registry(LayerId::VODKA).unwrap();
+        let baseline = baseline_from_override(LayerId::VODKA, None).unwrap();
         let vendored = vendored_registry(LayerId::VODKA).unwrap();
         assert_eq!(baseline, vendored);
         assert!(!baseline.settings.is_empty());
+    }
+
+    /// An active override IS the baseline: the diff is measured against what
+    /// the user is already on, so after an apply the freshness badge goes quiet
+    /// instead of re-reporting the same drift, and auto-apply doesn't re-apply.
+    #[test]
+    fn baseline_registry_is_the_active_override_when_one_is_set() {
+        let ovr = RunnerOverride {
+            source_url: "https://example.invalid/settings.rs".to_string(),
+            fetched_at: "2026-12-21T00:00:00+00:00".to_string(),
+            settings: vec![record("only", "Only setting")],
+            renamed_keys: Vec::new(),
+        };
+        let baseline = baseline_from_override(LayerId::VODKA, Some(Arc::new(ovr))).unwrap();
+        assert_eq!(baseline.settings.len(), 1);
+        assert_eq!(baseline.settings[0].key, "only");
+        // The vendored registry is NOT the baseline once an override is active.
+        let vendored = vendored_registry(LayerId::VODKA).unwrap();
+        assert_ne!(baseline, vendored);
     }
 }

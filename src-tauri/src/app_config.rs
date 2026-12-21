@@ -83,6 +83,16 @@ pub struct AppConfig {
     /// Off by default: the manual gate is the safe default, and this is an
     /// explicit opt-in for people who trust their checkpoint setups.
     pub auto_confirm_checkpoint: bool,
+    /// Opt-in auto-apply for purely-additive upstream registry updates (App
+    /// Settings → Run defaults). When on, the background freshness pass applies
+    /// a built-in layer's upstream registry WITHOUT review when the diff is
+    /// purely additive — only brand-new settings, zero removals, zero changed
+    /// values, zero renames. Anything else (a removal, a changed value, a
+    /// rename) stays a manual review-then-apply, and runtime-registered layers
+    /// are never auto-applied. Off by default: the review-then-apply flow is the
+    /// safe default, and this is an explicit opt-in for people who trust the
+    /// additive-only guarantee. Never writes anything while off.
+    pub auto_apply_additive: bool,
     pub vram_adapter_index: u32,
     /// Auto-pick the GPU to probe on multi-GPU machines: while on and no
     /// explicit choice has been stored (`vram_adapter_index == 0`, the
@@ -160,6 +170,7 @@ impl Default for AppConfig {
             pre_roll_s: 3.0,
             checkpoint_settle_s: 5.0,
             auto_confirm_checkpoint: false,
+            auto_apply_additive: false,
             vram_adapter_index: 0,
             auto_detect_vram_adapter: true,
             recording_hotkey: Some("F10".to_string()),

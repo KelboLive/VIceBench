@@ -107,6 +107,7 @@ export interface AppConfig {
   pre_roll_s: number;
   checkpoint_settle_s: number;
   auto_confirm_checkpoint: boolean;
+  auto_apply_additive: boolean;
   vram_adapter_index: number;
   auto_detect_vram_adapter: boolean;
   recording_hotkey: string | null;

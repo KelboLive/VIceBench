@@ -3,17 +3,25 @@
 //! The runtime-registry card's "Check for updates" is the manual, per-runner
 //! flow (see [`crate::registry_update`]). This module is the automatic half:
 //! a background thread re-checks every registered layer's upstream registry
-//! on an interval and stores what it finds — it never writes anything. The
-//! review-then-apply flow stays the only path that changes what the app
-//! writes, so a user who never clicks anything keeps the shipped (vendored)
-//! registries exactly as before.
+//! on an interval and stores what it finds. By default it never writes
+//! anything — the review-then-apply flow stays the only path that changes what
+//! the app writes, so a user who never clicks anything keeps the shipped
+//! (vendored) registries exactly as before.
+//!
+//! The one exception is the opt-in auto-apply (App Settings → Run defaults,
+//! `auto_apply_additive`): when it's on, a pass applies a built-in layer's
+//! upstream registry WITHOUT review when the diff is purely additive — only
+//! brand-new settings, zero removals, zero changed values, zero renames. Any
+//! other drift (a removal, a changed value, a rename) stays a manual
+//! review-then-apply, runtime-registered layers are never auto-applied, and
+//! nothing is written while the toggle is off or a run is in flight.
 //!
 //! The frontend reads the stored results through the `layer_freshness`
 //! command (local-only, safe on every tab mount) and surfaces them as a badge
 //! on the runtime-registry card. When the active runner's freshness newly
-//! reports an update, the thread notifies through the App's message slot so
-//! the frontend toasts it (the telemetry stream carries it, same as every
-//! other `App::notify` message).
+//! reports an update — or an auto-apply lands for it — the thread notifies
+//! through the App's message slot so the frontend toasts it (the telemetry
+//! stream carries it, same as every other `App::notify` message).
 //!
 //! The per-layer check reuses [`crate::registry_update`]'s fetch + strict
 //! parser + diff verbatim, so a background pass and a manual check can never
@@ -71,24 +79,46 @@ pub struct LayerFreshness {
     pub error: Option<String>,
 }
 
+/// What one background pass found for one layer, plus the raw pieces the
+/// auto-apply path needs: the parsed upstream registry and the diff against
+/// the active baseline. [`check_all`] stores only [`LayerCheck::freshness`]
+/// (the display shape the `layer_freshness` command reports); the spawn loop
+/// reads the other two to auto-apply purely-additive diffs for built-ins.
+pub struct LayerCheck {
+    /// The display result stored for the badge and the toast.
+    pub freshness: LayerFreshness,
+    /// The parsed upstream registry, when the fetch + parse succeeded.
+    pub upstream: Option<registry_update::ParsedRegistry>,
+    /// The diff against the active baseline (override-aware), when the fetch +
+    /// parse + baseline all succeeded.
+    pub diff: Option<registry_update::RegistryDiff>,
+}
+
 // ── The per-layer check ───────────────────────────────────────────────────
 
 /// Checks one layer's upstream registry: fetch + strict parse + diff against
-/// the same baseline [`crate::commands::check_registry_update`] uses. Never
-/// writes anything — the result is only stored for display; applying still
-/// goes through the review-then-apply flow. Fetch/parse failures are recorded
-/// as an `error` result rather than propagated: a background pass keeps going
-/// for the other layers, and the badge reports the failure.
-pub fn check_layer(runner: LayerId) -> LayerFreshness {
+/// the same baseline [`crate::commands::check_registry_update`] uses (which is
+/// override-aware — see [`crate::registry_update::baseline_registry`]). This
+/// function never writes anything — it returns the display result plus the raw
+/// upstream/diff pieces; whether those get applied is the spawn loop's opt-in
+/// auto-apply decision, and manual applying still goes through the
+/// review-then-apply flow. Fetch/parse failures are recorded as an `error`
+/// result rather than propagated: a background pass keeps going for the other
+/// layers, and the badge reports the failure.
+pub fn check_layer(runner: LayerId) -> LayerCheck {
     let checked_at = chrono::Local::now().to_rfc3339();
     if runner.descriptor().registry_repo.is_empty() {
-        return LayerFreshness {
-            status: STATUS_NO_REGISTRY,
-            checked_at,
-            source_url: None,
-            setting_count: None,
-            change_count: 0,
-            error: None,
+        return LayerCheck {
+            freshness: LayerFreshness {
+                status: STATUS_NO_REGISTRY,
+                checked_at,
+                source_url: None,
+                setting_count: None,
+                change_count: 0,
+                error: None,
+            },
+            upstream: None,
+            diff: None,
         };
     }
     let outcome = registry_update::fetch_upstream(runner)
@@ -102,30 +132,38 @@ pub fn check_layer(runner: LayerId) -> LayerFreshness {
     match outcome {
         Ok((source_url, upstream, baseline)) => {
             let diff = registry_update::diff_registries(&baseline, &upstream);
-            LayerFreshness {
-                status: if diff.is_empty() {
-                    STATUS_UP_TO_DATE
-                } else {
-                    STATUS_UPDATE_AVAILABLE
+            LayerCheck {
+                freshness: LayerFreshness {
+                    status: if diff.is_empty() {
+                        STATUS_UP_TO_DATE
+                    } else {
+                        STATUS_UPDATE_AVAILABLE
+                    },
+                    checked_at,
+                    source_url: Some(source_url),
+                    setting_count: Some(upstream.settings.len()),
+                    change_count: diff.added.len()
+                        + diff.removed.len()
+                        + diff.changed.len()
+                        + diff.renamed_added.len()
+                        + diff.renamed_removed.len(),
+                    error: None,
                 },
-                checked_at,
-                source_url: Some(source_url),
-                setting_count: Some(upstream.settings.len()),
-                change_count: diff.added.len()
-                    + diff.removed.len()
-                    + diff.changed.len()
-                    + diff.renamed_added.len()
-                    + diff.renamed_removed.len(),
-                error: None,
+                upstream: Some(upstream),
+                diff: Some(diff),
             }
         }
-        Err(e) => LayerFreshness {
-            status: STATUS_ERROR,
-            checked_at,
-            source_url: None,
-            setting_count: None,
-            change_count: 0,
-            error: Some(format!("{e:#}")),
+        Err(e) => LayerCheck {
+            freshness: LayerFreshness {
+                status: STATUS_ERROR,
+                checked_at,
+                source_url: None,
+                setting_count: None,
+                change_count: 0,
+                error: Some(format!("{e:#}")),
+            },
+            upstream: None,
+            diff: None,
         },
     }
 }
@@ -156,6 +194,15 @@ pub fn store(runner: LayerId, freshness: LayerFreshness) {
     lock_freshness().insert(runner.descriptor().id.to_string(), freshness);
 }
 
+/// Empties the store. Test-only: the store is process-global and `cargo test`
+/// runs tests in parallel, so a test that asserts "nothing stored yet" must
+/// start from a guaranteed-empty store — another test may have stored a layer
+/// earlier in the run.
+#[cfg(test)]
+pub(crate) fn clear() {
+    lock_freshness().clear();
+}
+
 /// The stored freshness result for one layer, if a pass has covered it.
 pub fn get(runner: LayerId) -> Option<LayerFreshness> {
     FRESHNESS
@@ -167,30 +214,77 @@ pub fn get(runner: LayerId) -> Option<LayerFreshness> {
 
 // ── Background pass ──────────────────────────────────────────────────────
 
-/// One pass: check every registered layer and store the results, in
-/// [`LayerId::all`] order. Returns them so the caller can inspect what the
-/// pass found (the spawn loop toasts off the active runner's result).
-pub fn check_all() -> Vec<(LayerId, LayerFreshness)> {
+/// One pass: check every registered layer and store the display results, in
+/// [`LayerId::all`] order. Returns the full [`LayerCheck`]s (freshness plus the
+/// raw upstream/diff) so the caller can inspect what the pass found — the spawn
+/// loop toasts off the active runner's result and auto-applies purely-additive
+/// diffs for built-ins.
+pub fn check_all() -> Vec<(LayerId, LayerCheck)> {
     LayerId::all()
         .into_iter()
         .map(|runner| {
-            let freshness = check_layer(runner);
-            store(runner, freshness.clone());
-            (runner, freshness)
+            let check = check_layer(runner);
+            store(runner, check.freshness.clone());
+            (runner, check)
         })
         .collect()
 }
 
+// ── Auto-apply (opt-in, additive-only, built-ins only) ────────────────────
+
+/// Whether a diff is purely additive: only brand-new settings, no removals, no
+/// changed values, no renamed pairs. This is the ONLY shape auto-apply touches
+/// — anything else (a removal, a changed value, a rename) stays a manual
+/// review-then-apply, because those can change what an existing setting means.
+fn is_purely_additive(diff: &registry_update::RegistryDiff) -> bool {
+    !diff.added.is_empty()
+        && diff.removed.is_empty()
+        && diff.changed.is_empty()
+        && diff.renamed_added.is_empty()
+        && diff.renamed_removed.is_empty()
+}
+
+/// Whether a layer is one of the three built-ins — auto-apply's scope. A
+/// runtime-registered layer is never auto-applied; it stays manual.
+fn is_builtin(runner: LayerId) -> bool {
+    LayerId::ALL.contains(&runner)
+}
+
+/// Applies one built-in layer's upstream registry without review (the opt-in
+/// auto-apply path): builds the same [`registry_update::PendingCheck`] the
+/// manual apply consumes and persists it next to the exe, returning the new
+/// override store for the caller to swap in. The disk write is real I/O, so the
+/// caller runs this off any lock; a failure is logged, not propagated.
+fn auto_apply(
+    runner: LayerId,
+    upstream: registry_update::ParsedRegistry,
+    source_url: String,
+) -> anyhow::Result<registry_update::OverrideStore> {
+    let check = registry_update::PendingCheck {
+        source_url,
+        fetched_at: chrono::Local::now().to_rfc3339(),
+        registry: upstream,
+    };
+    registry_update::persist_override(runner, check)
+}
+
 /// Spawns the background freshness thread: the first pass runs right after
-/// startup, then every [`CHECK_INTERVAL`]. When the active runner's status
-/// transitions into `update_available` — including on the first pass, so a
-/// fresh install hears about pending updates — the thread notifies through
-/// the App's message slot; the telemetry stream carries it to the frontend as
-/// a toast. A repeat of the same status stays silent, so the user isn't
-/// nagged every interval about a diff they already see on the card, and
-/// switching runners doesn't re-toast (the card's badge follows the new
-/// runner). The thread never writes registries or config — it only reads
-/// upstream and stores results.
+/// startup, then every [`CHECK_INTERVAL`]. Two things the thread tells the user
+/// about, both through the App's message slot (the telemetry stream carries
+/// them to the frontend as a toast):
+///
+/// - A transition INTO `update_available` for the active runner — including on
+///   the first pass, so a fresh install hears about pending updates — points at
+///   the review-then-apply flow.
+/// - An auto-apply that landed for the active runner (opt-in, additive-only,
+///   built-ins only) reports what was applied without review.
+///
+/// A repeat of the same status stays silent, so the user isn't nagged every
+/// interval about a diff they already see on the card, and switching runners
+/// doesn't re-toast (the card's badge follows the new runner). Auto-apply only
+/// writes when the toggle is on, the layer is a built-in, the diff is purely
+/// additive, and no run is in flight; every other pass only reads upstream and
+/// stores results.
 pub fn spawn(app: Arc<Mutex<App>>) {
     // `Builder::spawn` (not `thread::spawn`) so a thread-creation failure
     // returns `Err` instead of panicking through Tauri's setup — same
@@ -199,36 +293,100 @@ pub fn spawn(app: Arc<Mutex<App>>) {
     if let Err(e) = std::thread::Builder::new()
         .name("layer-freshness".to_string())
         .spawn(move || {
-            // (active runner's serde id, its last status) — the toast fires on
-            // a transition INTO update_available for the same runner; `None`
-            // (first pass) counts as "not update_available", so a pending
-            // update toasts once.
+            // (active runner's serde id, its last effective status) — the toast
+            // fires on a transition INTO update_available for the same runner;
+            // `None` (first pass) counts as "not update_available", so a pending
+            // update toasts once. An auto-apply records up_to_date as the
+            // effective status, so it doesn't re-toast as "pending".
             let mut last: Option<(String, &'static str)> = None;
             loop {
                 let results = check_all();
-                let active = {
+                // Snapshot what the pass needs under one lock: the active runner
+                // (for the toast), the busy gate (auto-apply never writes
+                // mid-run), and the opt-in flag.
+                let (active, busy, auto_apply_on) = {
                     let guard = app.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.config.active_runner()
+                    (
+                        guard.config.active_runner(),
+                        guard.active_run.is_some() || guard.input.is_playing(),
+                        guard.config.auto_apply_additive,
+                    )
                 };
-                if let Some(runner) = active
-                    && let Some((_, freshness)) = results.iter().find(|(r, _)| *r == runner)
-                {
+                // Auto-apply purely-additive diffs for built-in layers, when
+                // opted in and not mid-run. Off the app lock (the disk write
+                // shouldn't hold it). Each applied layer's stored freshness is
+                // refreshed to up-to-date — the override now matches upstream —
+                // so the badge goes quiet and doesn't re-toast.
+                let mut auto_applied: Vec<LayerId> = Vec::new();
+                if auto_apply_on && !busy {
+                    for (runner, check) in &results {
+                        if !is_builtin(*runner) {
+                            continue;
+                        }
+                        let (Some(upstream), Some(diff)) = (&check.upstream, &check.diff) else {
+                            continue;
+                        };
+                        if !is_purely_additive(diff) {
+                            continue;
+                        }
+                        let source_url = check.freshness.source_url.clone().unwrap_or_default();
+                        match auto_apply(*runner, upstream.clone(), source_url) {
+                            Ok(new_store) => {
+                                registry_update::set_overrides(new_store);
+                                let mut freshness = check.freshness.clone();
+                                freshness.status = STATUS_UP_TO_DATE;
+                                freshness.change_count = 0;
+                                store(*runner, freshness);
+                                auto_applied.push(*runner);
+                            }
+                            Err(e) => eprintln!(
+                                "layer-freshness: auto-apply for {} failed: {e:#}",
+                                runner.display_name()
+                            ),
+                        }
+                    }
+                }
+                // Toast for the active runner: an auto-apply that landed for it
+                // reports what was applied; otherwise a transition INTO
+                // update_available points at the review flow.
+                if let Some(runner) = active {
                     let id = runner.descriptor().id;
-                    let newly_available = freshness.status == STATUS_UPDATE_AVAILABLE
-                        && last.as_ref().is_none_or(|(last_id, last_status)| {
-                            last_id == id && *last_status != STATUS_UPDATE_AVAILABLE
-                        });
-                    if newly_available {
+                    let check = results.iter().find(|(r, _)| *r == runner);
+                    let applied = auto_applied.contains(&runner);
+                    let effective = if applied {
+                        STATUS_UP_TO_DATE
+                    } else {
+                        check.map_or(STATUS_NEVER_CHECKED, |(_, c)| c.freshness.status)
+                    };
+                    if applied {
+                        let count =
+                            check.map_or(0, |(_, c)| c.diff.as_ref().map_or(0, |d| d.added.len()));
+                        let plural = if count == 1 { "" } else { "s" };
                         let mut guard = app.lock().unwrap_or_else(|e| e.into_inner());
                         guard.notify(
                             format!(
-                                "{}'s upstream registry has updates — review them under Game settings → Advanced — runtime registry.",
+                                "Applied {count} new setting{plural} to {}'s registry automatically — the editor now follows upstream.",
                                 runner.display_name()
                             ),
                             MessageKind::Info,
                         );
+                    } else {
+                        let newly_available = effective == STATUS_UPDATE_AVAILABLE
+                            && last.as_ref().is_none_or(|(last_id, last_status)| {
+                                last_id == id && *last_status != STATUS_UPDATE_AVAILABLE
+                            });
+                        if newly_available {
+                            let mut guard = app.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.notify(
+                                format!(
+                                    "{}'s upstream registry has updates — review them under Game settings → Advanced — runtime registry.",
+                                    runner.display_name()
+                                ),
+                                MessageKind::Info,
+                            );
+                        }
                     }
-                    last = Some((id.to_string(), freshness.status));
+                    last = Some((id.to_string(), effective));
                 }
                 std::thread::sleep(CHECK_INTERVAL);
             }
@@ -277,5 +435,96 @@ mod tests {
         // LARPCity is never stored here, and under the lock no other test
         // stores it either, so the read is deterministic.
         assert!(get(LayerId::LARP_CITY).is_none());
+    }
+
+    // -- Auto-apply gating (opt-in, additive-only, built-ins only) --------
+
+    fn setting(key: &str) -> registry_update::SettingRecord {
+        registry_update::SettingRecord {
+            key: key.to_string(),
+            label: key.to_string(),
+            about: "a".to_string(),
+            page: "picture".to_string(),
+            target: "Field".to_string(),
+            at_launch: false,
+            upscaler_scale: false,
+            choices: vec![registry_update::ChoiceRecord {
+                text: "off".to_string(),
+                value: 0.0,
+            }],
+            when: registry_update::WhenRecord::Now,
+            env: None,
+        }
+    }
+
+    /// Purely additive — only brand-new settings, nothing removed, changed, or
+    /// renamed — is the ONLY diff shape auto-apply touches.
+    #[test]
+    fn additive_diffs_are_the_only_auto_apply_shape() {
+        let base = registry_update::ParsedRegistry {
+            settings: vec![setting("kept")],
+            renamed_keys: Vec::new(),
+        };
+        let upstream = registry_update::ParsedRegistry {
+            settings: vec![setting("kept"), setting("brand_new")],
+            renamed_keys: Vec::new(),
+        };
+        let diff = registry_update::diff_registries(&base, &upstream);
+        assert!(is_purely_additive(&diff));
+
+        // A removal, a changed value, or a rename pair each disqualifies.
+        let removed = registry_update::ParsedRegistry {
+            settings: vec![],
+            renamed_keys: Vec::new(),
+        };
+        assert!(!is_purely_additive(&registry_update::diff_registries(
+            &base, &removed
+        )));
+
+        let changed = registry_update::ParsedRegistry {
+            settings: vec![setting("kept")],
+            renamed_keys: vec![("old".to_string(), "new".to_string())],
+        };
+        let upstream_changed = registry_update::ParsedRegistry {
+            settings: vec![{
+                let mut s = setting("kept");
+                s.label = "changed".to_string();
+                s
+            }],
+            renamed_keys: Vec::new(),
+        };
+        assert!(!is_purely_additive(&registry_update::diff_registries(
+            &changed,
+            &upstream_changed
+        )));
+    }
+
+    /// An empty diff (already up to date) is NOT purely additive — there is
+    /// nothing to apply, so auto-apply must skip it.
+    #[test]
+    fn an_empty_diff_is_not_auto_applied() {
+        let parsed = registry_update::ParsedRegistry {
+            settings: vec![setting("only")],
+            renamed_keys: Vec::new(),
+        };
+        let diff = registry_update::diff_registries(&parsed, &parsed);
+        assert!(diff.is_empty());
+        assert!(!is_purely_additive(&diff));
+    }
+
+    /// Only the three built-ins are auto-applied; a runtime-registered layer
+    /// stays manual even with a purely-additive diff.
+    #[test]
+    fn only_builtins_are_auto_applied() {
+        for builtin in LayerId::ALL {
+            assert!(
+                is_builtin(builtin),
+                "{} must be a built-in",
+                builtin.descriptor().id
+            );
+        }
+        crate::runtime_registry::inject_standard_test_layers();
+        let runtime: LayerId = serde_json::from_str(r#""runtime_generic""#).unwrap();
+        assert!(!is_builtin(runtime));
     }
 }

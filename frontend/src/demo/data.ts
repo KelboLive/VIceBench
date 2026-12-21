@@ -68,6 +68,9 @@ export const CONFIG: AppConfig = {
   // Mirrors `AppConfig::default()` — the manual gate ships as the default;
   // auto-confirm is an explicit opt-in in App settings.
   auto_confirm_checkpoint: false,
+  // Mirrors `AppConfig::default()` — the review-then-apply flow is the safe
+  // default; additive-only auto-apply is an explicit opt-in in App settings.
+  auto_apply_additive: false,
   vram_adapter_index: 0,
   // Mirrors `AppConfig::default()` — the largest-VRAM adapter is auto-picked
   // out of the box on multi-GPU machines.
