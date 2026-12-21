@@ -1018,7 +1018,7 @@ pub async fn check_registry_update(
                 // scrub as drift (the vendored files already carry scrubbed text).
                 let text = crate::registry_update::scrub_copy(&text);
                 let upstream = crate::registry_update::parse_settings(&text)?;
-                let vendored = crate::registry_update::vendored_registry(runner)?;
+                let vendored = crate::registry_update::baseline_registry(runner)?;
                 let diff = crate::registry_update::diff_registries(&vendored, &upstream);
                 Ok((source_url, upstream, diff))
             },

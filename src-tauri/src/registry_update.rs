@@ -1467,6 +1467,22 @@ pub fn vendored_registry(runner: LayerId) -> Result<ParsedRegistry> {
     parse_settings(runner.descriptor().settings_source)
 }
 
+/// The diff baseline for a runner's upstream check: its vendored registry, or
+/// an empty registry for a runtime layer that ships none (`settings_source`
+/// is empty — see [`crate::runtime_registry`]), so the first check reads every
+/// upstream setting as added instead of failing on the missing baseline. The
+/// empty arm mirrors `settings_ini::active_registry`; a built-in's parse
+/// failure is still an error.
+pub fn baseline_registry(runner: LayerId) -> Result<ParsedRegistry> {
+    if runner.descriptor().settings_source.is_empty() {
+        return Ok(ParsedRegistry {
+            settings: Vec::new(),
+            renamed_keys: Vec::new(),
+        });
+    }
+    vendored_registry(runner)
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -1837,5 +1853,37 @@ mod tests {
         let parsed = vendored_registry(LayerId::VODKA).unwrap();
         let diff = diff_registries(&parsed, &parsed);
         assert!(diff.is_empty());
+    }
+
+    /// A runtime layer with no vendored `settings_source` gets an empty diff
+    /// baseline, so a first upstream check reads every setting as added
+    /// instead of failing on the missing baseline.
+    #[test]
+    fn baseline_registry_is_empty_for_a_runtime_layer_without_a_source() {
+        crate::runtime_registry::inject_standard_test_layers();
+        let runtime: LayerId = serde_json::from_str(r#""runtime_generic""#).unwrap();
+        let baseline = baseline_registry(runtime).unwrap();
+        assert!(baseline.settings.is_empty());
+        assert!(baseline.renamed_keys.is_empty());
+
+        let upstream = ParsedRegistry {
+            settings: vec![record("first", "First setting")],
+            renamed_keys: Vec::new(),
+        };
+        let diff = diff_registries(&baseline, &upstream);
+        assert_eq!(diff.added.len(), 1);
+        assert_eq!(diff.added[0].key, "first");
+        assert!(diff.removed.is_empty());
+        assert!(diff.changed.is_empty());
+    }
+
+    /// A built-in still uses its parsed vendored registry as the baseline —
+    /// the empty arm is only for a layer that ships no source at all.
+    #[test]
+    fn baseline_registry_is_the_vendored_registry_for_a_builtin() {
+        let baseline = baseline_registry(LayerId::VODKA).unwrap();
+        let vendored = vendored_registry(LayerId::VODKA).unwrap();
+        assert_eq!(baseline, vendored);
+        assert!(!baseline.settings.is_empty());
     }
 }
