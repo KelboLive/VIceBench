@@ -443,6 +443,21 @@ export function HudCard(props: {
         suffix="×"
         onInput={v => patch({ hud: { ...draft.hud, scale: v } })}
       />
+      <div className="kv">
+        <span className="key">Graphics pills</span>
+        <span className="val">
+          <input
+            type="checkbox"
+            aria-label="Show the graphics pills"
+            checked={draft.hud.show_graphics}
+            onChange={e => patch({ hud: { ...draft.hud, show_graphics: e.target.checked } })}
+          />
+        </span>
+        <span className="about">
+          Show the two pills above the tiles — the upscaler and its mode, and frame generation and its
+          generator — reflecting what the game is configured to launch with.
+        </span>
+      </div>
       <p className="meta-fine" style={{ margin: '10px 0 6px' }}>
         Stat tiles — shown in this order, top to bottom. FPS is the headline above the graph,
         not a grid row.

@@ -2282,6 +2282,12 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             total: 3,
             current_scene: None,
         },
+        graphics: crate::telemetry::GraphicsConfig {
+            upscaler: Some("dlss".to_string()),
+            upscaler_mode: Some("quality".to_string()),
+            frame_generation: Some("2x".to_string()),
+            frame_generator: Some("dlss".to_string()),
+        },
     };
 
     let hud = serde_json::to_value(vec![
@@ -2289,6 +2295,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             corner: crate::hud_config::HudCorner::TopLeft,
             opacity: 1.0,
             scale: 1.0,
+            show_graphics: true,
             tiles: crate::hud_config::HudTileId::ALL
                 .iter()
                 .map(|&id| crate::hud_config::HudTile { id, visible: true })
@@ -2298,6 +2305,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             corner: crate::hud_config::HudCorner::TopRight,
             opacity: 0.8,
             scale: 1.25,
+            show_graphics: false,
             tiles: vec![
                 crate::hud_config::HudTile {
                     id: crate::hud_config::HudTileId::Cpu,
@@ -2329,6 +2337,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             corner: crate::hud_config::HudCorner::BottomLeft,
             opacity: 0.5,
             scale: 0.5,
+            show_graphics: true,
             tiles: crate::hud_config::HudTileId::ALL
                 .iter()
                 .map(|&id| crate::hud_config::HudTile { id, visible: true })
@@ -2338,6 +2347,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             corner: crate::hud_config::HudCorner::BottomRight,
             opacity: 0.2,
             scale: 2.0,
+            show_graphics: true,
             tiles: crate::hud_config::HudTileId::ALL
                 .iter()
                 .map(|&id| crate::hud_config::HudTile { id, visible: true })

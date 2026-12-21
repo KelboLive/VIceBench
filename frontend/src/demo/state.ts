@@ -11,6 +11,7 @@ import type {
   ActiveAb,
   AppState,
   AutoApply,
+  GraphicsConfig,
   MessageKind,
   OnboardingState,
   PendingSummary,
@@ -209,6 +210,22 @@ export function recordingStatus(): RecordingStatus {
   // pretending to be a real input stream. Stopping within the first second
   // yields zero events, which is the "No input was captured" path.
   return { active: true, elapsed_s: round2(elapsedS), event_count: Math.floor(elapsedS) };
+}
+
+/**
+ * The graphics keys the HUD's pills read, projected from the demo's settings
+ * values exactly like the backend projects them from `settings_values` — so
+ * saving a graphics setting in the demo's Game settings tab lights the HUD
+ * pills up live, the same as the real overlay.
+ */
+export function graphicsConfig(): GraphicsConfig {
+  const v = SETTINGS_STATE.values;
+  return {
+    upscaler: v.upscaler ?? null,
+    upscaler_mode: v.upscaler_mode ?? null,
+    frame_generation: v.frame_generation ?? null,
+    frame_generator: v.frame_generator ?? null,
+  };
 }
 
 /**

@@ -49,6 +49,7 @@ import {
   buildState,
   demo,
   finishRun,
+  graphicsConfig,
   liveMessage,
   notify,
   onboardingState,
@@ -175,6 +176,7 @@ function emitBatch(): void {
     checkpoint_settle_remaining_s: settleRemainingS(),
     creator_relaunch: null,
     suite: suiteStatus(),
+    graphics: graphicsConfig(),
   };
   emitToListeners('telemetry', batch);
 }

@@ -68,6 +68,11 @@ pub struct HudConfig {
     /// 0.5–2.0 — the overlay's scale. The window is resized to
     /// `base × scale` and the content is CSS-scaled to match.
     pub scale: f64,
+    /// Whether the overlay shows the two graphics pills (upscaler + mode,
+    /// frame generation + generator). A plain bool, so `sanitize` needs no
+    /// clamping; a config saved before this shipped deserializes to the
+    /// default (shown) via the struct-level `#[serde(default)]`.
+    pub show_graphics: bool,
     /// Tile arrangement + visibility, in display order.
     pub tiles: Vec<HudTile>,
 }
@@ -78,6 +83,7 @@ impl Default for HudConfig {
             corner: HudCorner::default(),
             opacity: 1.0,
             scale: 1.0,
+            show_graphics: true,
             tiles: HudTileId::ALL
                 .iter()
                 .map(|&id| HudTile { id, visible: true })

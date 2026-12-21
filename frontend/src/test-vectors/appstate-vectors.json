@@ -25,6 +25,7 @@
             "corner": "TopLeft",
             "opacity": 1.0,
             "scale": 1.0,
+            "show_graphics": true,
             "tiles": [
               {
                 "id": "Fps",
@@ -196,6 +197,7 @@
             "corner": "TopLeft",
             "opacity": 1.0,
             "scale": 1.0,
+            "show_graphics": true,
             "tiles": [
               {
                 "id": "Fps",
@@ -698,6 +700,7 @@
             "corner": "TopLeft",
             "opacity": 1.0,
             "scale": 1.0,
+            "show_graphics": true,
             "tiles": [
               {
                 "id": "Fps",
@@ -1023,6 +1026,12 @@
         "checkpoint_settle_remaining_s": 3.5,
         "creator_relaunch": null,
         "finished_run_id": "2026-12-17_140512_mayhem",
+        "graphics": {
+          "frame_generation": "2x",
+          "frame_generator": "dlss",
+          "upscaler": "dlss",
+          "upscaler_mode": "quality"
+        },
         "latest": {
           "cpu_process_percent": 25.5,
           "cpu_system_percent": 12.75,
@@ -1124,6 +1133,7 @@
           "corner": "TopLeft",
           "opacity": 1.0,
           "scale": 1.0,
+          "show_graphics": true,
           "tiles": [
             {
               "id": "Fps",
@@ -1155,6 +1165,7 @@
           "corner": "TopRight",
           "opacity": 0.8,
           "scale": 1.25,
+          "show_graphics": false,
           "tiles": [
             {
               "id": "Cpu",
@@ -1186,6 +1197,7 @@
           "corner": "BottomLeft",
           "opacity": 0.5,
           "scale": 0.5,
+          "show_graphics": true,
           "tiles": [
             {
               "id": "Fps",
@@ -1217,6 +1229,7 @@
           "corner": "BottomRight",
           "opacity": 0.2,
           "scale": 2.0,
+          "show_graphics": true,
           "tiles": [
             {
               "id": "Fps",
