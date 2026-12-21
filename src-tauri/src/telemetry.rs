@@ -107,6 +107,13 @@ pub struct PendingSummary {
     pub requires_mods: Vec<String>,
     pub starting_checkpoint: String,
     pub scene_state: Option<crate::input_macro::SceneState>,
+    /// How many world-space waypoints the scout sampler buffered for this
+    /// recording (see [`crate::input_macro::Waypoint`]). `0` for a recording
+    /// made without the plugin loaded — the pending card shows a "scouted"
+    /// pill only when this is non-zero. A count, not the array: the frontend
+    /// only needs it to badge the route, and the full positions stay on the
+    /// backend for the closed-loop drive (Phase 3b).
+    pub waypoint_count: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -471,6 +478,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         requires_mods: m.requires_mods.clone(),
                         starting_checkpoint: m.starting_checkpoint.clone(),
                         scene_state: m.scene_state.clone(),
+                        waypoint_count: m.waypoints.len(),
                     }),
                     toast,
                     onboarding: app.onboarding_visible().then(|| OnboardingState {
@@ -660,6 +668,7 @@ mod tests {
                     vehicle_model_key: Some(9_007_199_254_740_993),
                     ..SceneState::default()
                 }),
+                waypoint_count: 0,
             }),
             toast: Some(Toast {
                 text: "run saved".to_string(),
@@ -875,6 +884,7 @@ mod tests {
                     vehicle_model_key: Some(key),
                     ..SceneState::default()
                 }),
+                waypoint_count: 0,
             }),
             ..full_payload()
         };

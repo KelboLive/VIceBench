@@ -322,6 +322,7 @@ const sceneRowShape: SceneRow = {
   creator_settings: creatorSettingsShape,
   layer: null,
   reference: false,
+  waypoint_count: 0,
 };
 
 const templateRowShape: TemplateRow = {
@@ -443,6 +444,7 @@ const pendingSummaryShape: PendingSummary = {
   requires_mods: [],
   starting_checkpoint: '',
   scene_state: sceneStateShape,
+  waypoint_count: 0,
 };
 
 const toastShape: Toast = { text: '', kind: 'Info' };

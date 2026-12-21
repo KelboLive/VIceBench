@@ -200,6 +200,13 @@ pub struct SceneRow {
     /// regardless of its exact name. `true` for scenes saved from a template or
     /// installed from the reference pack, `false` otherwise.
     pub reference: bool,
+    /// How many world-space waypoints this scene carries (see
+    /// [`crate::input_macro::Waypoint`]). `0` for every scene recorded the
+    /// ordinary way; a scout recording fills these as route metadata. The Scenes
+    /// tab shows a "scouted" pill when this is non-zero. A count, not the array:
+    /// the frontend only badges the route, and the full positions stay on the
+    /// backend for the closed-loop drive (Phase 3b).
+    pub waypoint_count: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -427,6 +434,7 @@ fn snapshot(app: &App) -> AppState {
             recorded_at: scene_recorded_at(path, m),
             layer: m.layer(),
             reference: m.reference,
+            waypoint_count: m.waypoints.len(),
         })
         .collect();
 
@@ -675,6 +683,7 @@ fn pending_summary(m: &Macro) -> PendingSummary {
         requires_mods: m.requires_mods.clone(),
         starting_checkpoint: m.starting_checkpoint.clone(),
         scene_state: m.scene_state.clone(),
+        waypoint_count: m.waypoints.len(),
     }
 }
 

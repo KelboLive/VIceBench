@@ -1551,6 +1551,7 @@ fn wire_scene_row() -> crate::commands::SceneRow {
         recorded_at: Some("2026-12-10T18:30:00+01:00".to_string()),
         layer: Some(LayerId::VODKA),
         reference: false,
+        waypoint_count: 0,
     }
 }
 
@@ -2083,6 +2084,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             requires_mods: Vec::new(),
             starting_checkpoint: "Downtown apartment".to_string(),
             scene_state: Some(wire_scene_state()),
+            waypoint_count: 0,
         }),
         toast: Some(crate::telemetry::Toast {
             text: "Recording stopped — name it and save.".to_string(),

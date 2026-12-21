@@ -54,6 +54,7 @@ function makeScene(name: string, startingCheckpoint = 'Checkpoint A'): SceneRow 
     creator_settings: null,
     layer: null,
     reference: false,
+    waypoint_count: 0,
   };
 }
 

@@ -44,6 +44,7 @@ function makeScene(overrides?: Partial<SceneRow>): SceneRow {
     creator_settings: null,
     layer: null,
     reference: false,
+    waypoint_count: 0,
     ...overrides,
   };
 }
@@ -230,6 +231,7 @@ const pendingScene = {
   requires_mods: [],
   starting_checkpoint: '',
   scene_state: null,
+  waypoint_count: 0,
 };
 
 describe('Scenes pending editor surfacing', () => {
@@ -289,6 +291,7 @@ describe('Scenes bundled save & capture', () => {
     requires_mods: ['Kerosene'],
     starting_checkpoint: 'Highway bookmark',
     scene_state: null,
+    waypoint_count: 0,
   };
 
   it('Save Scene carries the card drafts into one saveScene call', async () => {
@@ -380,6 +383,7 @@ describe('Scenes name pickers', () => {
     requires_mods: [],
     starting_checkpoint: '',
     scene_state: sceneState,
+    waypoint_count: 0,
   };
 
   it('resolves a typed vehicle name and stamps vehicle_name without storing the key', async () => {

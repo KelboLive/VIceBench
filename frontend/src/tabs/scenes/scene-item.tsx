@@ -90,7 +90,10 @@ export function SceneItem({
           {scene.event_count} events
           {recorded !== null && <> · recorded {recorded}</>}
         </div>
-        {(scene.starting_checkpoint !== '' || scene.requires_mods.length > 0 || layerName !== null) && (
+        {(scene.starting_checkpoint !== '' ||
+          scene.requires_mods.length > 0 ||
+          layerName !== null ||
+          scene.waypoint_count > 0) && (
           <div className="row" style={{ marginTop: 6, gap: 6 }}>
             {scene.starting_checkpoint !== '' && (
               <Pill tone="accent">Starts at: {scene.starting_checkpoint}</Pill>
@@ -122,6 +125,14 @@ export function SceneItem({
                 title="This scene carries the creator's graphical settings — running it applies them for that run only, then your own settings are restored."
               >
                 Creator settings
+              </Pill>
+            )}
+            {scene.waypoint_count > 0 && (
+              <Pill
+                tone="accent"
+                title={`${scene.waypoint_count} world-space positions were sampled along this route — a scout route. Replay still uses the timed input; the waypoints describe the path it traced.`}
+              >
+                Scouted · {scene.waypoint_count} waypoints
               </Pill>
             )}
           </div>

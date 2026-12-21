@@ -461,7 +461,8 @@
               "y": -240.25,
               "z": 15.75
             },
-            "starting_checkpoint": "Downtown apartment"
+            "starting_checkpoint": "Downtown apartment",
+            "waypoint_count": 0
           }
         ],
         "selected_scene": 0,
@@ -863,7 +864,8 @@
               "y": -240.25,
               "z": 15.75
             },
-            "starting_checkpoint": "Downtown apartment"
+            "starting_checkpoint": "Downtown apartment",
+            "waypoint_count": 0
           }
         ],
         "selected_scene": 0,
@@ -1068,7 +1070,8 @@
             "y": -240.25,
             "z": 15.75
           },
-          "starting_checkpoint": "Downtown apartment"
+          "starting_checkpoint": "Downtown apartment",
+          "waypoint_count": 0
         },
         "playing": false,
         "recording": {

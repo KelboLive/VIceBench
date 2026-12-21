@@ -391,6 +391,10 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         requires_mods: [],
         starting_checkpoint: '',
         scene_state: null,
+        // The demo doesn't model the scout sampler, so a demo recording is
+        // never a scout route (0 waypoints). The real backend fills this from
+        // the position sampler when the plugin is loaded.
+        waypoint_count: 0,
       };
       // `apply_selected_template` stamps the selected template's name onto
       // the pending card's name field (and its category/requires).
@@ -465,6 +469,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // The demo doesn't model the reference-scene flag (its suite queues
         // fixed scene indices), so a freshly saved demo scene is never one.
         reference: false,
+        // The demo's pending recording carries whatever waypoint count the
+        // fake sampler produced (0 unless a scout route was recorded).
+        waypoint_count: demo.pending.waypoint_count,
       });
       demo.pending = null;
       demo.recordingName = '';
@@ -1048,6 +1055,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           creator_settings: null,
           layer: RUNNER_INFO.auto,
           reference: false,
+          waypoint_count: 0,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
       }

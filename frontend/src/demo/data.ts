@@ -180,6 +180,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 0,
     scene_state: {
       x: 1234.5,
       y: -2345.6,
@@ -209,6 +210,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 42,
     scene_state: null,
   },
   {
@@ -223,6 +225,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 0,
     scene_state: {
       x: -812.4,
       y: 3456.7,
@@ -250,6 +253,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 0,
     scene_state: null,
   },
 ];

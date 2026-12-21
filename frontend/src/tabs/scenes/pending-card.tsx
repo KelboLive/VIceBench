@@ -16,6 +16,7 @@ import type { ReactElement } from 'react';
 import type { PendingSummary, SceneState } from '../../lib/api';
 import { fmtClock } from '../../lib/format';
 import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
+import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { vehicleKeyHex } from './helpers';
 
@@ -82,6 +83,16 @@ export function PendingCard(props: {
     <div className="card">
       <div className="row">
         <h3 className="m-0">Pending scene</h3>
+        {pending.waypoint_count > 0 && (
+          <span className="ml-8">
+            <Pill
+              tone="accent"
+              title={`${pending.waypoint_count} world-space positions were sampled along this route while you recorded — a scout route. Replay still uses the timed input; the waypoints describe the path it traced.`}
+            >
+              Scouted · {pending.waypoint_count} waypoints
+            </Pill>
+          </span>
+        )}
         <span className="spacer" />
         <span className="meta-fine">
           {pending.event_count} events · {fmtClock(pending.duration_s)}

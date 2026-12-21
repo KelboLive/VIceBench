@@ -332,6 +332,7 @@ export interface PendingSummary {
   requires_mods: string[];
   starting_checkpoint: string;
   scene_state: SceneState | null;
+  waypoint_count: number;
 }
 
 export interface PluginRowStatus {
@@ -469,6 +470,7 @@ export interface SceneRow {
   recorded_at: string | null;
   layer: Runner | null;
   reference: boolean;
+  waypoint_count: number;
 }
 
 export interface SettingRow {
