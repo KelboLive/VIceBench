@@ -590,7 +590,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       if (scene.waypoint_count === 0) {
         notify(
-          `Scene "${scene.name}" has no scouted waypoints — record it in scout mode (or install a route pack) before driving it.`,
+          `Scene "${scene.name}" has no scouted waypoints — record it with the position plugin enabled (or install a route pack) before driving it.`,
           'Warn',
         );
         return buildState();

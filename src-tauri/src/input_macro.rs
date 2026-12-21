@@ -557,6 +557,14 @@ impl Engine {
         );
     }
 
+    /// Test-only seam: buffers one scout waypoint as if the plugin had answered
+    /// with this position, so tests can exercise the stop path's
+    /// starting-position auto-stamp without a live plugin.
+    #[cfg(test)]
+    pub(crate) fn push_scout_sample_for_test(&self, x: f32, y: f32, z: f32, heading: f32) {
+        self.sampler.push_sample_for_test(x, y, z, heading);
+    }
+
     /// Appends one event through the recorder's buffer for tests that need a
     /// non-empty recording without a live OS input hook.
     #[cfg(test)]

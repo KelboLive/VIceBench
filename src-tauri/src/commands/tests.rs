@@ -1393,6 +1393,65 @@ fn start_recording_succeeds_once_no_replay_is_active() {
     assert!(app.lock().unwrap().input.is_recording());
 }
 
+/// Stopping a recording auto-stamps the starting position from the position
+/// sampler's first waypoint, so a fresh recording carries where the player
+/// began without a manual "Capture position" step. The seam feeds one sample
+/// as if the plugin had answered; the stop path must carry it into the
+/// pending scene's `scene_state` (position only — the rest stay default).
+#[test]
+fn stop_recording_auto_stamps_the_starting_position() {
+    let app = hermetic_app();
+    start_recording_inner(&app).unwrap();
+    app.lock().unwrap().input.push_recorded_event_for_test();
+    app.lock()
+        .unwrap()
+        .input
+        .push_scout_sample_for_test(1.0, 2.0, 3.0, 0.5);
+
+    stop_recording_inner(&app).unwrap();
+
+    let pending = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .clone()
+        .expect("stop must leave a pending scene");
+    let state = pending
+        .scene_state
+        .expect("the first waypoint must stamp a start state");
+    assert_eq!(state.x, 1.0);
+    assert_eq!(state.y, 2.0);
+    assert_eq!(state.z, 3.0);
+    assert_eq!(state.heading, 0.5);
+    // Only position is stamped — weather/vehicle/weapon stay at their defaults.
+    assert_eq!(state.weather, "");
+    assert!(state.vehicle_model_key.is_none());
+    assert!(state.weapon_hash.is_none());
+}
+
+/// With no plugin dir there are no waypoints, so the auto-stamp is a no-op and
+/// the recording stays position-less exactly as before — the manual "Capture
+/// position" remains the only way to set a start state.
+#[test]
+fn stop_recording_without_waypoints_leaves_the_scene_positionless() {
+    let app = hermetic_app();
+    start_recording_inner(&app).unwrap();
+    app.lock().unwrap().input.push_recorded_event_for_test();
+
+    stop_recording_inner(&app).unwrap();
+
+    let pending = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .clone()
+        .expect("stop must leave a pending scene");
+    assert!(
+        pending.scene_state.is_none(),
+        "no waypoints must not fabricate a start state"
+    );
+}
+
 // ── Plugin install in-flight gate ────────────────────────────────────────
 
 /// A companion-plugin install writes its `.asi` files and config OFF the lock,

@@ -327,6 +327,34 @@ describe('Scenes pending editor surfacing', () => {
     expect(screen.getByRole('button', { name: 'Capture Position' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeEnabled();
   });
+
+  it('shows the capture buttons outside the collapsed Advanced group', async () => {
+    await renderScenes({ pending: pendingScene });
+    // The Advanced group starts collapsed — the capture buttons and the
+    // "Starting state" header must live OUTSIDE the disclosure, so the step
+    // people miss stays visible without expanding anything.
+    const group = screen.getByText('Advanced setup').closest('.group-card');
+    expect(group).not.toBeNull();
+    expect(group!.contains(screen.getByRole('button', { name: 'Capture Position' }))).toBe(false);
+    expect(group!.contains(screen.getByRole('button', { name: 'Capture All' }))).toBe(false);
+    expect(screen.getByText('Starting state')).toBeInTheDocument();
+  });
+});
+
+describe('Scenes pending route label', () => {
+  it('labels a waypoint-less pending scene as walkthrough only', async () => {
+    // pendingScene has waypoint_count: 0 — nothing was sampled, so there's
+    // nothing to drive.
+    await renderScenes({ pending: pendingScene });
+    expect(screen.getByText('Walkthrough only')).toBeInTheDocument();
+    expect(screen.queryByText(/Drivable route/)).toBeNull();
+  });
+
+  it('labels a pending scene with waypoints as a drivable route', async () => {
+    await renderScenes({ pending: { ...pendingScene, waypoint_count: 3 } });
+    expect(screen.getByText(/Drivable route · 3 waypoints/)).toBeInTheDocument();
+    expect(screen.queryByText('Walkthrough only')).toBeNull();
+  });
 });
 
 describe('Scenes bundled save & capture', () => {
