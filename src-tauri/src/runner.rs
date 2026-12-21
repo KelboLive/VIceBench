@@ -185,16 +185,20 @@ impl Serialize for LayerId {
 }
 
 impl<'de> Deserialize<'de> for LayerId {
-    /// Accepts only a string matching a registered [`LAYERS`] id — an
+    /// Accepts only a string matching a registered id — a built-in [`LAYERS`]
+    /// id or a runtime-registered one (see [`crate::runtime_registry`]) — so a
+    /// persisted config can name any layer this process knows about. An
     /// unknown id is a deserialize error (an on-disk config can't name a
     /// layer this build doesn't know), not a silently-unrecognized value.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
-        LAYERS
-            .iter()
-            .find(|desc| desc.id == s)
-            .map(|desc| LayerId(desc.id))
-            .ok_or_else(|| serde::de::Error::custom(format!("unknown layer id {s:?}")))
+        if let Some(desc) = LAYERS.iter().find(|desc| desc.id == s) {
+            return Ok(LayerId(desc.id));
+        }
+        if let Some(desc) = crate::runtime_registry::find_runtime(&s) {
+            return Ok(LayerId(desc.id));
+        }
+        Err(serde::de::Error::custom(format!("unknown layer id {s:?}")))
     }
 }
 
@@ -210,14 +214,18 @@ impl LayerId {
 
     /// The static descriptor for this layer — a registry lookup (Phase 1b),
     /// replacing Phase 1a's one remaining enum match. Every data accessor
-    /// below delegates to it, so "what a layer is" lives in one place.
-    /// Panics only if `self` names an id absent from [`LAYERS`], which can't
-    /// happen for a `LayerId` built through [`LayerId::ALL`] or
+    /// below delegates to it, so "what a layer is" lives in one place. The
+    /// built-in [`LAYERS`] table is scanned first (the fast path, lock-free,
+    /// so the three built-ins behave exactly as before); a runtime-registered
+    /// layer (see [`crate::runtime_registry`]) is scanned second. Panics only
+    /// if `self` names an id absent from both, which can't happen for a
+    /// `LayerId` built through [`LayerId::ALL`]/[`LayerId::all`] or
     /// deserialized (deserialize already rejects an unregistered id).
     pub fn descriptor(self) -> &'static LayerDescriptor {
-        LAYERS
-            .iter()
-            .find(|d| d.id == self.0)
+        if let Some(desc) = LAYERS.iter().find(|d| d.id == self.0) {
+            return desc;
+        }
+        crate::runtime_registry::find_runtime(self.0)
             .unwrap_or_else(|| panic!("no registered layer descriptor for id {:?}", self.0))
     }
 
@@ -230,6 +238,23 @@ impl LayerId {
     /// never ships), so checking it first means an larp-more-better
     /// folder is never mistaken for LARPCity's.
     pub const ALL: [LayerId; 3] = [Self::VODKA, Self::LARP_MORE_BETTER, Self::LARP_CITY];
+
+    /// Every registered layer, in the order auto-detection checks them: the
+    /// three built-ins (in [`LayerId::ALL`] order) first, then any
+    /// runtime-registered layers (see [`crate::runtime_registry`]) in their
+    /// `layers.json` order. This is what production code iterates — the
+    /// runner picker, the config's layer-root re-guess, the game scan, the
+    /// snapshot's `runner_options` — so a runtime layer is picked up
+    /// everywhere without a code change. The const [`LayerId::ALL`] stays the
+    /// three built-ins only, which the contract-pinning tests iterate (they
+    /// must stay byte-identical and immune to a runtime registry).
+    pub fn all() -> Vec<LayerId> {
+        let mut ids: Vec<LayerId> = Self::ALL.to_vec();
+        for id in crate::runtime_registry::runtime_ids() {
+            ids.push(LayerId(id));
+        }
+        ids
+    }
 }
 
 /// The per-layer strategy [`LayerId::resolve_settings_ini`] dispatches on —
@@ -237,11 +262,19 @@ impl LayerId {
 /// identity: a future layer reuses whichever of these its install actually
 /// follows, rather than earning a new arm). See that method's doc comment
 /// for what each strategy does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SettingsLayout {
     LauncherConfigJson,
     TitleIdScan,
     BundledOrLocalAppdata,
+    /// A layer whose install shape ViceBench doesn't know: `settings.ini` is
+    /// resolved to the install root (`<root>\settings.ini`), so saving creates
+    /// it there. The default for a runtime-registered layer (see
+    /// [`crate::runtime_registry`]) that doesn't name one of the three known
+    /// shapes — its layout is whatever its `layers.json` entry says, else this.
+    #[default]
+    Generic,
 }
 
 /// Everything that *describes* a layer — the data a layer differs by.
@@ -617,6 +650,14 @@ impl LayerId {
                     return local;
                 }
                 Some(bundled)
+            }
+            SettingsLayout::Generic => {
+                // A runtime-registered layer whose install shape ViceBench
+                // doesn't know (see `crate::runtime_registry`): resolve
+                // `settings.ini` to the install root, so saving creates it
+                // there. A layer that follows one of the three known shapes
+                // names it in its `layers.json` entry instead of landing here.
+                Some(root.join(contracts::SETTINGS_INI))
             }
         }
     }

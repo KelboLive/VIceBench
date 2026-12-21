@@ -428,7 +428,7 @@ fn checkpoint_settle_remaining(app: &App) -> Option<f64> {
 }
 
 fn snapshot(app: &App) -> AppState {
-    let runner_options = LayerId::ALL
+    let runner_options = LayerId::all()
         .iter()
         .map(|r| RunnerOption {
             id: *r,

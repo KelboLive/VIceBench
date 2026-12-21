@@ -716,6 +716,12 @@ impl App {
         if let Some(warning) = config_warning {
             startup_warnings.push(warning);
         }
+        // A corrupt/invalid runtime layer list (see `runtime_registry`) joins
+        // the same warning, so a bad hand-edit of `layers.json` is surfaced
+        // instead of silently dropping the layer.
+        for warning in crate::runtime_registry::take_startup_warnings() {
+            startup_warnings.push(warning);
+        }
         if !startup_warnings.is_empty() {
             app.notify(startup_warnings.join(" "), MessageKind::Warn);
         }

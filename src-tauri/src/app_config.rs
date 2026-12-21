@@ -327,7 +327,7 @@ impl AppConfig {
         // Each layer's folder is re-guessed while unset, so a deliberate
         // "none of the above" from the person always wins until the next
         // launch tries again.
-        for runner in LayerId::ALL {
+        for runner in LayerId::all() {
             let id = runner.descriptor().id;
             if !config.layer_roots.contains_key(id)
                 && let Some(root) = runner.autodetect_root()
@@ -350,13 +350,13 @@ impl AppConfig {
         if let Some(runner) = self.runner {
             return Some(runner);
         }
-        if let Some(runner) = LayerId::ALL
+        if let Some(runner) = LayerId::all()
             .into_iter()
             .find(|runner| self.layer_roots.contains_key(runner.descriptor().id))
         {
             return Some(runner);
         }
-        LayerId::ALL
+        LayerId::all()
             .into_iter()
             .find(|runner| runner.autodetect_root().is_some())
     }
@@ -413,7 +413,7 @@ impl AppConfig {
     /// typed by hand is never overwritten by a switch.
     pub fn sync_target_exe_to_runner(&mut self) {
         if let Some(runner) = self.active_runner()
-            && LayerId::ALL
+            && LayerId::all()
                 .iter()
                 .any(|r| self.target_exe == r.default_target_exe())
         {

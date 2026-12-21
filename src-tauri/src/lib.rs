@@ -40,6 +40,7 @@ pub mod route_pack;
 pub mod run_matrix;
 pub mod run_record;
 pub mod runner;
+pub mod runtime_registry;
 pub mod scene_templates;
 pub mod settings_apply;
 pub mod settings_ini;

@@ -109,7 +109,7 @@ pub fn startup_scan(config: &mut AppConfig) -> Option<GameHit> {
     if hit.source == SOURCE_LAYER_ROOT {
         return Some(hit);
     }
-    for runner in LayerId::ALL {
+    for runner in LayerId::all() {
         if config.root_for(runner).is_none()
             && let Some(root) = scan_layer_root(runner, &hit.game_dir)
         {
@@ -179,7 +179,7 @@ fn scan_launcher_layer(config: &AppConfig, runner: LayerId) -> Option<GameHit> {
 /// machine with more than one resolves the same way [`AppConfig::active_runner`]
 /// does).
 fn configured_roots(config: &AppConfig) -> impl Iterator<Item = &'_ Path> {
-    LayerId::ALL
+    LayerId::all()
         .into_iter()
         .filter_map(move |runner| config.root_for(runner))
 }

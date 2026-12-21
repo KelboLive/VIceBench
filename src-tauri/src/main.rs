@@ -22,6 +22,12 @@ fn main() {
     // panic, so even startup failures are captured.
     std::panic::set_hook(Box::new(vicebench::error_log::record_panic));
 
+    // The runtime layer registry must exist before `App::new()` loads the
+    // config: a persisted config naming a runtime-registered layer has to
+    // deserialize (see `vicebench::runtime_registry`). `App::new()` drains
+    // any load warnings it recorded into the startup warnings.
+    vicebench::runtime_registry::init();
+
     let state = std::sync::Arc::new(std::sync::Mutex::new(app::App::new()));
 
     tauri::Builder::default()

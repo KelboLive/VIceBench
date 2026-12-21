@@ -365,7 +365,7 @@ impl App {
         }
         self.startup_swap_recovered = true;
         Some(
-            LayerId::ALL
+            LayerId::all()
                 .into_iter()
                 .filter_map(|runner| {
                     self.settings_ini_for(runner)
