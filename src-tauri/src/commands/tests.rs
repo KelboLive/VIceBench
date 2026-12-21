@@ -2361,3 +2361,156 @@ fn create_ab_test_releases_the_lock_during_the_session_save() {
     let guard = app.lock().unwrap();
     assert_eq!(guard.ab_tests.len(), 1);
 }
+
+// ── Route drive (Phase 3b) ───────────────────────────────────────────────
+
+/// Adds a scene carrying `waypoints` to the hermetic app's scene list. The
+/// drive command resolves scenes by their stable `name` identity, so the list
+/// (not the selection) is what it reads.
+fn add_scene(app: &Arc<Mutex<App>>, name: &str, waypoints: Vec<crate::input_macro::Waypoint>) {
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: name.to_string(),
+            waypoints,
+            ..Default::default()
+        },
+    ));
+}
+
+/// Two world-space waypoints — enough for the drive's "has waypoints" gate.
+fn two_waypoints() -> Vec<crate::input_macro::Waypoint> {
+    vec![
+        crate::input_macro::Waypoint {
+            t_ms: 0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        },
+        crate::input_macro::Waypoint {
+            t_ms: 1000,
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        },
+    ]
+}
+
+#[test]
+fn drive_scene_reports_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    let state = drive_scene_inner(&app, "No Such Scene".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a vanished scene must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("no longer in your scenes folder"),
+        "unexpected message: {}",
+        msg.text
+    );
+}
+
+#[test]
+fn drive_scene_refuses_a_scene_with_no_waypoints() {
+    let app = hermetic_app();
+    add_scene(&app, "Empty Route", vec![]);
+    let state = drive_scene_inner(&app, "Empty Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a scene without waypoints must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("no scouted waypoints"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        !app.lock().unwrap().input.is_playing(),
+        "a refused drive must not start"
+    );
+}
+
+#[test]
+fn drive_scene_refuses_when_the_game_is_not_up() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    // The hermetic monitor is detached by default (no matching process), so
+    // Drive is refused before it ever reaches the plugin.
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive with no game up must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("Launch"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        !app.lock().unwrap().input.is_playing(),
+        "a refused drive must not start"
+    );
+}
+
+#[test]
+fn drive_scene_reports_when_no_plugin_folder_is_configured() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    {
+        let mut guard = app.lock().unwrap();
+        guard.monitor.set_attached_for_test(true);
+    }
+    // No plugin dir configured (the hermetic default) → Engine::drive refuses
+    // before spawning a thread, so the command surfaces the actionable error.
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive with no plugin folder must report an error");
+    assert_eq!(msg.kind, crate::app::MessageKind::Error);
+    assert!(
+        msg.text.contains("plugin folder"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        !app.lock().unwrap().input.is_playing(),
+        "a refused drive must not start"
+    );
+}
+
+#[test]
+fn drive_scene_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive during a replay must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("already running"),
+        "unexpected message: {}",
+        msg.text
+    );
+}
+
+#[test]
+fn drive_scene_refuses_while_a_suite_is_running() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    app.lock().unwrap().suite_active = true;
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive during a suite must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("suite"),
+        "unexpected message: {}",
+        msg.text
+    );
+}

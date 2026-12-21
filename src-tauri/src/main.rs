@@ -43,6 +43,7 @@ fn main() {
             commands::stop_recording,
             commands::preview_pending,
             commands::stop_preview,
+            commands::drive_scene,
             commands::capture_position,
             commands::capture_weapon,
             commands::capture_vehicle,

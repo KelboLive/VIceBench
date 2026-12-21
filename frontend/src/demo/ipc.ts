@@ -554,6 +554,40 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'stop_preview':
       demo.playing = false;
       return buildState();
+    case 'drive_scene': {
+      // Closed-loop route drive (Phase 3b): mirrors the backend's drive_scene
+      // guard chain. The demo has no plugin feedback, so it can't actually steer;
+      // it flips the shared playback flag (like preview_pending, since a drive
+      // shares playback's stop/active flags) and toasts, so the Drive button
+      // resolves cleanly and Stop ends it.
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      if (demo.suiteActive) {
+        notify('A suite is already running — let it finish or cancel it first.', 'Warn');
+        return buildState();
+      }
+      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
+      const scene = SCENES.find((s) => s.name === sceneName);
+      if (scene === undefined) {
+        notify(`Scene "${sceneName}" is no longer in your scenes folder.`, 'Warn');
+        return buildState();
+      }
+      if (scene.waypoint_count === 0) {
+        notify(
+          `Scene "${scene.name}" has no scouted waypoints — record it in scout mode (or install a route pack) before driving it.`,
+          'Warn',
+        );
+        return buildState();
+      }
+      demo.playing = true;
+      notify(
+        `Driving "${scene.name}" along its ${scene.waypoint_count} waypoints — Stop ends the drive.`,
+        'Info',
+      );
+      return buildState();
+    }
 
     // ── Benchmark control ──────────────────────────────────────────────
     case 'request_start_benchmark': {

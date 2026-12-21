@@ -492,6 +492,9 @@ export function Scenes() {
               onSelect={() => {
                 void run(() => api.selectScene(i));
               }}
+              onDrive={() => {
+                void run(() => api.driveScene(scene.name));
+              }}
               onDelete={() => {
                 if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;
                 void run(() => api.deleteScene(i));

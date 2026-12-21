@@ -21,6 +21,7 @@ export function SceneItem({
   needsSetup,
   onSetup,
   onSelect,
+  onDrive,
   onDelete,
   onStartRename,
   onCommitRename,
@@ -43,6 +44,9 @@ export function SceneItem({
   /** Jump to App settings (the layer's folder is set there). */
   onSetup: () => void;
   onSelect: () => void;
+  /** Drive this scene's scouted waypoints in closed loop (only offered when the
+   * scene carries waypoints). */
+  onDrive: () => void;
   onDelete: () => void;
   onStartRename: () => void;
   onCommitRename: (newName: string) => void;
@@ -149,6 +153,17 @@ export function SceneItem({
       {!selected && (
         <button type="button" className="btn small ghost" disabled={busy} onClick={onSelect}>
           Select
+        </button>
+      )}
+      {scene.waypoint_count > 0 && (
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy}
+          title="Steer this scene's scouted waypoints in closed loop using the companion plugin's position feedback — traverses the route without replaying timed input. Stop ends the drive."
+          onClick={onDrive}
+        >
+          Drive route
         </button>
       )}
       <button
