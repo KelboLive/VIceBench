@@ -67,6 +67,8 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
     launch_summary: null,
     ab_test_id: null,
     arm_id: null,
+    contaminated: false,
+    background_stats: null,
     stats: {
       sample_count: 0,
       duration_s: 30,

@@ -248,6 +248,8 @@ const runRecordShape: RunRecord = {
   launch_summary: null,
   ab_test_id: null,
   arm_id: null,
+  contaminated: false,
+  background_stats: null,
   stats: statsShape,
 };
 

@@ -19,6 +19,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    background_load::BackgroundStats,
     build_identity::BuildIdentity,
     hardware::HardwareInfo,
     metrics::{FrameSourceKind, Hitch, Snapshot},
@@ -343,7 +344,7 @@ pub struct RunRecord {
     /// runs where background sampling was disabled. `#[serde(default)]` so
     /// older run.json files still load.
     #[serde(default)]
-    pub background_stats: Option<crate::background_load::BackgroundStats>,
+    pub background_stats: Option<BackgroundStats>,
     pub stats: Stats,
 }
 

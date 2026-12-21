@@ -193,6 +193,8 @@ describe('computeVerdict — sample-size gate', () => {
       launch_summary: null,
       ab_test_id: test.id,
       arm_id: armId,
+      contaminated: false,
+      background_stats: null,
       stats: {
         sample_count: 600,
         duration_s: 60,
@@ -324,6 +326,8 @@ describe('computeVerdict — scene identity strictness (Rust mirror: ab_test.rs)
       launch_summary: null,
       ab_test_id: pinned.id,
       arm_id: armId,
+      contaminated: false,
+      background_stats: null,
       stats: {
         sample_count: 600,
         duration_s: 60,

@@ -194,6 +194,14 @@ export interface AutoApply {
   error: string | null;
 }
 
+export interface BackgroundStats {
+  avg_cpu_percent: number;
+  peak_cpu_percent: number;
+  avg_ram_mb: number;
+  peak_ram_mb: number;
+  sample_count: number;
+}
+
 export interface BuildIdentity {
   git_describe: string | null;
   git_commit: string | null;
@@ -429,6 +437,8 @@ export interface RunRecord {
   launch_summary: string | null;
   ab_test_id: string | null;
   arm_id: string | null;
+  contaminated: boolean;
+  background_stats: BackgroundStats | null;
   stats: Stats;
 }
 

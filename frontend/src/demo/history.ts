@@ -75,6 +75,10 @@ export function makeRecord(
     // `App::stop_benchmark` reading `active_ab` at record time.
     ab_test_id: null,
     arm_id: null,
+    // Neutral contamination defaults — the demo has no background-load
+    // sampler, mirroring the backend's pre-stamp state (false / None).
+    contaminated: false,
+    background_stats: null,
     stats,
   };
 }
