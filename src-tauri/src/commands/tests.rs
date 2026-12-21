@@ -1213,6 +1213,10 @@ fn discard_registry_update_is_a_noop_without_a_runner() {
 fn layer_freshness_reports_one_row_per_registered_layer() {
     crate::runtime_registry::inject_standard_test_layers();
     let _guard = crate::layer_freshness::test_lock();
+    // The store is process-global and other tests may have stored layers
+    // earlier in the run; start from a guaranteed-empty store so the
+    // "nothing stored yet" assertion below is deterministic.
+    crate::layer_freshness::clear();
 
     let rows = layer_freshness().unwrap();
     assert_eq!(

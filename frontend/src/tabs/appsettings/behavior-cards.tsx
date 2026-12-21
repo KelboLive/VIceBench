@@ -226,6 +226,24 @@ export function RunDefaultsCard(props: {
           yourself before it starts.
         </span>
       </div>
+      <div className="kv">
+        <span className="key">Auto-apply additive registry updates</span>
+        <span className="val">
+          <input
+            type="checkbox"
+            aria-label="Auto-apply additive registry updates"
+            checked={draft.auto_apply_additive}
+            onChange={e => patch({ auto_apply_additive: e.target.checked })}
+          />
+        </span>
+        <span className="about">
+          When on, the background freshness check applies a built-in layer's upstream registry
+          automatically when the update is purely additive — only brand-new settings, nothing
+          removed, changed, or renamed. Anything else (a removal, a changed value, a rename) still
+          waits for your review under Game settings, and runtime-registered layers are never
+          auto-applied. When off, every update waits for review.
+        </span>
+      </div>
       <TextRow
         label="Recording hotkey"
         about="Starts or stops a Scenes recording from anywhere, without switching focus. Clear the box to disable it."
