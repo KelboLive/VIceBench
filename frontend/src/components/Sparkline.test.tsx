@@ -20,22 +20,36 @@ describe('Sparkline', () => {
     expect(svg).toHaveAttribute('aria-hidden', 'true');
   });
 
+  // Regression guard, split per mode so each render gets its own timeout
+  // budget and a failure names the mode. toPoints()/dots-mode used to find
+  // the min/max via Math.min(...data)/Math.max(...data) — spreading a large
+  // array as call arguments overflows the engine's argument-count limit well
+  // before GRAPH_WINDOW's 600-sample cap would ever let an array get this
+  // big. The 150k size is load-bearing: V8 throws above ~125k spread
+  // arguments (measured), so the array keeps a safe margin — do not shrink it.
+  //
+  // Rendering 150k samples in jsdom (dots mode alone builds 150k <circle>
+  // elements) takes ~2s bare, but several times that under coverage
+  // instrumentation on a slow CI runner — which blew the old shared 20s
+  // budget on CI's coverage step (informational, continue-on-error) on
+  // consecutive runs. 60s per mode is headroom for the instrumented render;
+  // the coverage is unchanged.
   it(
-    'handles a very large data array without blowing the call stack',
+    'flow mode renders a very large data array without blowing the call stack',
     () => {
-      // toPoints()/dots-mode used to find the min/max via
-      // Math.min(...data)/Math.max(...data) — spreading a large array as call
-      // arguments overflows the engine's argument-count limit well before
-      // GRAPH_WINDOW's 600-sample cap would ever let an array get this big.
       const large = Array.from({ length: 150_000 }, (_, i) => i);
       expect(() => render(<Sparkline data={large} mode="flow" />)).not.toThrow();
+    },
+    60_000,
+  );
+
+  it(
+    'dots mode renders a very large data array without blowing the call stack',
+    () => {
+      const large = Array.from({ length: 150_000 }, (_, i) => i);
       expect(() => render(<Sparkline data={large} mode="dots" />)).not.toThrow();
     },
-    // Rendering 150k samples in jsdom (dots mode alone builds 150k <circle>
-    // elements) takes several seconds on a slow CI runner — over vitest's
-    // 5000ms default, which timed out two consecutive main-branch runs. The
-    // test's coverage is unchanged; it just needs headroom for the heavy render.
-    20_000,
+    60_000,
   );
 
   it('bars mode draws one bar per sample, a baseline and the head marker', () => {
