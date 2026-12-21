@@ -16,17 +16,19 @@
 //
 //   node --experimental-test-module-mocks --test tools/capture-scripts.test.mjs
 //
-// This isn't wired into any CI workflow or `npm test` — none of these four
-// scripts are either (confirmed: no `.github/workflows/*.yml` references
-// `capture`), they're manual local-dev tooling for regenerating committed
-// screenshots. Run it by hand after touching any of the four.
+// Wired into tools/gate.mjs (the pre-commit gate) so it can't rot. CI itself
+// doesn't run it — none of these four scripts are in any workflow (confirmed:
+// no `.github/workflows/*.yml` references `capture`), they're manual local-dev
+// tooling for regenerating committed screenshots. Run it by hand after touching
+// any of the four, or let the gate catch it. Needs `npm install` in tools/ —
+// the mock must resolve `puppeteer-core` even though it never runs.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -40,19 +42,21 @@ for (const script of SCRIPTS) {
 
     let closeCalls = 0;
     t.mock.module('puppeteer-core', {
-      defaultExport: {
-        launch: async () => ({
-          newPage: async () => {
-            throw new Error('synthetic failure injected by capture-scripts.test.mjs');
-          },
-          close: async () => {
-            closeCalls++;
-          },
-        }),
+      exports: {
+        default: {
+          launch: async () => ({
+            newPage: async () => {
+              throw new Error('synthetic failure injected by capture-scripts.test.mjs');
+            },
+            close: async () => {
+              closeCalls++;
+            },
+          }),
+        },
       },
     });
 
-    await assert.rejects(() => import(path.join(here, script) + `?t=${Date.now()}`));
+    await assert.rejects(() => import(pathToFileURL(path.join(here, script)).href + `?t=${Date.now()}`));
     assert.equal(closeCalls, 1, `${script} should call browser.close() exactly once despite the thrown error`);
 
     fs.rmSync(outDir, { recursive: true, force: true });

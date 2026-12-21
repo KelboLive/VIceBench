@@ -72,3 +72,10 @@ zip = { version = "9.7.3", default-features = false, features = ["deflate-flate2
 
 [dev-dependencies]
 tempfile = "3"
+
+# Same release profile as the sibling crates (tools/plugin-sign,
+# tools/stub-layer): LTO + strip shrink the shipped binary. Debug builds are
+# untouched, so the gate's fmt/clippy/test are unaffected.
+[profile.release]
+lto = true
+strip = true

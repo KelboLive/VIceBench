@@ -293,6 +293,37 @@ exits `2` if vendor-sync.yml is missing. CI: the `workflow-lint` job in
 `.github/workflows/repo-meta.yml` runs all five on every push to main, on PRs
 touching a workflow file or the checkers, and weekly (Mondays 12:00 UTC).
 
+## Plugin signing
+
+`tools/plugin-sign/` is a small standalone Rust crate that signs the
+companion-plugin `.asi` release assets with an ed25519 key, producing the
+`<asset>.sig` files the app verifies at install time
+(`src-tauri/src/plugin_install.rs`). It's the stronger anchor that lets the
+SHA-256 pin degrade to a fallback for older unsigned releases. CI
+(`.github/workflows/build-plugins.yml`) builds it and signs both plugins on
+release runs and release-attach dispatch; build-only runs skip signing.
+
+The private key comes only from the `PLUGIN_SIGNING_KEY` environment variable
+(64 lowercase-hex characters = 32 raw bytes) — CI passes it as a masked step env
+var from the repository secret. It's never written to disk or logged, and never
+lands in argv (visible in process listings). The signature is written as 128
+lowercase-hex characters plus a trailing newline; the app hex-decodes and
+verifies it against the public key baked into `plugin_install.rs`. ed25519
+signatures are deterministic (RFC 8032), so the toolchain can't change what this
+produces — the committed `Cargo.lock` + `--locked` pin the exact dalek version
+the app verifies with.
+
+```powershell
+# Build + sign locally (key from the environment, never on disk):
+cargo build --locked --release --manifest-path tools/plugin-sign/Cargo.toml
+$env:PLUGIN_SIGNING_KEY = '<64-hex-chars>'
+tools/plugin-sign/target/release/plugin-sign.exe vicehook-plugin/ViceBenchNatives.asi vicehook-plugin/ViceBenchNatives.asi.sig
+```
+
+Exit codes: `0` signed; `2` any error (missing/invalid key, missing input, I/O
+failure, bad usage). If `PLUGIN_SIGNING_KEY` is absent CI warns and skips — the
+release ships unsigned and the app falls back to the SHA-256 pin.
+
 ## The full gate
 
 `gate.mjs` runs the entire pre-commit gate in one command — the same set of
@@ -309,8 +340,10 @@ The steps, in order:
    --all-targets -- -D warnings`, `cargo test --locked`.
 2. From `frontend/`: `npx tsc -b`, `npm run lint`, `npm test`.
 3. From the repo root: `gen-api.mjs --check` + its regression tests, the
-   path-filter checker's regression test, and the four workflow-lint checkers
-   documented above.
+   path-filter checker's regression test, the capture-scripts regression test
+   (`capture-scripts.test.mjs` — needs `npm install` in `tools/` and the
+   `--experimental-test-module-mocks` flag, which the gate passes), and the four
+   workflow-lint checkers documented above.
 
 `tsc -b` is deliberately part of the gate — a type-only regression once slipped
 through several commits because the per-commit gate skipped the typecheck the
@@ -325,27 +358,36 @@ harnesses (they need a built exe — `build-app.yml` runs them).
 
 ## App smoke test
 
-`smoke-app.mjs` is a dependency-free end-to-end smoke check for the built app:
-it launches the executable, confirms it stays alive through a ~10-second settle
-window and opens its visible window, then kills the whole process tree and
-confirms it's gone. It's the quickest way to catch a build that crashes on
-startup or never creates its window — failures unit tests can't see.
+`smoke-app.mjs` is a dependency-free end-to-end smoke check for the built app.
+It launches the executable, confirms it stays alive through a ~10-second settle
+window, opens its visible window with the title `VIceBench`, then verifies the
+UI really rendered via Windows UI Automation — a healthy element count, the
+Dashboard tab present, and no "Could not load VIceBench state" banner (whose
+presence would mean the mount-time bootstrap IPC round-trip failed). It then
+kills the whole process tree and confirms it's gone. Given a second argument —
+the NSIS setup exe — it also runs the installer end-to-end: silent install into
+a temp dir, the binary present, silent uninstall, the binary gone. It's the
+quickest way to catch a build that crashes on startup, never opens its window,
+or ships a broken frontend bundle — failures unit tests can't see.
 
 ```powershell
 node tools/smoke-app.mjs                          # default: src-tauri/target/debug/vicebench.exe
 node tools/smoke-app.mjs path\to\vicebench.exe    # any build (release, a specific target)
+node tools/smoke-app.mjs path\to\vicebench.exe path\to\*-setup.exe   # + installer round-trip
 ```
 
 Build the app first (`cargo build` in `src-tauri/` for the debug exe, or a full
 `cargo tauri build` / CI bundle for release). The harness needs no `npm install`
-and no Chrome — it only uses Node plus PowerShell's `Get-Process` to read the
-window handle, and `taskkill /T` to reap the process tree.
+and no Chrome — it only uses Node plus PowerShell (`Get-Process`,
+`UIAutomationClient`) and `taskkill /T` to reap the process tree.
 
-Exit codes: `0` passed (alive + window, then killed cleanly); `1` a check failed
-(crashed before the settle window, never opened a window, or wouldn't die); `2`
-bad usage (the executable path is missing or not a file). CI runs it against
-the release exe before uploading the installers (`build-app.yml`), so a broken
-startup fails the build instead of shipping.
+Exit codes: `0` passed (alive + window + UI + IPC, then killed cleanly); `1` a
+check failed (crashed before the settle window, never opened a window, wrong
+title, UI not rendered, bootstrap error banner, installer problem, or wouldn't
+die); `2` bad usage (the executable path is missing or not a file). CI runs it
+against the release exe — with the installer — before uploading the installers
+(`build-app.yml`), so a broken startup or installer fails the build instead of
+shipping.
 
 ## Rehearsal harness
 

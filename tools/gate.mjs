@@ -3,9 +3,10 @@
 // The gate is the same set of checks CI runs (mirrored in CONTRIBUTING.md's
 // release checklist): Rust fmt/clippy/test from src-tauri/, tsc/eslint/vitest
 // from frontend/, and the root tooling checks — gen-api drift + its regression
-// tests, the path-filter checker's own regression test, and the four
-// workflow-lint checkers documented in tools/README.md. Fail-fast, like CI's
-// sequential steps: the first red step stops the run and prints its exit code.
+// tests, the path-filter checker's own regression test, the capture-scripts
+// regression test, and the four workflow-lint checkers documented in
+// tools/README.md. Fail-fast, like CI's sequential steps: the first red step
+// stops the run and prints its exit code.
 //
 // `tsc -b` is deliberately in the gate: a type-only regression once slipped
 // through several commits because the per-commit gate skipped the typecheck
@@ -46,6 +47,7 @@ const steps = [
   { label: 'gen-api --check', cmd: process.execPath, args: ['tools/gen-api.mjs', '--check'], cwd: '.' },
   { label: 'gen-api regression tests', cmd: process.execPath, args: ['tools/gen-api.test.mjs'], cwd: '.' },
   { label: 'path-filter checker regression tests', cmd: process.execPath, args: ['tools/check-workflow-path-filters.test.mjs'], cwd: '.' },
+  { label: 'capture scripts regression tests', cmd: process.execPath, args: ['--experimental-test-module-mocks', '--test', 'tools/capture-scripts.test.mjs'], cwd: '.' },
   { label: 'workflow path filters', cmd: process.execPath, args: ['tools/check-workflow-path-filters.mjs'], cwd: '.' },
   { label: 'workflow step gating', cmd: process.execPath, args: ['tools/check-workflow-gating.mjs'], cwd: '.' },
   { label: 'rust-cache workdir', cmd: process.execPath, args: ['tools/check-workflow-rust-cache.mjs'], cwd: '.' },
