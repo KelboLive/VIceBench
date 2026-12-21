@@ -137,6 +137,8 @@ plugin READMEs.
 
 - [benchmark.md](benchmark.md) — the full user-facing walkthrough.
 - [scene-pack.md](scene-pack.md) — building and sharing reference scene packs.
+- [route-pack/README.md](../route-pack/README.md) — bundled route files and the
+  waypoint generator for the trainer-free route path.
 - The plugin READMEs — command protocols and per-call confidence grades.
 - Stuck or seeing odd behaviour? **App settings → Error log → Export…**
   writes everything the app has logged (warnings, errors, panics) to a file

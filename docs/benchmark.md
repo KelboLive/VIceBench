@@ -576,6 +576,47 @@ state was captured skip the pause entirely — the captured state is applied,
 settles, and the run begins on its own, so a suite of captured scenes runs
 unattended.
 
+## Scout mode, route drive, and the run matrix
+
+A scene can carry more than its input stream. While a recording runs, the
+companion plugin's `get_position` is polled and the player's world-space
+position is buffered as **route waypoints** (scout mode). Waypoints are pure
+metadata — replay uses the timed events, never these — so they never change
+the scene's content hash, and a recording without them is still valid (the
+sampler gives up after a few consecutive plugin failures rather than spinning
+on a dead plugin). Scenes show their waypoint count on the Scenes tab.
+
+**Drive route** — a scouted scene (one with waypoints) gets a **Drive route**
+button on the Scenes tab. Instead of replaying the input stream, it runs a
+closed-loop drive: it reads where the player actually is, steers toward the
+next waypoint (a deadbanded left/right/straight decision, throttle released
+through sharp heading errors so the vehicle coasts through the turn), and
+advances once the waypoint is within arrival radius. This needs the companion
+plugin's `get_position` and the game window attached. Feedback corrects drift,
+so the route is *traversed*, not replayed blindly — but it is deliberately
+coarse, a tour rather than a race, and the plugin answers position at its own
+~4 Hz cadence, so steering updates at that rate at best.
+
+**Route sources** — two producers feed the same drive:
+
+- **Install Route Pack** on the Scenes tab copies bundled route files into
+  your scene list alongside your own recordings (they carry no reference stamp
+  — they're yours to keep, and they never overwrite your scenes). See
+  `route-pack/README.md`.
+- A **waypoint generator** turns a known map waypoint list into a route scene,
+  deriving the starting state from the first waypoint.
+
+**Run matrix** — **Run Matrix** on the Dashboard (with a scene selected) queues
+that scene across a set of weather presets × repetitions as one tracked suite.
+Each pass applies its weather through the checkpoint path (frozen, applied off
+the lock) before the gate resolves, and the suite machinery runs every pass
+unattended — each pass lands in History, and the completion line reads "Run
+matrix complete". Matrix passes need the companion plugin folder configured
+and a scene with a captured starting state (the apply teleports first); a pass
+whose scene was deleted mid-suite is skipped with a warning rather than
+failing the suite. The matrix varies weather and repetitions only — the plugin
+has no time-of-day or traffic-density commands, so those axes aren't offered.
+
 ## Live HUD, trimming pauses, and distribution view
 
 - **HUD** toggle on the Dashboard opens a small always-on-top window

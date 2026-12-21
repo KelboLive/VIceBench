@@ -8,6 +8,18 @@ port-agnostic benchmark harness for the same title.
 This is a plan, not committed work. Nothing here changes the measurement core,
 which is already port-agnostic.
 
+## Status
+
+- **Phase 1 — shipped** (PRs #4–#8): the closed `Runner` enum is replaced by a
+  `LayerId` registry plus per-layer descriptors; the three built-ins behave
+  exactly as before.
+- **Phase 3 — shipped** (PR #9): the trainer-free route path landed — scout mode
+  (waypoint sampling, route format, compiler), the closed-loop drive, route
+  sources (bundled pack + waypoint generator), and the run matrix + unattended
+  suite orchestration. `docs/port-agnostic-phase3-design.md` carries the detail
+  and records where the implementation deviated from it.
+- **Phases 2, 4, 5 — still ahead.**
+
 ## Goal
 
 Invert the current relationship between ViceBench and the game's layers:
