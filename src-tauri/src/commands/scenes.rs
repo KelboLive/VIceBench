@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::{
     app::MessageKind,
-    input_macro::{CreatorSettings, Macro, SceneState},
+    input_macro::{CompileOptions, CreatorSettings, Macro, SceneState, compile},
 };
 
 // ── Scenes ──────────────────────────────────────────────────────────────
@@ -380,6 +380,16 @@ pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> 
             );
             return;
         }
+        // Compile the raw recording into a replayable route: the engine already
+        // trimmed idle gaps, so this pass is idempotent on the timeline; what
+        // it adds is the speed-scale retime (VIrage's walk/fly model). Options
+        // derive from the same config knob the engine uses, so the two trims
+        // always agree.
+        let opts = CompileOptions {
+            max_gap_ms: (a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
+            speed_scale: 1.0,
+        };
+        let macro_ = compile(&macro_, &opts);
         a.pending_macro = Some(macro_);
         a.apply_selected_template();
         a.notify(

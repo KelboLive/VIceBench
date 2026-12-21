@@ -21,10 +21,12 @@ use anyhow::{Context, Result};
 use rdev::{Event, EventType};
 
 mod codec;
+mod compiler;
 mod playback;
 mod scene;
 mod timeline;
 
+pub(crate) use compiler::{CompileOptions, compile};
 pub(crate) use scene::sanitize_filename;
 pub use scene::{CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
 

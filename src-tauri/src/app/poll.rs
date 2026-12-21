@@ -150,6 +150,13 @@ impl App {
                     MessageKind::Warn,
                 );
             } else {
+                // Compile the raw recording into a replayable route (same
+                // options as the button path — see `stop_recording_inner`).
+                let opts = input_macro::CompileOptions {
+                    max_gap_ms: (self.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
+                    speed_scale: 1.0,
+                };
+                let macro_ = input_macro::compile(&macro_, &opts);
                 self.pending_macro = Some(macro_);
                 self.apply_selected_template();
                 self.notify(
