@@ -3,9 +3,9 @@
  *
  * The wire types and command wrappers are GENERATED (frontend/src/lib/
  * api.generated.ts, by tools/gen-api.mjs) and re-exported wholesale below,
- * so they can't drift from the Rust command surface. The one hand-written
- * payload is Telemetry: it's event-only (it never appears in a command
- * signature), so the generator can't scrape it.
+ * so they can't drift from the Rust command surface. The hand-written
+ * payloads are Telemetry and GraphicsConfig: both are event-only (they never
+ * appear in a command signature), so the generator can't scrape them.
  *
  * Edit the Rust side (or the override maps at the top of tools/gen-api.mjs),
  * then run `node tools/gen-api.mjs` — never edit api.generated.ts by hand.
@@ -55,4 +55,19 @@ export interface Telemetry {
    * when no relaunch is pending. */
   creator_relaunch: CreatorRunPhase | null;
   suite: SuiteStatus;
+  /** The graphics settings the game launches with, projected from the cached
+   * settings.ini overrides. `null` means the key isn't in settings.ini — the
+   * game's own default. The HUD renders these as two pills; this is the
+   * configured state, not runtime-verified. */
+  graphics: GraphicsConfig;
+}
+
+/** The four graphics keys the HUD's pills read — raw registry choice tokens
+ * (`off`/`dlss`/`fsr`/`xess`, `native`/`quality`/…, `off`/`2x`/`3x`/`4x`,
+ * `dlss`/`fsr`/`xess`). The display mapping lives in hud.tsx. */
+export interface GraphicsConfig {
+  upscaler: string | null;
+  upscaler_mode: string | null;
+  frame_generation: string | null;
+  frame_generator: string | null;
 }

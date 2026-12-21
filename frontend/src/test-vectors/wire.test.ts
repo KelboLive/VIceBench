@@ -35,6 +35,7 @@ import type {
   DriftVerdict,
   EffectiveSettings,
   FrameSourceKind,
+  GraphicsConfig,
   HardwareInfo,
   Hitch,
   HudConfig,
@@ -482,6 +483,13 @@ const pendingSummaryShape: PendingSummary = {
 
 const toastShape: Toast = { text: '', kind: 'Info' };
 
+const graphicsShape: GraphicsConfig = {
+  upscaler: null,
+  upscaler_mode: null,
+  frame_generation: null,
+  frame_generator: null,
+};
+
 const appStateShape: AppState = {
   config: appConfigShape,
   hardware: hardwareShape,
@@ -542,6 +550,7 @@ const telemetryShape: Telemetry = {
   checkpoint_settle_remaining_s: null,
   creator_relaunch: null,
   suite: suiteStatusShape,
+  graphics: graphicsShape,
 };
 
 // ── Enum tokens (hand-written TS lists vs the vectors) ───────────────────

@@ -721,6 +721,8 @@ const SETTINGS_VALUES: Record<string, string> = {
   upscaler_mode: 'quality',
   upscaler_sharpening: '0.3',
   upscaler_sharpener: 'rcas',
+  frame_generation: '2x',
+  frame_generator: 'dlss',
   reflex: 'on',
   texture_detail: 'full',
   draw_scale: '100%',

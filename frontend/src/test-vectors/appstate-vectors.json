@@ -1023,6 +1023,12 @@
         "checkpoint_settle_remaining_s": 3.5,
         "creator_relaunch": null,
         "finished_run_id": "2026-12-17_140512_mayhem",
+        "graphics": {
+          "frame_generation": "2x",
+          "frame_generator": "dlss",
+          "upscaler": "dlss",
+          "upscaler_mode": "quality"
+        },
         "latest": {
           "cpu_process_percent": 25.5,
           "cpu_system_percent": 12.75,

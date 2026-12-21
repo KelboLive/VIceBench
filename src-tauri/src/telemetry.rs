@@ -79,6 +79,38 @@ pub struct Telemetry {
     pub creator_relaunch: Option<CreatorRunPhase>,
     /// Reference-suite progress.
     pub suite: SuiteStatus,
+    /// The graphics settings the game launches with, projected from the
+    /// cached settings.ini overrides (see [`crate::app::App::settings_values`],
+    /// refreshed on every save — no file I/O in the pump). The HUD renders
+    /// these as two pills: upscaler + mode, frame generation + generator.
+    /// `None` means the key isn't in settings.ini — the game's own default
+    /// (its own TAAU upscaler, no frame generation). This is the *configured*
+    /// state the game launches with; nothing here verifies it's active at
+    /// runtime from outside the game.
+    pub graphics: GraphicsConfig,
+}
+
+/// The four graphics keys the HUD's pills read, straight out of the cached
+/// settings.ini overrides. Raw registry choice tokens (`off`/`dlss`/`fsr`/
+/// `xess`, `native`/`quality`/…, `off`/`2x`/`3x`/`4x`, `dlss`/`fsr`/`xess`) —
+/// the frontend owns the display mapping.
+#[derive(Clone, Serialize)]
+pub struct GraphicsConfig {
+    pub upscaler: Option<String>,
+    pub upscaler_mode: Option<String>,
+    pub frame_generation: Option<String>,
+    pub frame_generator: Option<String>,
+}
+
+/// Project the four graphics keys out of the cached settings.ini overrides.
+/// Pure map lookups — safe to call every pump tick.
+fn graphics_config(values: &crate::settings_ini::Values) -> GraphicsConfig {
+    GraphicsConfig {
+        upscaler: values.get("upscaler").cloned(),
+        upscaler_mode: values.get("upscaler_mode").cloned(),
+        frame_generation: values.get("frame_generation").cloned(),
+        frame_generator: values.get("frame_generator").cloned(),
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -579,6 +611,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                             })
                             .flatten(),
                     },
+                    graphics: graphics_config(&app.settings_values),
                 };
                 drop(app);
 
@@ -696,8 +729,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        AutoApply, OnboardingState, PendingSummary, RecordingStatus, RunStatus, SuiteStatus,
-        Telemetry, Toast,
+        AutoApply, GraphicsConfig, OnboardingState, PendingSummary, RecordingStatus, RunStatus,
+        SuiteStatus, Telemetry, Toast,
     };
     use crate::app::{CreatorRunPhase, MessageKind, OnboardingStep};
     use crate::input_macro::SceneState;
@@ -785,6 +818,12 @@ mod tests {
                 total: 3,
                 current_scene: Some("test scene".to_string()),
             },
+            graphics: GraphicsConfig {
+                upscaler: Some("dlss".to_string()),
+                upscaler_mode: Some("quality".to_string()),
+                frame_generation: Some("2x".to_string()),
+                frame_generator: Some("dlss".to_string()),
+            },
         }
     }
 
@@ -856,6 +895,12 @@ mod tests {
         assert_eq!(suite["remaining"], json!(2));
         assert_eq!(suite["total"], json!(3));
         assert_eq!(suite["current_scene"], json!("test scene"));
+
+        let graphics = &json["graphics"];
+        assert_eq!(graphics["upscaler"], json!("dlss"));
+        assert_eq!(graphics["upscaler_mode"], json!("quality"));
+        assert_eq!(graphics["frame_generation"], json!("2x"));
+        assert_eq!(graphics["frame_generator"], json!("dlss"));
     }
 
     /// An idle tick: everything absent serializes as `null` (never omitted),
@@ -889,6 +934,12 @@ mod tests {
                 total: 0,
                 current_scene: None,
             },
+            graphics: GraphicsConfig {
+                upscaler: None,
+                upscaler_mode: None,
+                frame_generation: None,
+                frame_generator: None,
+            },
         };
         let json = serde_json::to_value(payload).unwrap();
 
@@ -913,6 +964,20 @@ mod tests {
         assert!(json["suite"]["current_scene"].is_null());
         assert_eq!(json["attached"], json!(false));
         assert_eq!(json["recording"]["active"], json!(false));
+        // graphics is always present (the HUD's pills need it every tick), but
+        // with no settings.ini overrides every key serializes as null — the
+        // game's own defaults.
+        for key in [
+            "upscaler",
+            "upscaler_mode",
+            "frame_generation",
+            "frame_generator",
+        ] {
+            assert!(
+                json["graphics"][key].is_null(),
+                "`graphics.{key}` must serialize as null, not be omitted"
+            );
+        }
     }
 
     /// The projection `spawn` writes for the scene-state auto-apply attempt:

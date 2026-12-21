@@ -2282,6 +2282,12 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             total: 3,
             current_scene: None,
         },
+        graphics: crate::telemetry::GraphicsConfig {
+            upscaler: Some("dlss".to_string()),
+            upscaler_mode: Some("quality".to_string()),
+            frame_generation: Some("2x".to_string()),
+            frame_generator: Some("dlss".to_string()),
+        },
     };
 
     let hud = serde_json::to_value(vec![
