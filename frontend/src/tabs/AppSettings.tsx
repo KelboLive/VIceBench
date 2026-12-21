@@ -449,11 +449,18 @@ export function AppSettings() {
       <RunnerCard
         pick={state.runner.pick}
         options={runnerOptions}
+        layerNames={state.runner.options.map(o => o.display_name)}
         autoName={autoName}
         busy={busy}
         onPick={runner => void run(() => api.setRunnerPick(runner))}
       />
-      <PathsCard draft={draft} patch={patch} pickFolderInto={pickFolderInto} pickFileInto={pickFileInto} />
+      <PathsCard
+        draft={draft}
+        options={state.runner.options}
+        patch={patch}
+        pickFolderInto={pickFolderInto}
+        pickFileInto={pickFileInto}
+      />
       <PluginsCard
         pluginStatus={pluginStatus}
         keroseneStatus={keroseneStatus}
@@ -473,7 +480,12 @@ export function AppSettings() {
       <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} adapterOptions={adapterOptions} />
 
       {/* ── Diagnostics & support ────────────────────────────────────── */}
-      <ContractCard report={contractReport} busy={busy} onRecheck={refreshContractReport} />
+      <ContractCard
+        report={contractReport}
+        options={state.runner.options}
+        busy={busy}
+        onRecheck={refreshContractReport}
+      />
       <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
 
       {/* ── Save ─────────────────────────────────────────────────────

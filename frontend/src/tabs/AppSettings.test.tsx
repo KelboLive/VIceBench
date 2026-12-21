@@ -159,6 +159,18 @@ describe('AppSettings runner card', () => {
     expect(apiMock.setRunnerPick).toHaveBeenCalledWith('vodka');
     expect(trigger.textContent).toContain('VODKA');
   });
+
+  it('keeps the built-in auto-detect copy when only the three built-ins are registered', async () => {
+    const options = [
+      { id: 'vodka', display_name: 'VODKA', blurb: '' },
+      { id: 'larpmorebetter', display_name: 'larp-more-better', blurb: '' },
+      { id: 'larpcity', display_name: 'LARPCity', blurb: '' },
+    ];
+    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options } });
+    expect(
+      screen.getByText(/Auto-detect picks VODKA, larp-more-better, or LARPCity from the folder you point at\./),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('AppSettings paths card', () => {
@@ -209,6 +221,54 @@ describe('AppSettings paths card', () => {
     expect(screen.getByText('dialog plugin unavailable')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();
     errorSpy.mockRestore();
+  });
+
+  it('renders a folder row for a runtime layer from runner.options and saves its root', async () => {
+    const options = [
+      { id: 'vodka', display_name: 'VODKA', blurb: '' },
+      { id: 'larpmorebetter', display_name: 'larp-more-better', blurb: '' },
+      { id: 'larpcity', display_name: 'LARPCity', blurb: '' },
+      { id: 'runtime_generic', display_name: 'Runtime Generic', blurb: '' },
+    ];
+    const config = {
+      ...makeAppState().config,
+      layer_roots: { vodka: 'C:/games/VODKA', runtime_generic: 'C:/games/Runtime' },
+    };
+    apiMock.pickFolder.mockResolvedValue('C:/picked/runtime');
+    apiMock.saveAppConfig.mockResolvedValue(
+      makeAppState({ config, runner: { pick: null, auto: 'vodka', options } }),
+    );
+    await renderAppSettings({
+      config,
+      runner: { pick: null, auto: 'vodka', options },
+    });
+    // The Runner card's copy lists the runtime layer too, not just built-ins.
+    expect(
+      screen.getByText(
+        /Auto-detect picks VODKA, larp-more-better, LARPCity, or Runtime Generic from the folder you point at\./,
+      ),
+    ).toBeInTheDocument();
+    const row = kvRow('Runtime Generic folder');
+    expect(row).toHaveAttribute('data-focus-row', 'layer:runtime_generic');
+    const input = row.querySelector('input');
+    if (!input) throw new Error('no input in the Runtime Generic folder row');
+    expect(input).toHaveValue('C:/games/Runtime');
+    fireEvent.change(input, { target: { value: 'C:/typed/runtime' } });
+    expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
+    fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
+    await flush();
+    expect(apiMock.pickFolder).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue('C:/picked/runtime');
+    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
+    await flush();
+    expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        layer_roots: expect.objectContaining({
+          vodka: 'C:/games/VODKA',
+          runtime_generic: 'C:/picked/runtime',
+        }),
+      }),
+    );
   });
 });
 
@@ -419,6 +479,13 @@ describe('AppSettings companion plugins', () => {
     expect(screen.queryAllByRole('button', { name: 'Download & Install' })).toHaveLength(0);
   });
 
+  it("describes a launcher-config discovery generically instead of naming VODKA", async () => {
+    apiMock.pluginStatus.mockResolvedValue(makePluginStatus({ game_dir_source: 'launcher config' }));
+    await renderAppSettings();
+    expect(screen.getByText("Found via the layer's launcher config.")).toBeInTheDocument();
+    expect(screen.queryByText("Found via VODKA's launcher config.")).toBeNull();
+  });
+
   it('surfaces a failed plugin_status fetch as an error toast instead of going silent', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.pluginStatus.mockRejectedValue(new Error('status check failed'));
@@ -466,6 +533,22 @@ describe('AppSettings contract check', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Re-check' }));
     await flush();
     expect(apiMock.checkContracts).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a runtime layer display name from runner.options', async () => {
+    apiMock.checkContracts.mockResolvedValue(
+      makeContractReport({ runner: 'runtime_generic', root: 'C:/games/Runtime' }),
+    );
+    await renderAppSettings({
+      runner: {
+        pick: 'runtime_generic',
+        auto: 'runtime_generic',
+        options: [{ id: 'runtime_generic', display_name: 'Runtime Generic', blurb: '' }],
+      },
+    });
+    expect(
+      screen.getByText(/Layer in effect: Runtime Generic — C:\/games\/Runtime/),
+    ).toBeInTheDocument();
   });
 });
 

@@ -64,7 +64,9 @@ export function PluginsCard(props: {
             : pluginStatus.game_dir !== null
               ? pluginStatus.game_dir_source === 'running process'
                 ? "Found via the running 'coming soon' process."
-                : "Found via VODKA's launcher config."
+                : pluginStatus.game_dir_source === 'launcher config'
+                  ? "Found via the layer's launcher config."
+                  : "Found via the layer's install folder."
               : <>Launch 'coming soon' through the layer first, or set the plugin dirs by hand in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
         </span>
       </div>

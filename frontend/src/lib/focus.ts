@@ -35,17 +35,20 @@ export const FOCUS_PLUGIN_ROWS = {
 } as const;
 
 export type FocusCard = (typeof FOCUS_CARDS)[keyof typeof FOCUS_CARDS];
-export type FocusRow = (typeof FOCUS_ROWS)[keyof typeof FOCUS_ROWS];
+export type FocusRow =
+  | (typeof FOCUS_ROWS)[keyof typeof FOCUS_ROWS]
+  /** Dynamic folder row for a runtime-registered layer (`layerRow`). */
+  | `layer:${string}`;
 
 /**
- * The Paths row a layer's folder lives in. Multi-layer safe: each known
- * layer has its own row, so a link always points at the folder the context
- * actually needs (the scene's layer, the active layer, …) rather than a
- * fixed one. `Runner` is an open id (the backend's layer set isn't a closed
- * enum), so a layer with no dedicated row yet returns `null` — the link
- * still opens the Paths card, just without focusing a specific row.
+ * The Paths row a layer's folder lives in. Multi-layer safe: each built-in
+ * layer has its dedicated row and every runtime layer gets a stable
+ * `layer:<id>` row (`PathsCard` renders it from `runner.options`), so a link
+ * always points at the folder the context actually needs (the scene's layer,
+ * the active layer, …) rather than a fixed one — including for layers loaded
+ * from `layers.json`.
  */
-export function layerRow(runner: Runner): FocusRow | null {
+export function layerRow(runner: Runner): FocusRow {
   switch (runner) {
     case 'vodka':
       return FOCUS_ROWS.vodka;
@@ -54,6 +57,6 @@ export function layerRow(runner: Runner): FocusRow | null {
     case 'larpcity':
       return FOCUS_ROWS.larpCity;
     default:
-      return null;
+      return `layer:${runner}`;
   }
 }

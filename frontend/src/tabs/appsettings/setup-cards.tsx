@@ -9,14 +9,32 @@
  * (and the `.kv` rows the tests query) is unchanged.
  */
 import { useState, type ReactElement } from 'react';
-import type { AppConfig, ContractCheckReport, HardwareInfo, Runner } from '../../lib/api';
+import type {
+  AppConfig,
+  ContractCheckReport,
+  HardwareInfo,
+  Runner,
+  RunnerOption,
+} from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
-import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
+import { FOCUS_CARDS, FOCUS_ROWS, layerRow } from '../../lib/focus';
 import { mbToGb } from '../../lib/format';
 import { PathRow, TextRow } from './rows';
 import { RUNNER_NAMES } from './meta';
+
+/** The layers with their own dedicated folder rows in PathsCard. Any other
+ * layer in `runner.options` gets a generated row from its display name. */
+const BUILT_IN_RUNNERS: ReadonlySet<Runner> = new Set(['vodka', 'larpmorebetter', 'larpcity']);
+
+/** "A", "A or B", "A, B, or C" - the human list for Runner card copy. */
+function formatLayerNames(names: string[]): string {
+  if (names.length === 0) return 'a configured layer';
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} or ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')}, or ${names[names.length - 1]}`;
+}
 
 /**
  * Returns a copy of `layer_roots` with `runner`'s entry set to `value`, or
@@ -88,6 +106,7 @@ export function HardwareCard(props: {
 export function RunnerCard(props: {
   pick: Runner | null;
   options: DDOption[];
+  layerNames: string[];
   autoName: string | null;
   busy: boolean;
   onPick: (runner: Runner | null) => void;
@@ -96,8 +115,8 @@ export function RunnerCard(props: {
     <div className="card" data-focus-card={FOCUS_CARDS.runner}>
       <h3>Runner</h3>
       <p className="desc" style={{ marginBottom: 10 }}>
-        Which compatibility layer to benchmark. Auto-detect picks VODKA, larp-more-better, or LARPCity from the
-        folder you point at.
+        Which compatibility layer to benchmark. Auto-detect picks{' '}
+        {formatLayerNames(props.layerNames)} from the folder you point at.
       </p>
       <div className="kv">
         <span className="key">Runner</span>
@@ -132,14 +151,16 @@ export function RunnerCard(props: {
  * disclosure so the card stays a short list for daily use. */
 export function PathsCard(props: {
   draft: AppConfig;
+  options: RunnerOption[];
   patch: (partial: Partial<AppConfig>) => void;
   pickFolderInto: (set: (value: string) => void) => void;
   pickFileInto: (set: (value: string) => void) => void;
 }): ReactElement {
-  const { draft, patch, pickFolderInto, pickFileInto } = props;
+  const { draft, options, patch, pickFolderInto, pickFileInto } = props;
   // Purely presentational disclosure state — the draft lives in the tab, so
   // collapsing never loses an edit.
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const runtimeLayers = options.filter(layer => !BUILT_IN_RUNNERS.has(layer.id));
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.paths}>
       <h3>Paths</h3>
@@ -176,6 +197,20 @@ export function PathsCard(props: {
         onInput={v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpcity', v) })}
         onBrowse={() => pickFolderInto(v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpcity', v) }))}
       />
+      {runtimeLayers.map(layer => (
+        <PathRow
+          key={layer.id}
+          label={`${layer.display_name} folder`}
+          about={`Where ${layer.display_name} is installed. Used to auto-find settings.ini and tag runs with its commit.`}
+          value={draft.layer_roots[layer.id] ?? ''}
+          placeholder="not set"
+          rowId={layerRow(layer.id)}
+          onInput={v => patch({ layer_roots: withLayerRoot(draft.layer_roots, layer.id, v) })}
+          onBrowse={() =>
+            pickFolderInto(v => patch({ layer_roots: withLayerRoot(draft.layer_roots, layer.id, v) }))
+          }
+        />
+      ))}
       <PathRow
         label="ViceBenchNatives plugin dir"
         about="Optional — where ViceBenchNatives.asi loads from, letting scenes auto-apply their starting position/weather/wanted level."
@@ -299,10 +334,18 @@ export function PathsCard(props: {
 /** The contract-drift diagnostic card: probes the install folder against the pinned contracts. */
 export function ContractCard(props: {
   report: ContractCheckReport | null;
+  options: RunnerOption[];
   busy: boolean;
   onRecheck: () => void;
 }): ReactElement {
   const { report } = props;
+  const runner = report?.runner ?? null;
+  const runnerName =
+    runner === null
+      ? null
+      : (props.options.find(o => o.id === runner)?.display_name ??
+        RUNNER_NAMES[runner] ??
+        runner);
   return (
     <div className="card">
       <div className="row">
@@ -333,9 +376,9 @@ export function ContractCard(props: {
               )}
             </span>
             <span className="about">
-              {report.runner === null
+              {runnerName === null
                 ? 'No layer in effect yet.'
-                : `Layer in effect: ${RUNNER_NAMES[report.runner] ?? report.runner}`}
+                : `Layer in effect: ${runnerName}`}
               {report.root !== null ? ` — ${report.root}` : ''}
             </span>
           </div>

@@ -30,11 +30,12 @@ export const PLUGIN_ROWS: { id: 'natives' | 'control'; name: string; blurb: stri
   },
 ];
 
-/** Layer id → display name, mirroring the known layers'
+/** Layer id → display name, mirroring the built-in layers'
  * `LayerDescriptor::display_name` for the contract-check card's headline —
- * the wire carries the id only. `Runner` is an open id (the backend's layer
- * set isn't a closed enum), so a layer without an entry here falls back to
- * its raw id at the call site rather than showing `undefined`. */
+ * the wire carries the id only. The card prefers the runtime `runner.options`
+ * display name first; this table is only the built-in fallback when options
+ * aren't available, and an unknown id falls back to its raw id at the call
+ * site rather than showing `undefined`. */
 export const RUNNER_NAMES: Partial<Record<Runner, string>> = {
   vodka: 'VODKA',
   larpmorebetter: 'larp-more-better',
