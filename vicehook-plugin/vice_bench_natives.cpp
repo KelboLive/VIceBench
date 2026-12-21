@@ -58,7 +58,10 @@ bool g_overlayOn = false;  // off by default -- vicebench turns it on only while
 // toward that target (see `tickFreecam` below). The result is continuous
 // motion from sparse setpoints, the same tradeoff `input_macro/drive.rs`
 // documents for its own ~4 Hz position feedback.
-Camera g_freecamHandle = 0;
+// A cam handle is a plain `int` in this SDK -- there is no `Camera` type
+// (confirmed against the pinned natives.h: CREATE_CAMERA/CREATE_CAMERA_WITH_PARAMS
+// return int, DESTROY_CAM/SET_CAM_ACTIVE/SET_CAM_COORD/SET_CAM_ROT all take one).
+int g_freecamHandle = 0;
 bool g_freecamActive = false;
 Vector3 g_freecamPos{};  // the cam's actual current (eased) position
 Vector3 g_freecamRot{};  // the cam's actual current (eased) rotation (x=pitch, z=yaw, y=roll, degrees)
@@ -80,16 +83,30 @@ float easeTowards(float current, float target) {
 // same way either path is reached.
 void stopFreecam(const Entity& player) {
     if (!g_freecamActive) return;
-    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE);  // verified-medium
-    CAM::DESTROY_CAM(g_freecamHandle, FALSE);               // verified-medium
+    // RENDER_SCRIPT_CAMS takes 6 args here (confirmed against natives.h: BOOL,
+    // BOOL, int, BOOL, BOOL, int) -- one more than the classic 5-arg public
+    // reference this was first written against. The trailing int (p5) has no
+    // confirmed meaning; 0 is a guess. The native's own label is unchanged --
+    // only this one new param is unverified, not the whole call.
+    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);  // verified-medium
+    CAM::DESTROY_CAM(g_freecamHandle, FALSE);                  // verified-medium
     g_freecamHandle = 0;
     g_freecamActive = false;
     if (player.valid()) {
         ENTITY::FREEZE_ENTITY_POSITION(player, FALSE);
-        ENTITY::SET_ENTITY_VISIBLE(player, TRUE, FALSE);
-        ENTITY::SET_ENTITY_COLLISION(player, TRUE, FALSE);
-        ENTITY::SET_ENTITY_INVINCIBLE(player, FALSE);
-        PLAYER::SET_PLAYER_CONTROL(player, TRUE, 0);
+        ENTITY::SET_ENTITY_VISIBLE(player, TRUE);       // corroborated -- 2 args, not 3
+        // SET_ENTITY_COLLISION takes 4 args here (Entity, BOOL, BOOL, BOOL),
+        // not the 2-arg form this was first written against. p1 is the
+        // on/off toggle this call already relied on; p2/p3 have no confirmed
+        // meaning, so both are set to the same value as p1 as the least
+        // surprising guess (full restore vs. full disable), not a confirmed
+        // per-flag meaning.
+        ENTITY::SET_ENTITY_COLLISION(player, TRUE, TRUE, TRUE);  // corroborated
+        ENTITY::SET_ENTITY_INVINCIBLE(player, FALSE);            // verified-medium
+        // No SET_PLAYER_CONTROL in this SDK (and no equivalent helper in
+        // main.h) -- see the matching comment in freecam_start below for why
+        // frozen + visible + collidable + damageable is sufficient without
+        // it once freecam ends.
     }
 }
 
@@ -135,9 +152,9 @@ void drawToasts() {
 // Called every frame freecam is active, independent of the command-check
 // cadence -- see the block comment above. Applies the eased pose to the cam
 // each frame regardless of whether a new command arrived that frame, and
-// checks the F10 failsafe: freecam freezes/hides/disables control on the
-// player ped for as long as it's active, so if vicebench (or the command
-// file round-trip) ever hangs or crashes mid-session, the person needs a way
+// checks the F10 failsafe: freecam freezes/hides/decollides the player ped
+// for as long as it's active, so if vicebench (or the command file
+// round-trip) ever hangs or crashes mid-session, the person needs a way
 // back into their own ped that doesn't depend on vicebench at all. F10 is
 // checked here (every frame, Win32 GetAsyncKeyState, no native/game
 // involvement) rather than through the command-file protocol for exactly
@@ -154,8 +171,13 @@ void tickFreecam() {
     g_freecamRot.x = easeTowards(g_freecamRot.x, g_freecamTargetRot.x);
     g_freecamRot.y = easeTowards(g_freecamRot.y, g_freecamTargetRot.y);
     g_freecamRot.z = easeTowards(g_freecamRot.z, g_freecamTargetRot.z);
-    CAM::SET_CAM_COORD(g_freecamHandle, g_freecamPos);      // verified-medium (mirrors teleport's SET_ENTITY_COORDS confidence)
-    CAM::SET_CAM_ROT(g_freecamHandle, g_freecamRot, 2);     // guide confidence: the trailing int (rotation order) is a common default, unconfirmed here
+    // Both take one more arg here than this was first written against
+    // (confirmed against natives.h): SET_CAM_COORD's trailing BOOL and
+    // SET_CAM_ROT's trailing BOOL (after the existing rotation-order int)
+    // have no confirmed meaning -- FALSE is a guess for both, not a
+    // confirmed "don't do this" flag. Native-level labels unchanged.
+    CAM::SET_CAM_COORD(g_freecamHandle, g_freecamPos, FALSE);  // verified-medium (mirrors teleport's SET_ENTITY_COORDS confidence)
+    CAM::SET_CAM_ROT(g_freecamHandle, g_freecamRot, 2, FALSE); // guide confidence: the rotation-order int (2) is a common default, unconfirmed here
 }
 
 // GetModuleFileNameA returns the string length written to `path` (excluding
@@ -441,31 +463,54 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         rot.z = readField(json, "yaw", yaws) ? static_cast<float>(atof(yaws.c_str())) : ENTITY::GET_ENTITY_HEADING(player);
         rot.y = 0.0f;  // roll -- freecam never rolls the horizon, keeps orientation simple to author and to fly
 
-        // inferred-medium: CREATE_CAM_WITH_PARAMS's camName is conventionally
-        // "DEFAULT_SCRIPTED_CAMERA" in every public reference; the trailing
-        // two params (p6, p7) are an unconfirmed best guess (0/0).
-        g_freecamHandle = CAM::CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", pos, rot, 50.0f, TRUE, 0);
+        // CREATE_CAMERA_WITH_PARAMS (confirmed against natives.h; the plugin
+        // was first written against a 5-arg public reference under the name
+        // CREATE_CAM_WITH_PARAMS, which doesn't exist in this SDK) takes a
+        // Hash for the cam name, not a raw string -- hashed the same way
+        // set_weather's `name` field is above. "DEFAULT_SCRIPTED_CAMERA" as
+        // the name itself is still an inferred-medium guess (conventional in
+        // every public reference, not confirmed against this game's own
+        // camera-name registry); only the native's existence and arg count
+        // were confirmed against the pinned SDK header.
+        const Hash camNameHash = MISC::GET_HASH_KEY(reinterpret_cast<Any>("DEFAULT_SCRIPTED_CAMERA"));
+        g_freecamHandle = CAM::CREATE_CAMERA_WITH_PARAMS(camNameHash, pos, rot, 50.0f, TRUE, 0);
         if (g_freecamHandle == 0) {
-            writeResult(resultPath, false, "CREATE_CAM_WITH_PARAMS failed");
+            writeResult(resultPath, false, "CREATE_CAMERA_WITH_PARAMS failed");
             return;
         }
         g_freecamPos = pos;
         g_freecamRot = rot;
         g_freecamTargetPos = pos;
         g_freecamTargetRot = rot;
-        CAM::SET_CAM_ACTIVE(g_freecamHandle, TRUE);                  // verified-medium
-        CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE);        // verified-medium
+        CAM::SET_CAM_ACTIVE(g_freecamHandle, TRUE);            // verified-medium
+        // RENDER_SCRIPT_CAMS's trailing int (p5) has no confirmed meaning --
+        // see the matching call (and its fuller comment) in stopFreecam above.
+        CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE, 0);  // verified-medium
         // The player ped stays exactly where it was, out of frame, inert:
         // frozen (won't fall/walk), invisible and non-collidable (can't be
-        // seen or hit), with control handed away from it (so held movement
-        // keys drive the cam only, never the ped underneath). None of this
-        // touches any OTHER entity -- every other ped/vehicle keeps
-        // simulating untouched.
-        ENTITY::FREEZE_ENTITY_POSITION(player, TRUE);                // verified-medium
-        ENTITY::SET_ENTITY_VISIBLE(player, FALSE, FALSE);            // corroborated
-        ENTITY::SET_ENTITY_COLLISION(player, FALSE, FALSE);          // corroborated
-        ENTITY::SET_ENTITY_INVINCIBLE(player, TRUE);                 // verified-medium, same native set_invincible uses
-        PLAYER::SET_PLAYER_CONTROL(player, FALSE, 0);                // inferred-medium
+        // seen or hit). None of this touches any OTHER entity -- every other
+        // ped/vehicle keeps simulating untouched.
+        //
+        // There is deliberately no "disable player control" call here: this
+        // SDK has no SET_PLAYER_CONTROL (confirmed against natives.h's PLAYER
+        // namespace), and main.h offers no equivalent helper either. The
+        // nearest real native, PAD::DISABLE_CONTROL_ACTION, disables one
+        // control at a time and needs calling every frame per control id --
+        // a materially different (and much larger) change, not a drop-in
+        // substitute, so it isn't used here. Freezing position already makes
+        // movement input a no-op on the ped; invisible + non-collidable means
+        // there's nothing to see or hit even if an input did reach it. The
+        // one gap this leaves: a weapon-fire or action key bound to the
+        // ped could still fire while freecam is active, since input itself
+        // isn't disabled -- acceptable for a camera-only feature, but worth
+        // knowing before trusting a flythrough recorded near something that
+        // reacts to being shot at.
+        ENTITY::FREEZE_ENTITY_POSITION(player, TRUE);          // verified-medium
+        ENTITY::SET_ENTITY_VISIBLE(player, FALSE);             // corroborated -- 2 args, not 3
+        // SET_ENTITY_COLLISION takes 4 args here -- see stopFreecam's
+        // matching call for the same p2/p3 guess (mirrors p1).
+        ENTITY::SET_ENTITY_COLLISION(player, FALSE, FALSE, FALSE);  // corroborated
+        ENTITY::SET_ENTITY_INVINCIBLE(player, TRUE);                // verified-medium, same native set_invincible uses
         g_freecamActive = true;
         writeResult(resultPath, true, "freecam started");
     } else if (action == "freecam_set") {
