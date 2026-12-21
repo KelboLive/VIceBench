@@ -26,7 +26,21 @@ which is already port-agnostic.
   sources (bundled pack + waypoint generator), and the run matrix + unattended
   suite orchestration. `docs/port-agnostic-phase3-design.md` carries the detail
   and records where the implementation deviated from it.
-- **Phases 4, 5 — still ahead.**
+- **Phase 4 — shipped** (reproducibility discipline): scene fingerprinting
+  (`Macro::scene_fingerprint`, a blake3 over input + route + start state, kept
+  separate from `content_hash`) as the comparability gate, contaminated-run
+  detection from background load (a self-throttling sampler, ViceBench and the
+  game excluded from the sum, a `contaminated` flag that drops a run from A/B,
+  drift and repeatability comparisons), and per-pass measurement windows (the
+  sample series split into four timestamp-quartile segments with per-segment
+  stats, computed on demand). `docs/port-agnostic-phase4b-design.md` carries the
+  detail.
+- **Phase 5 — shipped** (collector contract, optional): a third-party probe
+  writes `metrics/*.jsonl` (one `{metric, value, qpc_ns}` object per line) into a
+  staging directory created at run start, validated on read (malformed lines are
+  skipped, not fatal, and counted), merged into the run folder at save, and
+  surfaced per metric in the run detail. `docs/port-agnostic-phase5-design.md`
+  carries the detail.
 
 ## Goal
 
