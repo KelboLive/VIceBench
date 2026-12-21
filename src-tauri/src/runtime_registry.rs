@@ -26,11 +26,14 @@
 //! layer-agnostic, so a runtime layer benchmarks with just its descriptor.
 //!
 //! A runtime layer has no vendored settings registry (`settings_source` is
-//! empty), so the typed settings editor has nothing to bind to; the hybrid
-//! editor (Option 3) and the relaxed registry-update baseline (Option C) are
-//! what make its settings surface work. Until then, selecting a runtime layer
-//! and opening its settings is the one path that still needs the descriptor
-//! alone — which is exactly what benchmarking needs.
+//! empty), so the typed settings editor has nothing to bind to. The hybrid
+//! editor falls back to a raw `settings.ini` card for it (`has_registry` is
+//! false in [`crate::commands::SettingsState`]) and the upstream registry
+//! check uses an empty diff baseline (`baseline_registry` in
+//! [`crate::registry_update`]); applying an upstream registry flips the layer
+//! to the typed editor on the next state snapshot. The measurement core is
+//! already layer-agnostic, so a runtime layer benchmarks with just its
+//! descriptor.
 
 use std::path::{Path, PathBuf};
 

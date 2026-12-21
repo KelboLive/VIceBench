@@ -5,8 +5,9 @@
 </p>
 
 A standalone performance-benchmark companion for the community Xbox Series
-compatibility layers that run the game that keeps getting 'next year' — **VODKA**,
-**larp-more-better**, and **LARPCity**. VIceBench drives a scripted, repeatable scene — the same
+compatibility layers that run the game that keeps getting 'next year' —
+**VODKA**, **larp-more-better**, and **LARPCity** built in, plus any additional
+layer described by data. VIceBench drives a scripted, repeatable scene — the same
 driving/walking/fighting input, replayed with identical timing every time —
 while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
 so two runs (different hardware, different builds, different settings) can
@@ -16,12 +17,15 @@ Which layer is benchmarked is picked automatically: whichever layer's install
 folder is found first wins (VODKA checked first, so an existing VODKA setup
 keeps working untouched), and a manual pick — in **App settings → Runner**
 or the top-bar layer picker — always wins and is remembered. The layer set is
-open: everything that differs per layer — where it installs, where its
-`settings.ini` lives, which process runs the title, what its window caption's
-stats marker looks like — is one per-layer descriptor in the `LayerId`
-registry (`src-tauri/src/runner.rs`), so the rest of the app never branches
-on the layer by name, and a new port is described by its descriptor instead
-of patched into code.
+open: the three built-ins are compiled-in descriptors in the `LayerId`
+registry (`src-tauri/src/runner.rs`), and any other layer is loaded at startup
+from `layers.json` — bundled in the app or dropped next to the exe to replace
+the bundled list. An entry describes where it installs, where its `settings.ini`
+lives, which process runs the title, what its window caption's stats marker
+looks like, and its optional upstream registry source, so the rest of the app
+never branches on the layer by name and a new port is described by data
+instead of patched into code. A layer that ships no settings registry still
+gets a raw `settings.ini` editor in **Game settings**.
 
 It's a [Tauri v2](https://v2.tauri.app/) app: the benchmark engine and all
 capture logic are Rust (`src-tauri/`, Tauri 2.13), and the UI is React 19.3 +
@@ -45,7 +49,7 @@ anywhere.
 *A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), queue the repetitions with Run N×, and get a noise-band verdict.*
 
 ![Game settings](assets/screenshots/game-settings.png)
-*Game settings — every option the layer in effect understands, with real descriptions.*
+*Game settings — every option the layer in effect understands, with real descriptions; a layer without a registry gets a raw `settings.ini` editor instead.*
 
 ![App settings](assets/screenshots/app-settings.png)
 *App settings — daily-use cards: hardware, runner, paths, contract check, companion plugins (with one-click Kerosene install), run defaults, and the HUD overlay; frame-timing tuning collapses under Advanced.*
@@ -190,11 +194,19 @@ GPU, driver, settings) varies.
   needs a restart — nothing here is guessed or hand-documented twice; see
   [Vendored code](#vendored-code) below for how this stays accurate without a live
   dependency on any layer's repo.
+- **Raw fallback for registry-less layers** — a layer with no settings registry
+  (a runtime layer from `layers.json` that ships no vendored copy and has no
+  applied override) gets a raw `settings.ini` editor instead: the file's text in
+  a monospace textarea, saved back byte-for-byte (atomic write, BOM and line
+  endings preserved). The upstream registry card stays available, so applying an
+  upstream registry switches the tab to the typed editor.
 - **Runtime registry updates** (Game settings → **Advanced — runtime registry**):
   check the layer's upstream registry, review the full diff (added/removed/changed
   settings, renamed keys, before/after about text), and Apply only what you
   reviewed — nothing fetched ever changes what the app writes without that explicit
-  action. The vendored copy stays the offline baseline.
+  action. The vendored copy stays the offline baseline; a runtime layer with no
+  vendored baseline starts from an empty one, so its first check lists every
+  upstream setting as added.
 
 **Error log**
 - Every warning and error the app hits is written to `vicebench-error-log.txt` next to
@@ -279,7 +291,10 @@ plugins. Building from source:
    whichever layer's folder it can find (VODKA first); if it guesses wrong or
    finds nothing, point **App settings → Runner** at the layer you use and set
    its folder (VODKA's, larp-more-better's, or LARPCity's) so it can find
-   `settings.ini` automatically.
+   `settings.ini` automatically. For any other layer, add an entry to
+   `layers.json` next to the exe (install markers let it auto-detect, or set
+   **settings.ini override** under Advanced paths). See
+   [docs/benchmark.md](docs/benchmark.md#describing-another-layer-in-layersjson).
 3. Record a scene on the **Scenes** tab, import one someone shared with you, or install
    the reference pack if this build ships one.
 4. Set a benchmark duration and hit Start on the **Dashboard** tab.

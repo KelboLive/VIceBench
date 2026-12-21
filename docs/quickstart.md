@@ -25,11 +25,14 @@ Launch VIceBench and open the **App settings** tab:
 
 - **Runner** — auto-detected on first run (VODKA is checked first, so an
   existing VODKA setup keeps working untouched); a manual pick always wins
-  and is remembered.
+  and is remembered. The list includes the three built-ins plus any runtime
+  layers described in `layers.json` next to the exe.
 - **VODKA folder** / **larp-more-better folder** / **LARPCity folder**
   (under Paths) — wherever that layer's install lives. VIceBench finds your
   `settings.ini` from it. If you don't use VODKA's launcher, leave the folder
-  blank and set **settings.ini override** instead.
+  blank and set **settings.ini override** instead. A runtime layer auto-detects
+  through its `layers.json` install markers, or you can point
+  **settings.ini override** at its file.
 - **Target exe** — defaults per runner (`game_scarlett_master.exe` under
   VODKA, `larp.exe` under larp-more-better and LARPCity); change it if your
   build names the executable differently.
@@ -42,6 +45,12 @@ Launch VIceBench and open the **App settings** tab:
 The **Contract check** card on the same tab probes the install folder against
 the pinned layer contracts (process name, caption marker, settings.ini
 location) — if a layer update broke something, it shows up there first.
+
+A layer with no settings registry (a runtime layer from `layers.json`) opens
+**Game settings** as a raw `settings.ini` editor, saved byte-for-byte; applying
+an upstream registry from the **Advanced — runtime registry** card switches it
+to the typed editor. See [benchmark.md](benchmark.md#describing-another-layer-in-layersjson)
+for the `layers.json` fields.
 
 ## 3. Record your first scene
 
@@ -135,6 +144,8 @@ plugin READMEs.
 ## Where to go next
 
 - [benchmark.md](benchmark.md) — the full user-facing walkthrough.
+- [benchmark.md § Describing another layer in `layers.json`](benchmark.md#describing-another-layer-in-layersjson) —
+  the data-driven layer registry for layers beyond the three built-ins.
 - [scene-pack.md](scene-pack.md) — building and sharing reference scene packs.
 - [route-pack/README.md](../route-pack/README.md) — bundled route files and the
   waypoint generator for the trainer-free route path.

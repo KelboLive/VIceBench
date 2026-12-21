@@ -92,7 +92,7 @@ work grows with user data — split it with the `extract`/`mutate` shape; that's
 the established pattern, not a restructuring. (2) Commands becoming frequent or
 high-frequency enough that millisecond stalls compound, or the bounded-site
 count growing enough that auditing them becomes a burden — then finer-grained
-locking or an async runtime pays off. At the current scale (~75 commands, all
+locking or an async runtime pays off. At the current scale (~77 commands, all
 user-driven, telemetry split into the `live` slice) restructuring would add race
 surface for no measurable gain, which is why it is not done. On regression
 coverage for a split: behavioral where the unlocked window is too small to poll

@@ -5,6 +5,49 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.11.0] - 2026-12-21
+
+The data-driven layers release. Compatibility layers no longer have to be
+compiled in: a `layers.json` entry describes one (id, display name, target
+process, install markers, launch shape, settings layout), and the three built-ins
+stay compiled in and behave exactly as before. A layer with no settings registry
+gets a raw `settings.ini` editor in Game settings instead of an empty typed view,
+and its upstream registry check works without a vendored baseline.
+
+### Added
+
+- **Runtime layer registry** — `runtime_registry` loads the bundled
+  `src-tauri/layers.json` (empty by default) plus an optional `layers.json` next
+  to the exe, which replaces the bundled list when present and parseable. Entries
+  become `'static` `LayerDescriptor`s; `LayerId::descriptor` and `Deserialize`
+  check the built-ins first (the lock-free fast path), then the runtime registry.
+  `LayerId::all()` lists built-ins then runtime layers, and the runner picker,
+  config auto-detect/target-exe sync, game scan, and snapshot `runner_options`
+  all iterate it. A corrupt or invalid list falls back to the bundled list and
+  surfaces a startup warning.
+- **Generic settings layout** — `SettingsLayout::Generic` resolves a runtime
+  layer's `settings.ini` at the install root (`<root>\settings.ini`), and is the
+  default when a `layers.json` entry doesn't name one of the three known layouts.
+- **Raw settings.ini editor** — a layer with no settings registry
+  (`SettingsState.has_registry` is false) gets a raw editor card in Game
+  settings. Reading preserves the file byte-for-byte (BOM included) and saving
+  writes atomically (tmp + rename) without re-forming CRLF line endings. New
+  `read_settings_raw` / `write_settings_raw` commands back it.
+- **Baseline-free registry checks** — `baseline_registry` uses an empty baseline
+  when a runtime layer has no vendored registry source, so its first upstream
+  check lists every upstream setting as added instead of failing on the missing
+  baseline. Built-ins still use their vendored registry.
+
+### Changed
+
+- The command surface grew to 77 commands (64 wire types); the generated API,
+  demo IPC mirrors, tests, and appstate wire vectors were regenerated.
+- `SettingsState` carries `has_registry`, and the Game settings tab falls back
+  from the typed editor to the raw editor when it is false — keeping the
+  registry-update card, so applying an upstream registry switches to typed mode.
+- `SettingsLayout` derives `Default` and `Deserialize` (`snake_case`) for
+  `layers.json` entries.
+
 ## [0.10.0] - 2026-12-20
 
 The reproducibility and collector release. Runs are now comparable on more than

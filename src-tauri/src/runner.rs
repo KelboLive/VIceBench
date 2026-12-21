@@ -1,12 +1,13 @@
-//! Which compatibility layer ViceBench is benchmarking: VODKA,
-//! larp-more-better, or LARPCity. All run the game's story mode through
-//! the same title, but they differ in where they install, where their
-//! `settings.ini` lives, what their window caption's stats marker looks
-//! like, and which process actually runs the title (VODKA runs it as its
-//! own `game_scarlett_master.exe`; larp-more-better and LARPCity map it
-//! in-process into `larp.exe`, so that's the process to watch). Everything
-//! that differs per layer is one method on [`LayerId`] here, so the rest
-//! of the app never branches on the layer by name.
+//! Which compatibility layer ViceBench is benchmarking: the three built-ins
+//! (VODKA, larp-more-better, LARPCity) plus any runtime layer loaded from
+//! `layers.json` (see [`crate::runtime_registry`]). All run the game's story
+//! mode through the same title, but they differ in where they install, where
+//! their `settings.ini` lives, what their window caption's stats marker looks
+//! like, and which process actually runs the title (VODKA runs it as its own
+//! `game_scarlett_master.exe`; larp-more-better and LARPCity map it in-process
+//! into `larp.exe`, so that's the process to watch). Everything that differs
+//! per layer is one per-layer descriptor in the registry, so the rest of the
+//! app never branches on the layer by name.
 //!
 //! The layer in effect is picked once at launch: a manual pick in App
 //! settings always wins and is remembered; with no pick, whichever

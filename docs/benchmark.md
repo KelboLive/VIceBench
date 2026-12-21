@@ -1,12 +1,13 @@
 # VIceBench
 
-A standalone benchmark companion for the compatibility layers
-VODKA, larp-more-better, and LARPCity. It never touches the engine or the title — it
-attaches to an already-running game process from the outside, the same way
-a screen-recorder or overlay would, drives a scripted input macro so every
-run repeats the same drive/walk, and records CPU, GPU VRAM, system memory,
-frame time and hitches to a folder you can open, compare, or hand to
-someone else.
+A standalone benchmark companion for the community Xbox Series compatibility
+layers that run the game — VODKA, larp-more-better, and LARPCity built in, plus
+any additional layer described in `layers.json`. It never touches the engine or
+the title — it attaches to an already-running game process from the outside, the
+same way a screen-recorder or overlay would, drives a scripted input macro so
+every run repeats the same drive/walk, and records CPU, GPU VRAM, system memory,
+frame time and hitches to a folder you can open, compare, or hand to someone
+else.
 
 Binary: `vicebench`, built from this repo. It is additive — building or
 running it never changes anything about how any layer itself launches
@@ -38,7 +39,8 @@ Open the **App settings** tab and set:
 
 - **Runner** — auto-detect picks whichever layer's folder is
   found first (VODKA checked first, so an existing VODKA setup keeps
-  working untouched); a manual pick always wins and is remembered.
+  working untouched); a manual pick always wins and is remembered. The options
+  are the three built-ins plus any runtime layers loaded from `layers.json`.
 - **VODKA folder** / **larp-more-better folder** / **LARPCity folder** —
   wherever that layer's install lives. From this, VIceBench finds your
   `settings.ini` (VODKA via its `launcher-config.json`'s data folder;
@@ -49,12 +51,14 @@ Open the **App settings** tab and set:
   missing or holds nothing recognizable, from the resolved `settings.ini`
   (its path plus how many settings it holds). If you don't use the
   launcher, leave the folder blank and set **settings.ini override**
-  directly instead.
+  directly instead. A runtime layer from `layers.json` auto-detects through
+  its entry's `install_folders` / `local_appdata_folders` markers, or you can
+  point **settings.ini override** at its file.
 - **Target exe** — defaults to `game_scarlett_master.exe` under
   VODKA (the title runs as its own process) and `larp.exe` under
   larp-more-better and LARPCity (they map the title in-process, so there is
-  no separate title process to watch). Change it if your build names the
-  executable differently.
+  no separate title process to watch); a runtime layer uses its entry's
+  `target_exe`. Change it if your build names the executable differently.
 The **Your hardware** card is a snapshot, not a setting: CPU/GPU/RAM tiles
 plus the driver version auto-read from the OS (best-effort, via WMI, matched
 against the probed GPU name — an empty label on failure is logged, never
@@ -67,6 +71,59 @@ The **Contract check** card probes the install folder against the pinned
 layer contracts (process name, caption marker, settings.ini location), so a
 layer that has drifted surfaces as visible rows instead of silent
 misbehaviour. Everything else on that tab has its own explanation inline.
+
+## Describing another layer in `layers.json`
+
+The three built-ins are compiled in; any other compatibility layer is described
+by data. Put a `layers.json` next to `vicebench.exe` (or edit the bundled
+`src-tauri/layers.json` when building) as a JSON array of entries:
+
+```json
+[
+  {
+    "id": "my-layer",
+    "display_name": "My Layer",
+    "target_exe": "game_scarlett_master.exe",
+    "blurb": "One line shown in the Runner picker.",
+    "caption_marker": "| larp ",
+    "install_folders": ["MyLayer", "Games\\MyLayer"],
+    "local_appdata_folders": ["my-layer"],
+    "marker": {
+      "required": [["bin", "larp.exe"]],
+      "any_of": [],
+      "forbidden": []
+    },
+    "launch": {
+      "launcher": null,
+      "script": ["bin", "launch.ps1"],
+      "launcher_args": [],
+      "data_root": false
+    },
+    "registry_repo": "owner/repo",
+    "registry_ref": "main",
+    "registry_host": null,
+    "settings_layout": "generic",
+    "output_size_is_file_setting": false
+  }
+]
+```
+
+Only `id`, `display_name`, and `target_exe` are required; every other field
+defaults. `id` must be unique and must not reuse a built-in (`vodka`,
+`larpmorebetter`, `larpcity`). `settings_layout` is one of `generic` (the
+default: `settings.ini` resolves at the install root), `launcher_config_json`,
+`title_id_scan`, or `bundled_or_local_appdata`. `caption_marker` is the stats
+suffix the layer appends to its window title (empty means no caption frame
+source). `registry_repo` / `registry_ref` (plus optional `registry_host` for a
+non-GitHub host) enable the upstream registry check.
+
+The override file replaces the bundled layer list when present and parseable
+(it is not merged); a corrupt or invalid file falls back to the bundled list
+and shows a startup warning. A runtime layer is a first-class runner everywhere
+— picker, auto-detect, game scan, settings, and run records — with no code
+change. Because it has no vendored settings registry, **Game settings** opens
+in the raw `settings.ini` editor described below; applying an upstream registry
+switches it to the typed editor.
 
 ## Recording a scene
 
@@ -535,7 +592,9 @@ but they can also update in-app — **Game settings → Advanced — runtime reg
 1. **Check** fetches the active runner's upstream `crates/larp-game/src/settings.rs`,
    parses it strictly (off-shape input fails safe to the vendored registries),
    and diffs it against what you have: added, removed, and changed settings,
-   plus renamed-key pairs, each with before/after about text.
+   plus renamed-key pairs, each with before/after about text. For a runtime layer
+   with no vendored baseline, the baseline is empty, so the first check lists
+   every upstream setting as added.
 2. **Review** the diff panel — nothing fetched has changed anything yet.
 3. **Apply** persists the override (`registry-overrides.json` next to the exe,
    with source URL and fetch time as provenance); it fully replaces the vendored
@@ -544,6 +603,18 @@ but they can also update in-app — **Game settings → Advanced — runtime reg
 The vendored sync tooling stays as the offline baseline, and every run records
 which registry resolved its settings (vendored vs override), so a run's
 provenance is always visible.
+
+### Raw settings.ini editor for layers with no registry
+
+A layer with no settings registry — a runtime layer from `layers.json` that
+ships no vendored copy and has no applied override — has no typed options to
+render. **Game settings** then falls back to a raw editor: the `settings.ini`
+text in a monospace textarea, with the same path shown above it, saved back
+byte-for-byte through an atomic write (BOM and CRLF/LF line endings preserved,
+no key validation). The search box, restart banner, and typed save/reset
+controls are hidden in that mode; **Advanced — runtime registry** stays
+available, so applying an upstream registry switches the tab to the typed
+editor on the next state refresh.
 
 ## Getting the reference scenes without recording them yourself
 

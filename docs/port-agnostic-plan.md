@@ -13,6 +13,13 @@ which is already port-agnostic.
 - **Phase 1 — shipped** (PRs #4–#8): the closed `Runner` enum is replaced by a
   `LayerId` registry plus per-layer descriptors; the three built-ins behave
   exactly as before.
+- **Phase 1b — shipped**: the layer set is data-driven too — a bundled
+  `src-tauri/layers.json` plus an optional `layers.json` next to the exe load
+  runtime `LayerDescriptor`s for layers beyond the three built-ins, with a
+  `Generic` settings layout (`<root>\settings.ini`) for shapes the app doesn't
+  know. A layer with no settings registry gets a raw `settings.ini` editor in
+  Game settings (byte-for-byte atomic save) and the upstream registry check
+  starts from an empty baseline when no vendored registry exists.
 - **Phase 2 — shipped** (PR #11): scene-setup dependencies are flagged upfront.
   The two-swappable-providers premise below didn't match the code —
   ViceBenchNatives is already the trainer-free path, and the Kerosene addon is
@@ -47,9 +54,9 @@ which is already port-agnostic.
 
 Invert the current relationship between ViceBench and the game's layers:
 
-- **Today:** ViceBench knows three specific layers (VODKA, larp-more-better,
-  LARPCity) and its scene setup rides Kerosene specifically. Adding a layer
-  means editing code in several places.
+- **Originally:** ViceBench knew three specific layers (VODKA, larp-more-better,
+  LARPCity) and its scene setup rode Kerosene specifically. Adding a layer
+  meant editing code in several places.
 - **Aim:** the **measurement core is the product**; the layer and the scene
   setup are pluggable details. A new port should work by describing it, not by
   patching ViceBench.
@@ -70,13 +77,17 @@ the foundation to build on and should not change:
 
 ## What is coupled today
 
-1. **Layer data still lives in `runner.rs`** (Phase 1 shipped). The closed
-   `Runner` enum is gone — replaced by a `LayerId` registry (`LAYERS`) plus
-   per-layer `LayerDescriptor`s, so adding a layer is one registry entry, not a
-   new enum variant and every `match` arm. But each descriptor is still a static
-   struct in `runner.rs` carrying a vendored settings registry
-   (`vendor/*_registry.rs`), a registry-update source, and install-folder
-   detection, so a new layer is still a code change rather than a description.
+1. **Layer data lives in `runner.rs` for the built-ins and `runtime_registry.rs`
+   for data layers** (Phases 1 and 1b shipped). The closed `Runner` enum is
+   gone — replaced by a `LayerId` registry (`LAYERS`) plus per-layer
+   `LayerDescriptor`s, and any additional layer is loaded at startup from
+   `layers.json` (bundled in the binary, or an override next to the exe) into
+   runtime descriptors. The built-in descriptors still carry vendored settings
+   registries (`vendor/*_registry.rs`) and registry-update sources; a runtime
+   layer has no vendored registry, so its settings surface falls back to the
+   raw `settings.ini` editor until an upstream registry is applied. The
+   measurement core is already layer-agnostic, so a runtime layer benchmarks
+   with its descriptor alone.
 
 2. **Kerosene-tied scene setup.**
    - `weapon_catalog.rs` embeds Kerosene's `data/weapons.txt` verbatim.
@@ -183,6 +194,8 @@ and monotonic nanosecond timestamps.
 
 ## Relationship to the existing docs
 
+- `docs/port-agnostic-phase1a-handoff.md` / `docs/port-agnostic-phase1b-handoff.md`
+  (untracked) — the Phase 1 handoffs behind the descriptor refactor.
 - `docs/kerosene-integration-proposal.md` — the design history behind the
   companion plugins; Kerosene remains one scene provider under this plan.
 - `docs/tradeoffs.md` — deliberate design decisions; the phase-1 refactor must
