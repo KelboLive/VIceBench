@@ -1161,3 +1161,33 @@ pub fn registry_update_status(
 ) -> Result<crate::commands::RegistryUpdateStatus, String> {
     registry_update_status_inner(&app)
 }
+
+/// What every registered layer's latest background freshness pass found
+/// (see [`crate::layer_freshness`]): one row per layer in [`LayerId::all`]
+/// order — the three built-ins first, then any runtime-registered layers.
+/// Local-only (reads the background thread's stored results, no network), so
+/// it's safe to call on every tab mount; the Game settings card renders a
+/// badge off it. A layer the background pass hasn't covered yet reports
+/// "never_checked". Applying still goes through the review-then-apply flow —
+/// this only reports what the background pass saw.
+#[tauri::command]
+pub fn layer_freshness() -> Result<Vec<crate::commands::LayerFreshnessRow>, String> {
+    Ok(crate::runner::LayerId::all()
+        .into_iter()
+        .map(|runner| {
+            let freshness = crate::layer_freshness::get(runner);
+            crate::commands::LayerFreshnessRow {
+                runner: runner.descriptor().id.to_string(),
+                display_name: runner.display_name().to_string(),
+                status: freshness
+                    .as_ref()
+                    .map_or(crate::layer_freshness::STATUS_NEVER_CHECKED, |f| f.status),
+                checked_at: freshness.as_ref().map(|f| f.checked_at.clone()),
+                source_url: freshness.as_ref().and_then(|f| f.source_url.clone()),
+                setting_count: freshness.as_ref().and_then(|f| f.setting_count),
+                change_count: freshness.as_ref().map_or(0, |f| f.change_count),
+                error: freshness.as_ref().and_then(|f| f.error.clone()),
+            }
+        })
+        .collect())
+}

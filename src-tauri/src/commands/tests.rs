@@ -1202,6 +1202,95 @@ fn discard_registry_update_is_a_noop_without_a_runner() {
     assert!(discard_registry_update_inner(&app).is_ok());
 }
 
+// ── Background layer freshness ────────────────────────────────────────────
+
+/// `layer_freshness` reports one row per registered layer in [`LayerId::all`]
+/// order — built-ins first, then runtime-registered layers — and a layer the
+/// background pass hasn't covered yet reports `never_checked` with no
+/// provenance. Runtime layers are injected first so the row count is
+/// deterministic even though the store is process-global.
+#[test]
+fn layer_freshness_reports_one_row_per_registered_layer() {
+    crate::runtime_registry::inject_standard_test_layers();
+    let _guard = crate::layer_freshness::test_lock();
+
+    let rows = layer_freshness().unwrap();
+    assert_eq!(
+        rows.len(),
+        crate::runner::LayerId::all().len(),
+        "one row per registered layer"
+    );
+    // Built-ins first, in `LayerId::ALL` order.
+    assert_eq!(rows[0].runner, "vodka");
+    assert_eq!(rows[1].runner, "larpmorebetter");
+    assert_eq!(rows[2].runner, "larpcity");
+    // Runtime layers follow, in `layers.json` order.
+    assert_eq!(rows[3].runner, "runtime_generic");
+    assert_eq!(rows[4].runner, "runtime_scan");
+
+    // Nothing has been stored yet: every row is `never_checked`, with no
+    // provenance and no changes counted.
+    for row in &rows {
+        assert_eq!(row.status, crate::layer_freshness::STATUS_NEVER_CHECKED);
+        assert_eq!(row.checked_at, None);
+        assert_eq!(row.source_url, None);
+        assert_eq!(row.setting_count, None);
+        assert_eq!(row.change_count, 0);
+        assert_eq!(row.error, None);
+    }
+}
+
+/// A stored freshness result surfaces through the row: the status, provenance
+/// and diff size come off the wire unchanged, and the row carries the layer's
+/// display name for the badge's label.
+#[test]
+fn layer_freshness_surfaces_a_stored_result() {
+    let _guard = crate::layer_freshness::test_lock();
+
+    crate::layer_freshness::store(
+        crate::runner::LayerId::VODKA,
+        crate::layer_freshness::LayerFreshness {
+            status: crate::layer_freshness::STATUS_UPDATE_AVAILABLE,
+            checked_at: "2026-12-21T12:00:00+00:00".to_string(),
+            source_url: Some("https://example.test/settings.rs".to_string()),
+            setting_count: Some(42),
+            change_count: 3,
+            error: None,
+        },
+    );
+
+    let rows = layer_freshness().unwrap();
+    let vodka = rows
+        .iter()
+        .find(|r| r.runner == "vodka")
+        .expect("vodka row");
+    assert_eq!(
+        vodka.status,
+        crate::layer_freshness::STATUS_UPDATE_AVAILABLE
+    );
+    assert_eq!(
+        vodka.checked_at.as_deref(),
+        Some("2026-12-21T12:00:00+00:00")
+    );
+    assert_eq!(
+        vodka.source_url.as_deref(),
+        Some("https://example.test/settings.rs")
+    );
+    assert_eq!(vodka.setting_count, Some(42));
+    assert_eq!(vodka.change_count, 3);
+    assert_eq!(vodka.error, None);
+    assert_eq!(vodka.display_name, "VODKA");
+
+    // The uncovered layers stay `never_checked` — the stored row doesn't
+    // bleed into them.
+    let larp = rows
+        .iter()
+        .find(|r| r.runner == "larpcity")
+        .expect("larpcity row");
+    assert_eq!(larp.status, crate::layer_freshness::STATUS_NEVER_CHECKED);
+    assert_eq!(larp.checked_at, None);
+}
+
 // ── Benchmark duration (clamps + persists) ───────────────────────────────
 
 #[test]

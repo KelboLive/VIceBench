@@ -53,7 +53,7 @@
  * behavior-based tests (DOM queries) stay green.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type AppState, type RegistryUpdateCheck, type RegistryUpdateStatus, type SettingRow } from '../lib/api';
+import { api, type AppState, type LayerFreshnessRow, type RegistryUpdateCheck, type RegistryUpdateStatus, type SettingRow } from '../lib/api';
 import { useStore } from '../state';
 import { EmptyNote, SearchIcon } from '../components/EmptyNote';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
@@ -90,6 +90,8 @@ export function GameSettings() {
   /** True while the check/apply command is in flight. */
   const [regBusy, setRegBusy] = useState(false);
   const regBusyRef = useRef(false);
+  /** What the background freshness pass found for every layer (badge source). */
+  const [freshness, setFreshness] = useState<LayerFreshnessRow[] | null>(null);
 
   // Refresh the status on mount, and again whenever the active runner
   // changes — each runner has its own cached pending check and override, so
@@ -101,6 +103,18 @@ export function GameSettings() {
       .then(setRegStatus)
       .catch(() => {
         // Status is informational; a failure just leaves the card neutral.
+      });
+  }, [state?.runner.auto]);
+
+  // Same trigger as the status refresh: the badge follows the active runner,
+  // and the background pass may have covered more layers since the last fetch
+  // (local-only — reads the stored results, no network).
+  useEffect(() => {
+    api
+      .layerFreshness()
+      .then(setFreshness)
+      .catch(() => {
+        // Informational; a failure just leaves the badge absent.
       });
   }, [state?.runner.auto]);
 
@@ -381,6 +395,8 @@ export function GameSettings() {
         onCheck={onCheck}
         onApply={onApply}
         onDiscard={onDiscard}
+        activeRunner={runnerAuto}
+        freshness={freshness}
       />
 
       {/* ── Restart banner (typed editor only) ─────────────────────────── */}

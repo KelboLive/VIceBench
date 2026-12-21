@@ -9,7 +9,7 @@
  * callback props, and the tab file owns the check/apply state.
  */
 import { useState, type ReactElement } from 'react';
-import type { RegistryDiffRow, RegistryUpdateCheck, RegistryUpdateStatus } from '../../lib/api';
+import type { LayerFreshnessRow, RegistryDiffRow, RegistryUpdateCheck, RegistryUpdateStatus } from '../../lib/api';
 import { Pill } from '../../components/Pill';
 import { EmptyNote } from '../../components/EmptyNote';
 
@@ -138,6 +138,12 @@ function ReviewPanel(props: {
  * disclosure wrapping the status line + Check button and the review panel.
  * Collapsed by default (see the module doc) — the flow is a maintainer
  * workflow, and the graphics-tuning groups are the daily-use surface.
+ *
+ * `freshness` carries what the background freshness pass found for every
+ * registered layer (see `crate::layer_freshness`): a badge on the active
+ * runner's row tells the user an update is waiting without them having to
+ * click Check first. The badge is informational only — the review-then-apply
+ * flow below stays the only path that changes anything.
  */
 export function RegistryUpdateCard(props: {
   status: RegistryUpdateStatus | null;
@@ -146,10 +152,15 @@ export function RegistryUpdateCard(props: {
   onCheck: () => void;
   onApply: () => void;
   onDiscard: () => void;
+  /** The active runner's id, so the freshness badge picks the right row. */
+  activeRunner: string | null;
+  freshness: LayerFreshnessRow[] | null;
 }): ReactElement {
-  const { status, check } = props;
+  const { status, check, freshness } = props;
   /** Disclosure state — frontend-only, starts collapsed. */
   const [open, setOpen] = useState(false);
+  const activeRunner = props.activeRunner ?? null;
+  const activeFresh = freshness?.find(f => f.runner === activeRunner) ?? null;
   return (
     <div className={open ? 'card group-card' : 'card group-card collapsed'}>
       <div
@@ -191,6 +202,23 @@ export function RegistryUpdateCard(props: {
           ) : (
             <Pill>Vendored registry</Pill>
           )}
+          {activeFresh !== null && activeFresh.status === 'update_available' && (
+            <Pill
+              tone="warn"
+              title={
+                activeFresh.checked_at !== null
+                  ? `Background check ${activeFresh.checked_at} — ${activeFresh.change_count} change${activeFresh.change_count === 1 ? '' : 's'} upstream`
+                  : undefined
+              }
+            >
+              Update available
+            </Pill>
+          )}
+          {activeFresh !== null && activeFresh.status === 'error' && (
+            <Pill tone="bad" title={activeFresh.error ?? undefined}>
+              Freshness check failed
+            </Pill>
+          )}
           <button
             type="button"
             className="btn small ghost"
@@ -205,6 +233,23 @@ export function RegistryUpdateCard(props: {
             Applied <span className="muted">{status.fetched_at}</span> from{' '}
             <span className="muted">{status.source_url}</span>. The editor and its key/value
             validation now follow upstream.
+          </p>
+        )}
+        {activeFresh !== null && activeFresh.status === 'update_available' && check === null && (
+          <p className="desc">
+            The background check found {activeFresh.change_count} change
+            {activeFresh.change_count === 1 ? '' : 's'} upstream
+            {activeFresh.checked_at !== null && (
+              <>
+                {' '}at <span className="muted">{activeFresh.checked_at}</span>
+              </>
+            )}
+            {activeFresh.source_url !== null && (
+              <>
+                {' '}from <span className="muted">{activeFresh.source_url}</span>
+              </>
+            )}
+            . Click Check for updates to review and apply them.
           </p>
         )}
         {check !== null ? (
