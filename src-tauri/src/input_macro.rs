@@ -24,6 +24,7 @@ use rdev::{Event, EventType};
 mod codec;
 mod compiler;
 mod drive;
+mod freecam;
 mod playback;
 mod sampler;
 mod scene;
@@ -32,6 +33,8 @@ mod timeline;
 pub(crate) use compiler::{CompileOptions, compile};
 pub(crate) use drive::drive_loop;
 pub use drive::{DriveOptions, DriveStatus};
+pub(crate) use freecam::fly_loop;
+pub use freecam::{FlyOptions, FlyStatus};
 pub(crate) use sampler::PositionSampler;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{CamWaypoint, CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
@@ -186,10 +189,12 @@ pub struct Engine {
     /// samples. Owned here; the plugin dir is pushed in via
     /// [`Self::set_scout_plugin_dir`].
     sampler: PositionSampler,
-    /// Plugin dir for closed-loop route drives (Phase 3b), pushed in via
-    /// [`Self::set_scout_plugin_dir`] alongside the sampler's. `None` means
-    /// [`Self::drive`] has no position feedback to steer by and refuses to
-    /// start.
+    /// Plugin dir for closed-loop route drives (Phase 3b) and freecam
+    /// flythroughs (Stage D), pushed in via [`Self::set_scout_plugin_dir`]
+    /// alongside the sampler's. `None` means [`Self::drive`]/[`Self::fly`]
+    /// have no plugin to call and refuse to start. The name predates
+    /// flythroughs reusing it; both need the same plugin dir, so one field
+    /// serves both rather than a second copy of the same config value.
     drive_plugin_dir: Arc<Mutex<Option<PathBuf>>>,
 }
 
@@ -864,6 +869,95 @@ impl Engine {
             Err(e) => {
                 self.playback_active.store(false, Ordering::Relaxed);
                 Err(e).context("failed to spawn the route driver thread")
+            }
+        }
+    }
+
+    /// Starts a freecam flythrough: flies the scripted camera through a
+    /// scene's captured [`CamWaypoint`]s in order (Stage D). Open-loop —
+    /// unlike [`Self::drive`], there's no position feedback to poll, so this
+    /// only needs the plugin dir to send `freecam_start`/`freecam_set`/
+    /// `freecam_stop`, not to read anything back.
+    pub fn fly(&self, waypoints: Vec<CamWaypoint>, options: FlyOptions) -> Result<()> {
+        let dir = self
+            .drive_plugin_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(dir) = dir else {
+            return Err(anyhow!(
+                "no ViceHook plugin folder configured — a freecam flythrough needs the plugin to drive the camera"
+            ));
+        };
+        // Same generation-first ordering as `play()`/`drive()`: any previous
+        // driver thread still winding down sees itself superseded on its
+        // next check and stands down without touching shared state.
+        let my_gen = self.playback_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        self.playback_stop.store(false, Ordering::Relaxed);
+        self.playback_active.store(true, Ordering::Relaxed);
+        let stop = self.playback_stop.clone();
+        let active = self.playback_active.clone();
+        let gen_shared = self.playback_gen.clone();
+        let playback_error_cb = self.playback_error.clone();
+        // Clear any error from a previous playback/drive/flythrough so this
+        // run starts clean.
+        *self
+            .playback_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+
+        let to_pose = |wp: &CamWaypoint| crate::vicehook_plugin::CamPose {
+            x: wp.x,
+            y: wp.y,
+            z: wp.z,
+            pitch: wp.pitch,
+            yaw: wp.yaw,
+        };
+
+        match std::thread::Builder::new()
+            .name("vicebench-freecam-flythrough".into())
+            .spawn(move || {
+                let start_dir = dir.clone();
+                let set_dir = dir.clone();
+                let stop_dir = dir;
+                let outcome = fly_loop(
+                    &waypoints,
+                    &options,
+                    &stop,
+                    my_gen,
+                    &gen_shared,
+                    &active,
+                    move |wp| crate::vicehook_plugin::freecam_start(&start_dir, Some(to_pose(wp))),
+                    move |wp| crate::vicehook_plugin::freecam_set(&set_dir, to_pose(wp)),
+                    move || crate::vicehook_plugin::freecam_stop(&stop_dir),
+                );
+                // Surface a short-of-flythrough finish through the same error
+                // slot playback/drive use, so a flythrough that timed out or
+                // lost the plugin doesn't look like a clean run. `Stopped` is
+                // a deliberate press and `Superseded` is the newer driver's
+                // business — neither is an error.
+                let message = match outcome.status {
+                    FlyStatus::Completed | FlyStatus::Stopped | FlyStatus::Superseded => None,
+                    FlyStatus::TimedOut => Some(format!(
+                        "Freecam flythrough timed out — reached {} of {} waypoints.",
+                        outcome.reached, outcome.total
+                    )),
+                    FlyStatus::Failed(reason) => Some(format!(
+                        "Freecam flythrough failed after {} of {} waypoints: {reason}",
+                        outcome.reached, outcome.total
+                    )),
+                };
+                if let Some(message) = message {
+                    let mut slot = playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
+                    if slot.is_none() {
+                        *slot = Some(message);
+                    }
+                }
+            }) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                self.playback_active.store(false, Ordering::Relaxed);
+                Err(e).context("failed to spawn the freecam flythrough thread")
             }
         }
     }

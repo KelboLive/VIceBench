@@ -52,6 +52,7 @@ fn main() {
             commands::preview_pending,
             commands::stop_preview,
             commands::drive_scene,
+            commands::fly_scene,
             commands::capture_position,
             commands::capture_weapon,
             commands::capture_vehicle,

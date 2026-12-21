@@ -4,8 +4,25 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::{
     app::MessageKind,
-    input_macro::{CompileOptions, CreatorSettings, DriveOptions, Macro, SceneState, compile},
+    input_macro::{
+        CompileOptions, CreatorSettings, DriveOptions, FlyOptions, Macro, SceneState, compile,
+    },
 };
+
+/// Best-effort in-game confirmation for any scene-creation step below — every
+/// capture, record start/stop, waypoint add and save should confirm itself
+/// in-game, not just in the app's own toast list, which the player usually
+/// isn't looking at while they're the one out walking/driving/flying around
+/// to build the scene. Reads the plugin dir fresh on each call (a short,
+/// uncontended lock) rather than threading it through every caller, so each
+/// call site stays a one-liner. Silently does nothing when the dir isn't
+/// configured or the plugin round-trip fails — a dropped toast is cosmetic
+/// and must never turn the action it's confirming into a reported failure.
+fn toast_in_game(app: &SharedApp, text: impl Into<String>) {
+    if let Ok(Some(dir)) = extract(app, |a| a.config.vicehook_plugin_dir.clone()) {
+        let _ = crate::vicehook_plugin::show_toast(&dir, &text.into());
+    }
+}
 
 // ── Scenes ──────────────────────────────────────────────────────────────
 
@@ -226,7 +243,8 @@ pub(crate) fn save_scene_inner(
         )
     });
 
-    mutate(app, |a| {
+    let mut saved_name: Option<String> = None;
+    let result = mutate(app, |a| {
         let Some(mut to_save) = a.pending_macro.clone() else {
             return;
         };
@@ -280,13 +298,18 @@ pub(crate) fn save_scene_inner(
                 // index down and leave `selected_scene` on a different scene.
                 a.refresh_scenes_preserving_selection();
                 a.notify("Scene saved.", MessageKind::Info);
+                saved_name = Some(name.clone());
             }
             Err(e) => a.notify(
                 format!("Couldn't save the scene: {e:#}"),
                 MessageKind::Error,
             ),
         }
-    })
+    });
+    if let Some(name) = saved_name {
+        toast_in_game(app, format!("Scene saved: {name}"));
+    }
+    result
 }
 
 #[tauri::command]
@@ -312,7 +335,8 @@ pub fn discard_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
+    let mut started = false;
+    let result = mutate(app, |a| {
         // A benchmark or replay is driving the game right now: its scene macro
         // is injected via `rdev::simulate` (SendInput on Windows), and the
         // recording hook is a low-level listener that sees injected events too.
@@ -351,13 +375,19 @@ pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String>
         // hotkey and a stale-snapshot race can still land here, so refuse
         // instead of clobbering the running recording (same busy-gate style
         // as the benchmark/replay guards above).
-        if !a.input.start_recording() {
+        if a.input.start_recording() {
+            started = true;
+        } else {
             a.notify(
                 "A recording is already in progress — stop it first.",
                 MessageKind::Warn,
             );
         }
-    })
+    });
+    if started {
+        toast_in_game(app, "Recording started");
+    }
+    result
 }
 
 #[tauri::command]
@@ -366,7 +396,8 @@ pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 }
 
 pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
+    let mut event_count: Option<usize> = None;
+    let result = mutate(app, |a| {
         // Block a concurrent hotkey start before releasing the recorder lock,
         // so the stop-to-pending gap can't start a second capture on top of
         // the one being stopped. The mutate wrapper re-syncs after this
@@ -390,13 +421,18 @@ pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> 
             speed_scale: 1.0,
         };
         let macro_ = compile(&macro_, &opts);
+        event_count = Some(macro_.events.len());
         a.pending_macro = Some(macro_);
         a.apply_selected_template();
         a.notify(
             "Recording stopped — name and save it here.",
             MessageKind::Info,
         );
-    })
+    });
+    if let Some(count) = event_count {
+        toast_in_game(app, format!("Recording stopped — {count} events"));
+    }
+    result
 }
 
 #[tauri::command]
@@ -416,7 +452,8 @@ pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// saving, discarding — is the exact same UI already used for any other
 /// scene.
 pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, String> {
-    mutate(app, |a| {
+    let mut started = false;
+    let result = mutate(app, |a| {
         // Same re-entry guards as `start_recording_inner` above, minus the
         // ones specific to the key/mouse recorder (recording_blocked,
         // has_pending_hotkey_stop), which this path never touches.
@@ -442,7 +479,12 @@ pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, Str
             "Freecam flythrough started — walk or drive to a spot and add a camera waypoint.",
             MessageKind::Info,
         );
-    })
+        started = true;
+    });
+    if started {
+        toast_in_game(app, "Freecam scene started");
+    }
+    result
 }
 
 #[tauri::command]
@@ -480,7 +522,12 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
     };
     // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
     let captured = crate::vicehook_plugin::get_position(&dir);
-    mutate(app, |a| match captured {
+    // Set inside the mutate closure below when a waypoint actually lands, then
+    // sent as an in-game toast after the lock is released (a second blocking
+    // plugin round-trip — see `show_toast`'s own doc comment on why it's
+    // fire-and-forget and kept outside this command's success/failure path).
+    let mut toast_text: Option<String> = None;
+    let result = mutate(app, |a| match captured {
         Ok((x, y, z, heading)) => {
             let Some(pending) = &mut a.pending_macro else {
                 a.notify(
@@ -500,12 +547,20 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
             });
             let count = pending.cam_waypoints.len();
             a.notify(format!("Camera waypoint {count} added."), MessageKind::Info);
+            toast_text = Some(format!("Waypoint {count} added"));
         }
         Err(e) => a.notify(
             format!("Couldn't add camera waypoint: {e:#}"),
             MessageKind::Error,
         ),
-    })
+    });
+    if let Some(text) = toast_text {
+        // Best-effort: the waypoint already landed above, so a dropped toast
+        // (plugin not loaded, write failed) must not turn this call into a
+        // reported failure.
+        let _ = crate::vicehook_plugin::show_toast(&dir, &text);
+    }
+    result
 }
 
 #[tauri::command]
@@ -543,6 +598,31 @@ pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String>
             return;
         }
         if a.monitor.is_attached() {
+            // A freecam-pending scene carries camera waypoints and no
+            // events (see start_freecam_scene_inner) — the ordinary player
+            // has nothing to replay, so Preview routes it through the same
+            // flythrough Fly uses for a saved one, rather than teaching the
+            // person two different buttons for the same action.
+            if !pending.cam_waypoints.is_empty() {
+                let count = pending.cam_waypoints.len();
+                if let Err(e) = a
+                    .input
+                    .fly(pending.cam_waypoints.clone(), FlyOptions::default())
+                {
+                    a.notify(
+                        format!("Could not start the freecam preview: {e:#}"),
+                        MessageKind::Error,
+                    );
+                    return;
+                }
+                a.notify(
+                    format!(
+                        "Previewing the flythrough through its {count} camera waypoints — watch it, then come back here to save or discard."
+                    ),
+                    MessageKind::Info,
+                );
+                return;
+            }
             let hwnd = a
                 .monitor
                 .pid()
@@ -671,6 +751,75 @@ pub fn drive_scene(app: State<'_, SharedApp>, scene_name: String) -> Result<AppS
     drive_scene_inner(&app, scene_name)
 }
 
+/// Starts a freecam flythrough for a saved scene — the "Fly" counterpart to
+/// [`drive_scene`]'s "Drive" (same busy guards, same by-name resolution
+/// pattern, same "Stop ends it" semantics via the shared playback flags).
+pub(crate) fn fly_scene_inner(app: &SharedApp, scene_name: String) -> Result<AppState, String> {
+    mutate(app, |a| {
+        if a.active_run.is_some() || a.input.is_playing() {
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        if a.suite_active {
+            a.notify(
+                "A suite is already running — let it finish or cancel it first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        let found = a
+            .scenes
+            .iter()
+            .find(|(_, m)| m.name == scene_name)
+            .map(|(_, m)| (m.cam_waypoints.clone(), m.name.clone()));
+        let Some((cam_waypoints, name)) = found else {
+            a.notify(
+                format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
+                MessageKind::Warn,
+            );
+            return;
+        };
+        if cam_waypoints.is_empty() {
+            a.notify(
+                format!(
+                    "Scene \"{name}\" carries no camera waypoints — author one with Start Freecam Scene first."
+                ),
+                MessageKind::Warn,
+            );
+            return;
+        }
+        if !a.monitor.is_attached() {
+            a.notify(
+                "Launch 'coming soon' first — Fly flies the camera into it.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        let count = cam_waypoints.len();
+        if let Err(e) = a.input.fly(cam_waypoints, FlyOptions::default()) {
+            a.notify(
+                format!("Could not start the freecam flythrough: {e:#}"),
+                MessageKind::Error,
+            );
+            return;
+        }
+        a.notify(
+            format!(
+                "Flying \"{name}\" through its {count} camera waypoints — Stop ends the flythrough."
+            ),
+            MessageKind::Info,
+        );
+    })
+}
+
+#[tauri::command]
+pub fn fly_scene(app: State<'_, SharedApp>, scene_name: String) -> Result<AppState, String> {
+    fly_scene_inner(&app, scene_name)
+}
+
 pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String> {
     let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
     let Some(dir) = dir else {
@@ -678,7 +827,8 @@ pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String
     };
     // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
     let captured = crate::vicehook_plugin::get_position(&dir);
-    mutate(app, |a| match captured {
+    let ok = captured.is_ok();
+    let result = mutate(app, |a| match captured {
         Ok((x, y, z, heading)) => {
             if let Some(pending) = &mut a.pending_macro {
                 let state = pending.scene_state.get_or_insert_with(Default::default);
@@ -693,7 +843,12 @@ pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String
             format!("Couldn't capture position: {e:#}"),
             MessageKind::Error,
         ),
-    })
+    });
+    if ok {
+        // Best-effort, after the lock is released — see `toast_in_game`.
+        let _ = crate::vicehook_plugin::show_toast(&dir, "Position captured");
+    }
+    result
 }
 
 #[tauri::command]
@@ -713,7 +868,8 @@ pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> 
         });
     };
     let captured = crate::vicehook_plugin::get_weapon(&dir);
-    mutate(app, |a| match captured {
+    let ok = captured.is_ok();
+    let result = mutate(app, |a| match captured {
         Ok(hash) => {
             if let Some(pending) = &mut a.pending_macro {
                 pending
@@ -727,7 +883,11 @@ pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> 
             format!("Couldn't capture weapon: {e:#}"),
             MessageKind::Error,
         ),
-    })
+    });
+    if ok {
+        let _ = crate::vicehook_plugin::show_toast(&dir, "Weapon captured");
+    }
+    result
 }
 
 #[tauri::command]
@@ -751,7 +911,8 @@ pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String>
     // lock across it — same extract-then-unlocked-then-mutate split as its
     // two siblings above, so it stays correct if it ever grows a slower path.
     let captured = crate::kerosene_addon_plugin::capture_vehicle(&dir);
-    mutate(app, |a| match captured {
+    let ok = captured.is_ok();
+    let result = mutate(app, |a| match captured {
         Ok(key) => {
             if let Some(pending) = &mut a.pending_macro {
                 pending
@@ -765,7 +926,14 @@ pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String>
             format!("Couldn't capture vehicle: {e:#}"),
             MessageKind::Error,
         ),
-    })
+    });
+    if ok {
+        // Vehicle capture reads the Kerosene addon dir above, but the toast
+        // itself always goes out through the ViceHook plugin (the only one
+        // that can draw in-game text) — a separate dir, read fresh here.
+        toast_in_game(app, "Vehicle captured");
+    }
+    result
 }
 
 #[tauri::command]
@@ -806,7 +974,20 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
         .as_ref()
         .map(|dir| crate::kerosene_addon_plugin::capture_vehicle(dir));
 
-    mutate(app, |a| {
+    // Read before `mutate` moves `position`/`weapon`/`vehicle` into its match
+    // arms below, so the toast after it can say which parts actually landed.
+    let mut captured_parts: Vec<&str> = Vec::new();
+    if matches!(position, Some(Ok(_))) {
+        captured_parts.push("position");
+    }
+    if matches!(weapon, Some(Ok(_))) {
+        captured_parts.push("weapon");
+    }
+    if matches!(vehicle, Some(Ok(_))) {
+        captured_parts.push("vehicle");
+    }
+
+    let result = mutate(app, |a| {
         let mut messages: Vec<(String, MessageKind)> = Vec::new();
 
         // Position: dir unset → silent skip (mirrors capture_position).
@@ -887,7 +1068,11 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
         if !text.is_empty() {
             a.notify(text, kind);
         }
-    })
+    });
+    if !captured_parts.is_empty() {
+        toast_in_game(app, format!("Captured: {}", captured_parts.join(", ")));
+    }
+    result
 }
 
 #[tauri::command]

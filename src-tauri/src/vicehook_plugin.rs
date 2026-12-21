@@ -306,6 +306,23 @@ pub fn freecam_stop(plugin_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Shows a short-lived status line in-game (top-left, a few seconds, stacked
+/// below the position overlay) so the player can tell a hotkey action landed
+/// without alt-tabbing to check vicebench's own toast. Fire-and-forget by
+/// design, like `freecam_set`: a failure here (plugin dir unset, plugin not
+/// loaded) is cosmetic — the action it's confirming has already happened —
+/// so callers should treat this as best-effort and not fail the whole
+/// command over a dropped toast. `text` must not contain a literal `"`: the
+/// plugin's command parser does no escaping (see its own doc comment).
+pub fn show_toast(plugin_dir: &Path, text: &str) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({"action": "show_toast", "text": text}),
+        DEFAULT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
 /// A camera pose: world position plus pitch/yaw in degrees. No roll — freecam
 /// never tilts the horizon, keeping it simple to both fly and author.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -767,6 +784,24 @@ mod tests {
         assert_eq!(
             stop.get("action").and_then(Value::as_str),
             Some("freecam_stop"),
+        );
+    }
+
+    #[test]
+    fn show_toast_sends_action_and_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        show_toast(dir.path(), "Waypoint 3 added").unwrap();
+        let recorded = plugin.join().unwrap();
+        assert_eq!(recorded.len(), 1);
+        let sent: Value = serde_json::from_str(&recorded[0]).unwrap();
+        assert_eq!(
+            sent.get("action").and_then(Value::as_str),
+            Some("show_toast")
+        );
+        assert_eq!(
+            sent.get("text").and_then(Value::as_str),
+            Some("Waypoint 3 added")
         );
     }
 

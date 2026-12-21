@@ -441,6 +441,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [applyState, pushToast]);
 
+  // Camera-waypoint hotkey: mirrors hud-toggle above. The backend drains a
+  // swallowed keypress and emits one `cam-waypoint-hotkey` event per press
+  // (not a batched count), so a single `add_cam_waypoint` call per event is
+  // correct. The command never rejects — it notifies (toast) instead of
+  // throwing when there's no ViceHook plugin dir or no pending freecam scene
+  // open, so this listener needs no error branch beyond the bridge itself.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: UnlistenFn | null = null;
+    listen('cam-waypoint-hotkey', () => {
+      api
+        .addCamWaypoint()
+        .then(applyState)
+        .catch(err => {
+          console.error('ViceBench: cam-waypoint-hotkey failed', err);
+          pushToast('Could not add a camera waypoint.', 'Error');
+        });
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    }).catch(err => {
+      console.error('ViceBench: cam-waypoint-hotkey listen failed', err);
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applyState, pushToast]);
+
   const ready = state !== null;
   const detected = state !== null && state.settings.path !== null;
   const layerName =

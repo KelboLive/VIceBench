@@ -46,6 +46,7 @@ function makeScene(overrides?: Partial<SceneRow>): SceneRow {
     layer: null,
     reference: false,
     waypoint_count: 0,
+    cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     ...overrides,
   };

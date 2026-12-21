@@ -76,6 +76,12 @@ export function PendingCard(props: {
   onDiscard: () => void;
   onPreview: () => void;
   onStopPreview: () => void;
+  /** A freecam flythrough is being authored (`pending.category === 'Freecam'`)
+   * — swaps the usual capture/record affordances for the camera-waypoint
+   * button and hotkey line. */
+  isFreecam: boolean;
+  onAddCamWaypoint: () => void;
+  camWaypointHotkeys: string[];
 }): ReactElement {
   const { pending, busy, hasVicehook, hasKerosene, playing, sceneState } = props;
   const { saveDrafts: sd, stateDrafts: st } = props;
@@ -83,6 +89,16 @@ export function PendingCard(props: {
     <div className="card">
       <div className="row">
         <h3 className="m-0">Pending scene</h3>
+        {props.isFreecam && (
+          <span className="ml-8">
+            <Pill
+              tone="accent"
+              title="This scene was started with Start Freecam Scene — fly or walk to a spot, then add a camera waypoint. On playback the camera glides smoothly between them in order."
+            >
+              Freecam · {pending.cam_waypoint_count} waypoints
+            </Pill>
+          </span>
+        )}
         {pending.waypoint_count > 0 && (
           <span className="ml-8">
             <Pill
@@ -148,6 +164,36 @@ export function PendingCard(props: {
           style={{ width: '100%', minWidth: 0 }}
         />
       </label>
+
+      {props.isFreecam && (
+        <div className="row mt-12" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy || !hasVicehook}
+            title={
+              hasVicehook
+                ? 'Fly or walk to where the camera should stop next, then click this — the exact order you add them in is the order it flies on playback.'
+                : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+            }
+            onClick={props.onAddCamWaypoint}
+          >
+            + Add camera waypoint
+          </button>
+          {props.camWaypointHotkeys.length > 0 && (
+            <div className="hotkey-line" style={{ margin: 0 }}>
+              <span>Hotkey</span>
+              {props.camWaypointHotkeys.map((k, i) => (
+                <span key={`${i}:${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  {i > 0 && <span>+</span>}
+                  <kbd>{k}</kbd>
+                </span>
+              ))}
+              <span>adds one from anywhere — no need to switch back to this window.</span>
+            </div>
+          )}
+        </div>
+      )}
 
       <div
         className={props.advancedOpen ? 'group-card' : 'group-card collapsed'}

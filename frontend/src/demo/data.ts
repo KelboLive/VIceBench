@@ -184,6 +184,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 0,
+    cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: {
       x: 1234.5,
@@ -215,6 +216,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 42,
+    cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: null,
   },
@@ -231,6 +233,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 0,
+    cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: {
       x: -812.4,
@@ -260,6 +263,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 0,
+    cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: null,
   },

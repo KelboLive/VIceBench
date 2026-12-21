@@ -1,7 +1,8 @@
 // ViceBench Natives: a minimal standalone ViceHook plugin (NOT a Kerosene
 // addon -- it works with or without Kerosene installed) that drives the game's
 // own script natives directly: teleport, weather, wanted level, god mode,
-// re-equipping a previously captured weapon, and a scripted freecam. This is
+// re-equipping a previously captured weapon, a scripted freecam, and
+// short-lived in-game status toasts. This is
 // the "no memory offsets needed" path: ViceHook calls the game's own native
 // function table by 64-bit hash id, the same mechanism Script Hook V uses
 // for GTA V, and the same one Kerosene itself and every other ViceHook
@@ -26,12 +27,15 @@
 #include "main.h"
 #include "natives.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 HMODULE g_module = nullptr;
@@ -86,6 +90,45 @@ void stopFreecam(const Entity& player) {
         ENTITY::SET_ENTITY_COLLISION(player, TRUE, FALSE);
         ENTITY::SET_ENTITY_INVINCIBLE(player, FALSE);
         PLAYER::SET_PLAYER_CONTROL(player, TRUE, 0);
+    }
+}
+
+// In-game toasts: short-lived on-screen lines (vicebench's own toast system
+// only reaches the app window, which the player usually isn't looking at
+// while flying a freecam route) -- added via the `show_toast` command below
+// so vicebench can confirm things like "waypoint 3 added" without the player
+// alt-tabbing to check. Drawn every frame regardless of g_overlayOn (the
+// position readout is opt-in diagnostics; these are pass/fail feedback for an
+// action the player just took, so they always show). GetTickCount64 (not a
+// game native) times the fade-out -- it's wall-clock, not game-paused-aware,
+// but a few seconds' drift while the pause menu is open doesn't matter here.
+constexpr ULONGLONG kToastDurationMs = 3000;
+constexpr size_t kMaxToasts = 4;  // oldest drops off first if they stack up
+std::vector<std::pair<std::string, ULONGLONG>> g_toasts;  // (text, expiresAtMs)
+
+void pushToast(const std::string& text) {
+    g_toasts.emplace_back(text, GetTickCount64() + kToastDurationMs);
+    if (g_toasts.size() > kMaxToasts) {
+        g_toasts.erase(g_toasts.begin());
+    }
+}
+
+void drawToasts() {
+    if (g_toasts.empty()) return;
+    const ULONGLONG now = GetTickCount64();
+    // Drop expired entries first so the stack re-packs upward instead of
+    // leaving a gap where an expired line used to be.
+    g_toasts.erase(
+        std::remove_if(g_toasts.begin(), g_toasts.end(),
+                        [now](const auto& t) { return t.second <= now; }),
+        g_toasts.end());
+    // Top-left, stacked downward below the position overlay's own line (same
+    // x/justify as that confirmed drawText call above -- only y and color
+    // differ, so nothing here depends on an unverified parameter meaning).
+    float y = 0.04f;
+    for (const auto& toast : g_toasts) {
+        drawText(toast.first.c_str(), 0.01f, y, 0.022f, 0xFF40FF80u, 0);
+        y += 0.03f;
     }
 }
 
@@ -258,7 +301,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // leave the scripted camera rendering forever with no way to clear it
     // through the command protocol (the F10 failsafe still would, since it
     // doesn't gate on the ped at all).
-    const bool pedFree = (action == "set_weather" || action == "set_overlay" || action == "freecam_stop");
+    const bool pedFree =
+        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
     if (!pedFree && !player.valid()) {
         writeResult(resultPath, false, "no player ped yet");
@@ -327,6 +371,18 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         std::string onStr;
         g_overlayOn = readField(json, "on", onStr) && onStr == "true";
         writeResult(resultPath, true, g_overlayOn ? "overlay on" : "overlay off");
+    } else if (action == "show_toast") {
+        // Plain readField (no escaping) means the text itself must stay free
+        // of double quotes -- vicebench only ever sends short, pre-formatted
+        // status lines here (e.g. "Waypoint 3 added"), never arbitrary player
+        // input, so that's a given rather than a validated constraint.
+        std::string text;
+        if (!readField(json, "text", text)) {
+            writeResult(resultPath, false, "show_toast: missing 'text'");
+        } else {
+            pushToast(text);
+            writeResult(resultPath, true, "toast queued");
+        }
     } else if (action == "get_weapon") {
         // corroborated, but with a caveat: GTA V's equivalent native is
         // GET_CURRENT_PED_WEAPON(Ped, Hash*, BOOL), and this one has an
@@ -475,6 +531,7 @@ void uiMain() {
     int framesSinceCheck = 0;
     for (;;) {
         drawOverlay();
+        drawToasts();   // every frame too -- a toast drawn only on the 4 Hz command-check cadence would flicker
         tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
         if (++framesSinceCheck >= kCommandCheckFrames) {
             framesSinceCheck = 0;

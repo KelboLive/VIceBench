@@ -513,6 +513,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // The demo's pending recording carries whatever waypoint count the
         // fake sampler produced (0 unless a scout route was recorded).
         waypoint_count: demo.pending.waypoint_count,
+        // Carries through whatever camera waypoints were added while this
+        // pending scene was a freecam flythrough (0 for an ordinary one).
+        cam_waypoint_count: demo.pending.cam_waypoint_count,
         // The demo's config always has the Kerosene addon folder set, so no
         // saved demo scene is ever flagged for a missing vehicle dependency.
         vehicle_needs_kerosene: false,
@@ -628,6 +631,37 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.playing = true;
       notify(
         `Driving "${scene.name}" along its ${scene.waypoint_count} waypoints — Stop ends the drive.`,
+        'Info',
+      );
+      return buildState();
+    }
+    case 'fly_scene': {
+      // Freecam flythrough (Stage D): same guard chain and shared-flag
+      // mirroring as drive_scene above, just for cam_waypoint_count.
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      if (demo.suiteActive) {
+        notify('A suite is already running — let it finish or cancel it first.', 'Warn');
+        return buildState();
+      }
+      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
+      const scene = SCENES.find((s) => s.name === sceneName);
+      if (scene === undefined) {
+        notify(`Scene "${sceneName}" is no longer in your scenes folder.`, 'Warn');
+        return buildState();
+      }
+      if (scene.cam_waypoint_count === 0) {
+        notify(
+          `Scene "${scene.name}" carries no camera waypoints — author one with Start Freecam Scene first.`,
+          'Warn',
+        );
+        return buildState();
+      }
+      demo.playing = true;
+      notify(
+        `Flying "${scene.name}" through its ${scene.cam_waypoint_count} camera waypoints — Stop ends the flythrough.`,
         'Info',
       );
       return buildState();
@@ -1212,6 +1246,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           layer: RUNNER_INFO.auto,
           reference: false,
           waypoint_count: 0,
+          cam_waypoint_count: 0,
           vehicle_needs_kerosene: false,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');

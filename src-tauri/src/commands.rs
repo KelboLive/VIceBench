@@ -211,6 +211,12 @@ pub struct SceneRow {
     /// the frontend only badges the route, and the full positions stay on the
     /// backend for the closed-loop drive (Phase 3b).
     pub waypoint_count: usize,
+    /// How many camera waypoints this scene carries (see
+    /// [`crate::input_macro::CamWaypoint`]). `0` for every scene that isn't a
+    /// freecam flythrough. The Scenes tab shows a "Fly" button in place of
+    /// "Drive" when this is non-zero — same count-not-array reasoning as
+    /// [`Self::waypoint_count`].
+    pub cam_waypoint_count: usize,
     /// Whether this scene's captured state carries a vehicle that can only be
     /// spawned through the Kerosene addon, and no addon folder is configured
     /// (see [`crate::checkpoint::vehicle_needs_kerosene`]). `true` is the one
@@ -466,6 +472,7 @@ fn snapshot(app: &App) -> AppState {
             layer: m.layer(),
             reference: m.reference,
             waypoint_count: m.waypoints.len(),
+            cam_waypoint_count: m.cam_waypoints.len(),
             vehicle_needs_kerosene: m
                 .scene_state
                 .as_ref()

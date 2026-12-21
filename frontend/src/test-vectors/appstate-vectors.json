@@ -10,12 +10,14 @@
         "attached": false,
         "auto_apply": null,
         "build_label": "",
+        "cam_waypoint_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
+          "cam_waypoint_hotkey": null,
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
@@ -51,7 +53,6 @@
             ]
           },
           "hud_hotkey": null,
-          "cam_waypoint_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
@@ -90,7 +91,6 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
-        "cam_waypoint_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Info",
@@ -181,12 +181,14 @@
         "attached": true,
         "auto_apply": null,
         "build_label": "v0.4.0 release (v0.4.0-214-g9f2c1a7)",
+        "cam_waypoint_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
+          "cam_waypoint_hotkey": null,
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
@@ -222,7 +224,6 @@
             ]
           },
           "hud_hotkey": null,
-          "cam_waypoint_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
@@ -344,7 +345,6 @@
         "hotkey_label": "F10",
         "hud_enabled": true,
         "hud_hotkey_label": null,
-        "cam_waypoint_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Warn",
@@ -435,6 +435,7 @@
         },
         "scenes": [
           {
+            "cam_waypoint_count": 0,
             "category": "Mayhem (CPU-heavy, riot+explosives)",
             "content_hash": "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
             "creator_settings": {
@@ -682,12 +683,14 @@
         "attached": true,
         "auto_apply": null,
         "build_label": "",
+        "cam_waypoint_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
+          "cam_waypoint_hotkey": null,
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
@@ -723,7 +726,6 @@
             ]
           },
           "hud_hotkey": null,
-          "cam_waypoint_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
@@ -778,7 +780,6 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
-        "cam_waypoint_hotkey_label": null,
         "listener_error": null,
         "message": {
           "kind": "Error",
@@ -846,6 +847,7 @@
         },
         "scenes": [
           {
+            "cam_waypoint_count": 0,
             "category": "Mayhem (CPU-heavy, riot+explosives)",
             "content_hash": "9f2c1a7e5b04d8c3a6e1f0b2d4c5a6e7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
             "creator_settings": {
@@ -1073,6 +1075,7 @@
           ]
         },
         "pending": {
+          "cam_waypoint_count": 0,
           "category": "Mayhem (CPU-heavy, riot+explosives)",
           "duration_s": 12.5,
           "event_count": 37,
@@ -1092,8 +1095,7 @@
             "z": 15.75
           },
           "starting_checkpoint": "Downtown apartment",
-          "waypoint_count": 0,
-          "cam_waypoint_count": 0
+          "waypoint_count": 0
         },
         "playing": false,
         "recording": {
