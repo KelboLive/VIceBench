@@ -30,6 +30,7 @@ use sha2::{Digest, Sha256};
 
 use crate::app::App;
 use crate::config_snapshot;
+use crate::runner::{LayerId, SettingsLayout, contracts};
 
 /// The repo whose releases carry the prebuilt plugins.
 const REPO: &str = "KelboLive/VIceBench";
@@ -246,25 +247,40 @@ pub struct InstallOutcome {
     pub kerosene_addon_dir: Option<PathBuf>,
 }
 
+/// A layer's own `launcher-config.json`, when it keeps one. Which layers do
+/// that is the descriptor's [`SettingsLayout::LauncherConfigJson`] (VODKA and
+/// any runtime layer that opts into the same launcher shape), not a hard-coded
+/// layer id.
+fn launcher_config_for(app: &App, layer: LayerId) -> Option<config_snapshot::LauncherConfig> {
+    let root = app.config.root_for(layer)?;
+    config_snapshot::read(&root.join(contracts::LAUNCHER_CONFIG_JSON))
+}
+
+/// Every registered layer whose shape keeps a `launcher-config.json`, in
+/// registry order (built-ins first, then runtime layers).
+fn launcher_config_layers() -> impl Iterator<Item = LayerId> {
+    LayerId::all()
+        .into_iter()
+        .filter(|layer| layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson)
+}
+
 /// Finds the game folder, in order of confidence:
 ///
-/// 1. the running game process's own folder (the monitor's exe path) — the
-///    title runs from its game folder under VODKA, and LARPCity's `larp.exe`
-///    sits in the tree the mods folder lives under;
-/// 2. VODKA's `launcher-config.json` `paths.gameDir` — the launcher's own
-///    record of where the title lives.
+/// 1. the running game process's own folder (the monitor's exe path) - the
+///    title runs from its game folder, whichever layer is driving it;
+/// 2. a launcher-config layer's `launcher-config.json` `paths.gameDir` - the
+///    launcher's own record of where the title lives.
 ///
-/// `None` when neither works (game never launched, no launcher config yet) —
-/// the person can still set the plugin dirs by hand in Paths.
+/// `None` when neither resolves (game never launched, no launcher config yet)
+/// - the person can still set the plugin dirs by hand in Paths.
 fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     if let Some(exe) = app.monitor.exe_path()
         && let Some(dir) = exe.parent()
     {
         return Some((dir.to_path_buf(), "running process"));
     }
-    if let Some(root) = app.config.root_for(crate::runner::LayerId::VODKA) {
-        let launcher_config = root.join("launcher-config.json");
-        if let Some(config) = config_snapshot::read(&launcher_config)
+    for layer in launcher_config_layers() {
+        if let Some(config) = launcher_config_for(app, layer)
             && let Some(dir) = config.game_dir
         {
             return Some((dir, "launcher config"));
@@ -273,24 +289,26 @@ fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     None
 }
 
-/// Where the native mods folder actually is for the layer in effect — the
+/// Where the native mods folder actually is for the layer in effect - the
 /// folder the `.asi` plugins (and Kerosene) must be installed into, because
 /// that's where the layer loads them from.
 ///
-/// VODKA is the odd one out: it loads `mods\` + `xinput1_4.dll` from the
-/// folder *beside* its own `vodka.exe` (the `larpExe` its launcher config
-/// records), NOT from the game folder — its `apps/larp/src/mods.rs`
-/// `mod_dirs()` only ever looks at `LARP_MODS_DIR` and the exe-adjacent
-/// `mods`. So for VODKA this resolves to `larp_exe.parent()/mods`. Every
-/// other layer (larp-more-better, LARPCity) loads from the game folder's
-/// `mods`, so this falls back to [`detect_game_dir`]'s folder + `mods`.
+/// Two install shapes are known from the descriptor, not the layer's name:
 ///
-/// Returns `(folder, source)`; `None` when neither the launcher config nor a
-/// running game can be located.
+/// - A `LauncherConfigJson` layer (VODKA, or a runtime layer using that
+///   layout) loads `mods\` from the folder *beside* its own executable,
+///   recorded as `paths.larpExe` in `launcher-config.json` (VODKA's
+///   `apps/larp/src/mods.rs` `mod_dirs()` only ever looks at `LARP_MODS_DIR`
+///   and the exe-adjacent `mods`, never the game folder) - so this resolves
+///   to `larp_exe.parent()/mods`.
+/// - Every other layer loads from the game folder's `mods`, which
+///   [`detect_game_dir`] resolves from the running process or a
+///   launcher-config root.
+///
+/// Returns `(folder, source)`; `None` when no game folder can be located.
 pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
-    if let Some(root) = app.config.root_for(crate::runner::LayerId::VODKA) {
-        let launcher_config = root.join("launcher-config.json");
-        if let Some(config) = config_snapshot::read(&launcher_config)
+    for layer in launcher_config_layers() {
+        if let Some(config) = launcher_config_for(app, layer)
             && let Some(exe) = config.larp_exe
             && let Some(dir) = exe.parent()
         {
@@ -325,8 +343,9 @@ pub struct PendingPluginStatus {
 pub fn status_paths(app: &App) -> PendingPluginStatus {
     let detected = detect_game_dir(app);
     let game_dir = detected.as_ref().map(|(dir, _)| dir.clone());
-    // Where the `.asi` plugins actually load from — for VODKA that's beside
-    // vodka.exe, not the game folder (see [`native_mods_dir`]).
+    // Where the `.asi` plugins actually load from - beside the launcher's own
+    // executable for a launcher-config layer, or the game folder's `mods`
+    // otherwise (see [`native_mods_dir`]).
     let mods_dir = native_mods_dir(app).map(|(dir, _)| dir);
 
     // ViceBenchNatives: the `.asi` lives in the mods folder the config points
@@ -389,8 +408,8 @@ pub fn verify_status(pending: PendingPluginStatus) -> CompanionPluginStatus {
 }
 
 /// Downloads + installs one plugin into the layer's native mods folder
-/// (resolved by [`native_mods_dir`] — beside `vodka.exe` for VODKA, the
-/// game folder's `mods` for the other layers).
+/// (resolved by [`native_mods_dir`] - beside the launcher's executable for a
+/// launcher-config layer, the game folder's `mods` otherwise).
 ///
 /// Returns the toast summary plus whichever config field to fill in. Every
 /// failure is a `String` the command surfaces directly. Blocking network +
@@ -917,6 +936,81 @@ mod tests {
         crate::store_util::write_atomic_verified(&asi, b"new plugin bytes", |_| Ok(())).unwrap();
         assert_eq!(std::fs::read(&asi).unwrap(), b"new plugin bytes");
         assert!(!blocker.exists(), "rename must consume the temp file");
+    }
+
+    /// `detect_game_dir` / `native_mods_dir` are keyed on the descriptor's
+    /// settings layout, not a hard-coded layer id: only a `LauncherConfigJson`
+    /// layer's `launcher-config.json` is consulted (VODKA today, plus any
+    /// runtime layer declaring the same layout), with `gameDir` feeding the
+    /// game folder and `larpExe`'s parent feeding the native mods folder.
+    #[test]
+    fn launcher_config_layers_resolve_game_dir_and_mods_from_their_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("VODKA");
+        std::fs::create_dir_all(&root).unwrap();
+        let game_dir = dir.path().join("game");
+        let vodka_exe = root.join("vodka.exe");
+        std::fs::write(
+            root.join(contracts::LAUNCHER_CONFIG_JSON),
+            serde_json::json!({
+                "paths": {
+                    "gameDir": game_dir.to_string_lossy(),
+                    "larpExe": vodka_exe.to_string_lossy(),
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config.set_root(LayerId::VODKA, root.clone());
+
+        assert_eq!(detect_game_dir(&app), Some((game_dir, "launcher config")));
+        assert_eq!(
+            native_mods_dir(&app),
+            Some((root.join("mods"), "launcher config"))
+        );
+    }
+
+    /// A non-`LauncherConfigJson` layer does not read a stray launcher config
+    /// and does not fall back to its configured root - built-in behavior for
+    /// larp-more-better / LARPCity is unchanged: with no running game there
+    /// is no game folder to resolve yet.
+    #[test]
+    fn non_launcher_config_layers_do_not_read_a_launcher_config_or_guess_a_root() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            serde_json::json!({
+                "paths": {
+                    "gameDir": dir.path().join("game").to_string_lossy(),
+                    "larpExe": dir.path().join("larp.exe").to_string_lossy(),
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, dir.path().to_path_buf());
+
+        assert_eq!(detect_game_dir(&app), None);
+        assert_eq!(native_mods_dir(&app), None);
+    }
+
+    /// A runtime layer from `layers.json` is part of [`LayerId::all`], so the
+    /// descriptor-driven checks see it the same way as a built-in (with the
+    /// standard test layers: a script-launched `Generic` layer resolves from
+    /// the running process only, just like the built-in larp layers).
+    #[test]
+    fn runtime_layers_use_their_descriptor_shape_for_game_dir_and_mods() {
+        crate::runtime_registry::inject_standard_test_layers();
+        let runtime: LayerId = serde_json::from_str(r#""runtime_generic""#).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config.set_root(runtime, dir.path().to_path_buf());
+
+        assert_eq!(detect_game_dir(&app), None);
+        assert_eq!(native_mods_dir(&app), None);
     }
 
     #[test]
