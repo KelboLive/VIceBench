@@ -700,7 +700,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       if (demo.checkpointPending) {
         throw new Error(
-          'A checkpoint scene is still being set up - give it a moment, then try the matrix again.',
+          'A checkpoint scene is still being set up — give it a moment, then try the matrix again.',
         );
       }
       if (demo.suiteActive) {
@@ -754,7 +754,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // backend never gates on it here, so the demo must not either.)
       if (demo.checkpointPending) {
         throw new Error(
-          'A checkpoint scene is still being set up - give it a moment, then try again.',
+          'A checkpoint scene is still being set up — give it a moment, then try again.',
         );
       }
       if (demo.activeAb === null) {

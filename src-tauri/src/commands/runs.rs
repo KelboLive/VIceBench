@@ -239,7 +239,7 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
         }
         if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
             return Err(
-                "A checkpoint scene is still being set up - give it a moment, then try the suite again."
+                "A checkpoint scene is still being set up — give it a moment, then try the suite again."
                     .to_string(),
             );
         }
@@ -278,7 +278,7 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     }
     if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
         return Err(
-            "A checkpoint scene is still being set up - give it a moment, then try the suite again."
+            "A checkpoint scene is still being set up — give it a moment, then try the suite again."
                 .to_string(),
         );
     }
@@ -346,7 +346,7 @@ pub(crate) fn queue_matrix_suite_inner(
     }
     if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
         return Err(
-            "A checkpoint scene is still being set up - give it a moment, then try the matrix again."
+            "A checkpoint scene is still being set up — give it a moment, then try the matrix again."
                 .to_string(),
         );
     }
@@ -683,7 +683,7 @@ pub async fn export_all_csv_dialog(app: AppHandle) -> Result<AppState, String> {
         return Ok(snapshot(&guard));
     };
     // Phase 1 (locked): clone the history handle (an Arc, so this is cheap)
-    // and release - writing a CSV row per run under the lock would freeze
+    // and release — writing a CSV row per run under the lock would freeze
     // telemetry and every other command for however long History has grown
     // to, same reasoning as `get_run_detail_inner` (B-3).
     let history = extract(&state, |a| a.history.clone())?;

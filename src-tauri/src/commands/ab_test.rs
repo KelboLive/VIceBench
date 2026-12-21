@@ -284,7 +284,7 @@ pub(crate) fn run_ab_session_inner(app: &SharedApp) -> Result<AppState, String> 
         }
         if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
             return Err(
-                "A checkpoint scene is still being set up - give it a moment, then try again."
+                "A checkpoint scene is still being set up — give it a moment, then try again."
                     .to_string(),
             );
         }
@@ -319,7 +319,7 @@ pub(crate) fn run_ab_session_inner(app: &SharedApp) -> Result<AppState, String> 
     }
     if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
         return Err(
-            "A checkpoint scene is still being set up - give it a moment, then try again."
+            "A checkpoint scene is still being set up — give it a moment, then try again."
                 .to_string(),
         );
     }

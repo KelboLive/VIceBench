@@ -104,7 +104,7 @@ export function AppSettings() {
       .then(setPluginStatus)
       .catch(err => {
         // Command-level `Err` never reaches the telemetry toast slot, so
-        // surface it here - otherwise the status card silently stays blank.
+        // surface it here — otherwise the status card silently stays blank.
         console.error('plugin_status failed', err);
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
       });

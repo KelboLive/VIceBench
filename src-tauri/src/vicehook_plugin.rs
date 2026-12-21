@@ -615,7 +615,7 @@ mod tests {
             err.contains("clearing a stale result from an earlier call"),
             "unexpected error: {err}"
         );
-        // The call bailed before landing the command - nothing was written.
+        // The call bailed before landing the command — nothing was written.
         assert!(!dir.path().join(COMMAND_FILE).exists());
     }
 

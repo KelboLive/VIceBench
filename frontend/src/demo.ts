@@ -34,7 +34,6 @@ export {
   buildRunId,
   makeRunId,
   makeAbId,
-  makeWatchId,
   isValidAbId,
   toLocalRfc3339,
 } from './demo/runid';

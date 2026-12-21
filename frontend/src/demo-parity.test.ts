@@ -956,7 +956,7 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
     await invoke()('select_scene', { index: 0 });
     await invoke()('request_start_benchmark'); // arms the pending gate
     await expect(invoke()('run_ab_session')).rejects.toThrow(
-      'A checkpoint scene is still being set up - give it a moment, then try again.',
+      'A checkpoint scene is still being set up — give it a moment, then try again.',
     );
     await invoke()('cancel_checkpoint'); // disarm
 

@@ -1588,7 +1588,6 @@ input[type="number"] {
 .m-0  { margin: 0; }
 .mt-0  { margin-top: 0; }
 .mt-4  { margin-top: 4px; }
-.mt-6  { margin-top: 6px; }
 .mt-8  { margin-top: 8px; }
 .mt-10 { margin-top: 10px; }
 .mt-12 { margin-top: 12px; }
@@ -1599,7 +1598,6 @@ input[type="number"] {
 .ml-4  { margin-left: 4px; }
 .ml-6  { margin-left: 6px; }
 .ml-8  { margin-left: 8px; }
-.mr-6  { margin-right: 6px; }
 
 /* ---------- modal (Modal.tsx) ---------- */
 .modal-backdrop {

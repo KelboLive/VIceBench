@@ -462,7 +462,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
                     && sha256_hex(on_disk) != expected
                 {
                     anyhow::bail!(
-                        "{asset} didn't match its pinned checksum after being written to disk - the write may have been corrupted. Nothing was installed. Try again."
+                        "{asset} didn't match its pinned checksum after being written to disk — the write may have been corrupted. Nothing was installed. Try again."
                     );
                 }
                 Ok(())
