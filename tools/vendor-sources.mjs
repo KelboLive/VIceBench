@@ -118,33 +118,6 @@ export function textOffsetAt(lines, idx) {
   return offset;
 }
 
-// ---------------------------------------------------------------------------
-// Copy scrub (known deviation, commit 4fe4372): user-facing strings say
-// "'coming soon" instead of "the game". The scrub touches only non-comment
-// lines — the `about:` literals and the default-text `Some(...)` arms —
-// because comments ("reaches the game", "the menu over the game", "the game
-// timer's least step") are not user-facing and 4fe4372 deliberately left
-// them alone. Possessive "the game's"/"The game's" -> "'coming soon's";
-// non-possessive "the game X"/"The game X" -> "'coming soon' X. Applied to
-// the upstream body by sync-vendor.mjs (so the written copy keeps the
-// policy) and to the upstream body by check-vendor-sync.mjs (so the scrub
-// never counts as drift).
-// ---------------------------------------------------------------------------
-export function applyCopyScrub(text) {
-  return text
-    .split('\n')
-    .map((line) => (/^\s*\/\//.test(line) ? line : scrubLine(line)))
-    .join('\n');
-}
-
-function scrubLine(line) {
-  return line
-    .replace(/The game'/g, "'coming soon'")
-    .replace(/the game'/g, "'coming soon'")
-    .replace(/The game\b/g, "'coming soon'")
-    .replace(/the game\b/g, "'coming soon'");
-}
-
 // Longest-common-subsequence diff of two line arrays. Returns an op list:
 // {t:'='|'-'|'+', ai?, bi?} where '-' = only in local (removed),
 // '+' = only in upstream (added).

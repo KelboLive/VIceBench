@@ -402,7 +402,7 @@ export function GameSettings() {
         <div className="card">
           <p className="desc">
             No compatibility layer picked yet. Choose one in{' '}
-            <SettingsLink card={FOCUS_CARDS.runner}>App settings</SettingsLink> — once 'coming soon' has
+            <SettingsLink card={FOCUS_CARDS.runner}>App settings</SettingsLink> — once the game has
             run at least once, its settings.ini is found automatically.
           </p>
         </div>
@@ -413,7 +413,7 @@ export function GameSettings() {
             <SettingsLink card={FOCUS_CARDS.paths} row={layerRow(runnerAuto)}>
               App settings
             </SettingsLink>{' '}
-            — once 'coming soon' has run at least once to create the file.
+            — once the game has run at least once to create the file.
           </p>
         </div>
       ) : !hasRegistry ? (

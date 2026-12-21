@@ -42,7 +42,7 @@ export function PluginsCard(props: {
     <div className="card" data-focus-card={FOCUS_CARDS.plugins}>
       <h3>Companion plugins</h3>
       <p className="desc" style={{ marginBottom: 12 }}>
-        Optional in-game automation plugins. VIceBench finds 'coming soon's
+        Optional in-game automation plugins. VIceBench finds the game's
         folder and installs the prebuilt .asi files straight from the latest
         release — no browsing, no manual copying.
       </p>
@@ -63,11 +63,11 @@ export function PluginsCard(props: {
             ? 'Checking…'
             : pluginStatus.game_dir !== null
               ? pluginStatus.game_dir_source === 'running process'
-                ? "Found via the running 'coming soon' process."
+                ? 'Found via the running game process.'
                 : pluginStatus.game_dir_source === 'launcher config'
                   ? "Found via the layer's launcher config."
                   : "Found via the layer's install folder."
-              : <>Launch 'coming soon' through the layer first, or set the plugin dirs by hand in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
+              : <>Launch the game through the layer first, or set the plugin dirs by hand in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
         </span>
       </div>
 
@@ -158,7 +158,7 @@ export function PluginsCard(props: {
         <span className="about">
           The third-party mod loader vehicle spawning rides on (F4 menu). VIceBench
           downloads the pinned release, verifies its SHA-256, and installs it beside
-          'coming soon' — no browsing, no manual copying.
+          the game — no browsing, no manual copying.
           {keroseneStatus?.asi_path ? (
             <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
               {keroseneStatus.asi_path}
@@ -335,7 +335,7 @@ export function FrameTimingCard(props: {
         />
         <NumberRow
           label="Pre-roll"
-          about="Pause after Start benchmark, before the recorded scene begins replaying — time to let 'coming soon' load."
+          about="Pause after Start benchmark, before the recorded scene begins replaying — time to let the game load."
           value={draft.pre_roll_s}
           min={0}
           max={30}
@@ -425,7 +425,7 @@ export function HudCard(props: {
       </div>
       <NumberRow
         label="Opacity"
-        about="How see-through the overlay is — 'coming soon' shows through it."
+        about="How see-through the overlay is — the game shows through it."
         value={draft.hud.opacity}
         min={0.2}
         max={1}

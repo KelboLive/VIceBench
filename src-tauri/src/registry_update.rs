@@ -122,56 +122,6 @@ pub fn fetch_upstream(runner: LayerId) -> Result<(String, String)> {
     Ok((url, text))
 }
 
-// ── Copy scrub (mirrors tools/vendor-sources.mjs applyCopyScrub) ─────────
-
-/// The copy scrub: user-facing strings say "'coming soon" instead of "the
-/// game". Only non-comment lines are scrubbed (comments are not
-/// user-facing). Applied to fetched text BEFORE parsing, so diffs never
-/// show the scrub as drift; vendored files already carry scrubbed text and
-/// are parsed without re-scrubbing.
-pub fn scrub_copy(text: &str) -> String {
-    text.split('\n')
-        .map(|line| {
-            if line.trim_start().starts_with("//") {
-                line.to_string()
-            } else {
-                scrub_line(line)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn scrub_line(line: &str) -> String {
-    line.replace("The game'", "'coming soon'")
-        .replace("the game'", "'coming soon'")
-        .replace_at_word_boundary("The game", "'coming soon'")
-        .replace_at_word_boundary("the game", "'coming soon'")
-}
-
-/// Replaces every occurrence of `from` followed by a word boundary (JS
-/// `\b`): the next char is not `[A-Za-z0-9_]`, or the match ends the
-/// string. `from` is ASCII, so byte indices are always char boundaries.
-trait ReplaceAtWordBoundary {
-    fn replace_at_word_boundary(&self, from: &str, to: &str) -> String;
-}
-
-impl ReplaceAtWordBoundary for str {
-    fn replace_at_word_boundary(&self, from: &str, to: &str) -> String {
-        let mut out = String::with_capacity(self.len());
-        let mut rest = self;
-        while let Some(idx) = rest.find(from) {
-            out.push_str(&rest[..idx]);
-            let after = &rest[idx + from.len()..];
-            let boundary = !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
-            out.push_str(if boundary { to } else { from });
-            rest = after;
-        }
-        out.push_str(rest);
-        out
-    }
-}
-
 // ── Parsed registry (the override record shape) ──────────────────────────
 
 /// One parsed setting, as the override store and the diff engine see it.
@@ -1730,28 +1680,6 @@ mod tests {
         assert!(
             parse_settings(unknown_const).is_err(),
             "unknown const must fail"
-        );
-    }
-
-    // -- Copy scrub ----------------------------------------------------------
-
-    #[test]
-    fn scrub_matches_the_dev_time_tooling() {
-        let src = concat!(
-            "// The game comment stays\n",
-            "label: \"The game's menu\",\n",
-            "about: \"the game writes it\", The game, thegame, The gamer, The gameX\n",
-        );
-        let out = scrub_copy(src);
-        let lines: Vec<&str> = out.lines().collect();
-        // Comment lines are untouched.
-        assert_eq!(lines[0], "// The game comment stays");
-        // Possessive form: the replacement keeps the trailing "s".
-        assert_eq!(lines[1], "label: \"'coming soon's menu\",");
-        // Boundary form: "thegame", "The gamer" and "The gameX" are untouched.
-        assert_eq!(
-            lines[2],
-            "about: \"'coming soon' writes it\", 'coming soon', thegame, The gamer, The gameX"
         );
     }
 

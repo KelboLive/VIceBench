@@ -537,7 +537,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "hdr_peak_brightness",
         page: Page::Picture,
         label: "HDR peak brightness",
-        about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. 'coming soon's default is 1000.",
+        about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. the game's default is 1000.",
         // graphics.hdrPeakBrightness (the title's default,
         // hdrPeakBrightnessGameDefaultNits, is 1000): the brightest pixel
         // went to about 450, 1050 and 1950 nits at 400, 1000 and 2000,
@@ -552,7 +552,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "hdr_black_level",
         page: Page::Picture,
         label: "HDR black level",
-        about: "How dark the shadows get in HDR. Lower gives deeper blacks. 'coming soon's default is 50.",
+        about: "How dark the shadows get in HDR. Lower gives deeper blacks. the game's default is 50.",
         // graphics.hdrBlackLevels: the darkest pixel went to about 0.21,
         // 0.34 and 1.1 nits at 0, 50 and 100, the 0.1th percentile to
         // 0.59, 0.75 and 1.37; the brighter pixels stayed.
@@ -565,7 +565,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "hdr_brightness",
         page: Page::Picture,
         label: "HDR brightness",
-        about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. 'coming soon's default is 50.",
+        about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. the game's default is 50.",
         // graphics.hdrIntensity: the median went to about 9, 55 and 91
         // nits at 0, 50 and 100; the brightest pixel stayed under the
         // peak brightness (about 1020 nits at 100 with a 1000 peak).
@@ -578,7 +578,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "hdr_paper_white",
         page: Page::Picture,
         label: "HDR HUD brightness",
-        about: "Brightness of the HUD, 'coming soon's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+        about: "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
         target: Target::HdrPaperWhite,
         choices: HDR_PAPER_WHITES,
         when: When::Now,
@@ -601,7 +601,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "Game Default (TAAU) uses 'coming soon's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
+        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
         target: Target::Upscaler,
         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
         when: When::Reset,

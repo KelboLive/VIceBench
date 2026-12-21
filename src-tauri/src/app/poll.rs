@@ -37,7 +37,7 @@ impl App {
         if self.monitor.take_presentmon_child_exited() {
             self.notify(
                 "PresentMon exited unexpectedly — high-resolution frame timing has stopped \
-                 until 'coming soon' is re-attached (restart it to resume it).",
+                 until the game is re-attached (restart it to resume it).",
                 MessageKind::Warn,
             );
         }

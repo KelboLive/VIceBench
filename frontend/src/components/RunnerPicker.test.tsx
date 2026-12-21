@@ -78,7 +78,7 @@ describe('RunnerPicker rendering', () => {
     apiMock.getState.mockResolvedValue(makeAppState({ runner: { pick: null, auto: null, options: LAYERS } }));
     renderPicker();
     await flushBootstrap();
-    expect(screen.getByRole('button', { name: 'Runner' })).toHaveTextContent("'coming soon'");
+    expect(screen.getByRole('button', { name: 'Runner' })).toHaveTextContent('the game');
   });
 });
 

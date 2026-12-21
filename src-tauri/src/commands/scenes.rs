@@ -407,7 +407,7 @@ pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> 
         let macro_ = a.input.stop_recording(String::new());
         if macro_.events.is_empty() {
             a.notify(
-                "No input was captured — make sure 'coming soon' (or any window) had focus while recording.",
+                "No input was captured — make sure the game (or any window) had focus while recording.",
                 MessageKind::Warn,
             );
             return;
@@ -803,7 +803,7 @@ pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String>
             );
         } else {
             a.notify(
-                "Launch 'coming soon' first — Preview replays the recording into it, same as a real run.",
+                "Launch the game first — Preview replays the recording into it, same as a real run.",
                 MessageKind::Warn,
             );
         }
@@ -884,7 +884,7 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
         }
         if !a.monitor.is_attached() {
             a.notify(
-                "Launch 'coming soon' first — Drive steers the route into it.",
+                "Launch the game first — Drive steers the route into it.",
                 MessageKind::Warn,
             );
             return;
@@ -956,7 +956,7 @@ pub(crate) fn fly_scene_inner(app: &SharedApp, scene_name: String) -> Result<App
         }
         if !a.monitor.is_attached() {
             a.notify(
-                "Launch 'coming soon' first — Fly flies the camera into it.",
+                "Launch the game first — Fly flies the camera into it.",
                 MessageKind::Warn,
             );
             return;

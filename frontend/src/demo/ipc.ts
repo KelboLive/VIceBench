@@ -392,7 +392,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       const status = recordingStatus();
       demo.recordingActive = false;
       if (status.event_count === 0) {
-        notify("No input was captured — make sure 'coming soon' (or any window) had focus while recording.", 'Warn');
+        notify('No input was captured — make sure the game (or any window) had focus while recording.', 'Warn');
         return buildState();
       }
       demo.pending = {
@@ -1126,7 +1126,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // leave stale keys the user reset to Default. Pending is left as-is, so
       // it still equals values afterwards and the tab is not dirty.
       SETTINGS_STATE.values = { ...SETTINGS_STATE.pending };
-      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
       notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
       return buildState();
     }
@@ -1146,7 +1146,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'write_settings_raw': {
       // The raw editor's write half. The demo has no real settings.ini — it
       // notifies like the backend and returns the (unchanged) state.
-      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
       notify(`Saved ${layer}'s settings.ini.`, 'Info');
       return buildState();
     }
@@ -1177,7 +1177,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         fetchedAt: demo.pendingCheck.check.fetched_at,
       };
       demo.pendingCheck = null;
-      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
       notify(`Applied ${layer}'s updated registry — the editor now follows upstream.`, 'Info');
       return buildState();
     }

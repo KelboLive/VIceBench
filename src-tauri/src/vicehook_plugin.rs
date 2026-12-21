@@ -130,7 +130,7 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                     });
                 let _ = std::fs::remove_file(&ack_path);
                 bail!(
-                    "ViceBenchNatives consumed the command{} but never returned a result within {:.1}s — is 'coming soon' paused, or is the plugin stuck or crashed?",
+                    "ViceBenchNatives consumed the command{} but never returned a result within {:.1}s — is the game paused, or is the plugin stuck or crashed?",
                     consumed_at
                         .map(|t| format!(" (ack at {t})"))
                         .unwrap_or_default(),
@@ -138,7 +138,7 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                 );
             }
             bail!(
-                "no response from ViceBenchNatives within {:.1}s — the plugin never received the command: is it built and loaded in 'coming soon's mods folder, and is it running?",
+                "no response from ViceBenchNatives within {:.1}s — the plugin never received the command: is it built and loaded in the game's mods folder, and is it running?",
                 timeout.as_secs_f32()
             );
         }
