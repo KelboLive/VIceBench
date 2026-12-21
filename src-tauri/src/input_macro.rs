@@ -25,6 +25,7 @@ mod codec;
 mod compiler;
 mod drive;
 mod freecam;
+mod freecam_pattern;
 mod playback;
 mod sampler;
 mod scene;
@@ -35,6 +36,9 @@ pub(crate) use drive::drive_loop;
 pub use drive::{DriveOptions, DriveStatus};
 pub(crate) use freecam::fly_loop;
 pub use freecam::{FlyOptions, FlyStatus};
+pub use freecam_pattern::{
+    DEFAULT_ORBIT_HEIGHT, DEFAULT_ORBIT_POINT_COUNT, DEFAULT_ORBIT_RADIUS, generate_orbit,
+};
 pub(crate) use sampler::PositionSampler;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{CamWaypoint, CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};

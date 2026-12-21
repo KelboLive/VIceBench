@@ -50,6 +50,7 @@ fn main() {
             commands::start_freecam_scene,
             commands::add_cam_waypoint,
             commands::generate_route_scene,
+            commands::generate_freecam_orbit,
             commands::preview_pending,
             commands::stop_preview,
             commands::drive_scene,

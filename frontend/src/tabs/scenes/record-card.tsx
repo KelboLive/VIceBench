@@ -38,6 +38,9 @@ export function RecordCard(props: {
   /** ViceBenchNatives plugin dir is set — freecam needs the same camera
    * natives Capture Position already uses, so it shares that gate. */
   onStartFreecam: () => void;
+  /** One-click built-in generator: an orbit around the player's current
+   * position, with no manual waypoint-by-waypoint capture. */
+  onGenerateOrbit: () => void;
   busy: boolean;
   onStart: () => void;
   onStop: () => void;
@@ -132,6 +135,19 @@ export function RecordCard(props: {
                 onClick={props.onStartFreecam}
               >
                 ◆ Start Freecam Scene
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={props.busy || !props.hasVicehook}
+                title={
+                  props.hasVicehook
+                    ? 'One click: generates a 12-stop camera orbit around wherever you\'re standing right now — no manual waypoint capture needed. Edit the stops afterward like any freecam scene.'
+                    : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                }
+                onClick={props.onGenerateOrbit}
+              >
+                ↻ Generate Orbit Here
               </button>
             </>
           )}

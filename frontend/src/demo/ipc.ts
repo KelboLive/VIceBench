@@ -477,6 +477,29 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify(`Route generated — ${waypoints.length} waypoints. Name and save it here.`, 'Info');
       return buildState();
     }
+    case 'generate_freecam_orbit': {
+      // Built-in generator: no waypoints to supply at all, just a one-click
+      // orbit around wherever the demo's stand-in "current position" is.
+      // Same guard chain as start_freecam_scene above.
+      if (demo.pending !== null) {
+        notify('Finish or discard the pending scene before generating a new freecam orbit.', 'Warn');
+        return buildState();
+      }
+      const pointCount =
+        typeof args.pointCount === 'number' && args.pointCount > 0 ? args.pointCount : 12;
+      demo.pending = {
+        duration_s: 0,
+        event_count: 0,
+        category: 'Freecam',
+        requires_mods: [],
+        starting_checkpoint: '',
+        scene_state: null,
+        waypoint_count: 0,
+        cam_waypoint_count: pointCount,
+      };
+      notify(`Freecam orbit generated — ${pointCount} waypoints. Name and save it here.`, 'Info');
+      return buildState();
+    }
     case 'save_scene': {
       // The bundled save: ONE call carries the name plus the pending card's
       // category/checkpoint/requires drafts (the blur-commit setters are gone

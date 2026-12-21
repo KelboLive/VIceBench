@@ -858,6 +858,24 @@ fn generate_route_scene_refuses_when_a_pending_scene_already_exists() {
     assert_eq!(app.lock().unwrap().pending_macro.as_ref().unwrap().name, "");
 }
 
+/// `generate_freecam_orbit` is the built-in-generator half of freecam
+/// authoring: no plugin dir configured means no position to center the orbit
+/// on, so it warns exactly like `capture_weapon`/`capture_vehicle`'s own
+/// unset-dir path rather than attempting a plugin round-trip.
+#[test]
+fn generate_freecam_orbit_warns_when_the_plugin_dir_is_unset() {
+    let app = hermetic_app();
+    let state = generate_freecam_orbit_inner(&app, None, None, None).unwrap();
+    assert!(
+        state
+            .message
+            .expect("must report the refusal")
+            .text
+            .contains("Can't generate a freecam orbit — no ViceHook plugin folder configured"),
+    );
+    assert!(app.lock().unwrap().pending_macro.is_none());
+}
+
 /// Regression for the `install_route_pack` command path's lock split: the file
 /// copy must run UNLOCKED (extract → unlocked I/O → mutate), the same shape as
 /// `install_reference_pack_inner`. Mirrors the reference pack's lock-release

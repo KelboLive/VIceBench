@@ -563,6 +563,93 @@ pub fn generate_route_scene(
     generate_route_scene_inner(&app, name, category, waypoints)
 }
 
+/// Generates a freecam flythrough around the player's current position with
+/// no manual waypoint-by-waypoint capture at all — the built-in-generator
+/// half of freecam authoring, alongside the fully manual Add camera waypoint
+/// flow and the fully external `generate_route_scene` entry point. One
+/// plugin round-trip reads the player's current position as the orbit's
+/// center; `input_macro::generate_orbit` (pure, no I/O, no map knowledge
+/// needed — see its own doc comment) builds the waypoint ring around it.
+/// `radius`/`height`/`point_count` default when omitted, so the one-click
+/// path (no arguments at all) produces a sensible establishing-shot orbit
+/// without the caller tuning anything first.
+pub(crate) fn generate_freecam_orbit_inner(
+    app: &SharedApp,
+    radius: Option<f32>,
+    height: Option<f32>,
+    point_count: Option<u32>,
+) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
+    let Some(dir) = dir else {
+        return mutate(app, |a| {
+            a.notify(
+                "Can't generate a freecam orbit — no ViceHook plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
+    let captured = crate::vicehook_plugin::get_position(&dir);
+    let mut generated_count: Option<usize> = None;
+    let result = mutate(app, |a| match captured {
+        Ok((x, y, z, _heading)) => {
+            // Same re-entry guards as `start_freecam_scene_inner` — this
+            // creates a pending scene too.
+            if a.active_run.is_some() || a.input.is_playing() {
+                a.notify(
+                    "A benchmark or replay is already running — let it finish first.",
+                    MessageKind::Warn,
+                );
+                return;
+            }
+            if a.pending_macro.is_some() {
+                a.notify(
+                    "Finish or discard the pending scene before generating a new freecam orbit.",
+                    MessageKind::Warn,
+                );
+                return;
+            }
+            let waypoints = crate::input_macro::generate_orbit(
+                x,
+                y,
+                z,
+                radius.unwrap_or(crate::input_macro::DEFAULT_ORBIT_RADIUS),
+                height.unwrap_or(crate::input_macro::DEFAULT_ORBIT_HEIGHT),
+                point_count.unwrap_or(crate::input_macro::DEFAULT_ORBIT_POINT_COUNT),
+            );
+            let count = waypoints.len();
+            a.pending_macro = Some(Macro {
+                category: "Freecam".to_string(),
+                cam_waypoints: waypoints,
+                ..Macro::default()
+            });
+            a.notify(
+                format!("Freecam orbit generated — {count} waypoints. Name and save it here."),
+                MessageKind::Info,
+            );
+            generated_count = Some(count);
+        }
+        Err(e) => a.notify(
+            format!("Couldn't read your position to center the orbit: {e:#}"),
+            MessageKind::Error,
+        ),
+    });
+    if let Some(count) = generated_count {
+        toast_in_game(app, format!("Freecam orbit generated — {count} waypoints"));
+    }
+    result
+}
+
+#[tauri::command]
+pub fn generate_freecam_orbit(
+    app: State<'_, SharedApp>,
+    radius: Option<f32>,
+    height: Option<f32>,
+    point_count: Option<u32>,
+) -> Result<AppState, String> {
+    generate_freecam_orbit_inner(&app, radius, height, point_count)
+}
+
 /// How long, by default, the camera takes to travel from one waypoint to the
 /// next and linger there before moving on. Fixed and even rather than timed
 /// from how long the person actually took to walk between the two spots

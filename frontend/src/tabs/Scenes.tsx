@@ -356,6 +356,7 @@ export function Scenes() {
         pendingExists={pending !== null}
         hotkeys={hotkeys}
         onStartFreecam={() => void run(() => api.startFreecamScene())}
+        onGenerateOrbit={() => void run(() => api.generateFreecamOrbit(null, null, null))}
         busy={busy}
         onStart={() => void run(() => api.startRecording())}
         onStop={() => void run(() => api.stopRecording())}
