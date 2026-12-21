@@ -34,6 +34,15 @@ import { RunCard } from './dashboard/run-card';
 import { StatTiles } from './dashboard/stat-tiles';
 import { HitchesCard } from './dashboard/hitches-card';
 
+/** Default run-matrix conditions: the weather ids the companion plugin can set
+ * (the same ids a scene's captured state carries — `am_clear` / `am_rain` are
+ * the ones the codebase and wire vectors use) and how many passes per weather.
+ * The matrix button queues the selected scene across this cross product; the
+ * backend applies each pass's weather (frozen) through the checkpoint path.
+ * Customization (a weather picker / repetition input) is a follow-up. */
+const MATRIX_WEATHERS = ['am_clear', 'am_rain'];
+const MATRIX_REPETITIONS = 2;
+
 export function Dashboard(): ReactElement | null {
   const { state, live, samples, hitches, sparkMode, detected, layerName, applyState, pushToast, setTab } =
     useStore();
@@ -351,6 +360,13 @@ export function Dashboard(): ReactElement | null {
         onCancelSuite={() => void run(() => api.cancelSuite())}
         onCancelRelaunch={() => void run(() => api.cancelRelaunch())}
         onQueueSuite={() => void run(() => api.queueReferenceSuite())}
+        onQueueMatrix={() => {
+          // The matrix is per-scene: it replays the SELECTED scene under each
+          // weather. The button only renders when a scene is selected, so the
+          // guard is a type-narrowing no-op at runtime.
+          if (sceneName === null) return;
+          void run(() => api.queueMatrixSuite(sceneName, MATRIX_WEATHERS, MATRIX_REPETITIONS));
+        }}
         onRecordScenes={() => setTab('scenes')}
       />
 

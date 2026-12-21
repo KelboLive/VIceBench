@@ -2514,3 +2514,220 @@ fn drive_scene_refuses_while_a_suite_is_running() {
         msg.text
     );
 }
+
+// ── Run matrix (Phase 3c) ────────────────────────────────────────────────
+
+/// Adds a scene carrying a captured `scene_state` to the hermetic app's scene
+/// list. The matrix command needs a captured state — it teleports to the
+/// captured position and applies each pass's weather alongside it — so the
+/// gates read this list.
+fn add_scene_with_state(app: &Arc<Mutex<App>>, name: &str) {
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: name.to_string(),
+            scene_state: Some(crate::input_macro::SceneState::default()),
+            ..Default::default()
+        },
+    ));
+}
+
+/// Points the hermetic app's config at a companion-plugin folder. The matrix
+/// needs the plugin to set each pass's weather (there is no other way to vary
+/// conditions), so every happy-path/gate test sets it.
+fn set_plugin_dir(app: &Arc<Mutex<App>>) {
+    app.lock().unwrap().config.vicehook_plugin_dir =
+        Some(std::path::PathBuf::from("C:/plugins/vicehook-plugin"));
+}
+
+/// The busy gate: a replay in flight means the matrix's first pass would start
+/// on top of whatever is already injecting input. Refused before anything is
+/// queued.
+#[test]
+fn queue_matrix_suite_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a busy-gate refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+    assert!(
+        !app.lock().unwrap().suite_active,
+        "a refused queue must not activate a suite"
+    );
+}
+
+/// The checkpoint gate: a scene still being set up (the unlocked plugin
+/// round-trip in flight) must finish before a matrix is queued on top of it.
+#[test]
+fn queue_matrix_suite_refuses_while_a_checkpoint_is_in_flight() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    app.lock().unwrap().checkpoint_apply_in_flight = true;
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a checkpoint-gate refusal"),
+    };
+    assert!(err.contains("checkpoint"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// A suite already running: queueing a matrix on top of it would interleave two
+/// queues. The command refuses and says to finish or cancel the first.
+#[test]
+fn queue_matrix_suite_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    app.lock().unwrap().suite_active = true;
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("suite"), "{err}");
+}
+
+/// The plugin gate: the matrix needs the companion-plugin folder to set each
+/// pass's weather — there is no other way to vary conditions.
+#[test]
+fn queue_matrix_suite_refuses_without_a_plugin_folder() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    // No plugin dir configured (the hermetic default).
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a plugin-gate refusal"),
+    };
+    assert!(err.contains("plugin folder"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// The scene gate: a scene that's gone (deleted out from under the request)
+/// can't be matrixed.
+#[test]
+fn queue_matrix_suite_refuses_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    set_plugin_dir(&app);
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "No Such Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a missing-scene refusal"),
+    };
+    assert!(err.contains("not found"), "{err}");
+}
+
+/// The captured-state gate: the matrix teleports to the captured position and
+/// applies the weather alongside it, so a scene with no captured state can't be
+/// matrixed — it would run unvaried and mislabel the run.
+#[test]
+fn queue_matrix_suite_refuses_a_scene_without_a_captured_state() {
+    let app = hermetic_app();
+    add_scene(&app, "No State Scene", vec![]); // no scene_state
+    set_plugin_dir(&app);
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "No State Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a no-captured-state refusal"),
+    };
+    assert!(err.contains("no captured scene state"), "{err}");
+}
+
+/// An empty matrix: no weather conditions or no repetitions means there is
+/// nothing to queue — the command refuses rather than starting a suite that
+/// runs nothing.
+#[test]
+fn queue_matrix_suite_refuses_an_empty_matrix() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    let err = match queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), vec![], 2) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an empty-weather refusal"),
+    };
+    assert!(err.contains("at least one weather"), "{err}");
+    // Zero repetitions is likewise empty.
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        0,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a zero-repetition refusal"),
+    };
+    assert!(err.contains("at least one weather"), "{err}");
+}
+
+/// The happy path: with a captured state and a plugin folder, the command queues
+/// the scene across weather × repetitions as one tracked matrix suite. The first
+/// pass is popped and arms the checkpoint gate with its weather patched in.
+#[test]
+fn queue_matrix_suite_queues_the_scene_across_conditions() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    let weathers = vec!["am_clear".to_string(), "am_rain".to_string()];
+    queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), weathers, 2).unwrap();
+    let guard = app.lock().unwrap();
+    assert!(guard.suite_active, "the matrix must activate a suite");
+    assert!(
+        guard.suite_is_matrix,
+        "the suite must be marked as a matrix"
+    );
+    assert_eq!(
+        guard.suite_total, 4,
+        "2 weathers × 2 repetitions = 4 passes"
+    );
+    // The first pass is popped and arms the checkpoint gate (the scene has a
+    // captured state and a plugin, so the weather override prepares an apply).
+    assert_eq!(guard.suite_queue.len(), 3, "the first pass has started");
+    assert!(
+        guard.checkpoint_confirm_pending,
+        "the first pass arms the checkpoint gate"
+    );
+    // The stashed apply carries the FIRST weather, frozen so it can't drift.
+    let apply = guard
+        .pending_checkpoint_apply
+        .as_ref()
+        .expect("the first pass stashes the apply plan");
+    assert_eq!(
+        apply.scene_state.weather, "am_clear",
+        "the first pass carries the first weather"
+    );
+    assert!(
+        apply.scene_state.weather_frozen,
+        "the matrix weather is frozen"
+    );
+}

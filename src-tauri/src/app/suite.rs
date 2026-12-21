@@ -20,14 +20,14 @@ impl App {
         // (not the index) so the queue survives a refresh_scenes re-sort.
         for tpl in crate::scene_templates::SCENE_TEMPLATES {
             if self.scenes.iter().any(|(_, m)| m.name == tpl.name) {
-                queue.push_back(tpl.name.to_string());
+                queue.push_back(SuiteEntry::plain(tpl.name));
             }
         }
         // Then any other reference scenes — a renamed one the exact-name pass
         // above missed. List order (newest first), skipping names already queued.
         for (_, m) in &self.scenes {
-            if m.reference && !queue.iter().any(|n| *n == m.name) {
-                queue.push_back(m.name.clone());
+            if m.reference && !queue.iter().any(|e| e.scene_name == m.name) {
+                queue.push_back(SuiteEntry::plain(m.name.clone()));
             }
         }
         if queue.is_empty() {
@@ -40,6 +40,7 @@ impl App {
         self.suite_total = queue.len();
         self.suite_queue = queue;
         self.suite_active = true;
+        self.suite_is_matrix = false;
         self.advance_suite_if_active();
     }
 
@@ -53,12 +54,47 @@ impl App {
     pub fn queue_ab_suite(&mut self, test: &crate::ab_test::AbTest) {
         let mut queue = std::collections::VecDeque::new();
         for _ in 0..test.repetitions {
-            queue.push_back(test.scene_name.clone());
+            queue.push_back(SuiteEntry::plain(test.scene_name.clone()));
         }
         self.suite_total = queue.len();
         self.suite_queue = queue;
         self.suite_active = true;
+        self.suite_is_matrix = false;
         self.ab_suite_test_id = Some(test.id.clone());
+        self.advance_suite_if_active();
+    }
+
+    /// Queues a run matrix — the selected scene replayed across a set of
+    /// weather conditions and repetitions (VIrage-style passes) — as one
+    /// tracked suite. Each entry carries its weather, which the advance path
+    /// applies (frozen) through the checkpoint path before the run starts, so
+    /// one click yields a full benchmark matrix of varied conditions.
+    ///
+    /// `entries` comes from [`crate::run_matrix::generate_matrix`]; an empty
+    /// matrix is a no-op that says why (the caller gates on a non-empty matrix
+    /// at QUEUE time, like the reference suite gates on having scenes). The
+    /// caller (the `queue_matrix_suite` command) has already gated on a busy
+    /// run / active suite / a scene with a captured state and a plugin folder,
+    /// since applying weather needs both. `suite_is_matrix` marks this so the
+    /// completion line reads "Run matrix complete" rather than the
+    /// reference-suite line.
+    pub fn queue_matrix_suite(&mut self, entries: Vec<crate::run_matrix::MatrixEntry>) {
+        if entries.is_empty() {
+            self.notify(
+                "Can't start the run matrix — no weather conditions or repetitions to queue.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        let mut queue = std::collections::VecDeque::new();
+        for entry in entries {
+            queue.push_back(SuiteEntry::matrix(entry.scene_name, entry.weather));
+        }
+        self.suite_total = queue.len();
+        self.suite_queue = queue;
+        self.suite_active = true;
+        self.suite_is_matrix = true;
+        self.ab_suite_test_id = None;
         self.advance_suite_if_active();
     }
 
@@ -72,6 +108,7 @@ impl App {
         self.suite_active = false;
         self.suite_total = 0;
         self.ab_suite_test_id = None;
+        self.suite_is_matrix = false;
         self.checkpoint_confirm_pending = false;
         self.checkpoint_settle_until = None;
         if self.active_run.is_some() {
@@ -109,16 +146,24 @@ impl App {
         if !self.suite_active {
             return;
         }
-        let Some(name) = self.suite_queue.pop_front() else {
+        let Some(entry) = self.suite_queue.pop_front() else {
             self.suite_active = false;
             self.suite_total = 0;
             // An A/B suite ends with the session's verdict rather than the
             // reference-suite line: compute it from the runs tagged with the
             // session and notify its summary. When the verdict isn't ready
             // yet (deltas still `InsufficientData`), say what's missing
-            // instead of pretending a call exists.
+            // instead of pretending a call exists. A run matrix ends with its
+            // own completion line.
+            let was_matrix = self.suite_is_matrix;
+            self.suite_is_matrix = false;
             if let Some(test_id) = self.ab_suite_test_id.take() {
                 self.notify_ab_suite_verdict(&test_id);
+            } else if was_matrix {
+                self.notify(
+                    "Run matrix complete — every pass recorded in History.",
+                    MessageKind::Info,
+                );
             } else {
                 self.notify(
                     "Reference suite complete — all reference scenes recorded in History.",
@@ -127,6 +172,7 @@ impl App {
             }
             return;
         };
+        let name = entry.scene_name.clone();
         // Resolve the name to the current index (the list may have re-sorted
         // since the suite was queued). If the scene was deleted mid-suite,
         // skip it and try the next one.
@@ -139,6 +185,46 @@ impl App {
             return;
         };
         self.selected_scene = Some(i);
+
+        // A matrix entry carries a weather override: apply it (frozen) through
+        // the checkpoint path before the run, so each pass runs under its own
+        // conditions. The weather is applied as part of the scene-state replay
+        // (which teleports to the captured position), so it needs the companion
+        // plugin folder AND a captured scene state — without either the
+        // conditions can't be set, so skip the entry rather than run it
+        // unvaried and mislabel the run.
+        if let Some(weather) = entry.weather.as_deref() {
+            let can_apply = self.config.vicehook_plugin_dir.is_some()
+                && self
+                    .scenes
+                    .get(i)
+                    .is_some_and(|(_, m)| m.scene_state.is_some());
+            if !can_apply {
+                self.notify(
+                    format!(
+                        "Matrix pass for \"{name}\" skipped — needs the companion plugin and a captured scene state to apply \"{weather}\"."
+                    ),
+                    MessageKind::Warn,
+                );
+                self.advance_suite_if_active(); // recurse to try the next pass
+                return;
+            }
+            // Split path (B-1): arm the gate and stash the plugin I/O (with the
+            // weather patched in) as a plan; the telemetry thread applies it
+            // with the lock released.
+            let apply = self.checkpoint_prepare_with_weather(Some(weather));
+            // Mark the upcoming unlocked teleport as in-flight right away —
+            // same guard the manual Start path sets under its own lock — so a
+            // Confirm landing during the stash window (before the telemetry
+            // thread picks the plan up) is refused instead of starting a
+            // benchmark the teleport would then corrupt mid-run.
+            if let Some(apply) = &apply {
+                self.mark_checkpoint_apply_in_flight(apply.epoch);
+            }
+            self.pending_checkpoint_apply = apply;
+            return;
+        }
+
         let needs_checkpoint = self
             .scenes
             .get(i)
@@ -175,6 +261,7 @@ impl App {
             self.suite_active = false;
             self.suite_total = 0;
             self.ab_suite_test_id = None;
+            self.suite_is_matrix = false;
         }
     }
 

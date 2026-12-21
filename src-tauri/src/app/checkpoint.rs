@@ -23,6 +23,21 @@ impl App {
     /// via [`crate::checkpoint::apply_checkpoint`] and then
     /// [`Self::checkpoint_finish`], so the lock is free while the game is set up.
     pub fn checkpoint_prepare(&mut self) -> Option<CheckpointApply> {
+        self.checkpoint_prepare_with_weather(None)
+    }
+
+    /// [`Self::checkpoint_prepare`] with an optional run-matrix weather
+    /// override: when `weather` is `Some`, the cloned scene state's weather is
+    /// patched to it (frozen, so it can't drift mid-run) before the apply — the
+    /// matrix's only difference from a plain checkpoint. Everything downstream
+    /// (vehicle/weapon resolution, the off-lock apply, the settle window) is
+    /// identical, so a matrix pass reuses the whole checkpoint path and just
+    /// swaps the weather. The suite's advance path calls this for matrix
+    /// entries; every other start path calls [`Self::checkpoint_prepare`].
+    pub fn checkpoint_prepare_with_weather(
+        &mut self,
+        weather: Option<&str>,
+    ) -> Option<CheckpointApply> {
         self.checkpoint_confirm_pending = true;
         self.scene_state_auto_apply_result = None;
         // A fresh attempt supersedes any settle window a previous one armed.
@@ -45,6 +60,14 @@ impl App {
                 return None;
             }
         };
+        // A run-matrix weather override: patch the cloned state's weather
+        // (frozen so the game's own cycle can't drift it mid-run) before the
+        // apply. Pure in-memory — the saved scene on disk is untouched, so the
+        // override only affects this one pass.
+        if let Some(weather) = weather {
+            state.weather = weather.to_string();
+            state.weather_frozen = true;
+        }
         let vicehook_dir = self.config.vicehook_plugin_dir.clone();
         let addon_dir = self.config.kerosene_addon_dir.clone();
 

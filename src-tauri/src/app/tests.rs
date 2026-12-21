@@ -1091,7 +1091,7 @@ fn fail_suite_if_start_failed_keeps_the_suite_when_a_relaunch_is_pending() {
 
     let mut app = epoch_app();
     app.suite_active = true;
-    app.suite_queue = ["Scene B".to_string()].into();
+    app.suite_queue = [SuiteEntry::plain("Scene B")].into();
     let scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
     let creator = scene.creator_settings.clone().unwrap();
     app.pending_creator_run = Some(PendingCreatorRun {
@@ -1417,6 +1417,117 @@ fn an_ab_suite_completion_warns_when_the_session_is_gone() {
     assert!(app.ab_suite_test_id.is_none());
 }
 
+// ── Run matrix (Phase 3c) ────────────────────────────────────────────────
+
+/// A matrix suite ends with its own completion line — not the reference-suite
+/// line — and clears the matrix marker so a later suite isn't mislabeled.
+#[test]
+fn a_matrix_suite_completion_notifies_the_matrix_line() {
+    let mut app = epoch_app();
+    // Drive the completion branch: empty queue + active suite + matrix marker.
+    app.suite_active = true;
+    app.suite_queue = std::collections::VecDeque::new();
+    app.suite_is_matrix = true;
+    app.advance_suite_if_active();
+
+    assert!(!app.suite_active);
+    assert_eq!(app.suite_total, 0);
+    assert!(
+        !app.suite_is_matrix,
+        "the matrix marker is taken on completion"
+    );
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Info);
+    assert!(text.contains("Run matrix complete"), "{text}");
+}
+
+/// A matrix entry carries a weather override: the advance path applies it
+/// (frozen) through the checkpoint path before the run, so the pass runs under
+/// its own conditions. The saved scene on disk is untouched — the override only
+/// affects this one pass.
+#[test]
+fn a_matrix_entry_applies_its_weather_through_the_checkpoint_path() {
+    let mut app = checkpointed_epoch_app();
+    app.scenes[0].1.name = "Matrix Scene".to_string();
+    app.queue_matrix_suite(vec![crate::run_matrix::MatrixEntry {
+        scene_name: "Matrix Scene".to_string(),
+        weather: "am_rain".to_string(),
+    }]);
+
+    // The single pass is popped and arms the checkpoint gate (plugin folder +
+    // captured state are present, so the weather override prepares an apply).
+    assert!(
+        app.suite_active,
+        "the gate stays armed until the pass confirms"
+    );
+    assert!(app.checkpoint_confirm_pending);
+    let apply = app
+        .pending_checkpoint_apply
+        .as_ref()
+        .expect("the pass stashes the apply plan");
+    assert_eq!(
+        apply.scene_state.weather, "am_rain",
+        "the pass carries its weather"
+    );
+    assert!(
+        apply.scene_state.weather_frozen,
+        "the matrix weather is frozen so it can't drift mid-run"
+    );
+}
+
+/// A matrix pass that can't apply its weather (no captured scene state) is
+/// skipped with a warning, and the suite continues to the next pass rather than
+/// running it unvaried and mislabeling the run.
+#[test]
+fn a_matrix_entry_skips_a_pass_it_cannot_apply_and_continues() {
+    let mut app = epoch_app();
+    app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
+    // First scene has NO captured state → its weather can't be applied.
+    app.scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: "No State".to_string(),
+            ..Default::default()
+        },
+    ));
+    // Second scene HAS a captured state → its weather applies.
+    app.scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: "Has State".to_string(),
+            scene_state: Some(crate::input_macro::SceneState::default()),
+            ..Default::default()
+        },
+    ));
+
+    app.queue_matrix_suite(vec![
+        crate::run_matrix::MatrixEntry {
+            scene_name: "No State".to_string(),
+            weather: "am_clear".to_string(),
+        },
+        crate::run_matrix::MatrixEntry {
+            scene_name: "Has State".to_string(),
+            weather: "am_rain".to_string(),
+        },
+    ]);
+
+    // The first pass was skipped (warn), the second armed the checkpoint gate.
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Warn);
+    assert!(text.contains("skipped"), "{text}");
+    assert!(text.contains("No State"), "{text}");
+    // The second pass is the one stashed, with its own weather.
+    let apply = app
+        .pending_checkpoint_apply
+        .as_ref()
+        .expect("the applicable pass stashes the apply plan");
+    assert_eq!(apply.scene_state.weather, "am_rain");
+    assert!(
+        app.suite_active,
+        "the gate stays armed for the applicable pass"
+    );
+}
+
 /// Cancelling an A/B suite clears its bookkeeping (total + session id) so a
 /// later reference suite doesn't inherit the verdict branch.
 #[test]
@@ -1425,7 +1536,7 @@ fn cancel_suite_clears_the_ab_suite_bookkeeping() {
     app.suite_active = true;
     app.suite_total = 3;
     app.ab_suite_test_id = Some("2026-12-17_140512_build-compare".to_string());
-    app.suite_queue = ["Scene".to_string()].into();
+    app.suite_queue = [SuiteEntry::plain("Scene")].into();
 
     app.cancel_suite();
 
@@ -1443,7 +1554,7 @@ fn fail_suite_if_start_failed_clears_the_ab_suite_bookkeeping() {
     app.suite_active = true;
     app.suite_total = 3;
     app.ab_suite_test_id = Some("2026-12-17_140512_build-compare".to_string());
-    app.suite_queue = ["Scene".to_string()].into();
+    app.suite_queue = [SuiteEntry::plain("Scene")].into();
     // No active_run, no pending_creator_run → the start "failed".
 
     app.fail_suite_if_start_failed();
@@ -1451,6 +1562,47 @@ fn fail_suite_if_start_failed_clears_the_ab_suite_bookkeeping() {
     assert!(!app.suite_active);
     assert_eq!(app.suite_total, 0);
     assert!(app.ab_suite_test_id.is_none());
+    assert!(app.suite_queue.is_empty());
+}
+
+/// Cancelling a matrix suite clears the matrix marker too, so a later suite
+/// isn't mislabeled as a matrix (and reports the wrong completion line).
+#[test]
+fn cancel_suite_clears_the_matrix_marker() {
+    let mut app = epoch_app();
+    app.suite_active = true;
+    app.suite_total = 4;
+    app.suite_is_matrix = true;
+    app.suite_queue = [SuiteEntry::matrix("Scene", "am_rain")].into();
+
+    app.cancel_suite();
+
+    assert!(!app.suite_active);
+    assert!(
+        !app.suite_is_matrix,
+        "the matrix marker is cleared on cancel"
+    );
+    assert!(app.suite_queue.is_empty());
+}
+
+/// A matrix suite whose Start failed is cleared along with its matrix marker —
+/// no matrix completion line is notified for a suite that never ran.
+#[test]
+fn fail_suite_if_start_failed_clears_the_matrix_marker() {
+    let mut app = epoch_app();
+    app.suite_active = true;
+    app.suite_total = 4;
+    app.suite_is_matrix = true;
+    app.suite_queue = [SuiteEntry::matrix("Scene", "am_rain")].into();
+    // No active_run, no pending_creator_run → the start "failed".
+
+    app.fail_suite_if_start_failed();
+
+    assert!(!app.suite_active);
+    assert!(
+        !app.suite_is_matrix,
+        "the matrix marker is cleared on a failed start"
+    );
     assert!(app.suite_queue.is_empty());
 }
 

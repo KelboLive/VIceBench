@@ -24,7 +24,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use super::{ActiveRun, App};
+use super::{ActiveRun, App, SuiteEntry};
 use super::{checkpointed_epoch_app, epoch_app};
 use crate::input_macro::{Macro, SceneState};
 use crate::metrics::Snapshot;
@@ -496,8 +496,8 @@ fn suite_skips_a_scene_deleted_mid_suite() {
     app.selected_scene = None;
     // Queue a deleted name first, then the surviving one.
     app.suite_queue
-        .push_back("Fast Highway Driving".to_string()); // deleted
-    app.suite_queue.push_back("Mayhem".to_string());
+        .push_back(SuiteEntry::plain("Fast Highway Driving")); // deleted
+    app.suite_queue.push_back(SuiteEntry::plain("Mayhem"));
     app.suite_active = true;
     app.advance_suite_if_active();
 
@@ -550,7 +550,7 @@ fn reference_suite_queues_a_renamed_reference_scene_after_the_templates() {
     assert_eq!(app.selected_scene, Some(0));
     assert!(app.checkpoint_confirm_pending);
     let mut expected = std::collections::VecDeque::new();
-    expected.push_back("My Custom Run".to_string());
+    expected.push_back(SuiteEntry::plain("My Custom Run"));
     assert_eq!(app.suite_queue, expected);
 }
 
@@ -583,9 +583,9 @@ fn reference_suite_refuses_when_no_reference_scene_exists() {
 #[test]
 fn cancel_suite_discards_the_queue_and_stops_an_unsaved_run() {
     let mut app = epoch_app();
-    app.suite_queue.push_back("Mayhem".to_string());
+    app.suite_queue.push_back(SuiteEntry::plain("Mayhem"));
     app.suite_queue
-        .push_back("Crowded City Walkthrough".to_string());
+        .push_back(SuiteEntry::plain("Crowded City Walkthrough"));
     app.suite_active = true;
     app.active_run = Some(running_run("Fast Highway Driving", vec![sample(0)]));
     app.checkpoint_confirm_pending = true;

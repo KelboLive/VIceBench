@@ -640,6 +640,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.suiteQueue = [];
         demo.suiteTotal = 0;
         demo.abSuiteTestId = null;
+        demo.suiteIsMatrix = false;
         demo.checkpointPending = false;
         demo.autoApply = null;
         if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
@@ -669,7 +670,48 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteQueue = [0, 2, 3];
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = false;
       demo.suiteActive = true;
+      advanceSuite();
+      return buildState();
+    }
+    case 'queue_matrix_suite': {
+      // Run matrix (Phase 3c): queue the scene across weather × repetitions
+      // (VIrage-style passes). The demo has no companion plugin, so it can't
+      // actually set each pass's weather — it queues the scene N times (like
+      // the A/B suite) and toasts, so the matrix is explorable end to end; the
+      // real backend applies each pass's weather through the checkpoint path.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up - give it a moment, then try the matrix again.',
+        );
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+      }
+      const weathers = Array.isArray(args.weathers) ? (args.weathers as string[]) : [];
+      const repetitions = typeof args.repetitions === 'number' ? args.repetitions : 0;
+      const passes = weathers.length * repetitions;
+      if (passes === 0) {
+        throw new Error('A run matrix needs at least one weather condition and one repetition.');
+      }
+      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
+      const idx = SCENES.findIndex((s) => s.name === sceneName);
+      if (idx === -1) {
+        throw new Error(`Scene "${sceneName}" not found — record it first.`);
+      }
+      demo.suiteQueue = Array.from({ length: passes }, () => idx);
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = true;
+      demo.suiteActive = true;
+      notify(
+        `Run matrix queued — ${passes} passes (${weathers.length} weather × ${repetitions} repetitions). Demo mode can't set weather; the backend applies it per pass.`,
+        'Info',
+      );
       advanceSuite();
       return buildState();
     }
@@ -678,6 +720,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteQueue = [];
       demo.suiteTotal = 0;
       demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = false;
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;
@@ -719,6 +762,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteQueue = Array.from({ length: test.repetitions }, () => 0);
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = test.id;
+      demo.suiteIsMatrix = false;
       demo.suiteActive = true;
       advanceSuite();
       return buildState();

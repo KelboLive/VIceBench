@@ -61,6 +61,7 @@ fn main() {
             commands::cancel_checkpoint,
             commands::stop_benchmark,
             commands::queue_reference_suite,
+            commands::queue_matrix_suite,
             commands::cancel_suite,
             commands::cancel_relaunch,
             commands::set_build_label,

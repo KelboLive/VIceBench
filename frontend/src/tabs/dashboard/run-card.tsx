@@ -57,6 +57,7 @@ export function RunCard({
   onCancelSuite,
   onCancelRelaunch,
   onQueueSuite,
+  onQueueMatrix,
   onRecordScenes,
 }: {
   sceneValue: string;
@@ -98,6 +99,8 @@ export function RunCard({
   onCancelSuite: () => void;
   onCancelRelaunch: () => void;
   onQueueSuite: () => void;
+  /** Queues a run matrix of the selected scene across weather × repetitions. */
+  onQueueMatrix: () => void;
   onRecordScenes: () => void;
 }): ReactElement {
   // Purely presentational disclosure state — the drafts themselves live in
@@ -333,6 +336,17 @@ export function RunCard({
           >
             Run Full Reference Suite ({suite.total} scenes)
           </button>
+          {sceneName !== null && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              title="Runs the selected scene back to back under varied weather (clear vs rain), so one click yields a benchmark matrix of conditions."
+              onClick={onQueueMatrix}
+            >
+              Run Matrix
+            </button>
+          )}
           {missingScenes.length > 0 ? (
             <span className="meta-fine">
               Not recorded yet: {missingScenes.map(t => t.name).join(', ')} — the suite installs the

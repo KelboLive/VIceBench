@@ -31,6 +31,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     cancelSuite: vi.fn(),
     cancelRelaunch: vi.fn(),
     queueReferenceSuite: vi.fn(),
+    queueMatrixSuite: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -383,6 +384,26 @@ describe('Dashboard reference suite', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' }));
     await flush();
     expect(apiMock.queueReferenceSuite).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues a run matrix of the selected scene while idle', async () => {
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 3, current_scene: null },
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise')],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Run Matrix' }));
+    await flush();
+    // The matrix replays the SELECTED scene across the default weather set ×
+    // repetitions; the backend applies each pass's weather through the
+    // checkpoint path.
+    expect(apiMock.queueMatrixSuite).toHaveBeenCalledWith('Downtown Cruise', ['am_clear', 'am_rain'], 2);
+  });
+
+  it('hides the matrix button when no scene is selected', async () => {
+    // The matrix is per-scene, so it only offers when a scene is selected.
+    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null } });
+    expect(screen.queryByRole('button', { name: 'Run Matrix' })).toBeNull();
   });
 
   it('keeps the button enabled when scenes are missing and names them (auto-install path)', async () => {
