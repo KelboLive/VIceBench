@@ -402,6 +402,7 @@ const appConfigShape: AppConfig = {
   output_dir: '',
   scenes_dir: '',
   reference_scenes_dir: '',
+  route_pack_dir: '',
   loop_scene_to_fill_duration: false,
   mid_recording_idle_trim_s: 0,
   hud: hudConfigShape,

@@ -1144,19 +1144,21 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     expect(result).toBeNull();
   });
 
-  it('the nine commands the demo cannot simulate are inert passthroughs, not throws', async () => {
+  it('the ten commands the demo cannot simulate are inert passthroughs, not throws', async () => {
     // refresh_hardware re-probes hardware (the demo's list is static demo
-    // data), install_reference_pack writes scene files (the demo has no
-    // scenes dir), the six dialogs need a native file picker a browser
-    // can't open, and cancel_relaunch escapes a relaunch the demo never
-    // simulates (creator_relaunch is always null, so its banner never shows).
-    // Each is an explicit inert case answering with the snapshot, so the
-    // buttons resolve cleanly in demo mode instead of throwing. Pinned so the
-    // demo can't drop them back to the throwing default and break the buttons.
+    // data), install_reference_pack and install_route_pack write scene/route
+    // files (the demo has no scenes dir), the six dialogs need a native file
+    // picker a browser can't open, and cancel_relaunch escapes a relaunch the
+    // demo never simulates (creator_relaunch is always null, so its banner
+    // never shows). Each is an explicit inert case answering with the
+    // snapshot, so the buttons resolve cleanly in demo mode instead of
+    // throwing. Pinned so the demo can't drop them back to the throwing
+    // default and break the buttons.
     const before = await invoke()('get_state');
     for (const cmd of [
       'refresh_hardware',
       'install_reference_pack',
+      'install_route_pack',
       'import_run_dialog',
       'import_runs_folder_dialog',
       'export_all_csv_dialog',

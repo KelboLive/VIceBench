@@ -50,6 +50,24 @@ pub fn install_reference_pack(app: State<'_, SharedApp>) -> Result<AppState, Str
     install_reference_pack_inner(&app)
 }
 
+/// Copies any bundled route files (see `route-pack/README.md`) into the
+/// user's own scenes folder, alongside whatever they have already recorded —
+/// the same coexistence rule as the reference pack. The file copy is real
+/// I/O, so this uses the same extract-then-unlocked-then-mutate split as
+/// [`install_reference_pack_inner`]: read the pack/scenes dirs under a short
+/// lock, copy the files UNLOCKED, then re-lock via `mutate` to apply the
+/// outcome.
+pub(crate) fn install_route_pack_inner(app: &SharedApp) -> Result<AppState, String> {
+    let (pack_dir, scenes_dir) = extract(app, |a| (a.route_pack_dir(), a.config.scenes_dir_abs()))?;
+    let result = crate::route_pack::install_route_pack(&pack_dir, &scenes_dir);
+    mutate(app, |a| a.apply_route_pack_install(result))
+}
+
+#[tauri::command]
+pub fn install_route_pack(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    install_route_pack_inner(&app)
+}
+
 // ── Native dialogs ──────────────────────────────────────────────────────
 
 /// Picks a folder; returns its path as display text, or `None` if

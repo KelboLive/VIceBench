@@ -34,6 +34,7 @@ pub mod presentmon;
 pub mod process_util;
 pub mod registry_update;
 pub mod repeatability;
+pub mod route_pack;
 pub mod run_record;
 pub mod runner;
 pub mod scene_templates;

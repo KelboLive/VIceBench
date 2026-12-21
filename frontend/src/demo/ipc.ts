@@ -1096,6 +1096,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // scenes directory; the demo has no directory to write into. Inert
       // passthrough so the "Install reference pack" button doesn't break.
       return buildState();
+    case 'install_route_pack':
+      // Installing the route pack writes route files into the scenes
+      // directory; the demo has no directory to write into. Inert passthrough
+      // so the "Install route pack" button doesn't break.
+      return buildState();
     case 'import_run_dialog':
     case 'import_runs_folder_dialog':
     case 'export_all_csv_dialog':

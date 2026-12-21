@@ -79,6 +79,7 @@ export const CONFIG: AppConfig = {
   output_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\benchmark-runs',
   scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\scenes',
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',
+  route_pack_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\route-pack',
   loop_scene_to_fill_duration: true,
   mid_recording_idle_trim_s: 0,
   // Mirrors `HudConfig::default()` in hud_config.rs — the demo overlay starts

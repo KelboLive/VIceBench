@@ -282,6 +282,27 @@ impl App {
         }
     }
 
+    /// Where a bundled route pack would live, if it exists — the same
+    /// exe-relative-first / repo-relative-fallback resolution as
+    /// [`Self::reference_pack_dir`], for the route files in `route-pack/`
+    /// (see `route-pack/README.md`). Falls back to the exe-relative path when
+    /// neither exists, so the install call reports "no pack" rather than
+    /// guessing. Shared by `commands::install_route_pack_inner`.
+    pub fn route_pack_dir(&self) -> PathBuf {
+        let exe_relative = self.config.route_pack_dir_abs();
+        let repo_relative = self
+            .config
+            .active_root()
+            .map(|root| root.join(&self.config.route_pack_dir));
+        if exe_relative.is_dir() {
+            exe_relative
+        } else if let Some(repo_dir) = repo_relative.filter(|d| d.is_dir()) {
+            repo_dir
+        } else {
+            exe_relative
+        }
+    }
+
     /// Applies the outcome of a `scene_templates::install_reference_pack`
     /// call (the file copy itself runs UNLOCKED — see
     /// `commands::install_reference_pack_inner`): refreshes the scene list
@@ -311,6 +332,39 @@ impl App {
             }
             Err(e) => self.notify(
                 format!("Couldn't install the reference scene pack: {e:#}"),
+                MessageKind::Error,
+            ),
+        }
+    }
+
+    /// Applies the outcome of a `route_pack::install_route_pack` call (the file
+    /// copy itself runs UNLOCKED — see `commands::install_route_pack_inner`):
+    /// refreshes the scene list when something was installed, and notifies the
+    /// outcome either way. Mirrors [`Self::apply_reference_pack_install`], but
+    /// the wording is about routes (paths for the closed-loop drive), not
+    /// reference benchmark scenes.
+    pub fn apply_route_pack_install(&mut self, result: anyhow::Result<(usize, Vec<String>)>) {
+        match result {
+            Ok((0, skipped)) if skipped.is_empty() => {
+                self.notify(
+                    "No routes are bundled with this build yet — see route-pack/README.md to add some.",
+                    MessageKind::Info,
+                );
+            }
+            Ok((installed, skipped)) => {
+                self.scenes = input_macro::Macro::list(&self.config.scenes_dir_abs());
+                let msg = if skipped.is_empty() {
+                    format!("Installed {installed} route(s).")
+                } else {
+                    format!(
+                        "Installed {installed} route(s); kept your own version of: {}.",
+                        skipped.join(", ")
+                    )
+                };
+                self.notify(msg, MessageKind::Info);
+            }
+            Err(e) => self.notify(
+                format!("Couldn't install the route pack: {e:#}"),
                 MessageKind::Error,
             ),
         }

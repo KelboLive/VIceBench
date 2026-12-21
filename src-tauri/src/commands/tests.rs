@@ -697,6 +697,147 @@ fn install_reference_pack_releases_the_lock_during_the_file_copy() {
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
+/// The `install_route_pack` command copies bundled route files into the
+/// scenes folder and reports the outcome, mirroring `install_reference_pack`
+/// but for routes (world-space paths for the closed-loop drive). Bundled
+/// routes are NOT stamped `reference` — they stay ordinary scenes the drive
+/// picks up by their waypoints.
+#[test]
+fn install_route_pack_installs_bundled_routes() {
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let pack_dir = tempfile::tempdir().unwrap();
+
+    // A bundled route: waypoints filled, events empty.
+    let waypoints = vec![
+        crate::input_macro::Waypoint {
+            t_ms: 0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        },
+        crate::input_macro::Waypoint {
+            t_ms: 0,
+            x: 10.0,
+            y: 0.0,
+            z: 10.0,
+            heading: 90.0,
+        },
+    ];
+    crate::route_pack::generate_route("Downtown Loop", "Driving (route)", &waypoints)
+        .save(pack_dir.path())
+        .unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        // Absolute, so `route_pack_dir()` resolves straight to it.
+        guard.config.route_pack_dir = pack_dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    let state = install_route_pack_inner(&app).unwrap();
+    assert!(
+        state
+            .message
+            .expect("the install must report")
+            .text
+            .contains("Installed 1 route(s)"),
+        "the install must report how many routes landed"
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    // The installed route keeps its waypoints and carries no events.
+    let scenes = app.lock().unwrap();
+    let (_, route) = &scenes.scenes[0];
+    assert_eq!(route.name, "Downtown Loop");
+    assert_eq!(route.waypoints.len(), 2);
+    assert!(
+        route.events.is_empty(),
+        "a route has no recorded input to replay"
+    );
+    assert!(!route.reference, "a bundled route is not a reference scene");
+}
+
+/// Regression for the `install_route_pack` command path's lock split: the file
+/// copy must run UNLOCKED (extract → unlocked I/O → mutate), the same shape as
+/// `install_reference_pack_inner`. Mirrors the reference pack's lock-release
+/// test: a poller thread tries to acquire the lock while the install runs, and
+/// a padded bundled route widens the read+write window enough for a 1ms-interval
+/// poller to reliably catch it. Pre-fix the lock is held for the whole call
+/// (count stays 0); post-fix it's free during the copy (count >= 1).
+#[test]
+fn install_route_pack_releases_the_lock_during_the_file_copy() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let pack_dir = tempfile::tempdir().unwrap();
+
+    // A route padded with a large `requires_mods` list, so the pack's
+    // `Macro::load` (install read) and `Macro::save` (install write) both take
+    // long enough for the poller to reliably observe the lock free mid-copy.
+    let filler = "0123456789abcdef".repeat(12);
+    let requires_mods: Vec<String> = (0..200_000).map(|_| filler.clone()).collect();
+    let bundled = crate::input_macro::Macro {
+        name: "Bundled Route".to_string(),
+        requires_mods,
+        ..Default::default()
+    };
+    bundled.save(pack_dir.path()).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        guard.config.route_pack_dir = pack_dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if app2.try_lock().is_ok() {
+                count2.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let state = install_route_pack_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    let state = state.unwrap();
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the route pack copy was \
+         in flight — the whole install still runs under one lock hold (the \
+         pre-fix behavior this regression pins)"
+    );
+    assert!(
+        state
+            .message
+            .expect("the install must report")
+            .text
+            .contains("Installed 1 route(s)"),
+        "the install must report how many routes landed"
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
 /// Import goes through the same guard: a picked scene file whose name
 /// sanitizes onto an existing scene's file must be refused instead of
 /// silently replacing that scene. Before the fix the import overwrote it.

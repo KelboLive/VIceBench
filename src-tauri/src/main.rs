@@ -53,6 +53,7 @@ fn main() {
             commands::resolve_weapon_name,
             commands::set_plugin_overlay,
             commands::install_reference_pack,
+            commands::install_route_pack,
             commands::import_scene_dialog,
             commands::request_start_benchmark,
             commands::confirm_checkpoint,
