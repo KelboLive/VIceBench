@@ -165,6 +165,46 @@ export function DetailPanel({
           )}
         </>
       )}
+
+      {detail !== null && detail.metrics.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <div className="meta-fine" style={{ marginBottom: 6 }}>
+            Collected metrics (probe side-channel)
+          </div>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Samples</th>
+                  <th>Min</th>
+                  <th>Avg</th>
+                  <th>Max</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.metrics.map(m => (
+                  <tr key={m.metric}>
+                    <td>
+                      <b>{m.metric}</b>
+                    </td>
+                    <td className="num">{m.sample_count}</td>
+                    <td className="num">{m.min.toFixed(2)}</td>
+                    <td className="num">{m.avg.toFixed(2)}</td>
+                    <td className="num">{m.max.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {detail.metrics_skipped > 0 && (
+            <div className="meta-fine" style={{ marginTop: 6 }}>
+              {detail.metrics_skipped} malformed line{detail.metrics_skipped === 1 ? '' : 's'} skipped
+              across the run's collector files.
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

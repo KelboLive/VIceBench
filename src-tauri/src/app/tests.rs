@@ -2346,6 +2346,18 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             &[wire_snapshot(0), wire_snapshot(1000)],
             &[wire_hitch(45000)],
         ),
+        // Phase 5: a representative collector metric summary so the wire shape
+        // exercises the collected-metrics field (a probe wrote one metric).
+        metrics: vec![crate::collector::MetricSummary {
+            metric: "gpu_temp_c".to_string(),
+            sample_count: 2,
+            min: 61.5,
+            max: 62.0,
+            avg: 61.75,
+            first_ns: 1_734_720_000_000_000,
+            last_ns: 1_734_720_100_000_000,
+        }],
+        metrics_skipped: 0,
     };
 
     let adapters = serde_json::to_value(vec![

@@ -43,6 +43,7 @@ import type {
   HudTileId,
   LaunchOnlyRow,
   MessageKind,
+  MetricSummary,
   OnboardingState,
   OnboardingStep,
   PendingSummary,
@@ -377,11 +378,23 @@ const segmentStatsShape: SegmentStats = {
   stats: statsShape,
 };
 
+const metricSummaryShape: MetricSummary = {
+  metric: 'gpu_temp_c',
+  sample_count: 2,
+  min: 61.5,
+  max: 62,
+  avg: 61.75,
+  first_ns: 1734720000000000,
+  last_ns: 1734720100000000,
+};
+
 const runDetailShape: RunDetail = {
   record: runRecordShape,
   samples: [snapshotShape],
   hitches: [hitchShape],
   segments: [segmentStatsShape],
+  metrics: [metricSummaryShape],
+  metrics_skipped: 0,
 };
 
 const adapterRowShape: AdapterRow = { index: 0, name: '', dedicated_vram_mb: 0 };

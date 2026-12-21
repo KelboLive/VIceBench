@@ -366,6 +366,14 @@ pub struct RunDetail {
     /// segments with per-segment stats, computed on demand from the sample
     /// series. Empty for a run with no samples.
     pub segments: Vec<crate::run_record::SegmentStats>,
+    /// Collected metrics a third-party probe wrote into the run's `metrics/`
+    /// directory (Phase 5 collector contract), summarized per metric name.
+    /// Empty when no probe wrote anything.
+    pub metrics: Vec<crate::collector::MetricSummary>,
+    /// How many collector lines were skipped (malformed JSON, empty metric,
+    /// non-finite value) across all of the run's `*.jsonl` files. Surfaced so
+    /// a probe author can tell their file had bad lines.
+    pub metrics_skipped: usize,
 }
 
 #[derive(Clone, Serialize)]

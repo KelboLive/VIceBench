@@ -82,6 +82,12 @@ pub struct ActiveRun {
     /// until the first background sample lands; stamped onto the [`RunRecord`]
     /// at stop together with the derived `contaminated` flag.
     pub background_stats: Option<BackgroundStats>,
+    /// The collector staging metrics directory for this run (Phase 5): a
+    /// third-party probe writes `metrics/*.jsonl` here while the run is in
+    /// flight, because the final run folder doesn't exist until save. `None`
+    /// when the staging dir couldn't be created (the run proceeds without
+    /// collector support). Merged into the run folder's `metrics/` at save.
+    pub collector_staging: Option<PathBuf>,
     pub started_at: Instant,
     pub target_duration: Duration,
     pub samples: Vec<Snapshot>,
@@ -108,6 +114,7 @@ impl ActiveRun {
             effective_settings: None,
             ran_with_creator_settings: false,
             background_stats: None,
+            collector_staging: None,
             started_at: Instant::now(),
             target_duration: Duration::from_secs(120),
             samples,
@@ -231,6 +238,9 @@ pub struct PendingRunSave {
     launcher_root: Option<PathBuf>,
     probe_exe: Option<PathBuf>,
     build_label: Option<String>,
+    /// The collector staging metrics directory (Phase 5), merged into the run
+    /// folder's `metrics/` at save. `None` when the run had no staging dir.
+    collector_staging: Option<PathBuf>,
     store: RunStore,
 }
 
@@ -274,6 +284,14 @@ impl PendingRunSave {
             .store
             .save(&self.record, &self.samples, &self.hitches)
             .map_err(|e| format!("{e:#}"));
+        // Phase 5: merge the collector staging metrics into the run folder's
+        // `metrics/` subdirectory, now that the run folder exists. Best-effort:
+        // a failed merge doesn't fail the run save (the run's own CSVs + run.json
+        // are already committed); the collector output is supplementary.
+        if let Some((run_dir, staging)) = result.as_ref().ok().zip(self.collector_staging.as_ref())
+        {
+            let _ = crate::collector::merge_staging_metrics(staging, run_dir);
+        }
         (self.record, result)
     }
 }

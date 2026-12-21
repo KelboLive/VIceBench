@@ -255,6 +255,7 @@ impl App {
             effective_settings,
             ran_with_creator_settings: creator.is_some(),
             background_stats: None,
+            collector_staging: self.create_collector_staging(),
             started_at: Instant::now(),
             target_duration,
             samples: Vec::new(),

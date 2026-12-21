@@ -5,6 +5,30 @@
 use super::*;
 
 impl App {
+    /// Phase 5: create the collector staging metrics directory for a run that
+    /// is about to start. A third-party probe writes `metrics/*.jsonl` here
+    /// while the run is in flight, because the final run folder doesn't exist
+    /// until save. Best-effort: a failure to create it means the run proceeds
+    /// without collector support (a warning, not a failed start), so the
+    /// benchmark itself is never blocked by the collector side-channel.
+    pub(crate) fn create_collector_staging(&mut self) -> Option<PathBuf> {
+        let temp_key = format!(
+            "{}_staging",
+            chrono::Local::now().format("%Y-%m-%d_%H%M%S%.f")
+        );
+        let dir = crate::collector::staging_metrics_dir(&self.config.output_dir_abs(), &temp_key);
+        match std::fs::create_dir_all(&dir) {
+            Ok(()) => Some(dir),
+            Err(e) => {
+                self.notify(
+                    format!("Could not create the collector metrics directory: {e}"),
+                    MessageKind::Warn,
+                );
+                None
+            }
+        }
+    }
+
     pub fn start_benchmark(&mut self) {
         let Some((_, scene)) = self.selected_scene.and_then(|i| self.scenes.get(i)) else {
             self.notify(
@@ -234,6 +258,10 @@ impl App {
             }
             None => None,
         };
+        // Phase 5: create the collector staging metrics directory so a
+        // third-party probe has a known place to write `metrics/*.jsonl` while
+        // the run is in flight (the final run folder doesn't exist until save).
+        let collector_staging = self.create_collector_staging();
         self.active_run = Some(ActiveRun {
             scene_name: scene.name.clone(),
             scene_starting_checkpoint: scene.starting_checkpoint.clone(),
@@ -244,6 +272,7 @@ impl App {
             effective_settings,
             ran_with_creator_settings: false,
             background_stats: None,
+            collector_staging,
             started_at: Instant::now(),
             target_duration,
             samples: Vec::new(),
@@ -459,6 +488,7 @@ impl App {
             probe_exe: self.monitor.exe_path(),
             build_label: (!self.build_label.trim().is_empty())
                 .then(|| self.build_label.trim().to_string()),
+            collector_staging: run.collector_staging,
             store: self.run_store.clone(),
         })
     }

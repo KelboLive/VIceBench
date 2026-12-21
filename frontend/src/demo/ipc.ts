@@ -307,9 +307,17 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         samples: entry.samples,
         hitches: entry.hitches,
         segments: computeSegments(entry.samples, entry.hitches),
+        // Phase 5: the demo doesn't simulate a third-party probe writing
+        // collector metrics, so a demo run has no collected metrics.
+        metrics: [],
+        metrics_skipped: 0,
       };
       return detail;
     }
+    case 'collector_staging_dir':
+      // Phase 5: the demo has no active run writing collector metrics, so the
+      // staging dir is null (mirrors the real backend with no run in flight).
+      return null;
 
     // ── Onboarding ─────────────────────────────────────────────────────
     case 'dismiss_onboarding':

@@ -536,6 +536,15 @@ impl RunStore {
             .context("parsing hitches.csv")
     }
 
+    /// The run's collector metrics directory (`<run-folder>/metrics/`), where a
+    /// third-party probe's `*.jsonl` output lands (Phase 5 collector contract).
+    /// Validated through [`Self::run_dir`] like every other path accessor, so a
+    /// crafted id can't escape the store root. The directory may not exist yet
+    /// (no probe wrote anything) — callers treat a missing dir as "no metrics".
+    pub fn metrics_dir(&self, id: &str) -> Result<PathBuf> {
+        Ok(self.run_dir(id)?.join("metrics"))
+    }
+
     pub fn delete(&self, id: &str) -> Result<()> {
         std::fs::remove_dir_all(self.run_dir(id)?).context("deleting run folder")
     }

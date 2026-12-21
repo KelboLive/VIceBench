@@ -540,17 +540,45 @@ pub(crate) fn get_run_detail_inner(app: &SharedApp, id: String) -> Result<RunDet
     // and compute per-segment stats. Pure computation over already-loaded
     // data, so it stays in the unlocked phase.
     let segments = crate::run_record::compute_segments(&samples, &hitches);
+    // Phase 5: read the collector metrics a probe wrote into the run's
+    // `metrics/` directory, summarized per metric name. Best-effort: a missing
+    // or unreadable dir yields no metrics (the probe never wrote anything).
+    let (collector_files, metrics_skipped) = match store.metrics_dir(&id) {
+        Ok(dir) => crate::collector::read_collector_dir(&dir),
+        Err(_) => (Vec::new(), 0),
+    };
+    let metrics = collector_files
+        .iter()
+        .filter_map(crate::collector::summarize)
+        .collect();
     Ok(RunDetail {
         record,
         samples,
         hitches,
         segments,
+        metrics,
+        metrics_skipped,
     })
 }
 
 #[tauri::command]
 pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail, String> {
     get_run_detail_inner(&app, id)
+}
+
+/// The collector staging metrics directory for the active run (Phase 5): the
+/// path a third-party probe writes `metrics/*.jsonl` into while the run is in
+/// flight, because the final run folder doesn't exist until save. `None` when
+/// no run is active (or its staging dir couldn't be created). A probe polls
+/// this to find where to write; the dir is merged into the run folder at save.
+#[tauri::command]
+pub fn collector_staging_dir(app: State<'_, SharedApp>) -> Result<Option<String>, String> {
+    let guard = crate::commands::lock_app(&app);
+    Ok(guard
+        .active_run
+        .as_ref()
+        .and_then(|run| run.collector_staging.as_ref())
+        .map(|p| p.to_string_lossy().into_owned()))
 }
 
 // ── History dialogs (combined: pick + act + notify) ─────────────────────

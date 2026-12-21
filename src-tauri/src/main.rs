@@ -71,6 +71,7 @@ fn main() {
             commands::hud_closed,
             commands::delete_run,
             commands::get_run_detail,
+            commands::collector_staging_dir,
             commands::import_run_dialog,
             commands::import_runs_folder_dialog,
             commands::export_all_csv_dialog,

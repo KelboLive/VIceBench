@@ -60,9 +60,9 @@ settings_ini, presentmon, app, input_macro, run_record, ab_test, error_log,
 registry_update, launch, settings_apply, the weapon catalog, regression watch
 and repeatability, the contract check, the startup game scan, the Kerosene
 installer, the layer registry, checkpoint resolution, the route compiler and
-drive, the route pack, the run matrix, and the vendored settings registries —
-and `cargo test` from `src-tauri/` runs them (currently 594 unit tests, plus 2
-ignored and a 3-test end-to-end rehearsal). What they can't cover is the
+drive, the route pack, the run matrix, the collector contract, and the vendored
+settings registries — and `cargo test` from `src-tauri/` runs them (currently
+601 unit tests, plus 2 ignored and a 3-test end-to-end rehearsal). What they can't cover is the
 hardware-in-the-loop side: this is a
 Windows app that talks to real hardware and a real game process, which
 doesn't lend itself to unit tests. A PR that touches benchmark capture, the

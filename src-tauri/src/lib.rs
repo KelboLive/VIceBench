@@ -17,6 +17,7 @@ pub mod app_config;
 pub mod background_load;
 pub mod build_identity;
 pub mod checkpoint;
+pub mod collector;
 pub mod commands;
 pub mod config_snapshot;
 pub mod contract_check;

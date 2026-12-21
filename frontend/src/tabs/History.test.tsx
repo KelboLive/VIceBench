@@ -298,7 +298,14 @@ describe('History — contamination surfacing', () => {
         sample_count: 30,
       },
     });
-    apiMock.getRunDetail.mockResolvedValue({ record, samples: [], hitches: [], segments: [] });
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
     await renderHistory({ history: [record] });
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
@@ -333,7 +340,14 @@ describe('History — per-pass measurement windows', () => {
         hitch_count: i, hitch_total_extra_ms: i * 5, worst_hitch_ms: 80,
       },
     }));
-    apiMock.getRunDetail.mockResolvedValue({ record, samples: [oneSample], hitches: [], segments });
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [oneSample],
+      hitches: [],
+      segments,
+      metrics: [],
+      metrics_skipped: 0,
+    });
     await renderHistory({ history: [record] });
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
@@ -350,13 +364,103 @@ describe('History — per-pass measurement windows', () => {
 
   it('the segment table is absent for a run with no segments', async () => {
     const record = runRecord();
-    apiMock.getRunDetail.mockResolvedValue({ record, samples: [oneSample], hitches: [], segments: [] });
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [oneSample],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
     await renderHistory({ history: [record] });
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
     await flush();
 
     expect(screen.queryByText('Pass')).toBeNull();
+  });
+});
+
+describe('History — collected metrics (probe side-channel)', () => {
+  const oneSample = {
+    t_ms: 0, fps: 60, frame_ms: 16.6, cpu_process_percent: 25, cpu_system_percent: 12,
+    ram_process_mb: 2048, ram_system_used_mb: 16384, vram_used_mb: 4096, vram_valid: true,
+  };
+
+  it('the detail panel shows a collected metric a probe wrote', async () => {
+    const record = runRecord();
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [oneSample],
+      hitches: [],
+      segments: [],
+      metrics: [
+        {
+          metric: 'gpu_temp_c',
+          sample_count: 2,
+          min: 61.5,
+          max: 62,
+          avg: 61.75,
+          first_ns: 1734720000000000,
+          last_ns: 1734720100000000,
+        },
+      ],
+      metrics_skipped: 0,
+    });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+
+    expect(screen.getByText(/Collected metrics/)).toBeTruthy();
+    expect(screen.getByText('gpu_temp_c')).toBeTruthy();
+    expect(screen.getByText('61.75')).toBeTruthy();
+  });
+
+  it('the metrics section is absent for a run with no collected metrics', async () => {
+    const record = runRecord();
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [oneSample],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+
+    expect(screen.queryByText(/Collected metrics/)).toBeNull();
+  });
+
+  it('the metrics section surfaces the skipped-line count', async () => {
+    const record = runRecord();
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [oneSample],
+      hitches: [],
+      segments: [],
+      metrics: [
+        {
+          metric: 'gpu_temp_c',
+          sample_count: 1,
+          min: 61,
+          max: 61,
+          avg: 61,
+          first_ns: 1734720000000000,
+          last_ns: 1734720000000000,
+        },
+      ],
+      metrics_skipped: 3,
+    });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+
+    expect(screen.getByText(/3 malformed lines skipped/)).toBeTruthy();
   });
 });
 

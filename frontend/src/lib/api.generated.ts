@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 74 #[tauri::command]s in
+ * Scraped from the 75 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -325,6 +325,16 @@ export interface LaunchOnlyRow {
   env: string | null;
 }
 
+export interface MetricSummary {
+  metric: string;
+  sample_count: number;
+  min: number;
+  max: number;
+  avg: number;
+  first_ns: number;
+  last_ns: number;
+}
+
 export interface OnboardingState {
   steps: OnboardingStep[];
   next_tab: string | null;
@@ -416,6 +426,8 @@ export interface RunDetail {
   samples: Snapshot[];
   hitches: Hitch[];
   segments: SegmentStats[];
+  metrics: MetricSummary[];
+  metrics_skipped: number;
 }
 
 export interface RunRecord {
@@ -620,6 +632,7 @@ export const api = {
   setBenchmarkDuration: (seconds: number) => invoke<AppState>('set_benchmark_duration', { seconds }),
   deleteRun: (id: string) => invoke<AppState>('delete_run', { id }),
   getRunDetail: (id: string) => invoke<RunDetail>('get_run_detail', { id }),
+  collectorStagingDir: () => invoke<string | null>('collector_staging_dir'),
   importRunDialog: () => invoke<AppState>('import_run_dialog'),
   importRunsFolderDialog: () => invoke<AppState>('import_runs_folder_dialog'),
   exportAllCsvDialog: () => invoke<AppState>('export_all_csv_dialog'),

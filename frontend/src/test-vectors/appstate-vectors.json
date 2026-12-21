@@ -1245,6 +1245,18 @@
             "t_ms": 45000
           }
         ],
+        "metrics": [
+          {
+            "avg": 61.75,
+            "first_ns": 1734720000000000,
+            "last_ns": 1734720100000000,
+            "max": 62.0,
+            "metric": "gpu_temp_c",
+            "min": 61.5,
+            "sample_count": 2
+          }
+        ],
+        "metrics_skipped": 0,
         "record": {
           "ab_test_id": "2026-12-17_140512_build-compare",
           "arm_id": "build-b",
