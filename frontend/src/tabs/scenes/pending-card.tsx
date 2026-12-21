@@ -458,7 +458,7 @@ export function PendingCard(props: {
                   className="row"
                   style={{ gap: 8, cursor: 'pointer' }}
                   title={
-                    'Set by hand — there\'s no way to read this back from \'coming soon\', so "Capture" can\'t fill it in for you.'
+                    'Set by hand — there\'s no way to read this back from the game, so "Capture" can\'t fill it in for you.'
                   }
                 >
                   <input

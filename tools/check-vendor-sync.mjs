@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SOURCES, lines, headerBlock, diffLines, buildHunks, fetchUpstream, applyCopyScrub, escapeRegExp, findModuleStripStart, textOffsetAt } from './vendor-sources.mjs';
+import { SOURCES, lines, headerBlock, diffLines, buildHunks, fetchUpstream, escapeRegExp, findModuleStripStart, textOffsetAt } from './vendor-sources.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -49,11 +49,6 @@ It also tolerates the known deviation that sync-vendor.mjs re-injects
 \`#![allow(clippy::unwrap_used)]\` into the vendored test modules that call
 \`.unwrap()\` (upstream carries no such allow): that line is stripped from the
 local body before the diff, so it never counts as drift.
-
-It also applies the copy-scrub deviation (commit 4fe4372: user-facing strings
-say "'coming soon" instead of "the game") to the upstream body before the diff,
-so the scrub in the local copy never counts as drift — the same scrub
-sync-vendor.mjs re-applies when it writes.
 
 It also applies the known-deviation module strip that sync-vendor.mjs performs
 for larp_settings_registry (the vendored copy drops the upstream \`locale_tests\`
@@ -225,10 +220,7 @@ async function checkOne(name, cfg, opts) {
         `${cfgIdx + 1} to EOF before diffing (sync-vendor.mjs drops it; the vendored copy omits it)`,
     );
   }
-  // Apply the copy-scrub deviation (commit 4fe4372) to the upstream body so
-  // the "'coming soon" scrub in the local copy never counts as drift — the
-  // same scrub sync-vendor.mjs re-applies when it writes.
-  const upBody = lines(applyCopyScrub(upBodyLines.join('\n')));
+  const upBody = lines(upBodyLines.join('\n'));
   const ops = diffLines(localBody, upBody);
   const { hunks, added, removed } = buildHunks(ops, localBody, upBody, 3);
 

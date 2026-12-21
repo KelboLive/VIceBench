@@ -17,7 +17,7 @@ impl App {
             .config
             .active_runner()
             .map(|r| r.display_name())
-            .unwrap_or("'coming soon'");
+            .unwrap_or("the game");
         vec![
             OnboardingStep {
                 // Done once the bounded scan has located the game exe on disk

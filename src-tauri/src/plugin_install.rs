@@ -490,7 +490,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
     })
     .map_err(|e| {
         format!(
-            "Couldn't install {asset} into {}: {e:#} - if 'coming soon' is running, close it first so the file isn't locked.",
+            "Couldn't install {asset} into {}: {e:#} - if the game is running, close it first so the file isn't locked.",
             asi_path.display()
         )
     })?;
@@ -503,7 +503,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
     let outcome = match plugin {
         CompanionPlugin::Natives => InstallOutcome {
             message: format!(
-                "Installed ViceBenchNatives.asi into {}{from}. Restart 'coming soon' to load it.",
+                "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
                 mods_dir.display()
             ),
             vicehook_plugin_dir: Some(mods_dir.to_path_buf()),
@@ -514,7 +514,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
             // missing so the person knows why nothing happened in-game yet.
             let kerosene_missing = !mods_dir.join("Kerosene.asi").is_file();
             let mut message = format!(
-                "Installed ViceBenchControl.asi into {}{from}. Restart 'coming soon' to load it.",
+                "Installed ViceBenchControl.asi into {}{from}. Restart the game to load it.",
                 mods_dir.display()
             );
             if kerosene_missing {

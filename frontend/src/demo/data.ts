@@ -462,7 +462,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_peak_brightness',
     label: 'HDR peak brightness',
-    about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. 'coming soon's default is 1000.",
+    about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. the game's default is 1000.",
     page: 'picture',
     choices: HDR_PEAK_CHOICES,
     when: { kind: 'now', reason: null },
@@ -471,7 +471,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_brightness',
     label: 'HDR brightness',
-    about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. 'coming soon's default is 50.",
+    about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. the game's default is 50.",
     page: 'picture',
     choices: HDR_LEVEL_CHOICES,
     when: { kind: 'now', reason: null },
@@ -480,7 +480,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_paper_white',
     label: 'HDR HUD brightness',
-    about: "Brightness of the HUD, 'coming soon's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+    about: "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
     page: 'picture',
     choices: HDR_PAPER_WHITE_CHOICES,
     when: { kind: 'now', reason: null },
@@ -501,7 +501,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'upscaler',
     label: 'Upscaler',
-    about: "Game Default (TAAU) uses 'coming soon's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
+    about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
     page: 'picture',
     choices: [
       { text: 'off', value: 0 }, { text: 'dlss', value: 1 },

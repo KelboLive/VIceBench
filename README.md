@@ -55,14 +55,14 @@ anywhere.
 *App settings — daily-use cards: hardware, runner, paths, contract check, companion plugins (with one-click Kerosene install), run defaults, and the HUD overlay; frame-timing tuning collapses under Advanced.*
 
 ![HUD](assets/screenshots/hud.png)
-*The live HUD — a hero FPS headline over the rolling frametime graph, always-on-top, so you never alt-tab out of 'coming soon' mid-run.*
+*The live HUD — a hero FPS headline over the rolling frametime graph, always-on-top, so you never alt-tab out of the game mid-run.*
 
 Every screenshot above was captured with the app's built-in demo mode: run
 the frontend dev server (`npm run dev` in `frontend/`) and open
 `http://localhost:5173/?demo=1` — the whole UI then runs against a
 self-contained fake backend (no game, no Rust process, reproducible seeded
 data), so you can preview it, take your own screenshots, or UI-test it
-without launching 'coming soon'.
+without launching the game.
 
 ## Why a scripted replay instead of "just play and watch the numbers"
 
@@ -95,7 +95,7 @@ GPU, driver, settings) varies.
 - Record a scene by playing it once; every key press, mouse move and click is captured
   with its timing and replayed exactly the same way later.
 - A global hotkey starts/stops recording without needing this window focused, so you can
-  record from inside 'coming soon'.
+  record from inside the game.
 - Mid-recording idle trimming: collapse a long pause with no new input (e.g. time spent
   navigating a trainer's menu) out of the recording, without touching genuine quiet
   stretches of driving.
@@ -118,7 +118,7 @@ GPU, driver, settings) varies.
   resolved against a verified catalog (Kerosene's own list, every row carrying its
   in-game item-catalog hash), so the checkpoint arms the exact weapon you named —
   all 130 weapons resolve, no capture fallback needed.
-- God mode is a plain checkbox (it can't be read back from 'coming soon', so it can only ever
+- God mode is a plain checkbox (it can't be read back from the game, so it can only ever
   be set, never captured).
 - Works without either plugin too — stage a scene by hand via your trainer's own menu
   during recording instead, and it's just more recorded input.
@@ -126,7 +126,7 @@ GPU, driver, settings) varies.
 **Benchmarking**
 - CPU, GPU VRAM, system memory, frame time and stutter capture via system/DXGI
   probes, with optional PresentMon for per-present frame time. CPU and RAM come from
-  sysinfo, VRAM from DXGI, and frame time from 'coming soon's own window caption by
+  sysinfo, VRAM from DXGI, and frame time from the game's own window caption by
   default — point VIceBench at Intel's PresentMon if you want true per-present times.
 - **Auto-detection fills in the boring parts**: the largest-VRAM graphics adapter is
   picked automatically when you have more than one (App settings → Runner), the driver
@@ -138,7 +138,7 @@ GPU, driver, settings) varies.
 - Configurable hitch detection (a floor in ms, and a multiplier over a rolling median).
 - A live, small, always-on-top HUD window led by a **hero FPS headline over a rolling
   frametime bar graph** — stutters flagged in warn-orange — so you don't have to alt-tab
-  out of 'coming soon' to check progress. It's customizable from App settings: pick the
+  out of the game to check progress. It's customizable from App settings: pick the
   screen corner, opacity, scale, and which tiles show — and their order. A configurable
   global hotkey shows or hides it from anywhere; the press is swallowed, so it never lands
   in a scene recording.
@@ -244,11 +244,11 @@ GPU, driver, settings) varies.
 VIceBench works fully without either of these — they only add the automatic
 "capture starting state, reapply it on every later run" feature described above. Both
 talk to VIceBench over a small JSON file-based protocol; neither is a Cargo dependency of
-the Rust app, and both are built completely separately (they compile into 'coming soon'
+the Rust app, and both are built completely separately (they compile into the game
 process, VIceBench doesn't).
 
 - **[`vicehook-plugin/`](vicehook-plugin/)** — `ViceBenchNatives`, a standalone
-  [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. Calls 'coming soon's own script
+  [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. Calls the game's own script
   natives directly by hash id (the same mechanism Script Hook V uses for GTA V) — no
   memory offsets, no dependency on Kerosene. Handles teleport, weather, wanted level,
   reading/re-equipping the currently-held weapon, and god mode.
@@ -330,7 +330,7 @@ Engineering docs:
 and `src-tauri/src/vendor/larp_settings_registry.rs` are manually-synced, point-in-time copies of
 VODKA's, larp-more-better's and LARPCity's own `crates/larp-game/src/settings.rs` — the registry of
 every settings.ini option each layer understands, including internal detail about exactly where each
-setting lives in 'coming soon's own settings memory block. They're included so the settings.ini editor keeps
+setting lives in the game's own settings memory block. They're included so the settings.ini editor keeps
 working with zero build dependency on any layer's engine tree, at the cost of needing a manual re-copy
 if that layer's own registry changes. See each file's own header before relying on it being current; to
 check whether an upstream registry has drifted since the copy, run

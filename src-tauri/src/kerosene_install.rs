@@ -148,7 +148,7 @@ pub fn install(mods_dir: &Path) -> Result<KeroseneInstallOutcome, String> {
 
     Ok(KeroseneInstallOutcome {
         message: format!(
-            "Installed Kerosene {KEROSENE_TAG} into {} (and {} beside the executable). Restart 'coming soon' and press F4 to open the menu.",
+            "Installed Kerosene {KEROSENE_TAG} into {} (and {} beside the executable). Restart the game and press F4 to open the menu.",
             mods_dir.display(),
             dll_dir.join(KEROSENE_DLL).display()
         ),

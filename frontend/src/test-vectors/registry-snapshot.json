@@ -689,7 +689,7 @@
           "label": "NVAPI CPU-Visible VRAM (CVV)"
         },
         {
-          "about": "Tone mapping and grading before the HUD in HDR (native RenoDX-style HDR). RenoDRT is the reference; RenoDX: clshortfuse's own RenoDRT and grading (its shader library, with the four RenoDX rows below); Game keeps 'coming soon's own curve with the grading below; Off leaves 'coming soon's picture untouched. Taken now; whether it runs at all is decided at the start (HDR on).",
+          "about": "Tone mapping and grading before the HUD in HDR (native RenoDX-style HDR). RenoDRT is the reference; RenoDX: clshortfuse's own RenoDRT and grading (its shader library, with the four RenoDX rows below); Game keeps the game's own curve with the grading below; Off leaves the game's picture untouched. Taken now; whether it runs at all is decided at the start (HDR on).",
           "key": "hdr_tonemap",
           "label": "HDR tone mapper"
         },
@@ -704,7 +704,7 @@
           "label": "HDR scene paper white"
         },
         {
-          "about": "Controls HDR vignette strength for the current picture. 1 keeps 'coming soon's strength and 0 removes it.",
+          "about": "Controls HDR vignette strength for the current picture. 1 keeps the game's strength and 0 removes it.",
           "key": "hdr_vignette",
           "label": "HDR vignette"
         },
@@ -749,12 +749,12 @@
           "label": "HDR blowout"
         },
         {
-          "about": "Keeps hues as 'coming soon' graded them through the curve (1 the default: 'coming soon's; 0.5 reference).",
+          "about": "Keeps hues as the game graded them through the curve (1 the default: the game's; 0.5 reference).",
           "key": "hdr_hue_correction",
           "label": "HDR hue correction"
         },
         {
-          "about": "How much of 'coming soon's own colour grade (LUT) is kept (1 all).",
+          "about": "How much of the game's own colour grade (LUT) is kept (1 all).",
           "key": "hdr_grade_strength",
           "label": "HDR colour grade"
         },
@@ -764,7 +764,7 @@
           "label": "HDR white clip (RenoDX)"
         },
         {
-          "about": "With the RenoDX tone mapper: 'coming soon' was graded on sRGB screens that show gamma 2.2; 2.2 deepens the shadows as such a screen showed them (RenoDX's default for its games), none leaves them as computed.",
+          "about": "With the RenoDX tone mapper: the game was graded on sRGB screens that show gamma 2.2; 2.2 deepens the shadows as such a screen showed them (RenoDX's default for its games), none leaves them as computed.",
           "key": "hdr_gamma_correction",
           "label": "HDR gamma correction (RenoDX)"
         },
@@ -779,7 +779,7 @@
           "label": "HDR per-channel tone mapping (RenoDX)"
         },
         {
-          "about": "With the RenoDX tone mapper: how much colour it brings back into highlights 'coming soon's grade blew out to white (0 by default, neutral; RenoDX's own 0.2).",
+          "about": "With the RenoDX tone mapper: how much colour it brings back into highlights the game's grade blew out to white (0 by default, neutral; RenoDX's own 0.2).",
           "key": "hdr_blowout_restoration",
           "label": "HDR blowout restoration (RenoDX)"
         },
@@ -794,7 +794,7 @@
           "label": "HDR grade hue correction (RenoDX)"
         },
         {
-          "about": "With the RenoDX tone mappers: 'coming soon's SDR grade carried into HDR by RenoDX's UpgradeToneMap (on), or the older path (off).",
+          "about": "With the RenoDX tone mappers: the game's SDR grade carried into HDR by RenoDX's UpgradeToneMap (on), or the older path (off).",
           "key": "hdr_renodx_upgrade",
           "label": "HDR grade upgrade (RenoDX)"
         },
@@ -1264,22 +1264,22 @@
           "label": "HDR10"
         },
         {
-          "about": "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. 'coming soon's default is 1000.",
+          "about": "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. the game's default is 1000.",
           "key": "hdr_peak_brightness",
           "label": "HDR peak brightness"
         },
         {
-          "about": "How dark the shadows get in HDR. Lower gives deeper blacks. 'coming soon's default is 50.",
+          "about": "How dark the shadows get in HDR. Lower gives deeper blacks. the game's default is 50.",
           "key": "hdr_black_level",
           "label": "HDR black level"
         },
         {
-          "about": "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. 'coming soon's default is 50.",
+          "about": "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. the game's default is 50.",
           "key": "hdr_brightness",
           "label": "HDR brightness"
         },
         {
-          "about": "Brightness of the HUD, 'coming soon's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+          "about": "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
           "key": "hdr_paper_white",
           "label": "HDR HUD brightness"
         },
@@ -1289,7 +1289,7 @@
           "label": "Frame-rate cap"
         },
         {
-          "about": "Game Default (TAAU) uses 'coming soon's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
+          "about": "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
           "key": "upscaler",
           "label": "Upscaler"
         },

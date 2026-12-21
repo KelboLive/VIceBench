@@ -97,7 +97,7 @@ impl App {
 
         // No relaunch: run against the layer in effect, as before.
         if !self.monitor.is_attached() {
-            let layer = active.map(|r| r.display_name()).unwrap_or("'coming soon'");
+            let layer = active.map(|r| r.display_name()).unwrap_or("the game");
             self.notify(
                 format!(
                     "No process named \"{}\" found yet. Launch {} first.",

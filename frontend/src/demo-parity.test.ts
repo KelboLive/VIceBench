@@ -590,7 +590,7 @@ describe('demo handler guards — scenes & recording (commands.rs parity)', () =
 
     const stopped = await invoke()('stop_recording');
     expect(stopped.message?.text).toBe(
-      "No input was captured — make sure 'coming soon' (or any window) had focus while recording.",
+      'No input was captured — make sure the game (or any window) had focus while recording.',
     );
     expect(stopped.message?.kind).toBe('Warn');
     expect(stopped.recording.active).toBe(false);

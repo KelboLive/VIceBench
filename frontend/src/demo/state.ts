@@ -234,7 +234,7 @@ function camWaypointHotkeyLabel(): string | null {
 
 export function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
-  const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+  const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
   const steps = [
     { label: `Point VIceBench at your ${layer} folder`, done: activeRoot() !== null, tab: 'app' },
     {

@@ -139,7 +139,7 @@ describe('Dashboard metabar', () => {
   it('reads "Not Selected" and warns when no layer folder is detected', async () => {
     await renderDashboard();
     expect(screen.getByText('Scene: Not Selected')).toBeInTheDocument();
-    expect(screen.getByText("No 'coming soon' folder")).toBeInTheDocument();
+    expect(screen.getByText('No the game folder')).toBeInTheDocument();
   });
 
   it('tones the frame-source hero by source kind', async () => {

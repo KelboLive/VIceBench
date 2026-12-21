@@ -10,9 +10,9 @@ import type { HudTileId, Runner } from '../../lib/api';
 export const HUD_TILE_META: Record<HudTileId, { label: string; about: string }> = {
   Fps: { label: 'FPS', about: 'The big FPS headline above the frametime graph.' },
   Frame: { label: 'Frame time', about: 'Average frame time in milliseconds.' },
-  Cpu: { label: 'CPU', about: "CPU use of 'coming soon'." },
+  Cpu: { label: 'CPU', about: 'CPU use of the game.' },
   Vram: { label: 'VRAM', about: 'Video memory used by the selected GPU.' },
-  Ram: { label: 'RAM', about: "Memory used by 'coming soon'." },
+  Ram: { label: 'RAM', about: 'Memory used by the game.' },
   Hitches: { label: 'Hitches', about: 'Hitches detected so far in the run.' },
 };
 

@@ -1020,9 +1020,6 @@ pub async fn check_registry_update(
                 crate::registry_update::RegistryDiff,
             )> {
                 let (source_url, text) = crate::registry_update::fetch_upstream(runner)?;
-                // The copy scrub runs before parsing, so diffs never show the
-                // scrub as drift (the vendored files already carry scrubbed text).
-                let text = crate::registry_update::scrub_copy(&text);
                 let upstream = crate::registry_update::parse_settings(&text)?;
                 let vendored = crate::registry_update::baseline_registry(runner)?;
                 let diff = crate::registry_update::diff_registries(&vendored, &upstream);
