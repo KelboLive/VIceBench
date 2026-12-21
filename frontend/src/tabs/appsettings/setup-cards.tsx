@@ -328,7 +328,7 @@ export function ContractCard(props: {
             <span className="about">
               {report.runner === null
                 ? 'No layer in effect yet.'
-                : `Layer in effect: ${RUNNER_NAMES[report.runner]}`}
+                : `Layer in effect: ${RUNNER_NAMES[report.runner] ?? report.runner}`}
               {report.root !== null ? ` — ${report.root}` : ''}
             </span>
           </div>

@@ -958,10 +958,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       if (runActive() || demo.playing) {
         throw new Error('A benchmark or replay is running — change the runner once it finishes.');
       }
-      const runner =
-        args.runner === 'vodka' || args.runner === 'larpmorebetter' || args.runner === 'larpcity'
-          ? (args.runner as Runner)
-          : null;
+      // `Runner` is an open id (no closed set to switch on), so this checks
+      // against the demo's own known options rather than a hardcoded list —
+      // same rejection the real backend's `LayerId` deserialization gives
+      // an id outside its `LAYERS` registry.
+      const runner = RUNNER_INFO.options.some((o) => o.id === args.runner) ? (args.runner as Runner) : null;
       CONFIG.runner = runner;
       RUNNER_INFO.pick = runner ?? 'vodka';
       RUNNER_INFO.auto = runner ?? 'vodka';

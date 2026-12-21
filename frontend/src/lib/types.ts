@@ -45,11 +45,16 @@ export interface SceneState {
 /** Where the frame-time numbers are coming from. Mirrors `metrics::FrameSourceKind`. */
 export type FrameSourceKind = 'WindowCaption' | 'PresentMon';
 
-/** Which compatibility layer to benchmark. Mirrors `runner::Runner`
- * (`#[serde(rename_all = "lowercase")]` lowercases the whole variant name, so
- * LarpMoreBetter renders as `"larpmorebetter"` and LARPCity as `"larpcity"` —
- * no underscore). */
-export type Runner = 'vodka' | 'larpmorebetter' | 'larpcity';
+/** Which compatibility layer to benchmark. Mirrors `runner::LayerId` — an
+ * open id, not a closed set: the backend looks it up against a runtime
+ * layer registry rather than matching a fixed enum, so a layer the
+ * frontend doesn't know about is still a valid `Runner` (it just won't get
+ * any layer-specific display name, icon, etc. until the frontend adds one).
+ * The three layers this frontend does know about — `"vodka"`,
+ * `"larpmorebetter"`, `"larpcity"` — are the backend's `LayerId`'s own wire
+ * tokens (its serde impl serializes the bare id string, matching the old
+ * closed enum's `#[serde(rename_all = "lowercase")]` wire shape exactly). */
+export type Runner = string;
 
 /** Toast severity. Mirrors `app::MessageKind` (PascalCase serde). */
 export type MessageKind = 'Info' | 'Warn' | 'Error';
