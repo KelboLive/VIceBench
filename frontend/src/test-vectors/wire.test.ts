@@ -291,6 +291,7 @@ const driftVerdictShape: DriftVerdict = {
   baseline_run_id: '',
   baseline_avg_fps: 0,
   comparison_run_count: 0,
+  excluded_contaminated: 0,
   comparison_avg_fps_median: 0,
   avg_fps_delta: 0,
   avg_fps_delta_pct: 0,

@@ -22,6 +22,12 @@
 //! means something; a high CV means run-to-run noise is large enough that the
 //! noise-band call can't be trusted yet.
 //!
+//! Contaminated runs (measured while background load competed for resources)
+//! are excluded from every group's variance — contention would inflate the
+//! noise floor with something other than run-to-run noise. The exclusion
+//! counts are surfaced on the group and the report so a silently shrunken
+//! group is visible.
+//!
 //! This is deliberately a measurement, not a verdict. It reports the observed
 //! noise floor and leaves the "is this repeatable enough?" call to whoever is
 //! looking at the real data. A pass/fail threshold is intentionally NOT
@@ -56,13 +62,19 @@ pub struct MetricVariance {
 pub struct SceneRepeatability {
     pub scene_name: String,
     pub scene_macro_hash: String,
+    /// Clean (non-contaminated) runs in the group — the runs the variance
+    /// below is computed over.
     pub run_count: usize,
+    /// Contaminated runs excluded from the group's variance: they were
+    /// measured while background load competed for resources, so their stats
+    /// would inflate the noise floor with contention, not run-to-run noise.
+    pub excluded_contaminated: usize,
     pub avg_fps: MetricVariance,
     pub low_1pct_fps: MetricVariance,
     pub hitch_count: MetricVariance,
-    /// True when the group's runs were taken on more than one machine (CPU or
-    /// GPU name differs). The variance then mixes a hardware change with
-    /// run-to-run noise, so it overstates the noise floor.
+    /// True when the group's clean runs were taken on more than one machine
+    /// (CPU or GPU name differs). The variance then mixes a hardware change
+    /// with run-to-run noise, so it overstates the noise floor.
     pub mixed_hardware: bool,
 }
 
@@ -72,8 +84,13 @@ pub struct RepeatabilityReport {
     /// Scenes run 2+ times, each with its per-metric variance, ordered by
     /// scene name then content hash.
     pub groups: Vec<SceneRepeatability>,
-    /// Scenes run exactly once — no noise floor is measurable from them yet.
+    /// Scenes with exactly one clean run — no noise floor is measurable from
+    /// them yet.
     pub single_run_scenes: usize,
+    /// Contaminated runs excluded from every group's variance — the whole
+    /// history's contention-affected runs, including groups too small to
+    /// report a variance.
+    pub contaminated_runs_excluded: usize,
     /// Median avg-FPS CV across every multi-run group: the headline "how noisy
     /// is this methodology" number. `None` when nothing has been run twice.
     pub avg_fps_cv_median: Option<f64>,
@@ -140,8 +157,11 @@ pub(crate) fn metric_variance(values: &[f64]) -> MetricVariance {
 }
 
 /// Groups a run history by scene and measures run-to-run variance for every
-/// scene run two or more times. Pure: no I/O, no game, no state — unit-tested
-/// below on synthetic paired runs.
+/// scene run two or more times. Contaminated runs are excluded from the
+/// variance (contention would inflate the noise floor with something other
+/// than run-to-run noise); the exclusion counts are surfaced on the group and
+/// the report. Pure: no I/O, no game, no state — unit-tested below on
+/// synthetic paired runs.
 pub fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
     // Group by scene identity: name + content hash, plus the full scene
     // fingerprint when the run carries one. Two runs with the same
@@ -163,22 +183,37 @@ pub fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
     }
 
     let mut single_run_scenes = 0usize;
+    let mut contaminated_runs_excluded = 0usize;
     let mut report_groups: Vec<SceneRepeatability> = Vec::new();
     let mut avg_cvs: Vec<f64> = Vec::new();
 
     for ((scene_name, scene_macro_hash, _fingerprint), members) in &groups {
-        if members.len() < 2 {
-            single_run_scenes += 1;
+        // Contaminated runs are excluded from the noise floor: they were
+        // measured while background load competed for resources, so their
+        // stats would inflate the variance with contention, not run-to-run
+        // noise. The exclusion counts are surfaced on the group and report.
+        let clean: Vec<&&RunRecord> = members.iter().filter(|r| !r.contaminated).collect();
+        let excluded = members.len() - clean.len();
+        contaminated_runs_excluded += excluded;
+
+        if clean.len() < 2 {
+            // No measurable noise floor from the clean runs. A group left
+            // with exactly one clean run counts as a single-run scene; a
+            // group whose every run is contaminated appears nowhere (the
+            // report-level exclusion count is its only surface).
+            if clean.len() == 1 {
+                single_run_scenes += 1;
+            }
             continue;
         }
 
-        let avg: Vec<f64> = members.iter().map(|r| r.stats.avg_fps).collect();
-        let low: Vec<f64> = members.iter().map(|r| r.stats.low_1pct_fps).collect();
-        let hitches: Vec<f64> = members.iter().map(|r| r.stats.hitch_count as f64).collect();
+        let avg: Vec<f64> = clean.iter().map(|r| r.stats.avg_fps).collect();
+        let low: Vec<f64> = clean.iter().map(|r| r.stats.low_1pct_fps).collect();
+        let hitches: Vec<f64> = clean.iter().map(|r| r.stats.hitch_count as f64).collect();
 
         // Any adjacent pair on different hardware means the group spans more
         // than one machine (windows(2) over a 2+ slice visits every pair).
-        let mixed_hardware = members.windows(2).any(|w| {
+        let mixed_hardware = clean.windows(2).any(|w| {
             w[0].hardware.cpu_name != w[1].hardware.cpu_name
                 || w[0].hardware.gpu_name != w[1].hardware.gpu_name
         });
@@ -188,7 +223,8 @@ pub fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
         report_groups.push(SceneRepeatability {
             scene_name: scene_name.clone(),
             scene_macro_hash: scene_macro_hash.clone(),
-            run_count: members.len(),
+            run_count: clean.len(),
+            excluded_contaminated: excluded,
             avg_fps: avg_var,
             low_1pct_fps: metric_variance(&low),
             hitch_count: metric_variance(&hitches),
@@ -199,6 +235,7 @@ pub fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
     RepeatabilityReport {
         groups: report_groups,
         single_run_scenes,
+        contaminated_runs_excluded,
         avg_fps_cv_median: if avg_cvs.is_empty() {
             None
         } else {
@@ -434,6 +471,47 @@ mod tests {
             run("Highway", "h1", "cpu", "gpu-b", 62.0, 43.0, 2),
         ];
         assert!(assess_repeatability(&mixed).groups[0].mixed_hardware);
+    }
+
+    /// Contaminated runs are excluded from the noise floor: their stats were
+    /// measured under background-load contention, so including them would
+    /// inflate the variance with contention rather than run-to-run noise.
+    #[test]
+    fn contaminated_runs_are_excluded_from_the_noise_floor() {
+        let mut dirty = run("Highway", "h1", "cpu", "gpu", 20.0, 10.0, 9);
+        dirty.contaminated = true;
+        let mut solo_dirty = run("Solo", "s1", "cpu", "gpu", 30.0, 15.0, 5);
+        solo_dirty.contaminated = true;
+        let mut downtown_dirty = run("Downtown", "d1", "cpu", "gpu", 88.0, 68.0, 0);
+        downtown_dirty.contaminated = true;
+        let runs = vec![
+            run("Highway", "h1", "cpu", "gpu", 60.0, 42.0, 2),
+            run("Highway", "h1", "cpu", "gpu", 64.0, 45.0, 4),
+            dirty,
+            // One clean + one contaminated: no measurable noise floor, but
+            // the clean run still counts as a single-run scene.
+            run("Solo", "s1", "cpu", "gpu", 50.0, 30.0, 1),
+            solo_dirty,
+            // Both runs contaminated: the group appears nowhere; the
+            // report-level exclusion count is its only surface.
+            run("Downtown", "d1", "cpu", "gpu", 90.0, 70.0, 0),
+            downtown_dirty,
+        ];
+        let report = assess_repeatability(&runs);
+        // 1 (Highway) + 1 (Solo) + 1 (Downtown) contaminated runs excluded.
+        assert_eq!(report.contaminated_runs_excluded, 3);
+        // Highway: variance over the two clean runs only — the 20-fps
+        // contaminated run must not drag the spread to 44.
+        assert_eq!(report.groups.len(), 1);
+        let g = &report.groups[0];
+        assert_eq!(g.scene_name, "Highway");
+        assert_eq!(g.run_count, 2);
+        assert_eq!(g.excluded_contaminated, 1);
+        assert!(near(g.avg_fps.mean, 62.0));
+        assert!(near(g.avg_fps.spread, 4.0));
+        // Solo and Downtown each have exactly one clean run left -> two
+        // single-run scenes, not groups.
+        assert_eq!(report.single_run_scenes, 2);
     }
 
     #[test]

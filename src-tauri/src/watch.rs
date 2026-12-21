@@ -181,8 +181,13 @@ pub struct DriftVerdict {
     /// baseline run is missing (nothing to reference).
     pub baseline_avg_fps: f64,
     /// Runs of this scene (name + hash) in the history, excluding the
-    /// baseline run itself. A real count even when no call is possible.
+    /// baseline run itself and any contaminated run. A real count even when
+    /// no call is possible.
     pub comparison_run_count: usize,
+    /// Comparison runs excluded because they were flagged as contaminated by
+    /// background load — measured while the game competed for resources, so
+    /// their stats are unreliable. Surfaced in the summary when non-zero.
+    pub excluded_contaminated: usize,
     /// Median avg-FPS across the comparison runs — the headline number.
     /// `0.0` when no call is possible.
     pub comparison_avg_fps_median: f64,
@@ -203,8 +208,11 @@ pub struct DriftVerdict {
 
 /// Computes the drift verdict for one watch from all known runs: the
 /// baseline run vs every other run of the same scene (name + macro hash).
-/// Reuses [`metric_variance`] for the comparison set's spread and the A/B
-/// verdict's [`noise_band`] shape for the decision band — no new math.
+/// Contaminated runs are excluded from the comparison set (their stats were
+/// measured under background-load contention) and the exclusion count is
+/// surfaced in the summary. Reuses [`metric_variance`] for the comparison
+/// set's spread and the A/B verdict's [`noise_band`] shape for the decision
+/// band — no new math.
 pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
     let mut verdict = DriftVerdict {
         watch_id: watch.id.clone(),
@@ -213,6 +221,7 @@ pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
         baseline_run_id: watch.baseline_run_id.clone(),
         baseline_avg_fps: 0.0,
         comparison_run_count: 0,
+        excluded_contaminated: 0,
         comparison_avg_fps_median: 0.0,
         avg_fps_delta: 0.0,
         avg_fps_delta_pct: 0.0,
@@ -224,8 +233,10 @@ pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
     // The comparison set: runs of this exact scene (name + identity),
     // excluding the baseline run itself. A re-recorded scene (different
     // input, route or start state) doesn't count — same identity rule the
-    // A/B verdict uses.
-    let comparison: Vec<f64> = runs
+    // A/B verdict uses. Contaminated runs are excluded too: they were
+    // measured while background load competed for resources, so their stats
+    // are unreliable — the exclusion count is surfaced in the summary below.
+    let scene_runs: Vec<&RunRecord> = runs
         .iter()
         .filter(|r| {
             r.scene_name == watch.scene_name
@@ -237,17 +248,34 @@ pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
                 )
                 && r.id != watch.baseline_run_id
         })
+        .collect();
+    let comparison: Vec<f64> = scene_runs
+        .iter()
+        .filter(|r| !r.contaminated)
         .map(|r| r.stats.avg_fps)
         .collect();
+    verdict.excluded_contaminated = scene_runs.len() - comparison.len();
     verdict.comparison_run_count = comparison.len();
+
+    // The exclusion note, appended to every summary when non-zero: a
+    // comparison set that silently lost runs is exactly what the reader
+    // needs to know before trusting the call.
+    let excluded_note = if verdict.excluded_contaminated > 0 {
+        format!(
+            " {} contaminated run(s) were excluded from the comparison.",
+            verdict.excluded_contaminated
+        )
+    } else {
+        String::new()
+    };
 
     // The baseline run must still be in the history — if it was deleted (or
     // never exported to this machine), say so instead of comparing against
     // nothing.
     let Some(baseline) = runs.iter().find(|r| r.id == watch.baseline_run_id) else {
         verdict.summary = format!(
-            "The baseline run {} is no longer in the history — re-pin the watch to restore it.",
-            watch.baseline_run_id
+            "The baseline run {} is no longer in the history — re-pin the watch to restore it.{}",
+            watch.baseline_run_id, excluded_note
         );
         return verdict;
     };
@@ -256,8 +284,8 @@ pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
     if comparison.is_empty() {
         verdict.call = DriftCall::NoComparison;
         verdict.summary = format!(
-            "No runs of \"{}\" recorded since the baseline — nothing to compare yet.",
-            watch.scene_name
+            "No runs of \"{}\" recorded since the baseline — nothing to compare yet.{}",
+            watch.scene_name, excluded_note
         );
         return verdict;
     }
@@ -270,9 +298,10 @@ pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
     if comparison.len() < MIN_RUNS_PER_ARM {
         verdict.call = DriftCall::InsufficientData;
         verdict.summary = format!(
-            "Only {} of {} comparison runs collected — keep running before a call.",
+            "Only {} of {} comparison runs collected — keep running before a call.{}",
             comparison.len(),
-            MIN_RUNS_PER_ARM
+            MIN_RUNS_PER_ARM,
+            excluded_note
         );
         return verdict;
     }
@@ -295,20 +324,21 @@ pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
         verdict.call = DriftCall::LikelyReal;
         verdict.summary = if delta < 0.0 {
             format!(
-                "avg-FPS dropped {:.1}% vs the baseline — beyond the run-to-run noise band, likely a real regression.",
-                pct.abs()
+                "avg-FPS dropped {:.1}% vs the baseline — beyond the run-to-run noise band, likely a real regression.{}",
+                pct.abs(),
+                excluded_note
             )
         } else {
             format!(
-                "avg-FPS gained {:.1}% vs the baseline — beyond the run-to-run noise band, likely a real improvement.",
-                pct
+                "avg-FPS gained {:.1}% vs the baseline — beyond the run-to-run noise band, likely a real improvement.{}",
+                pct, excluded_note
             )
         };
     } else {
         verdict.call = DriftCall::WithinNoise;
         verdict.summary = format!(
-            "avg-FPS held within the run-to-run noise band of the baseline ({:+.1}% vs baseline).",
-            pct
+            "avg-FPS held within the run-to-run noise band of the baseline ({:+.1}% vs baseline).{}",
+            pct, excluded_note
         );
     }
     verdict
@@ -655,6 +685,54 @@ mod tests {
         assert_eq!(verdict.comparison_run_count, 0);
     }
 
+    /// Runs flagged as contaminated were measured while background load
+    /// competed for resources — excluded from the comparison set, with the
+    /// exclusion count surfaced in the summary.
+    #[test]
+    fn drift_excludes_contaminated_runs_and_counts_the_exclusion() {
+        let w = watch();
+        let mut dirty = run("2026-12-18_120000_a", "Downtown Drive", "9f2c7ab1", 40.0);
+        dirty.contaminated = true;
+        let runs = vec![
+            run(
+                "2026-12-17_120000_baseline",
+                "Downtown Drive",
+                "9f2c7ab1",
+                60.0,
+            ),
+            dirty,
+            run("2026-12-18_120000_b", "Downtown Drive", "9f2c7ab1", 58.0),
+            run("2026-12-18_120000_c", "Downtown Drive", "9f2c7ab1", 60.0),
+        ];
+        let verdict = compute_drift(&w, &runs);
+        // The contaminated run is excluded from the comparison set, and the
+        // exclusion is surfaced in the summary (2 clean runs → no call yet).
+        assert_eq!(verdict.excluded_contaminated, 1);
+        assert_eq!(verdict.comparison_run_count, 2);
+        assert!(verdict.summary.contains("1 contaminated run(s)"));
+        // The median covers the clean runs only: [58, 60] → 59.
+        assert!((verdict.comparison_avg_fps_median - 59.0).abs() < 1e-6);
+
+        // If every later run is contaminated, there's nothing to compare —
+        // but the summary says why instead of pretending the scene was never
+        // run again.
+        let mut only_dirty = run("2026-12-18_120000_a", "Downtown Drive", "9f2c7ab1", 40.0);
+        only_dirty.contaminated = true;
+        let all_contaminated = vec![
+            run(
+                "2026-12-17_120000_baseline",
+                "Downtown Drive",
+                "9f2c7ab1",
+                60.0,
+            ),
+            only_dirty,
+        ];
+        let verdict = compute_drift(&w, &all_contaminated);
+        assert_eq!(verdict.call, super::DriftCall::NoComparison);
+        assert_eq!(verdict.excluded_contaminated, 1);
+        assert!(verdict.summary.contains("contaminated"));
+    }
+
     #[test]
     fn drift_gates_calls_until_enough_comparison_runs() {
         let w = watch();
@@ -763,6 +841,10 @@ mod tests {
         struct Expected {
             call: String,
             comparison_run_count: usize,
+            /// Contaminated comparison runs excluded from the set (every
+            /// existing case is clean, so they all pin 0; the dedicated
+            /// contamination case pins the exclusion).
+            excluded_contaminated: usize,
             baseline_avg_fps: f64,
             comparison_avg_fps_median: f64,
             avg_fps_delta: f64,
@@ -823,6 +905,11 @@ mod tests {
             assert_eq!(
                 verdict.comparison_run_count, case.expected.comparison_run_count,
                 "case {}: comparison_run_count",
+                case.name
+            );
+            assert_eq!(
+                verdict.excluded_contaminated, case.expected.excluded_contaminated,
+                "case {}: excluded_contaminated",
                 case.name
             );
             assert!(

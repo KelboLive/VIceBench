@@ -7,7 +7,7 @@
  *
  * Only language-independent fields are compared: the call token per arm,
  * per-arm run counts and medians, delta values (small float tolerance), and
- * the four fairness ok booleans. Presentation strings (summary/detail) are
+ * the fairness ok booleans. Presentation strings (summary/detail) are
  * deliberately not compared.
  */
 import { describe, expect, it } from 'vitest';
@@ -36,7 +36,7 @@ interface ExpectedDelta {
 interface Expected {
   arms: ExpectedArm[];
   deltas: ExpectedDelta[];
-  /** Checklist order: [Scene, Settings, Hardware, Driver]. */
+  /** Checklist order: [Scene, Settings, Hardware, Driver, Background]. */
   fairness_ok: boolean[];
 }
 
@@ -97,7 +97,7 @@ describe('computeVerdict — shared parity vectors (Rust mirror: ab_test.rs)', (
         expect(Math.abs(delta.frame_ms_p95_delta - exp.frame_ms_p95_delta), `${c.name}: arm ${exp.arm_id} frame_ms_p95_delta`).toBeLessThan(TOL);
       }
 
-      // Fairness checklist (order: Scene, Settings, Hardware, Driver).
+      // Fairness checklist (order: Scene, Settings, Hardware, Driver, Background).
       expect(verdict.fairness.map((f) => f.ok), `${c.name}: fairness ok`).toEqual(c.expected.fairness_ok);
     });
   }

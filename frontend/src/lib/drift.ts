@@ -7,7 +7,8 @@
  *
  * Keep this file in lockstep with `watch.rs`: same check order, same defaults,
  * same call semantics. The comparison set is every run of the same scene
- * (name + identity) excluding the baseline run itself; the baseline must
+ * (name + identity) excluding the baseline run itself and any contaminated
+ * run (the exclusion count is surfaced in the summary); the baseline must
  * still be in the history or the verdict reports `BaselineMissing` instead of
  * comparing against nothing. Reuses the A/B verdict's median / std-dev /
  * noise-band helpers — no new math.
@@ -24,7 +25,10 @@ const MIN_COMPARISON_RUNS = 3;
  * `watch::compute_drift` — the drift verdict for one watch from all known
  * runs: the baseline run vs every other run of the same scene (name +
  * identity). A re-recorded scene (different input, route or start state)
- * doesn't count — same identity rule the A/B verdict uses.
+ * doesn't count — same identity rule the A/B verdict uses. Contaminated runs
+ * are excluded from the comparison set (their stats were measured under
+ * background-load contention) and the exclusion count is surfaced in the
+ * summary.
  */
 export function computeDrift(watch: Watch, runs: RunRecord[]): DriftVerdict {
   const verdict: DriftVerdict = {
@@ -34,6 +38,7 @@ export function computeDrift(watch: Watch, runs: RunRecord[]): DriftVerdict {
     baseline_run_id: watch.baseline_run_id,
     baseline_avg_fps: 0,
     comparison_run_count: 0,
+    excluded_contaminated: 0,
     comparison_avg_fps_median: 0,
     avg_fps_delta: 0,
     avg_fps_delta_pct: 0,
@@ -45,35 +50,45 @@ export function computeDrift(watch: Watch, runs: RunRecord[]): DriftVerdict {
   // The comparison set: runs of this exact scene (name + identity), excluding
   // the baseline run itself. Identity is strict on fingerprints, content-hash
   // fallback when either side is legacy (empty fingerprint) — mirrors
-  // `watch.rs`'s comparison filter.
-  const comparison = runs
-    .filter(
-      (r) =>
-        r.scene_name === watch.scene_name &&
-        sceneIdentitiesMatch(
-          r.scene_macro_hash,
-          r.scene_fingerprint,
-          watch.scene_macro_hash,
-          watch.scene_fingerprint,
-        ) &&
-        r.id !== watch.baseline_run_id,
-    )
-    .map((r) => r.stats.avg_fps);
+  // `watch.rs`'s comparison filter. Contaminated runs are excluded too: they
+  // were measured while background load competed for resources, so their
+  // stats are unreliable — the exclusion count is surfaced in the summary.
+  const sceneRuns = runs.filter(
+    (r) =>
+      r.scene_name === watch.scene_name &&
+      sceneIdentitiesMatch(
+        r.scene_macro_hash,
+        r.scene_fingerprint,
+        watch.scene_macro_hash,
+        watch.scene_fingerprint,
+      ) &&
+      r.id !== watch.baseline_run_id,
+  );
+  const comparison = sceneRuns.filter((r) => !r.contaminated).map((r) => r.stats.avg_fps);
+  verdict.excluded_contaminated = sceneRuns.length - comparison.length;
   verdict.comparison_run_count = comparison.length;
+
+  // The exclusion note, appended to every summary when non-zero: a comparison
+  // set that silently lost runs is exactly what the reader needs to know
+  // before trusting the call. Mirrors `watch.rs`.
+  const excludedNote =
+    verdict.excluded_contaminated > 0
+      ? ` ${verdict.excluded_contaminated} contaminated run(s) were excluded from the comparison.`
+      : '';
 
   // The baseline run must still be in the history — if it was deleted (or
   // never exported to this machine), say so instead of comparing against
   // nothing.
   const baseline = runs.find((r) => r.id === watch.baseline_run_id);
   if (baseline === undefined) {
-    verdict.summary = `The baseline run ${watch.baseline_run_id} is no longer in the history — re-pin the watch to restore it.`;
+    verdict.summary = `The baseline run ${watch.baseline_run_id} is no longer in the history — re-pin the watch to restore it.${excludedNote}`;
     return verdict;
   }
   verdict.baseline_avg_fps = baseline.stats.avg_fps;
 
   if (comparison.length === 0) {
     verdict.call = 'NoComparison';
-    verdict.summary = `No runs of "${watch.scene_name}" recorded since the baseline — nothing to compare yet.`;
+    verdict.summary = `No runs of "${watch.scene_name}" recorded since the baseline — nothing to compare yet.${excludedNote}`;
     return verdict;
   }
 
@@ -81,7 +96,7 @@ export function computeDrift(watch: Watch, runs: RunRecord[]): DriftVerdict {
 
   if (comparison.length < MIN_COMPARISON_RUNS) {
     verdict.call = 'InsufficientData';
-    verdict.summary = `Only ${comparison.length} of ${MIN_COMPARISON_RUNS} comparison runs collected — keep running before a call.`;
+    verdict.summary = `Only ${comparison.length} of ${MIN_COMPARISON_RUNS} comparison runs collected — keep running before a call.${excludedNote}`;
     return verdict;
   }
 
@@ -99,11 +114,11 @@ export function computeDrift(watch: Watch, runs: RunRecord[]): DriftVerdict {
     verdict.call = 'LikelyReal';
     verdict.summary =
       delta < 0
-        ? `avg-FPS dropped ${Math.abs(pct).toFixed(1)}% vs the baseline — beyond the run-to-run noise band, likely a real regression.`
-        : `avg-FPS gained ${pct.toFixed(1)}% vs the baseline — beyond the run-to-run noise band, likely a real improvement.`;
+        ? `avg-FPS dropped ${Math.abs(pct).toFixed(1)}% vs the baseline — beyond the run-to-run noise band, likely a real regression.${excludedNote}`
+        : `avg-FPS gained ${pct.toFixed(1)}% vs the baseline — beyond the run-to-run noise band, likely a real improvement.${excludedNote}`;
   } else {
     verdict.call = 'WithinNoise';
-    verdict.summary = `avg-FPS held within the run-to-run noise band of the baseline (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% vs baseline).`;
+    verdict.summary = `avg-FPS held within the run-to-run noise band of the baseline (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% vs baseline).${excludedNote}`;
   }
   return verdict;
 }

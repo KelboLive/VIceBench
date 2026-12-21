@@ -6,8 +6,9 @@
  * drifts, one of the two suites fails. That disagreement is the point.
  *
  * Only language-independent fields are compared: the call token, the
- * comparison run count, and the float fields (small float tolerance).
- * Presentation strings (summary) are deliberately not compared.
+ * comparison run count, the contaminated-run exclusion count, and the float
+ * fields (small float tolerance). Presentation strings (summary) are
+ * deliberately not compared.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -17,6 +18,8 @@ import { computeDrift } from './drift';
 interface Expected {
   call: string;
   comparison_run_count: number;
+  /** Contaminated comparison runs excluded from the set. */
+  excluded_contaminated: number;
   baseline_avg_fps: number;
   comparison_avg_fps_median: number;
   avg_fps_delta: number;
@@ -58,6 +61,9 @@ describe('computeDrift — shared parity vectors (Rust mirror: watch.rs)', () =>
       expect(verdict.call, `${c.name}: call token`).toBe(c.expected.call);
       expect(verdict.comparison_run_count, `${c.name}: comparison_run_count`).toBe(
         c.expected.comparison_run_count,
+      );
+      expect(verdict.excluded_contaminated, `${c.name}: excluded_contaminated`).toBe(
+        c.expected.excluded_contaminated,
       );
       expect(
         Math.abs(verdict.baseline_avg_fps - c.expected.baseline_avg_fps),

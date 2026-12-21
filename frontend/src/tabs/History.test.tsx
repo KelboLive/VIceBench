@@ -119,6 +119,7 @@ function driftVerdict(overrides: Partial<DriftVerdict> = {}): DriftVerdict {
     baseline_run_id: 'run-1',
     baseline_avg_fps: 60,
     comparison_run_count: 3,
+    excluded_contaminated: 0,
     comparison_avg_fps_median: 52,
     avg_fps_delta: -8,
     avg_fps_delta_pct: -13.3,

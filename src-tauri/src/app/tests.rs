@@ -1950,6 +1950,7 @@ fn wire_drift_verdict() -> crate::watch::DriftVerdict {
         baseline_run_id: "2026-12-17_140512_mayhem".to_string(),
         baseline_avg_fps: 87.5,
         comparison_run_count: 0,
+        excluded_contaminated: 0,
         comparison_avg_fps_median: 0.0,
         avg_fps_delta: 0.0,
         avg_fps_delta_pct: 0.0,

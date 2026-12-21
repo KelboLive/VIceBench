@@ -746,6 +746,7 @@
             "call": "NoComparison",
             "comparison_avg_fps_median": 0.0,
             "comparison_run_count": 0,
+            "excluded_contaminated": 0,
             "noise_band": 0.0,
             "scene_macro_hash": "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3",
             "scene_name": "Mayhem",

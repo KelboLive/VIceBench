@@ -256,6 +256,7 @@ export interface DriftVerdict {
   baseline_run_id: string;
   baseline_avg_fps: number;
   comparison_run_count: number;
+  excluded_contaminated: number;
   comparison_avg_fps_median: number;
   avg_fps_delta: number;
   avg_fps_delta_pct: number;

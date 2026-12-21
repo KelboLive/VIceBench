@@ -8,9 +8,9 @@
  * Keep this file in lockstep with `ab_test.rs`: same check order, same
  * defaults, same call semantics. Runs tagged with this test id but replaying
  * a different scene (or, on the Settings axis, differing outside the target
- * setting) are excluded from the aggregation and flagged in the fairness
- * checklist; hardware/driver drift is flagged but doesn't exclude
- * (warn-level, mirroring capture time).
+ * setting), or flagged as contaminated by background load, are excluded from
+ * the aggregation and flagged in the fairness checklist; hardware/driver
+ * drift is flagged but doesn't exclude (warn-level, mirroring capture time).
  */
 import type { AbTest, AbVerdict, ArmDelta, ArmSummary, FairnessItem, RunRecord, VerdictCall } from './api';
 
@@ -77,9 +77,10 @@ export function sceneIdentitiesMatch(
 /**
  * `ab_test::compute_verdict` — the verdict for one session from all known
  * runs. Runs tagged with this test id but replaying a different scene (or,
- * on the Settings axis, differing outside the target setting) are excluded
- * from the aggregation and flagged in the fairness checklist; hardware/driver
- * drift is flagged but doesn't exclude (warn-level, mirroring capture time).
+ * on the Settings axis, differing outside the target setting), or flagged as
+ * contaminated by background load, are excluded from the aggregation and
+ * flagged in the fairness checklist; hardware/driver drift is flagged but
+ * doesn't exclude (warn-level, mirroring capture time).
  */
 export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
   const tagged = runs.filter((r) => r.ab_test_id === test.id);
@@ -95,13 +96,18 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
       ) &&
       r.scene_starting_checkpoint === test.scene_starting_checkpoint &&
       (test.axis !== 'Settings' ||
-        settingsDiff(r.settings_snapshot, test.settings_snapshot, test.target_setting).length === 0),
+        settingsDiff(r.settings_snapshot, test.settings_snapshot, test.target_setting).length === 0) &&
+      // Contamination gate: a run flagged as contaminated by background load
+      // was measured while the game competed for resources, so its stats are
+      // unreliable — excluded from the aggregation and surfaced in the
+      // fairness checklist's Background item below. Mirrors `ab_test.rs`.
+      !r.contaminated,
   );
 
   // ── Fairness checklist ───────────────────────────────────────────────
   const fairness: FairnessItem[] = [];
   if (tagged.length === 0) {
-    for (const label of ['Scene', 'Settings', 'Hardware', 'Driver']) {
+    for (const label of ['Scene', 'Settings', 'Hardware', 'Driver', 'Background']) {
       fairness.push({ ok: true, label, detail: 'No runs recorded yet.' });
     }
   } else {
@@ -178,6 +184,20 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
         drvBad.length === 0
           ? 'All runs report the pinned driver version.'
           : `Run(s) ${drvBad.join(', ')} report a different driver version (warn-level).`,
+    });
+
+    // Background: runs contaminated by background load are excluded from the
+    // aggregation (the game was competing for resources, so the run's stats
+    // are unreliable). Unlike hardware/driver drift, this excludes. Mirrors
+    // `ab_test.rs`'s Background item.
+    const bgBad = tagged.filter((r) => r.contaminated).map((r) => r.id);
+    fairness.push({
+      ok: bgBad.length === 0,
+      label: 'Background',
+      detail:
+        bgBad.length === 0
+          ? `All ${tagged.length} run(s) were recorded under clean background load.`
+          : `${bgBad.length} run(s) were contaminated by background load and are excluded: ${bgBad.join(', ')}.`,
     });
   }
 

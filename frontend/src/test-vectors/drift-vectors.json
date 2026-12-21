@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared parity vectors for the regression-watch drift verdict. The Rust side (src-tauri/src/watch.rs, #[cfg(test)]) and the TypeScript side (frontend/src/lib/drift.test.ts) both deserialize this file and assert compute_drift / computeDrift against it, so the two implementations can never drift. Input shapes match the Rust serde wire format exactly: DriftCall tokens are PascalCase; run records reuse the verdict-vectors.json shape (fields with serde defaults may be omitted). Only language-independent fields are compared: the call token, the comparison run count, and the float fields (small tolerance, 1e-6). Presentation strings (summary) are deliberately NOT compared (they are presentation, not semantics). Watches and runs carry an empty `scene_fingerprint` — these vectors predate scene fingerprints, so they exercise the legacy content-hash fallback of the identity rule; the strict fingerprint path has its own dedicated tests on both sides.",
+  "$comment": "Shared parity vectors for the regression-watch drift verdict. The Rust side (src-tauri/src/watch.rs, #[cfg(test)]) and the TypeScript side (frontend/src/lib/drift.test.ts) both deserialize this file and assert compute_drift / computeDrift against it, so the two implementations can never drift. Input shapes match the Rust serde wire format exactly: DriftCall tokens are PascalCase; run records reuse the verdict-vectors.json shape (fields with serde defaults may be omitted). Only language-independent fields are compared: the call token, the comparison run count, the contaminated-run exclusion count, and the float fields (small tolerance, 1e-6). Presentation strings (summary) are deliberately NOT compared (they are presentation, not semantics). Watches and runs carry an empty `scene_fingerprint` — these vectors predate scene fingerprints, so they exercise the legacy content-hash fallback of the identity rule; the strict fingerprint path has its own dedicated tests on both sides. Every run except the dedicated contamination case is clean (no `contaminated` flag) — it deserializes to `false` via `#[serde(default)]`.",
   "cases": [
     {
       "name": "baseline-missing-reports-instead-of-comparing",
@@ -107,6 +107,7 @@
       "expected": {
         "call": "BaselineMissing",
         "comparison_run_count": 3,
+        "excluded_contaminated": 0,
         "baseline_avg_fps": 0,
         "comparison_avg_fps_median": 0,
         "avg_fps_delta": 0,
@@ -162,6 +163,7 @@
       "expected": {
         "call": "NoComparison",
         "comparison_run_count": 0,
+        "excluded_contaminated": 0,
         "baseline_avg_fps": 60,
         "comparison_avg_fps_median": 0,
         "avg_fps_delta": 0,
@@ -304,6 +306,7 @@
       "expected": {
         "call": "NoComparison",
         "comparison_run_count": 0,
+        "excluded_contaminated": 0,
         "baseline_avg_fps": 60,
         "comparison_avg_fps_median": 0,
         "avg_fps_delta": 0,
@@ -417,6 +420,7 @@
       "expected": {
         "call": "InsufficientData",
         "comparison_run_count": 2,
+        "excluded_contaminated": 0,
         "baseline_avg_fps": 60,
         "comparison_avg_fps_median": 51,
         "avg_fps_delta": 0,
@@ -559,6 +563,7 @@
       "expected": {
         "call": "WithinNoise",
         "comparison_run_count": 3,
+        "excluded_contaminated": 0,
         "baseline_avg_fps": 60,
         "comparison_avg_fps_median": 60,
         "avg_fps_delta": 0,
@@ -701,6 +706,7 @@
       "expected": {
         "call": "LikelyReal",
         "comparison_run_count": 3,
+        "excluded_contaminated": 0,
         "baseline_avg_fps": 60,
         "comparison_avg_fps_median": 50,
         "avg_fps_delta": -10,
@@ -843,10 +849,185 @@
       "expected": {
         "call": "LikelyReal",
         "comparison_run_count": 3,
+        "excluded_contaminated": 0,
         "baseline_avg_fps": 60,
         "comparison_avg_fps_median": 74,
         "avg_fps_delta": 14,
         "avg_fps_delta_pct": 23.333333333333332,
+        "noise_band": 2
+      }
+    },
+    {
+      "name": "contaminated-runs-are-excluded-from-the-comparison",
+      "description": "Baseline 60; clean comparison [58, 60, 62] → median 60, std dev 2. A fourth later run was measured while background load competed for resources (contaminated: true), so it is excluded: comparison_run_count stays 3, excluded_contaminated is 1, and the call is still WithinNoise against the clean runs.",
+      "input": {
+        "watch": {
+          "id": "2026-12-17_120000_downtown-drive",
+          "scene_name": "Downtown Drive",
+          "scene_macro_hash": "9f2c7ab1",
+          "scene_fingerprint": "",
+          "baseline_run_id": "2026-12-17_120000_baseline",
+          "created_at": "2026-12-17T12:00:00-05:00",
+          "note": null
+        },
+        "runs": [
+          {
+            "id": "2026-12-17_120000_baseline",
+            "scene_name": "Downtown Drive",
+            "scene_starting_checkpoint": "Downtown bookmark",
+            "scene_requires_mods": [],
+            "scene_macro_hash": "9f2c7ab1",
+            "scene_fingerprint": "",
+            "runner": "vodka",
+            "started_at": "2026-12-17T12:00:00-05:00",
+            "duration_s": 60,
+            "frame_source": "PresentMon",
+            "target_exe": "game_scarlett_master.exe",
+            "build": { "git_describe": null, "git_commit": null, "git_dirty": false, "exe_blake3": null, "exe_size_bytes": null, "exe_modified": null, "label": null },
+            "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
+            "driver_version": "GeForce 566.36",
+            "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
+            "launch_summary": null,
+            "ab_test_id": null,
+            "arm_id": null,
+            "stats": {
+              "sample_count": 600, "duration_s": 60,
+              "avg_fps": 60, "min_fps": 50, "max_fps": 80,
+              "low_1pct_fps": 40, "low_0_1pct_fps": 35,
+              "frame_ms_p50": 14, "frame_ms_p95": 25, "frame_ms_p99": 20,
+              "avg_cpu_process_percent": 30, "peak_cpu_process_percent": 55, "avg_cpu_system_percent": 10,
+              "avg_vram_mb": 8000, "peak_vram_mb": 9000, "vram_available": true, "avg_ram_process_mb": 4000, "peak_ram_process_mb": 5000,
+              "hitch_count": 2, "hitch_total_extra_ms": 30, "worst_hitch_ms": 15
+            }
+          },
+          {
+            "id": "2026-12-18_120000_a",
+            "scene_name": "Downtown Drive",
+            "scene_starting_checkpoint": "Downtown bookmark",
+            "scene_requires_mods": [],
+            "scene_macro_hash": "9f2c7ab1",
+            "scene_fingerprint": "",
+            "runner": "vodka",
+            "started_at": "2026-12-18T12:00:00-05:00",
+            "duration_s": 60,
+            "frame_source": "PresentMon",
+            "target_exe": "game_scarlett_master.exe",
+            "build": { "git_describe": null, "git_commit": null, "git_dirty": false, "exe_blake3": null, "exe_size_bytes": null, "exe_modified": null, "label": null },
+            "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
+            "driver_version": "GeForce 566.36",
+            "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
+            "launch_summary": null,
+            "ab_test_id": null,
+            "arm_id": null,
+            "stats": {
+              "sample_count": 600, "duration_s": 60,
+              "avg_fps": 58, "min_fps": 50, "max_fps": 80,
+              "low_1pct_fps": 40, "low_0_1pct_fps": 35,
+              "frame_ms_p50": 14, "frame_ms_p95": 25, "frame_ms_p99": 20,
+              "avg_cpu_process_percent": 30, "peak_cpu_process_percent": 55, "avg_cpu_system_percent": 10,
+              "avg_vram_mb": 8000, "peak_vram_mb": 9000, "vram_available": true, "avg_ram_process_mb": 4000, "peak_ram_process_mb": 5000,
+              "hitch_count": 2, "hitch_total_extra_ms": 30, "worst_hitch_ms": 15
+            }
+          },
+          {
+            "id": "2026-12-18_120000_b",
+            "scene_name": "Downtown Drive",
+            "scene_starting_checkpoint": "Downtown bookmark",
+            "scene_requires_mods": [],
+            "scene_macro_hash": "9f2c7ab1",
+            "scene_fingerprint": "",
+            "runner": "vodka",
+            "started_at": "2026-12-18T13:00:00-05:00",
+            "duration_s": 60,
+            "frame_source": "PresentMon",
+            "target_exe": "game_scarlett_master.exe",
+            "build": { "git_describe": null, "git_commit": null, "git_dirty": false, "exe_blake3": null, "exe_size_bytes": null, "exe_modified": null, "label": null },
+            "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
+            "driver_version": "GeForce 566.36",
+            "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
+            "launch_summary": null,
+            "ab_test_id": null,
+            "arm_id": null,
+            "stats": {
+              "sample_count": 600, "duration_s": 60,
+              "avg_fps": 60, "min_fps": 50, "max_fps": 80,
+              "low_1pct_fps": 40, "low_0_1pct_fps": 35,
+              "frame_ms_p50": 14, "frame_ms_p95": 25, "frame_ms_p99": 20,
+              "avg_cpu_process_percent": 30, "peak_cpu_process_percent": 55, "avg_cpu_system_percent": 10,
+              "avg_vram_mb": 8000, "peak_vram_mb": 9000, "vram_available": true, "avg_ram_process_mb": 4000, "peak_ram_process_mb": 5000,
+              "hitch_count": 2, "hitch_total_extra_ms": 30, "worst_hitch_ms": 15
+            }
+          },
+          {
+            "id": "2026-12-18_120000_c",
+            "scene_name": "Downtown Drive",
+            "scene_starting_checkpoint": "Downtown bookmark",
+            "scene_requires_mods": [],
+            "scene_macro_hash": "9f2c7ab1",
+            "scene_fingerprint": "",
+            "runner": "vodka",
+            "started_at": "2026-12-18T14:00:00-05:00",
+            "duration_s": 60,
+            "frame_source": "PresentMon",
+            "target_exe": "game_scarlett_master.exe",
+            "build": { "git_describe": null, "git_commit": null, "git_dirty": false, "exe_blake3": null, "exe_size_bytes": null, "exe_modified": null, "label": null },
+            "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
+            "driver_version": "GeForce 566.36",
+            "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
+            "launch_summary": null,
+            "ab_test_id": null,
+            "arm_id": null,
+            "stats": {
+              "sample_count": 600, "duration_s": 60,
+              "avg_fps": 62, "min_fps": 50, "max_fps": 80,
+              "low_1pct_fps": 40, "low_0_1pct_fps": 35,
+              "frame_ms_p50": 14, "frame_ms_p95": 25, "frame_ms_p99": 20,
+              "avg_cpu_process_percent": 30, "peak_cpu_process_percent": 55, "avg_cpu_system_percent": 10,
+              "avg_vram_mb": 8000, "peak_vram_mb": 9000, "vram_available": true, "avg_ram_process_mb": 4000, "peak_ram_process_mb": 5000,
+              "hitch_count": 2, "hitch_total_extra_ms": 30, "worst_hitch_ms": 15
+            }
+          },
+          {
+            "id": "2026-12-18_120000_d",
+            "scene_name": "Downtown Drive",
+            "scene_starting_checkpoint": "Downtown bookmark",
+            "scene_requires_mods": [],
+            "scene_macro_hash": "9f2c7ab1",
+            "scene_fingerprint": "",
+            "runner": "vodka",
+            "started_at": "2026-12-18T15:00:00-05:00",
+            "duration_s": 60,
+            "frame_source": "PresentMon",
+            "target_exe": "game_scarlett_master.exe",
+            "build": { "git_describe": null, "git_commit": null, "git_dirty": false, "exe_blake3": null, "exe_size_bytes": null, "exe_modified": null, "label": null },
+            "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
+            "driver_version": "GeForce 566.36",
+            "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
+            "launch_summary": null,
+            "ab_test_id": null,
+            "arm_id": null,
+            "contaminated": true,
+            "background_stats": { "avg_cpu_percent": 35.0, "peak_cpu_percent": 62.0, "avg_ram_mb": 6000, "peak_ram_mb": 8000, "sample_count": 30 },
+            "stats": {
+              "sample_count": 600, "duration_s": 60,
+              "avg_fps": 40, "min_fps": 30, "max_fps": 50,
+              "low_1pct_fps": 40, "low_0_1pct_fps": 35,
+              "frame_ms_p50": 14, "frame_ms_p95": 25, "frame_ms_p99": 20,
+              "avg_cpu_process_percent": 30, "peak_cpu_process_percent": 55, "avg_cpu_system_percent": 10,
+              "avg_vram_mb": 8000, "peak_vram_mb": 9000, "vram_available": true, "avg_ram_process_mb": 4000, "peak_ram_process_mb": 5000,
+              "hitch_count": 2, "hitch_total_extra_ms": 30, "worst_hitch_ms": 15
+            }
+          }
+        ]
+      },
+      "expected": {
+        "call": "WithinNoise",
+        "comparison_run_count": 3,
+        "excluded_contaminated": 1,
+        "baseline_avg_fps": 60,
+        "comparison_avg_fps_median": 60,
+        "avg_fps_delta": 0,
+        "avg_fps_delta_pct": 0,
         "noise_band": 2
       }
     }

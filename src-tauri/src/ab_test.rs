@@ -321,10 +321,10 @@ pub(crate) fn noise_band(a_std: f64, b_std: f64) -> f64 {
 
 /// Computes the verdict for one session from all known runs. Runs tagged
 /// with this test id but replaying a different scene (or, on the Settings
-/// axis, differing outside the target setting) are excluded from the
-/// aggregation and flagged in the fairness checklist; hardware/driver drift
-/// is flagged but doesn't exclude (it's a warning-level check, mirroring
-/// capture time).
+/// axis, differing outside the target setting), or flagged as contaminated
+/// by background load, are excluded from the aggregation and flagged in the
+/// fairness checklist; hardware/driver drift is flagged but doesn't exclude
+/// (it's a warning-level check, mirroring capture time).
 pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
     let tagged: Vec<&RunRecord> = runs
         .iter()
@@ -355,6 +355,11 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             .is_empty(),
             _ => true,
         })
+        // Contamination gate: a run flagged as contaminated by background
+        // load was measured while the game competed for resources, so its
+        // stats are unreliable — excluded from the aggregation and surfaced
+        // in the fairness checklist's Background item below.
+        .filter(|r| !r.contaminated)
         .collect::<Vec<_>>();
 
     // ── Fairness checklist ───────────────────────────────────────────────
@@ -379,6 +384,11 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
         fairness.push(FairnessItem {
             ok: true,
             label: "Driver".to_string(),
+            detail: "No runs recorded yet.".to_string(),
+        });
+        fairness.push(FairnessItem {
+            ok: true,
+            label: "Background".to_string(),
             detail: "No runs recorded yet.".to_string(),
         });
     } else {
@@ -506,6 +516,31 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                 format!(
                     "Run(s) {} report a different driver version (warn-level).",
                     drv_bad.join(", ")
+                )
+            },
+        });
+
+        // Background: runs contaminated by background load are excluded from
+        // the aggregation (the game was competing for resources, so the run's
+        // stats are unreliable). Unlike hardware/driver drift, this excludes.
+        let bg_bad: Vec<String> = tagged
+            .iter()
+            .filter(|r| r.contaminated)
+            .map(|r| r.id.clone())
+            .collect();
+        fairness.push(FairnessItem {
+            ok: bg_bad.is_empty(),
+            label: "Background".to_string(),
+            detail: if bg_bad.is_empty() {
+                format!(
+                    "All {} run(s) were recorded under clean background load.",
+                    tagged.len()
+                )
+            } else {
+                format!(
+                    "{} run(s) were contaminated by background load and are excluded: {}.",
+                    bg_bad.len(),
+                    bg_bad.join(", ")
                 )
             },
         });
@@ -954,6 +989,50 @@ mod tests {
     }
 
     #[test]
+    fn fairness_flags_contaminated_runs_and_excludes_them() {
+        let test = session(AbAxis::Build);
+        // Arm B's second run was measured while background load competed for
+        // resources — excluded from the aggregation, flagged in the fairness
+        // checklist's Background item.
+        let mut dirty = tagged_run(&test, "b", 70.0, 68.0, 72.0);
+        dirty.contaminated = true;
+        let runs = vec![
+            tagged_run(&test, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test, "a", 61.0, 59.0, 63.0),
+            tagged_run(&test, "b", 68.0, 66.0, 70.0),
+            dirty,
+        ];
+        let verdict = compute_verdict(&test, &runs);
+        let background = verdict
+            .fairness
+            .iter()
+            .find(|f| f.label == "Background")
+            .unwrap();
+        assert!(!background.ok);
+        assert!(background.detail.contains("contaminated"));
+        assert!(background.detail.contains("excluded"));
+        // The contaminated run is excluded from arm B's aggregation; the
+        // clean one still counts.
+        let arm_b = verdict.arms.iter().find(|a| a.arm_id == "b").unwrap();
+        assert_eq!(arm_b.run_count, 1);
+        // A fully clean session keeps the Background item ok.
+        let clean = compute_verdict(
+            &test,
+            &[
+                tagged_run(&test, "a", 60.0, 58.0, 62.0),
+                tagged_run(&test, "a", 61.0, 59.0, 63.0),
+            ],
+        );
+        let clean_bg = clean
+            .fairness
+            .iter()
+            .find(|f| f.label == "Background")
+            .unwrap();
+        assert!(clean_bg.ok);
+        assert!(clean_bg.detail.contains("clean background load"));
+    }
+
+    #[test]
     fn fingerprint_strictness_excludes_same_input_different_start_state() {
         // The whole point of the fingerprint: two runs with identical input
         // (same name, same content hash, same checkpoint) but a different
@@ -1225,7 +1304,9 @@ mod tests {
         struct Expected {
             arms: Vec<ExpectedArm>,
             deltas: Vec<ExpectedDelta>,
-            /// Checklist order: [Scene, Settings, Hardware, Driver].
+            /// Checklist order: [Scene, Settings, Hardware, Driver, Background]
+            /// (Settings is absent on a Custom axis — the vectors are all
+            /// Build/Settings axis, so every case pins five).
             fairness_ok: Vec<bool>,
         }
 
