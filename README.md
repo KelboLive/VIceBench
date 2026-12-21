@@ -105,6 +105,9 @@ GPU, driver, settings) varies.
   Kerosene's own Vehicle Spawner, plus weather and wanted level — then have all of it
   reapplied automatically before every later run of that scene, instead of a manual
   "are you in position?" confirmation or redoing trainer setup by hand each time.
+- A scene that carries a vehicle but has no Kerosene addon folder configured is
+  flagged on the Scenes tab before a run — the gap is visible upfront instead of
+  failing at checkpoint-apply time; only the vehicle step is affected.
 - A **weapon catalog + picker** on the Scenes tab: type any weapon's name and it's
   resolved against a verified catalog (Kerosene's own list, every row carrying its
   in-game item-catalog hash), so the checkpoint arms the exact weapon you named —

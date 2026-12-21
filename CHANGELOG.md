@@ -5,6 +5,59 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.9.0] - 2026-12-20
+
+The port-agnostic release. The layer set is open: a `LayerId` registry replaces
+the closed `Runner` enum, so a new port is described by its descriptor instead
+of patched into code. Scenes gain a trainer-free route path — scout mode marks
+world-space waypoints, routes compile into replayable drives, and a closed-loop
+controller steers a scene along them with no trainer. Runs queue as a matrix
+across weather and repetitions, and the one scene-setup dependency the app
+enforces — a vehicle needs the Kerosene addon folder — is flagged on the scene
+row before a run.
+
+### Added
+
+- **Open layer registry** — the closed `Runner` enum is replaced by a `LayerId`
+  registry with per-layer descriptors (install-folder detection, settings
+  registry, caption marker, contract-probe rules). The three built-ins behave
+  exactly as before; a new layer is a descriptor, not a code change.
+- **Scout mode** — recordings can sample world-space waypoints as route
+  metadata; the Scenes tab badges scouted scenes and the pending card shows the
+  count. Waypoints never change a scene's content hash.
+- **Route compiler + closed-loop drive** — raw recordings clean into replayable
+  routes, and Drive route steers a scene along its waypoints via the plugin's
+  position feedback — no trainer, so it works on any port.
+- **Route sources** — a bundled route pack installs into the scenes folder
+  beside the reference pack, and a waypoint generator turns a known map path
+  into a route scene.
+- **Run matrix** — queue one scene across weather presets and repetitions as a
+  single tracked suite.
+- **Vehicle dependency flag** — a scene carrying a vehicle with no Kerosene
+  addon folder configured is flagged in the Scenes tab before a run, instead of
+  failing at checkpoint-apply time.
+
+### Fixed
+
+- **The Sparkline heavy test gets per-render budgets** — each heavy render has
+  its own timeout, so the test no longer flakes under load.
+- **The attach-release CI gate runs** — `gh` is passed `--repo` explicitly, so
+  the installer attach and the release-failed marker work regardless of the
+  working directory.
+- **Four component tests type-check** — `tsc` was silently skipping them; they
+  are now covered by the build.
+
+### Changed
+
+- The command surface grew to 74 commands / 61 wire types; the generated API,
+  demo IPC mirrors, and wire/demo-parity tests were regenerated.
+- Layer roots are an id-keyed map with a legacy migration, so existing configs
+  carry over untouched, and the frontend's `Runner` widened from a closed union
+  to an open id to match the registry.
+- Layer descriptors carry per-layer settings behavior: Resolution stays a file
+  setting for larp-more-better/LARPCity and a launch-time setting for VODKA,
+  reproducing the pre-registry behavior exactly.
+
 ## [0.8.0] - 2026-12-20
 
 A features-and-hardening release. Scenes gain a verified weapon catalog with a
