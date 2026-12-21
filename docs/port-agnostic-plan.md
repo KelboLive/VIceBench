@@ -87,8 +87,10 @@ the foundation to build on and should not change:
    Kerosene cannot capture vehicles or arm weapon variants.
 
 3. **Layer-specific caption and contract probes** (`window_util.rs`,
-   `contract_check.rs`). Caption parsing and the contract check know each
-   layer's marker and settings layout.
+   `contract_check.rs`) — resolved. Caption parsing takes the marker as a
+   parameter and the contract check reads the `LayerDescriptor`; neither
+   branches on layer identity, so a new layer's marker and settings layout
+   come from its descriptor with no new probe code.
 
 ## VIrage's reference approach
 
