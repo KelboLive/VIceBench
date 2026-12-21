@@ -81,3 +81,103 @@ describe('computeDrift — shared parity vectors (Rust mirror: watch.rs)', () =>
     });
   }
 });
+
+describe('computeDrift — scene identity strictness (Rust mirror: watch.rs)', () => {
+  /** A legacy watch (empty fingerprint) — the content-hash fallback path. */
+  const legacyWatch = {
+    id: '2026-12-17_120000_watch',
+    scene_name: 'Downtown Drive',
+    scene_macro_hash: '9f2c7ab1',
+    scene_fingerprint: '',
+    baseline_run_id: '2026-12-17_120000_baseline',
+    created_at: '2026-12-17T12:00:00-05:00',
+    note: null,
+  };
+
+  const run = (id: string, hash: string, fingerprint: string, avgFps: number): RunRecord =>
+    ({
+      id,
+      scene_name: 'Downtown Drive',
+      scene_starting_checkpoint: 'Downtown bookmark',
+      scene_requires_mods: [],
+      scene_macro_hash: hash,
+      scene_fingerprint: fingerprint,
+      runner: 'vodka',
+      started_at: '2026-12-17T12:00:00-05:00',
+      duration_s: 60,
+      frame_source: 'PresentMon',
+      target_exe: 'game_scarlett_master.exe',
+      build: {
+        git_describe: null,
+        git_commit: null,
+        git_dirty: false,
+        exe_blake3: null,
+        exe_size_bytes: null,
+        exe_modified: null,
+        label: null,
+      },
+      hardware: {
+        cpu_name: 'Test CPU',
+        logical_cores: 16,
+        physical_cores: 8,
+        ram_total_mb: 32768,
+        os: 'Windows 11',
+        gpu_name: 'Test GPU',
+        gpu_vram_total_mb: 16384,
+        tool_version: '1.0',
+      },
+      driver_version: null,
+      settings_snapshot: {},
+      effective_settings: null,
+      ran_with_creator_settings: false,
+      launch_summary: null,
+      ab_test_id: null,
+      arm_id: null,
+      stats: {
+        sample_count: 600,
+        duration_s: 60,
+        avg_fps: avgFps,
+        min_fps: 50,
+        max_fps: 80,
+        low_1pct_fps: 42,
+        low_0_1pct_fps: 35,
+        frame_ms_p50: 14,
+        frame_ms_p95: 16,
+        frame_ms_p99: 20,
+        avg_cpu_process_percent: 30,
+        peak_cpu_process_percent: 55,
+        avg_cpu_system_percent: 10,
+        avg_vram_mb: 8000,
+        peak_vram_mb: 9000,
+        vram_available: true,
+        avg_ram_process_mb: 4000,
+        peak_ram_process_mb: 5000,
+        hitch_count: 2,
+        hitch_total_extra_ms: 30,
+        worst_hitch_ms: 15,
+      },
+    }) as RunRecord;
+
+  it('legacy watch falls back to the content hash', () => {
+    const runs = [
+      run('2026-12-17_120000_baseline', '9f2c7ab1', '', 60),
+      run('2026-12-18_120000_a', '9f2c7ab1', '', 58),
+    ];
+    const verdict = computeDrift(legacyWatch, runs);
+    expect(verdict.comparison_run_count).toBe(1);
+  });
+
+  it('fingerprinted watch excludes same input with a different start state', () => {
+    // The whole point of the fingerprint: a run with identical input (same
+    // name, same content hash, same checkpoint) but a different start state
+    // is NOT the same scene once both sides carry a fingerprint.
+    const watch = { ...legacyWatch, scene_fingerprint: 'fp-pinned' };
+    const runs = [
+      run('2026-12-17_120000_baseline', '9f2c7ab1', 'fp-pinned', 60),
+      run('2026-12-18_120000_a', '9f2c7ab1', 'fp-pinned', 58),
+      run('2026-12-18_120000_b', '9f2c7ab1', 'fp-different-start-state', 40),
+    ];
+    const verdict = computeDrift(watch, runs);
+    expect(verdict.comparison_run_count).toBe(1);
+  });
+});

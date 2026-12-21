@@ -27,6 +27,7 @@ function test(): AbTest {
     axis: 'Build',
     scene_name: 'Downtown chase — Ch. 3',
     scene_macro_hash: 'abc123',
+    scene_fingerprint: '',
     scene_starting_checkpoint: 'Downtown bookmark',
     settings_snapshot: {},
     hardware,

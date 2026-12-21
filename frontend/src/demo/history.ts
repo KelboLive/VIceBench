@@ -6,7 +6,7 @@
  */
 
 import type { EffectiveSettings, Hitch, RunRecord, Runner, SceneRow, Snapshot } from '../lib/api';
-import { BUILD, HARDWARE, SCENES, SETTINGS_STATE } from './data';
+import { BUILD, HARDWARE, SCENES, SETTINGS_STATE, demoSceneFingerprint } from './data';
 import { computeStats, generateSeries, type Series, type SeriesSpec } from './series';
 import { makeRunId, toLocalRfc3339 } from './runid';
 
@@ -55,6 +55,10 @@ export function makeRecord(
     scene_starting_checkpoint: scene.starting_checkpoint,
     scene_requires_mods: scene.requires_mods,
     scene_macro_hash: scene.content_hash,
+    // The scene's full comparability identity (input + route + start state),
+    // mirroring the backend stamping `Macro::scene_fingerprint()` at record
+    // time.
+    scene_fingerprint: demoSceneFingerprint(scene),
     runner,
     started_at: toLocalRfc3339(startedAt),
     duration_s: stats.duration_s,

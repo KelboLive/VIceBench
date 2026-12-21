@@ -18,6 +18,7 @@ function record(overrides: Partial<RunRecord> = {}): RunRecord {
     scene_starting_checkpoint: 'Downtown bookmark',
     scene_requires_mods: [],
     scene_macro_hash: 'abc123',
+    scene_fingerprint: '',
     runner: null,
     started_at: '2026-12-19T22:00:00-05:00',
     duration_s: 90,

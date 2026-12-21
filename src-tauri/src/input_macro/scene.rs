@@ -292,6 +292,12 @@ pub struct Macro {
     /// `Macro`), so there's no staleness to invalidate.
     #[serde(skip)]
     pub content_hash_cache: std::cell::OnceCell<String>,
+    /// Memoizes [`Self::scene_fingerprint`] — same discipline as
+    /// [`Self::content_hash_cache`]: never serialized, always empty on a
+    /// freshly loaded/constructed `Macro`, and nothing mutates the hashed
+    /// parts in place on an existing instance.
+    #[serde(skip)]
+    pub fingerprint_cache: std::cell::OnceCell<String>,
 }
 
 /// `skip_serializing_if` helper for [`Macro::reference`]: keeps
@@ -299,6 +305,28 @@ pub struct Macro {
 /// common case), so the field only appears in the JSON once it's actually set.
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// Length-prefixed string into the fingerprint hasher: the prefix keeps two
+/// adjacent strings from sliding into each other's bytes ("ab" + "c" can't
+/// hash like "a" + "bc").
+fn hash_str(hasher: &mut blake3::Hasher, s: &str) {
+    hasher.update(&(s.len() as u64).to_le_bytes());
+    hasher.update(s.as_bytes());
+}
+
+/// Tagged optional string into the fingerprint hasher: `None` and `Some("")`
+/// must not hash the same, so the tag goes in first.
+fn hash_opt_str(hasher: &mut blake3::Hasher, s: Option<&str>) {
+    match s {
+        None => {
+            hasher.update(&[0u8]);
+        }
+        Some(s) => {
+            hasher.update(&[1u8]);
+            hash_str(hasher, s);
+        }
+    }
 }
 
 impl Macro {
@@ -325,6 +353,89 @@ impl Macro {
                     let kind_bytes = format!("{:?}", event.kind);
                     hasher.update(&(kind_bytes.len() as u32).to_le_bytes());
                     hasher.update(kind_bytes.as_bytes());
+                }
+                hasher.finalize().to_hex().to_string()
+            })
+            .clone()
+    }
+
+    /// The full comparability identity for *what this scene is*: the timed
+    /// input (composed from [`Self::content_hash`]) PLUS the start state
+    /// ([`Self::scene_state`]), the free-text start description
+    /// ([`Self::starting_checkpoint`]) and the route shape
+    /// ([`Self::waypoints`]).
+    ///
+    /// Where [`Self::content_hash`] only answers "did the same input get
+    /// replayed", this answers "is this the same scene to benchmark": two
+    /// scenes with identical input but a different checkpoint, weather,
+    /// vehicle or route are NOT comparable, even though their content hashes
+    /// match. That's the gate A/B eligibility, the regression watch and
+    /// repeatability grouping compare on (see
+    /// [`crate::run_record::scene_identities_match`]).
+    ///
+    /// Deliberately EXCLUDED, same as [`Self::content_hash`]: name, category,
+    /// `created_at`, `reference` (metadata that may differ), `created_on` and
+    /// `creator_settings` — the latter carries a capture timestamp, so
+    /// including it would make two identical re-saves of the same scene hash
+    /// differently. The encoding is explicit (not serde_json) for the same
+    /// reason [`Self::content_hash`] avoids it: field order there isn't
+    /// guaranteed stable across serde/serde_json versions, and run records
+    /// persist fingerprints across app versions.
+    pub fn scene_fingerprint(&self) -> String {
+        self.fingerprint_cache
+            .get_or_init(|| {
+                let mut hasher = blake3::Hasher::new();
+                // Domain separation: a fingerprint must never collide with a
+                // content hash (same bytes, different meaning).
+                hasher.update(b"vicebench-scene-fingerprint-v1");
+                // The input identity, composed from content_hash so the two
+                // can never disagree about what the input is.
+                hasher.update(self.content_hash().as_bytes());
+                // Start state: present vs absent is itself a difference.
+                match &self.scene_state {
+                    None => {
+                        hasher.update(&[0u8]);
+                    }
+                    Some(s) => {
+                        hasher.update(&[1u8]);
+                        for f in [s.x, s.y, s.z, s.heading] {
+                            hasher.update(&f.to_bits().to_le_bytes());
+                        }
+                        hash_str(&mut hasher, &s.weather);
+                        hasher.update(&[s.weather_frozen as u8, s.clear_wanted_level as u8]);
+                        match s.vehicle_model_key {
+                            None => {
+                                hasher.update(&[0u8]);
+                            }
+                            Some(k) => {
+                                hasher.update(&[1u8]);
+                                hasher.update(&k.to_le_bytes());
+                            }
+                        }
+                        hash_opt_str(&mut hasher, s.vehicle_name.as_deref());
+                        match s.weapon_hash {
+                            None => {
+                                hasher.update(&[0u8]);
+                            }
+                            Some(h) => {
+                                hasher.update(&[1u8]);
+                                hasher.update(&h.to_le_bytes());
+                            }
+                        }
+                        hash_opt_str(&mut hasher, s.weapon_name.as_deref());
+                        hasher.update(&[s.invincible as u8]);
+                    }
+                }
+                // Free-text start description (an in-game save, a trainer
+                // bookmark name) — part of what makes the start state match.
+                hash_str(&mut hasher, &self.starting_checkpoint);
+                // Route shape: every waypoint, in order.
+                hasher.update(&(self.waypoints.len() as u64).to_le_bytes());
+                for wp in &self.waypoints {
+                    hasher.update(&wp.t_ms.to_le_bytes());
+                    for f in [wp.x, wp.y, wp.z, wp.heading] {
+                        hasher.update(&f.to_bits().to_le_bytes());
+                    }
                 }
                 hasher.finalize().to_hex().to_string()
             })
@@ -724,6 +835,185 @@ mod tests {
             ..Macro::default()
         };
         assert_eq!(without.content_hash(), with.content_hash());
+    }
+
+    /// `scene_fingerprint` is the full comparability identity: the same scene
+    /// always fingerprints the same, and the memo makes repeat calls stable
+    /// (the A/B gate and the Compare view call it per dispatch).
+    #[test]
+    fn scene_fingerprint_is_stable_for_an_identical_scene() {
+        let events = vec![TimedEvent {
+            t_ms: 100,
+            kind: MacroEventKind::KeyDown("W".to_string()),
+        }];
+        let a = Macro {
+            name: "Route".to_string(),
+            events: events.clone(),
+            ..Macro::default()
+        };
+        let b = Macro {
+            name: "Route".to_string(),
+            events,
+            ..Macro::default()
+        };
+        assert_eq!(a.scene_fingerprint(), b.scene_fingerprint());
+        // Memoized: a second call on the same instance returns the same value.
+        assert_eq!(a.scene_fingerprint(), a.scene_fingerprint());
+    }
+
+    /// Domain separation: a fingerprint must never equal the content hash of
+    /// the same scene — same bytes, different meaning.
+    #[test]
+    fn scene_fingerprint_never_equals_the_content_hash() {
+        let scene = Macro {
+            name: "Route".to_string(),
+            events: vec![TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("w".to_string()),
+            }],
+            ..Macro::default()
+        };
+        assert_ne!(scene.content_hash(), scene.scene_fingerprint());
+    }
+
+    /// The fingerprint's whole reason to exist: identical input but a
+    /// different start state (here: weather) is NOT the same scene, even
+    /// though the content hashes match.
+    #[test]
+    fn scene_fingerprint_separates_identical_input_with_different_start_state() {
+        let events = vec![TimedEvent {
+            t_ms: 0,
+            kind: MacroEventKind::KeyDown("w".to_string()),
+        }];
+        let plain = Macro {
+            name: "Route".to_string(),
+            events: events.clone(),
+            ..Macro::default()
+        };
+        let rainy = Macro {
+            name: "Route".to_string(),
+            events,
+            scene_state: Some(SceneState {
+                weather: "am_rain".to_string(),
+                ..SceneState::default()
+            }),
+            ..Macro::default()
+        };
+        assert_eq!(plain.content_hash(), rainy.content_hash());
+        assert_ne!(plain.scene_fingerprint(), rainy.scene_fingerprint());
+    }
+
+    /// Waypoints are part of the route's shape: they change the fingerprint
+    /// even though they don't change the content hash.
+    #[test]
+    fn scene_fingerprint_separates_identical_input_with_different_route() {
+        let events = vec![TimedEvent {
+            t_ms: 0,
+            kind: MacroEventKind::KeyDown("w".to_string()),
+        }];
+        let without = Macro {
+            name: "Route".to_string(),
+            events: events.clone(),
+            ..Macro::default()
+        };
+        let with = Macro {
+            name: "Route".to_string(),
+            events,
+            waypoints: vec![Waypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                heading: 0.0,
+            }],
+            ..Macro::default()
+        };
+        assert_eq!(without.content_hash(), with.content_hash());
+        assert_ne!(without.scene_fingerprint(), with.scene_fingerprint());
+    }
+
+    /// The free-text start description (an in-game save, a trainer bookmark
+    /// name) is part of the start state — it changes the fingerprint.
+    #[test]
+    fn scene_fingerprint_separates_identical_input_with_different_checkpoint() {
+        let events = vec![TimedEvent {
+            t_ms: 0,
+            kind: MacroEventKind::KeyDown("w".to_string()),
+        }];
+        let a = Macro {
+            name: "Route".to_string(),
+            events: events.clone(),
+            starting_checkpoint: "Downtown bookmark".to_string(),
+            ..Macro::default()
+        };
+        let b = Macro {
+            name: "Route".to_string(),
+            events,
+            starting_checkpoint: "Beach bookmark".to_string(),
+            ..Macro::default()
+        };
+        assert_ne!(a.scene_fingerprint(), b.scene_fingerprint());
+    }
+
+    /// Metadata (name, category, created_at, reference) and the creator's
+    /// settings picture — which carries a capture timestamp — must NOT change
+    /// the fingerprint: two identical re-saves of the same scene stay
+    /// comparable, exactly like `content_hash`.
+    #[test]
+    fn scene_fingerprint_ignores_metadata_and_creator_settings() {
+        let scene = Macro {
+            name: "Beach Patrol".to_string(),
+            events: vec![TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("w".to_string()),
+            }],
+            ..Macro::default()
+        };
+        let plain_fp = scene.scene_fingerprint();
+
+        let mut renamed = scene.clone();
+        renamed.name = "Beach Patrol (v2)".to_string();
+        renamed.category = "races".to_string();
+        renamed.created_at = "2026-12-20T10:00:00+00:00".to_string();
+        renamed.reference = true;
+        assert_eq!(plain_fp, renamed.scene_fingerprint());
+
+        let mut with_settings = scene.clone();
+        with_settings.creator_settings = Some(CreatorSettings {
+            runner: LayerId::VODKA,
+            values: BTreeMap::from([("hdr".to_string(), "on".to_string())]),
+            registry: RegistrySource {
+                kind: RegistryKind::Vendored,
+                source_url: None,
+                fetched_at: None,
+            },
+            captured_at: "2026-12-19T10:00:00+00:00".to_string(),
+        });
+        assert_eq!(
+            plain_fp,
+            with_settings.scene_fingerprint(),
+            "the settings picture carries a capture timestamp; identical scenes must stay comparable"
+        );
+    }
+
+    /// Tagged options: `None` and `Some("")` must not hash the same — the
+    /// tag goes in before the string, so an absent vehicle name and an
+    /// author-picked empty one are different start states.
+    #[test]
+    fn scene_fingerprint_distinguishes_none_from_some_empty_string() {
+        let none = Macro {
+            name: "Route".to_string(),
+            ..Macro::default()
+        };
+        let empty_name = Macro {
+            name: "Route".to_string(),
+            scene_state: Some(SceneState {
+                vehicle_name: Some(String::new()),
+                ..SceneState::default()
+            }),
+            ..Macro::default()
+        };
+        assert_ne!(none.scene_fingerprint(), empty_name.scene_fingerprint());
     }
 
     /// `Macro::save` must land the `.vmacro.json` via temp-then-rename: a

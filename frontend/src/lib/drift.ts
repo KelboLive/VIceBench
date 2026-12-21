@@ -7,13 +7,13 @@
  *
  * Keep this file in lockstep with `watch.rs`: same check order, same defaults,
  * same call semantics. The comparison set is every run of the same scene
- * (name + macro hash) excluding the baseline run itself; the baseline must
+ * (name + identity) excluding the baseline run itself; the baseline must
  * still be in the history or the verdict reports `BaselineMissing` instead of
  * comparing against nothing. Reuses the A/B verdict's median / std-dev /
  * noise-band helpers — no new math.
  */
 import type { DriftVerdict, RunRecord, Watch } from './api';
-import { median, noiseBand, stdDev } from './verdict';
+import { median, noiseBand, sceneIdentitiesMatch, stdDev } from './verdict';
 
 /** `ab_test::MIN_RUNS_PER_ARM` (reached through `watch.rs`) — the same floor
  * before any call: a Bessel-corrected std dev from fewer than three
@@ -22,9 +22,9 @@ const MIN_COMPARISON_RUNS = 3;
 
 /**
  * `watch::compute_drift` — the drift verdict for one watch from all known
- * runs: the baseline run vs every other run of the same scene (name + macro
- * hash). A re-recorded scene (different hash) doesn't count — same identity
- * rule the A/B verdict uses.
+ * runs: the baseline run vs every other run of the same scene (name +
+ * identity). A re-recorded scene (different input, route or start state)
+ * doesn't count — same identity rule the A/B verdict uses.
  */
 export function computeDrift(watch: Watch, runs: RunRecord[]): DriftVerdict {
   const verdict: DriftVerdict = {
@@ -42,13 +42,20 @@ export function computeDrift(watch: Watch, runs: RunRecord[]): DriftVerdict {
     summary: '',
   };
 
-  // The comparison set: runs of this exact scene (name + hash), excluding the
-  // baseline run itself.
+  // The comparison set: runs of this exact scene (name + identity), excluding
+  // the baseline run itself. Identity is strict on fingerprints, content-hash
+  // fallback when either side is legacy (empty fingerprint) — mirrors
+  // `watch.rs`'s comparison filter.
   const comparison = runs
     .filter(
       (r) =>
         r.scene_name === watch.scene_name &&
-        r.scene_macro_hash === watch.scene_macro_hash &&
+        sceneIdentitiesMatch(
+          r.scene_macro_hash,
+          r.scene_fingerprint,
+          watch.scene_macro_hash,
+          watch.scene_fingerprint,
+        ) &&
         r.id !== watch.baseline_run_id,
     )
     .map((r) => r.stats.avg_fps);

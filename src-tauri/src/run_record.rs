@@ -267,6 +267,17 @@ pub struct RunRecord {
     /// this field existed) still load, just without the check.
     #[serde(default)]
     pub scene_macro_hash: String,
+    /// `Macro::scene_fingerprint()` of the scene actually played for this
+    /// run — the full comparability identity (input + route + start state),
+    /// snapshotted at record time alongside [`Self::scene_macro_hash`]. Where
+    /// the macro hash only says "the same input was replayed", this also says
+    /// "the same start state and route", so two runs with identical input but
+    /// a different checkpoint/weather/vehicle are NOT the same scene. Empty
+    /// for runs recorded before this field existed — comparisons fall back to
+    /// the macro hash for those (see [`scene_identities_match`]).
+    /// `#[serde(default)]` so older run.json files still load.
+    #[serde(default)]
+    pub scene_fingerprint: String,
     /// Which compatibility layer (VODKA / larp-more-better / LARPCity) this
     /// run was benchmarked under. Captured at start (not read back from config
     /// at finish, since larp-more-better and LARPCity both run `bin\larp.exe`,
@@ -321,6 +332,31 @@ pub struct RunRecord {
     #[serde(default)]
     pub arm_id: Option<String>,
     pub stats: Stats,
+}
+
+/// Whether two scene identities refer to the same scene for comparison
+/// purposes — the single rule A/B eligibility, the regression watch and
+/// repeatability grouping all compare on, so they can never drift apart.
+///
+/// Each identity is a pair: the input-only content hash ([`RunRecord::scene_macro_hash`])
+/// and the full scene fingerprint ([`RunRecord::scene_fingerprint`], input +
+/// route + start state). When BOTH sides carry a fingerprint, that's the
+/// strict comparison — identical input AND identical start state AND
+/// identical route. When either side predates fingerprints (empty string),
+/// the comparison falls back to the content hash alone — the old behavior —
+/// so sessions, watches and history recorded before the fingerprint existed
+/// keep working instead of silently becoming incomparable.
+pub fn scene_identities_match(
+    a_hash: &str,
+    a_fingerprint: &str,
+    b_hash: &str,
+    b_fingerprint: &str,
+) -> bool {
+    if !a_fingerprint.is_empty() && !b_fingerprint.is_empty() {
+        a_fingerprint == b_fingerprint
+    } else {
+        a_hash == b_hash
+    }
 }
 
 #[derive(Clone)]
@@ -755,7 +791,7 @@ mod tests {
 
     use super::{
         EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource, RunRecord, RunStore,
-        Stats, build_run_id, make_run_id, run_id_slug, validate_run_id,
+        Stats, build_run_id, make_run_id, run_id_slug, scene_identities_match, validate_run_id,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
@@ -789,6 +825,8 @@ mod tests {
             scene_starting_checkpoint: "Downtown bookmark".to_string(),
             scene_requires_mods: vec!["Kerosene".to_string()],
             scene_macro_hash: "9f2c7ab1d3e54068a1c9de7f0b2a4c6d".to_string(),
+            scene_fingerprint: "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b"
+                .to_string(),
             runner: Some(LayerId::VODKA),
             started_at: "2026-12-16T19:30:45-05:00".to_string(),
             duration_s: 78.4,
@@ -1078,10 +1116,27 @@ mod tests {
         assert_eq!(record.id, "2026-12-01_120000_legacy");
         assert_eq!(record.runner, None);
         assert_eq!(record.scene_macro_hash, "");
+        assert_eq!(record.scene_fingerprint, "");
         assert_eq!(record.scene_starting_checkpoint, "");
         assert!(record.scene_requires_mods.is_empty());
         assert_eq!(record.ab_test_id, None);
         assert_eq!(record.arm_id, None);
+    }
+
+    /// The single comparability rule every site compares on: strict
+    /// fingerprint when both sides carry one, content-hash fallback when
+    /// either side predates fingerprints.
+    #[test]
+    fn scene_identities_match_is_strict_then_legacy_falls_back() {
+        // Both sides fingerprinted: the fingerprint decides, not the hash.
+        assert!(scene_identities_match("h1", "fp-a", "h1", "fp-a"));
+        assert!(!scene_identities_match("h1", "fp-a", "h1", "fp-b"));
+        // Either side legacy (empty fingerprint): fall back to the hash.
+        assert!(scene_identities_match("h1", "", "h1", "fp-a"));
+        assert!(scene_identities_match("h1", "fp-a", "h1", ""));
+        assert!(scene_identities_match("h1", "", "h1", ""));
+        assert!(!scene_identities_match("h1", "", "h2", ""));
+        assert!(!scene_identities_match("h1", "fp-a", "h2", ""));
     }
 
     /// Every id `make_run_id` produces must pass — the validator can't reject

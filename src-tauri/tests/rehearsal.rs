@@ -426,6 +426,7 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
         axis: ab_test::AbAxis::Custom,
         scene_name: record.scene_name.clone(),
         scene_macro_hash: scene.content_hash(),
+        scene_fingerprint: scene.scene_fingerprint(),
         scene_starting_checkpoint: String::new(),
         settings_snapshot: settings_ini::Values::new(),
         hardware: app.hardware.clone(),

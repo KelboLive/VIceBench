@@ -57,6 +57,7 @@ export interface AbTest {
   axis: AbAxis;
   scene_name: string;
   scene_macro_hash: string;
+  scene_fingerprint: string;
   scene_starting_checkpoint: string;
   settings_snapshot: Record<string, string>;
   hardware: HardwareInfo;
@@ -413,6 +414,7 @@ export interface RunRecord {
   scene_starting_checkpoint: string;
   scene_requires_mods: string[];
   scene_macro_hash: string;
+  scene_fingerprint: string;
   runner: Runner | null;
   started_at: string;
   duration_s: number;
@@ -555,6 +557,7 @@ export interface Watch {
   id: string;
   scene_name: string;
   scene_macro_hash: string;
+  scene_fingerprint: string;
   baseline_run_id: string;
   created_at: string;
   note: string | null;

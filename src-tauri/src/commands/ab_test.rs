@@ -60,6 +60,7 @@ pub(crate) fn create_ab_test_inner(
             axis,
             scene_name: scene.name.clone(),
             scene_macro_hash: scene.content_hash(),
+            scene_fingerprint: scene.scene_fingerprint(),
             scene_starting_checkpoint: scene.starting_checkpoint.clone(),
             settings_snapshot: guard.settings_values.clone(),
             hardware: guard.hardware.clone(),

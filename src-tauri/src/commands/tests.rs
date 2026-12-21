@@ -146,6 +146,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             reference: false,
             waypoints: vec![],
             content_hash_cache: Default::default(),
+            fingerprint_cache: Default::default(),
         },
     ));
     let err = match delete_scene_inner(&app, 0) {
@@ -1199,6 +1200,7 @@ fn seed_ab_session(app: &Arc<Mutex<App>>, repetitions: u32) -> (String, tempfile
         axis: crate::ab_test::AbAxis::Custom,
         scene_name: "Downtown Drive".to_string(),
         scene_macro_hash: "9f2c7ab1".to_string(),
+        scene_fingerprint: String::new(),
         scene_starting_checkpoint: "Downtown bookmark".to_string(),
         settings_snapshot: Default::default(),
         hardware: crate::hardware::HardwareInfo {
@@ -1618,6 +1620,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
         scene_starting_checkpoint: String::new(),
         scene_requires_mods: Vec::new(),
         scene_macro_hash: String::new(),
+        scene_fingerprint: String::new(),
         runner: None,
         started_at: "2026-12-16T19:30:45-05:00".to_string(),
         duration_s: 1.0,
@@ -1880,6 +1883,7 @@ fn minimal_ab_test(id: &str) -> crate::ab_test::AbTest {
         axis: crate::ab_test::AbAxis::Custom,
         scene_name: "Test Scene".to_string(),
         scene_macro_hash: "deadbeef".to_string(),
+        scene_fingerprint: String::new(),
         scene_starting_checkpoint: String::new(),
         settings_snapshot: Default::default(),
         hardware: crate::hardware::HardwareInfo {
@@ -2213,6 +2217,7 @@ fn set_baseline_replaces_an_existing_watch_for_the_same_scene() {
             id: existing_id.clone(),
             scene_name: "Test Scene".to_string(),
             scene_macro_hash: String::new(),
+            scene_fingerprint: String::new(),
             baseline_run_id: "old-run".to_string(),
             created_at: "2020-01-01T00:00:00-05:00".to_string(),
             note: None,

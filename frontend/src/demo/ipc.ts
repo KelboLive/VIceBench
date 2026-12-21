@@ -19,7 +19,7 @@ import type {
   Toast,
   Watch,
 } from '../lib/api';
-import { computeVerdict } from '../lib/verdict';
+import { computeVerdict, sceneIdentitiesMatch } from '../lib/verdict';
 import { BATCH_MS } from './constants';
 import {
   ADAPTERS,
@@ -34,6 +34,7 @@ import {
   demoContentHash,
   demoCreatorSettings,
   demoRegistryCheck,
+  demoSceneFingerprint,
   defaultSceneState,
   sanitizeFilename,
 } from './data';
@@ -848,6 +849,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         axis,
         scene_name: scene.name,
         scene_macro_hash: scene.content_hash,
+        // The scene's full comparability identity, mirroring the backend
+        // pinning `Macro::scene_fingerprint()` at session creation.
+        scene_fingerprint: demoSceneFingerprint(scene),
         scene_starting_checkpoint: scene.starting_checkpoint,
         // Snapshot copies — later settings edits must not mutate the pin.
         settings_snapshot: { ...SETTINGS_STATE.values },
@@ -923,16 +927,27 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         id: makeWatchId(record.scene_name, new Date()),
         scene_name: record.scene_name,
         scene_macro_hash: record.scene_macro_hash,
+        // Stamped from the record itself (backend parity): the watch pins the
+        // run's full identity, not just its input hash.
+        scene_fingerprint: record.scene_fingerprint,
         baseline_run_id: record.id,
         created_at: toLocalRfc3339(new Date()),
         note: noteRaw === '' ? null : noteRaw,
       };
       // One watch per scene: drop any existing watch pinning this exact scene
-      // (name + hash) first, so the store never holds two watches for the
+      // (name + identity) first, so the store never holds two watches for the
       // same scene. A different scene (or a re-recorded scene with a different
-      // hash) keeps its own watch.
+      // input, route or start state) keeps its own watch — same identity rule
+      // the backend's replace filter uses.
       demo.watches = demo.watches.filter(
-        (w) => w.scene_name !== watch.scene_name || w.scene_macro_hash !== watch.scene_macro_hash,
+        (w) =>
+          w.scene_name !== watch.scene_name ||
+          !sceneIdentitiesMatch(
+            w.scene_macro_hash,
+            w.scene_fingerprint,
+            watch.scene_macro_hash,
+            watch.scene_fingerprint,
+          ),
       );
       demo.watches.unshift(watch);
       // Cap like `abTests` — an unbounded demo watch list could otherwise grow

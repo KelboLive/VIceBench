@@ -250,6 +250,7 @@ impl App {
             scene_starting_checkpoint: scene.starting_checkpoint.clone(),
             scene_requires_mods: scene.requires_mods.clone(),
             scene_macro_hash: scene.content_hash(),
+            scene_fingerprint: scene.scene_fingerprint(),
             runner: Some(runner),
             effective_settings,
             ran_with_creator_settings: creator.is_some(),

@@ -122,7 +122,12 @@ impl App {
                             MessageKind::Warn,
                         );
                     } else if scene.name != test.scene_name
-                        || scene.content_hash() != test.scene_macro_hash
+                        || !run_record::scene_identities_match(
+                            &scene.content_hash(),
+                            &scene.scene_fingerprint(),
+                            &test.scene_macro_hash,
+                            &test.scene_fingerprint,
+                        )
                         || scene.starting_checkpoint != test.scene_starting_checkpoint
                     {
                         self.notify(
@@ -234,6 +239,7 @@ impl App {
             scene_starting_checkpoint: scene.starting_checkpoint.clone(),
             scene_requires_mods: scene.requires_mods.clone(),
             scene_macro_hash: scene.content_hash(),
+            scene_fingerprint: scene.scene_fingerprint(),
             runner,
             effective_settings,
             ran_with_creator_settings: false,
@@ -399,6 +405,7 @@ impl App {
             scene_starting_checkpoint: run.scene_starting_checkpoint.clone(),
             scene_requires_mods: run.scene_requires_mods.clone(),
             scene_macro_hash: run.scene_macro_hash.clone(),
+            scene_fingerprint: run.scene_fingerprint.clone(),
             runner: run.runner,
             started_at: chrono::Local::now().to_rfc3339(),
             duration_s: run.elapsed().as_secs_f64(),

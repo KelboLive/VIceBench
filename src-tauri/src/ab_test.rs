@@ -59,6 +59,13 @@ pub struct AbTest {
     /// checkpoint) to count toward the verdict.
     pub scene_name: String,
     pub scene_macro_hash: String,
+    /// `Macro::scene_fingerprint()` of the pinned scene at creation — the
+    /// full comparability identity (input + route + start state), stamped
+    /// alongside `scene_macro_hash`. Empty for sessions created before this
+    /// field existed; comparisons fall back to the macro hash for those (see
+    /// [`crate::run_record::scene_identities_match`]).
+    #[serde(default)]
+    pub scene_fingerprint: String,
     pub scene_starting_checkpoint: String,
     /// The settings in effect at creation; the Settings axis exempts only
     /// its `target_setting` from this pin.
@@ -324,14 +331,19 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
         .filter(|r| r.ab_test_id.as_deref() == Some(test.id.as_str()))
         .collect();
 
-    // Runs that count toward the aggregation: same scene (name + hash +
+    // Runs that count toward the aggregation: same scene (name + identity +
     // checkpoint), and — Settings axis only — no settings diff outside the
     // target setting.
     let eligible = tagged
         .iter()
         .filter(|r| {
             r.scene_name == test.scene_name
-                && r.scene_macro_hash == test.scene_macro_hash
+                && run_record::scene_identities_match(
+                    &r.scene_macro_hash,
+                    &r.scene_fingerprint,
+                    &test.scene_macro_hash,
+                    &test.scene_fingerprint,
+                )
                 && r.scene_starting_checkpoint == test.scene_starting_checkpoint
         })
         .filter(|r| match test.axis {
@@ -370,12 +382,17 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             detail: "No runs recorded yet.".to_string(),
         });
     } else {
-        // Scene: name + macro hash + starting checkpoint must all match.
+        // Scene: name + identity + starting checkpoint must all match.
         let scene_bad: Vec<String> = tagged
             .iter()
             .filter(|r| {
                 r.scene_name != test.scene_name
-                    || r.scene_macro_hash != test.scene_macro_hash
+                    || !run_record::scene_identities_match(
+                        &r.scene_macro_hash,
+                        &r.scene_fingerprint,
+                        &test.scene_macro_hash,
+                        &test.scene_fingerprint,
+                    )
                     || r.scene_starting_checkpoint != test.scene_starting_checkpoint
             })
             .map(|r| r.id.clone())
@@ -711,6 +728,7 @@ mod tests {
             scene_starting_checkpoint: test.scene_starting_checkpoint.clone(),
             scene_requires_mods: Vec::new(),
             scene_macro_hash: test.scene_macro_hash.clone(),
+            scene_fingerprint: test.scene_fingerprint.clone(),
             runner: Some(LayerId::VODKA),
             started_at: "2026-12-17T12:00:00-05:00".to_string(),
             duration_s: 60.0,
@@ -765,6 +783,10 @@ mod tests {
             axis,
             scene_name: "Downtown Drive".to_string(),
             scene_macro_hash: "9f2c7ab1".to_string(),
+            // Empty: the session helper predates fingerprints, so the verdict
+            // tests exercise the content-hash fallback path. The strict
+            // fingerprint path gets its own test below.
+            scene_fingerprint: String::new(),
             scene_starting_checkpoint: "Downtown bookmark".to_string(),
             settings_snapshot: std::collections::BTreeMap::from([
                 ("resolution".to_string(), "1920x1080".to_string()),
@@ -927,6 +949,38 @@ mod tests {
         // The stray run is excluded from arm B's aggregation.
         let arm_b = verdict.arms.iter().find(|a| a.arm_id == "b").unwrap();
         assert_eq!(arm_b.run_count, 0);
+    }
+
+    #[test]
+    fn fingerprint_strictness_excludes_same_input_different_start_state() {
+        // The whole point of the fingerprint: two runs with identical input
+        // (same name, same content hash, same checkpoint) but a different
+        // start state are NOT the same scene once both sides carry a
+        // fingerprint.
+        let mut test = session(AbAxis::Build);
+        test.scene_fingerprint = "fp-pinned".to_string();
+        let mut same_state = tagged_run(&test, "b", 70.0, 68.0, 72.0);
+        same_state.scene_fingerprint = "fp-pinned".to_string();
+        let mut other_state = tagged_run(&test, "b", 75.0, 73.0, 77.0);
+        other_state.scene_fingerprint = "fp-different-start-state".to_string();
+        let runs = vec![
+            tagged_run(&test, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test, "a", 61.0, 59.0, 63.0),
+            same_state,
+            other_state,
+        ];
+        let verdict = compute_verdict(&test, &runs);
+        let scene = verdict
+            .fairness
+            .iter()
+            .find(|f| f.label == "Scene")
+            .unwrap();
+        assert!(!scene.ok);
+        assert!(scene.detail.contains("excluded"));
+        // Only the same-state run counts toward arm B; the different-start-
+        // state run is excluded despite the matching name/hash/checkpoint.
+        let arm_b = verdict.arms.iter().find(|a| a.arm_id == "b").unwrap();
+        assert_eq!(arm_b.run_count, 1);
     }
 
     #[test]

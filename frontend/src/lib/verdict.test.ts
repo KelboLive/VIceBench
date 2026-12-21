@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AbTest, RunRecord } from './api';
-import { computeVerdict, median, noiseBand, settingsDiff, stdDev } from './verdict';
+import { computeVerdict, sceneIdentitiesMatch, median, noiseBand, settingsDiff, stdDev } from './verdict';
 
 interface ExpectedArm {
   arm_id: string;
@@ -131,12 +131,15 @@ describe('verdict helpers', () => {
 });
 
 describe('computeVerdict — sample-size gate', () => {
-  // Minimal eligible session: control + one arm, repetitions=2.
+  // Minimal eligible session: control + one arm, repetitions=2. Legacy record
+  // (empty fingerprint) — the identity rule falls back to the content hash,
+  // so every run here is eligible by name + hash + checkpoint.
   const test = {
     id: '2026-12-17_120000_build-compare',
     axis: 'Build',
     scene_name: 'Downtown Drive',
     scene_macro_hash: '9f2c7ab1',
+    scene_fingerprint: '',
     scene_starting_checkpoint: 'Downtown bookmark',
     settings_snapshot: { resolution: '1920x1080' },
     hardware: {
@@ -167,6 +170,7 @@ describe('computeVerdict — sample-size gate', () => {
       scene_starting_checkpoint: 'Downtown bookmark',
       scene_requires_mods: [],
       scene_macro_hash: '9f2c7ab1',
+      scene_fingerprint: '',
       runner: 'vodka',
       started_at: '2026-12-17T12:00:00-05:00',
       duration_s: 60,
@@ -254,5 +258,129 @@ describe('computeVerdict — sample-size gate', () => {
     const deltaB = verdict.deltas.find((d) => d.arm_id === 'b');
     expect(deltaB?.call).toBe('LikelyReal');
     expect(deltaB?.summary).toContain('likely real');
+  });
+});
+
+describe('computeVerdict — scene identity strictness (Rust mirror: ab_test.rs)', () => {
+  /** A fingerprinted session — the strict identity path. Legacy records
+   * (empty fingerprint) fall back to the content hash; the shared vectors
+   * cover that path. */
+  const pinned: AbTest = {
+    id: '2026-12-17_120000_build-compare',
+    axis: 'Build',
+    scene_name: 'Downtown Drive',
+    scene_macro_hash: '9f2c7ab1',
+    scene_fingerprint: 'fp-pinned',
+    scene_starting_checkpoint: 'Downtown bookmark',
+    settings_snapshot: {},
+    hardware: {
+      cpu_name: 'Test CPU',
+      logical_cores: 16,
+      physical_cores: 8,
+      ram_total_mb: 32768,
+      os: 'Windows 11',
+      gpu_name: 'Test GPU',
+      gpu_vram_total_mb: 16384,
+      tool_version: '1.0',
+    },
+    driver_version: null,
+    arms: [
+      { arm_id: 'a', label: 'Build A' },
+      { arm_id: 'b', label: 'Build B' },
+    ],
+    control_arm_id: 'a',
+    repetitions: 1,
+    created_at: '2026-12-17T12:00:00-05:00',
+    target_setting: null,
+  };
+
+  const run = (id: string, armId: string, fingerprint: string): RunRecord =>
+    ({
+      id,
+      scene_name: 'Downtown Drive',
+      scene_starting_checkpoint: 'Downtown bookmark',
+      scene_requires_mods: [],
+      scene_macro_hash: '9f2c7ab1',
+      scene_fingerprint: fingerprint,
+      runner: 'vodka',
+      started_at: '2026-12-17T12:00:00-05:00',
+      duration_s: 60,
+      frame_source: 'PresentMon',
+      target_exe: 'game_scarlett_master.exe',
+      build: {
+        git_describe: null,
+        git_commit: null,
+        git_dirty: false,
+        exe_blake3: null,
+        exe_size_bytes: null,
+        exe_modified: null,
+        label: null,
+      },
+      hardware: pinned.hardware,
+      driver_version: null,
+      settings_snapshot: {},
+      effective_settings: null,
+      ran_with_creator_settings: false,
+      launch_summary: null,
+      ab_test_id: pinned.id,
+      arm_id: armId,
+      stats: {
+        sample_count: 600,
+        duration_s: 60,
+        avg_fps: 60,
+        min_fps: 50,
+        max_fps: 80,
+        low_1pct_fps: 42,
+        low_0_1pct_fps: 35,
+        frame_ms_p50: 14,
+        frame_ms_p95: 16,
+        frame_ms_p99: 20,
+        avg_cpu_process_percent: 30,
+        peak_cpu_process_percent: 55,
+        avg_cpu_system_percent: 10,
+        avg_vram_mb: 8000,
+        peak_vram_mb: 9000,
+        vram_available: true,
+        avg_ram_process_mb: 4000,
+        peak_ram_process_mb: 5000,
+        hitch_count: 2,
+        hitch_total_extra_ms: 30,
+        worst_hitch_ms: 15,
+      },
+    }) as RunRecord;
+
+  it('fingerprint strictness excludes same input with a different start state', () => {
+    // The whole point of the fingerprint: two runs with identical input (same
+    // name, same content hash, same checkpoint) but a different start state
+    // are NOT the same scene once both sides carry a fingerprint.
+    const runs = [
+      run('r1', 'a', 'fp-pinned'),
+      run('r2', 'a', 'fp-pinned'),
+      run('r3', 'b', 'fp-pinned'),
+      run('r4', 'b', 'fp-different-start-state'),
+    ];
+    const verdict = computeVerdict(pinned, runs);
+    const scene = verdict.fairness.find((f) => f.label === 'Scene');
+    expect(scene?.ok).toBe(false);
+    expect(scene?.detail).toContain('excluded');
+    // Only the same-state run counts toward arm B; the different-start-state
+    // run is excluded despite the matching name/hash/checkpoint.
+    const armB = verdict.arms.find((a) => a.arm_id === 'b');
+    expect(armB?.run_count).toBe(1);
+  });
+});
+
+describe('sceneIdentitiesMatch — the single comparability rule (Rust mirror: run_record.rs)', () => {
+  it('strict on fingerprints when both sides carry one', () => {
+    expect(sceneIdentitiesMatch('h1', 'fp-a', 'h1', 'fp-a')).toBe(true);
+    expect(sceneIdentitiesMatch('h1', 'fp-a', 'h1', 'fp-b')).toBe(false);
+  });
+
+  it('falls back to the content hash when either side is legacy', () => {
+    expect(sceneIdentitiesMatch('h1', '', 'h1', 'fp-a')).toBe(true);
+    expect(sceneIdentitiesMatch('h1', 'fp-a', 'h1', '')).toBe(true);
+    expect(sceneIdentitiesMatch('h1', '', 'h1', '')).toBe(true);
+    expect(sceneIdentitiesMatch('h1', '', 'h2', '')).toBe(false);
+    expect(sceneIdentitiesMatch('h1', 'fp-a', 'h2', '')).toBe(false);
   });
 });

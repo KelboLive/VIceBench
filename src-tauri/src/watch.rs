@@ -33,6 +33,14 @@ pub struct Watch {
     /// same identity the run record carries, so two runs can share a name
     /// while this differs (and then they're not the same scene).
     pub scene_macro_hash: String,
+    /// `Macro::scene_fingerprint()` of the scene the baseline run played —
+    /// the full comparability identity (input + route + start state), stamped
+    /// from the baseline run record at pin time alongside `scene_macro_hash`.
+    /// Empty for watches pinned before this field existed; drift comparisons
+    /// fall back to the macro hash for those (see
+    /// [`crate::run_record::scene_identities_match`]).
+    #[serde(default)]
+    pub scene_fingerprint: String,
     /// The run pinned as the baseline. Must still exist in the history for
     /// a verdict to be computed; if it's deleted the verdict reports
     /// `BaselineMissing` instead of silently comparing against nothing.
@@ -213,14 +221,20 @@ pub fn compute_drift(watch: &Watch, runs: &[RunRecord]) -> DriftVerdict {
         summary: String::new(),
     };
 
-    // The comparison set: runs of this exact scene (name + hash), excluding
-    // the baseline run itself. A re-recorded scene (different hash) doesn't
-    // count — same identity rule the A/B verdict uses.
+    // The comparison set: runs of this exact scene (name + identity),
+    // excluding the baseline run itself. A re-recorded scene (different
+    // input, route or start state) doesn't count — same identity rule the
+    // A/B verdict uses.
     let comparison: Vec<f64> = runs
         .iter()
         .filter(|r| {
             r.scene_name == watch.scene_name
-                && r.scene_macro_hash == watch.scene_macro_hash
+                && run_record::scene_identities_match(
+                    &r.scene_macro_hash,
+                    &r.scene_fingerprint,
+                    &watch.scene_macro_hash,
+                    &watch.scene_fingerprint,
+                )
                 && r.id != watch.baseline_run_id
         })
         .map(|r| r.stats.avg_fps)
@@ -333,6 +347,10 @@ mod tests {
             scene_starting_checkpoint: "Downtown bookmark".to_string(),
             scene_requires_mods: Vec::new(),
             scene_macro_hash: scene_macro_hash.to_string(),
+            // Empty: legacy run, so the drift tests exercise the
+            // content-hash fallback. The strict fingerprint path gets its
+            // own test below.
+            scene_fingerprint: String::new(),
             runner: Some(LayerId::VODKA),
             started_at: "2026-12-17T12:00:00-05:00".to_string(),
             duration_s: 60.0,
@@ -388,6 +406,9 @@ mod tests {
             id: "2026-12-17_120000_downtown-drive".to_string(),
             scene_name: "Downtown Drive".to_string(),
             scene_macro_hash: "9f2c7ab1".to_string(),
+            // Empty: the watch helper predates fingerprints, so the drift
+            // tests exercise the content-hash fallback path.
+            scene_fingerprint: String::new(),
             baseline_run_id: "2026-12-17_120000_baseline".to_string(),
             created_at: "2026-12-17T12:00:00-05:00".to_string(),
             note: None,
@@ -600,6 +621,34 @@ mod tests {
             run("2026-12-18_120000_c", "Downtown Drive", "deadbeef", 44.0),
         ];
         let verdict = compute_drift(&w, &runs);
+        assert_eq!(verdict.call, super::DriftCall::NoComparison);
+        assert_eq!(verdict.comparison_run_count, 0);
+    }
+
+    /// Same name AND same content hash, but a different start state: once
+    /// both sides carry a fingerprint, that run is NOT the same scene and
+    /// doesn't count toward the comparison.
+    #[test]
+    fn drift_excludes_same_input_different_start_state() {
+        let mut w = watch();
+        w.scene_fingerprint = "fp-pinned".to_string();
+        let mut same_state = run(
+            "2026-12-17_120000_baseline",
+            "Downtown Drive",
+            "9f2c7ab1",
+            60.0,
+        );
+        same_state.scene_fingerprint = "fp-pinned".to_string();
+        let mut other_state = run("2026-12-18_120000_a", "Downtown Drive", "9f2c7ab1", 40.0);
+        other_state.scene_fingerprint = "fp-different-start-state".to_string();
+        let mut other_b = run("2026-12-18_120000_b", "Downtown Drive", "9f2c7ab1", 42.0);
+        other_b.scene_fingerprint = "fp-different-start-state".to_string();
+        let mut other_c = run("2026-12-18_120000_c", "Downtown Drive", "9f2c7ab1", 44.0);
+        other_c.scene_fingerprint = "fp-different-start-state".to_string();
+        let runs = vec![same_state, other_state, other_b, other_c];
+        let verdict = compute_drift(&w, &runs);
+        // The three same-input/different-start-state runs are excluded —
+        // nothing to compare against.
         assert_eq!(verdict.call, super::DriftCall::NoComparison);
         assert_eq!(verdict.comparison_run_count, 0);
     }

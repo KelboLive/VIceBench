@@ -54,6 +54,26 @@ export function noiseBand(aStd: number, bStd: number): number {
   return Math.sqrt(aStd * aStd + bStd * bStd);
 }
 
+/** `run_record::scene_identities_match` — the single comparability rule A/B
+ * eligibility, the regression watch and repeatability grouping all compare
+ * on. Each identity is a pair: the input-only content hash and the full scene
+ * fingerprint (input + route + start state). When BOTH sides carry a
+ * fingerprint, that's the strict comparison; when either side predates
+ * fingerprints (empty string), the comparison falls back to the content hash
+ * alone — the old behavior — so sessions recorded before fingerprints existed
+ * keep working instead of silently becoming incomparable. */
+export function sceneIdentitiesMatch(
+  aHash: string,
+  aFingerprint: string,
+  bHash: string,
+  bFingerprint: string,
+): boolean {
+  if (aFingerprint !== '' && bFingerprint !== '') {
+    return aFingerprint === bFingerprint;
+  }
+  return aHash === bHash;
+}
+
 /**
  * `ab_test::compute_verdict` — the verdict for one session from all known
  * runs. Runs tagged with this test id but replaying a different scene (or,
@@ -67,7 +87,12 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
   const eligible = tagged.filter(
     (r) =>
       r.scene_name === test.scene_name &&
-      r.scene_macro_hash === test.scene_macro_hash &&
+      sceneIdentitiesMatch(
+        r.scene_macro_hash,
+        r.scene_fingerprint,
+        test.scene_macro_hash,
+        test.scene_fingerprint,
+      ) &&
       r.scene_starting_checkpoint === test.scene_starting_checkpoint &&
       (test.axis !== 'Settings' ||
         settingsDiff(r.settings_snapshot, test.settings_snapshot, test.target_setting).length === 0),
@@ -80,12 +105,19 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
       fairness.push({ ok: true, label, detail: 'No runs recorded yet.' });
     }
   } else {
-    // Scene: name + macro hash + starting checkpoint must all match.
+    // Scene: name + identity + starting checkpoint must all match. Identity
+    // is strict on fingerprints, content-hash fallback when either side is
+    // legacy (empty fingerprint) — mirrors `ab_test.rs`'s scene check.
     const sceneBad = tagged
       .filter(
         (r) =>
           r.scene_name !== test.scene_name ||
-          r.scene_macro_hash !== test.scene_macro_hash ||
+          !sceneIdentitiesMatch(
+            r.scene_macro_hash,
+            r.scene_fingerprint,
+            test.scene_macro_hash,
+            test.scene_fingerprint,
+          ) ||
           r.scene_starting_checkpoint !== test.scene_starting_checkpoint,
       )
       .map((r) => r.id);

@@ -13,13 +13,14 @@
 //! frontend consumer yet. There is no "Repeated-runs panel" in the UI today;
 //! when one exists, this is what it would read from.
 //!
-//! It groups every run by the scene it replayed — name + content hash — and
-//! for every scene run two or more times reports how much the headline
-//! metrics move run to run: mean, median, min/max spread, sample standard
-//! deviation (the A/B noise band is built from it), and the coefficient of
-//! variation. A low CV means the methodology is repeatable and a delta
-//! between builds or settings means something; a high CV means run-to-run
-//! noise is large enough that the noise-band call can't be trusted yet.
+//! It groups every run by the scene it replayed — name + content hash, plus
+//! the full scene fingerprint when the run carries one — and for every scene
+//! run two or more times reports how much the headline metrics move run to
+//! run: mean, median, min/max spread, sample standard deviation (the A/B
+//! noise band is built from it), and the coefficient of variation. A low CV
+//! means the methodology is repeatable and a delta between builds or settings
+//! means something; a high CV means run-to-run noise is large enough that the
+//! noise-band call can't be trusted yet.
 //!
 //! This is deliberately a measurement, not a verdict. It reports the observed
 //! noise floor and leaves the "is this repeatable enough?" call to whoever is
@@ -142,10 +143,21 @@ pub(crate) fn metric_variance(values: &[f64]) -> MetricVariance {
 /// scene run two or more times. Pure: no I/O, no game, no state — unit-tested
 /// below on synthetic paired runs.
 pub fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
-    let mut groups: BTreeMap<(String, String), Vec<&RunRecord>> = BTreeMap::new();
+    // Group by scene identity: name + content hash, plus the full scene
+    // fingerprint when the run carries one. Two runs with the same
+    // fingerprint are definitely the same scene; two runs with the same
+    // name+hash but different fingerprints are NOT (different start state or
+    // route), so they land in separate groups. Legacy runs (empty
+    // fingerprint — recorded before fingerprints existed) group by name+hash
+    // alone, exactly the old behavior.
+    let mut groups: BTreeMap<(String, String, String), Vec<&RunRecord>> = BTreeMap::new();
     for r in runs {
         groups
-            .entry((r.scene_name.clone(), r.scene_macro_hash.clone()))
+            .entry((
+                r.scene_name.clone(),
+                r.scene_macro_hash.clone(),
+                r.scene_fingerprint.clone(),
+            ))
             .or_default()
             .push(r);
     }
@@ -154,7 +166,7 @@ pub fn assess_repeatability(runs: &[RunRecord]) -> RepeatabilityReport {
     let mut report_groups: Vec<SceneRepeatability> = Vec::new();
     let mut avg_cvs: Vec<f64> = Vec::new();
 
-    for ((scene_name, scene_macro_hash), members) in &groups {
+    for ((scene_name, scene_macro_hash, _fingerprint), members) in &groups {
         if members.len() < 2 {
             single_run_scenes += 1;
             continue;
@@ -242,6 +254,10 @@ mod tests {
             scene_starting_checkpoint: String::new(),
             scene_requires_mods: Vec::new(),
             scene_macro_hash: hash.to_string(),
+            // Empty: legacy run, so the grouping tests exercise the
+            // name+hash grouping unchanged. The strict fingerprint path gets
+            // its own test below.
+            scene_fingerprint: String::new(),
             runner: Some(LayerId::VODKA),
             started_at: "2026-12-18T12:00:00-05:00".to_string(),
             duration_s: 60.0,
@@ -380,6 +396,25 @@ mod tests {
             run("Highway", "h2", "cpu", "gpu", 72.0, 0.0, 0),
         ];
         let report = assess_repeatability(&runs);
+        assert_eq!(report.groups.len(), 2);
+        assert_eq!(report.single_run_scenes, 0);
+    }
+
+    #[test]
+    fn grouping_separates_same_input_with_different_start_state() {
+        // Same name AND same hash, but two different start states (once both
+        // runs carry a fingerprint they're NOT the same scene): they must not
+        // be mixed into one noise-floor group. Legacy runs (empty fingerprint)
+        // keep grouping by name+hash alone — covered by the tests above.
+        let mut a1 = run("Highway", "h1", "cpu", "gpu", 60.0, 0.0, 0);
+        a1.scene_fingerprint = "fp-a".to_string();
+        let mut a2 = run("Highway", "h1", "cpu", "gpu", 62.0, 0.0, 0);
+        a2.scene_fingerprint = "fp-a".to_string();
+        let mut b1 = run("Highway", "h1", "cpu", "gpu", 70.0, 0.0, 0);
+        b1.scene_fingerprint = "fp-b".to_string();
+        let mut b2 = run("Highway", "h1", "cpu", "gpu", 72.0, 0.0, 0);
+        b2.scene_fingerprint = "fp-b".to_string();
+        let report = assess_repeatability(&[a1, a2, b1, b2]);
         assert_eq!(report.groups.len(), 2);
         assert_eq!(report.single_run_scenes, 0);
     }

@@ -329,6 +329,27 @@ export function demoContentHash(name: string): string {
 }
 
 /**
+ * A deterministic stand-in for a scene's `scene_fingerprint` — the real one is
+ * blake3 over the content hash + start state + starting checkpoint + waypoints
+ * (`Macro::scene_fingerprint` in src-tauri/src/input_macro/scene.rs). The demo
+ * runs the same lane mixer as `demoContentHash` over the scene's full identity,
+ * so two scenes with identical input AND start state fingerprint identically,
+ * and a different start state (or route shape) fingerprints differently — what
+ * the demo's identity-rule checks (A/B eligibility, watch replacement, drift
+ * comparison) need. Deterministic per scene, which is all the demo needs.
+ */
+export function demoSceneFingerprint(scene: SceneRow): string {
+  return demoContentHash(
+    [
+      scene.content_hash,
+      scene.starting_checkpoint,
+      scene.scene_state === null ? 'no-start-state' : JSON.stringify(scene.scene_state),
+      `waypoints:${scene.waypoint_count}`,
+    ].join('|'),
+  );
+}
+
+/**
  * The file-name form of a scene name — mirrors the backend's
  * `sanitize_filename` (src-tauri/src/input_macro/scene.rs): anything that
  * isn't alphanumeric, `-` or `_` becomes `_`. Used by the demo's save collision

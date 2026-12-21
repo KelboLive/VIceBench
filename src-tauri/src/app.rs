@@ -59,6 +59,11 @@ pub struct ActiveRun {
     pub scene_starting_checkpoint: String,
     pub scene_requires_mods: Vec<String>,
     pub scene_macro_hash: String,
+    /// `Macro::scene_fingerprint()` of the scene being run — the full
+    /// comparability identity (input + route + start state), captured at
+    /// start alongside `scene_macro_hash` and carried onto the [`RunRecord`]
+    /// at stop.
+    pub scene_fingerprint: String,
     /// The layer this run was started under, captured here (not at finish)
     /// so the record can't be mis-attributed if the pick changes mid-run.
     pub runner: Option<crate::runner::LayerId>,
@@ -92,6 +97,7 @@ impl ActiveRun {
             scene_starting_checkpoint: String::new(),
             scene_requires_mods: Vec::new(),
             scene_macro_hash: "0".repeat(64),
+            scene_fingerprint: String::new(),
             runner: None,
             effective_settings: None,
             ran_with_creator_settings: false,

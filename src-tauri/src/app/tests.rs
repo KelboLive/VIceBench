@@ -761,6 +761,7 @@ fn a_creator_run_is_refused_during_an_ab_session() {
         axis: crate::ab_test::AbAxis::Custom,
         scene_name: scene.name.clone(),
         scene_macro_hash: scene.content_hash(),
+        scene_fingerprint: scene.scene_fingerprint(),
         scene_starting_checkpoint: scene.starting_checkpoint.clone(),
         settings_snapshot: Default::default(),
         hardware: crate::hardware::HardwareInfo {
@@ -1137,6 +1138,9 @@ fn verdict_session(repetitions: u32) -> AbTest {
         axis: AbAxis::Custom,
         scene_name: "Downtown Drive".to_string(),
         scene_macro_hash: "9f2c7ab1".to_string(),
+        // Empty: legacy session, so these verdict tests exercise the
+        // content-hash fallback path.
+        scene_fingerprint: String::new(),
         scene_starting_checkpoint: "Downtown bookmark".to_string(),
         settings_snapshot: Default::default(),
         hardware: empty_hardware(),
@@ -1169,6 +1173,7 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
         scene_starting_checkpoint: test.scene_starting_checkpoint.clone(),
         scene_requires_mods: Vec::new(),
         scene_macro_hash: test.scene_macro_hash.clone(),
+        scene_fingerprint: test.scene_fingerprint.clone(),
         runner: None,
         started_at: "2026-12-17T12:00:00-05:00".to_string(),
         duration_s: 60.0,
@@ -1800,6 +1805,8 @@ fn wire_run_record(ab_tagged: bool) -> crate::run_record::RunRecord {
         scene_requires_mods: Vec::new(),
         scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
             .to_string(),
+        scene_fingerprint: "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b"
+            .to_string(),
         runner: Some(LayerId::VODKA),
         started_at: "2026-12-17T14:05:12+01:00".to_string(),
         duration_s: 120.0,
@@ -1886,6 +1893,8 @@ fn wire_ab_test(
         scene_name: "Mayhem".to_string(),
         scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
             .to_string(),
+        scene_fingerprint: "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b"
+            .to_string(),
         scene_starting_checkpoint: "Downtown apartment".to_string(),
         settings_snapshot: {
             let mut v = crate::settings_ini::Values::new();
@@ -1917,6 +1926,8 @@ fn wire_watch() -> crate::watch::Watch {
         id: "2026-12-18_093000_mayhem".to_string(),
         scene_name: "Mayhem".to_string(),
         scene_macro_hash: "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3"
+            .to_string(),
+        scene_fingerprint: "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b"
             .to_string(),
         baseline_run_id: "2026-12-17_140512_mayhem".to_string(),
         created_at: "2026-12-18T09:30:00+01:00".to_string(),

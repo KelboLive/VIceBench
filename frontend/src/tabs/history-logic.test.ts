@@ -16,6 +16,7 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
     scene_starting_checkpoint: '',
     scene_requires_mods: [],
     scene_macro_hash: 'abc123',
+    scene_fingerprint: '',
     runner: 'vodka',
     started_at: '2026-12-10T14:30:00Z',
     duration_s: 30,

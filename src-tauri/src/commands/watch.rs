@@ -34,21 +34,28 @@ pub(crate) fn set_baseline_inner(
             id: crate::watch::make_watch_id(&record.scene_name),
             scene_name: record.scene_name.clone(),
             scene_macro_hash: record.scene_macro_hash.clone(),
+            scene_fingerprint: record.scene_fingerprint.clone(),
             baseline_run_id: record.id.clone(),
             created_at: chrono::Local::now().to_rfc3339(),
             note: note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()),
         };
 
         // One watch per scene: any existing watch pinning this exact scene
-        // (name + hash) gets replaced, so the folder never holds two watches
-        // for the same scene. A different scene (or a re-recorded scene with
-        // a different hash) keeps its own watch.
+        // (name + identity) gets replaced, so the folder never holds two
+        // watches for the same scene. A different scene (or a re-recorded
+        // scene with a different input, route or start state) keeps its own
+        // watch.
         let replace_ids: Vec<String> = guard
             .watches
             .iter()
             .filter(|existing| {
                 existing.scene_name == watch.scene_name
-                    && existing.scene_macro_hash == watch.scene_macro_hash
+                    && crate::run_record::scene_identities_match(
+                        &existing.scene_macro_hash,
+                        &existing.scene_fingerprint,
+                        &watch.scene_macro_hash,
+                        &watch.scene_fingerprint,
+                    )
             })
             .map(|existing| existing.id.clone())
             .collect();
