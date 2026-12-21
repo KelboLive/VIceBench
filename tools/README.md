@@ -49,7 +49,9 @@ node capture-social.mjs
 
 ## Env overrides
 
-All scripts honour the same three variables:
+Most scripts honour the same three variables (`capture-social.mjs` uses only
+`CHROME_PATH` and `OUT_DIR` — it renders the static `social-preview.html`, no
+dev server):
 
 - `CHROME_PATH` — Chrome executable (default `C:\Program Files\Google\Chrome\Application\chrome.exe`)
 - `BASE_URL` — dev server origin (default `http://localhost:5173`)
@@ -111,7 +113,8 @@ registry changed; re-sync with `sync-vendor.mjs` below (or let the scheduled
 workflow do it).
 
 Two notes on the sources: the LARPCity copy intentionally drops the upstream
-`locale_tests` module, so its diff always shows removed lines at the end. And
+`locale_tests` module; the checker strips that same span from the upstream body
+before diffing, so it never counts as drift. And
 the `larpcity/larp` GitHub repo is DMCA-blocked (since 2026-12-16); the project
 mirrors it on a Gitea host at `git.larpcity.xyz`, which the config map points
 at via the `host` field, so that check works there. Gitea's `/raw/branch/` form
@@ -167,8 +170,8 @@ manual `workflow_dispatch`, with two jobs:
 ## Version bump
 
 `bump-version.mjs` sets the app version in every spot CI enforces to stay in
-sync (`build-app.yml`'s `version-sync` job verifies Cargo.toml, package.json
-and tauri.conf.json agree):
+sync (`build-app.yml`'s `version-sync` job verifies all six version spots
+agree):
 
 ```powershell
 node tools/bump-version.mjs 0.5.0
@@ -290,7 +293,7 @@ Exit codes: `0` clean, `1` a violation found. `check-workflow-gating.mjs` also
 exits `2` on a multi-line `if:` — a shape it doesn't support, so it fails
 loudly rather than silently skipping it — and `check-vendor-sync-trigger.mjs`
 exits `2` if vendor-sync.yml is missing. CI: the `workflow-lint` job in
-`.github/workflows/repo-meta.yml` runs all five on every push to main, on PRs
+`.github/workflows/repo-meta.yml` runs all four checkers on every push to main, on PRs
 touching a workflow file or the checkers, and weekly (Mondays 12:00 UTC).
 
 ## Plugin signing

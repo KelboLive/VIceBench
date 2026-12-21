@@ -118,8 +118,7 @@ config), shows whether each plugin is already in place, and its **Download &
 install** button fetches the latest release's `.asi` and copies it into the
 right spot — filling in the matching Paths field on the way. The same card
 installs **Kerosene** itself in one click: the pinned release is verified
-against its SHA-256 and dropped beside the layer, and both plugins are
-repointed to the layer's native mods folder so they actually load. Launch
+against its SHA-256 and dropped beside the layer. Launch
 the game through the layer first so the folder can be found.
 
 With the plugins in place, the Scenes tab's **weapon picker** resolves any

@@ -127,7 +127,7 @@ anywhere in it — just the same addon API calls the example and chaos addons al
 VIceBench doesn't read that file — landing verification ships through the bare
 ViceBenchNatives plugin instead: after the teleport, `get_position` reads the player
 back and compares against the scene's captured x/y/z/heading within tolerance
-(`verify_scene_landed` in `../src-tauri/src/app.rs`). So both halves are done —
+(`verify_scene_landed` in `../src-tauri/src/checkpoint.rs`). So both halves are done —
 "can VIceBench see where the player actually is" and "did the scene actually land"
 — just via the plugin, not via `position.json`.
 

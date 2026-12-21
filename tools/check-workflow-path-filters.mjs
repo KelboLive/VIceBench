@@ -4,8 +4,8 @@
 // tools/smoke-app.mjs without listing it in `paths:` was exactly this bug.
 //
 // This is a narrow, regex/indentation-based scan (shares its `paths:`
-// extractor, workflow-yaml-lite.mjs's pathsUnder(), with the other
-// tools/check-workflow-*.mjs scripts) — not a general YAML or GitHub-
+// extractor, workflow-yaml-lite.mjs's pathsUnder(), with the sibling
+// check-vendor-sync-trigger.mjs) — not a general YAML or GitHub-
 // Actions-expression engine. For every `.github/workflows/*.yml`
 // file that has `push:`/`pull_request:` triggers with a `paths:` list, it:
 //   1. collects every `node tools/<name>.mjs` invocation in the file
@@ -54,7 +54,7 @@ export function checkFile(file) {
   const prPaths = pathsUnder(lines, 'pull_request');
 
   // No path-filtered push/PR trigger at all (e.g. schedule-only) — nothing
-  // to check here; that's a different concern (see check for #6).
+  // to check here; that's a different concern.
   if (pushPaths === null && prPaths === null) return [];
 
   const invoked = invokedScripts(lines);

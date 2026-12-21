@@ -94,5 +94,5 @@ set KEROSENE_INCLUDE=C:\path\to\Kerosene\include
 build.bat
 ```
 
-Then copy the resulting `ViceBenchControl.asi` next to `Kerosene.asi`
-in the game's `mods` folder, same as any other Kerosene addon.
+Then copy the resulting `ViceBenchControl.asi` next to `Kerosene.asi`,
+same as any other Kerosene addon.

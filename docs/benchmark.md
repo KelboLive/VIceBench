@@ -424,7 +424,7 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   already-spawned vehicle into the 64-bit model key spawning needs.
   VIceBench also ships a name→model-key catalog (from Kerosene's own
   vehicle list), but only the 25 entries with a verified model key resolve
-  automatically — the other 336 names have to be spawned by hand and
+  automatically — the other 336 rows have to be spawned by hand and
   captured. Either way the respawn goes through the addon, so a scene with
   a vehicle needs the Kerosene addon folder configured; if it isn't,
   VIceBench tells you the vehicle was skipped rather than failing silently.
@@ -434,13 +434,13 @@ the game folder, shows whether each plugin is already in place, and its
 **Download & install** button installs either one straight from the latest
 release — filling in the Paths fields below on the way. The same card
 installs **Kerosene** itself in one click: the pinned release is verified
-against its SHA-256 and dropped beside the layer, and both plugins are
-repointed to the layer's native mods folder so they actually load. To build
+against its SHA-256 and dropped beside the layer. To build
 from source instead:
 
 1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
-   `.asi` into the game's `mods` folder; point App settings' **ViceBenchNatives
-   plugin dir** (under Paths) at it.
+   `.asi` into the layer's native mods folder (beside `vodka.exe` for
+   VODKA, the game folder's `mods` otherwise); point App settings'
+   **ViceBenchNatives plugin dir** (under Paths) at it.
 2. If you also want vehicle capture, build ViceBenchControl
    (`kerosene-addon/build.bat`) and drop it next to `Kerosene.asi`;
    point App settings' **Kerosene addon dir** at it. This one's
@@ -462,7 +462,7 @@ from source instead:
      with Kerosene's Vehicle Spawner. Alternatively, type the vehicle's
      name into the **Vehicle name** field and it's resolved to its model
      key from the verified catalog — but only the 25 entries with a verified
-     key resolve automatically; the other 336 names need a manual spawn and
+     key resolve automatically; the other 336 rows need a manual spawn and
      capture first. Either way, the respawn still uses the Kerosene addon.
    - **God mode** — a plain checkbox, not a capture button: there's no
      native or addon call that reads invincibility back from the game,

@@ -74,7 +74,8 @@ has a ready-built `ViceBenchNatives.asi` attached — download that and skip to
 
 To build it yourself: see `build.bat` — set `VICEHOOK_SDK` to a ViceHook SDK
 checkout (the same one Kerosene's own `build.bat` needs) and run it. Copy the
-resulting `ViceBenchNatives.asi` into the game's `mods` folder.
+resulting `ViceBenchNatives.asi` into the game's `mods` folder (for VODKA,
+the `mods` folder beside `vodka.exe`).
 
 ## Why this and not raw memory offsets
 

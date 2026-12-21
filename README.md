@@ -262,8 +262,7 @@ SHA-256 only for releases published before signing landed. The app can fetch the
 is already in place, and installs either one straight from the latest release with a single
 click — filling in the matching Paths field on the way. The same card installs
 **Kerosene** itself in one click: the pinned release is downloaded, verified against its
-SHA-256, and dropped beside the layer, and both companion plugins are repointed to the
-layer's native mods folder so they actually load.
+SHA-256, and dropped beside the layer.
 
 ## Getting started
 
