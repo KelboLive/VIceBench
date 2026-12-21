@@ -204,6 +204,24 @@ GPU, driver, settings) varies.
   (a scene is a literal recording of real input, so it can't be generated), then it can be
   committed and installed by everyone else via **Install Reference Scene Pack**.
 
+**Trainer-free route path**
+- **Scout mode** — while a recording runs, the companion plugin's `get_position` is polled
+  and the player's world-space position is buffered as route waypoints. Waypoints are pure
+  metadata (they never change the scene's content hash, and a recording without them is
+  still valid), so a scene carries the shape of its route; the Scenes tab shows each scene's
+  waypoint count.
+- **Drive route** — a scouted scene gets a **Drive route** button that runs a closed-loop
+  drive instead of replaying the input stream: it reads where the player actually is, steers
+  toward the next waypoint (deadbanded left/right/straight, throttle released through sharp
+  turns), and advances once the waypoint is reached. Feedback corrects drift, so the route is
+  traversed rather than replayed blindly — no trainer, no DLL.
+- **Route sources** — **Install Route Pack** copies bundled route files into your scene list
+  alongside your own recordings, and a waypoint generator turns a known map waypoint list
+  into a route scene. See `route-pack/README.md`.
+- **Run matrix** — **Run Matrix** on the Dashboard queues one scene across weather ×
+  repetitions as a single tracked suite: each pass applies its weather through the checkpoint
+  path and the suite machinery runs every pass unattended, each pass recorded in History.
+
 ## Companion plugins (optional)
 
 VIceBench works fully without either of these — they only add the automatic

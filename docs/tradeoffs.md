@@ -127,3 +127,48 @@ and low-impact at this interaction frequency.
 all dialogs, or if these actions become frequent enough that a blocking native
 prompt hurts flow, replacing them with a styled, non-blocking confirm component
 is the move. Until then it is polish, not correctness.
+
+## Closed-loop drive steers bang-bang, not proportionally
+
+**What it is.** The route drive (`src-tauri/src/input_macro/drive.rs`) steers
+with a deadbanded left/right/straight decision and releases throttle through
+sharp heading errors, rather than a proportional controller. One constant
+(`BEARING_X_SIGN`) encodes the heading frame (0° = +Z, 90° = +X).
+
+**Why it is deliberate.** The goal is to *traverse* a route, not to race it. A
+proportional controller needs a handling model and tuning that the plugin's
+~4 Hz position feedback can't support; bang-bang steering is unit-tested
+against a fake vehicle and needs exactly one on-hardware knob — the heading
+frame's sign. The control loop's tick is decoupled from the plugin cadence, so
+a faster plugin read later needs no controller change.
+
+**What it costs.** The drive is coarse — it arrives within an arrival radius
+rather than tracking a precise line, and a mirrored heading frame would steer
+wrong until `BEARING_X_SIGN` is flipped. That is acceptable for a tour, not a
+time-trial.
+
+**When to revisit.** If routes need precision (a racing line), or the plugin
+gains a higher-rate position read, a proportional controller with a real
+handling model is the move — the injected-closure + generation seams are
+already in place for it.
+
+## Run matrix varies weather + repetitions only
+
+**What it is.** The run matrix (`src-tauri/src/run_matrix.rs`,
+`queue_matrix_suite`) crosses one scene with a set of weather presets and a
+repetition count — not time of day, traffic density, or other conditions.
+
+**Why it is deliberate.** The companion plugin exposes no time-of-day or
+traffic-density commands, and `SceneState` carries no such fields, so those
+axes can't actually be applied per pass. Offering them would queue passes that
+silently don't vary. Weather is applied per pass through the checkpoint path
+(frozen, off the lock), which the plugin does support.
+
+**What it costs.** The matrix is narrower than the design doc's aspirational
+"time of day, weather, traffic density" — a build comparison can't yet isolate
+time-of-day lighting or traffic-load differences through the matrix.
+
+**When to revisit.** When the plugin gains time-of-day / traffic commands (or
+`SceneState` grows those fields), widening the matrix axes is a small change —
+each suite entry carries its own conditions, so adding an axis is a generator
+change, not a rewiring.
