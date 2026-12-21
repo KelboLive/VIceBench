@@ -47,6 +47,14 @@ anyone else too. You don't need a C++ toolchain at all just to use the
 plugins — every [release](https://github.com/KelboLive/VIceBench/releases)
 ships prebuilt `.asi` downloads.
 
+**The repo's public face** is checked on every push:
+`.github/workflows/repo-meta.yml` runs `tools/check-repo-description.mjs`,
+which fails if the GitHub About description drifts from
+`tools/repo-description.txt` or if `README.md` references a file that doesn't
+exist. If you change the description on github.com, update that file in the
+same change (or edit the file and run
+`node tools/check-repo-description.mjs --fix` to push it to GitHub).
+
 There are `#[cfg(test)]` unit tests in the Rust backend — window_util,
 settings_ini, presentmon, app, input_macro, run_record, ab_test, error_log,
 registry_update, launch, settings_apply, the weapon catalog, regression watch
@@ -103,7 +111,11 @@ and the screenshots are the first thing a new user sees.
 5. **Docs sweep.** Audit `README.md`, `docs/quickstart.md`, `docs/benchmark.md`,
    `CONTRIBUTING.md`, and `tools/README.md` against the release's commits:
    update feature descriptions, screenshot captions, settings-card names, and
-   any hard-coded counts (command counts, test counts) that have drifted.
+   any hard-coded counts (command counts, test counts) that have drifted. If
+   the release changes what the app is, update the repo's About description
+   too: edit `tools/repo-description.txt`, run
+   `node tools/check-repo-description.mjs --fix`, and commit the file — the
+   every-push `repo-meta` check fails otherwise.
 6. **Refresh the screenshots.** Regenerate every shot under
    `assets/screenshots/` against the current UI: `npm install` in `tools/`,
    `npm run dev` in `frontend/`, then `node tools/capture.mjs` plus the

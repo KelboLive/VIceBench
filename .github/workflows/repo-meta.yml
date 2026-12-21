@@ -1,0 +1,50 @@
+name: Repo meta check
+
+# Keeps the repo's public face honest. The GitHub About description must match
+# tools/repo-description.txt (it's easy to edit it on github.com and never
+# commit the change), and README.md's local references must resolve (renamed or
+# deleted screenshots, docs, plugin folders, or source paths). Both are checked
+# by tools/check-repo-description.mjs.
+#
+# The push trigger has NO path filter on purpose: the description can drift
+# with no repo change at all, so every push to main re-checks it. PRs only
+# trigger on changes to the checked files (the README, the canonical text, the
+# script, this workflow), and the weekly cron — same slot as vendor-sync —
+# catches drift that happens purely on github.com between pushes.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "README.md"
+      - "tools/repo-description.txt"
+      - "tools/check-repo-description.mjs"
+      - ".github/workflows/repo-meta.yml"
+  schedule:
+    - cron: '0 12 * * 1' # Mondays at 12:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: repo-meta-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  repo-meta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out ViceBench
+        uses: actions/checkout@v4
+
+      - name: Set up Node (script uses only Node built-ins, no deps)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check description sync + README references
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/check-repo-description.mjs

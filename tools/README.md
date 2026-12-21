@@ -4,11 +4,12 @@ Scripts that regenerate every committed image under `assets/screenshots/`, plus
 tooling for the vendored settings registries (on-demand drift check, automated
 re-sync, weekly CI), the app version (one-command bump across all six version
 spots), the generated frontend API (scrape the Rust command surface, emit the
-invoke wrappers + wire types), a dependency-free smoke test that launches the
-built app and checks it stays alive and opens its window, and a rehearsal
-harness that exercises the whole benchmark pipeline against a stub layer when
-the game isn't installed. A clean clone can produce identical assets without
-any temp-dir leftovers.
+invoke wrappers + wire types), the repo's public face (About-description sync
++ README reference check, every-push CI), a dependency-free smoke test that
+launches the built app and checks it stays alive and opens its window, and a
+rehearsal harness that exercises the whole benchmark pipeline against a stub
+layer when the game isn't installed. A clean clone can produce identical
+assets without any temp-dir leftovers.
 
 ## Prerequisites
 
@@ -214,6 +215,40 @@ as a build-app.yml gate, so a drifted committed file fails the build.
 
 Exit codes: `0` written (or `--check`: up to date), `1` drift found (`--check`
 only), `2` error (bad arguments, scrape/guard failure, missing files).
+
+## Repo meta check
+
+`check-repo-description.mjs` keeps the repo's public face honest — the two
+drift-prone things a compile can't catch:
+
+- The GitHub repo's **About description** must match
+  `tools/repo-description.txt` (the canonical text). Editing it on github.com
+  without committing the file is exactly the drift this catches.
+- Every **local reference in `README.md`** must resolve — markdown links/images
+  plus backtick-quoted paths under a known top-level dir (`src-tauri/`,
+  `frontend/`, `assets/`, `docs/`, `tools/`, `route-pack/`, `vicehook-plugin/`,
+  `kerosene-addon/`, `.github/`). Upstream paths the README quotes (e.g.
+  `crates/larp-game/src/settings.rs`) are skipped — they aren't this repo's to
+  resolve.
+
+```powershell
+node tools/check-repo-description.mjs        # check both
+node tools/check-repo-description.mjs --fix  # re-sync the GitHub description from the file (needs gh)
+```
+
+It does **not** check whether the README's prose still matches the app (feature
+framing, hard-coded counts, screenshot captions) — that's the human docs sweep
+in CONTRIBUTING.md's release checklist; this script catches the mechanically
+checkable subset.
+
+Exit codes: `0` ok, `1` drift (description mismatch or a dangling README
+reference), `2` error (fetch failure, missing files).
+
+CI: `.github/workflows/repo-meta.yml` runs it on **every push to main** (no
+path filter — the description can drift with no repo change at all), on PRs
+touching the checked files, and weekly (Mondays 12:00 UTC, same slot as
+vendor-sync). When it goes red: fix the canonical file or the README, run
+`--fix` if the description drifted, and commit.
 
 ## App smoke test
 

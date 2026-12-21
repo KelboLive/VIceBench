@@ -1,0 +1,1 @@
+Scripted, repeatable performance benchmarking for community Xbox Series compatibility layers, with an open layer registry (VODKA, larp-more-better, LARPCity built in): CPU/GPU/VRAM and frame-time capture, side-by-side comparison, N× A/B sessions with noise-band verdicts, trainer-free scout-and-drive routes, run matrices, and a live HUD overlay.
