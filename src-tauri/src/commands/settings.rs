@@ -574,17 +574,27 @@ pub fn check_contracts(
 }
 
 /// The error shown when the game folder can't be located. Names the layer in
-/// effect and says what VIceBench looked for (a running game process, or — for
-/// VODKA — its `launcher-config.json`), so the message is actionable instead of
-/// a placeholder that never names the layer.
+/// effect and says what VIceBench looked for (a running game process, plus — for
+/// a layer whose settings come from a `launcher-config.json` — that config), so
+/// the message is actionable instead of a placeholder that never names the
+/// layer. Keyed on the descriptor's settings layout rather than layer identity,
+/// so a new layer reuses whichever message its install shape calls for.
 fn game_dir_missing_message(layer: Option<LayerId>) -> String {
     match layer {
-        Some(LayerId::VODKA) => "Couldn't find the game folder — VIceBench looks for a running VODKA game or VODKA's launcher-config.json. Launch the game through VODKA first, or set the plugin dirs by hand in Paths.".to_string(),
-        Some(runner) => format!(
-            "Couldn't find the game folder — VIceBench looks for a running {} game. Launch the game through {} first, or set the plugin dirs by hand in Paths.",
-            runner.display_name(),
-            runner.display_name()
-        ),
+        Some(runner) => {
+            let name = runner.display_name();
+            if runner.descriptor().settings_layout
+                == crate::runner::SettingsLayout::LauncherConfigJson
+            {
+                format!(
+                    "Couldn't find the game folder — VIceBench looks for a running {name} game or {name}'s launcher-config.json. Launch the game through {name} first, or set the plugin dirs by hand in Paths."
+                )
+            } else {
+                format!(
+                    "Couldn't find the game folder — VIceBench looks for a running {name} game. Launch the game through {name} first, or set the plugin dirs by hand in Paths."
+                )
+            }
+        }
         None => "Couldn't find the game folder — pick a layer and launch the game through it first, or set the plugin dirs by hand in Paths.".to_string(),
     }
 }

@@ -418,15 +418,22 @@ impl App {
         // build probe and launch summary get misattributed to the wrong layer.
         let run_runner = run.runner.or_else(|| self.config.active_runner());
         let run_root = run_runner.and_then(|r| self.config.root_for(r));
-        // VODKA's launcher writes a `launcher-config.json` to fold into the
-        // record; larp-more-better and LARPCity have no equivalent — their
+        // A layer whose settings come from a `launcher-config.json` (the
+        // LauncherConfigJson layout — today only VODKA) writes that config to
+        // fold into the record; the other layouts have no equivalent — their
         // launch config IS the resolved `settings.ini`, so fall back to
-        // summarizing that file instead. VODKA falls back too when that
+        // summarizing that file instead. Such a layer falls back too when that
         // config is missing or holds no recognizable launch options (its
         // settings path itself comes from that config, so it usually stays
-        // `None` then).
+        // `None` then). Keyed on the descriptor's layout, not layer identity,
+        // so a new layer with the same shape folds its config without a new arm.
         let launcher_config_path = match run_runner {
-            Some(LayerId::VODKA) => run_root.map(|r| r.join("launcher-config.json")),
+            Some(runner)
+                if runner.descriptor().settings_layout
+                    == crate::runner::SettingsLayout::LauncherConfigJson =>
+            {
+                run_root.map(|r| r.join(crate::runner::contracts::LAUNCHER_CONFIG_JSON))
+            }
             _ => None,
         };
         // Phase 4b: background-load contamination. The telemetry thread's

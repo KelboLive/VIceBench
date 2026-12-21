@@ -145,7 +145,10 @@ fn layer_rows(runner: LayerId, root: &std::path::Path) -> Vec<ContractCheckRow> 
             "settings.ini location",
             "resolves under the install folder",
             false,
-            "Could not resolve — VODKA needs a readable launcher-config.json with a dataDir; set the override in Paths.",
+            format!(
+                "Could not resolve — {} needs a readable launcher-config.json with a dataDir; set the override in Paths.",
+                runner.display_name()
+            ),
         )),
     }
     rows
