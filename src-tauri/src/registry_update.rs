@@ -42,8 +42,10 @@ struct SourceConfig {
     pub host: Option<&'static str>,
 }
 
-/// The one path every runner's registry lives at upstream.
-const SETTINGS_PATH: &str = "crates/larp-game/src/settings.rs";
+/// The one path every runner's registry lives at upstream. Public so the
+/// feed publisher (`src/bin/feed_publish.rs`) can spell the same source the
+/// app's fallback fetch reaches.
+pub const SETTINGS_PATH: &str = "crates/larp-game/src/settings.rs";
 
 /// The source config for one runner — the same map the dev-time sync
 /// tooling reads. LARPCity's GitHub repo is DMCA-blocked (since
@@ -62,19 +64,38 @@ fn source_for(runner: LayerId) -> SourceConfig {
     }
 }
 
+/// Whether a feed file's provenance fields spell the same source this build
+/// would fetch for `runner` (see [`source_for`]). The feed consumer checks
+/// this before trusting a feed file: if the layer's source map moved since the
+/// feed was published, the feed's data is from a different source than this
+/// build's fallback would reach, and the caller falls back to a direct fetch.
+pub fn source_matches(
+    repo: &str,
+    path: &str,
+    r#ref: &str,
+    host: Option<&str>,
+    runner: LayerId,
+) -> bool {
+    let cfg = source_for(runner);
+    repo == cfg.repo && path == cfg.path && r#ref == cfg.r#ref && host == cfg.host
+}
+
 /// The raw-file URL for a source, in the same shape as
-/// `rawUrl` in `tools/vendor-sources.mjs`.
-fn raw_url(cfg: &SourceConfig) -> String {
-    match cfg.host {
+/// `rawUrl` in `tools/vendor-sources.mjs`. Public so the feed consumer
+/// ([`crate::registry_feed`]) can spell the upstream URL from a feed file's
+/// own provenance fields — one formatter, no drift between the two.
+pub fn upstream_url(repo: &str, path: &str, r#ref: &str, host: Option<&str>) -> String {
+    match host {
         None => format!(
             "https://raw.githubusercontent.com/{}/{}/{}",
-            cfg.repo, cfg.r#ref, cfg.path
+            repo, r#ref, path
         ),
-        Some(host) => format!(
-            "https://{}/{}/raw/branch/{}/{}",
-            host, cfg.repo, cfg.r#ref, cfg.path
-        ),
+        Some(host) => format!("https://{}/{}/raw/branch/{}/{}", host, repo, r#ref, path),
     }
+}
+
+fn raw_url(cfg: &SourceConfig) -> String {
+    upstream_url(cfg.repo, cfg.path, cfg.r#ref, cfg.host)
 }
 
 // ── Fetch ─────────────────────────────────────────────────────────────────
@@ -83,8 +104,9 @@ fn raw_url(cfg: &SourceConfig) -> String {
 /// `FETCH_TIMEOUT_MS`.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The User-Agent both the dev-time tooling and this fetch send.
-const USER_AGENT: &str = "vicebench-check-vendor-sync";
+/// The User-Agent both the dev-time tooling and this fetch send. Public so
+/// the feed consumer ([`crate::registry_feed`]) sends the same one.
+pub const USER_AGENT: &str = "vicebench-check-vendor-sync";
 
 /// A blocking agent with one shared timeout budget per request, matching
 /// [`crate::plugin_install`]'s agent pattern. ureq's `read_to_string`
