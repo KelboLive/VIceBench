@@ -22,6 +22,7 @@ export function SceneItem({
   onSetup,
   onSelect,
   onDrive,
+  onFly,
   onDelete,
   onStartRename,
   onCommitRename,
@@ -47,6 +48,9 @@ export function SceneItem({
   /** Drive this scene's scouted waypoints in closed loop (only offered when the
    * scene carries waypoints). */
   onDrive: () => void;
+  /** Fly this scene's camera waypoints in open loop (only offered when the
+   * scene carries camera waypoints — a freecam flythrough). */
+  onFly: () => void;
   onDelete: () => void;
   onStartRename: () => void;
   onCommitRename: (newName: string) => void;
@@ -98,6 +102,7 @@ export function SceneItem({
           scene.requires_mods.length > 0 ||
           layerName !== null ||
           scene.waypoint_count > 0 ||
+          scene.cam_waypoint_count > 0 ||
           scene.vehicle_needs_kerosene) && (
           <div className="row" style={{ marginTop: 6, gap: 6 }}>
             {scene.starting_checkpoint !== '' && (
@@ -148,6 +153,14 @@ export function SceneItem({
                 Scouted · {scene.waypoint_count} waypoints
               </Pill>
             )}
+            {scene.cam_waypoint_count > 0 && (
+              <Pill
+                tone="accent"
+                title={`${scene.cam_waypoint_count} camera stops were captured for this freecam flythrough — on Fly the camera glides smoothly between them in order, with the game world running normally.`}
+              >
+                Freecam · {scene.cam_waypoint_count} waypoints
+              </Pill>
+            )}
           </div>
         )}
       </div>
@@ -173,6 +186,17 @@ export function SceneItem({
           onClick={onDrive}
         >
           Drive route
+        </button>
+      )}
+      {scene.cam_waypoint_count > 0 && (
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy}
+          title="Flies the camera through this scene's captured waypoints, in order, with the game world running normally. Stop ends the flythrough."
+          onClick={onFly}
+        >
+          Fly
         </button>
       )}
       <button

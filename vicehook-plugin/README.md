@@ -13,7 +13,7 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Nine actions today:
+Thirteen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
@@ -25,6 +25,10 @@ Nine actions today:
 {"action": "get_weapon"}
 {"action": "give_weapon", "weapon_hash": 1664383979}
 {"action": "set_invincible", "on": true}
+{"action": "freecam_start"}
+{"action": "freecam_set", "x": 123.4, "y": -987.6, "z": 12.0, "pitch": 0.0, "yaw": 90.0}
+{"action": "freecam_stop"}
+{"action": "show_toast", "text": "Waypoint 3 added"}
 ```
 
 `heading` is optional on teleport (radians). Weather `name` is one of
@@ -34,6 +38,35 @@ own `weather.xml`, not guesses. `get_weapon` returns whichever single
 weapon is currently equipped (not a full loadout or ammo count) as
 `weapon_hash` in its result; `give_weapon` re-equips that same hash
 later via ViceHook's own `giveWeapon` helper, not a raw native call.
+
+`freecam_start` detaches the rendered camera into a scripted one, with no
+fields needed (it starts from wherever the player currently is) or an
+explicit `x`/`y`/`z`/`pitch`/`yaw` start pose for an authored flythrough.
+`freecam_set` moves it — degrees for `pitch`/`yaw`, no roll (freecam never
+tilts the horizon). Sent at any cadence; the plugin eases toward each new
+target every rendered frame on its own, so sparse setpoints (vicebench's
+command polling is ~4/second) still look smooth. None of this pauses the
+world — every other ped, vehicle, and the AI driving them keeps simulating
+exactly as in normal play; only the player's own ped is frozen, hidden, and
+made non-collidable for the duration. There's no native in this SDK to
+disable player input outright (confirmed against the pinned header), so
+input itself isn't blocked — a weapon-fire or action key bound to the ped
+could still fire while freecam is active, which is worth knowing before
+recording a flythrough near anything that reacts to being shot at.
+`freecam_stop` restores it and hands the camera back.
+Also recoverable in-game with **F10**, independent of vicebench's own
+process — the one safety net that still works if vicebench hangs or
+crashes mid-session, since everything else here depends on vicebench
+sending `freecam_stop` itself.
+
+`show_toast` draws `text` as a short-lived on-screen line (top-left,
+stacked below the position overlay, a few seconds each, oldest drops off
+first past four queued at once) — not tied to `set_overlay`, so it shows
+whether or not the position readout is on. It's how vicebench confirms
+things like a camera waypoint being added without the player needing to
+alt-tab to the app window to check. `text` is plain, pre-formatted status
+text from vicebench itself, never raw player input, and must not contain
+a literal `"` (this plugin's command parser does no escaping).
 
 Vehicle spawning isn't here — a bare ViceHook plugin has no way to turn
 a vehicle name (or an already-spawned vehicle's model) into a model key
@@ -54,17 +87,31 @@ The game's native database grades each native's confidence (see the
 comment next to each call in `vice_bench_natives.cpp`):
 `SET_WEATHER_TYPE` is **verified-high**; `PLAYER_PED_ID`,
 `SET_ENTITY_COORDS`, `CLEAR_PLAYER_WANTED_LEVEL`, `GET_ENTITY_COORDS`,
-`SET_ENTITY_INVINCIBLE` are **verified-medium**; `GET_HASH_KEY` and
-`VI_RAISE_PLAYER_WANTED_LEVEL` are **inferred-medium**;
-`GET_ENTITY_HEADING`, `SET_ENTITY_CAN_BE_DAMAGED`,
-`GET_CURRENT_PED_WEAPON` are **corroborated**;
-`_SET_ENTITY_COORDS_AND_HEADING` and `_SET_WEATHER_TYPE_FROZEN` are
-**guide** (an unchecked third-party name). The extra bool/float
-parameters on `SET_ENTITY_COORDS`, and the extra untyped `int` param on
-`GET_CURRENT_PED_WEAPON`, aren't confirmed either — GTA V's equivalent
-natives take fewer arguments, so the game's versions have at least one
-new, unexplained parameter each. Try each action once somewhere safe
-before putting it in a recorded scene.
+`SET_ENTITY_INVINCIBLE`, `SET_CAM_ACTIVE`, `RENDER_SCRIPT_CAMS`,
+`DESTROY_CAM`, `FREEZE_ENTITY_POSITION` are **verified-medium**;
+`GET_HASH_KEY`, `VI_RAISE_PLAYER_WANTED_LEVEL` are **inferred-medium**;
+`GET_ENTITY_HEADING`, `SET_ENTITY_CAN_BE_DAMAGED`, `GET_CURRENT_PED_WEAPON`,
+`SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA_WITH_PARAMS`
+are **corroborated**; `_SET_ENTITY_COORDS_AND_HEADING` and
+`_SET_WEATHER_TYPE_FROZEN` are **guide** (an unchecked third-party name).
+The extra bool/float parameters on `SET_ENTITY_COORDS`, the extra untyped
+`int` param on `GET_CURRENT_PED_WEAPON`, `RENDER_SCRIPT_CAMS`'s trailing
+int, `SET_CAM_COORD`'s trailing bool, `SET_CAM_ROT`'s trailing bool and
+rotation-order int, and `SET_ENTITY_COLLISION`'s second and third bool,
+aren't confirmed either — those are untested guesses, not verified
+behavior, even where the native itself is.
+
+There is no `SET_PLAYER_CONTROL` (or equivalent) in this SDK — freecam
+relies on freezing, hiding and decollision alone to keep the player ped
+out of the way; see the comment at its call site in
+`vice_bench_natives.cpp` for what that does and doesn't cover.
+
+Every native signature above was last verified against the Kerosene SDK
+pinned in `.github/workflows/build-plugins.yml` (`sdk/vicehook/inc/natives.h`
+at that ref) — not against an earlier or newer SDK revision, and not by
+running the plugin in-game. Freecam is the newest and least-tested path
+here — try it somewhere empty and safe (and know where F10 is) before
+trusting it in a recorded scene.
 
 ## Building
 

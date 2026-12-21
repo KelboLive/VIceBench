@@ -24,6 +24,8 @@ use rdev::{Event, EventType};
 mod codec;
 mod compiler;
 mod drive;
+mod freecam;
+mod freecam_pattern;
 mod playback;
 mod sampler;
 mod scene;
@@ -32,9 +34,14 @@ mod timeline;
 pub(crate) use compiler::{CompileOptions, compile};
 pub(crate) use drive::drive_loop;
 pub use drive::{DriveOptions, DriveStatus};
+pub(crate) use freecam::fly_loop;
+pub use freecam::{FlyOptions, FlyStatus};
+pub use freecam_pattern::{
+    DEFAULT_ORBIT_HEIGHT, DEFAULT_ORBIT_POINT_COUNT, DEFAULT_ORBIT_RADIUS, generate_orbit,
+};
 pub(crate) use sampler::PositionSampler;
 pub(crate) use scene::sanitize_filename;
-pub use scene::{CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
+pub use scene::{CamWaypoint, CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
 
 use codec::{key_from_name, key_name, to_kind};
 use playback::player_loop;
@@ -170,7 +177,12 @@ pub struct Engine {
     /// drains; one drain = one toggle, so a press pair landing inside a
     /// single poll can't double-fire the window.
     hud_hotkey_name: Arc<Mutex<Option<String>>>,
+    /// Like the HUD hotkey, swallowed and never recorded. A press just bumps
+    /// a counter the telemetry thread drains and turns into an
+    /// `add_cam_waypoint` call — see [`Self::take_cam_waypoint_presses`].
+    cam_waypoint_hotkey_name: Arc<Mutex<Option<String>>>,
     hud_toggles: Arc<AtomicU64>,
+    cam_waypoint_presses: Arc<AtomicU64>,
     /// Mid-recording idle-gap threshold in milliseconds, shared with the
     /// listener thread so the hotkey-triggered stop path can apply the
     /// same trimming as the manual Stop button. `0` disables it.
@@ -181,10 +193,12 @@ pub struct Engine {
     /// samples. Owned here; the plugin dir is pushed in via
     /// [`Self::set_scout_plugin_dir`].
     sampler: PositionSampler,
-    /// Plugin dir for closed-loop route drives (Phase 3b), pushed in via
-    /// [`Self::set_scout_plugin_dir`] alongside the sampler's. `None` means
-    /// [`Self::drive`] has no position feedback to steer by and refuses to
-    /// start.
+    /// Plugin dir for closed-loop route drives (Phase 3b) and freecam
+    /// flythroughs (Stage D), pushed in via [`Self::set_scout_plugin_dir`]
+    /// alongside the sampler's. `None` means [`Self::drive`]/[`Self::fly`]
+    /// have no plugin to call and refuse to start. The name predates
+    /// flythroughs reusing it; both need the same plugin dir, so one field
+    /// serves both rather than a second copy of the same config value.
     drive_plugin_dir: Arc<Mutex<Option<PathBuf>>>,
 }
 
@@ -215,6 +229,8 @@ impl Engine {
         let hotkey_blocked_playback = Arc::new(AtomicBool::new(false));
         let hud_hotkey_name = Arc::new(Mutex::new(None));
         let hud_toggles = Arc::new(AtomicU64::new(0));
+        let cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
+        let cam_waypoint_presses = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let sampler = PositionSampler::default();
         let sampler_cb = sampler.clone();
@@ -226,6 +242,8 @@ impl Engine {
         let playback_active_cb = playback_active.clone();
         let hud_hotkey_cb = hud_hotkey_name.clone();
         let hud_toggles_cb = hud_toggles.clone();
+        let cam_waypoint_hotkey_cb = cam_waypoint_hotkey_name.clone();
+        let cam_waypoint_presses_cb = cam_waypoint_presses.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
         // Spawn failure degrades instead of propagating: the only caller chain
         // (`App::new` -> `main.rs`) can't recover from a failing constructor,
@@ -260,6 +278,18 @@ impl Engine {
                         let wants_hud = hud_hotkey_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         if let Some(wants) = wants_hud && key_name(k) == wants {
                             hud_toggles_cb.fetch_add(1, Ordering::Relaxed);
+                            return;
+                        }
+                        // Same treatment again for the camera-waypoint
+                        // hotkey: swallowed, never recorded, just bumps a
+                        // counter the telemetry thread drains into an
+                        // `add_cam_waypoint` call.
+                        let wants_cam = cam_waypoint_hotkey_cb
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone();
+                        if let Some(wants) = wants_cam && key_name(k) == wants {
+                            cam_waypoint_presses_cb.fetch_add(1, Ordering::Relaxed);
                             return;
                         }
                     }
@@ -297,6 +327,8 @@ impl Engine {
             hotkey_blocked_playback,
             hud_hotkey_name,
             hud_toggles,
+            cam_waypoint_hotkey_name,
+            cam_waypoint_presses,
             mid_idle_trim_ms,
             sampler,
             drive_plugin_dir: Arc::new(Mutex::new(None)),
@@ -437,6 +469,40 @@ impl Engine {
     /// window open/close.
     pub fn take_hud_toggle(&self) -> bool {
         self.hud_toggles.swap(0, Ordering::Relaxed) > 0
+    }
+
+    /// Sets (or, with `None`, disables) the global camera-waypoint hotkey.
+    /// Same key-name rules and disable-on-bad-name as [`Self::set_hotkey`].
+    pub fn set_cam_waypoint_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
+        let resolved = raw.and_then(key_from_name).map(key_name);
+        let message = match (raw, &resolved) {
+            (Some(name), None) => Some(format!(
+                "\"{name}\" isn't a key this app understands — the camera-waypoint hotkey is off."
+            )),
+            _ => None,
+        };
+        *self
+            .cam_waypoint_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = resolved;
+        message
+    }
+
+    pub fn cam_waypoint_hotkey_label(&self) -> Option<String> {
+        self.cam_waypoint_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// How many camera-waypoint hotkey presses landed since the last drain.
+    /// Unlike [`Self::take_hud_toggle`] (a press is a toggle, so only
+    /// "at least one" matters), each press here should add its own waypoint
+    /// if the person taps it quickly a few times in a row, so this returns
+    /// the count rather than collapsing it to a bool.
+    pub fn take_cam_waypoint_presses(&self) -> u64 {
+        self.cam_waypoint_presses.swap(0, Ordering::Relaxed)
     }
 
     pub fn listener_error(&self) -> Option<String> {
@@ -818,6 +884,95 @@ impl Engine {
             }
         }
     }
+
+    /// Starts a freecam flythrough: flies the scripted camera through a
+    /// scene's captured [`CamWaypoint`]s in order (Stage D). Open-loop —
+    /// unlike [`Self::drive`], there's no position feedback to poll, so this
+    /// only needs the plugin dir to send `freecam_start`/`freecam_set`/
+    /// `freecam_stop`, not to read anything back.
+    pub fn fly(&self, waypoints: Vec<CamWaypoint>, options: FlyOptions) -> Result<()> {
+        let dir = self
+            .drive_plugin_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(dir) = dir else {
+            return Err(anyhow!(
+                "no ViceHook plugin folder configured — a freecam flythrough needs the plugin to drive the camera"
+            ));
+        };
+        // Same generation-first ordering as `play()`/`drive()`: any previous
+        // driver thread still winding down sees itself superseded on its
+        // next check and stands down without touching shared state.
+        let my_gen = self.playback_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        self.playback_stop.store(false, Ordering::Relaxed);
+        self.playback_active.store(true, Ordering::Relaxed);
+        let stop = self.playback_stop.clone();
+        let active = self.playback_active.clone();
+        let gen_shared = self.playback_gen.clone();
+        let playback_error_cb = self.playback_error.clone();
+        // Clear any error from a previous playback/drive/flythrough so this
+        // run starts clean.
+        *self
+            .playback_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+
+        let to_pose = |wp: &CamWaypoint| crate::vicehook_plugin::CamPose {
+            x: wp.x,
+            y: wp.y,
+            z: wp.z,
+            pitch: wp.pitch,
+            yaw: wp.yaw,
+        };
+
+        match std::thread::Builder::new()
+            .name("vicebench-freecam-flythrough".into())
+            .spawn(move || {
+                let start_dir = dir.clone();
+                let set_dir = dir.clone();
+                let stop_dir = dir;
+                let outcome = fly_loop(
+                    &waypoints,
+                    &options,
+                    &stop,
+                    my_gen,
+                    &gen_shared,
+                    &active,
+                    move |wp| crate::vicehook_plugin::freecam_start(&start_dir, Some(to_pose(wp))),
+                    move |wp| crate::vicehook_plugin::freecam_set(&set_dir, to_pose(wp)),
+                    move || crate::vicehook_plugin::freecam_stop(&stop_dir),
+                );
+                // Surface a short-of-flythrough finish through the same error
+                // slot playback/drive use, so a flythrough that timed out or
+                // lost the plugin doesn't look like a clean run. `Stopped` is
+                // a deliberate press and `Superseded` is the newer driver's
+                // business — neither is an error.
+                let message = match outcome.status {
+                    FlyStatus::Completed | FlyStatus::Stopped | FlyStatus::Superseded => None,
+                    FlyStatus::TimedOut => Some(format!(
+                        "Freecam flythrough timed out — reached {} of {} waypoints.",
+                        outcome.reached, outcome.total
+                    )),
+                    FlyStatus::Failed(reason) => Some(format!(
+                        "Freecam flythrough failed after {} of {} waypoints: {reason}",
+                        outcome.reached, outcome.total
+                    )),
+                };
+                if let Some(message) = message {
+                    let mut slot = playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
+                    if slot.is_none() {
+                        *slot = Some(message);
+                    }
+                }
+            }) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                self.playback_active.store(false, Ordering::Relaxed);
+                Err(e).context("failed to spawn the freecam flythrough thread")
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -944,6 +1099,27 @@ mod tests {
         engine.hud_toggles.store(3, Ordering::Relaxed);
         assert!(engine.take_hud_toggle());
         assert!(!engine.take_hud_toggle());
+    }
+
+    #[test]
+    fn cam_waypoint_hotkey_names_parse_and_presses_drain_as_count() {
+        let engine = Engine::new();
+        assert!(
+            engine
+                .set_cam_waypoint_hotkey(Some("DefinitelyNotAKey"))
+                .is_some()
+        );
+        assert_eq!(engine.cam_waypoint_hotkey_label(), None);
+        assert_eq!(engine.set_cam_waypoint_hotkey(Some("F8")), None);
+        assert_eq!(engine.cam_waypoint_hotkey_label().as_deref(), Some("F8"));
+
+        // No presses yet.
+        assert_eq!(engine.take_cam_waypoint_presses(), 0);
+        // Unlike the HUD toggle, each press should add its own waypoint, so
+        // a burst of three drains as three, not collapsed to one.
+        engine.cam_waypoint_presses.store(3, Ordering::Relaxed);
+        assert_eq!(engine.take_cam_waypoint_presses(), 3);
+        assert_eq!(engine.take_cam_waypoint_presses(), 0);
     }
 
     /// A scene carrying an event whose key name this build can't map

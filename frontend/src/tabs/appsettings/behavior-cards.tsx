@@ -494,6 +494,13 @@ export function HudCard(props: {
         placeholder="e.g. F9"
         onInput={v => patch({ hud_hotkey: v })}
       />
+      <TextRow
+        label="Camera waypoint hotkey"
+        about="While a freecam flythrough is being authored (Scenes tab), adds a camera waypoint at your current spot without switching focus — so you can walk or drive to each stop and tap one key, instead of alt-tabbing back to click a button every time. The press is swallowed — never recorded into a scene. Clear the box to disable it."
+        value={draft.cam_waypoint_hotkey ?? ''}
+        placeholder="e.g. F8"
+        onInput={v => patch({ cam_waypoint_hotkey: v })}
+      />
     </div>
   );
 }

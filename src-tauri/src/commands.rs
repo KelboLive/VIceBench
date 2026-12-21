@@ -139,6 +139,10 @@ pub struct AppState {
     /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
     /// didn't parse.
     pub hud_hotkey_label: Option<String>,
+    /// The resolved camera-waypoint hotkey, if one is set — same rules as
+    /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
+    /// didn't parse.
+    pub cam_waypoint_hotkey_label: Option<String>,
     pub listener_error: Option<String>,
     /// The last playback's injection failure, if any — mirrors `listener_error`.
     pub playback_error: Option<String>,
@@ -207,6 +211,12 @@ pub struct SceneRow {
     /// the frontend only badges the route, and the full positions stay on the
     /// backend for the closed-loop drive (Phase 3b).
     pub waypoint_count: usize,
+    /// How many camera waypoints this scene carries (see
+    /// [`crate::input_macro::CamWaypoint`]). `0` for every scene that isn't a
+    /// freecam flythrough. The Scenes tab shows a "Fly" button in place of
+    /// "Drive" when this is non-zero — same count-not-array reasoning as
+    /// [`Self::waypoint_count`].
+    pub cam_waypoint_count: usize,
     /// Whether this scene's captured state carries a vehicle that can only be
     /// spawned through the Kerosene addon, and no addon folder is configured
     /// (see [`crate::checkpoint::vehicle_needs_kerosene`]). `true` is the one
@@ -462,6 +472,7 @@ fn snapshot(app: &App) -> AppState {
             layer: m.layer(),
             reference: m.reference,
             waypoint_count: m.waypoints.len(),
+            cam_waypoint_count: m.cam_waypoints.len(),
             vehicle_needs_kerosene: m
                 .scene_state
                 .as_ref()
@@ -598,6 +609,7 @@ fn snapshot(app: &App) -> AppState {
         frame_time_column_missing: app.monitor.frame_time_column_missing(),
         hotkey_label: app.input.hotkey_label(),
         hud_hotkey_label: app.input.hud_hotkey_label(),
+        cam_waypoint_hotkey_label: app.input.cam_waypoint_hotkey_label(),
         listener_error: app.input.listener_error(),
         playback_error: app.input.playback_error(),
         hud_enabled: app.hud_enabled,
@@ -720,6 +732,7 @@ fn pending_summary(m: &Macro) -> PendingSummary {
         starting_checkpoint: m.starting_checkpoint.clone(),
         scene_state: m.scene_state.clone(),
         waypoint_count: m.waypoints.len(),
+        cam_waypoint_count: m.cam_waypoints.len(),
     }
 }
 

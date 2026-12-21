@@ -211,6 +211,48 @@ pub struct Waypoint {
     pub heading: f32,
 }
 
+/// One stop in a freecam flythrough: a position plus where the camera looks
+/// from it. Unlike [`Waypoint`] (metadata about a route's *shape*, never
+/// itself replayed), this list IS the replayed payload for a freecam scene --
+/// at playback the camera is driven from stop to stop in order, easing
+/// smoothly between them (see `vicehook_plugin::freecam_set`'s own per-frame
+/// interpolation), with no path-planning or spline math exposed to whoever
+/// authors it.
+///
+/// Authoring one is meant to need nothing but walking (or driving, or flying
+/// with any existing noclip/freecam) to a spot and pressing "Add camera
+/// waypoint" -- exactly the same button and the same `get_position` call the
+/// Scenes tab's existing "Capture position" already uses, so a freecam scene
+/// is just a short, readable, ordered list of stops, the same mental model as
+/// a scout route's waypoints.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CamWaypoint {
+    /// Milliseconds from the start of the recording at which this stop was
+    /// captured. Two adjacent stops' time gap becomes how long the camera
+    /// takes to travel and linger between them at playback -- so pausing a
+    /// moment before capturing the next stop is how dwell time gets
+    /// authored, with no separate "duration" field to fill in. `0` for a
+    /// generator-authored stop, which has no recording time of its own; a
+    /// generator fills in its own even spacing instead (see
+    /// `route_pack::generate_route`'s analogous handling for driving routes).
+    pub t_ms: u64,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// Degrees, where the camera looks up (+) or down (-) from level.
+    /// Defaults to `0.0` (level) -- most captured stops want this, since the
+    /// player ped has no meaningful "pitch" of its own to capture it from.
+    #[serde(default)]
+    pub pitch: f32,
+    /// Degrees, matching the plugin's `freecam_set`/`freecam_start` (not
+    /// radians like [`Waypoint::heading`] -- camera yaw and player heading
+    /// are tracked in different units on the two existing paths already,
+    /// `vicehook_plugin::get_position`'s `heading` being radians while the
+    /// native camera natives take degrees, so this keeps each field in the
+    /// unit its own consumer expects rather than silently converting).
+    pub yaw: f32,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Macro {
@@ -284,6 +326,15 @@ pub struct Macro {
     /// gets replayed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waypoints: Vec<Waypoint>,
+    /// The flythrough for a freecam scene: an ordered list of camera stops,
+    /// in playback order (see [`CamWaypoint`]). Empty for every scene that
+    /// isn't a freecam flythrough. Unlike [`Self::waypoints`], this field IS
+    /// part of what gets replayed, so it's included in [`Self::content_hash`]
+    /// -- but only when non-empty, so every already-persisted
+    /// `scene_macro_hash`/`scene_fingerprint` for every non-freecam scene
+    /// that predates this field keeps hashing exactly as it always has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cam_waypoints: Vec<CamWaypoint>,
     /// Memoizes [`Self::content_hash`] — `commands.rs`'s `snapshot()` calls
     /// it for every scene on every single command dispatch (A/B fairness and
     /// the Compare view read it), so recomputing the blake3 hash of the
@@ -381,6 +432,24 @@ impl Macro {
                     let kind_bytes = format!("{:?}", event.kind);
                     hasher.update(&(kind_bytes.len() as u32).to_le_bytes());
                     hasher.update(kind_bytes.as_bytes());
+                }
+                // `cam_waypoints` is the replayed payload for a freecam
+                // scene (see its own doc comment) the same way `events` is
+                // for an ordinary one, so it belongs in this hash too — but
+                // only appended when non-empty, so a scene with none (every
+                // scene recorded before this field existed, and every
+                // non-freecam scene from now on) hashes byte-for-byte
+                // identically to what this function already produced,
+                // keeping every already-persisted `scene_macro_hash` valid.
+                if !self.cam_waypoints.is_empty() {
+                    for stop in &self.cam_waypoints {
+                        hasher.update(&stop.t_ms.to_le_bytes());
+                        hasher.update(&stop.x.to_le_bytes());
+                        hasher.update(&stop.y.to_le_bytes());
+                        hasher.update(&stop.z.to_le_bytes());
+                        hasher.update(&stop.pitch.to_le_bytes());
+                        hasher.update(&stop.yaw.to_le_bytes());
+                    }
                 }
                 hasher.finalize().to_hex().to_string()
             })

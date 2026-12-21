@@ -115,6 +115,14 @@ pub struct PendingSummary {
     /// only needs it to badge the route, and the full positions stay on the
     /// backend for the closed-loop drive (Phase 3b).
     pub waypoint_count: usize,
+    /// How many camera stops a freecam flythrough-in-progress has so far
+    /// (see [`crate::input_macro::CamWaypoint`]). `0` for every pending scene
+    /// that isn't a freecam flythrough. Unlike [`Self::waypoint_count`]
+    /// (filled once, at the moment a scout recording stops), this grows live
+    /// while the pending card is open, one `add_cam_waypoint` call at a time
+    /// — the Scenes tab shows it as a running count so the person can see
+    /// each addition land.
+    pub cam_waypoint_count: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -531,6 +539,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         starting_checkpoint: m.starting_checkpoint.clone(),
                         scene_state: m.scene_state.clone(),
                         waypoint_count: m.waypoints.len(),
+                        cam_waypoint_count: m.cam_waypoints.len(),
                     }),
                     toast,
                     onboarding: app.onboarding_visible().then(|| OnboardingState {
@@ -601,6 +610,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // `hud_toggle` carries the drain out past the lock so the event
             // can be emitted after it's released.
             let hud_toggle;
+            let cam_waypoint_presses;
             {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
@@ -614,6 +624,13 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 // one toggle, so a press pair inside one poll can't
                 // double-fire the window.
                 hud_toggle = app.input.take_hud_toggle();
+                // Same reasoning for the camera-waypoint hotkey: adding a
+                // waypoint is a blocking plugin round-trip (`get_position`),
+                // which this thread shouldn't do while holding the app lock
+                // (every other game-driving call already runs unlocked — see
+                // `capture_position_inner`), so just count the presses here
+                // and let the frontend call `add_cam_waypoint` once per press.
+                cam_waypoint_presses = app.input.take_cam_waypoint_presses();
                 let expired = app
                     .message
                     .as_ref()
@@ -638,6 +655,25 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         format!("Couldn't reach the app for the HUD hotkey: {e}"),
                         MessageKind::Warn,
                     );
+                }
+            }
+            // One emit per press (not one emit carrying the count): the
+            // frontend's handler is the existing single-waypoint
+            // `add_cam_waypoint` call, so firing it once per press is
+            // simpler than teaching it to loop over a count, and presses are
+            // rare enough (a person tapping a key, not a tight loop) that the
+            // extra emits cost nothing.
+            for _ in 0..cam_waypoint_presses {
+                if let Err(e) = handle.emit("cam-waypoint-hotkey", ()) {
+                    let mut app = app.lock().unwrap_or_else(|e| {
+                        warn_poisoned();
+                        e.into_inner()
+                    });
+                    app.notify(
+                        format!("Couldn't reach the app for the camera-waypoint hotkey: {e}"),
+                        MessageKind::Warn,
+                    );
+                    break;
                 }
             }
 
@@ -721,6 +757,7 @@ mod tests {
                     ..SceneState::default()
                 }),
                 waypoint_count: 0,
+                cam_waypoint_count: 0,
             }),
             toast: Some(Toast {
                 text: "run saved".to_string(),
@@ -937,6 +974,7 @@ mod tests {
                     ..SceneState::default()
                 }),
                 waypoint_count: 0,
+                cam_waypoint_count: 0,
             }),
             ..full_payload()
         };

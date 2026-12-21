@@ -1711,6 +1711,7 @@ fn wire_scene_row() -> crate::commands::SceneRow {
         layer: Some(LayerId::VODKA),
         reference: false,
         waypoint_count: 0,
+        cam_waypoint_count: 0,
         vehicle_needs_kerosene: true,
     }
 }
@@ -2045,6 +2046,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         frame_time_column_missing: false,
         hotkey_label: None,
         hud_hotkey_label: None,
+        cam_waypoint_hotkey_label: None,
         listener_error: None,
         playback_error: None,
         hud_enabled: false,
@@ -2135,6 +2137,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         frame_time_column_missing: false,
         hotkey_label: Some("F10".to_string()),
         hud_hotkey_label: None,
+        cam_waypoint_hotkey_label: None,
         listener_error: None,
         playback_error: None,
         hud_enabled: true,
@@ -2225,6 +2228,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         frame_time_column_missing: false,
         hotkey_label: None,
         hud_hotkey_label: None,
+        cam_waypoint_hotkey_label: None,
         listener_error: None,
         playback_error: None,
         hud_enabled: false,
@@ -2257,6 +2261,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             starting_checkpoint: "Downtown apartment".to_string(),
             scene_state: Some(wire_scene_state()),
             waypoint_count: 0,
+            cam_waypoint_count: 0,
         }),
         toast: Some(crate::telemetry::Toast {
             text: "Recording stopped — name it and save.".to_string(),

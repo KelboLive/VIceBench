@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 77 #[tauri::command]s in
+ * Scraped from the 82 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -111,6 +111,7 @@ export interface AppConfig {
   auto_detect_vram_adapter: boolean;
   recording_hotkey: string | null;
   hud_hotkey: string | null;
+  cam_waypoint_hotkey: string | null;
   output_dir: string;
   scenes_dir: string;
   reference_scenes_dir: string;
@@ -154,6 +155,7 @@ export interface AppState {
   frame_time_column_missing: boolean;
   hotkey_label: string | null;
   hud_hotkey_label: string | null;
+  cam_waypoint_hotkey_label: string | null;
   listener_error: string | null;
   playback_error: string | null;
   hud_enabled: boolean;
@@ -354,6 +356,7 @@ export interface PendingSummary {
   starting_checkpoint: string;
   scene_state: SceneState | null;
   waypoint_count: number;
+  cam_waypoint_count: number;
 }
 
 export interface PluginRowStatus {
@@ -498,6 +501,7 @@ export interface SceneRow {
   layer: Runner | null;
   reference: boolean;
   waypoint_count: number;
+  cam_waypoint_count: number;
   vehicle_needs_kerosene: boolean;
 }
 
@@ -594,6 +598,14 @@ export interface Watch {
   note: string | null;
 }
 
+export interface Waypoint {
+  t_ms: number;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+}
+
 export interface WhenRow {
   kind: 'now' | 'reset' | 'start';
   reason: string | null;
@@ -645,9 +657,14 @@ export const api = {
   discardPending: () => invoke<AppState>('discard_pending'),
   startRecording: () => invoke<AppState>('start_recording'),
   stopRecording: () => invoke<AppState>('stop_recording'),
+  startFreecamScene: () => invoke<AppState>('start_freecam_scene'),
+  generateRouteScene: (name: string, category: string, waypoints: Waypoint[]) => invoke<AppState>('generate_route_scene', { name, category, waypoints }),
+  generateFreecamOrbit: (radius: number | null, height: number | null, pointCount: number | null) => invoke<AppState>('generate_freecam_orbit', { radius, height, pointCount }),
+  addCamWaypoint: () => invoke<AppState>('add_cam_waypoint'),
   previewPending: () => invoke<AppState>('preview_pending'),
   stopPreview: () => invoke<AppState>('stop_preview'),
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),
+  flyScene: (sceneName: string) => invoke<AppState>('fly_scene', { sceneName }),
   capturePosition: () => invoke<AppState>('capture_position'),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
   captureVehicle: () => invoke<AppState>('capture_vehicle'),
