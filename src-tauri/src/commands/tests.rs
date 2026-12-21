@@ -144,6 +144,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             requires_mods: vec![],
             category: String::new(),
             reference: false,
+            waypoints: vec![],
             content_hash_cache: Default::default(),
         },
     ));
