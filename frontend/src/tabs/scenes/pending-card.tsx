@@ -135,9 +135,6 @@ export function PendingCard(props: {
             disabled={busy}
           />
         </label>
-        <span className="meta-fine" style={{ alignSelf: 'flex-end' }}>
-          {Math.round(pending.duration_s)}s · {pending.event_count} events
-        </span>
       </div>
 
       <div className="row mt-10">

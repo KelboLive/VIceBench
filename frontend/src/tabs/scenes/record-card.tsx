@@ -119,38 +119,53 @@ export function RecordCard(props: {
               ■ Stop & Save
             </button>
           ) : props.pendingExists ? null : (
-            <>
-              <button type="button" className="btn primary" disabled={props.busy} onClick={props.onStart}>
-                ● Start Recording
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={props.busy || !props.hasVicehook}
-                title={
-                  props.hasVicehook
-                    ? 'Fly or walk to a spot, then mark it as a camera stop — no timed input recorded, just an ordered list of places the camera glides between on playback.'
-                    : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
-                }
-                onClick={props.onStartFreecam}
-              >
-                ◆ Start Freecam Scene
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={props.busy || !props.hasVicehook}
-                title={
-                  props.hasVicehook
-                    ? 'One click: generates a 12-stop camera orbit around wherever you\'re standing right now — no manual waypoint capture needed. Edit the stops afterward like any freecam scene.'
-                    : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
-                }
-                onClick={props.onGenerateOrbit}
-              >
-                ↻ Generate Orbit Here
-              </button>
-            </>
+            <button type="button" className="btn primary" disabled={props.busy} onClick={props.onStart}>
+              ● Start Recording
+            </button>
           )}
+        </div>
+      )}
+      {/* Camera scenes are a different kind of creation — no timed input, just
+          ordered camera stops — so they sit in their own bordered group below
+          the timed recorder's row. Keeps the primary action unambiguous
+          instead of three sibling buttons of equal weight. */}
+      {props.showRecordRow && !recording.active && !props.pendingExists && (
+        <div
+          className="row mt-8"
+          style={{
+            gap: 8,
+            padding: '8px 10px',
+            border: '1px solid var(--glass-border)',
+            borderRadius: 'var(--radius-sm)',
+          }}
+        >
+          <span className="meta-fine">Camera scene — no timed input:</span>
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={props.busy || !props.hasVicehook}
+            title={
+              props.hasVicehook
+                ? 'Fly or walk to a spot, then mark it as a camera stop — no timed input recorded, just an ordered list of places the camera glides between on playback.'
+                : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+            }
+            onClick={props.onStartFreecam}
+          >
+            ◆ Start Freecam Scene
+          </button>
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={props.busy || !props.hasVicehook}
+            title={
+              props.hasVicehook
+                ? 'One click: generates a 12-stop camera orbit around wherever you\'re standing right now — no manual waypoint capture needed. Edit the stops afterward like any freecam scene.'
+                : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+            }
+            onClick={props.onGenerateOrbit}
+          >
+            ↻ Generate Orbit Here
+          </button>
         </div>
       )}
       {props.showTemplatePicker && props.tpl !== null && (

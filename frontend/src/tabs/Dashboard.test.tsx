@@ -435,6 +435,35 @@ describe('Dashboard reference suite', () => {
     expect(screen.queryByRole('button', { name: 'Run Matrix' })).toBeNull();
   });
 
+  it('varies the matrix over the checked weathers and repetition count', async () => {
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 3, current_scene: null },
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise')],
+    });
+    // Swap the default set (clear + rain) for clear + sunny, and ask for 3
+    // runs per weather — the queue carries exactly what the picker shows.
+    fireEvent.click(screen.getByLabelText('Sunny'));
+    fireEvent.click(screen.getByLabelText('Rain'));
+    fireEvent.change(screen.getByLabelText('Runs each:'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run Matrix' }));
+    await flush();
+    expect(apiMock.queueMatrixSuite).toHaveBeenCalledWith('Downtown Cruise', ['am_clear', 'am_sunny'], 3);
+  });
+
+  it('disables Run Matrix when no weather is checked', async () => {
+    // The backend refuses an empty matrix — the button says so up front
+    // instead of letting the click land on a refusal toast.
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 3, current_scene: null },
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise')],
+    });
+    fireEvent.click(screen.getByLabelText('Clear'));
+    fireEvent.click(screen.getByLabelText('Rain'));
+    expect(screen.getByRole('button', { name: 'Run Matrix' })).toBeDisabled();
+  });
+
   it('keeps the button enabled when scenes are missing and names them (auto-install path)', async () => {
     // The suite auto-installs the bundled reference pack when a template scene
     // is missing, so the button stays enabled — the backend's queue_reference_suite
