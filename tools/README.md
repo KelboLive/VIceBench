@@ -6,11 +6,12 @@ re-sync, weekly CI), the app version (one-command bump across all six version
 spots), the generated frontend API (scrape the Rust command surface, emit the
 invoke wrappers + wire types), the repo's public face (About-description sync
 + README reference check, every-push CI), the workflow files themselves (four
-narrow lint checkers riding the same every-push CI), a dependency-free smoke
-test that launches the built app and checks it stays alive and opens its
-window, and a rehearsal harness that exercises the whole benchmark pipeline
-against a stub layer when the game isn't installed. A clean clone can produce
-identical assets without any temp-dir leftovers.
+narrow lint checkers riding the same every-push CI), the full pre-commit gate
+(one command running every check CI runs), a dependency-free smoke test that
+launches the built app and checks it stays alive and opens its window, and a
+rehearsal harness that exercises the whole benchmark pipeline against a stub
+layer when the game isn't installed. A clean clone can produce identical
+assets without any temp-dir leftovers.
 
 ## Prerequisites
 
@@ -291,6 +292,36 @@ loudly rather than silently skipping it — and `check-vendor-sync-trigger.mjs`
 exits `2` if vendor-sync.yml is missing. CI: the `workflow-lint` job in
 `.github/workflows/repo-meta.yml` runs all five on every push to main, on PRs
 touching a workflow file or the checkers, and weekly (Mondays 12:00 UTC).
+
+## The full gate
+
+`gate.mjs` runs the entire pre-commit gate in one command — the same set of
+checks CI runs, fail-fast (the first red step stops the run and prints its
+exit code):
+
+```powershell
+node tools/gate.mjs
+```
+
+The steps, in order:
+
+1. From `src-tauri/`: `cargo fmt -- --check`, `cargo clippy --locked
+   --all-targets -- -D warnings`, `cargo test --locked`.
+2. From `frontend/`: `npx tsc -b`, `npm run lint`, `npm test`.
+3. From the repo root: `gen-api.mjs --check` + its regression tests, the
+   path-filter checker's regression test, and the four workflow-lint checkers
+   documented above.
+
+`tsc -b` is deliberately part of the gate — a type-only regression once slipped
+through several commits because the per-commit gate skipped the typecheck the
+CI build job runs. Plain Node, no dependencies; needs a Rust toolchain and
+`npm ci` in `frontend/`.
+
+Exit codes: `0` every step green; `1` a step failed (named, with its code);
+`2` environment error (`src-tauri/` or `frontend/` missing, or a step's binary
+couldn't run). Not included: `check-repo-description.mjs` (it hits the GitHub
+API — CI's repo-meta job runs it on every push instead) and the smoke/rehearsal
+harnesses (they need a built exe — `build-app.yml` runs them).
 
 ## App smoke test
 
