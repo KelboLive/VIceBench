@@ -6,7 +6,7 @@
 /** Sampling rate — the backend's metrics pump runs at 10 Hz. */
 export const SAMPLE_MS = 100;
 /** Telemetry batch period (the real pump emits every 100 ms). */
-export const BATCH_MS = 150;
+export const BATCH_MS = 100;
 /** `RUN_TAIL_LEN` — how many samples a run tail carries. */
 export const TAIL_LEN = 600;
 /**
