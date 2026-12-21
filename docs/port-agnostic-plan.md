@@ -20,12 +20,13 @@ which is already port-agnostic.
   dependency the app enforces: a scene carrying a vehicle with no Kerosene
   addon folder configured is flagged in the Scenes tab before a run, instead of
   failing at checkpoint-apply time. `docs/port-agnostic-phase2-design.md`
-  carries the premise correction and the deferred `SceneProvider` trait.
+  (untracked) carries the premise correction and the deferred `SceneProvider`
+  trait.
 - **Phase 3 — shipped** (PR #9): the trainer-free route path landed — scout mode
   (waypoint sampling, route format, compiler), the closed-loop drive, route
   sources (bundled pack + waypoint generator), and the run matrix + unattended
-  suite orchestration. `docs/port-agnostic-phase3-design.md` carries the detail
-  and records where the implementation deviated from it.
+  suite orchestration. `docs/port-agnostic-phase3-design.md` (untracked) carries
+  the detail and records where the implementation deviated from it.
 - **Phase 4 — shipped** (reproducibility discipline): scene fingerprinting
   (`Macro::scene_fingerprint`, a blake3 over input + route + start state, kept
   separate from `content_hash`) as the comparability gate, contaminated-run
@@ -33,14 +34,14 @@ which is already port-agnostic.
   game excluded from the sum, a `contaminated` flag that drops a run from A/B,
   drift and repeatability comparisons), and per-pass measurement windows (the
   sample series split into four timestamp-quartile segments with per-segment
-  stats, computed on demand). `docs/port-agnostic-phase4b-design.md` carries the
-  detail.
+  stats, computed on demand). `docs/port-agnostic-phase4b-design.md` (untracked)
+  carries the detail.
 - **Phase 5 — shipped** (collector contract, optional): a third-party probe
   writes `metrics/*.jsonl` (one `{metric, value, qpc_ns}` object per line) into a
   staging directory created at run start, validated on read (malformed lines are
   skipped, not fatal, and counted), merged into the run folder at save, and
   surfaced per metric in the run detail. `docs/port-agnostic-phase5-design.md`
-  carries the detail.
+  (untracked) carries the detail.
 
 ## Goal
 
