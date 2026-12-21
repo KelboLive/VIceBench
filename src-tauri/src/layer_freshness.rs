@@ -23,9 +23,13 @@
 //! through the App's message slot so the frontend toasts it (the telemetry
 //! stream carries it, same as every other `App::notify` message).
 //!
-//! The per-layer check reuses [`crate::registry_update`]'s fetch + strict
-//! parser + diff verbatim, so a background pass and a manual check can never
-//! disagree about what upstream is.
+//! The per-layer check reads the normalized feed first (see
+//! [`crate::registry_feed`]) — one small JSON fetch per layer instead of a
+//! full upstream fetch — and falls back to [`crate::registry_update`]'s direct
+//! fetch + strict parse whenever the feed is missing, stale, off-shape, or
+//! points at a different source. The diff engine is shared verbatim, so a
+//! background pass and a manual check judge drift the same way; the feed's
+//! only cost is that it can lag upstream by up to the publish cadence.
 
 use std::{
     collections::BTreeMap,
@@ -35,7 +39,7 @@ use std::{
 
 use crate::{
     app::{App, MessageKind},
-    registry_update,
+    registry_feed, registry_update,
     runner::LayerId,
 };
 
@@ -96,15 +100,16 @@ pub struct LayerCheck {
 
 // ── The per-layer check ───────────────────────────────────────────────────
 
-/// Checks one layer's upstream registry: fetch + strict parse + diff against
-/// the same baseline [`crate::commands::check_registry_update`] uses (which is
-/// override-aware — see [`crate::registry_update::baseline_registry`]). This
-/// function never writes anything — it returns the display result plus the raw
-/// upstream/diff pieces; whether those get applied is the spawn loop's opt-in
-/// auto-apply decision, and manual applying still goes through the
-/// review-then-apply flow. Fetch/parse failures are recorded as an `error`
-/// result rather than propagated: a background pass keeps going for the other
-/// layers, and the badge reports the failure.
+/// Checks one layer's upstream registry: feed first, direct fetch as the
+/// fallback (see [`fetch_registry`]), then the same baseline
+/// [`crate::commands::check_registry_update`] uses (which is override-aware —
+/// see [`crate::registry_update::baseline_registry`]). This function never
+/// writes anything — it returns the display result plus the raw upstream/diff
+/// pieces; whether those get applied is the spawn loop's opt-in auto-apply
+/// decision, and manual applying still goes through the review-then-apply
+/// flow. Fetch/parse failures are recorded as an `error` result rather than
+/// propagated: a background pass keeps going for the other layers, and the
+/// badge reports the failure.
 pub fn check_layer(runner: LayerId) -> LayerCheck {
     let checked_at = chrono::Local::now().to_rfc3339();
     if runner.descriptor().registry_repo.is_empty() {
@@ -121,14 +126,9 @@ pub fn check_layer(runner: LayerId) -> LayerCheck {
             diff: None,
         };
     }
-    let outcome = registry_update::fetch_upstream(runner)
-        .and_then(|(source_url, text)| {
-            registry_update::parse_settings(&text).map(|upstream| (source_url, upstream))
-        })
-        .and_then(|(source_url, upstream)| {
-            registry_update::baseline_registry(runner)
-                .map(|baseline| (source_url, upstream, baseline))
-        });
+    let outcome = fetch_registry(runner).and_then(|(source_url, upstream)| {
+        registry_update::baseline_registry(runner).map(|baseline| (source_url, upstream, baseline))
+    });
     match outcome {
         Ok((source_url, upstream, baseline)) => {
             let diff = registry_update::diff_registries(&baseline, &upstream);
@@ -165,6 +165,27 @@ pub fn check_layer(runner: LayerId) -> LayerCheck {
             upstream: None,
             diff: None,
         },
+    }
+}
+
+/// Fetches one layer's upstream registry: the normalized feed first (see
+/// [`crate::registry_feed`]), falling back to the direct fetch + strict parse
+/// when the feed misses — unpublished, unreachable, stale, off-shape, or
+/// pointing at a different source. When the direct fetch fails too, the error
+/// carries the feed's failure as well, so a both-sides-down result says what
+/// was tried. The feed path returns the upstream source URL reconstructed from
+/// the feed's provenance, so the badge shows where the registry really comes
+/// from, not the feed's own URL.
+fn fetch_registry(runner: LayerId) -> anyhow::Result<(String, registry_update::ParsedRegistry)> {
+    match registry_feed::fetch_layer(runner) {
+        Ok(hit) => Ok(hit),
+        Err(feed_err) => registry_update::fetch_upstream(runner)
+            .and_then(|(url, text)| {
+                registry_update::parse_settings(&text).map(|upstream| (url, upstream))
+            })
+            .map_err(|direct_err| {
+                anyhow::anyhow!("{feed_err:#}; direct fetch also failed: {direct_err:#}")
+            }),
     }
 }
 

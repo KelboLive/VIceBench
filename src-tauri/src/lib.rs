@@ -35,6 +35,7 @@ pub mod metrics;
 pub mod plugin_install;
 pub mod presentmon;
 pub mod process_util;
+pub mod registry_feed;
 pub mod registry_update;
 pub mod repeatability;
 pub mod route_pack;

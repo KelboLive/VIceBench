@@ -1,0 +1,89 @@
+name: Publish settings-registry feed
+
+# Scheduled publisher for the ViceBench settings-registry feed
+# (KelboLive/vicebench-feed): fetches each layer's upstream settings.rs with
+# the app's own strict fetch + parse path (src-tauri/src/bin/feed_publish.rs,
+# which reuses registry_update::fetch_upstream/parse_settings verbatim),
+# normalizes the parsed registry into one JSON per layer plus an index, and
+# pushes the result to the feed repo. The app reads the feed first and falls
+# back to its own direct fetch when the feed is missing or stale, so a failed
+# publish never breaks the app — it just means users keep fetching upstream
+# directly until the next successful run.
+#
+# The push needs a token with write access to the feed repo: add it as the
+# FEED_TOKEN repository secret (a fine-grained PAT scoped to vicebench-feed
+# with Contents: read/write is enough). Without it the publish step fails and
+# the feed simply isn't updated.
+#
+# Cadence: upstream registries change a couple of times a day, so this runs
+# every 6 hours. The app treats a feed older than 24 hours as stale and falls
+# back to direct fetch (src-tauri/src/registry_feed.rs), so the 6-hour cadence
+# gives 4x headroom: a healthy feed always reads as fresh, and a publisher
+# that misses a few runs degrades to today's behavior rather than serving
+# stale data. The workflow_dispatch trigger lets a maintainer republish on
+# demand (e.g. after changing the feed shape).
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml (src-tauri/) pins the exact toolchain. Install it
+      # explicitly (the runner may not have it yet) and log the active version,
+      # same as build-app.yml — the publisher builds against the pinned lib.
+      - name: Install the pinned Rust toolchain
+        working-directory: src-tauri
+        run: |
+          channel="$(grep -oP 'channel = "\K[^"]+' rust-toolchain.toml)"
+          rustup toolchain install "$channel"
+          rustup show active-toolchain
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build the feed publisher
+        working-directory: src-tauri
+        run: cargo build --locked --release --bin feed_publish
+
+      - name: Publish the feed
+        env:
+          FEED_TOKEN: ${{ secrets.FEED_TOKEN }}
+        run: |
+          out="$(mktemp -d)"
+          ./src-tauri/target/release/feed_publish "$out"
+
+          # Clone the feed repo with the token and replace the JSON files.
+          git clone "https://x-access-token:${FEED_TOKEN}@github.com/KelboLive/vicebench-feed.git" feed
+          cp "$out"/*.json feed/
+          cd feed
+          git config user.name "vicebench-feed-bot"
+          git config user.email "feed-bot@users.noreply.github.com"
+          # The app reads the feed repo's `main` branch (registry_feed::
+          # FEED_REF): force the local branch to `main` so the first push (the
+          # repo starts empty) and every later push land on the branch the app
+          # reads, whatever the runner's git default happens to be.
+          git checkout -B main
+          git add -A -- '*.json'
+          # Push only when something actually changed — a no-op run shouldn't
+          # create an empty commit. The first publish has no HEAD yet (the
+          # repo is empty), so it always commits and pushes.
+          if git rev-parse --verify HEAD >/dev/null 2>&1 && git diff --cached --quiet -- '*.json'; then
+            echo "Feed unchanged — nothing to push."
+            exit 0
+          fi
+          git commit -m "Publish feed $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push origin main
