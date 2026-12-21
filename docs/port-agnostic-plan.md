@@ -69,13 +69,13 @@ the foundation to build on and should not change:
 
 ## What is coupled today
 
-1. **A closed `Runner` enum** (`runner.rs`, matched across `settings_ini.rs`,
-   `registry_update.rs`, `run_record.rs`, `app_config.rs`). Exactly three
-   variants — `Vodka`, `LarpMoreBetter`, `LarpCity`. Each variant carries a
-   vendored settings registry (`vendor/*_registry.rs`), a registry-update
-   source, and install-folder detection. Adding a layer means editing the enum
-   and every `match` arm. This is the coupling that makes every new layer a
-   code change.
+1. **Layer data still lives in `runner.rs`** (Phase 1 shipped). The closed
+   `Runner` enum is gone — replaced by a `LayerId` registry (`LAYERS`) plus
+   per-layer `LayerDescriptor`s, so adding a layer is one registry entry, not a
+   new enum variant and every `match` arm. But each descriptor is still a static
+   struct in `runner.rs` carrying a vendored settings registry
+   (`vendor/*_registry.rs`), a registry-update source, and install-folder
+   detection, so a new layer is still a code change rather than a description.
 
 2. **Kerosene-tied scene setup.**
    - `weapon_catalog.rs` embeds Kerosene's `data/weapons.txt` verbatim.

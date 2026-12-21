@@ -101,9 +101,11 @@ and the screenshots are the first thing a new user sees.
 1. **Gates green.** Run `node tools/gate.mjs` from the repo root — one command,
    fail-fast, the same checks CI runs: cargo fmt/clippy/test from `src-tauri/`,
    `npx tsc -b` + lint + test from `frontend/`, and the root tooling checks
-   (gen-api drift + regression tests, the workflow-lint checkers). These mirror
-   the CI gates, so a green local run means a green build. (The individual
-   commands live in `tools/README.md`'s "The full gate" section.)
+   (gen-api drift + regression tests, the path-filter checker's regression
+   test, the capture-scripts regression test, and the four workflow-lint
+   checkers). These mirror the CI gates, so a green local run means a green
+   build. (The individual commands live in `tools/README.md`'s "The full
+   gate" section.)
 2. **Pick the version.** Minor bump for new features, patch for fixes only.
 3. **Bump all six version spots**: `node tools/bump-version.mjs X.Y.Z` (the
    `version-sync` CI job enforces the six spots stay in sync; the script
