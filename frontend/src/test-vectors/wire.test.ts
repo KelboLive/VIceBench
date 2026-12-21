@@ -368,6 +368,7 @@ const settingsStateShape: SettingsState = {
   pending: {},
   registry: [settingRowShape],
   launch_only: [launchOnlyRowShape],
+  has_registry: false,
 };
 
 const runTailShape: RunTail = { samples: [snapshotShape], hitches: [hitchShape] };

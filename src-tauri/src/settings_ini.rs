@@ -133,10 +133,12 @@ pub fn invalidate_ini_settings_cache() {
 }
 
 /// The registry in effect for `runner`: its active override when one is
-/// set, or its vendored baseline parsed fresh — the one place that decides
-/// which of the two is live, read by every function below. Memoized per
-/// layer (see [`REGISTRY_CACHE`]); rebuilt only the first time a layer is
-/// asked for, or again after [`invalidate_ini_settings_cache`].
+/// set, its vendored baseline parsed fresh otherwise, or — for a runtime
+/// layer that ships neither — an empty registry (see the `None if` arm
+/// below). The one place that decides which of the three is live, read by
+/// every function below. Memoized per layer (see [`REGISTRY_CACHE`]);
+/// rebuilt only the first time a layer is asked for, or again after
+/// [`invalidate_ini_settings_cache`].
 fn active_registry(runner: LayerId) -> Arc<ParsedRegistry> {
     let id = runner.descriptor().id;
     if let Some(cached) = REGISTRY_CACHE
@@ -153,6 +155,18 @@ fn active_registry(runner: LayerId) -> Arc<ParsedRegistry> {
         Some(ovr) => ParsedRegistry {
             settings: ovr.settings.clone(),
             renamed_keys: ovr.renamed_keys.clone(),
+        },
+        // A runtime layer ships no vendored registry (`settings_source` is
+        // empty by design — see crate::runtime_registry), so there is no
+        // baseline to parse. An empty registry is the typed editor's
+        // "nothing to bind to": ini_settings and launch_only_settings come
+        // back empty, load skips every key, and save leaves every line's
+        // content untouched. The settings surface falls back to raw editing
+        // (commands::read_settings_raw / write_settings_raw), which is the
+        // byte-for-byte path — the hybrid editor's fallback half.
+        None if runner.descriptor().settings_source.is_empty() => ParsedRegistry {
+            settings: Vec::new(),
+            renamed_keys: Vec::new(),
         },
         None => registry_update::vendored_registry(runner)
             .unwrap_or_else(|e| panic!("vendored registry for {id:?} failed to parse: {e:#}")),
@@ -430,6 +444,34 @@ fn write_ini(path: &Path, lines: &[String]) -> Result<()> {
     let tmp = path.with_extension("ini.vicebench-tmp");
     std::fs::write(&tmp, lines.join("\r\n") + "\r\n")
         .with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+    Ok(())
+}
+
+/// Reads the whole settings.ini file at `path` as raw text — the read half of
+/// the raw editor for layers with no registry (see [`active_registry`]'s
+/// empty arm and [`crate::runtime_registry`]). The text lands byte-for-byte
+/// (a BOM included), so a read-then-write round trip never mutates the file.
+/// A missing file reads as empty, matching [`load`]'s treatment of one.
+pub fn read_raw(path: &Path) -> Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+/// Writes `text` into the file at `path`, atomically (same tmp+rename shape
+/// as [`write_ini`]) — the write half of the raw editor. Unlike [`write_ini`],
+/// which re-forms managed lines into CRLF, the text lands byte-for-byte: the
+/// raw editor edits the file as-is, so re-forming here would rewrite the
+/// user's content (their line endings, their comments, their unknown keys).
+pub fn write_raw(path: &Path, text: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("ini.vicebench-tmp");
+    std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
     Ok(())
 }
@@ -1409,5 +1451,108 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../frontend/src/test-vectors/registry-snapshot.json");
         std::fs::write(path, snapshot_json()).unwrap();
+    }
+
+    // ── Raw editor read/write ───────────────────────────────────────────
+
+    /// `read_raw` lands the file's text byte-for-byte — a BOM included — so a
+    /// read-then-write round trip never mutates the file. This is the raw
+    /// editor's contract: the user's line endings, comments, and unknown keys
+    /// survive untouched.
+    #[test]
+    fn read_raw_preserves_bytes_including_a_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        // A BOM + CRLF line endings + a comment + an unknown key.
+        let bom = [0xEF, 0xBB, 0xBF];
+        let body = b"[Settings]\r\n; a comment\r\nhdr=on\r\nunknown=7\r\n";
+        let mut bytes = bom.to_vec();
+        bytes.extend_from_slice(body);
+        std::fs::write(&path, &bytes).unwrap();
+
+        let text = read_raw(&path).unwrap();
+        // The BOM survives as U+FEFF when read_to_string decodes it — that's
+        // the byte-preserving contract.
+        assert!(text.starts_with('\u{FEFF}'), "BOM must survive the read");
+        assert!(text.contains("hdr=on"));
+        assert!(text.contains("unknown=7"));
+        assert!(text.contains("; a comment"));
+    }
+
+    /// `write_raw` lands the text byte-for-byte — no CRLF re-forming, no
+    /// trailing newline added. The raw editor edits the file as-is.
+    #[test]
+    fn write_raw_lands_text_byte_for_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        // LF-only text with no trailing newline — write_raw must not re-form.
+        let text = "[Settings]\nhdr=on\nunknown=7";
+        write_raw(&path, text).unwrap();
+
+        let landed = std::fs::read(&path).unwrap();
+        assert_eq!(landed, text.as_bytes(), "write_raw must land bytes as-is");
+    }
+
+    /// A missing file reads as empty, matching `load`'s treatment of one.
+    #[test]
+    fn read_raw_treats_a_missing_file_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        let text = read_raw(&path).unwrap();
+        assert_eq!(text, "", "a missing file reads as empty");
+    }
+
+    /// Round trip: read_raw → write_raw → read_raw is identity. The raw
+    /// editor's contract is that what you read is what you write.
+    #[test]
+    fn raw_round_trip_is_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        let original = "[Settings]\r\n; comment\r\nhdr=on\r\n";
+        std::fs::write(&path, original).unwrap();
+
+        let text = read_raw(&path).unwrap();
+        write_raw(&path, &text).unwrap();
+        let landed = read_raw(&path).unwrap();
+        assert_eq!(landed, text, "read→write→read must be identity");
+    }
+
+    // ── Registry-less runtime layer ─────────────────────────────────────
+
+    /// A runtime layer with no vendored registry and no override gets an empty
+    /// registry instead of a panic: `ini_settings` / `launch_only_settings`
+    /// come back empty (the typed editor has nothing to bind to), `load` skips
+    /// every key, and `save` leaves unmanaged lines untouched. This is what
+    /// lets `snapshot` and every other registry consumer run for a runtime
+    /// layer, and why the frontend falls back to the raw editor (`has_registry`
+    /// false in [`crate::commands::SettingsState`]).
+    #[test]
+    fn a_registryless_runtime_layer_has_an_empty_registry() {
+        crate::runtime_registry::inject_standard_test_layers();
+        let runtime: LayerId = serde_json::from_str(r#""runtime_generic""#).unwrap();
+
+        assert!(
+            ini_settings(runtime).is_empty(),
+            "a registry-less runtime layer exposes no typed settings"
+        );
+        assert!(
+            launch_only_settings(runtime).is_empty(),
+            "a registry-less runtime layer has no launch-only settings"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.ini");
+        std::fs::write(&path, "[Settings]\r\nhdr=on\r\nunknown=7\r\n").unwrap();
+        let values = load(runtime, &path).unwrap();
+        assert!(
+            values.is_empty(),
+            "load skips every key when the registry is empty"
+        );
+
+        // Saving an empty map keeps the file's unmanaged lines.
+        save(runtime, &path, &values).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("hdr=on"));
+        assert!(text.contains("unknown=7"));
     }
 }

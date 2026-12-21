@@ -94,6 +94,8 @@ fn main() {
             commands::save_settings,
             commands::set_setting_pending,
             commands::clear_settings_pending,
+            commands::read_settings_raw,
+            commands::write_settings_raw,
             commands::set_runner_pick,
             commands::save_app_config,
             commands::plugin_status,

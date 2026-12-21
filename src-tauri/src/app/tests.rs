@@ -2016,6 +2016,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             pending: crate::settings_ini::Values::new(),
             registry: Vec::new(),
             launch_only: Vec::new(),
+            has_registry: false,
         },
         onboarding: None,
         suite: crate::telemetry::SuiteStatus {
@@ -2091,6 +2092,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             },
             pending: crate::settings_ini::Values::new(),
             registry: wire_setting_rows(),
+            has_registry: true,
             launch_only: vec![crate::commands::LaunchOnlyRow {
                 label: "Resolution".to_string(),
                 about: "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).".to_string(),
@@ -2184,6 +2186,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             },
             pending: crate::settings_ini::Values::new(),
             registry: wire_setting_rows(),
+            has_registry: true,
             launch_only: Vec::new(),
         },
         onboarding: None,

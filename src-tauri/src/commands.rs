@@ -236,6 +236,13 @@ pub struct SettingsState {
     pub registry: Vec<SettingRow>,
     /// Settings the layer passes at launch instead of writing to the file.
     pub launch_only: Vec<LaunchOnlyRow>,
+    /// Whether the active runner ships a settings registry at all. False for
+    /// a runtime layer with no vendored registry and no override applied (see
+    /// [`crate::runtime_registry`] and [`crate::settings_ini::active_registry`]'s
+    /// empty arm) — the frontend then falls back to the raw settings.ini
+    /// editor instead of the typed dropdowns. True for all three built-ins,
+    /// whose vendored registries are never empty.
+    pub has_registry: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -475,10 +482,13 @@ fn snapshot(app: &App) -> AppState {
 
     let settings = match app.config.active_runner() {
         Some(runner) => {
-            let registry = settings_ini::ini_settings(runner)
-                .iter()
-                .map(setting_row)
-                .collect();
+            let ini = settings_ini::ini_settings(runner);
+            // The registry surface IS the typed editor's binding: an empty
+            // registry (a runtime layer with no vendored source and no
+            // override) means no typed surface, so the frontend falls back to
+            // the raw editor. Built-ins always have a non-empty one.
+            let has_registry = !ini.is_empty();
+            let registry = ini.iter().map(setting_row).collect();
             let launch_only = settings_ini::launch_only_settings(runner)
                 .iter()
                 .map(|s| LaunchOnlyRow {
@@ -493,6 +503,7 @@ fn snapshot(app: &App) -> AppState {
                 pending: app.settings_pending.clone(),
                 registry,
                 launch_only,
+                has_registry,
             }
         }
         None => SettingsState {
@@ -501,6 +512,7 @@ fn snapshot(app: &App) -> AppState {
             pending: app.settings_pending.clone(),
             registry: Vec::new(),
             launch_only: Vec::new(),
+            has_registry: false,
         },
     };
 

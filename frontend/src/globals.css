@@ -1470,6 +1470,31 @@ pre.ini .sec { color: var(--accent); font-weight: 700; }
 pre.ini .k { color: var(--text); }
 pre.ini .v { color: var(--accent2); }
 
+/* Raw settings.ini editor (no-registry fallback). Mirrors pre.ini's mono
+   block, but as an editable textarea. */
+textarea.ini-editor {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: 12px 16px;
+  outline: none;
+  tab-size: 2;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+textarea.ini-editor:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(79, 232, 211, 0.15);
+}
+
 /* ---------- path inputs ---------- */
 .path-wrap {
   display: flex;

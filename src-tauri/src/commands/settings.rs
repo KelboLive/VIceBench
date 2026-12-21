@@ -282,6 +282,87 @@ pub fn clear_settings_pending(app: State<'_, SharedApp>) -> Result<AppState, Str
     clear_settings_pending_inner(&app)
 }
 
+/// The raw settings.ini text for the active runner — the read half of the raw
+/// editor, the hybrid editor's fallback for layers with no registry (see
+/// [`crate::runtime_registry`] and [`crate::settings_ini::active_registry`]'s
+/// empty arm). Unlike the typed surface, this returns the file's text
+/// byte-for-byte, so the frontend can edit it as-is. The guards mirror
+/// [`save_settings_inner`]'s, but as an Err: a query with nothing to return,
+/// not a mutation to warn about.
+pub(crate) fn read_settings_raw_inner(app: &SharedApp) -> Result<String, String> {
+    // Phase 1 (locked): snapshot the read target. The file read is real I/O,
+    // so it runs OFF the lock (same discipline as `save_settings_inner`).
+    let target = {
+        let guard = crate::commands::lock_app(app);
+        let Some(path) = guard.settings_path.clone() else {
+            return Err(
+                "No settings.ini found — point VIceBench at the layer folder first.".to_string(),
+            );
+        };
+        if guard.config.active_runner().is_none() {
+            return Err("Pick a runner in App settings first.".to_string());
+        }
+        path
+    };
+    settings_ini::read_raw(&target).map_err(|e| format!("Couldn't read settings.ini: {e:#}"))
+}
+
+#[tauri::command]
+pub fn read_settings_raw(app: State<'_, SharedApp>) -> Result<String, String> {
+    read_settings_raw_inner(&app)
+}
+
+/// Writes the raw editor's text into settings.ini — the write half of the raw
+/// editor. Mirrors [`save_settings_inner`]'s shape: guards under the lock, the
+/// blocking write off the lock, the outcome applied + notified under the lock
+/// again. Unlike the typed save there is no pending map — the text IS the whole
+/// file — and the typed values/pending stay untouched (empty for a
+/// registry-less layer anyway, since [`crate::settings_ini::load`] skips every
+/// key an empty registry doesn't know).
+pub(crate) fn write_settings_raw_inner(app: &SharedApp, text: String) -> Result<AppState, String> {
+    // Phase 1 (locked): validate and snapshot the write target, same split as
+    // `save_settings_inner` — the blocking ini write runs OFF the lock.
+    let plan = {
+        let mut guard = crate::commands::lock_app(app);
+        let Some(path) = guard.settings_path.clone() else {
+            guard.notify(
+                "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
+                MessageKind::Warn,
+            );
+            return Ok(snapshot(&guard));
+        };
+        let Some(runner) = guard.config.active_runner() else {
+            guard.notify(
+                "Can't save game settings — pick a runner in App settings first.",
+                MessageKind::Warn,
+            );
+            return Ok(snapshot(&guard));
+        };
+        (runner, path, text)
+    };
+    // Phase 2 (UNLOCKED): the blocking raw write.
+    let (runner, path, text) = plan;
+    let result = settings_ini::write_raw(&path, &text);
+    // Phase 3 (locked): apply the outcome.
+    mutate(app, move |a| match result {
+        Ok(()) => {
+            a.notify(
+                format!("Saved {}'s settings.ini.", runner.display_name()),
+                MessageKind::Info,
+            );
+        }
+        Err(e) => a.notify(
+            format!("Couldn't save your game settings: {e:#}"),
+            MessageKind::Error,
+        ),
+    })
+}
+
+#[tauri::command]
+pub fn write_settings_raw(app: State<'_, SharedApp>, text: String) -> Result<AppState, String> {
+    write_settings_raw_inner(&app, text)
+}
+
 // ── App settings ────────────────────────────────────────────────────────
 
 pub(crate) fn set_runner_pick_inner(

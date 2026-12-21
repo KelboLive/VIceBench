@@ -135,6 +135,7 @@
         "selected_scene": null,
         "selected_template": null,
         "settings": {
+          "has_registry": false,
           "launch_only": [],
           "path": null,
           "pending": {},
@@ -474,6 +475,7 @@
         "selected_scene": 0,
         "selected_template": 1,
         "settings": {
+          "has_registry": true,
           "launch_only": [
             {
               "about": "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
@@ -882,6 +884,7 @@
         "selected_scene": 0,
         "selected_template": null,
         "settings": {
+          "has_registry": true,
           "launch_only": [],
           "path": "C:\\Games\\larp-more-better\\bin\\settings.ini",
           "pending": {},

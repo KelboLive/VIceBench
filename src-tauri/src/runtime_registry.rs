@@ -155,6 +155,60 @@ pub(crate) fn set_runtime_layers_for_test(descriptors: Vec<LayerDescriptor>) {
     *RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) = leaked;
 }
 
+/// Test-only: the standard runtime-layer test set, leaked and installed into
+/// [`RUNTIME`]. Every test that needs a runtime layer — in this module or any
+/// other — injects this same set, so concurrent injections are benign (the
+/// final state is always this set) and no test races another over a different
+/// list. Two layers cover the interesting shapes: a `Generic`-layout layer (the
+/// runtime default) and a `TitleIdScan` layer.
+#[cfg(test)]
+pub(crate) fn inject_standard_test_layers() {
+    let specs = vec![
+        RuntimeLayerSpec {
+            id: "runtime_generic".to_string(),
+            display_name: "Runtime Generic".to_string(),
+            target_exe: "game_scarlett_master.exe".to_string(),
+            blurb: "A test layer with the generic layout.".to_string(),
+            caption_marker: "| larp ".to_string(),
+            install_folders: vec!["RuntimeGeneric".to_string()],
+            local_appdata_folders: Vec::new(),
+            marker: MarkerSpecJson {
+                required: vec![vec!["bin".to_string(), "larp.exe".to_string()]],
+                any_of: Vec::new(),
+                forbidden: Vec::new(),
+            },
+            launch: LaunchSpecJson {
+                launcher: None,
+                script: Some(vec!["bin".to_string(), "launch.ps1".to_string()]),
+                launcher_args: Vec::new(),
+                data_root: false,
+            },
+            registry_repo: String::new(),
+            registry_ref: String::new(),
+            registry_host: None,
+            settings_layout: SettingsLayout::Generic,
+            output_size_is_file_setting: true,
+        },
+        RuntimeLayerSpec {
+            id: "runtime_scan".to_string(),
+            display_name: "Runtime Scan".to_string(),
+            target_exe: "larp.exe".to_string(),
+            blurb: "A test layer with the title-id-scan layout.".to_string(),
+            caption_marker: "| LarpCity ".to_string(),
+            install_folders: vec!["RuntimeScan".to_string()],
+            local_appdata_folders: Vec::new(),
+            marker: MarkerSpecJson::default(),
+            launch: LaunchSpecJson::default(),
+            registry_repo: String::new(),
+            registry_ref: String::new(),
+            registry_host: None,
+            settings_layout: SettingsLayout::TitleIdScan,
+            output_size_is_file_setting: false,
+        },
+    ];
+    set_runtime_layers_for_test(specs.into_iter().map(|s| s.into_descriptor()).collect());
+}
+
 // ── Loading ────────────────────────────────────────────────────────────────
 
 /// Reads the bundled list and the optional override at `path`, returning
@@ -325,58 +379,6 @@ mod tests {
     use super::*;
     use crate::runner::LayerId;
 
-    /// A consistent test layer set, leaked and installed into [`RUNTIME`]. All
-    /// runtime-registry tests inject this same set, so concurrent injections
-    /// are benign (the final state is always this set) and no test races another
-    /// over a different list. Two layers cover the interesting shapes: a
-    /// `Generic`-layout layer (the runtime default) and a `TitleIdScan` layer.
-    fn inject_test_layers() {
-        let specs = vec![
-            RuntimeLayerSpec {
-                id: "runtime_generic".to_string(),
-                display_name: "Runtime Generic".to_string(),
-                target_exe: "game_scarlett_master.exe".to_string(),
-                blurb: "A test layer with the generic layout.".to_string(),
-                caption_marker: "| larp ".to_string(),
-                install_folders: vec!["RuntimeGeneric".to_string()],
-                local_appdata_folders: Vec::new(),
-                marker: MarkerSpecJson {
-                    required: vec![vec!["bin".to_string(), "larp.exe".to_string()]],
-                    any_of: Vec::new(),
-                    forbidden: Vec::new(),
-                },
-                launch: LaunchSpecJson {
-                    launcher: None,
-                    script: Some(vec!["bin".to_string(), "launch.ps1".to_string()]),
-                    launcher_args: Vec::new(),
-                    data_root: false,
-                },
-                registry_repo: String::new(),
-                registry_ref: String::new(),
-                registry_host: None,
-                settings_layout: SettingsLayout::Generic,
-                output_size_is_file_setting: true,
-            },
-            RuntimeLayerSpec {
-                id: "runtime_scan".to_string(),
-                display_name: "Runtime Scan".to_string(),
-                target_exe: "larp.exe".to_string(),
-                blurb: "A test layer with the title-id-scan layout.".to_string(),
-                caption_marker: "| LarpCity ".to_string(),
-                install_folders: vec!["RuntimeScan".to_string()],
-                local_appdata_folders: Vec::new(),
-                marker: MarkerSpecJson::default(),
-                launch: LaunchSpecJson::default(),
-                registry_repo: String::new(),
-                registry_ref: String::new(),
-                registry_host: None,
-                settings_layout: SettingsLayout::TitleIdScan,
-                output_size_is_file_setting: false,
-            },
-        ];
-        set_runtime_layers_for_test(specs.into_iter().map(|s| s.into_descriptor()).collect());
-    }
-
     /// A minimal entry (only the three required fields) parses and converts,
     /// defaulting everything else — including the `Generic` layout.
     #[test]
@@ -450,7 +452,7 @@ mod tests {
     /// `deserialize` accepts its id, and `all()` lists it after the built-ins.
     #[test]
     fn a_runtime_layer_is_a_first_class_layer_id() {
-        inject_test_layers();
+        inject_standard_test_layers();
         let generic: LayerId = serde_json::from_str(r#""runtime_generic""#).unwrap();
         assert_eq!(generic.descriptor().display_name, "Runtime Generic");
         assert_eq!(
@@ -476,7 +478,7 @@ mod tests {
     /// runtime scan.
     #[test]
     fn the_builtin_const_all_stays_the_three_builtins() {
-        inject_test_layers();
+        inject_standard_test_layers();
         assert_eq!(LayerId::ALL.len(), 3);
         assert_eq!(LayerId::VODKA.descriptor().display_name, "VODKA");
         // A built-in id resolves through LAYERS, not the runtime registry.
@@ -487,7 +489,7 @@ mod tests {
     /// saving a runtime layer's settings creates the file there.
     #[test]
     fn the_generic_layout_resolves_settings_ini_to_the_root() {
-        inject_test_layers();
+        inject_standard_test_layers();
         let root = tempfile::TempDir::new().unwrap();
         let generic: LayerId = serde_json::from_str(r#""runtime_generic""#).unwrap();
         let resolved = generic.resolve_settings_ini(root.path()).unwrap();

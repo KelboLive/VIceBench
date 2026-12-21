@@ -126,7 +126,7 @@ describe('Dashboard metabar', () => {
       runner: { pick: null, auto: 'vodka', options: [{ id: 'vodka', display_name: 'VODKA', blurb: '' }] },
       build_label: 'v0.4.0',
       driver_label: 'GeForce 581.29',
-      settings: { path: 'C:/layers/settings.ini', values: {}, pending: {}, registry: [], launch_only: [] },
+      settings: { path: 'C:/layers/settings.ini', values: {}, pending: {}, registry: [], launch_only: [], has_registry: true },
     });
     expect(screen.getByText('Scene: Downtown Cruise')).toBeInTheDocument();
     expect(screen.getByText('VODKA')).toBeInTheDocument();

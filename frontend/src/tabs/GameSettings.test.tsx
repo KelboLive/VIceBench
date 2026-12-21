@@ -23,6 +23,8 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     checkRegistryUpdate: vi.fn(),
     applyRegistryUpdate: vi.fn(),
     discardRegistryUpdate: vi.fn(),
+    readSettingsRaw: vi.fn(),
+    writeSettingsRaw: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -97,6 +99,7 @@ const editorSettings = {
     },
   ],
   launch_only: [],
+  has_registry: true,
 };
 
 beforeEach(() => {
@@ -106,6 +109,8 @@ beforeEach(() => {
   apiMock.checkRegistryUpdate.mockReset();
   apiMock.applyRegistryUpdate.mockReset();
   apiMock.discardRegistryUpdate.mockReset();
+  apiMock.readSettingsRaw.mockReset();
+  apiMock.writeSettingsRaw.mockReset();
   // The registry status is informational; a neutral status keeps the card quiet.
   apiMock.registryUpdateStatus.mockResolvedValue({
     active: false,
@@ -308,5 +313,61 @@ describe('GameSettings developer surfaces', () => {
     expect(head).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(head);
     expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
+describe('GameSettings raw editor fallback (no registry)', () => {
+  /** A registry-less layer's settings: no typed surface → raw editor fallback. */
+  const rawSettings = {
+    path: 'C:\\games\\raw-settings.ini',
+    values: {},
+    pending: {},
+    registry: [],
+    launch_only: [],
+    has_registry: false,
+  };
+
+  it('renders the raw editor instead of the typed surface when has_registry is false', async () => {
+    apiMock.readSettingsRaw.mockResolvedValue('[Settings]\nhdr=on\n');
+    await renderGameSettings({ runner: editorRunner, settings: rawSettings });
+    await flush();
+
+    const editor = screen.getByRole('textbox', { name: 'settings.ini contents' }) as HTMLTextAreaElement;
+    expect(editor.value).toBe('[Settings]\nhdr=on\n');
+    // No typed surface: no search box, no typed save/reset bar.
+    expect(screen.queryByRole('textbox', { name: 'Search settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset to Defaults' })).toBeNull();
+    // The registry-update card stays: applying an upstream registry flips the
+    // layer to the typed editor on the next state snapshot.
+    expect(screen.getByRole('button', { name: 'Advanced — runtime registry' })).toBeInTheDocument();
+  });
+
+  it('enables Save once the raw text changes and writes it back byte-for-byte', async () => {
+    apiMock.readSettingsRaw.mockResolvedValue('[Settings]\nhdr=off\n');
+    apiMock.writeSettingsRaw.mockResolvedValue(
+      makeAppState({ runner: editorRunner, settings: rawSettings }),
+    );
+    await renderGameSettings({ runner: editorRunner, settings: rawSettings });
+    await flush();
+
+    const save = screen.getByRole('button', { name: 'Save settings.ini' });
+    expect(save).toBeDisabled();
+
+    const editor = screen.getByRole('textbox', { name: 'settings.ini contents' });
+    fireEvent.change(editor, { target: { value: '[Settings]\nhdr=on\n' } });
+    expect(save).toBeEnabled();
+
+    fireEvent.click(save);
+    await flush();
+    expect(apiMock.writeSettingsRaw).toHaveBeenCalledWith('[Settings]\nhdr=on\n');
+  });
+
+  it('shows the read error inline when the raw read fails', async () => {
+    apiMock.readSettingsRaw.mockRejectedValue(new Error("Couldn't read settings.ini: denied"));
+    await renderGameSettings({ runner: editorRunner, settings: rawSettings });
+    await flush();
+
+    expect(screen.getByText(/Couldn't read settings\.ini: denied/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'settings.ini contents' })).toBeNull();
   });
 });

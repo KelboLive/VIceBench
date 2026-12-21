@@ -108,7 +108,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     watches: [],
     watches_unreadable: 0,
     drift: [],
-    settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [] },
+    settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [], has_registry: false },
     onboarding: null,
     suite: { active: false, remaining: 0, total: 0, current_scene: null },
     checkpoint_pending: false,

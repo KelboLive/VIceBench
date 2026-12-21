@@ -15,18 +15,29 @@
  * once a setting is staged, and then pins to the bottom of the scrollport so
  * the save controls stay reachable on the long list.
  *
+ * Hybrid editor: a layer that ships no settings registry (a runtime layer with
+ * no vendored registry and no override applied — `settings.has_registry` is
+ * false) has no typed surface to render. The tab then falls back to
+ * `RawEditorCard`, which reads the file's text (`read_settings_raw`) and saves
+ * it byte-for-byte (`write_settings_raw`). The search subbar, restart banner
+ * and typed save/reset subbar are hidden in that mode; the registry-update
+ * card stays, since applying an upstream registry flips the layer to the typed
+ * editor on the next state snapshot.
+ *
  * Persistence: the backend's `settings_pending` map is the single source of
  * truth. Each dropdown change calls `set_setting_pending(key, token)` with the
  * RAW ini token (`Choice.text`, never the numeric `Choice.value`); choosing
  * "Default" sends an empty token, which removes the key. `save_settings` then
  * writes that map to settings.ini, and `clear_settings_pending` backs the
  * "Reset to Defaults" button. There is no frontend-local overlay — what you
- * see is exactly what the backend would write.
+ * see is exactly what the backend would write. In raw mode there is no pending
+ * map: the editor text is the whole file, and Save writes it straight back.
  *
  * This file owns the tab's STATE: the search filter, per-group collapse, the
- * busy guard, the "Copied" feedback timer, and the runtime-registry check/
- * apply/discard state. The cards live in `./gamesettings/` so each one is a
- * small presentational component with explicit props:
+ * busy guard, the "Copied" feedback timer, the raw editor's text/loading state,
+ * and the runtime-registry check/apply/discard state. The cards live in
+ * `./gamesettings/` so each one is a small presentational component with
+ * explicit props:
  *
  * - `gamesettings/meta.ts`           — group definitions + the grouping rule
  *                                      (groupOf is re-exported below so the
@@ -36,6 +47,7 @@
  * - `gamesettings/registry-update.tsx` — the check → review → apply flow
  * - `gamesettings/launch-only-card.tsx` — the launch-only settings card
  * - `gamesettings/ini-preview-card.tsx` — the raw settings.ini preview
+ * - `gamesettings/raw-editor-card.tsx` — the raw settings.ini editor fallback
  *
  * The components render the same DOM the monolith produced, so the
  * behavior-based tests (DOM queries) stay green.
@@ -52,6 +64,7 @@ import { GroupCard } from './gamesettings/group-card';
 import { RegistryUpdateCard } from './gamesettings/registry-update';
 import { LaunchOnlyCard } from './gamesettings/launch-only-card';
 import { IniPreviewCard } from './gamesettings/ini-preview-card';
+import { RawEditorCard } from './gamesettings/raw-editor-card';
 
 export { groupOf } from './gamesettings/meta';
 
@@ -171,6 +184,45 @@ export function GameSettings() {
 
   const runnerAuto = state?.runner.auto ?? null;
   const settingsPath = state?.settings.path ?? null;
+  const hasRegistry = state?.settings.has_registry ?? false;
+  // Raw mode: a layer with no registry, once there's a runner and a file to
+  // edit (the two early-return cards cover the missing-runner/file cases).
+  const rawMode = !hasRegistry && runnerAuto !== null && settingsPath !== null;
+
+  // ── Raw editor state (registry-less layers) ───────────────────────────
+  const [rawText, setRawText] = useState('');
+  const [rawOriginal, setRawOriginal] = useState('');
+  const [rawLoading, setRawLoading] = useState(false);
+  const [rawError, setRawError] = useState<string | null>(null);
+
+  // Load the file's text when raw mode is active, and again whenever the
+  // runner or the settings.ini path changes — the previous layer's text would
+  // otherwise be saved over this layer's file.
+  useEffect(() => {
+    if (!rawMode) return;
+    let cancelled = false;
+    setRawLoading(true);
+    setRawError(null);
+    api
+      .readSettingsRaw()
+      .then(text => {
+        if (cancelled) return;
+        setRawText(text);
+        setRawOriginal(text);
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setRawError(err instanceof Error ? err.message : String(err));
+        setRawText('');
+        setRawOriginal('');
+      })
+      .finally(() => {
+        if (!cancelled) setRawLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawMode, runnerAuto, settingsPath]);
 
   /** Run one mutation command, then apply the fresh AppState it returns. */
   const run = useCallback(
@@ -195,6 +247,19 @@ export function GameSettings() {
     },
     [applyState, pushToast],
   );
+
+  const rawDirty = rawText !== rawOriginal;
+
+  /** Save the raw editor text, then re-baseline so the editor reads clean. */
+  const onSaveRaw = () => {
+    if (!rawDirty) return;
+    const text = rawText;
+    void run(async () => {
+      const next = await api.writeSettingsRaw(text);
+      setRawOriginal(text);
+      return next;
+    });
+  };
 
   if (state === null) return null;
 
@@ -281,30 +346,32 @@ export function GameSettings() {
 
   return (
     <>
-      {/* ── Search subbar ─────────────────────────────────────────────── */}
-      <div className="subbar">
-        <span className="search-wrap">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <line x1="16.5" y1="16.5" x2="21" y2="21" />
-          </svg>
-          <input
-            type="text"
-            aria-label="Search settings"
-            placeholder="Search settings… e.g. hdr, frame generation, draw scale"
-            value={filter}
-            onChange={e => setFilter(e.target.value)}
-          />
-        </span>
-      </div>
+      {/* ── Search subbar (typed editor only — raw mode has nothing to search) ── */}
+      {hasRegistry && (
+        <div className="subbar">
+          <span className="search-wrap">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <line x1="16.5" y1="16.5" x2="21" y2="21" />
+            </svg>
+            <input
+              type="text"
+              aria-label="Search settings"
+              placeholder="Search settings… e.g. hdr, frame generation, draw scale"
+              value={filter}
+              onChange={e => setFilter(e.target.value)}
+            />
+          </span>
+        </div>
+      )}
 
       {/* ── Runtime registry update (check → review → apply) ──────────── */}
       <RegistryUpdateCard
@@ -316,8 +383,8 @@ export function GameSettings() {
         onDiscard={onDiscard}
       />
 
-      {/* ── Restart banner ─────────────────────────────────────────────── */}
-      {restartDirty > 0 && (
+      {/* ── Restart banner (typed editor only) ─────────────────────────── */}
+      {hasRegistry && restartDirty > 0 && (
         <div className="banner warn">
           ◆&nbsp;
           <span>
@@ -349,6 +416,19 @@ export function GameSettings() {
             — once 'coming soon' has run at least once to create the file.
           </p>
         </div>
+      ) : !hasRegistry ? (
+        /* ── No registry: the raw settings.ini editor fallback ────────── */
+        <RawEditorCard
+          layerName={layerName}
+          path={settingsPath}
+          text={rawText}
+          dirty={rawDirty}
+          loading={rawLoading}
+          error={rawError}
+          busy={busy}
+          onEdit={setRawText}
+          onSave={onSaveRaw}
+        />
       ) : (
         <>
           {/* ── Setting groups ─────────────────────────────────────────── */}
@@ -406,8 +486,9 @@ export function GameSettings() {
           with `.subbar.sticky` (globals.css), so the save controls stay
           reachable while the long settings list scrolls — same placement as
           App Settings. The search box stays at the top of the tab, where
-          filtering is expected. */}
-      {dirty && (
+          filtering is expected. Hidden in raw mode — the raw editor carries
+          its own Save button. */}
+      {hasRegistry && dirty && (
         <div className="subbar sticky">
           <span className="spacer" />
           <button type="button" className="btn ghost" disabled={busy} onClick={onReset}>

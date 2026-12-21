@@ -1014,6 +1014,26 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
       return buildState();
     }
+    case 'read_settings_raw': {
+      // The raw editor's read half. The demo layer has a registry, so this
+      // case only exists for demo-parity (the real command returns the file
+      // text byte-for-byte); it synthesizes the same `[ViceBench]` shape the
+      // preview card shows.
+      return (
+        '[ViceBench]\n' +
+        Object.entries(SETTINGS_STATE.values)
+          .map(([key, value]) => `${key}=${value}`)
+          .join('\n') +
+        '\n'
+      );
+    }
+    case 'write_settings_raw': {
+      // The raw editor's write half. The demo has no real settings.ini — it
+      // notifies like the backend and returns the (unchanged) state.
+      const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? "'coming soon'";
+      notify(`Saved ${layer}'s settings.ini.`, 'Info');
+      return buildState();
+    }
 
     // ── Runtime registry updates ────────────────────────────────────────
     case 'check_registry_update': {

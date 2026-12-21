@@ -131,7 +131,7 @@ describe('StoreProvider bootstrap', () => {
     apiMock.getState.mockResolvedValue(
       makeAppState({
         run_tail: { samples: [makeSnapshot(16.6), makeSnapshot(17.2)], hitches: [makeHitch(0, 40)] },
-        settings: { path: 'C:/layers/settings.ini', values: {}, pending: {}, registry: [], launch_only: [] },
+        settings: { path: 'C:/layers/settings.ini', values: {}, pending: {}, registry: [], launch_only: [], has_registry: true },
         runner: {
           pick: null,
           auto: 'vodka',

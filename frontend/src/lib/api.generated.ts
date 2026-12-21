@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 75 #[tauri::command]s in
+ * Scraped from the 77 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -523,6 +523,7 @@ export interface SettingsState {
   pending: Record<string, string>;
   registry: SettingRow[];
   launch_only: LaunchOnlyRow[];
+  has_registry: boolean;
 }
 
 export interface Snapshot {
@@ -662,6 +663,8 @@ export const api = {
   saveSettings: () => invoke<AppState>('save_settings'),
   setSettingPending: (key: string, token: string) => invoke<AppState>('set_setting_pending', { key, token }),
   clearSettingsPending: () => invoke<AppState>('clear_settings_pending'),
+  readSettingsRaw: () => invoke<string>('read_settings_raw'),
+  writeSettingsRaw: (text: string) => invoke<AppState>('write_settings_raw', { text }),
   setRunnerPick: (runner: Runner | null) => invoke<AppState>('set_runner_pick', { runner }),
   saveAppConfig: (config: AppConfig) => invoke<AppState>('save_app_config', { config }),
   pluginStatus: () => invoke<CompanionPluginStatus>('plugin_status'),

@@ -2731,3 +2731,142 @@ fn queue_matrix_suite_queues_the_scene_across_conditions() {
         "the matrix weather is frozen"
     );
 }
+
+// ── Raw settings editor ─────────────────────────────────────────────────
+
+/// `read_settings_raw_inner` reads the settings.ini text byte-for-byte. The
+/// raw editor's contract: what's in the file is what the user sees and edits.
+#[test]
+fn read_settings_raw_returns_the_file_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+    let content = "[Settings]\r\nhdr=on\r\nunknown=7\r\n";
+    std::fs::write(&ini_path, content).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.runner = Some(crate::runner::LayerId::VODKA);
+        guard.settings_path = Some(ini_path);
+    }
+
+    let text = read_settings_raw_inner(&app).unwrap();
+    assert_eq!(
+        text, content,
+        "read_settings_raw must return the file text as-is"
+    );
+}
+
+/// `read_settings_raw_inner` errors when there's no settings path, mirroring
+/// `save_settings_inner`'s guard but as an Err (a query with nothing to return,
+/// not a mutation to warn about). The runner guard behind it isn't asserted
+/// here: `active_runner()` falls back to autodetecting an installed layer, so
+/// "no runner" is machine-dependent — the same reason `save_settings_inner`'s
+/// runner guard has no test either.
+#[test]
+fn read_settings_raw_errors_without_a_path() {
+    let app = hermetic_app();
+    // No settings_path, no runner.
+    let err = read_settings_raw_inner(&app).unwrap_err();
+    assert!(
+        err.contains("No settings.ini"),
+        "missing path must error: {err}"
+    );
+}
+
+/// `write_settings_raw_inner` writes the text byte-for-byte — no CRLF
+/// re-forming, no trailing newline added. The raw editor edits the file as-is.
+#[test]
+fn write_settings_raw_lands_text_byte_for_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.runner = Some(crate::runner::LayerId::VODKA);
+        guard.settings_path = Some(ini_path.clone());
+    }
+
+    // LF-only text with no trailing newline — write_raw must not re-form.
+    let text = "[Settings]\nhdr=on\nunknown=7";
+    write_settings_raw_inner(&app, text.to_string()).unwrap();
+
+    let landed = std::fs::read(&ini_path).unwrap();
+    assert_eq!(
+        landed,
+        text.as_bytes(),
+        "write_settings_raw must land bytes as-is"
+    );
+}
+
+/// `write_settings_raw_inner` notifies on success and returns the fresh state,
+/// mirroring `save_settings_inner`'s shape.
+#[test]
+fn write_settings_raw_notifies_on_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.runner = Some(crate::runner::LayerId::VODKA);
+        guard.settings_path = Some(ini_path);
+    }
+
+    let state = write_settings_raw_inner(&app, "[Settings]\nhdr=on\n".to_string()).unwrap();
+    // The notification is the success signal (the backend notifies, not the
+    // return value — the state carries the message).
+    let msg = state.message.as_ref().expect("success must notify");
+    assert!(
+        msg.text.contains("Saved"),
+        "success must notify: {}",
+        msg.text
+    );
+}
+
+/// `write_settings_raw_inner` warns (Ok, not Err) when there's no settings
+/// path, mirroring `save_settings_inner`'s shape. The runner guard behind it
+/// isn't asserted here for the same machine-dependent reason as the read test.
+#[test]
+fn write_settings_raw_warns_without_a_path() {
+    let app = hermetic_app();
+    // No settings_path, no runner — the guard notifies and returns Ok (like
+    // save_settings_inner), not Err.
+    let state = write_settings_raw_inner(&app, "text".to_string()).unwrap();
+    let msg = state.message.as_ref().expect("missing path must warn");
+    assert!(
+        msg.text.contains("Can't save"),
+        "missing path must warn: {}",
+        msg.text
+    );
+}
+
+/// `snapshot` reports `has_registry` from the active runner's registry surface:
+/// true for a built-in (non-empty vendored registry), false for a runtime
+/// layer with no vendored registry and no override — the flag the frontend
+/// keys the raw-editor fallback off.
+#[test]
+fn snapshot_reports_has_registry_from_the_active_runners_surface() {
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.runner = Some(crate::runner::LayerId::VODKA);
+    }
+    let state = get_state_inner(&app).unwrap();
+    assert!(state.settings.has_registry, "a built-in has a registry");
+    assert!(!state.settings.registry.is_empty());
+
+    crate::runtime_registry::inject_standard_test_layers();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.runner = Some(serde_json::from_str(r#""runtime_generic""#).unwrap());
+    }
+    let state = get_state_inner(&app).unwrap();
+    assert!(
+        !state.settings.has_registry,
+        "a registry-less runtime layer has no registry"
+    );
+    assert!(state.settings.registry.is_empty());
+    assert!(state.settings.launch_only.is_empty());
+}

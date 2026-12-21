@@ -739,6 +739,9 @@ export const SETTINGS_STATE: SettingsState = {
   pending: { ...SETTINGS_VALUES },
   registry: SETTINGS_REGISTRY,
   launch_only: LAUNCH_ONLY,
+  // The demo has a single built-in-style registry, so the typed editor is the
+  // one shown — same as a built-in layer.
+  has_registry: true,
 };
 
 /**
