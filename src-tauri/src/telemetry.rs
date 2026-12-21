@@ -30,6 +30,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::{
     app::{App, CreatorRunPhase, MessageKind, OnboardingStep, relaunch},
+    background_load::BackgroundWatch,
     checkpoint::apply_checkpoint,
     metrics::{Hitch, Snapshot},
 };
@@ -191,6 +192,22 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
         // emit doesn't log every tick. Cleared on the next successful emit.
         let mut emit_failed = false;
 
+        // Phase 4b: the background-load contamination sampler. The watch lives
+        // on this thread (its process enumeration runs OFF the global lock);
+        // the accumulated stats are committed to the active run each tick so
+        // `stop_benchmark` reads them race-free. The watch is (re)created when a
+        // new run starts and dropped when none is active — both keyed off the
+        // same `run_identity` edge the hitch cursor already tracks below.
+        let mut bg_watch: Option<BackgroundWatch> = None;
+        // ViceBench's own executable name, so the sampler excludes the benchmark
+        // tool itself from the "background load" it measures (see
+        // `crate::background_load`). Falls back to the release exe name if the
+        // current executable can't be resolved.
+        let self_exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "vicebench.exe".to_string());
+
         // Give up flushing a finished run's hitch tail after this many failed
         // `load_hitches` attempts (~2 s at the 50 ms poll) so a permanently
         // missing record doesn't busy-loop the poll forever.
@@ -231,6 +248,28 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // held, matching the checkpoint round-trip's discipline below.
             let swap_results = extract.swap_sites.map(relaunch::apply_swap_recovery);
             let relaunch_outcome = extract.transition.map(relaunch::apply_relaunch_transition);
+
+            // Phase 4b (UNLOCKED): background-load contamination sampling. The
+            // watch lives on this thread — enumerating every process is blocking
+            // I/O, so it runs OFF the global lock (same discipline as the
+            // relaunch/checkpoint round-trips above). `poll()` self-throttles to
+            // 2 Hz, so most ticks return `None` and skip the commit; when a
+            // sample lands, commit the accumulated stats to the active run so
+            // `stop_benchmark` reads them race-free (the commit and the stop both
+            // go through the `Mutex<App>`, so the lock serializes them — no
+            // take/put-back window to lose a sample). A run with no samples yet
+            // keeps `background_stats: None`, which stamps a clean (not guessed)
+            // `contaminated` flag.
+            if let Some(watch) = bg_watch.as_mut() && watch.poll().is_some() {
+                let stats = watch.stats();
+                let mut app = app.lock().unwrap_or_else(|e| {
+                    warn_poisoned();
+                    e.into_inner()
+                });
+                if let Some(run) = app.active_run.as_mut() {
+                    run.background_stats = Some(stats);
+                }
+            }
 
             // Phase 3 (locked): commit the relaunch/swap outcome (may start a
             // run), ingest this tick's rows into whatever run is now active,
@@ -380,6 +419,16 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         if run_identity != Some(run.started_at) {
                             run_identity = Some(run.started_at);
                             hitch_cursor = 0;
+                            // Phase 4b: a new run just started — give it a fresh
+                            // background watch (the old run's samples are gone).
+                            // The game exe is the watched process ViceBench
+                            // monitors (`config.target_exe`); ViceBench's own exe
+                            // and its helper processes are excluded inside the
+                            // sampler (see `crate::background_load`).
+                            bg_watch = Some(BackgroundWatch::new(
+                                app.config.target_exe.clone(),
+                                self_exe.clone(),
+                            ));
                         }
                         if hitch_cursor < run.hitches.len() {
                             hitches.extend_from_slice(&run.hitches[hitch_cursor..]);
@@ -389,6 +438,9 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     None => {
                         run_identity = None;
                         hitch_cursor = 0;
+                        // Phase 4b: no run active — drop the watch so the next
+                        // run starts with a clean sampler.
+                        bg_watch = None;
                     }
                 }
             }

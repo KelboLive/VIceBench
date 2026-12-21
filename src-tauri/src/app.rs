@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::{
     ab_test::{self, AbAxis, AbTest, AbTestStore, ActiveAb},
     app_config::AppConfig,
+    background_load::BackgroundStats,
     build_identity::{self, BuildIdentity},
     checkpoint::CheckpointApply,
     config_snapshot, dxgi_vram, game_scan, hardware, input_macro, metrics,
@@ -76,6 +77,11 @@ pub struct ActiveRun {
     /// relaunched the layer itself, instead of running with the runner's own
     /// settings. Carried onto the [`RunRecord`] at stop.
     pub ran_with_creator_settings: bool,
+    /// Background-load stats the telemetry thread's sampler has accumulated
+    /// while this run was active (Phase 4b contamination detection). `None`
+    /// until the first background sample lands; stamped onto the [`RunRecord`]
+    /// at stop together with the derived `contaminated` flag.
+    pub background_stats: Option<BackgroundStats>,
     pub started_at: Instant,
     pub target_duration: Duration,
     pub samples: Vec<Snapshot>,
@@ -101,6 +107,7 @@ impl ActiveRun {
             runner: None,
             effective_settings: None,
             ran_with_creator_settings: false,
+            background_stats: None,
             started_at: Instant::now(),
             target_duration: Duration::from_secs(120),
             samples,

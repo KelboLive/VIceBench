@@ -243,6 +243,7 @@ impl App {
             runner,
             effective_settings,
             ran_with_creator_settings: false,
+            background_stats: None,
             started_at: Instant::now(),
             target_duration,
             samples: Vec::new(),
@@ -399,6 +400,18 @@ impl App {
             Some(LayerId::VODKA) => run_root.map(|r| r.join("launcher-config.json")),
             _ => None,
         };
+        // Phase 4b: background-load contamination. The telemetry thread's
+        // sampler accumulated `background_stats` while the run was active (see
+        // `crate::telemetry`); stamp the run with them and derive the
+        // `contaminated` flag from the threshold. No samples — a very short run,
+        // or the sampler never fired — means no evidence of contamination, which
+        // is the safe default (a clean flag, not a guessed one). `contaminated`
+        // is derived through a borrow so `run` stays whole for the record's
+        // other fields; the stats themselves move into the record below.
+        let contaminated = run
+            .background_stats
+            .as_ref()
+            .is_some_and(crate::background_load::is_contaminated);
         let record = RunRecord {
             id: run_record::make_run_id(&run.scene_name),
             scene_name: run.scene_name.clone(),
@@ -431,12 +444,8 @@ impl App {
             launch_summary: None,
             ab_test_id: self.active_ab.as_ref().map(|ab| ab.test_id.clone()),
             arm_id: self.active_ab.as_ref().map(|ab| ab.arm_id.clone()),
-            // Phase 4b: background-load contamination. Filled at run stop
-            // (when the background sampler has accumulated stats). For now,
-            // default to `false`/`None` — the telemetry integration will
-            // populate these later.
-            contaminated: false,
-            background_stats: None,
+            contaminated,
+            background_stats: run.background_stats,
             stats,
         };
 

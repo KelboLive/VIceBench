@@ -2,6 +2,13 @@
 //! game and ViceBench itself, so a run can be flagged as `contaminated` when
 //! background processes are competing for resources.
 //!
+//! "ViceBench itself" means the whole of its own process tree, not just the
+//! app executable: the WebView2 UI host (`msedgewebview2.exe`, Tauri's
+//! renderer) and PresentMon (`PresentMon.exe`, the frame-timing tool ViceBench
+//! spawns per run) are ViceBench's own stack, so counting them as "background"
+//! would flag every run as contaminated by the benchmark tool itself. See
+//! [`VICEBENCH_HELPER_EXES`].
+//!
 //! This is the "contaminated-run detection" from VIrage's reproducibility
 //! discipline (Phase 4b of the port-agnostic plan). A contaminated run's
 //! stats are unreliable (the game is competing for resources), so the run
@@ -22,6 +29,26 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 /// telemetry loop polls at 20 Hz, but enumerating every process is the
 /// expensive part — contamination is a slow-moving signal, so 2 Hz is enough.
 const BACKGROUND_SCAN_INTERVAL: Duration = Duration::from_millis(500);
+
+/// ViceBench's own helper processes, excluded from the background sum so the
+/// benchmark tool doesn't contaminate its own runs. The WebView2 UI host is
+/// Tauri's renderer (several `msedgewebview2.exe` processes back the windows);
+/// PresentMon is the frame-timing tool ViceBench spawns per run (see
+/// [`crate::presentmon`]). The app's own executable and the game are passed in
+/// separately to [`BackgroundWatch::new`], so they aren't listed here.
+const VICEBENCH_HELPER_EXES: &[&str] = &["msedgewebview2.exe", "PresentMon.exe"];
+
+/// True when a process's executable name counts as background load — i.e. it
+/// is neither the game, ViceBench's own executable, nor one of ViceBench's
+/// helper processes ([`VICEBENCH_HELPER_EXES`]). Case-insensitive, matching
+/// how [`crate::process_util`] matches the watched process.
+fn is_background(name: &str, game_exe: &str, self_exe: &str) -> bool {
+    !name.eq_ignore_ascii_case(game_exe)
+        && !name.eq_ignore_ascii_case(self_exe)
+        && !VICEBENCH_HELPER_EXES
+            .iter()
+            .any(|helper| name.eq_ignore_ascii_case(helper))
+}
 
 /// A snapshot of background load, taken at one instant.
 #[derive(Clone, Copy, Debug, Default)]
@@ -105,11 +132,12 @@ impl BackgroundWatch {
                     .exe()
                     .and_then(|p| p.file_name())
                     .and_then(|n| n.to_str());
-                if let Some(name) = exe_name {
-                    return !name.eq_ignore_ascii_case(&self.game_exe)
-                        && !name.eq_ignore_ascii_case(&self.self_exe);
+                match exe_name {
+                    Some(name) => is_background(name, &self.game_exe, &self.self_exe),
+                    // A process with no readable exe name can't be attributed
+                    // to the game or ViceBench, so it counts as background.
+                    None => true,
                 }
-                true // Include processes with no exe name.
             })
             .map(|(pid, _)| *pid)
             .collect();
@@ -195,6 +223,34 @@ mod tests {
         assert_eq!(stats.sample_count, 0);
         assert_eq!(stats.avg_cpu_percent, 0.0);
         assert_eq!(stats.peak_cpu_percent, 0.0);
+    }
+
+    #[test]
+    fn background_excludes_the_game_and_vicebenchs_own_process_tree() {
+        // The game and ViceBench's own executable are excluded (passed in).
+        assert!(!is_background("GTA6.exe", "GTA6.exe", "vicebench.exe"));
+        assert!(!is_background("vicebench.exe", "GTA6.exe", "vicebench.exe"));
+        // ViceBench's helper processes are excluded too, so the benchmark tool
+        // doesn't contaminate its own runs: the WebView2 UI host and PresentMon.
+        assert!(!is_background(
+            "msedgewebview2.exe",
+            "GTA6.exe",
+            "vicebench.exe"
+        ));
+        assert!(!is_background(
+            "PresentMon.exe",
+            "GTA6.exe",
+            "vicebench.exe"
+        ));
+        // Case-insensitive, matching the process watcher's matching.
+        assert!(!is_background(
+            "presentmon.exe",
+            "GTA6.exe",
+            "vicebench.exe"
+        ));
+        // Anything else is background load.
+        assert!(is_background("chrome.exe", "GTA6.exe", "vicebench.exe"));
+        assert!(is_background("spotify.exe", "GTA6.exe", "vicebench.exe"));
     }
 
     #[test]

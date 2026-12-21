@@ -254,6 +254,7 @@ impl App {
             runner: Some(runner),
             effective_settings,
             ran_with_creator_settings: creator.is_some(),
+            background_stats: None,
             started_at: Instant::now(),
             target_duration,
             samples: Vec::new(),
