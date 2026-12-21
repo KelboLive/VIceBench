@@ -21,6 +21,7 @@ export function SceneItem({
   needsSetup,
   onSetup,
   onSelect,
+  onDrive,
   onDelete,
   onStartRename,
   onCommitRename,
@@ -43,6 +44,9 @@ export function SceneItem({
   /** Jump to App settings (the layer's folder is set there). */
   onSetup: () => void;
   onSelect: () => void;
+  /** Drive this scene's scouted waypoints in closed loop (only offered when the
+   * scene carries waypoints). */
+  onDrive: () => void;
   onDelete: () => void;
   onStartRename: () => void;
   onCommitRename: (newName: string) => void;
@@ -90,7 +94,10 @@ export function SceneItem({
           {scene.event_count} events
           {recorded !== null && <> · recorded {recorded}</>}
         </div>
-        {(scene.starting_checkpoint !== '' || scene.requires_mods.length > 0 || layerName !== null) && (
+        {(scene.starting_checkpoint !== '' ||
+          scene.requires_mods.length > 0 ||
+          layerName !== null ||
+          scene.waypoint_count > 0) && (
           <div className="row" style={{ marginTop: 6, gap: 6 }}>
             {scene.starting_checkpoint !== '' && (
               <Pill tone="accent">Starts at: {scene.starting_checkpoint}</Pill>
@@ -124,6 +131,14 @@ export function SceneItem({
                 Creator settings
               </Pill>
             )}
+            {scene.waypoint_count > 0 && (
+              <Pill
+                tone="accent"
+                title={`${scene.waypoint_count} world-space positions were sampled along this route — a scout route. Replay still uses the timed input; the waypoints describe the path it traced.`}
+              >
+                Scouted · {scene.waypoint_count} waypoints
+              </Pill>
+            )}
           </div>
         )}
       </div>
@@ -138,6 +153,17 @@ export function SceneItem({
       {!selected && (
         <button type="button" className="btn small ghost" disabled={busy} onClick={onSelect}>
           Select
+        </button>
+      )}
+      {scene.waypoint_count > 0 && (
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy}
+          title="Steer this scene's scouted waypoints in closed loop using the companion plugin's position feedback — traverses the route without replaying timed input. Stop ends the drive."
+          onClick={onDrive}
+        >
+          Drive route
         </button>
       )}
       <button

@@ -62,6 +62,7 @@
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
           "recording_hotkey": "F10",
           "reference_scenes_dir": "reference-scenes",
+          "route_pack_dir": "route-pack",
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
@@ -229,6 +230,7 @@
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
           "recording_hotkey": "F10",
           "reference_scenes_dir": "reference-scenes",
+          "route_pack_dir": "route-pack",
           "runner": "vodka",
           "scenes_dir": "scenes",
           "settings_ini_override": null,
@@ -461,7 +463,8 @@
               "y": -240.25,
               "z": 15.75
             },
-            "starting_checkpoint": "Downtown apartment"
+            "starting_checkpoint": "Downtown apartment",
+            "waypoint_count": 0
           }
         ],
         "selected_scene": 0,
@@ -719,6 +722,7 @@
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
           "recording_hotkey": "F10",
           "reference_scenes_dir": "reference-scenes",
+          "route_pack_dir": "route-pack",
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
@@ -863,7 +867,8 @@
               "y": -240.25,
               "z": 15.75
             },
-            "starting_checkpoint": "Downtown apartment"
+            "starting_checkpoint": "Downtown apartment",
+            "waypoint_count": 0
           }
         ],
         "selected_scene": 0,
@@ -1068,7 +1073,8 @@
             "y": -240.25,
             "z": 15.75
           },
-          "starting_checkpoint": "Downtown apartment"
+          "starting_checkpoint": "Downtown apartment",
+          "waypoint_count": 0
         },
         "playing": false,
         "recording": {

@@ -276,6 +276,37 @@ pub struct PollExtract {
     pub transition: Option<relaunch::RelaunchTransition>,
 }
 
+/// One queued suite entry: the scene to run and, for a run-matrix suite, the
+/// weather to apply (frozen) before it starts. The reference and A/B suites
+/// queue entries with `weather: None` (the scene's own captured state applies
+/// as usual); a matrix entry carries `Some(weather)` so the suite sets that
+/// weather through the checkpoint path before the run. Names (not indices)
+/// because `refresh_scenes` re-sorts by `created_at`, which would shift indices.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuiteEntry {
+    pub scene_name: String,
+    pub weather: Option<String>,
+}
+
+impl SuiteEntry {
+    /// A plain scene entry with no weather override (reference / A/B suites).
+    pub fn plain(scene_name: impl Into<String>) -> Self {
+        Self {
+            scene_name: scene_name.into(),
+            weather: None,
+        }
+    }
+
+    /// A matrix entry: run `scene_name` under `weather` (applied frozen before
+    /// the run starts).
+    pub fn matrix(scene_name: impl Into<String>, weather: impl Into<String>) -> Self {
+        Self {
+            scene_name: scene_name.into(),
+            weather: Some(weather.into()),
+        }
+    }
+}
+
 pub struct App {
     pub config: AppConfig,
     pub monitor: metrics::Monitor,
@@ -372,26 +403,33 @@ pub struct App {
     /// or nothing armed). The window itself isn't scored — no `active_run`
     /// exists yet — so teleport streaming can't skew the results.
     pub checkpoint_settle_until: Option<Instant>,
-    /// Scene names still to run, when "Run full reference suite" is driving
-    /// the Dashboard rather than a single manual Start. Names (not indices)
-    /// because `refresh_scenes` re-sorts by `created_at`, which would shift
-    /// indices and run the wrong scenes. Empty when no suite is in progress.
-    pub suite_queue: std::collections::VecDeque<String>,
+    /// Suite entries still to run, when a suite ("Run full reference suite",
+    /// an A/B "Run N×", or a run matrix) is driving the Dashboard rather than a
+    /// single manual Start. Each entry carries the scene NAME (not an index —
+    /// `refresh_scenes` re-sorts by `created_at`, which would shift indices and
+    /// run the wrong scenes) and, for a matrix entry, the weather to apply.
+    /// Empty when no suite is in progress.
+    pub suite_queue: std::collections::VecDeque<SuiteEntry>,
     /// True for the whole suite, from the first scene through the last
     /// — distinct from `suite_queue` being momentarily empty between
     /// queuing and the first scene actually starting.
     pub suite_active: bool,
     /// How many runs the active suite has in total — the reference suite is
-    /// always three, an A/B suite is the session's repetition count. The
-    /// wire's "scene X of Y" needs it (the queue only holds what's LEFT).
-    /// Set when the suite is queued, kept while it runs, cleared when it
-    /// ends or is cancelled.
+    /// always three, an A/B suite is the session's repetition count, a run
+    /// matrix is weather-count × repetitions. The wire's "scene X of Y" needs
+    /// it (the queue only holds what's LEFT). Set when the suite is queued,
+    /// kept while it runs, cleared when it ends or is cancelled.
     pub suite_total: usize,
     /// The A/B session the active suite belongs to, when it's an A/B suite
     /// ("Run N×") rather than the reference suite. On completion the verdict
     /// for this session is computed and notified instead of the
     /// reference-suite line. Cleared when the suite ends or is cancelled.
     pub ab_suite_test_id: Option<String>,
+    /// True when the active suite is a run matrix (queued by
+    /// [`App::queue_matrix_suite`]) rather than the reference suite or an A/B
+    /// suite. On completion the notify says "Run matrix complete" instead of
+    /// the reference-suite line. Cleared when the suite ends or is cancelled.
+    pub suite_is_matrix: bool,
 
     /// Shows a small always-on-top window with live FPS/frame-time/CPU
     /// while a benchmark runs, so you never have to alt-tab back to this
@@ -544,6 +582,9 @@ impl App {
             startup_warnings.push(msg);
         }
         input.set_mid_idle_trim_ms((config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
+        // Scout-mode waypoint sampling polls this plugin dir during recordings;
+        // `None` (plugin not installed) just means recordings carry no waypoints.
+        input.set_scout_plugin_dir(config.vicehook_plugin_dir.clone());
 
         let run_store = RunStore::new(config.output_dir_abs());
         let ab_store = AbTestStore::new(config.output_dir_abs().join("ab-tests"));
@@ -620,6 +661,7 @@ impl App {
             suite_active: false,
             suite_total: 0,
             ab_suite_test_id: None,
+            suite_is_matrix: false,
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
@@ -704,6 +746,7 @@ pub(crate) fn epoch_app() -> App {
         suite_active: false,
         suite_total: 0,
         ab_suite_test_id: None,
+        suite_is_matrix: false,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,

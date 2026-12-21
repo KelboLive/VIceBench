@@ -446,6 +446,17 @@ export function Scenes() {
         >
           Install Reference Scene Pack
         </button>
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={busy}
+          title="Adds the bundled route files (if this build ships any) to the list below — world-space paths the closed-loop drive steers along, alongside anything you've recorded or scouted yourself."
+          onClick={() => {
+            void run(() => api.installRoutePack());
+          }}
+        >
+          Install Route Pack
+        </button>
       </div>
 
       {state.scenes.length === 0 ? (
@@ -480,6 +491,9 @@ export function Scenes() {
               }
               onSelect={() => {
                 void run(() => api.selectScene(i));
+              }}
+              onDrive={() => {
+                void run(() => api.driveScene(scene.name));
               }}
               onDelete={() => {
                 if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;

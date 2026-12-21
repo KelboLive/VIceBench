@@ -111,6 +111,12 @@ pub struct AppConfig {
     /// build with nothing bundled yet just means the button installs
     /// zero scenes rather than erroring.
     pub reference_scenes_dir: PathBuf,
+    /// Where bundled route files (see `route-pack/README.md` at the repo
+    /// root) are looked for, so "Install route pack" has something to copy
+    /// from. Same graceful-empty rule as [`Self::reference_scenes_dir`]: a
+    /// build with nothing bundled yet installs zero routes rather than
+    /// erroring.
+    pub route_pack_dir: PathBuf,
     pub loop_scene_to_fill_duration: bool,
     /// Collapses any single input-idle gap longer than this many seconds
     /// *during* a recording (not just the leading idle before it starts,
@@ -154,6 +160,7 @@ impl Default for AppConfig {
             output_dir: PathBuf::from("benchmark-runs"),
             scenes_dir: PathBuf::from("scenes"),
             reference_scenes_dir: PathBuf::from("reference-scenes"),
+            route_pack_dir: PathBuf::from("route-pack"),
             loop_scene_to_fill_duration: true,
             mid_recording_idle_trim_s: 0.0,
             hud: HudConfig::default(),
@@ -550,6 +557,10 @@ impl AppConfig {
 
     pub fn reference_scenes_dir_abs(&self) -> PathBuf {
         self.abs(&self.reference_scenes_dir)
+    }
+
+    pub fn route_pack_dir_abs(&self) -> PathBuf {
+        self.abs(&self.route_pack_dir)
     }
 }
 

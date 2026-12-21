@@ -391,6 +391,10 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         requires_mods: [],
         starting_checkpoint: '',
         scene_state: null,
+        // The demo doesn't model the scout sampler, so a demo recording is
+        // never a scout route (0 waypoints). The real backend fills this from
+        // the position sampler when the plugin is loaded.
+        waypoint_count: 0,
       };
       // `apply_selected_template` stamps the selected template's name onto
       // the pending card's name field (and its category/requires).
@@ -465,6 +469,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // The demo doesn't model the reference-scene flag (its suite queues
         // fixed scene indices), so a freshly saved demo scene is never one.
         reference: false,
+        // The demo's pending recording carries whatever waypoint count the
+        // fake sampler produced (0 unless a scout route was recorded).
+        waypoint_count: demo.pending.waypoint_count,
       });
       demo.pending = null;
       demo.recordingName = '';
@@ -547,6 +554,40 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'stop_preview':
       demo.playing = false;
       return buildState();
+    case 'drive_scene': {
+      // Closed-loop route drive (Phase 3b): mirrors the backend's drive_scene
+      // guard chain. The demo has no plugin feedback, so it can't actually steer;
+      // it flips the shared playback flag (like preview_pending, since a drive
+      // shares playback's stop/active flags) and toasts, so the Drive button
+      // resolves cleanly and Stop ends it.
+      if (runActive() || demo.playing) {
+        notify('A benchmark or replay is already running — let it finish first.', 'Warn');
+        return buildState();
+      }
+      if (demo.suiteActive) {
+        notify('A suite is already running — let it finish or cancel it first.', 'Warn');
+        return buildState();
+      }
+      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
+      const scene = SCENES.find((s) => s.name === sceneName);
+      if (scene === undefined) {
+        notify(`Scene "${sceneName}" is no longer in your scenes folder.`, 'Warn');
+        return buildState();
+      }
+      if (scene.waypoint_count === 0) {
+        notify(
+          `Scene "${scene.name}" has no scouted waypoints — record it in scout mode (or install a route pack) before driving it.`,
+          'Warn',
+        );
+        return buildState();
+      }
+      demo.playing = true;
+      notify(
+        `Driving "${scene.name}" along its ${scene.waypoint_count} waypoints — Stop ends the drive.`,
+        'Info',
+      );
+      return buildState();
+    }
 
     // ── Benchmark control ──────────────────────────────────────────────
     case 'request_start_benchmark': {
@@ -599,6 +640,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.suiteQueue = [];
         demo.suiteTotal = 0;
         demo.abSuiteTestId = null;
+        demo.suiteIsMatrix = false;
         demo.checkpointPending = false;
         demo.autoApply = null;
         if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
@@ -628,7 +670,48 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteQueue = [0, 2, 3];
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = false;
       demo.suiteActive = true;
+      advanceSuite();
+      return buildState();
+    }
+    case 'queue_matrix_suite': {
+      // Run matrix (Phase 3c): queue the scene across weather × repetitions
+      // (VIrage-style passes). The demo has no companion plugin, so it can't
+      // actually set each pass's weather — it queues the scene N times (like
+      // the A/B suite) and toasts, so the matrix is explorable end to end; the
+      // real backend applies each pass's weather through the checkpoint path.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up - give it a moment, then try the matrix again.',
+        );
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+      }
+      const weathers = Array.isArray(args.weathers) ? (args.weathers as string[]) : [];
+      const repetitions = typeof args.repetitions === 'number' ? args.repetitions : 0;
+      const passes = weathers.length * repetitions;
+      if (passes === 0) {
+        throw new Error('A run matrix needs at least one weather condition and one repetition.');
+      }
+      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
+      const idx = SCENES.findIndex((s) => s.name === sceneName);
+      if (idx === -1) {
+        throw new Error(`Scene "${sceneName}" not found — record it first.`);
+      }
+      demo.suiteQueue = Array.from({ length: passes }, () => idx);
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = true;
+      demo.suiteActive = true;
+      notify(
+        `Run matrix queued — ${passes} passes (${weathers.length} weather × ${repetitions} repetitions). Demo mode can't set weather; the backend applies it per pass.`,
+        'Info',
+      );
       advanceSuite();
       return buildState();
     }
@@ -637,6 +720,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteQueue = [];
       demo.suiteTotal = 0;
       demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = false;
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;
@@ -678,6 +762,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteQueue = Array.from({ length: test.repetitions }, () => 0);
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = test.id;
+      demo.suiteIsMatrix = false;
       demo.suiteActive = true;
       advanceSuite();
       return buildState();
@@ -1048,6 +1133,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           creator_settings: null,
           layer: RUNNER_INFO.auto,
           reference: false,
+          waypoint_count: 0,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');
       }
@@ -1087,6 +1173,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // Installing the reference scene pack writes scene files into the
       // scenes directory; the demo has no directory to write into. Inert
       // passthrough so the "Install reference pack" button doesn't break.
+      return buildState();
+    case 'install_route_pack':
+      // Installing the route pack writes route files into the scenes
+      // directory; the demo has no directory to write into. Inert passthrough
+      // so the "Install route pack" button doesn't break.
       return buildState();
     case 'import_run_dialog':
     case 'import_runs_folder_dialog':

@@ -144,6 +144,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             requires_mods: vec![],
             category: String::new(),
             reference: false,
+            waypoints: vec![],
             content_hash_cache: Default::default(),
         },
     ));
@@ -692,6 +693,147 @@ fn install_reference_pack_releases_the_lock_during_the_file_copy() {
             .expect("the install must report")
             .text
             .contains("Installed 1 reference scene(s)")
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+}
+
+/// The `install_route_pack` command copies bundled route files into the
+/// scenes folder and reports the outcome, mirroring `install_reference_pack`
+/// but for routes (world-space paths for the closed-loop drive). Bundled
+/// routes are NOT stamped `reference` — they stay ordinary scenes the drive
+/// picks up by their waypoints.
+#[test]
+fn install_route_pack_installs_bundled_routes() {
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let pack_dir = tempfile::tempdir().unwrap();
+
+    // A bundled route: waypoints filled, events empty.
+    let waypoints = vec![
+        crate::input_macro::Waypoint {
+            t_ms: 0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        },
+        crate::input_macro::Waypoint {
+            t_ms: 0,
+            x: 10.0,
+            y: 0.0,
+            z: 10.0,
+            heading: 90.0,
+        },
+    ];
+    crate::route_pack::generate_route("Downtown Loop", "Driving (route)", &waypoints)
+        .save(pack_dir.path())
+        .unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        // Absolute, so `route_pack_dir()` resolves straight to it.
+        guard.config.route_pack_dir = pack_dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    let state = install_route_pack_inner(&app).unwrap();
+    assert!(
+        state
+            .message
+            .expect("the install must report")
+            .text
+            .contains("Installed 1 route(s)"),
+        "the install must report how many routes landed"
+    );
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    // The installed route keeps its waypoints and carries no events.
+    let scenes = app.lock().unwrap();
+    let (_, route) = &scenes.scenes[0];
+    assert_eq!(route.name, "Downtown Loop");
+    assert_eq!(route.waypoints.len(), 2);
+    assert!(
+        route.events.is_empty(),
+        "a route has no recorded input to replay"
+    );
+    assert!(!route.reference, "a bundled route is not a reference scene");
+}
+
+/// Regression for the `install_route_pack` command path's lock split: the file
+/// copy must run UNLOCKED (extract → unlocked I/O → mutate), the same shape as
+/// `install_reference_pack_inner`. Mirrors the reference pack's lock-release
+/// test: a poller thread tries to acquire the lock while the install runs, and
+/// a padded bundled route widens the read+write window enough for a 1ms-interval
+/// poller to reliably catch it. Pre-fix the lock is held for the whole call
+/// (count stays 0); post-fix it's free during the copy (count >= 1).
+#[test]
+fn install_route_pack_releases_the_lock_during_the_file_copy() {
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let pack_dir = tempfile::tempdir().unwrap();
+
+    // A route padded with a large `requires_mods` list, so the pack's
+    // `Macro::load` (install read) and `Macro::save` (install write) both take
+    // long enough for the poller to reliably observe the lock free mid-copy.
+    let filler = "0123456789abcdef".repeat(12);
+    let requires_mods: Vec<String> = (0..200_000).map(|_| filler.clone()).collect();
+    let bundled = crate::input_macro::Macro {
+        name: "Bundled Route".to_string(),
+        requires_mods,
+        ..Default::default()
+    };
+    bundled.save(pack_dir.path()).unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+        guard.config.route_pack_dir = pack_dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let count = Arc::new(AtomicUsize::new(0));
+    let barrier = Arc::new(Barrier::new(2));
+    let (stop2, count2, barrier2, app2) = (
+        Arc::clone(&stop),
+        Arc::clone(&count),
+        Arc::clone(&barrier),
+        Arc::clone(&app),
+    );
+    let poller = std::thread::spawn(move || {
+        barrier2.wait();
+        while !stop2.load(Ordering::SeqCst) {
+            if app2.try_lock().is_ok() {
+                count2.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+
+    barrier.wait();
+    let state = install_route_pack_inner(&app);
+    stop.store(true, Ordering::SeqCst);
+    poller.join().unwrap();
+
+    let state = state.unwrap();
+    assert!(
+        count.load(Ordering::SeqCst) >= 1,
+        "the lock was never observed free while the route pack copy was \
+         in flight — the whole install still runs under one lock hold (the \
+         pre-fix behavior this regression pins)"
+    );
+    assert!(
+        state
+            .message
+            .expect("the install must report")
+            .text
+            .contains("Installed 1 route(s)"),
+        "the install must report how many routes landed"
     );
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
@@ -2218,4 +2360,374 @@ fn create_ab_test_releases_the_lock_during_the_session_save() {
     // The session genuinely landed on disk and in the cache.
     let guard = app.lock().unwrap();
     assert_eq!(guard.ab_tests.len(), 1);
+}
+
+// ── Route drive (Phase 3b) ───────────────────────────────────────────────
+
+/// Adds a scene carrying `waypoints` to the hermetic app's scene list. The
+/// drive command resolves scenes by their stable `name` identity, so the list
+/// (not the selection) is what it reads.
+fn add_scene(app: &Arc<Mutex<App>>, name: &str, waypoints: Vec<crate::input_macro::Waypoint>) {
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: name.to_string(),
+            waypoints,
+            ..Default::default()
+        },
+    ));
+}
+
+/// Two world-space waypoints — enough for the drive's "has waypoints" gate.
+fn two_waypoints() -> Vec<crate::input_macro::Waypoint> {
+    vec![
+        crate::input_macro::Waypoint {
+            t_ms: 0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        },
+        crate::input_macro::Waypoint {
+            t_ms: 1000,
+            x: 10.0,
+            y: 0.0,
+            z: 0.0,
+            heading: 0.0,
+        },
+    ]
+}
+
+#[test]
+fn drive_scene_reports_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    let state = drive_scene_inner(&app, "No Such Scene".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a vanished scene must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("no longer in your scenes folder"),
+        "unexpected message: {}",
+        msg.text
+    );
+}
+
+#[test]
+fn drive_scene_refuses_a_scene_with_no_waypoints() {
+    let app = hermetic_app();
+    add_scene(&app, "Empty Route", vec![]);
+    let state = drive_scene_inner(&app, "Empty Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a scene without waypoints must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("no scouted waypoints"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        !app.lock().unwrap().input.is_playing(),
+        "a refused drive must not start"
+    );
+}
+
+#[test]
+fn drive_scene_refuses_when_the_game_is_not_up() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    // The hermetic monitor is detached by default (no matching process), so
+    // Drive is refused before it ever reaches the plugin.
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive with no game up must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("Launch"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        !app.lock().unwrap().input.is_playing(),
+        "a refused drive must not start"
+    );
+}
+
+#[test]
+fn drive_scene_reports_when_no_plugin_folder_is_configured() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    {
+        let mut guard = app.lock().unwrap();
+        guard.monitor.set_attached_for_test(true);
+    }
+    // No plugin dir configured (the hermetic default) → Engine::drive refuses
+    // before spawning a thread, so the command surfaces the actionable error.
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive with no plugin folder must report an error");
+    assert_eq!(msg.kind, crate::app::MessageKind::Error);
+    assert!(
+        msg.text.contains("plugin folder"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        !app.lock().unwrap().input.is_playing(),
+        "a refused drive must not start"
+    );
+}
+
+#[test]
+fn drive_scene_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive during a replay must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("already running"),
+        "unexpected message: {}",
+        msg.text
+    );
+}
+
+#[test]
+fn drive_scene_refuses_while_a_suite_is_running() {
+    let app = hermetic_app();
+    add_scene(&app, "Scouted Route", two_waypoints());
+    app.lock().unwrap().suite_active = true;
+    let state = drive_scene_inner(&app, "Scouted Route".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("a drive during a suite must report a warning");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text.contains("suite"),
+        "unexpected message: {}",
+        msg.text
+    );
+}
+
+// ── Run matrix (Phase 3c) ────────────────────────────────────────────────
+
+/// Adds a scene carrying a captured `scene_state` to the hermetic app's scene
+/// list. The matrix command needs a captured state — it teleports to the
+/// captured position and applies each pass's weather alongside it — so the
+/// gates read this list.
+fn add_scene_with_state(app: &Arc<Mutex<App>>, name: &str) {
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: name.to_string(),
+            scene_state: Some(crate::input_macro::SceneState::default()),
+            ..Default::default()
+        },
+    ));
+}
+
+/// Points the hermetic app's config at a companion-plugin folder. The matrix
+/// needs the plugin to set each pass's weather (there is no other way to vary
+/// conditions), so every happy-path/gate test sets it.
+fn set_plugin_dir(app: &Arc<Mutex<App>>) {
+    app.lock().unwrap().config.vicehook_plugin_dir =
+        Some(std::path::PathBuf::from("C:/plugins/vicehook-plugin"));
+}
+
+/// The busy gate: a replay in flight means the matrix's first pass would start
+/// on top of whatever is already injecting input. Refused before anything is
+/// queued.
+#[test]
+fn queue_matrix_suite_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a busy-gate refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+    assert!(
+        !app.lock().unwrap().suite_active,
+        "a refused queue must not activate a suite"
+    );
+}
+
+/// The checkpoint gate: a scene still being set up (the unlocked plugin
+/// round-trip in flight) must finish before a matrix is queued on top of it.
+#[test]
+fn queue_matrix_suite_refuses_while_a_checkpoint_is_in_flight() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    app.lock().unwrap().checkpoint_apply_in_flight = true;
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a checkpoint-gate refusal"),
+    };
+    assert!(err.contains("checkpoint"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// A suite already running: queueing a matrix on top of it would interleave two
+/// queues. The command refuses and says to finish or cancel the first.
+#[test]
+fn queue_matrix_suite_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    app.lock().unwrap().suite_active = true;
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("suite"), "{err}");
+}
+
+/// The plugin gate: the matrix needs the companion-plugin folder to set each
+/// pass's weather — there is no other way to vary conditions.
+#[test]
+fn queue_matrix_suite_refuses_without_a_plugin_folder() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    // No plugin dir configured (the hermetic default).
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a plugin-gate refusal"),
+    };
+    assert!(err.contains("plugin folder"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// The scene gate: a scene that's gone (deleted out from under the request)
+/// can't be matrixed.
+#[test]
+fn queue_matrix_suite_refuses_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    set_plugin_dir(&app);
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "No Such Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a missing-scene refusal"),
+    };
+    assert!(err.contains("not found"), "{err}");
+}
+
+/// The captured-state gate: the matrix teleports to the captured position and
+/// applies the weather alongside it, so a scene with no captured state can't be
+/// matrixed — it would run unvaried and mislabel the run.
+#[test]
+fn queue_matrix_suite_refuses_a_scene_without_a_captured_state() {
+    let app = hermetic_app();
+    add_scene(&app, "No State Scene", vec![]); // no scene_state
+    set_plugin_dir(&app);
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "No State Scene".to_string(),
+        vec!["am_clear".to_string()],
+        2,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a no-captured-state refusal"),
+    };
+    assert!(err.contains("no captured scene state"), "{err}");
+}
+
+/// An empty matrix: no weather conditions or no repetitions means there is
+/// nothing to queue — the command refuses rather than starting a suite that
+/// runs nothing.
+#[test]
+fn queue_matrix_suite_refuses_an_empty_matrix() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    let err = match queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), vec![], 2) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an empty-weather refusal"),
+    };
+    assert!(err.contains("at least one weather"), "{err}");
+    // Zero repetitions is likewise empty.
+    let err = match queue_matrix_suite_inner(
+        &app,
+        "Matrix Scene".to_string(),
+        vec!["am_clear".to_string()],
+        0,
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a zero-repetition refusal"),
+    };
+    assert!(err.contains("at least one weather"), "{err}");
+}
+
+/// The happy path: with a captured state and a plugin folder, the command queues
+/// the scene across weather × repetitions as one tracked matrix suite. The first
+/// pass is popped and arms the checkpoint gate with its weather patched in.
+#[test]
+fn queue_matrix_suite_queues_the_scene_across_conditions() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    let weathers = vec!["am_clear".to_string(), "am_rain".to_string()];
+    queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), weathers, 2).unwrap();
+    let guard = app.lock().unwrap();
+    assert!(guard.suite_active, "the matrix must activate a suite");
+    assert!(
+        guard.suite_is_matrix,
+        "the suite must be marked as a matrix"
+    );
+    assert_eq!(
+        guard.suite_total, 4,
+        "2 weathers × 2 repetitions = 4 passes"
+    );
+    // The first pass is popped and arms the checkpoint gate (the scene has a
+    // captured state and a plugin, so the weather override prepares an apply).
+    assert_eq!(guard.suite_queue.len(), 3, "the first pass has started");
+    assert!(
+        guard.checkpoint_confirm_pending,
+        "the first pass arms the checkpoint gate"
+    );
+    // The stashed apply carries the FIRST weather, frozen so it can't drift.
+    let apply = guard
+        .pending_checkpoint_apply
+        .as_ref()
+        .expect("the first pass stashes the apply plan");
+    assert_eq!(
+        apply.scene_state.weather, "am_clear",
+        "the first pass carries the first weather"
+    );
+    assert!(
+        apply.scene_state.weather_frozen,
+        "the matrix weather is frozen"
+    );
 }

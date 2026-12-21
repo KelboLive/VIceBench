@@ -39,6 +39,7 @@ function makeScene(name: string): SceneRow {
     creator_settings: null,
     layer: null,
     reference: false,
+    waypoint_count: 0,
   };
 }
 

@@ -79,6 +79,7 @@ export const CONFIG: AppConfig = {
   output_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\benchmark-runs',
   scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\scenes',
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',
+  route_pack_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\route-pack',
   loop_scene_to_fill_duration: true,
   mid_recording_idle_trim_s: 0,
   // Mirrors `HudConfig::default()` in hud_config.rs — the demo overlay starts
@@ -180,6 +181,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 0,
     scene_state: {
       x: 1234.5,
       y: -2345.6,
@@ -209,6 +211,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 42,
     scene_state: null,
   },
   {
@@ -223,6 +226,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 0,
     scene_state: {
       x: -812.4,
       y: 3456.7,
@@ -250,6 +254,7 @@ export const SCENES: SceneRow[] = [
     creator_settings: null,
     layer: 'vodka',
     reference: false,
+    waypoint_count: 0,
     scene_state: null,
   },
 ];

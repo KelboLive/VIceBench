@@ -283,6 +283,13 @@ export function PathsCard(props: {
             onInput={v => patch({ reference_scenes_dir: v })}
             onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
           />
+          <PathRow
+            label="Route pack dir"
+            about="Where bundled route files are looked for when installing the route pack."
+            value={draft.route_pack_dir}
+            onInput={v => patch({ route_pack_dir: v })}
+            onBrowse={() => pickFolderInto(v => patch({ route_pack_dir: v }))}
+          />
         </div>
       </div>
     </div>

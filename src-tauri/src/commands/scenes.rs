@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::{
     app::MessageKind,
-    input_macro::{CreatorSettings, Macro, SceneState},
+    input_macro::{CompileOptions, CreatorSettings, DriveOptions, Macro, SceneState, compile},
 };
 
 // ── Scenes ──────────────────────────────────────────────────────────────
@@ -380,6 +380,16 @@ pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> 
             );
             return;
         }
+        // Compile the raw recording into a replayable route: the engine already
+        // trimmed idle gaps, so this pass is idempotent on the timeline; what
+        // it adds is the speed-scale retime (VIrage's walk/fly model). Options
+        // derive from the same config knob the engine uses, so the two trims
+        // always agree.
+        let opts = CompileOptions {
+            max_gap_ms: (a.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
+            speed_scale: 1.0,
+        };
+        let macro_ = compile(&macro_, &opts);
         a.pending_macro = Some(macro_);
         a.apply_selected_template();
         a.notify(
@@ -462,6 +472,94 @@ pub(crate) fn stop_preview_inner(app: &SharedApp) -> Result<AppState, String> {
 #[tauri::command]
 pub fn stop_preview(app: State<'_, SharedApp>) -> Result<AppState, String> {
     stop_preview_inner(&app)
+}
+
+/// Drives the named scene's scouted waypoints in closed loop (Phase 3b): the
+/// companion plugin's `get_position` feedback steers the player along the
+/// route, injecting ordinary throttle/steer input through the same path
+/// playback uses. This is NOT a benchmark run — no telemetry, no `run.json`;
+/// it's a way to traverse a route (the execution half of the autonomous
+/// pipeline, and the user-facing entry point for a scouted path). Resolves the
+/// scene by its stable name identity (the list may have re-sorted since the
+/// snapshot), refuses while a benchmark, replay, drive or suite is already
+/// driving the game, and when the scene has no scouted waypoints or the game
+/// isn't up. `Stop` ends a drive (it shares playback's stop/active flags).
+pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<AppState, String> {
+    mutate(app, |a| {
+        // One driver at a time: a benchmark, replay or another drive is already
+        // injecting input — two drivers would fight over the keys (same busy
+        // gate the preview/start guards use).
+        if a.active_run.is_some() || a.input.is_playing() {
+            a.notify(
+                "A benchmark or replay is already running — let it finish first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        // A suite is equally off-limits even between its scenes: the advance
+        // path's guard is `!is_playing()`, so a drive started here would make
+        // the suite's next scene skip and stall (same reasoning as preview).
+        if a.suite_active {
+            a.notify(
+                "A suite is already running — let it finish or cancel it first.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        // Resolve by the stable name identity and clone what we need, so the
+        // borrow of the scene list ends before the notify calls below (the
+        // closure holds `&mut App`).
+        let found = a
+            .scenes
+            .iter()
+            .find(|(_, m)| m.name == scene_name)
+            .map(|(_, m)| (m.waypoints.clone(), m.name.clone()));
+        let Some((waypoints, name)) = found else {
+            a.notify(
+                format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
+                MessageKind::Warn,
+            );
+            return;
+        };
+        if waypoints.is_empty() {
+            a.notify(
+                format!(
+                    "Scene \"{name}\" has no scouted waypoints — record it in scout mode (or install a route pack) before driving it."
+                ),
+                MessageKind::Warn,
+            );
+            return;
+        }
+        if !a.monitor.is_attached() {
+            a.notify(
+                "Launch 'coming soon' first — Drive steers the route into it.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        // `drive` spawns the driver thread and returns; it needs the plugin's
+        // get_position feedback, which `Engine::drive` reports as an error when
+        // no plugin folder is configured — that message is already actionable,
+        // so it surfaces through the notify below. `drive` takes ownership of the
+        // waypoints, so capture the count for the toast before the move.
+        let count = waypoints.len();
+        if let Err(e) = a.input.drive(waypoints, DriveOptions::default()) {
+            a.notify(
+                format!("Could not start the route drive: {e:#}"),
+                MessageKind::Error,
+            );
+            return;
+        }
+        a.notify(
+            format!("Driving \"{name}\" along its {count} waypoints — Stop ends the drive."),
+            MessageKind::Info,
+        );
+    })
+}
+
+#[tauri::command]
+pub fn drive_scene(app: State<'_, SharedApp>, scene_name: String) -> Result<AppState, String> {
+    drive_scene_inner(&app, scene_name)
 }
 
 pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String> {

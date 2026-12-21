@@ -23,6 +23,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     resolveVehicleName: vi.fn(),
     resolveWeaponName: vi.fn(),
     updateSceneState: vi.fn(),
+    driveScene: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -44,6 +45,7 @@ function makeScene(overrides?: Partial<SceneRow>): SceneRow {
     creator_settings: null,
     layer: null,
     reference: false,
+    waypoint_count: 0,
     ...overrides,
   };
 }
@@ -117,12 +119,14 @@ beforeEach(() => {
   apiMock.resolveVehicleName.mockReset();
   apiMock.resolveWeaponName.mockReset();
   apiMock.updateSceneState.mockReset();
+  apiMock.driveScene.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
   apiMock.renameScene.mockResolvedValue(makeAppState());
   apiMock.resolveVehicleName.mockResolvedValue('10887769197653048297');
   apiMock.resolveWeaponName.mockResolvedValue('1668290678');
   apiMock.updateSceneState.mockResolvedValue(makeAppState());
+  apiMock.driveScene.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -180,6 +184,32 @@ describe('Scenes layer pill', () => {
   });
 });
 
+describe('Scenes route drive', () => {
+  it('offers a Drive route button for a scouted scene', async () => {
+    // The button is gated on `waypoint_count > 0` — a scout route has one.
+    await renderScenes({ scenes: [makeScene({ waypoint_count: 42 })] });
+    expect(screen.getByRole('button', { name: 'Drive route' })).toBeInTheDocument();
+  });
+
+  it('hides the Drive route button when the scene has no waypoints', async () => {
+    // A scene recorded the ordinary way carries no waypoints, so there's no
+    // route to drive — the button is absent (the default `waypoint_count: 0`).
+    await renderScenes({ scenes: [makeScene({ waypoint_count: 0 })] });
+    expect(screen.queryByRole('button', { name: 'Drive route' })).toBeNull();
+  });
+
+  it('Drive route calls driveScene with the scene name', async () => {
+    // The command resolves the scene by its stable name identity (the list may
+    // have re-sorted since the snapshot), so the click passes the name, not the
+    // index.
+    await renderScenes({ scenes: [makeScene({ name: 'Harbor Loop', waypoint_count: 7 })] });
+    fireEvent.click(screen.getByRole('button', { name: 'Drive route' }));
+    await flush();
+    expect(apiMock.driveScene).toHaveBeenCalledTimes(1);
+    expect(apiMock.driveScene).toHaveBeenCalledWith('Harbor Loop');
+  });
+});
+
 describe('Scenes setup affordance', () => {
   it('offers a jump to App settings when the scene layer is not set up', async () => {
     await renderScenes({
@@ -230,6 +260,7 @@ const pendingScene = {
   requires_mods: [],
   starting_checkpoint: '',
   scene_state: null,
+  waypoint_count: 0,
 };
 
 describe('Scenes pending editor surfacing', () => {
@@ -289,6 +320,7 @@ describe('Scenes bundled save & capture', () => {
     requires_mods: ['Kerosene'],
     starting_checkpoint: 'Highway bookmark',
     scene_state: null,
+    waypoint_count: 0,
   };
 
   it('Save Scene carries the card drafts into one saveScene call', async () => {
@@ -380,6 +412,7 @@ describe('Scenes name pickers', () => {
     requires_mods: [],
     starting_checkpoint: '',
     scene_state: sceneState,
+    waypoint_count: 0,
   };
 
   it('resolves a typed vehicle name and stamps vehicle_name without storing the key', async () => {

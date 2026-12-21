@@ -107,6 +107,10 @@ interface DemoState {
    * `App::ab_suite_test_id`): "Run N×" queues the session's repetitions of
    * its pinned scene, and the completion line is the session's verdict. */
   abSuiteTestId: string | null;
+  /** True when the active suite is a run matrix (mirror of
+   * `App::suite_is_matrix`): the completion line reads "Run matrix complete"
+   * rather than the reference-suite line. */
+  suiteIsMatrix: boolean;
   /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
   recordingActive: boolean;
   recordingStartedAt: number;
@@ -146,6 +150,7 @@ export const demo: DemoState = {
   suiteQueue: [],
   suiteTotal: TEMPLATES.length,
   abSuiteTestId: null,
+  suiteIsMatrix: false,
   recordingActive: false,
   recordingStartedAt: 0,
   pending: null,
@@ -286,11 +291,15 @@ export function advanceSuite(): void {
     // reference-suite line: compute it from the runs tagged with the session
     // and notify its summary. When the verdict isn't ready yet (deltas still
     // InsufficientData), say what's missing instead of pretending a call
-    // exists.
+    // exists. A run matrix ends with its own completion line.
     const testId = demo.abSuiteTestId;
+    const wasMatrix = demo.suiteIsMatrix;
     demo.abSuiteTestId = null;
+    demo.suiteIsMatrix = false;
     if (testId !== null) {
       notifyAbSuiteVerdict(testId);
+    } else if (wasMatrix) {
+      notify('Run matrix complete — every pass recorded in History.', 'Info');
     } else {
       notify('Reference suite complete — all reference scenes recorded in History.', 'Info');
     }

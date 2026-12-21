@@ -316,6 +316,87 @@ pub fn queue_reference_suite(app: State<'_, SharedApp>) -> Result<AppState, Stri
     queue_reference_suite_inner(&app)
 }
 
+/// Queues a run matrix — one scene replayed across a set of weather
+/// conditions and repetitions (VIrage-style passes) — as one tracked suite.
+/// Each pass applies its weather (frozen) through the checkpoint path before
+/// it starts, so one click yields a full benchmark matrix of varied
+/// conditions, recorded in History under the scene's name.
+///
+/// Gated at QUEUE time like `queue_reference_suite_inner`: a matrix queued
+/// mid-run or mid-preview would have its first pass start on top of whatever
+/// is already injecting input. Unlike the reference suite there is no file
+/// copy here (the matrix only queues in-memory entries), so the busy check
+/// and the queueing share a single lock hold and no re-check phase is needed.
+///
+/// The matrix needs the companion plugin folder AND a captured scene state to
+/// apply each pass's weather — the checkpoint path teleports to the captured
+/// position, and `set_weather` rides along with it. Without either the passes
+/// would run unvaried and mislabel the run, so both are refused HERE rather
+/// than skipped per-pass at advance time (the advance path still skips a
+/// pass whose scene was deleted mid-suite).
+pub(crate) fn queue_matrix_suite_inner(
+    app: &SharedApp,
+    scene_name: String,
+    weathers: Vec<String>,
+    repetitions: usize,
+) -> Result<AppState, String> {
+    let mut guard = crate::commands::lock_app(app);
+    if guard.active_run.is_some() || guard.input.is_playing() {
+        return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        return Err(
+            "A checkpoint scene is still being set up - give it a moment, then try the matrix again."
+                .to_string(),
+        );
+    }
+    if guard.suite_active {
+        return Err(
+            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
+        );
+    }
+    if guard.config.vicehook_plugin_dir.is_none() {
+        return Err(
+            "A run matrix needs the companion plugin folder configured — set it in Settings first."
+                .to_string(),
+        );
+    }
+    let scene_found = guard.scenes.iter().any(|(_, m)| m.name == scene_name);
+    if !scene_found {
+        return Err(format!(
+            "Scene \"{scene_name}\" not found — record it first."
+        ));
+    }
+    let has_state = guard
+        .scenes
+        .iter()
+        .find(|(_, m)| m.name == scene_name)
+        .is_some_and(|(_, m)| m.scene_state.is_some());
+    if !has_state {
+        return Err(format!(
+            "Scene \"{scene_name}\" has no captured scene state — re-record it with a starting checkpoint so each matrix pass can set its weather."
+        ));
+    }
+    let entries = crate::run_matrix::generate_matrix(&scene_name, &weathers, repetitions);
+    if entries.is_empty() {
+        return Err(
+            "A run matrix needs at least one weather condition and one repetition.".to_string(),
+        );
+    }
+    guard.queue_matrix_suite(entries);
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn queue_matrix_suite(
+    app: State<'_, SharedApp>,
+    scene_name: String,
+    weathers: Vec<String>,
+    repetitions: usize,
+) -> Result<AppState, String> {
+    queue_matrix_suite_inner(&app, scene_name, weathers, repetitions)
+}
+
 pub(crate) fn cancel_suite_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
         a.cancel_suite();

@@ -322,6 +322,7 @@ const sceneRowShape: SceneRow = {
   creator_settings: creatorSettingsShape,
   layer: null,
   reference: false,
+  waypoint_count: 0,
 };
 
 const templateRowShape: TemplateRow = {
@@ -401,6 +402,7 @@ const appConfigShape: AppConfig = {
   output_dir: '',
   scenes_dir: '',
   reference_scenes_dir: '',
+  route_pack_dir: '',
   loop_scene_to_fill_duration: false,
   mid_recording_idle_trim_s: 0,
   hud: hudConfigShape,
@@ -443,6 +445,7 @@ const pendingSummaryShape: PendingSummary = {
   requires_mods: [],
   starting_checkpoint: '',
   scene_state: sceneStateShape,
+  waypoint_count: 0,
 };
 
 const toastShape: Toast = { text: '', kind: 'Info' };

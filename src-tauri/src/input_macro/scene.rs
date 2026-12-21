@@ -192,6 +192,25 @@ impl CreatorSettings {
     }
 }
 
+/// A world-space position sampled during a scout recording: where the player
+/// actually was, and when. Purely metadata on the pure-input path — the replay
+/// uses the timed [`Macro::events`], never these — so they feed the route's
+/// shape (fingerprint, map visualization) and let a future closed-loop drive
+/// (Phase 3b) steer along the same path. Coarse on purpose: positions come from
+/// the companion plugin's ~4 Hz file protocol, so these mark the route's shape,
+/// not a high-resolution track.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Waypoint {
+    /// Milliseconds from the start of the recording at which this position was
+    /// sampled. `0` for a generator-authored path, which has no recording time.
+    pub t_ms: u64,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// Player heading in radians, matching [`SceneState::heading`].
+    pub heading: f32,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Macro {
@@ -256,6 +275,13 @@ pub struct Macro {
     /// `content_hash` (it's metadata about intent, not about the input).
     #[serde(default, skip_serializing_if = "is_false")]
     pub reference: bool,
+    /// World-space positions sampled during a scout recording (see [`Waypoint`]).
+    /// Empty for every scene recorded the ordinary way; scout mode fills these as
+    /// metadata about the route's shape. They don't change [`Self::content_hash`]
+    /// (which hashes only the timed events) — same rule as [`Self::scene_state`]:
+    /// they describe the route, not the input that gets replayed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waypoints: Vec<Waypoint>,
     /// Memoizes [`Self::content_hash`] — `commands.rs`'s `snapshot()` calls
     /// it for every scene on every single command dispatch (A/B fairness and
     /// the Compare view read it), so recomputing the blake3 hash of the
@@ -465,7 +491,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, sanitize_filename,
+        CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, Waypoint, sanitize_filename,
     };
     use crate::run_record::{RegistryKind, RegistrySource};
     use crate::runner::LayerId;
@@ -625,6 +651,79 @@ mod tests {
                 .vehicle_model_key,
             None
         );
+    }
+
+    /// Scout waypoints must survive a serde round-trip intact, and a scene saved
+    /// before the field existed (no `waypoints` key at all) must still load with
+    /// it empty — the struct-level `#[serde(default)]` is what makes that safe.
+    #[test]
+    fn waypoints_round_trip_and_default_empty_for_old_scenes() {
+        let scene = Macro {
+            name: "Scout Route".to_string(),
+            waypoints: vec![
+                Waypoint {
+                    t_ms: 0,
+                    x: 100.5,
+                    y: -200.25,
+                    z: 30.0,
+                    heading: 2.5,
+                },
+                Waypoint {
+                    t_ms: 250,
+                    x: 101.0,
+                    y: -201.0,
+                    z: 30.0,
+                    heading: 1.6,
+                },
+            ],
+            ..Macro::default()
+        };
+
+        let json = serde_json::to_string(&scene).unwrap();
+        let back: Macro = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.waypoints.len(), 2);
+        assert_eq!(back.waypoints[1].t_ms, 250);
+        assert_eq!(back.waypoints[0].x, 100.5);
+        assert_eq!(back.waypoints[0].heading, 2.5);
+
+        // An old scene file with no `waypoints` key loads with it empty.
+        let old = r#"{"name":"Legacy","created_at":"","duration_ms":0,"events":[]}"#;
+        let legacy: Macro = serde_json::from_str(old).unwrap();
+        assert!(legacy.waypoints.is_empty());
+
+        // An empty waypoint list is omitted from the JSON (skip_serializing_if),
+        // so ordinary scenes don't grow a `"waypoints": []` field.
+        let plain = serde_json::to_string(&Macro::default()).unwrap();
+        assert!(!plain.contains("waypoints"));
+    }
+
+    /// Waypoints describe the route's shape, not the input that gets replayed, so
+    /// they must NOT change `content_hash` — same rule as `scene_state`. Two
+    /// scenes with identical events but different waypoints hash identically.
+    #[test]
+    fn waypoints_do_not_change_content_hash() {
+        let events = vec![TimedEvent {
+            t_ms: 100,
+            kind: MacroEventKind::KeyDown("W".to_string()),
+        }];
+        let without = Macro {
+            name: "Route".to_string(),
+            events: events.clone(),
+            ..Macro::default()
+        };
+        let with = Macro {
+            name: "Route".to_string(),
+            events,
+            waypoints: vec![Waypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                heading: 0.0,
+            }],
+            ..Macro::default()
+        };
+        assert_eq!(without.content_hash(), with.content_hash());
     }
 
     /// `Macro::save` must land the `.vmacro.json` via temp-then-rename: a
