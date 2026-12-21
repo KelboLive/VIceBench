@@ -108,11 +108,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* HUD window is typically transparent / overlay */
-#hud-root {
-  background: transparent;
-}
-
 /* ---------- app layout (ported from the mockup's body/main rules) ----------
    The mockup makes <body> a flex column with <main> scrolling; React renders
    into #root, so #root takes that role. `.view` show/hide is intentionally
@@ -1575,7 +1570,6 @@ input[type="number"] {
   .scene-item .spacer { display: none; }
 }
 
-/* ---------- reduced motion: kill looping pulses and transitions ---------- */
 /* ---------- spacing utilities ----------
    The small, recurring one-off layout tweaks (a heading with no top margin
    next to a pill, a paragraph nudged down from the card header above it)

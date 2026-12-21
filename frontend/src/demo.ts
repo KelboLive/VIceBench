@@ -5,7 +5,7 @@
  * Enable it with `?demo=1` in the URL (the gate lives in `main.tsx`):
  * `installDemo()` replaces `window.__TAURI_INTERNALS__` with a mock that
  * answers every command from coherent synthetic data, and pumps a
- * `telemetry` event every 150 ms so the frame graph animates on its own.
+ * `telemetry` event every 100 ms so the frame graph animates on its own.
  * Mutation commands actually mutate the sim — the checkpoint gate, the
  * reference-suite queue, recording → pending macro, onboarding — so every
  * tab and panel is explorable, not just screenshot-able.
