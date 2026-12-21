@@ -110,7 +110,13 @@ function Shell() {
           tab content down with it. */}
       <ErrorBoundary>
         <Topbar />
-        <OnboardingBanner />
+        {/* While the first-run SetupHint is up (settings.ini not yet detected),
+            the banner is suppressed: both point at the same App-settings folder
+            step, and showing both stacks two competing CTAs on one job. Once the
+            folder is detected the hint hands off and the banner takes over.
+            `ready` gates it so the banner doesn't flash during bootstrap, when
+            `detected` is still false for lack of a snapshot. */}
+        {!(ready && !detected) && <OnboardingBanner />}
       </ErrorBoundary>
       {ready && !detected && (
         <SetupHint

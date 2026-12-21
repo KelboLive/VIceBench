@@ -467,7 +467,9 @@ export function Scenes() {
       </div>
 
       {state.scenes.length === 0 ? (
-        <EmptyNote>No scenes yet — record one above.</EmptyNote>
+        <EmptyNote>
+          No scenes yet — record one above, or import/install one from the bar above.
+        </EmptyNote>
       ) : (
         state.scenes.map((scene, i) => {
           // The resolved layer this scene runs on (what Start pins to) and its

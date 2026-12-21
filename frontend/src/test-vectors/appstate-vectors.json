@@ -357,16 +357,22 @@
           "steps": [
             {
               "done": true,
+              "focus": {
+                "card": "paths",
+                "row": "vodka"
+              },
               "label": "Point VIceBench at your VODKA folder",
               "tab": "app"
             },
             {
               "done": true,
+              "focus": null,
               "label": "Record or install a scene",
               "tab": "scenes"
             },
             {
               "done": false,
+              "focus": null,
               "label": "Run a benchmark",
               "tab": "dashboard"
             }
@@ -1068,16 +1074,22 @@
           "steps": [
             {
               "done": true,
+              "focus": {
+                "card": "paths",
+                "row": "vodka"
+              },
               "label": "Point VIceBench at your VODKA folder",
               "tab": "app"
             },
             {
               "done": true,
+              "focus": null,
               "label": "Record or install a scene",
               "tab": "scenes"
             },
             {
               "done": false,
+              "focus": null,
               "label": "Run a benchmark",
               "tab": "dashboard"
             }

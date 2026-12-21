@@ -732,7 +732,7 @@ mod tests {
         AutoApply, GraphicsConfig, OnboardingState, PendingSummary, RecordingStatus, RunStatus,
         SuiteStatus, Telemetry, Toast,
     };
-    use crate::app::{CreatorRunPhase, MessageKind, OnboardingStep};
+    use crate::app::{CreatorRunPhase, MessageKind, OnboardingStep, StepFocus};
     use crate::input_macro::SceneState;
     use crate::metrics::{Hitch, Snapshot};
 
@@ -801,6 +801,10 @@ mod tests {
                     label: "First step".to_string(),
                     done: false,
                     tab: "dashboard",
+                    focus: Some(StepFocus {
+                        card: "plugins",
+                        row: None,
+                    }),
                 }],
                 next_tab: Some("dashboard".to_string()),
             }),

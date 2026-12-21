@@ -1,5 +1,6 @@
 import { api } from '../lib/api';
 import { useStore, type TabId } from '../state';
+import { layerRow } from '../lib/focus';
 
 // The tab ids the shell can actually render. The backend hands step/next tabs
 // over as plain strings; if one ever arrives outside this set, casting it
@@ -11,20 +12,41 @@ function asTabId(tab: string): TabId | null {
 }
 
 /**
+ * Where a step click lands: a deep-link into an App-settings card when the
+ * step carries `focus` (the backend's `StepFocus`), else the plain tab jump.
+ * The backend sends the layer id as the row; `layerRow` maps it to the Paths
+ * card's folder row (built-ins get their dedicated rows, runtime layers a
+ * stable `layer:<id>` row).
+ */
+function stepDestination(
+  step: { tab: string; focus: { card: string; row: string | null } | null },
+): { card: string; row?: string | null } | { tab: TabId } | null {
+  if (step.focus) return { card: step.focus.card, row: step.focus.row ? layerRow(step.focus.row) : null };
+  const tab = asTabId(step.tab);
+  return tab ? { tab } : null;
+}
+
+/**
  * The "getting started" strip. Steps come from the backend (`OnboardingState`)
  * in the order the user meets them — confirm the game folder was found, point at
  * the layer, install the plugins, get a scene, run a benchmark — so the count is
- * whatever the backend sends. Clicking a step (or "Next step") jumps to its tab,
- * and ✕ dismisses for good.
+ * whatever the backend sends. Clicking a step (or "Next step") jumps to where
+ * its work lives — an App-settings card when the step deep-links there, else
+ * its tab — and ✕ dismisses for good.
  */
 export function OnboardingBanner() {
-  const { live, setTab, applyState, pushToast } = useStore();
+  const { live, setTab, focusAppSettings, applyState, pushToast } = useStore();
   const onboarding = live?.onboarding;
   if (!onboarding) return null;
 
   const { steps, next_tab } = onboarding;
   // Only offer "Next step" when it points at a tab we can render.
   const nextTab = next_tab ? asTabId(next_tab) : null;
+  // The first unfinished step's destination — "Next step" deep-links the same
+  // way a click on that step does, so the button never lands somewhere the
+  // step itself wouldn't.
+  const nextStep = steps.find(s => !s.done);
+  const nextDest = nextStep ? stepDestination(nextStep) : null;
   // Progress readout — the dots show WHICH steps are done, this shows how
   // many remain, so the strip reads as a checklist at a glance.
   const doneCount = steps.filter(s => s.done).length;
@@ -41,10 +63,11 @@ export function OnboardingBanner() {
           className="btn small ghost"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: step.done ? 0.6 : 1 }}
           onClick={() => {
-            if (!step.done) {
-              const t = asTabId(step.tab);
-              if (t) setTab(t);
-            }
+            if (step.done) return;
+            const dest = stepDestination(step);
+            if (!dest) return;
+            if ('card' in dest) focusAppSettings(dest.card, dest.row);
+            else setTab(dest.tab);
           }}
         >
           <span className={`dot sm${step.done ? '' : ' hollow'}`} />
@@ -69,8 +92,15 @@ export function OnboardingBanner() {
       >
         ✕
       </button>
-      {nextTab && (
-        <button type="button" className="btn small" onClick={() => setTab(nextTab)}>
+      {nextTab && nextDest && (
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => {
+            if ('card' in nextDest) focusAppSettings(nextDest.card, nextDest.row);
+            else setTab(nextDest.tab);
+          }}
+        >
           Next step
         </button>
       )}

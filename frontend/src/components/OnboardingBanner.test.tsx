@@ -14,12 +14,12 @@ import { OnboardingBanner } from './OnboardingBanner';
 
 const ONBOARDING: OnboardingState = {
   steps: [
-    { label: 'Point at the folder', done: true, tab: 'app' },
-    { label: 'Get a scene', done: false, tab: 'scenes' },
-    { label: 'Run a benchmark', done: false, tab: 'dashboard' },
-    { label: 'Compare options', done: false, tab: 'ab' },
+    { label: 'Point at the folder', done: true, tab: 'app', focus: { card: 'paths', row: 'vodka' } },
+    { label: 'Install the plugins', done: false, tab: 'app', focus: { card: 'plugins', row: null } },
+    { label: 'Get a scene', done: false, tab: 'scenes', focus: null },
+    { label: 'Run a benchmark', done: false, tab: 'dashboard', focus: null },
   ],
-  next_tab: 'scenes',
+  next_tab: 'app',
 };
 
 const { dismissOnboarding, storeMock } = vi.hoisted(() => {
@@ -29,6 +29,7 @@ const { dismissOnboarding, storeMock } = vi.hoisted(() => {
     storeMock: {
       live: null as unknown,
       setTab: vi.fn(),
+      focusAppSettings: vi.fn(),
       applyState:
         vi.fn((s: AppState) => {
           storeMock.live = s;
@@ -61,9 +62,9 @@ describe('OnboardingBanner', () => {
     expect(screen.getByText('Getting started')).toBeTruthy();
     expect(screen.getByText('1 of 4 done')).toBeTruthy();
     expect(screen.getByText('Point at the folder')).toBeTruthy();
+    expect(screen.getByText('Install the plugins')).toBeTruthy();
     expect(screen.getByText('Get a scene')).toBeTruthy();
     expect(screen.getByText('Run a benchmark')).toBeTruthy();
-    expect(screen.getByText('Compare options')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next step' })).toBeTruthy();
   });
 
@@ -77,6 +78,11 @@ describe('OnboardingBanner', () => {
   });
 
   it('"Next step" jumps to the next tab', () => {
+    storeMock.live = makeState({
+      ...ONBOARDING,
+      steps: ONBOARDING.steps.map((s, i) => ({ ...s, done: i < 2 })),
+      next_tab: 'scenes',
+    });
     render(<OnboardingBanner />);
     fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
     expect(storeMock.setTab).toHaveBeenCalledWith('scenes');
@@ -86,14 +92,32 @@ describe('OnboardingBanner', () => {
     expect(storeMock.applyState).not.toHaveBeenCalled();
   });
 
-  it('clicking an undone step jumps to its tab; a done step is inert', () => {
+  it('"Next step" deep-links when the next step carries a focus', () => {
+    // The first undone step ("Install the plugins") deep-links to the plugins
+    // card — the button must land where the step itself would.
+    render(<OnboardingBanner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    expect(storeMock.focusAppSettings).toHaveBeenCalledWith('plugins', null);
+    expect(storeMock.setTab).not.toHaveBeenCalled();
+  });
+
+  it('clicking an undone step deep-links to its focus card; a done step is inert', () => {
+    render(<OnboardingBanner />);
+    // "Install the plugins" is undone → deep-links to the plugins card.
+    fireEvent.click(screen.getByRole('button', { name: /Install the plugins/ }));
+    expect(storeMock.focusAppSettings).toHaveBeenCalledWith('plugins', null);
+    // "Point at the folder" is done → clicking it does nothing.
+    fireEvent.click(screen.getByRole('button', { name: /Point at the folder/ }));
+    expect(storeMock.focusAppSettings).toHaveBeenCalledTimes(1);
+    expect(storeMock.setTab).toHaveBeenCalledTimes(0);
+  });
+
+  it('clicking an undone step jumps to its tab when it has no focus', () => {
     render(<OnboardingBanner />);
     // "Get a scene" is undone → jumps to its tab.
     fireEvent.click(screen.getByRole('button', { name: /Get a scene/ }));
     expect(storeMock.setTab).toHaveBeenCalledWith('scenes');
-    // "Point at the folder" is done → clicking it does nothing.
-    fireEvent.click(screen.getByRole('button', { name: /Point at the folder/ }));
-    expect(storeMock.setTab).toHaveBeenCalledTimes(1);
+    expect(storeMock.focusAppSettings).not.toHaveBeenCalled();
   });
 
   it('the ✕ button dismisses via the backend and clears the banner', async () => {

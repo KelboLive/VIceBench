@@ -418,3 +418,28 @@ export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): Re
     </div>
   );
 }
+
+/**
+ * The getting-started re-open card: the banner's ✕ hides it for good, so this
+ * is the way back — a small card offering to bring the checklist back. Only
+ * rendered while the banner is dismissed, so it never competes with the banner
+ * itself.
+ */
+export function GettingStartedCard(props: { busy: boolean; onReopen: () => void }): ReactElement {
+  return (
+    <div className="card">
+      <div className="row">
+        <h3 style={{ margin: 0 }}>Getting started</h3>
+        <span className="spacer" />
+        <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onReopen}>
+          Show the checklist
+        </button>
+      </div>
+      <p className="desc" style={{ marginTop: 6 }}>
+        You dismissed the getting-started banner. Bring it back to retrace the setup steps —
+        find the game folder, point VIceBench at it, install the plugins, record a scene, run
+        the first benchmark.
+      </p>
+    </div>
+  );
+}

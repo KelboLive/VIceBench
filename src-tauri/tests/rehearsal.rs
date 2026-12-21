@@ -192,6 +192,7 @@ fn rehearsal_app(
         settings_pending: settings_values,
         settings_path,
         game_scan: None,
+        onboarding_reopened: false,
         message: None,
         config,
     }

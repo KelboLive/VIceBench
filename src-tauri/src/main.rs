@@ -38,6 +38,7 @@ fn main() {
             commands::get_state,
             commands::refresh_hardware,
             commands::dismiss_onboarding,
+            commands::reopen_onboarding,
             commands::list_adapters,
             commands::select_scene,
             commands::delete_scene,

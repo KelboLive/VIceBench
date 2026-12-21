@@ -327,6 +327,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // here it only lives for the session).
       demo.onboardingDismissed = true;
       return buildState();
+    case 'reopen_onboarding':
+      // The re-open affordance — undo the dismissal so the banner comes
+      // back (the real backend persists it and suppresses the auto-dismiss
+      // tick; here it only lives for the session).
+      demo.onboardingDismissed = false;
+      return buildState();
 
     // ── Scenes: selection, rename, delete, templates ───────────────────
     case 'select_scene': {

@@ -29,6 +29,19 @@ pub fn dismiss_onboarding(app: State<'_, SharedApp>) -> Result<AppState, String>
     dismiss_onboarding_inner(&app)
 }
 
+/// The re-open affordance: undo a dismissal so the getting-started banner
+/// comes back (mirrors [`dismiss_onboarding`], see `App::reopen_onboarding`).
+pub(crate) fn reopen_onboarding_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
+        a.reopen_onboarding();
+    })
+}
+
+#[tauri::command]
+pub fn reopen_onboarding(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    reopen_onboarding_inner(&app)
+}
+
 /// Copies any bundled reference scenes (see `reference-scenes/README.md`)
 /// into the user's own scenes folder, alongside whatever the user has
 /// already recorded — the two are meant to coexist, not replace one
