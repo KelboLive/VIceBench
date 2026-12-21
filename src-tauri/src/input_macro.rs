@@ -18,17 +18,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use rdev::{Event, EventType};
 
 mod codec;
 mod compiler;
+mod drive;
 mod playback;
 mod sampler;
 mod scene;
 mod timeline;
 
 pub(crate) use compiler::{CompileOptions, compile};
+pub(crate) use drive::drive_loop;
+pub use drive::{DriveOptions, DriveStatus};
 pub(crate) use sampler::PositionSampler;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
@@ -178,6 +181,11 @@ pub struct Engine {
     /// samples. Owned here; the plugin dir is pushed in via
     /// [`Self::set_scout_plugin_dir`].
     sampler: PositionSampler,
+    /// Plugin dir for closed-loop route drives (Phase 3b), pushed in via
+    /// [`Self::set_scout_plugin_dir`] alongside the sampler's. `None` means
+    /// [`Self::drive`] has no position feedback to steer by and refuses to
+    /// start.
+    drive_plugin_dir: Arc<Mutex<Option<PathBuf>>>,
 }
 
 impl Engine {
@@ -291,15 +299,22 @@ impl Engine {
             hud_toggles,
             mid_idle_trim_ms,
             sampler,
+            drive_plugin_dir: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Sets the plugin dir the scout position sampler polls during recordings.
-    /// `None` disables waypoint sampling — recordings still work, they just
-    /// carry no waypoints. Called at startup (from the loaded config) and
-    /// whenever the plugin dir changes (plugin install).
+    /// Sets the plugin dir the scout position sampler polls during recordings
+    /// and the closed-loop route drive ([`Self::drive`]) steers by. `None`
+    /// disables both — recordings still work (they just carry no waypoints),
+    /// and drives refuse to start (they have no position feedback). Called at
+    /// startup (from the loaded config) and whenever the plugin dir changes
+    /// (plugin install).
     pub fn set_scout_plugin_dir(&self, dir: Option<PathBuf>) {
-        self.sampler.set_plugin_dir(dir);
+        self.sampler.set_plugin_dir(dir.clone());
+        *self
+            .drive_plugin_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = dir;
     }
 
     /// Sets the mid-recording idle-gap threshold, in milliseconds — `0`
@@ -693,6 +708,105 @@ impl Engine {
                 // forever.
                 self.playback_active.store(false, Ordering::Relaxed);
                 Err(e).context("failed to spawn the input player thread")
+            }
+        }
+    }
+
+    /// Drives the game along a waypoint route in closed loop (Phase 3b):
+    /// polls the companion plugin's `get_position` at a control rate and
+    /// injects throttle/steer input through the same `SendInput` path
+    /// [`Self::play`] uses, steering toward each waypoint until the route is
+    /// traversed. Shares the playback stop/active/generation flags, so
+    /// [`Self::is_playing`] covers drives and [`Self::stop_playback`] ends
+    /// them.
+    ///
+    /// Returns `Err` if no plugin dir is set (a drive needs position feedback
+    /// to steer by) or the drive thread can't be spawned; on the spawn-
+    /// failure path `playback_active` is reset before returning, same as
+    /// [`Self::play`]. A drive that ends short of the route (timeout, plugin
+    /// silence) surfaces through [`Self::playback_error`], like a playback's
+    /// injection failures do.
+    pub fn drive(&self, waypoints: Vec<Waypoint>, options: DriveOptions) -> Result<()> {
+        let dir = self
+            .drive_plugin_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(dir) = dir else {
+            return Err(anyhow!(
+                "no ViceHook plugin folder configured — closed-loop drives need the plugin's get_position feedback to steer by"
+            ));
+        };
+        // Same generation-first ordering as `play()`: any previous driver
+        // thread still winding down sees itself superseded on its next check
+        // and stands down without touching shared state.
+        let my_gen = self.playback_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        self.playback_stop.store(false, Ordering::Relaxed);
+        self.playback_active.store(true, Ordering::Relaxed);
+        let stop = self.playback_stop.clone();
+        let active = self.playback_active.clone();
+        let gen_shared = self.playback_gen.clone();
+        let playback_error_cb = self.playback_error.clone();
+        // Clear any error from a previous playback/drive so this run starts
+        // clean.
+        *self
+            .playback_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+
+        match std::thread::Builder::new()
+            .name("vicebench-route-driver".into())
+            .spawn(move || {
+                let outcome = drive_loop(
+                    &waypoints,
+                    &options,
+                    &stop,
+                    my_gen,
+                    &gen_shared,
+                    &active,
+                    || crate::vicehook_plugin::get_position(&dir),
+                    |event_type| {
+                        if let Err(e) = rdev::simulate(&event_type) {
+                            // First-only rule, same as playback's injection
+                            // failure: a systemic problem fails every event,
+                            // so one message is enough.
+                            let mut slot =
+                                playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
+                            if slot.is_none() {
+                                *slot = Some(format!(
+                                    "Drive injection failed: {e:?} — the route drive is running but its inputs aren't reaching the game. On Windows this usually means ViceBench needs to run as Administrator, or the game is blocking synthetic input."
+                                ));
+                            }
+                        }
+                    },
+                );
+                // Surface a short-of-route finish through the same error slot
+                // playback uses, so a drive that timed out or lost plugin
+                // feedback doesn't look like a clean run. `Stopped` is a
+                // deliberate press and `Superseded` is the newer driver's
+                // business — neither is an error.
+                let message = match outcome.status {
+                    DriveStatus::Completed | DriveStatus::Stopped | DriveStatus::Superseded => None,
+                    DriveStatus::TimedOut => Some(format!(
+                        "Route drive timed out — reached {} of {} waypoints.",
+                        outcome.reached, outcome.total
+                    )),
+                    DriveStatus::Failed(reason) => Some(format!(
+                        "Route drive failed after {} of {} waypoints: {reason}",
+                        outcome.reached, outcome.total
+                    )),
+                };
+                if let Some(message) = message {
+                    let mut slot = playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
+                    if slot.is_none() {
+                        *slot = Some(message);
+                    }
+                }
+            }) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                self.playback_active.store(false, Ordering::Relaxed);
+                Err(e).context("failed to spawn the route driver thread")
             }
         }
     }
