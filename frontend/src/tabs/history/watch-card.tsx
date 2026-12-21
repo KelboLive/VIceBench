@@ -98,6 +98,14 @@ export function WatchCard({
                           <Pill tone={driftCallTone(verdict)} title={verdict.summary}>
                             {driftCallLabel(verdict.call)}
                           </Pill>
+                          {verdict.excluded_contaminated > 0 && (
+                            <div className="meta-fine" style={{ marginTop: 4 }}>
+                              <span className="muted">
+                                {verdict.excluded_contaminated} contaminated run(s) excluded
+                                from the comparison
+                              </span>
+                            </div>
+                          )}
                           {(verdict.call === 'WithinNoise' || verdict.call === 'LikelyReal') && (
                             <div className="meta-fine" style={{ marginTop: 4 }}>
                               {verdict.baseline_avg_fps.toFixed(1)} →{' '}

@@ -20,6 +20,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     setBaseline: vi.fn(),
     deleteBaseline: vi.fn(),
     deleteRun: vi.fn(),
+    getRunDetail: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -259,6 +260,53 @@ describe('History — regression watch', () => {
   it('the card is absent when no watch is pinned', async () => {
     await renderHistory({ history: [runRecord()] });
     expect(screen.queryByRole('heading', { name: 'Regression watch' })).toBeNull();
+  });
+});
+
+describe('History — contamination surfacing', () => {
+  it('a contaminated run carries a warning pill in the table', async () => {
+    await renderHistory({ history: [runRecord({ contaminated: true })] });
+
+    const pill = screen.getByText('Contaminated');
+    // The pill explains what contamination means for comparisons.
+    expect(pill.getAttribute('title')).toContain('excluded from A/B');
+  });
+
+  it('a clean run carries no contamination pill', async () => {
+    await renderHistory({ history: [runRecord()] });
+    expect(screen.queryByText('Contaminated')).toBeNull();
+  });
+
+  it('the watch card surfaces the contaminated-run exclusion count', async () => {
+    await renderHistory({
+      history: [runRecord()],
+      watches: [watch()],
+      drift: [driftVerdict({ excluded_contaminated: 2 })],
+    });
+
+    expect(screen.getByText(/2 contaminated run\(s\) excluded/)).toBeTruthy();
+  });
+
+  it('the detail panel shows the background-load stats of a contaminated run', async () => {
+    const record = runRecord({
+      contaminated: true,
+      background_stats: {
+        avg_cpu_percent: 35,
+        peak_cpu_percent: 62,
+        avg_ram_mb: 6000,
+        peak_ram_mb: 8000,
+        sample_count: 30,
+      },
+    });
+    apiMock.getRunDetail.mockResolvedValue({ record, samples: [], hitches: [] });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+
+    expect(screen.getByText(/Background load/)).toBeTruthy();
+    expect(screen.getByText(/35\.0%/)).toBeTruthy();
+    expect(screen.getByText(/contaminated: this run is excluded/)).toBeTruthy();
   });
 });
 

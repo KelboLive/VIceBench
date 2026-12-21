@@ -94,6 +94,23 @@ export function DetailPanel({
         </div>
       )}
 
+      {detailRecord !== null && detailRecord.background_stats !== null && (
+        <div className="meta-fine" style={{ marginBottom: 8 }}>
+          Background load — avg CPU{' '}
+          <span className="mono">{detailRecord.background_stats.avg_cpu_percent.toFixed(1)}%</span> ·
+          peak <span className="mono">{detailRecord.background_stats.peak_cpu_percent.toFixed(1)}%</span>{' '}
+          · avg RAM{' '}
+          <span className="mono">{Math.round(detailRecord.background_stats.avg_ram_mb)} MB</span> ·
+          peak <span className="mono">{Math.round(detailRecord.background_stats.peak_ram_mb)} MB</span>{' '}
+          · <span className="mono">{detailRecord.background_stats.sample_count}</span> samples
+          {detailRecord.contaminated && (
+            <span className="muted">
+              {' '}— contaminated: this run is excluded from A/B, drift, and repeatability comparisons
+            </span>
+          )}
+        </div>
+      )}
+
       {detail === null ? (
         <div className="meta-fine">Loading run detail…</div>
       ) : detail.samples.length === 0 ? (

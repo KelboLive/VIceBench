@@ -1,8 +1,9 @@
 /**
  * The runs table: one row per recorded run — the compare checkbox, the
- * scene/build/runner pills, date, driver, the avg-FPS / 1%-low / hitches
- * columns, and the Graph / Watch / Delete action group. Split out of
- * `History.tsx`; pure presentational, every action arrives as a callback prop.
+ * scene/build/runner pills (plus a warning pill on contaminated runs),
+ * date, driver, the avg-FPS / 1%-low / hitches columns, and the Graph /
+ * Watch / Delete action group. Split out of `History.tsx`; pure
+ * presentational, every action arrives as a callback prop.
  */
 import type { ReactElement } from 'react';
 import type { RunRecord } from '../../lib/api';
@@ -66,7 +67,15 @@ export function RunsTable({
                   <Pill tone="accent">{buildLabel(record)}</Pill>{' '}
                   <Pill tone="accent" title="Compatibility layer this run used">
                     {runnerName(record)}
-                  </Pill>
+                  </Pill>{' '}
+                  {record.contaminated && (
+                    <Pill
+                      tone="warn"
+                      title="Measured while background load competed for resources — excluded from A/B, drift, and repeatability comparisons"
+                    >
+                      Contaminated
+                    </Pill>
+                  )}
                 </td>
                 <td className="mono muted">{fmtRunDate(record.started_at)}</td>
                 <td className="mono muted">{record.driver_version ?? '—'}</td>
