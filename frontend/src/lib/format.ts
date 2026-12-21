@@ -3,6 +3,31 @@
  * gets written to settings.ini or sent to a command. Raw tokens stay raw
  * everywhere except through `dispVal`, which only touches rendered labels.
  */
+import type { RunRecord } from './api';
+
+/** Build label for display: user label, else git describe, else em dash.
+ *  Canonical copy — shared by the History tab and the report cards. */
+export function buildLabel(record: RunRecord): string {
+  return record.build.label ?? record.build.git_describe ?? '—';
+}
+
+/** The "within noise" band for delta tone colors: below this the delta is
+ *  muted (no direction claimed), above it the direction is colored. */
+export const DELTA_NOISE_PCT = 1;
+
+/** Tone color for a % delta vs a baseline. `higherIsBetter` picks which
+ *  direction counts as good (FPS up = good; frame-time down = good). Within
+ *  the noise band the delta is muted — no direction claimed. */
+export function deltaColor(pct: number, higherIsBetter: boolean): string {
+  if (Math.abs(pct) < DELTA_NOISE_PCT) return 'var(--muted)';
+  const improved = higherIsBetter ? pct > 0 : pct < 0;
+  return improved ? 'var(--good)' : 'var(--bad)';
+}
+
+/** A % delta as "+12.3%" / "-4.5%" — the sign is the direction, one decimal. */
+export function fmtSignedPct(pct: number): string {
+  return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+}
 
 /** Known acronyms that stay uppercase when a choice value is displayed. */
 const ACRONYMS: Record<string, string> = {

@@ -23,9 +23,11 @@
  * The components render the same DOM the monolith produced, so the
  * behavior-based tests (DOM queries) stay green.
  */
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { api, type AppState, type RunDetail, type RunRecord } from '../lib/api';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { api, type RunDetail, type RunRecord } from '../lib/api';
 import { useStore } from '../state';
+import { useCommandRunner } from '../lib/useCommandRunner';
+import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { fmtRunDate, fmtMmSs } from '../lib/format';
 import { EmptyNote } from '../components/EmptyNote';
 import { ReportCard } from '../components/ReportCard';
@@ -40,10 +42,10 @@ import { buildLabel } from './history/helpers';
 export { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './history/helpers';
 
 export function History(): ReactElement | null {
-  const { state, sparkMode, refresh, applyState, pushToast } = useStore();
+  const { state, sparkMode, refresh, pushToast } = useStore();
 
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
+  // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
+  const { busy, run } = useCommandRunner('History command');
   /** Run ids checked for the Compare panel (frontend-local). */
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   /** The run whose detail panel is open (frontend-local). */
@@ -51,38 +53,12 @@ export function History(): ReactElement | null {
   const [detail, setDetail] = useState<RunDetail | null>(null);
   /** 'series' = time series, 'hist' = distribution (frontend-local). */
   const [detailMode, setDetailMode] = useState<'series' | 'hist'>('series');
-  /** Brief "Copied" feedback on the Copy Summary button. */
-  const [copied, setCopied] = useState(false);
+  /** Brief "Copied" feedback on the Copy Summary button (shared hook —
+   *  see lib/useCopiedFeedback). */
+  const { copied, copy } = useCopiedFeedback();
   const [sharing, setSharing] = useState(false);
-  /** Pending "Copied" reset timer — tracked so repeat clicks don't stack
-   *  timers (which would reset `copied` early) and unmount clears it. */
-  const copiedTimer = useRef<number | null>(null);
   /** Anchor target for the per-scene Compare shortcut (RepeatedCard). */
   const compareRef = useRef<HTMLDivElement | null>(null);
-
-  /** Run one mutation command, then apply the fresh AppState it returns. */
-  const run = useCallback(
-    async (fn: () => Promise<AppState>) => {
-      // Synchronous re-entry guard: the `busy` state lags a click by a render,
-      // so a second click in the same frame would slip past it. The ref flips on
-      // immediately, so only the first click proceeds.
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      try {
-        applyState(await fn());
-      } catch (err) {
-        // Command-level `Err` rejects `invoke` and never reaches the telemetry
-        // toast slot, so surface it here — otherwise the failure is silent.
-        console.error('History command failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [applyState, pushToast],
-  );
 
   // Load the open run's detail from disk on demand; only one run is resident.
   useEffect(() => {
@@ -131,14 +107,6 @@ export function History(): ReactElement | null {
     // Keyed on history changes; `detailId` is read but re-checking on every open is unnecessary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
-
-  // Clear the pending "Copied" reset on unmount so the timer can't fire
-  // against a torn-down component.
-  useEffect(() => {
-    return () => {
-      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-    };
-  }, []);
 
   if (state === null) return null;
 
@@ -201,29 +169,13 @@ export function History(): ReactElement | null {
 
   /** Plain-text run summary for a quick share (mockup shape, history.rs spirit). */
   const copySummary = (record: RunRecord) => {
-    if (!navigator.clipboard) return;
     const s = record.stats;
     const text =
       `${record.scene_name} — ${buildLabel(record)} · ${runnerName(record)}\n` +
       `${fmtRunDate(record.started_at)} · Driver ${record.driver_version ?? '—'}\n` +
       `Avg ${s.avg_fps.toFixed(1)} FPS · 1% low ${s.low_1pct_fps.toFixed(1)} FPS\n` +
       `Hitches ${s.hitch_count} · Duration ${fmtMmSs(s.duration_s)}`;
-    // Only show "Copied" on success — don't lie to the user if the clipboard
-    // write fails (e.g. permission denied, insecure context).
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      // One timer at a time: a second click re-arms the full 1.5 s instead of
-      // letting the first timer reset `copied` mid-feedback.
-      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-      copiedTimer.current = window.setTimeout(() => {
-        setCopied(false);
-        copiedTimer.current = null;
-      }, 1500);
-    }).catch(err => {
-      // Clipboard write failed — surface it instead of failing silently.
-      console.error('clipboard copy failed', err);
-      pushToast("Couldn't copy to the clipboard.", 'Error');
-    });
+    void copy(text);
   };
 
   // ── Compare selection (frontend-only, over the current history) ─────────
@@ -245,7 +197,7 @@ export function History(): ReactElement | null {
     <>
       {/* ── Subbar: count + refresh / import / export ──────────────────── */}
       <div className="subbar">
-        <span className="section-title" style={{ margin: 0 }}>
+        <span className="section-title m-0">
           {count} {count === 1 ? 'run' : 'runs'} recorded
         </span>
         <span className="spacer" />
@@ -291,7 +243,7 @@ export function History(): ReactElement | null {
         </button>
       </div>
 
-      <p className="desc" style={{ marginBottom: 12 }}>
+      <p className="desc mb-12">
         Check two or more runs to compare builds side by side. Open <b>Graph</b> on any run
         for its frame-time time series or distribution. <b>Watch</b> pins a run as its
         scene's regression baseline.
@@ -326,7 +278,13 @@ export function History(): ReactElement | null {
           history={history}
           busy={busy}
           runnerName={runnerName}
-          onDeleteBaseline={id => void run(() => api.deleteBaseline(id))}
+          onDeleteBaseline={id => {
+            // Deleting a watch is recoverable (the runs stay untouched, and
+            // re-pinning is one click), but it silently drops the drift
+            // baseline — confirm like every other delete in the app.
+            if (!window.confirm('Remove this watch? The runs stay untouched — you can re-pin a baseline any time.')) return;
+            void run(() => api.deleteBaseline(id));
+          }}
         />
       )}
 

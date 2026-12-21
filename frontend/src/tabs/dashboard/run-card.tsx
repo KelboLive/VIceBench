@@ -16,6 +16,8 @@ import { useState, type ReactElement } from 'react';
 import type { AutoApply, CreatorRunPhase, RunStatus, SuiteStatus, TemplateRow } from '../../lib/api';
 import { fmtMmSs } from '../../lib/format';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
+import { Disclosure } from '../../components/Disclosure';
+import { WarnBanner } from '../../components/WarnBanner';
 import { HUD_TIP } from './meta';
 
 export function RunCard({
@@ -193,15 +195,12 @@ export function RunCard({
           scene runs — so this warns on the start path and never blocks Start
           (contrast: a missing layer is a hard refusal). */}
       {vehicleNeedsKerosene && (
-        <div className="banner warn" style={{ marginTop: 12 }}>
-          ◆&nbsp;
-          <span>
-            <b>Vehicle needs Kerosene</b> — this scene spawns a vehicle, but no
-            Kerosene addon folder is configured. The vehicle step will fail
-            until you set one in App settings → Paths (or install Kerosene);
-            the rest of the scene still runs.
-          </span>
-        </div>
+        <WarnBanner className="mt-12">
+          <b>Vehicle needs Kerosene</b> — this scene spawns a vehicle, but no
+          Kerosene addon folder is configured. The vehicle step will fail
+          until you set one in App settings → Paths (or install Kerosene);
+          the rest of the scene still runs.
+        </WarnBanner>
       )}
 
       {/* ── Advanced: build tag + driver override ──────────────────────── */}
@@ -209,82 +208,49 @@ export function RunCard({
           the run does — and the metabar above already shows the values in
           effect (the driver is auto-read from the GPU), so they stay out of
           the daily-use row. */}
-      <div
-        className={advancedOpen ? 'group-card' : 'group-card collapsed'}
-        style={{
-          marginTop: 12,
-          padding: '10px 12px',
-          border: '1px solid var(--glass-border)',
-          borderRadius: 'var(--radius-sm)',
-        }}
+      <Disclosure
+        title="Advanced — build tag & driver"
+        collapsed={!advancedOpen}
+        onToggle={() => setAdvancedOpen(v => !v)}
+        variant="nested"
+        className="mt-12"
       >
-        <div
-          className="group-head clickable"
-          role="button"
-          tabIndex={0}
-          aria-expanded={advancedOpen ? 'true' : 'false'}
-          onClick={() => setAdvancedOpen(v => !v)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setAdvancedOpen(v => !v);
-            }
-          }}
-        >
-          <span className="caret" aria-hidden="true">
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </span>
-          <h3>Advanced — build tag &amp; driver</h3>
+        <div className="row" style={{ gap: 12 }}>
+          <label className="field">
+            Build tag
+            <input
+              type="text"
+              placeholder="optional, e.g. v0.4.0"
+              value={effBuild}
+              style={{ width: 170, minWidth: 0 }}
+              onChange={e => onBuildChange(e.target.value)}
+              onBlur={onBuildBlur}
+            />
+            {buildFlash && <span className="save-flash">✓ saved</span>}
+          </label>
+          <label className="field">
+            Driver
+            <input
+              type="text"
+              placeholder="optional, e.g. GeForce 581.29"
+              value={effDriver}
+              style={{ width: 190, minWidth: 0 }}
+              onChange={e => onDriverChange(e.target.value)}
+              onBlur={onDriverBlur}
+            />
+            {driverFlash && <span className="save-flash">✓ saved</span>}
+          </label>
         </div>
-        <div className="group-body">
-          <div className="row" style={{ gap: 12 }}>
-            <label className="field">
-              Build tag
-              <input
-                type="text"
-                placeholder="optional, e.g. v0.4.0"
-                value={effBuild}
-                style={{ width: 170, minWidth: 0 }}
-                onChange={e => onBuildChange(e.target.value)}
-                onBlur={onBuildBlur}
-              />
-              {buildFlash && <span className="save-flash">✓ saved</span>}
-            </label>
-            <label className="field">
-              Driver
-              <input
-                type="text"
-                placeholder="optional, e.g. GeForce 581.29"
-                value={effDriver}
-                style={{ width: 190, minWidth: 0 }}
-                onChange={e => onDriverChange(e.target.value)}
-                onBlur={onDriverBlur}
-              />
-              {driverFlash && <span className="save-flash">✓ saved</span>}
-            </label>
-          </div>
-          <p className="desc" style={{ margin: '8px 0 0' }}>
-            Stamped onto every run's record. The driver is read from your GPU
-            automatically — override only when you know better. Both values are
-            shown in the metabar above.
-          </p>
-        </div>
-      </div>
+        <p className="desc" style={{ margin: '8px 0 0' }}>
+          Stamped onto every run's record. The driver is read from your GPU
+          automatically — override only when you know better. Both values are
+          shown in the metabar above.
+        </p>
+      </Disclosure>
 
       {/* ── Checkpoint confirm (per egui checkpoint_confirm_row) ──────── */}
       {checkpointPending && (
-        <div className="banner warn" style={{ marginTop: 12 }}>
+        <div className="banner warn mt-12">
           <div style={{ flex: 1, minWidth: 0 }}>
             {autoApply !== null && (
               <div style={{ marginBottom: 6, color: autoApply.applied ? 'var(--good)' : undefined }}>
@@ -332,7 +298,7 @@ export function RunCard({
 
       {/* ── Scene-layer relaunch gap (mirrors the backend toasts) ─────── */}
       {creatorRelaunch !== null && creatorRelaunch !== 'Running' && (
-        <div className="banner warn" style={{ marginTop: 12 }}>
+        <div className="banner warn mt-12">
           <div style={{ flex: 1, minWidth: 0 }}>
             {creatorRelaunch === 'WaitGameClose'
               ? `Close ${runnerValue} — ViceBench will relaunch ${relaunchLayerName} for "${sceneName ?? 'the scene'}" as soon as it exits.`
@@ -352,7 +318,7 @@ export function RunCard({
 
       {/* ── Reference suite row ───────────────────────────────────────── */}
       {!checkpointPending && suite.active && (
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-12">
           <strong>
             {`${suiteHeading}: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
           </strong>
@@ -362,7 +328,7 @@ export function RunCard({
         </div>
       )}
       {!checkpointPending && !suite.active && runStatus === null && (
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row mt-12">
           <button
             type="button"
             className="btn"

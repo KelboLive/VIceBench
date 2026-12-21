@@ -42,7 +42,6 @@ import {
   api,
   type AdapterRow,
   type AppConfig,
-  type AppState,
   type CompanionPluginStatus,
   type ContractCheckReport,
   type FrameSourceKind,
@@ -50,6 +49,7 @@ import {
   type KeroseneStatus,
 } from '../lib/api';
 import { useStore } from '../state';
+import { useCommandRunner } from '../lib/useCommandRunner';
 import type { DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
@@ -57,15 +57,17 @@ import { ContractCard, ErrorLogCard, GettingStartedCard, HardwareCard, PathsCard
 import { FrameTimingCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
 
 export function AppSettings() {
-  const { state, applyState, pushToast, focus, clearFocus } = useStore();
+  const { state, pushToast, focus, clearFocus } = useStore();
 
   // Local editable copy of the config. Seeded from `state.config`; re-synced
   // when the backend config changes — unless the user has unsaved edits, in
   // which case the copy wins so Browse/input work isn't clobbered.
   const [draft, setDraft] = useState<AppConfig | null>(() => state?.config ?? null);
   const [adapters, setAdapters] = useState<AdapterRow[]>([]);
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
+  // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
+  // `busyRef` is exposed so the install commands can pre-check the guard
+  // before flipping their own `installing` indicator.
+  const { busy, run, busyRef } = useCommandRunner('App settings command');
   const dirty = useRef(false);
   /** State mirror of `dirty` so the save subbar can gate on unsaved edits —
    * the bar only renders while there's something to save, and shows an
@@ -77,6 +79,11 @@ export function AppSettings() {
   // download is in flight ('all' for the bundled install-both) so only its
   // button shows the busy label.
   const [pluginStatus, setPluginStatus] = useState<CompanionPluginStatus | null>(null);
+  // A failed status fetch leaves the card stuck on "Checking…" forever with no
+  // retry affordance — a new user on the onboarding step-3 card can be
+  // permanently misled. `failed` flips the card to an error state with a
+  // Retry button instead.
+  const [pluginStatusFailed, setPluginStatusFailed] = useState(false);
   const [installing, setInstalling] = useState<'natives' | 'control' | 'all' | null>(null);
 
   // Kerosene — the third-party mod loader the vehicle spawn rides on. Same
@@ -84,16 +91,21 @@ export function AppSettings() {
   // after each install); the backend pins the release and SHA-256-checks the
   // zip before writing anything, so the button only triggers it.
   const [keroseneStatus, setKeroseneStatus] = useState<KeroseneStatus | null>(null);
+  const [keroseneStatusFailed, setKeroseneStatusFailed] = useState(false);
   const [installingKerosene, setInstallingKerosene] = useState(false);
 
   const refreshKeroseneStatus = useCallback(() => {
     api
       .keroseneStatus()
-      .then(setKeroseneStatus)
+      .then(status => {
+        setKeroseneStatus(status);
+        setKeroseneStatusFailed(false);
+      })
       .catch(err => {
         // Command-level `Err` never reaches the telemetry toast slot, so
         // surface it here — otherwise the Kerosene row silently stays blank.
         console.error('kerosene_status failed', err);
+        setKeroseneStatusFailed(true);
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
       });
   }, [pushToast]);
@@ -101,11 +113,15 @@ export function AppSettings() {
   const refreshPluginStatus = useCallback(() => {
     api
       .pluginStatus()
-      .then(setPluginStatus)
+      .then(status => {
+        setPluginStatus(status);
+        setPluginStatusFailed(false);
+      })
       .catch(err => {
         // Command-level `Err` never reaches the telemetry toast slot, so
         // surface it here — otherwise the status card silently stays blank.
         console.error('plugin_status failed', err);
+        setPluginStatusFailed(true);
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
       });
   }, [pushToast]);
@@ -115,15 +131,20 @@ export function AppSettings() {
   // demand, like the plugin status). The backend probes the pinned
   // contract constants, so nothing here can drift from what it checks.
   const [contractReport, setContractReport] = useState<ContractCheckReport | null>(null);
+  const [contractFailed, setContractFailed] = useState(false);
 
   const refreshContractReport = useCallback(() => {
     api
       .checkContracts()
-      .then(setContractReport)
+      .then(report => {
+        setContractReport(report);
+        setContractFailed(false);
+      })
       .catch(err => {
         // Command-level `Err` never reaches the telemetry toast slot, so
         // surface it here — otherwise the card silently stays blank.
         console.error('check_contracts failed', err);
+        setContractFailed(true);
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
       });
   }, [pushToast]);
@@ -188,72 +209,66 @@ export function AppSettings() {
     setDraft(prev => (prev ? { ...prev, ...partial } : prev));
   }, []);
 
-  /** Run one mutation command, then apply the fresh AppState it returns. */
-  const run = useCallback(
-    async (fn: () => Promise<AppState>): Promise<boolean> => {
-      // Synchronous re-entry guard: the `busy` state lags a click by a render,
-      // so a second click in the same frame would slip past it. The ref flips on
-      // immediately, so only the first click proceeds.
-      if (busyRef.current) return false;
-      busyRef.current = true;
-      setBusy(true);
-      try {
-        applyState(await fn());
-        return true;
-      } catch (err) {
-        // Command-level `Err` rejects `invoke` and never reaches the telemetry
-        // toast slot, so surface it here — otherwise the failure is silent.
-        console.error('App settings command failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-        return false;
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [applyState, pushToast],
+  /**
+   * Brings the dismissed getting-started banner back (the inverse of the
+   * banner's ✕). The shared hook carries the re-entry guard; the fresh
+   * AppState lands in the store, so the banner reappears on the next render.
+   */
+  const reopenOnboarding = useCallback(
+    () => void run(() => api.reopenOnboarding(), 'reopen_onboarding'),
+    [run],
   );
 
   /**
-   * Brings the dismissed getting-started banner back (the inverse of the
-   * banner's ✕). Same re-entry guard as `run`; the fresh AppState lands in the
-   * store, so the banner reappears on the next render.
-   */
-  const reopenOnboarding = useCallback(async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      applyState(await api.reopenOnboarding());
-    } catch (err) {
-      // Command-level `Err` rejects `invoke` and never reaches the telemetry
-      // toast slot, so surface it here — otherwise the failure is silent.
-      console.error('reopen_onboarding failed', err);
-      pushToast(err instanceof Error ? err.message : String(err), 'Error');
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }, [applyState, pushToast]);
-
-  /**
    * Downloads + installs one companion plugin from the latest release, then
-   * mirrors the backend's plugin-dir fill-in into the draft. Same synchronous
-   * re-entry guard as `run` (shared busyRef: install and save can't overlap).
-   * The draft merge keeps other unsaved edits alive — `dirty` stays as it was,
-   * so a fresh config re-sync doesn't clobber them.
+   * mirrors the backend's plugin-dir fill-in into the draft. The shared hook
+   * carries the re-entry guard (install and save can't overlap); the pre-check
+   * below flips the local `installing` indicator only once the guard is known
+   * free, so a second click can't clobber an in-flight install's label. The
+   * draft merge keeps other unsaved edits alive — `dirty` stays as it was, so
+   * a fresh config re-sync doesn't clobber them.
    */
   const installPlugin = useCallback(
     async (plugin: 'natives' | 'control') => {
       if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
       setInstalling(plugin);
       try {
-        const fresh = await api.installCompanionPlugin(plugin);
-        applyState(fresh);
-        // The backend just set (and persisted) the plugin-dir field this
-        // plugin fills in; show it in the Paths rows immediately.
+        await run(async () => {
+          const fresh = await api.installCompanionPlugin(plugin);
+          // The backend just set (and persisted) the plugin-dir field this
+          // plugin fills in; show it in the Paths rows immediately.
+          setDraft(prev =>
+            prev
+              ? {
+                  ...prev,
+                  vicehook_plugin_dir: fresh.config.vicehook_plugin_dir,
+                  kerosene_addon_dir: fresh.config.kerosene_addon_dir,
+                }
+              : prev,
+          );
+          refreshPluginStatus();
+          return fresh;
+        }, 'install_companion_plugin');
+      } finally {
+        setInstalling(null);
+      }
+    },
+    [run, busyRef, refreshPluginStatus],
+  );
+
+  /**
+   * Installs BOTH companion plugins in one click (the bundled fast path).
+   * Same guard pattern and draft merge as `installPlugin`; the backend's
+   * summary notify (0/1/2 failures → Info/Warn/Error) arrives as a telemetry
+   * toast, so no extra toast is pushed here — only command-level `Err`
+   * (busy / no game dir) is surfaced.
+   */
+  const installAllPlugins = useCallback(async () => {
+    if (busyRef.current) return;
+    setInstalling('all');
+    try {
+      await run(async () => {
+        const fresh = await api.installAllCompanionPlugins();
         setDraft(prev =>
           prev
             ? {
@@ -264,81 +279,32 @@ export function AppSettings() {
             : prev,
         );
         refreshPluginStatus();
-      } catch (err) {
-        // Command-level `Err` rejects `invoke` and never reaches the telemetry
-        // toast slot, so surface it here — otherwise the failure is silent.
-        console.error('install_companion_plugin failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-        setInstalling(null);
-      }
-    },
-    [applyState, pushToast, refreshPluginStatus],
-  );
-
-  /**
-   * Installs BOTH companion plugins in one click (the bundled fast path).
-   * Same re-entry guard and draft merge as `installPlugin`; the backend's
-   * summary notify (0/1/2 failures → Info/Warn/Error) arrives as a telemetry
-   * toast, so no extra toast is pushed here — only command-level `Err`
-   * (busy / no game dir) is surfaced.
-   */
-  const installAllPlugins = useCallback(async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setInstalling('all');
-    try {
-      const fresh = await api.installAllCompanionPlugins();
-      applyState(fresh);
-      setDraft(prev =>
-        prev
-          ? {
-              ...prev,
-              vicehook_plugin_dir: fresh.config.vicehook_plugin_dir,
-              kerosene_addon_dir: fresh.config.kerosene_addon_dir,
-            }
-          : prev,
-      );
-      refreshPluginStatus();
-    } catch (err) {
-      console.error('install_all_companion_plugins failed', err);
-      pushToast(err instanceof Error ? err.message : String(err), 'Error');
+        return fresh;
+      }, 'install_all_companion_plugins');
     } finally {
-      busyRef.current = false;
-      setBusy(false);
       setInstalling(null);
     }
-  }, [applyState, pushToast, refreshPluginStatus]);
+  }, [run, busyRef, refreshPluginStatus]);
 
   /**
    * Downloads + installs Kerosene (the pinned larp zip) into the native mods
-   * folder. Same re-entry guard as the plugin installs. No draft merge: Kerosene
+   * folder. Same guard pattern as the plugin installs. No draft merge: Kerosene
    * installs straight into the native mods folder and fills no config field, so
    * only the status row needs refreshing afterwards.
    */
   const installKerosene = useCallback(async () => {
     if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
     setInstallingKerosene(true);
     try {
-      const fresh = await api.installKerosene();
-      applyState(fresh);
-      refreshKeroseneStatus();
-    } catch (err) {
-      // Command-level `Err` rejects `invoke` and never reaches the telemetry
-      // toast slot, so surface it here — otherwise the failure is silent.
-      console.error('install_kerosene failed', err);
-      pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      await run(async () => {
+        const fresh = await api.installKerosene();
+        refreshKeroseneStatus();
+        return fresh;
+      }, 'install_kerosene');
     } finally {
-      busyRef.current = false;
-      setBusy(false);
       setInstallingKerosene(false);
     }
-  }, [applyState, pushToast, refreshKeroseneStatus]);
+  }, [run, busyRef, refreshKeroseneStatus]);
 
   if (state === null || draft === null) return null;
 
@@ -426,11 +392,9 @@ export function AppSettings() {
   };
 
   const onSave = () => {
-    // Synchronous re-entry guard (same rationale as `run`): a double-click on
-    // Save must not fire `save_app_config` twice before `busy` re-renders.
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
+    // The shared hook carries the re-entry guard (same rationale as before):
+    // a double-click on Save must not fire `save_app_config` twice before
+    // `busy` re-renders.
     const hotkey = draft.recording_hotkey;
     const hudHotkey = draft.hud_hotkey;
     const next: AppConfig = {
@@ -442,22 +406,13 @@ export function AppSettings() {
       recording_hotkey: hotkey !== null && hotkey.trim() !== '' ? hotkey : null,
       hud_hotkey: hudHotkey !== null && hudHotkey.trim() !== '' ? hudHotkey : null,
     };
-    api
-      .saveAppConfig(next)
-      .then(fresh => {
-        applyState(fresh);
-        setDraft(fresh.config);
-        dirty.current = false;
-        setUnsaved(false);
-      })
-      .catch(err => {
-        console.error('save_app_config failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-      })
-      .finally(() => {
-        busyRef.current = false;
-        setBusy(false);
-      });
+    void run(async () => {
+      const fresh = await api.saveAppConfig(next);
+      setDraft(fresh.config);
+      dirty.current = false;
+      setUnsaved(false);
+      return fresh;
+    }, 'save_app_config');
   };
 
   return (
@@ -485,13 +440,17 @@ export function AppSettings() {
       />
       <PluginsCard
         pluginStatus={pluginStatus}
+        pluginStatusFailed={pluginStatusFailed}
         keroseneStatus={keroseneStatus}
+        keroseneStatusFailed={keroseneStatusFailed}
         installing={installing}
         installingKerosene={installingKerosene}
         busy={busy}
         onInstallPlugin={plugin => void installPlugin(plugin)}
         onInstallAll={() => void installAllPlugins()}
         onInstallKerosene={() => void installKerosene()}
+        onRetryPluginStatus={refreshPluginStatus}
+        onRetryKeroseneStatus={refreshKeroseneStatus}
       />
       <RunDefaultsCard draft={draft} patch={patch} />
       <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
@@ -512,6 +471,7 @@ export function AppSettings() {
       {/* ── Diagnostics & support ────────────────────────────────────── */}
       <ContractCard
         report={contractReport}
+        failed={contractFailed}
         options={state.runner.options}
         busy={busy}
         onRecheck={refreshContractReport}

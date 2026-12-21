@@ -45,7 +45,7 @@ export function ReportModal({
       onClose={onClose}
       footer={
         <>
-          {error && <span style={{ color: 'var(--bad)', fontSize: 12.5 }}>{error}</span>}
+          {error && <span className="group-sub" style={{ color: 'var(--bad)' }}>{error}</span>}
           <button type="button" className="btn ghost" onClick={onClose}>
             Close
           </button>

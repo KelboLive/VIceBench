@@ -11,7 +11,7 @@ import type { RunDetail } from '../../lib/api';
 import type { SparkMode } from '../../state';
 import { FrameGraph } from '../../components/FrameGraph';
 import { EmptyNote } from '../../components/EmptyNote';
-import { FrameHistogram, ACCENT } from './histogram';
+import { FrameHistogram } from './histogram';
 import { buildLabel } from './helpers';
 
 export function DetailPanel({
@@ -39,8 +39,8 @@ export function DetailPanel({
   const detailRecord = detail?.record ?? null;
   return (
     <div className="card">
-      <div className="row" style={{ marginBottom: 8 }}>
-        <h3 style={{ margin: 0 }}>
+      <div className="row mb-8">
+        <h3 className="m-0">
           {detailRecord !== null
             ? `${detailRecord.scene_name} — ${buildLabel(detailRecord)}`
             : 'Run detail'}
@@ -91,13 +91,13 @@ export function DetailPanel({
       </div>
 
       {detailRecord !== null && (
-        <div className="meta-fine" style={{ marginBottom: 8 }}>
+        <div className="meta-fine mb-8">
           Scene hash <span className="mono">{detailRecord.scene_macro_hash}</span>
         </div>
       )}
 
       {detailRecord !== null && detailRecord.background_stats !== null && (
-        <div className="meta-fine" style={{ marginBottom: 8 }}>
+        <div className="meta-fine mb-8">
           Background load — avg CPU{' '}
           <span className="mono">{detailRecord.background_stats.avg_cpu_percent.toFixed(1)}%</span> ·
           peak <span className="mono">{detailRecord.background_stats.peak_cpu_percent.toFixed(1)}%</span>{' '}
@@ -126,14 +126,14 @@ export function DetailPanel({
               <FrameGraph samples={detail.samples} mode={sparkMode} />
               <div className="legend">
                 <span>
-                  <span className="sw" style={{ background: ACCENT }} />
+                  <span className="sw" style={{ background: 'var(--accent)' }} />
                   Frame time (ms)
                 </span>
               </div>
             </>
           )}
           {detail.segments.length > 0 && (
-            <div className="table-scroll" style={{ marginTop: 10 }}>
+            <div className="table-scroll mt-10">
               <table>
                 <thead>
                   <tr>
@@ -149,7 +149,7 @@ export function DetailPanel({
                     <tr key={seg.index}>
                       <td>
                         <b>{seg.index + 1}</b>
-                        <span className="muted" style={{ marginLeft: 6 }}>
+                        <span className="muted ml-6">
                           {seg.index === 0 ? 'first quarter' : seg.index === 3 ? 'last quarter' : `quarter ${seg.index + 1}`}
                         </span>
                       </td>

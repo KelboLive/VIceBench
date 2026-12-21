@@ -329,7 +329,7 @@ pub fn spawn(app: Arc<Mutex<App>>) {
                     let guard = app.lock().unwrap_or_else(|e| e.into_inner());
                     (
                         guard.config.active_runner(),
-                        guard.active_run.is_some() || guard.input.is_playing(),
+                        guard.is_busy(),
                         guard.config.auto_apply_additive,
                     )
                 };
@@ -350,10 +350,28 @@ pub fn spawn(app: Arc<Mutex<App>>) {
                         if !is_purely_additive(diff) {
                             continue;
                         }
+                        // Re-check busy under the lock immediately before each
+                        // write: the snapshot above predates the (slow) upstream
+                        // checks, and a run/suite can start in between. Narrowing
+                        // the window to just before the write keeps a registry
+                        // swap from landing mid-suite. The residual TOCTOU (a run
+                        // starting between this check and the disk write) is the
+                        // accepted low-probability remainder — the write itself
+                        // runs off the App lock (disk-I/O discipline).
+                        let busy_now = {
+                            let guard = app.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.is_busy()
+                        };
+                        if busy_now {
+                            break;
+                        }
                         let source_url = check.freshness.source_url.clone().unwrap_or_default();
                         match auto_apply(*runner, upstream.clone(), source_url) {
-                            Ok(new_store) => {
-                                registry_update::set_overrides(new_store);
+                            // `persist_override` (inside `auto_apply`) already
+                            // swapped the in-memory store and dropped the ini
+                            // cache under one lock (the lost-update fix), so
+                            // there is no separate `set_overrides` here.
+                            Ok(_) => {
                                 let mut freshness = check.freshness.clone();
                                 freshness.status = STATUS_UP_TO_DATE;
                                 freshness.change_count = 0;

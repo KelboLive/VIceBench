@@ -302,10 +302,18 @@ impl PendingRunSave {
         // Phase 5: merge the collector staging metrics into the run folder's
         // `metrics/` subdirectory, now that the run folder exists. Best-effort:
         // a failed merge doesn't fail the run save (the run's own CSVs + run.json
-        // are already committed); the collector output is supplementary.
-        if let Some((run_dir, staging)) = result.as_ref().ok().zip(self.collector_staging.as_ref())
-        {
-            let _ = crate::collector::merge_staging_metrics(staging, run_dir);
+        // are already committed); the collector output is supplementary. On a
+        // FAILED save there is no run folder to merge into, so the staging dir
+        // would orphan — remove it best-effort so it doesn't leak.
+        if let Some(staging) = self.collector_staging.as_deref() {
+            match result.as_ref() {
+                Ok(run_dir) => {
+                    let _ = crate::collector::merge_staging_metrics(staging, run_dir);
+                }
+                Err(_) => {
+                    let _ = std::fs::remove_dir_all(staging.parent().unwrap_or(staging));
+                }
+            }
         }
         (self.record, result)
     }
@@ -559,6 +567,22 @@ pub struct App {
 }
 
 impl App {
+    /// True when ANY run-affecting work is in flight: an active benchmark, a
+    /// replay/recording, an active suite, a pending creator run, or a
+    /// checkpoint apply. The auto-apply gate ([`crate::layer_freshness`]) uses
+    /// this — deliberately stricter than the plain "is a benchmark running"
+    /// check the Start/Stop gates use — because a registry swap landing
+    /// between suite items would silently break suite comparability (exactly
+    /// what the A/B fairness enforcement protects).
+    pub(crate) fn is_busy(&self) -> bool {
+        self.active_run.is_some()
+            || self.input.is_playing()
+            || self.suite_active
+            || self.pending_creator_run.is_some()
+            || self.checkpoint_apply_in_flight
+            || self.pending_checkpoint_apply.is_some()
+    }
+
     // `new()` runs real startup work (config load, GPU probe, monitor and
     // store setup), so a `Default` impl would be misleading — allow the lint.
     #[allow(clippy::new_without_default)]
@@ -613,6 +637,26 @@ impl App {
                 "app: removed {} orphaned -DataRoot copy folder(s) left by a previous session: {}",
                 swept.len(),
                 swept
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        // Sweep collector staging dirs a crashed/killed previous session left
+        // behind under the output dir (see
+        // `collector::sweep_orphaned_collector_staging`'s doc comment) — the
+        // save/discard paths clean their own staging dir, but none runs if the
+        // process dies mid-run. No run is active at startup, so every staging
+        // dir present belongs to a previous session. Best-effort and silent
+        // beyond the error log, like the -DataRoot sweep above.
+        let staging_swept =
+            crate::collector::sweep_orphaned_collector_staging(&config.output_dir_abs());
+        if !staging_swept.is_empty() {
+            eprintln!(
+                "app: removed {} orphaned collector staging dir(s) left by a previous session: {}",
+                staging_swept.len(),
+                staging_swept
                     .iter()
                     .map(|p| p.display().to_string())
                     .collect::<Vec<_>>()

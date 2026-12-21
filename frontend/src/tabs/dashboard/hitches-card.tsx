@@ -29,18 +29,18 @@ export function HitchesCard({
   return (
     <div className="card">
       <div className="row">
-        <h3 style={{ margin: 0 }}>Hitches</h3>
+        <h3 className="m-0">Hitches</h3>
         <Pill tone={hitches.length === 0 ? 'good' : 'default'}>{hitches.length} Flagged This Run</Pill>
         {minorCount > 0 && <Pill tone="warn">{minorCount} Minor</Pill>}
         {severeCount > 0 && <Pill tone="bad">{severeCount} Severe</Pill>}
         <span className="spacer" />
         {hitches.length > 0 && <span className="meta-fine">worst {worstMs.toFixed(1)} ms</span>}
       </div>
-      <div style={{ marginTop: 10 }}>
+      <div className="mt-10">
         <HitchTimeline hitches={hitches} medianMs={median} multiplier={mult} />
       </div>
       <div className="row" style={{ marginTop: 6 }}>
-        <div className="legend" style={{ marginTop: 0 }}>
+        <div className="legend mt-0">
           <span>
             <span className="sw" style={{ background: 'var(--warn)' }} />
             Minor · &gt;{mult}× Median

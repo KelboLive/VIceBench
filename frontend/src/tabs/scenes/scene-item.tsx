@@ -81,7 +81,7 @@ export function SceneItem({
                 else if (e.key === 'Escape') onCancelRename();
               }}
               onBlur={() => onCommitRename(renameDraft)}
-              style={{ minWidth: 0, width: 230, padding: '4px 9px', fontSize: 13 }}
+              style={{ minWidth: 0, width: 230, padding: '4px 9px' }}
             />
           ) : (
             <>

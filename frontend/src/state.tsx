@@ -3,6 +3,17 @@
  * live telemetry slice, the rolling frame-time buffer, the toast queue, and
  * frontend-owned tab navigation. Everything else reads from here.
  *
+ * The store is split across TWO contexts so the 10 Hz telemetry stream can't
+ * re-render the whole app:
+ * - `useStore()` — command-driven state (snapshot, toasts, navigation, focus).
+ *   Changes only on commands, refreshes, and user actions.
+ * - `useLive()` — telemetry-driven state (live slice, rolling buffers).
+ *   Changes at 10 Hz while a run is live; idle batches bail out via
+ *   `liveEqual`, so nothing re-renders when the game isn't running.
+ * Tabs that never read the live slice (History, A/B, the settings tabs, the
+ * toast stack) subscribe to the store context alone and stay still during a
+ * run; the dashboard surface subscribes to both.
+ *
  * Lifecycle rules:
  * - The buffer is seeded once from `run_tail` on mount, then fed by the
  *   `"telemetry"` stream. A fresh run (or a restarted one) clears it; a
@@ -114,12 +125,6 @@ function liveEqual(a: LiveSlice | null, b: LiveSlice): boolean {
 interface Store {
   /** The latest full snapshot from the command surface. */
   state: AppState | null;
-  /** The live slice — telemetry merged with command returns. */
-  live: LiveSlice | null;
-  /** Rolling frame-time buffer for the current/last run (≤ 600 samples). */
-  samples: Snapshot[];
-  /** Hitches of the current/last run (≤ 600). */
-  hitches: Hitch[];
   toasts: ToastItem[];
   tab: TabId;
   sparkMode: SparkMode;
@@ -153,12 +158,34 @@ interface Store {
   layerName: string;
 }
 
+/** The telemetry-driven slice, split out of the store so the 10 Hz stream
+ * only re-renders the components that actually read it. Kept separate from
+ * `Store` so a live batch never churns command-driven consumers. */
+interface LiveStore {
+  /** The live slice — telemetry merged with command returns. */
+  live: LiveSlice | null;
+  /** Rolling frame-time buffer for the current/last run (≤ 600 samples). */
+  samples: Snapshot[];
+  /** Hitches of the current/last run (≤ 600). */
+  hitches: Hitch[];
+}
+
 const StoreContext = createContext<Store | null>(null);
+const LiveContext = createContext<LiveStore | null>(null);
 
 export function useStore(): Store {
   const store = useContext(StoreContext);
   if (!store) throw new Error('useStore must be used inside <StoreProvider>');
   return store;
+}
+
+/** The live telemetry slice + rolling buffers. Only the dashboard surface
+ * (and the few components that mirror run/recording status) reads this;
+ * everything else uses `useStore` alone. */
+export function useLive(): LiveStore {
+  const live = useContext(LiveContext);
+  if (!live) throw new Error('useLive must be used inside <StoreProvider>');
+  return live;
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -479,13 +506,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Memoized so the context value only changes when a field it carries
   // actually changes — a provider re-render with unchanged fields hands
-  // every consumer the same object instead of a fresh one.
+  // every consumer the same object instead of a fresh one. The store value
+  // deliberately carries NO telemetry-driven fields (live/samples/hitches):
+  // those live in the Live context below, so a 10 Hz batch re-renders only
+  // the components that read the live slice.
   const store: Store = useMemo(
     () => ({
       state,
-      live,
-      samples,
-      hitches,
       toasts,
       tab,
       sparkMode,
@@ -506,9 +533,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       state,
-      live,
-      samples,
-      hitches,
       toasts,
       tab,
       sparkMode,
@@ -529,5 +553,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
+  // The live context value — same memoization rule, but its deps are exactly
+  // the three telemetry-driven fields, so an idle batch (liveEqual bail-out,
+  // empty new_samples/new_hitches) hands every live consumer the same object.
+  const liveStore: LiveStore = useMemo(() => ({ live, samples, hitches }), [live, samples, hitches]);
+
+  return (
+    <StoreContext.Provider value={store}>
+      <LiveContext.Provider value={liveStore}>{children}</LiveContext.Provider>
+    </StoreContext.Provider>
+  );
 }

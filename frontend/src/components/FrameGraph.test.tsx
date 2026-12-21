@@ -8,6 +8,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import type { Snapshot } from '../lib/api';
 import { FrameGraph } from './FrameGraph';
+import { downsample } from '../lib/frame-graph';
 
 function snapshot(frame_ms: number, t_ms: number): Snapshot {
   return {
@@ -78,6 +79,69 @@ describe('FrameGraph axes', () => {
     const labels = Array.from(document.querySelectorAll('.axis-x span')).map(s => s.textContent);
     expect(labels).toHaveLength(4);
     expect(labels[3]).toBe('now');
+  });
+});
+
+describe('downsample', () => {
+  it('passes small runs through unchanged (bucket size 1, index = position)', () => {
+    const vals = [16.6, 17.2, 18.0];
+    const { pts, bucketSize } = downsample(vals, 1000);
+    expect(bucketSize).toBe(1);
+    expect(pts).toEqual(vals.map((v, i) => ({ v, idx: i })));
+  });
+
+  it('caps a long run at the max and keeps the true extremes', () => {
+    // 2,000 samples with a spike and a valley buried mid-run.
+    const vals = Array.from({ length: 2000 }, (_, i) => 16 + (i % 7) * 0.1);
+    vals[1234] = 99.9; // spike
+    vals[567] = 8.0; // valley
+    const { pts, bucketSize } = downsample(vals, 1000);
+    expect(pts.length).toBeLessThanOrEqual(1000);
+    expect(bucketSize).toBeGreaterThan(1);
+    const vs = pts.map(p => p.v);
+    expect(Math.min(...vs)).toBe(8.0);
+    expect(Math.max(...vs)).toBe(99.9);
+    // Every point keeps its ORIGINAL index, so the x-axis stays in real time.
+    for (const p of pts) expect(p.idx).toBeGreaterThanOrEqual(0);
+    expect(pts[pts.length - 1].idx).toBeLessThan(2000);
+  });
+
+  it('emits each bucket in time order, whichever extreme came first', () => {
+    // 4 samples, maxPoints 2 → one bucket of all four. Min first: [10, 20, 5, 30]
+    // → min at idx 2, max at idx 3 → emitted 5 then 30.
+    expect(downsample([10, 20, 5, 30], 2).pts).toEqual([
+      { v: 5, idx: 2 },
+      { v: 30, idx: 3 },
+    ]);
+    // Max first: [30, 5, 20, 10] → max at idx 0, min at idx 1 → emitted 30 then 5.
+    expect(downsample([30, 5, 20, 10], 2).pts).toEqual([
+      { v: 30, idx: 0 },
+      { v: 5, idx: 1 },
+    ]);
+  });
+});
+
+describe('FrameGraph long-run rendering', () => {
+  it('bars mode caps the rendered bars at the downsample limit', () => {
+    const samples = Array.from({ length: 3000 }, (_, i) => snapshot(16 + (i % 5) * 0.2, i * 100));
+    render(<FrameGraph samples={samples} mode="bars" />);
+    const bars = document.querySelectorAll('.sp-bar');
+    expect(bars.length).toBeGreaterThan(0);
+    expect(bars.length).toBeLessThanOrEqual(1000);
+  });
+
+  it('the hover tip reads the TRUE sample under the pointer, not a bucket extreme', () => {
+    // Distinct value per sample so the tip can only match the exact index.
+    const samples = Array.from({ length: 2000 }, (_, i) => snapshot(16 + i * 0.001, i * 100));
+    const { container } = render(<FrameGraph samples={samples} mode="bars" />);
+    const svg = container.querySelector('svg') as SVGSVGElement;
+    svg.getBoundingClientRect = () => new DOMRect(0, 0, W, 200);
+
+    const slot = (W - PAD_L - PAD) / samples.length;
+    const target = 1500;
+    fireEvent.mouseMove(svg, { clientX: PAD_L + target * slot + slot / 2, clientY: 50 });
+    const tip = container.querySelector('.chart-tip') as HTMLElement;
+    expect(tip).toHaveTextContent(`t ${(target * 0.1).toFixed(1)}s · ${(16 + target * 0.001).toFixed(2)} ms`);
   });
 });
 

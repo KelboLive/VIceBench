@@ -299,6 +299,9 @@ function Hud() {
           unlistenClose = fn
         }
       })
+      .catch((err) => {
+        console.error('ViceBench HUD: close-requested listen failed', err)
+      })
 
     // Seed the attached flag AND the appearance from the app state so the HUD
     // doesn't flash "Game not attached" (or the default tiles) during the

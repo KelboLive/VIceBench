@@ -18,10 +18,12 @@
  * The components render the same DOM the monolith produced, so the
  * behavior-based tests (DOM queries) stay green.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type AppConfig, type AppState, type Runner, type SceneRow, type SceneState } from '../lib/api';
-import { useStore } from '../state';
+import { useEffect, useRef, useState } from 'react';
+import { api, type AppConfig, type Runner, type SceneRow, type SceneState } from '../lib/api';
+import { useLive, useStore } from '../state';
+import { useCommandRunner } from '../lib/useCommandRunner';
 import type { DDOption } from '../components/Dropdown';
+import { Disclosure } from '../components/Disclosure';
 import { EmptyNote } from '../components/EmptyNote';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { PendingCard } from './scenes/pending-card';
@@ -65,9 +67,14 @@ export function resolveRenamedScene(
 }
 
 export function Scenes() {
-  const { state, live, applyState, pushToast, focusAppSettings } = useStore();
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
+  const { state, pushToast, focusAppSettings } = useStore();
+  // Only the recording/playing flags come from the live context.
+  const { live } = useLive();
+  // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
+  // `commit` is the ungated blur-commit path for the scene-state fields; it
+  // must not flip `busy`, or the action buttons would re-render disabled and
+  // swallow the click that moved focus away from the field.
+  const { busy, run, commit } = useCommandRunner('Scenes command', 'Scenes commit');
 
   // Pending-card drafts. Seeded when a pending scene appears (see the effect
   // below). The category/checkpoint/requires fields no longer commit on blur —
@@ -109,55 +116,6 @@ export function Scenes() {
   // commitRename isn't fooled by a stale closure (state captured at render time
   // would still read the old identity when the editor unmounts after Enter/Escape).
   const renameSessionRef = useRef<string | null>(null);
-
-  /** Run one mutation command, then apply the fresh AppState it returns. */
-  const run = useCallback(
-    async (fn: () => Promise<AppState>) => {
-      // Synchronous re-entry guard: the `busy` state lags a click by a render,
-      // so a second click in the same frame would slip past it. The ref flips on
-      // immediately, so only the first click proceeds.
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      try {
-        applyState(await fn());
-      } catch (err) {
-        // Command-level `Err` returns reject the invoke and do NOT arrive as
-        // telemetry toasts (only `notify()` messages do), so surface them here
-        // instead of leaving the click with no feedback.
-        const msg = err instanceof Error ? err.message : String(err);
-        pushToast(msg, 'Error');
-        console.error('Scenes command failed', err);
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [applyState, pushToast],
-  );
-
-  /**
-   * Run a background draft-commit WITHOUT touching `busy`. Action buttons are
-   * disabled while `busy`, so if a blur-commit went through `run` it would flip
-   * `busy` on, re-render the buttons disabled, and swallow the very click that
-   * moved focus away from the field (type a weather id, click Save → the Save
-   * click is lost). The scene-state fields commit on blur this way; the
-   * category/checkpoint/requires drafts ride along with the bundled Save
-   * instead. Draft-commits each set one independent field, so they never need
-   * the busy gate; Tauri serializes them.
-   */
-  const commit = useCallback(
-    async (fn: () => Promise<AppState>) => {
-      try {
-        applyState(await fn());
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        pushToast(msg, 'Error');
-        console.error('Scenes commit failed', err);
-      }
-    },
-    [applyState, pushToast],
-  );
 
   const pending = state?.pending ?? null;
 
@@ -418,7 +376,21 @@ export function Scenes() {
               ),
             )
           }
-          onDiscard={() => void run(() => api.discardPending())}
+          onDiscard={() => {
+            // Discarding destroys the only copy of the freshly recorded
+            // capture (recovering means re-recording in-game) — the most
+            // irreversible action in the app, so it gets the same guard the
+            // other destructive actions (scene/run/session delete, baseline
+            // re-pin) already have.
+            if (
+              !window.confirm(
+                'Discard this pending scene? The recording will be lost.',
+              )
+            ) {
+              return;
+            }
+            void run(() => api.discardPending());
+          }}
           onPreview={() => void run(() => api.previewPending())}
           onStopPreview={() => void run(() => api.stopPreview())}
           isFreecam={pending.category === 'Freecam'}
@@ -526,61 +498,28 @@ export function Scenes() {
           mind when recording or sharing a scene, so a comparison holds up
           before anyone checks two boxes. Collapsed by default; the head keeps
           the short version visible. */}
-      <div
-        className={fairOpen ? 'group-card' : 'group-card collapsed'}
-        style={{
-          marginTop: 12,
-          padding: '10px 12px',
-          border: '1px solid var(--glass-border)',
-          borderRadius: 'var(--radius-sm)',
-        }}
+      <Disclosure
+        title="Fair comparison"
+        subtitle="same scene file · same checkpoint · same sensitivity & FOV"
+        collapsed={!fairOpen}
+        onToggle={() => setFairOpen(v => !v)}
+        variant="nested"
+        className="mt-12"
       >
-        <div
-          className="group-head clickable"
-          role="button"
-          tabIndex={0}
-          aria-expanded={fairOpen ? 'true' : 'false'}
-          onClick={() => setFairOpen(v => !v)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setFairOpen(v => !v);
-            }
-          }}
-        >
-          <span className="caret" aria-hidden="true">
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </span>
-          <h3>Fair comparison</h3>
-          <span className="muted group-sub">same scene file · same checkpoint · same sensitivity &amp; FOV</span>
-        </div>
-        <div className="group-body">
-          <p className="meta-fine" style={{ margin: '8px 0 6px' }}>
-            A scene replays literal input, so it only lines up when everyone starts from the same
-            place and plays with the same look settings. Before comparing two runs — yours across a
-            settings change, or someone else's — make sure:
-          </p>
-          <p className="meta-fine" style={{ margin: '0 0 4px' }}>• Both started from the same saved location/checkpoint.</p>
-          <p className="meta-fine" style={{ margin: '0 0 4px' }}>
-            • Mouse sensitivity and FOV match, or neither changed since the scene was recorded.
-          </p>
-          <p className="meta-fine" style={{ margin: 0 }}>
-            • Both use the same scene file — share the actual .vmacro.json rather than re-recording
-            &ldquo;the same route&rdquo; and assuming it plays out identically.
-          </p>
-        </div>
-      </div>
+        <p className="meta-fine" style={{ margin: '8px 0 6px' }}>
+          A scene replays literal input, so it only lines up when everyone starts from the same
+          place and plays with the same look settings. Before comparing two runs — yours across a
+          settings change, or someone else's — make sure:
+        </p>
+        <p className="meta-fine" style={{ margin: '0 0 4px' }}>• Both started from the same saved location/checkpoint.</p>
+        <p className="meta-fine" style={{ margin: '0 0 4px' }}>
+          • Mouse sensitivity and FOV match, or neither changed since the scene was recorded.
+        </p>
+        <p className="meta-fine m-0">
+          • Both use the same scene file — share the actual .vmacro.json rather than re-recording
+          &ldquo;the same route&rdquo; and assuming it plays out identically.
+        </p>
+      </Disclosure>
     </>
   );
 }

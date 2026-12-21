@@ -28,7 +28,7 @@ export function LaunchOnlyCard({
         <div className="kv" key={item.label}>
           <span className="key">{item.label}</span>
           <span className="val">
-            <span className="muted" style={{ fontSize: 12.5 }}>
+            <span className="muted group-sub">
               These are passed as a launch option (by the {layerName} launcher, or its
               environment variable) instead — change them there.
             </span>

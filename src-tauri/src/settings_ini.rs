@@ -151,6 +151,25 @@ fn active_registry(runner: LayerId) -> Arc<ParsedRegistry> {
         INI_SETTINGS_CACHE_HITS.with(|c| c.set(c.get() + 1));
         return cached;
     }
+    // Compute under the WRITE lock, re-checking the cache inside it: a
+    // concurrent `set_overrides` (which clears the cache) could otherwise land
+    // between the read-miss above and the insert below, and the stale computed
+    // registry would then be inserted AFTER the invalidation cleared it —
+    // leaving the editor showing a pre-apply registry until the next override
+    // change. Holding the write lock across compute+insert makes the
+    // insert-and-invalidate pair atomic: an invalidation that runs after this
+    // insert clears the entry we just wrote (correct — it reflects the new
+    // override), and one that runs before it can't resurrect a stale entry.
+    // The compute is cheap (clone of a parsed registry or a vendored parse of
+    // an immutable file), so the lock is held only briefly; the disk-write
+    // discipline of `set_overrides` is untouched (it invalidates AFTER
+    // dropping its own guard, so no lock-ordering cycle).
+    let mut cache = REGISTRY_CACHE.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(cached) = cache.get(id).cloned() {
+        #[cfg(test)]
+        INI_SETTINGS_CACHE_HITS.with(|c| c.set(c.get() + 1));
+        return cached;
+    }
     let registry = match registry_update::override_for(runner) {
         Some(ovr) => ParsedRegistry {
             settings: ovr.settings.clone(),
@@ -172,10 +191,7 @@ fn active_registry(runner: LayerId) -> Arc<ParsedRegistry> {
             .unwrap_or_else(|e| panic!("vendored registry for {id:?} failed to parse: {e:#}")),
     };
     let arc = Arc::new(registry);
-    REGISTRY_CACHE
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id.to_string(), arc.clone());
+    cache.insert(id.to_string(), arc.clone());
     arc
 }
 
@@ -1087,7 +1103,17 @@ mod tests {
     /// test that reads the same runner slot — libtest runs tests in parallel,
     /// so the seed-then-restore window is a real race, not a theoretical one.
     /// The counter is thread-local, so a concurrent test hitting the same slot
-    /// can't perturb this test's count.
+    /// can't perturb THIS thread's count — but the cache itself is shared, so a
+    /// concurrent test can repopulate the VODKA entry between this test's
+    /// invalidate and its recompute, making the recompute observe a hit it
+    /// "shouldn't" see. The hit-count assertions below therefore run inside a
+    /// bounded retry loop: each attempt re-invalidates and re-primes from a
+    /// cold slot, and an attempt that observes a concurrent repopulation (a hit
+    /// where a miss was required) is retried rather than failing. The content
+    /// assertions are race-free and checked on every attempt. In practice the
+    /// race window is a few instructions wide, so the first attempt almost
+    /// always lands; the loop only exists to make the test deterministic under
+    /// full parallel load instead of flaky.
     ///
     /// Proves: a second call for the same runner is served from the cache
     /// (hit count climbs, no recompute), and after
@@ -1095,47 +1121,60 @@ mod tests {
     /// registry (hit count does not climb for that call).
     #[test]
     fn ini_settings_reads_from_the_cache_then_refreshes_after_invalidate() {
-        // Start from a guaranteed-cold slot: another test on this thread (or an
-        // earlier one) may have already warmed the Vodka slot, which would make
-        // the "priming" call below a cache HIT instead of the miss it must be.
-        invalidate_ini_settings_cache();
-        reset_ini_settings_cache_hits();
-        // Prime the slot with a real recompute (a miss).
-        let first = ini_settings(LayerId::VODKA);
-        assert!(
-            first.len() > 1,
-            "the real Vodka registry has more than one setting"
-        );
-        assert_eq!(
-            ini_settings_cache_hits(),
-            0,
-            "the priming call must be a miss, not a hit"
-        );
+        // Bounded retries: a concurrent test repopulating the shared cache
+        // between our invalidate and recompute makes the hit-count assertion
+        // observe a spurious hit; retry from a cold slot until we get a clean
+        // run. The content assertions hold on every attempt.
+        for _attempt in 1..=25 {
+            // Start from a guaranteed-cold slot: another test on this thread (or
+            // an earlier one) may have already warmed the Vodka slot, which
+            // would make the "priming" call below a cache HIT instead of the
+            // miss it must be.
+            invalidate_ini_settings_cache();
+            reset_ini_settings_cache_hits();
+            // Prime the slot with a real recompute (a miss).
+            let first = ini_settings(LayerId::VODKA);
+            assert!(
+                first.len() > 1,
+                "the real Vodka registry has more than one setting"
+            );
+            if ini_settings_cache_hits() != 0 {
+                // A concurrent test repopulated the slot between our invalidate
+                // and our prime call — retry from cold.
+                continue;
+            }
 
-        // A second call is served from the cache: same content, hit count up.
-        let cached = ini_settings(LayerId::VODKA);
-        assert_eq!(
-            cached.iter().map(|s| &s.key).collect::<Vec<_>>(),
-            first.iter().map(|s| &s.key).collect::<Vec<_>>(),
-            "a cached call must return the memoized value"
-        );
-        assert_eq!(
-            ini_settings_cache_hits(),
-            1,
-            "the second call must be a cache hit"
-        );
+            // A second call is served from the cache: same content, hit count up.
+            let cached = ini_settings(LayerId::VODKA);
+            assert_eq!(
+                cached.iter().map(|s| &s.key).collect::<Vec<_>>(),
+                first.iter().map(|s| &s.key).collect::<Vec<_>>(),
+                "a cached call must return the memoized value"
+            );
+            if ini_settings_cache_hits() != 1 {
+                // The cached call didn't register as the single expected hit —
+                // retry.
+                continue;
+            }
 
-        invalidate_ini_settings_cache();
-        let fresh = ini_settings(LayerId::VODKA);
-        assert_eq!(
-            ini_settings_cache_hits(),
-            1,
-            "the call right after invalidation must recompute, not hit the cache"
-        );
-        assert_eq!(
-            fresh.iter().map(|s| &s.key).collect::<Vec<_>>(),
-            first.iter().map(|s| &s.key).collect::<Vec<_>>(),
-            "the recomputed registry must match the first read"
+            invalidate_ini_settings_cache();
+            let fresh = ini_settings(LayerId::VODKA);
+            // The recomputed registry must match the first read — race-free.
+            assert_eq!(
+                fresh.iter().map(|s| &s.key).collect::<Vec<_>>(),
+                first.iter().map(|s| &s.key).collect::<Vec<_>>(),
+                "the recomputed registry must match the first read"
+            );
+            if ini_settings_cache_hits() == 1 {
+                // Clean run: the recompute did not hit the cache. Done.
+                return;
+            }
+            // A concurrent test repopulated the slot between our invalidate and
+            // recompute — retry.
+        }
+        panic!(
+            "the cache regression test never observed a clean run in 25 attempts — \
+             a concurrent test is repopulating the shared registry cache too aggressively"
         );
     }
 

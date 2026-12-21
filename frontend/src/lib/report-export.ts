@@ -15,12 +15,17 @@
  * Both the Tauri save-dialog commands this hands off to
  * (`export_report_png_dialog` / `export_report_html_dialog`) just pick a
  * path and write the bytes/text — see `commands/misc.rs`.
+ *
+ * `html-to-image` is loaded on demand (dynamic import in `capturePngBytes`)
+ * so the rasterizer never ships in the initial bundle.
  */
-import { toPng } from 'html-to-image';
 import { api } from './api';
 
-/** Rasterizes `node` to PNG bytes ready for `api.exportReportPngDialog`. */
+/** Rasterizes `node` to PNG bytes ready for `api.exportReportPngDialog`.
+ *  `html-to-image` is dynamically imported on demand — it's only needed when
+ *  the user actually shares a PNG, so it stays out of the initial bundle. */
 export async function capturePngBytes(node: HTMLElement): Promise<Uint8Array> {
+  const { toPng } = await import('html-to-image');
   const dataUrl = await toPng(node, { pixelRatio: 2 });
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
   const binary = atob(base64);

@@ -165,12 +165,14 @@ impl PresentMonSession {
                 }
                 Ok(_) => {
                     let trimmed = line.trim_end();
-                    let fields = match parse_csv_fields(trimmed) {
-                        Some(f) => f,
+                    let record = match parse_csv_record(trimmed) {
+                        Some(r) => r,
                         None => continue,
                     };
                     if self.header.is_empty() {
-                        self.header = fields;
+                        // Header is read once; the one-time Vec<String> alloc is
+                        // fine (it's the column-name lookup table).
+                        self.header = record.iter().map(|f| f.to_owned()).collect();
                         self.frame_time_col = FRAME_TIME_COLUMNS.iter().find_map(|wanted| {
                             self.header
                                 .iter()
@@ -181,7 +183,11 @@ impl PresentMonSession {
                     let Some(col) = self.frame_time_col else {
                         continue;
                     };
-                    if let Some(value) = fields.get(col)
+                    // Data path (the frame-timing hot loop, ~60-144 rows/s): read
+                    // the ONE frame-time field straight off the record — no
+                    // Vec<String>, no per-field String alloc. The old code built a
+                    // full Vec<String> per row and discarded all but this field.
+                    if let Some(value) = record.get(col)
                         && let Ok(frame_ms) = value.parse::<f64>()
                         && frame_ms > 0.0
                     {
@@ -223,13 +229,16 @@ impl Drop for PresentMonSession {
 /// Parses one CSV line into its fields, honoring RFC-4180 quoting so a field
 /// that contains a comma (e.g. an app name like `"GTA, The"`) stays ONE field
 /// instead of splitting and shifting every later column out from under the
-/// frame-time lookup. `None` when the line can't be read as a single record.
-fn parse_csv_fields(line: &str) -> Option<Vec<String>> {
+/// frame-time lookup. Returns the parsed record — the csv parser's own
+/// allocation, with no extra per-field copies — so the frame-timing hot loop
+/// can read a single field straight off it via [`csv::StringRecord::get`].
+/// `None` when the line can't be read as a single record.
+fn parse_csv_record(line: &str) -> Option<csv::StringRecord> {
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
         .from_reader(line.as_bytes());
     match reader.records().next() {
-        Some(Ok(record)) => Some(record.iter().map(|f| f.to_owned()).collect()),
+        Some(Ok(record)) => Some(record),
         _ => None,
     }
 }
@@ -374,7 +383,8 @@ mod tests {
     #[test]
     fn csv_fields_parse_a_plain_row() {
         // The common case — no quoting — must match the old comma-split exactly.
-        let fields = parse_csv_fields("16.5,33.1,60.0").expect("line should parse");
+        let record = parse_csv_record("16.5,33.1,60.0").expect("line should parse");
+        let fields: Vec<&str> = record.iter().collect();
         assert_eq!(fields, vec!["16.5", "33.1", "60.0"]);
     }
 
@@ -384,7 +394,8 @@ mod tests {
         // isn't shifted out from under the lookup. A naive split(',') would have
         // produced four fields ("\"GTA", " The\"", "16.5", "foo") and read the
         // wrong column.
-        let fields = parse_csv_fields(r#""GTA, The",16.5,foo"#).expect("line should parse");
+        let record = parse_csv_record(r#""GTA, The",16.5,foo"#).expect("line should parse");
+        let fields: Vec<&str> = record.iter().collect();
         assert_eq!(fields, vec!["GTA, The", "16.5", "foo"]);
     }
 }

@@ -19,6 +19,7 @@ import { fmtClock } from '../../lib/format';
 import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
 import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
+import { Disclosure } from '../../components/Disclosure';
 import { vehicleKeyHex } from './helpers';
 
 /** The four text drafts the bundled Save carries in one call. */
@@ -186,7 +187,7 @@ export function PendingCard(props: {
             + Add camera waypoint
           </button>
           {props.camWaypointHotkeys.length > 0 && (
-            <div className="hotkey-line" style={{ margin: 0 }}>
+            <div className="hotkey-line m-0">
               <span>Hotkey</span>
               {props.camWaypointHotkeys.map((k, i) => (
                 <span key={`${i}:${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -205,7 +206,7 @@ export function PendingCard(props: {
           readout of what got captured stay visible without expanding anything.
           The detailed editing (vehicle/weapon names, weather) stays in Advanced. */}
       <div className="mt-12">
-        <div className="muted" style={{ fontSize: 11.5 }}>Starting state</div>
+        <div className="muted group-sub">Starting state</div>
         <p className="desc" style={{ margin: '5px 0 0' }}>
           Capture what you just set up so this scene applies it automatically next
           run, instead of needing it redone by hand every time. The starting
@@ -309,177 +310,144 @@ export function PendingCard(props: {
         </div>
       )}
 
-      <div
-        className={props.advancedOpen ? 'group-card' : 'group-card collapsed'}
-        style={{
-          marginTop: 12,
-          padding: '10px 12px',
-          border: '1px solid var(--glass-border)',
-          borderRadius: 'var(--radius-sm)',
-        }}
+      <Disclosure
+        title="Advanced setup"
+        collapsed={!props.advancedOpen}
+        onToggle={props.onToggleAdvanced}
+        variant="nested"
+        className="mt-12"
       >
-        <div
-          className="group-head clickable"
-          role="button"
-          tabIndex={0}
-          aria-expanded={props.advancedOpen ? 'true' : 'false'}
-          onClick={props.onToggleAdvanced}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              props.onToggleAdvanced();
-            }
-          }}
+        <label
+          className="field mt-10"
+          title="Third-party tools a later run of this scene depends on. Comma-separated — shown to anyone who loads this scene."
         >
-          <span className="caret" aria-hidden="true">
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </span>
-          <h3>Advanced setup</h3>
-        </div>
-        <div className="group-body">
-          <label
-            className="field mt-10"
-            title="Third-party tools a later run of this scene depends on. Comma-separated — shown to anyone who loads this scene."
-          >
-            Requires
-            <input
-              type="text"
-              value={sd.requires}
-              onChange={e => sd.onRequires(e.target.value)}
-              placeholder="e.g. Kerosene"
-              disabled={busy}
-              style={{ width: '100%', minWidth: 0 }}
-            />
-          </label>
+          Requires
+          <input
+            type="text"
+            value={sd.requires}
+            onChange={e => sd.onRequires(e.target.value)}
+            placeholder="e.g. Kerosene"
+            disabled={busy}
+            style={{ width: '100%', minWidth: 0 }}
+          />
+        </label>
 
-          {sceneState !== null && (
-            <>
-              <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                <label className="field">
-                  Vehicle name
-                  <input
-                    type="text"
-                    value={st.vehicleName}
-                    onChange={e => st.onVehicleName(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') st.onResolveVehicle();
-                    }}
-                    placeholder="e.g. tempesta — or Capture Vehicle"
-                    disabled={busy}
-                    style={{ minWidth: 180 }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || st.vehicleName.trim() === ''}
-                  title="Resolve the name to its model key via the vehicle catalog — only names with a verified key resolve; capture any other vehicle instead."
-                  onClick={st.onResolveVehicle}
-                >
-                  Resolve
-                </button>
-              </div>
-              <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                <label className="field">
-                  Weapon name
-                  <input
-                    type="text"
-                    value={st.weaponName}
-                    onChange={e => st.onWeaponName(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') st.onResolveWeapon();
-                    }}
-                    placeholder="e.g. Duke 1922 — or Capture Weapon"
-                    disabled={busy}
-                    style={{ minWidth: 180 }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || st.weaponName.trim() === ''}
-                  title="Resolve the name to its item-catalog hash via the weapon catalog."
-                  onClick={st.onResolveWeapon}
-                >
-                  Resolve
-                </button>
-              </div>
-              <div className="row" style={{ marginTop: 10, gap: 12 }}>
-                <label className="field">
-                  Weather id
-                  <input
-                    type="text"
-                    value={st.weather}
-                    onChange={e => st.onWeather(e.target.value)}
-                    onBlur={() => {
-                      st.onCommit({ weather: st.weather });
-                    }}
-                    placeholder="e.g. am_clear — optional"
-                    disabled={busy}
-                    style={{ minWidth: 140 }}
-                  />
-                </label>
-                <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={st.frozen}
-                    disabled={busy}
-                    onChange={e => {
-                      st.onFrozen(e.target.checked);
-                      st.onCommit({ weather_frozen: e.target.checked });
-                    }}
-                  />
-                  Frozen
-                </label>
-                <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={st.wanted}
-                    disabled={busy}
-                    onChange={e => {
-                      st.onWanted(e.target.checked);
-                      st.onCommit({ clear_wanted_level: e.target.checked });
-                    }}
-                  />
-                  Clear wanted level
-                </label>
-                <label
-                  className="row"
-                  style={{ gap: 8, cursor: 'pointer' }}
-                  title={
-                    'Set by hand — there\'s no way to read this back from the game, so "Capture" can\'t fill it in for you.'
-                  }
-                >
-                  <input
-                    type="checkbox"
-                    checked={st.god}
-                    disabled={busy}
-                    onChange={e => {
-                      st.onGod(e.target.checked);
-                      st.onCommit({ invincible: e.target.checked });
-                    }}
-                  />
-                  God mode
-                </label>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+        {sceneState !== null && (
+          <>
+            <div className="row" style={{ marginTop: 10, gap: 8 }}>
+              <label className="field">
+                Vehicle name
+                <input
+                  type="text"
+                  value={st.vehicleName}
+                  onChange={e => st.onVehicleName(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') st.onResolveVehicle();
+                  }}
+                  placeholder="e.g. tempesta — or Capture Vehicle"
+                  disabled={busy}
+                  style={{ minWidth: 180 }}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn small ghost"
+                disabled={busy || st.vehicleName.trim() === ''}
+                title="Resolve the name to its model key via the vehicle catalog — only names with a verified key resolve; capture any other vehicle instead."
+                onClick={st.onResolveVehicle}
+              >
+                Resolve
+              </button>
+            </div>
+            <div className="row" style={{ marginTop: 10, gap: 8 }}>
+              <label className="field">
+                Weapon name
+                <input
+                  type="text"
+                  value={st.weaponName}
+                  onChange={e => st.onWeaponName(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') st.onResolveWeapon();
+                  }}
+                  placeholder="e.g. Duke 1922 — or Capture Weapon"
+                  disabled={busy}
+                  style={{ minWidth: 180 }}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn small ghost"
+                disabled={busy || st.weaponName.trim() === ''}
+                title="Resolve the name to its item-catalog hash via the weapon catalog."
+                onClick={st.onResolveWeapon}
+              >
+                Resolve
+              </button>
+            </div>
+            <div className="row" style={{ marginTop: 10, gap: 12 }}>
+              <label className="field">
+                Weather id
+                <input
+                  type="text"
+                  value={st.weather}
+                  onChange={e => st.onWeather(e.target.value)}
+                  onBlur={() => {
+                    st.onCommit({ weather: st.weather });
+                  }}
+                  placeholder="e.g. am_clear — optional"
+                  disabled={busy}
+                  style={{ minWidth: 140 }}
+                />
+              </label>
+              <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={st.frozen}
+                  disabled={busy}
+                  onChange={e => {
+                    st.onFrozen(e.target.checked);
+                    st.onCommit({ weather_frozen: e.target.checked });
+                  }}
+                />
+                Frozen
+              </label>
+              <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={st.wanted}
+                  disabled={busy}
+                  onChange={e => {
+                    st.onWanted(e.target.checked);
+                    st.onCommit({ clear_wanted_level: e.target.checked });
+                  }}
+                />
+                Clear wanted level
+              </label>
+              <label
+                className="row"
+                style={{ gap: 8, cursor: 'pointer' }}
+                title={
+                  'Set by hand — there\'s no way to read this back from the game, so "Capture" can\'t fill it in for you.'
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={st.god}
+                  disabled={busy}
+                  onChange={e => {
+                    st.onGod(e.target.checked);
+                    st.onCommit({ invincible: e.target.checked });
+                  }}
+                />
+                God mode
+              </label>
+            </div>
+          </>
+        )}
+      </Disclosure>
 
       <div className="row" style={{ marginTop: 12, gap: 8 }}>
-        <button type="button" className="btn primary" disabled={busy || sd.name.trim() === ''} onClick={props.onSave}>
+        <button type="button" className="btn teal" disabled={busy || sd.name.trim() === ''} onClick={props.onSave}>
           Save Scene
         </button>
         <button type="button" className="btn danger" disabled={busy} onClick={props.onDiscard}>

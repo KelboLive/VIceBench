@@ -12,6 +12,7 @@
  * could act on it.
  */
 import type { ReactElement } from 'react';
+import { WarnBanner } from '../../components/WarnBanner';
 
 export function RawEditorCard({
   layerName,
@@ -57,10 +58,7 @@ export function RawEditorCard({
       </p>
       <p className="desc mono">{path}</p>
       {error !== null ? (
-        <div className="banner warn">
-          ◆&nbsp;
-          <span>{error}</span>
-        </div>
+        <WarnBanner>{error}</WarnBanner>
       ) : loading ? (
         <p className="desc muted">Loading settings.ini…</p>
       ) : (

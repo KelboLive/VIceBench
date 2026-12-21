@@ -112,6 +112,8 @@ impl App {
     /// functions / [`Self::poll_monitor_commit`] — see
     /// [`Self::poll_creator_relaunch`]'s doc comment for why that's safe to do
     /// here (direct `App`-level callers) but not in the telemetry thread.
+    /// Test-only: production telemetry calls the split extract/commit steps
+    /// with the lock released across the middle one.
     pub fn poll_monitor(&mut self) -> (Vec<Snapshot>, Option<PendingRunSave>) {
         let PollExtract {
             rows,

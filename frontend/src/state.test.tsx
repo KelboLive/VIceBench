@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { Hitch, Snapshot, Telemetry } from './lib/api';
-import { StoreProvider, useStore } from './state';
+import { StoreProvider, useLive, useStore } from './state';
 import { makeAppState, makeRunStatus, makeTelemetry } from './test-fixtures';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
@@ -41,17 +41,20 @@ function makeHitch(t_ms: number, frame_ms: number): Hitch {
   return { t_ms, frame_ms, over_baseline_ms: frame_ms - 16.6 };
 }
 
-/** Reads the store and exposes the pieces under test as testids. */
+/** Reads the store and exposes the pieces under test as testids. The rolling
+ * buffers live in the live context (telemetry-driven), so they're read
+ * through `useLive` — the same split the real consumers use. */
 function Probe() {
   const store = useStore();
+  const live = useLive();
   return (
     <div>
       <span data-testid="tab">{store.tab}</span>
       <span data-testid="mode">{store.sparkMode}</span>
       <span data-testid="ready">{String(store.ready)}</span>
       <span data-testid="error">{store.bootstrapError ?? ''}</span>
-      <span data-testid="samples">{store.samples.length}</span>
-      <span data-testid="hitches">{store.hitches.length}</span>
+      <span data-testid="samples">{live.samples.length}</span>
+      <span data-testid="hitches">{live.hitches.length}</span>
       <span data-testid="detected">{String(store.detected)}</span>
       <span data-testid="layer">{store.layerName}</span>
       <span data-testid="focus">

@@ -24,8 +24,10 @@
  * The components render the same DOM the monolith produced, so the
  * behavior-based tests (DOM queries) stay green.
  */
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { api, type AbAxis, type AbTest, type AbVerdict, type AppState } from '../lib/api';
+import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { api, type AbAxis, type AbTest, type AbVerdict } from '../lib/api';
+import { useCommandRunner } from '../lib/useCommandRunner';
+import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { useStore } from '../state';
 import type { DDOption } from '../components/Dropdown';
 import { AbReportCard } from '../components/AbReportCard';
@@ -52,10 +54,10 @@ function nextArmId(arms: ArmDraft[]): string {
 }
 
 export function AbTest(): ReactElement | null {
-  const { state, applyState, pushToast } = useStore();
+  const { state, pushToast } = useStore();
 
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
+  // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
+  const { busy, run } = useCommandRunner('A/B command');
 
   // ── Create form (frontend-local) ───────────────────────────────────────
   const [sceneIndex, setSceneIndex] = useState<number | null>(null);
@@ -71,41 +73,9 @@ export function AbTest(): ReactElement | null {
   const [verdictId, setVerdictId] = useState<string | null>(null);
   const [sharingVerdict, setSharingVerdict] = useState(false);
   const [verdict, setVerdict] = useState<AbVerdict | null>(null);
-  /** Brief "Copied" feedback on the Copy Summary button. */
-  const [copied, setCopied] = useState(false);
-  /** Pending "Copied" reset timer — tracked so repeat clicks don't stack
-   * timers and unmount clears it. */
-  const copiedTimer = useRef<number | null>(null);
-
-  /**
-   * Run one mutation command, then apply the fresh AppState it returns.
-   * Resolves `true` when the command landed, `false` on failure — so a caller
-   * that needs to know (e.g. resetting the create form only once the session
-   * actually exists) doesn't have to guess from a void return.
-   */
-  const run = useCallback(
-    async (fn: () => Promise<AppState>): Promise<boolean> => {
-      // Synchronous re-entry guard: the `busy` state lags a click by a render,
-      // so a second click in the same frame would slip past it.
-      if (busyRef.current) return false;
-      busyRef.current = true;
-      setBusy(true);
-      try {
-        applyState(await fn());
-        return true;
-      } catch (err) {
-        // Command-level `Err` rejects `invoke` and never reaches the telemetry
-        // toast slot, so surface it here — otherwise the failure is silent.
-        console.error('A/B command failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-        return false;
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [applyState, pushToast],
-  );
+  /** Brief "Copied" feedback on the Copy Summary button (shared hook —
+   *  see lib/useCopiedFeedback). */
+  const { copied, copy } = useCopiedFeedback();
 
   /** Reset the create form back to its defaults — used once a session is
    * successfully created, so a second session doesn't start from the first
@@ -157,14 +127,6 @@ export function AbTest(): ReactElement | null {
       cancelled = true;
     };
   }, [verdictId, taggedCount, pushToast]);
-
-  // Clear the pending "Copied" reset on unmount so the timer can't fire
-  // against a torn-down component.
-  useEffect(() => {
-    return () => {
-      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-    };
-  }, []);
 
   if (state === null) return null;
 
@@ -248,24 +210,12 @@ export function AbTest(): ReactElement | null {
 
   // ── Verdict copy ───────────────────────────────────────────────────────
   const copyVerdict = (v: AbVerdict) => {
-    if (!navigator.clipboard) return;
     const lines = [
       `A/B — ${v.scene_name} (compare by ${v.axis}, baseline: ${armLabelFor(v, v.control_arm_id)})`,
       v.summary,
       ...v.deltas.map(d => d.summary),
     ];
-    navigator.clipboard.writeText(lines.join('\n')).then(() => {
-      setCopied(true);
-      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-      copiedTimer.current = window.setTimeout(() => {
-        setCopied(false);
-        copiedTimer.current = null;
-      }, 1500);
-    }).catch(err => {
-      // Clipboard write failed — surface it instead of failing silently.
-      console.error('clipboard copy failed', err);
-      pushToast("Couldn't copy to the clipboard.", 'Error');
-    });
+    void copy(lines.join('\n'));
   };
 
   /** Arm label for the verdict copy (the verdict carries arms + deltas). */

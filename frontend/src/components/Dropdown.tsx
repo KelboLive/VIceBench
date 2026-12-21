@@ -121,6 +121,12 @@ export function Dropdown(props: {
         onClick={() => setOpen(o => !o)}
       >
         <span>{buttonLabel ?? selectedLabel}</span>
+        {/* The ▾ glyph is deliberate, NOT a duplicate of the Disclosure SVG
+            caret: this is a dropdown affordance (rotates 180° when the
+            popover opens, `.dd.open .dd-caret`), while the group heads use a
+            bordered chip caret that rotates -90° when collapsed. Different
+            components, different motion, different styling — kept separate on
+            purpose. */}
         <span className="dd-caret" aria-hidden="true">▾</span>
       </button>
       <div className="dd-pop" ref={popRef} id={listId} role="listbox">

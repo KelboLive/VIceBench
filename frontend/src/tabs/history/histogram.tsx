@@ -2,13 +2,11 @@
  * The distribution view for a run's detail panel: a ~40-bin histogram of the
  * run's frame times as simple inline-styled vertical bars inside `.chart-wrap`
  * (no new CSS classes), with the mockup's legend underneath. Split out of
- * `History.tsx`; `detail-panel.tsx` imports `ACCENT` for the time-series legend.
+ * `History.tsx`.
  */
 import type { ReactElement } from 'react';
 import type { RunDetail } from '../../lib/api';
 
-/** `--accent` as a literal so inline SVG/div fills render without var() quirks. */
-export const ACCENT = '#4FE8D3';
 /** Histogram bins for the distribution view (mockup uses 28; spec asks ~40). */
 const HIST_BINS = 40;
 
@@ -51,7 +49,8 @@ export function FrameHistogram({ samples }: { samples: RunDetail['samples'] }): 
                   flex: 1,
                   minWidth: 2,
                   height: `${Math.max(2, (c / maxCount) * 100)}%`,
-                  background: `linear-gradient(180deg, #9FF8EC 0%, ${ACCENT} 55%, rgba(79, 232, 211, 0.28) 100%)`,
+                  background:
+                    'linear-gradient(180deg, var(--accent-hi) 0%, var(--accent) 55%, color-mix(in srgb, var(--accent) 28%, transparent) 100%)',
                   borderRadius: '3px 3px 0 0',
                 }}
               />
@@ -61,7 +60,7 @@ export function FrameHistogram({ samples }: { samples: RunDetail['samples'] }): 
       </div>
       <div className="legend">
         <span>
-          <span className="sw" style={{ background: ACCENT }} />
+          <span className="sw" style={{ background: 'var(--accent)' }} />
           Frame time distribution ({HIST_BINS} bins)
         </span>
         <span>tight hump = smooth · long tail = stutter</span>

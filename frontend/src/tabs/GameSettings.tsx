@@ -53,9 +53,12 @@
  * behavior-based tests (DOM queries) stay green.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type AppState, type LayerFreshnessRow, type RegistryUpdateCheck, type RegistryUpdateStatus, type SettingRow } from '../lib/api';
+import { api, type LayerFreshnessRow, type RegistryUpdateCheck, type RegistryUpdateStatus, type SettingRow } from '../lib/api';
+import { useCommandRunner } from '../lib/useCommandRunner';
+import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { useStore } from '../state';
 import { EmptyNote, SearchIcon } from '../components/EmptyNote';
+import { WarnBanner } from '../components/WarnBanner';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { SettingsLink } from '../components/SettingsLink';
 import { GROUPS, groupOf } from './gamesettings/meta';
@@ -74,13 +77,11 @@ export function GameSettings() {
   const [filter, setFilter] = useState('');
   /** Collapse state per group; frontend-only, groups start open. */
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
-  /** Brief "Copied" feedback on the Copy button (mirrors History). */
-  const [copied, setCopied] = useState(false);
-  /** Pending "Copied" reset timer — tracked so repeat clicks don't stack
-   *  timers (which would reset `copied` early) and unmount clears it. */
-  const copiedTimer = useRef<number | null>(null);
+  // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
+  const { busy, run } = useCommandRunner('game settings command');
+  /** Brief "Copied" feedback on the Copy button (shared hook —
+   *  see lib/useCopiedFeedback). */
+  const { copied, copy } = useCopiedFeedback();
 
   // ── Runtime registry update state ─────────────────────────────────────
   /** The status line (active override + provenance), refreshed on mount. */
@@ -96,26 +97,40 @@ export function GameSettings() {
   // Refresh the status on mount, and again whenever the active runner
   // changes — each runner has its own cached pending check and override, so
   // a status/review panel left over from the previous runner would otherwise
-  // misrepresent this one (local-only command — no network).
+  // misrepresent this one (local-only command — no network). The cancelled
+  // guard drops a response that lands after the runner changed mid-fetch, so
+  // the previous runner's status can't overwrite the new one's.
   useEffect(() => {
+    let cancelled = false;
     api
       .registryUpdateStatus()
-      .then(setRegStatus)
+      .then(status => {
+        if (!cancelled) setRegStatus(status);
+      })
       .catch(() => {
         // Status is informational; a failure just leaves the card neutral.
       });
+    return () => {
+      cancelled = true;
+    };
   }, [state?.runner.auto]);
 
   // Same trigger as the status refresh: the badge follows the active runner,
   // and the background pass may have covered more layers since the last fetch
-  // (local-only — reads the stored results, no network).
+  // (local-only — reads the stored results, no network). Same cancelled guard.
   useEffect(() => {
+    let cancelled = false;
     api
       .layerFreshness()
-      .then(setFreshness)
+      .then(rows => {
+        if (!cancelled) setFreshness(rows);
+      })
       .catch(() => {
         // Informational; a failure just leaves the badge absent.
       });
+    return () => {
+      cancelled = true;
+    };
   }, [state?.runner.auto]);
 
   // An unapplied reviewed diff belongs to the runner that was active when it
@@ -188,14 +203,6 @@ export function GameSettings() {
       });
   }, [applyState]);
 
-  // Clear the pending "Copied" reset on unmount so the timer can't fire
-  // against a torn-down component.
-  useEffect(() => {
-    return () => {
-      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-    };
-  }, []);
-
   const runnerAuto = state?.runner.auto ?? null;
   const settingsPath = state?.settings.path ?? null;
   const hasRegistry = state?.settings.has_registry ?? false;
@@ -237,30 +244,6 @@ export function GameSettings() {
       cancelled = true;
     };
   }, [rawMode, runnerAuto, settingsPath]);
-
-  /** Run one mutation command, then apply the fresh AppState it returns. */
-  const run = useCallback(
-    async (fn: () => Promise<AppState>) => {
-      // Synchronous re-entry guard: the `busy` state lags a click by a render,
-      // so a second click in the same frame would slip past it. The ref flips on
-      // immediately, so only the first click proceeds.
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      try {
-        applyState(await fn());
-      } catch (err) {
-        // Command-level `Err` rejects `invoke` and never reaches the telemetry
-        // toast slot, so surface it here — otherwise the failure is silent.
-        console.error('game settings command failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [applyState, pushToast],
-  );
 
   const rawDirty = rawText !== rawOriginal;
 
@@ -318,27 +301,15 @@ export function GameSettings() {
     '[ViceBench]\n' + pendingMap.map(([key, value]) => `${key}=${value}`).join('\n');
 
   const copyIni = () => {
-    if (!navigator.clipboard) return;
-    // Only show "Copied" on success — don't lie to the user if the clipboard
-    // write fails (e.g. permission denied, insecure context).
-    navigator.clipboard.writeText(iniText).then(() => {
-      setCopied(true);
-      // One timer at a time: a second click re-arms the full 1.5 s instead of
-      // letting the first timer reset `copied` mid-feedback.
-      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
-      copiedTimer.current = window.setTimeout(() => {
-        setCopied(false);
-        copiedTimer.current = null;
-      }, 1500);
-    }).catch(err => {
-      // Clipboard write failed — surface it instead of failing silently.
-      console.error('clipboard copy failed', err);
-      pushToast("Couldn't copy to the clipboard.", 'Error');
-    });
+    void copy(iniText);
   };
 
   // ── Reset to Defaults: clear every staged edit back to Default ──────────
+  // Every staged (unsaved) tuning edit is discarded in one click, so confirm
+  // when something is staged — same discipline as scene/run/session deletes.
+  // Saved settings are safe either way; this only guards the draft.
   const onReset = () => {
+    if (dirty && !window.confirm('Reset all staged changes to defaults? Your unsaved edits will be discarded.')) return;
     void run(() => api.clearSettingsPending());
   };
 
@@ -364,18 +335,7 @@ export function GameSettings() {
       {hasRegistry && (
         <div className="subbar">
           <span className="search-wrap">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <line x1="16.5" y1="16.5" x2="21" y2="21" />
-            </svg>
+            <SearchIcon />
             <input
               type="text"
               aria-label="Search settings"
@@ -401,16 +361,13 @@ export function GameSettings() {
 
       {/* ── Restart banner (typed editor only) ─────────────────────────── */}
       {hasRegistry && restartDirty > 0 && (
-        <div className="banner warn">
-          ◆&nbsp;
-          <span>
-            <b>
-              {restartDirty} change{restartDirty === 1 ? '' : 's'} need{restartDirty === 1 ? 's' : ''}
-            </b>{' '}
-            a Runner restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
-            effect on the next launch.
-          </span>
-        </div>
+        <WarnBanner>
+          <b>
+            {restartDirty} change{restartDirty === 1 ? '' : 's'} need{restartDirty === 1 ? 's' : ''}
+          </b>{' '}
+          a Runner restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
+          effect on the next launch.
+        </WarnBanner>
       )}
 
       {/* ── No runner / no file yet: the two early-return cards ────────── */}

@@ -40,6 +40,9 @@ const { dismissOnboarding, storeMock } = vi.hoisted(() => {
 
 vi.mock('../state', () => ({
   useStore: () => storeMock,
+  // The banner reads its onboarding block from the live context; the mock
+  // mirrors the same field split (storeMock.live stands in for the slice).
+  useLive: () => ({ live: storeMock.live }),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -106,8 +109,11 @@ describe('OnboardingBanner', () => {
     // "Install the plugins" is undone → deep-links to the plugins card.
     fireEvent.click(screen.getByRole('button', { name: /Install the plugins/ }));
     expect(storeMock.focusAppSettings).toHaveBeenCalledWith('plugins', null);
-    // "Point at the folder" is done → clicking it does nothing.
-    fireEvent.click(screen.getByRole('button', { name: /Point at the folder/ }));
+    // "Point at the folder" is done → a disabled, non-focusable no-op.
+    const done = screen.getByRole('button', { name: /Point at the folder/ });
+    expect(done).toBeDisabled();
+    expect(done).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(done);
     expect(storeMock.focusAppSettings).toHaveBeenCalledTimes(1);
     expect(storeMock.setTab).toHaveBeenCalledTimes(0);
   });

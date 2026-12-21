@@ -10,11 +10,13 @@
 import { useCallback, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import type { Runner } from '../lib/types';
-import { useStore } from '../state';
+import { useLive, useStore } from '../state';
 import { Dropdown, type DDOption } from './Dropdown';
 
 export function RunnerPicker() {
-  const { state, live, layerName, applyState, pushToast } = useStore();
+  const { state, layerName, applyState, pushToast } = useStore();
+  // The mid-run guard reads the live slice (run/playing flags).
+  const { live } = useLive();
   const [inFlight, setInFlight] = useState(false);
   // Synchronous re-entry guard: the `inFlight` state lags a click by a render,
   // so a second click in the same frame would slip past it. The ref flips on

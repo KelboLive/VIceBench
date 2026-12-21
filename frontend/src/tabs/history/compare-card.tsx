@@ -10,9 +10,10 @@
  */
 import type { ReactElement } from 'react';
 import type { RunRecord, Stats } from '../../lib/api';
-import { fmtMmSs } from '../../lib/format';
+import { deltaColor, fmtMmSs, fmtSignedPct } from '../../lib/format';
 import { Pill } from '../../components/Pill';
 import { EmptyNote, CompareIcon } from '../../components/EmptyNote';
+import { WarnBanner } from '../../components/WarnBanner';
 import { buildLabel, settingsDiffer } from './helpers';
 
 /** One compare cell: value + % delta vs the baseline, toned by improvement. */
@@ -35,12 +36,9 @@ function MetricCell({
     const b = get(baseline.stats);
     if (Math.abs(b) > 1e-9) {
       const pct = ((v - b) / b) * 100;
-      const improved = higherIsBetter ? pct > 0 : pct < 0;
-      const color = Math.abs(pct) < 1 ? 'var(--muted)' : improved ? 'var(--good)' : 'var(--bad)';
       delta = (
-        <span style={{ color, fontSize: 11, marginLeft: 6, fontFamily: 'var(--font-mono)' }}>
-          {pct >= 0 ? '+' : ''}
-          {pct.toFixed(1)}%
+        <span className="delta-pct" style={{ color: deltaColor(pct, higherIsBetter), marginLeft: 6 }}>
+          {fmtSignedPct(pct)}
         </span>
       );
     }
@@ -115,12 +113,9 @@ export function CompareCard({
       ) : (
         <>
           {fairnessWarnings.map(w => (
-            <div key={w.lead} className="banner warn">
-              ◆&nbsp;
-              <span>
-                <b>{w.lead}</b> — {w.body}
-              </span>
-            </div>
+            <WarnBanner key={w.lead}>
+              <b>{w.lead}</b> — {w.body}
+            </WarnBanner>
           ))}
           <div className="table-scroll">
             <table>

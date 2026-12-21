@@ -7,7 +7,10 @@
  */
 import type { ReactElement } from 'react';
 import type { AbVerdict } from '../../lib/api';
+import { deltaColor, fmtSignedPct } from '../../lib/format';
+import { callLabel } from '../../lib/verdict';
 import { Pill } from '../../components/Pill';
+import { WarnBanner } from '../../components/WarnBanner';
 import { callTone } from './meta';
 
 export function VerdictCard({
@@ -75,24 +78,18 @@ export function VerdictCard({
               control-only session (nothing is compared yet). */}
           {comparedDeltas.length > 0 && (
             likelyRealDeltas.length > 0 ? (
-              <div className="banner warn mb-10">
-                ◆&nbsp;
-                <span>
-                  {likelyRealDeltas.length === 1
-                    ? 'One option differs beyond run-to-run noise'
-                    : `${likelyRealDeltas.length} options differ beyond run-to-run noise`}{' '}
-                  — {likelyRealDeltas.map(d => d.label).join(', ')}.
-                </span>
-              </div>
+              <WarnBanner className="mb-10">
+                {likelyRealDeltas.length === 1
+                  ? 'One option differs beyond run-to-run noise'
+                  : `${likelyRealDeltas.length} options differ beyond run-to-run noise`}{' '}
+                — {likelyRealDeltas.map(d => d.label).join(', ')}.
+              </WarnBanner>
             ) : insufficientDeltas.length > 0 ? (
-              <div className="banner warn mb-10">
-                ◆&nbsp;
-                <span>
-                  {insufficientDeltas.length === 1
-                    ? 'One option still needs more runs before a call lands.'
-                    : `${insufficientDeltas.length} options still need more runs before a call lands.`}
-                </span>
-              </div>
+              <WarnBanner className="mb-10">
+                {insufficientDeltas.length === 1
+                  ? 'One option still needs more runs before a call lands.'
+                  : `${insufficientDeltas.length} options still need more runs before a call lands.`}
+              </WarnBanner>
             ) : (
               <div className="banner mb-10">
                 Every option is within run-to-run noise.
@@ -182,12 +179,8 @@ export function VerdictCard({
               <tbody>
                 {shownVerdict.deltas.map(d => {
                   const pct = d.avg_fps_delta_pct;
-                  const color =
-                    d.is_control || Math.abs(pct) < 1
-                      ? 'var(--muted)'
-                      : pct > 0
-                        ? 'var(--good)'
-                        : 'var(--bad)';
+                  // The control arm is the baseline — its delta is never toned.
+                  const color = d.is_control ? 'var(--muted)' : deltaColor(pct, true);
                   return (
                     <tr key={d.arm_id}>
                       <td>
@@ -205,9 +198,8 @@ export function VerdictCard({
                           <>
                             {d.avg_fps_delta >= 0 ? '+' : ''}
                             {d.avg_fps_delta.toFixed(1)}
-                            <span style={{ color, marginLeft: 6, fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-                              {pct >= 0 ? '+' : ''}
-                              {pct.toFixed(1)}%
+                            <span className="delta-pct" style={{ color, marginLeft: 6 }}>
+                              {fmtSignedPct(pct)}
                             </span>
                           </>
                         )}
@@ -224,13 +216,7 @@ export function VerdictCard({
                       </td>
                       <td>
                         <Pill tone={callTone(d.call)} title={d.summary}>
-                          {d.call === 'LikelyReal'
-                            ? 'Likely real'
-                            : d.call === 'WithinNoise'
-                              ? 'Within noise'
-                              : d.call === 'InsufficientData'
-                                ? 'No call yet'
-                                : 'Baseline'}
+                          {callLabel(d.call)}
                         </Pill>
                       </td>
                     </tr>

@@ -299,7 +299,9 @@ impl App {
     /// to hold) do implicitly by calling this. The telemetry thread (the only
     /// place a real `Mutex<App>` is involved) does NOT call this — it calls
     /// the three steps itself with the lock released across the middle one,
-    /// which is the actual fix (see `crate::telemetry`).
+    /// which is the actual fix (see `crate::telemetry`). Test-only: the only
+    /// callers are direct `App`-level tests.
+    #[cfg(test)]
     pub fn poll_creator_relaunch(&mut self) {
         if let Some(transition) = self.take_relaunch_transition() {
             let outcome = relaunch::apply_relaunch_transition(transition);

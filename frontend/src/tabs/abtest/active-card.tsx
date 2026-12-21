@@ -8,6 +8,7 @@
 import type { ReactElement } from 'react';
 import type { AbTest, ActiveAb, SuiteStatus } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
+import { WarnBanner } from '../../components/WarnBanner';
 
 export function ActiveCard({
   activeAb,
@@ -44,13 +45,10 @@ export function ActiveCard({
       <h3>Tagging runs</h3>
       {activeTest === null ? (
         <>
-          <div className="banner warn">
-            ◆&nbsp;
-            <span>
-              The tagged session <span className="mono">{activeAb.test_id}</span> no longer
-              exists — clear the tag to stop attributing runs to it.
-            </span>
-          </div>
+          <WarnBanner>
+            The tagged session <span className="mono">{activeAb.test_id}</span> no longer
+            exists — clear the tag to stop attributing runs to it.
+          </WarnBanner>
           <button type="button" className="btn small ghost" disabled={busy} onClick={onClearTag}>
             Clear tag
           </button>

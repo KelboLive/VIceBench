@@ -15,14 +15,8 @@ import type { ReactElement } from 'react';
 import type { RunRecord, Snapshot } from '../lib/api';
 import { Sparkline } from './Sparkline';
 import { Pill } from './Pill';
-import { fmtRunDate, fmtMmSs, mbToGb } from '../lib/format';
-
-/** Build label: user label, else git describe, else em dash — same rule as
- *  History's `buildLabel` (duplicated rather than imported to keep this
- *  component free of a tab-module dependency; both read the same fields). */
-function buildLabel(record: RunRecord): string {
-  return record.build.label ?? record.build.git_describe ?? '—';
-}
+import { fmtRunDate, fmtMmSs, mbToGb, buildLabel } from '../lib/format';
+import { HardwareLine, BrandFooter } from './ReportChrome';
 
 export function ReportCard({
   record,
@@ -38,7 +32,7 @@ export function ReportCard({
   const frameMs = samples.map(s => s.frame_ms);
 
   return (
-    <div className="card" style={{ maxWidth: 420 }}>
+    <div className="card report-card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
         <div>
           <h3 style={{ marginBottom: 2 }}>{record.scene_name}</h3>
@@ -51,10 +45,7 @@ export function ReportCard({
         </Pill>
       </div>
 
-      <div className="meta-fine" style={{ margin: '10px 0' }}>
-        {hardware.gpu_name} / {hardware.cpu_name} / {Math.round(mbToGb(hardware.ram_total_mb))}GB
-        {record.driver_version && <> · driver {record.driver_version}</>}
-      </div>
+      <HardwareLine hardware={hardware} driverVersion={record.driver_version} />
 
       <div className="statgrid">
         <div className="tile">
@@ -85,9 +76,7 @@ export function ReportCard({
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
-        <span className="brand" style={{ fontSize: 13 }}>
-          <span className="brand-vi">VI</span>ceBench {hardware.tool_version}
-        </span>
+        <BrandFooter toolVersion={hardware.tool_version} />
         <span className="meta-fine">{fmtRunDate(record.started_at)}</span>
       </div>
     </div>

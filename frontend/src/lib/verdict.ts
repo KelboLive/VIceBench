@@ -12,7 +12,33 @@
  * the aggregation and flagged in the fairness checklist; hardware/driver
  * drift is flagged but doesn't exclude (warn-level, mirroring capture time).
  */
-import type { AbTest, AbVerdict, ArmDelta, ArmSummary, FairnessItem, RunRecord, VerdictCall } from './api';
+import type { AbTest, AbVerdict, ArmDelta, ArmSummary, DriftCall, FairnessItem, RunRecord, VerdictCall } from './api';
+
+/**
+ * The canonical call → pill-label map, shared by the A/B verdict card, the
+ * shareable A/B report card and the regression-watch pills. One label per
+ * call, Title Case (the Pill UI-text rule) — the three surfaces used to carry
+ * their own maps and drifted (`InsufficientData` read "needs more runs" on
+ * the report card but "No call yet" elsewhere).
+ *
+ * `BaselineMissing` and `NoComparison` are drift-only calls; `Control` is
+ * verdict-only. The A/B verdict card renders the control arm with a
+ * "Baseline" pill instead (its own tone/label pair), so `Control` has no
+ * entry here — a caller that can hand it `Control` should handle it first.
+ */
+export const CALL_LABEL: Record<VerdictCall | DriftCall, string> = {
+  Control: 'Baseline',
+  LikelyReal: 'Likely real',
+  WithinNoise: 'Within noise',
+  InsufficientData: 'No call yet',
+  BaselineMissing: 'Baseline missing',
+  NoComparison: 'No comparison yet',
+};
+
+/** Call → Title Case pill label. See `CALL_LABEL` for the shared map. */
+export function callLabel(call: VerdictCall | DriftCall): string {
+  return CALL_LABEL[call];
+}
 
 /** `ab_test::median` — even lengths average the middle two. Empty → 0. */
 export function median(values: number[]): number {

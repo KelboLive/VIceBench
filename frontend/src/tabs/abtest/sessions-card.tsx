@@ -62,15 +62,15 @@ export function SessionsCard({
                   <tr key={test.id}>
                     <td>
                       <b>{test.scene_name}</b>
-                      <div className="mono muted" style={{ fontSize: 11 }}>{test.id}</div>
-                      <div className="muted" style={{ fontSize: 11 }}>
+                      <div className="meta-fine">{test.id}</div>
+                      <div className="meta-fine">
                         Checkpoint: {test.scene_starting_checkpoint}
                       </div>
                     </td>
                     <td>
                       <Pill tone="accent">{test.axis}</Pill>
                       {test.axis === 'Settings' && test.target_setting !== null && (
-                        <div className="muted mono" style={{ fontSize: 11 }}>{test.target_setting}</div>
+                        <div className="meta-fine">{test.target_setting}</div>
                       )}
                     </td>
                     <td>

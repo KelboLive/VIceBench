@@ -35,7 +35,7 @@ export function RepeatedCard({
   return (
     <div className="card">
       <h3>Repeated runs</h3>
-      <p className="desc" style={{ marginTop: 0 }}>
+      <p className="desc mt-0">
         Median and spread across every run that replayed the same recording.
       </p>
       <div className="table-scroll">
@@ -64,19 +64,19 @@ export function RepeatedCard({
                   <td className="num">{group.length}</td>
                   <td className="num">
                     {median(avg).toFixed(1)}
-                    <span className="muted" style={{ marginLeft: 6 }}>
+                    <span className="muted ml-6">
                       {Math.min(...avg).toFixed(1)}–{Math.max(...avg).toFixed(1)}
                     </span>
                   </td>
                   <td className="num">
                     {median(low).toFixed(1)}
-                    <span className="muted" style={{ marginLeft: 6 }}>
+                    <span className="muted ml-6">
                       {Math.min(...low).toFixed(1)}–{Math.max(...low).toFixed(1)}
                     </span>
                   </td>
                   <td className="num">
                     {fmtCount(median(hitches))}
-                    <span className="muted" style={{ marginLeft: 6 }}>
+                    <span className="muted ml-6">
                       {Math.min(...hitches)}–{Math.max(...hitches)}
                     </span>
                   </td>

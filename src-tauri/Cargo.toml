@@ -32,8 +32,11 @@ anyhow = "1.0.104"
 # src/build_identity.rs).
 blake3 = "1.8.7"
 # Verifies downloaded companion-plugin .asi files against pinned SHA-256
-# (see src/plugin_install.rs).
-sha2 = "0.10"
+# (see src/plugin_install.rs). 0.11 matches the version the rest of the tree
+# already compiles (ed25519-dalek, tauri-codegen, wry all pull 0.11.x), so
+# pinning 0.10 here would compile a second copy of the crate + its digest
+# chain for an API-identical surface.
+sha2 = "0.11"
 # Verifies the ed25519 signature a release ships next to each .asi (the
 # <asset>.sig asset), the stronger anchor that lets the SHA-256 pin degrade to
 # a fallback for older unsigned releases (see src/plugin_install.rs). 3.x made
@@ -63,7 +66,7 @@ rdev = "0.5"
 ureq = { version = "3", features = ["json"] }
 
 # Record keeping.
-serde = { version = "1", features = ["derive", "rc"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 csv = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

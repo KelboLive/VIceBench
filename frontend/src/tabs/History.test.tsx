@@ -232,6 +232,7 @@ describe('History — regression watch', () => {
   });
 
   it('the watch Delete button removes the watch', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     apiMock.deleteBaseline.mockResolvedValue(makeAppState({ history: [runRecord()] }));
     await renderHistory({
       history: [runRecord()],
@@ -244,6 +245,7 @@ describe('History — regression watch', () => {
 
     expect(apiMock.deleteBaseline).toHaveBeenCalledTimes(1);
     expect(apiMock.deleteBaseline).toHaveBeenCalledWith('watch-1');
+    confirmSpy.mockRestore();
   });
 
   it('an unreadable watch count surfaces a warning banner', async () => {

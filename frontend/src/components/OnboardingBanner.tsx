@@ -1,5 +1,5 @@
 import { api } from '../lib/api';
-import { useStore, type TabId } from '../state';
+import { useLive, useStore, type TabId } from '../state';
 import { layerRow } from '../lib/focus';
 
 // The tab ids the shell can actually render. The backend hands step/next tabs
@@ -35,7 +35,9 @@ function stepDestination(
  * its tab — and ✕ dismisses for good.
  */
 export function OnboardingBanner() {
-  const { live, setTab, focusAppSettings, applyState, pushToast } = useStore();
+  const { setTab, focusAppSettings, applyState, pushToast } = useStore();
+  // The onboarding block arrives on the live slice (telemetry + command returns).
+  const { live } = useLive();
   const onboarding = live?.onboarding;
   if (!onboarding) return null;
 
@@ -61,6 +63,8 @@ export function OnboardingBanner() {
           key={step.label}
           type="button"
           className="btn small ghost"
+          disabled={step.done}
+          aria-disabled={step.done}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: step.done ? 0.6 : 1 }}
           onClick={() => {
             if (step.done) return;

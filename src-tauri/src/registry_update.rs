@@ -1372,13 +1372,27 @@ pub fn set_overrides(store: OverrideStore) {
     crate::settings_ini::invalidate_ini_settings_cache();
 }
 
-/// Persists one runner's checked registry as the active override: inserts it
-/// into the store (keyed by the runner's serde id) and writes the store to
-/// disk. Returns the new store so the caller can swap it in with
-/// [`set_overrides`]. The disk write is real I/O — the caller runs this off
-/// the lock (same discipline as the ini/config saves).
+/// Persists one runner's checked registry as the active override AND swaps the
+/// in-memory store, in ONE atomic critical section: clone the current store,
+/// insert this runner's override, write it to disk, and swap memory — all
+/// under the `OVERRIDE_STORE` write lock. This closes the lost-update race
+/// between the manual apply path ([`crate::commands::apply_registry_update`])
+/// and the background auto-apply path ([`crate::layer_freshness`]): both used
+/// to clone the same base store, each insert their own runner's override, and
+/// last-writer-wins on disk AND memory — a lost *manual* apply does not
+/// self-heal (the UI reported success, the override was gone). Holding the
+/// write lock across the disk write serializes the two apply paths; the lock
+/// is only contended by other override operations (rare), so the brief block
+/// of override readers during the write is acceptable. Returns the new store.
+/// The disk write is real I/O — the caller runs this off the App lock (same
+/// discipline as the ini/config saves).
 pub fn persist_override(runner: LayerId, check: PendingCheck) -> Result<OverrideStore> {
-    let mut store = overrides();
+    let mut guard = OVERRIDE_STORE.write().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        let store = load_overrides().unwrap_or_default();
+        *guard = Some(Arc::new(store));
+    }
+    let mut store = guard.as_ref().expect("just set").as_ref().clone();
     store.insert(
         runner_id(runner).to_string(),
         Arc::new(RunnerOverride {
@@ -1389,6 +1403,12 @@ pub fn persist_override(runner: LayerId, check: PendingCheck) -> Result<Override
         }),
     );
     save_overrides(&store)?;
+    *guard = Some(Arc::new(store.clone()));
+    drop(guard);
+    // `settings_ini::ini_settings` caches its per-runner result keyed on
+    // nothing but this override and the (immutable) vendored registries —
+    // drop its cache so the next call sees the new override.
+    crate::settings_ini::invalidate_ini_settings_cache();
     Ok(store)
 }
 

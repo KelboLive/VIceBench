@@ -22,6 +22,7 @@ import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { FOCUS_CARDS, FOCUS_PLUGIN_ROWS } from '../../lib/focus';
 import { NumberRow, TextRow } from './rows';
+import { Disclosure } from '../../components/Disclosure';
 import { HUD_TILE_META, PLUGIN_ROWS } from './meta';
 
 /** The companion-plugins + Kerosene install card. Not part of the draft: the
@@ -29,19 +30,33 @@ import { HUD_TILE_META, PLUGIN_ROWS } from './meta';
  * into the draft on the backend (mirrored by the parent after a successful call). */
 export function PluginsCard(props: {
   pluginStatus: CompanionPluginStatus | null;
+  /** The status fetch failed — render an error state + Retry instead of a
+   * permanent "Checking…". */
+  pluginStatusFailed: boolean;
   keroseneStatus: KeroseneStatus | null;
+  keroseneStatusFailed: boolean;
   installing: 'natives' | 'control' | 'all' | null;
   installingKerosene: boolean;
   busy: boolean;
   onInstallPlugin: (plugin: 'natives' | 'control') => void;
   onInstallAll: () => void;
   onInstallKerosene: () => void;
+  onRetryPluginStatus: () => void;
+  onRetryKeroseneStatus: () => void;
 }): ReactElement {
-  const { pluginStatus, keroseneStatus, installing, installingKerosene, busy } = props;
+  const {
+    pluginStatus,
+    pluginStatusFailed,
+    keroseneStatus,
+    keroseneStatusFailed,
+    installing,
+    installingKerosene,
+    busy,
+  } = props;
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.plugins}>
       <h3>Companion plugins</h3>
-      <p className="desc" style={{ marginBottom: 12 }}>
+      <p className="desc mb-12">
         Optional in-game automation plugins. VIceBench finds the game's
         folder and installs the prebuilt .asi files straight from the latest
         release — no browsing, no manual copying.
@@ -51,16 +66,22 @@ export function PluginsCard(props: {
         <span className="key">Game folder</span>
         <span className="val">
           {pluginStatus === null ? (
-            <span className="muted">…</span>
+            pluginStatusFailed ? (
+              <span className="muted">Couldn't check</span>
+            ) : (
+              <span className="muted">…</span>
+            )
           ) : pluginStatus.game_dir !== null ? (
-            <span className="mono" style={{ fontSize: 12 }}>{pluginStatus.game_dir}</span>
+            <span className="mono group-sub">{pluginStatus.game_dir}</span>
           ) : (
             <span className="muted">Not found</span>
           )}
         </span>
         <span className="about">
           {pluginStatus === null
-            ? 'Checking…'
+            ? pluginStatusFailed
+              ? 'The status check failed — retry below.'
+              : 'Checking…'
             : pluginStatus.game_dir !== null
               ? pluginStatus.game_dir_source === 'running process'
                 ? 'Found via the running game process.'
@@ -70,6 +91,18 @@ export function PluginsCard(props: {
               : <>Launch the game through the layer first, or set the plugin dirs by hand in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
         </span>
       </div>
+
+      {pluginStatusFailed && (
+        <div className="kv">
+          <span className="key" />
+          <span className="val">
+            <button type="button" className="btn small" disabled={busy} onClick={props.onRetryPluginStatus}>
+              Retry
+            </button>
+          </span>
+          <span className="about">The plugin status check failed. Retry to re-run it.</span>
+        </div>
+      )}
 
       <div className="kv">
         <span className="key">Install both</span>
@@ -98,7 +131,11 @@ export function PluginsCard(props: {
             <span className="val">
               <span className="row">
                 {status === undefined ? (
-                  <Pill>Checking…</Pill>
+                  pluginStatusFailed ? (
+                    <Pill tone="bad">Check Failed</Pill>
+                  ) : (
+                    <Pill>Checking…</Pill>
+                  )
                 ) : status.installed ? (
                   <Pill tone="good">Installed</Pill>
                 ) : gameDirKnown ? (
@@ -135,7 +172,11 @@ export function PluginsCard(props: {
         <span className="val">
           <span className="row">
             {keroseneStatus === null ? (
-              <Pill>Checking…</Pill>
+              keroseneStatusFailed ? (
+                <Pill tone="bad">Check Failed</Pill>
+              ) : (
+                <Pill>Checking…</Pill>
+              )
             ) : keroseneStatus.installed ? (
               <Pill tone="good">Installed</Pill>
             ) : keroseneStatus.mods_dir !== null ? (
@@ -164,6 +205,17 @@ export function PluginsCard(props: {
               {keroseneStatus.asi_path}
             </span>
           ) : null}
+          {keroseneStatusFailed && (
+            <button
+              type="button"
+              className="btn small"
+              style={{ display: 'block', marginTop: 6 }}
+              disabled={busy}
+              onClick={props.onRetryKeroseneStatus}
+            >
+              Retry
+            </button>
+          )}
         </span>
       </div>
     </div>
@@ -182,7 +234,7 @@ export function RunDefaultsCard(props: {
   return (
     <div className="card">
       <h3>Run defaults</h3>
-      <p className="desc" style={{ marginBottom: 10 }}>
+      <p className="desc mb-10">
         How every run behaves by default. The Dashboard can override the
         duration per run; the rest applies to all runs.
       </p>
@@ -270,141 +322,103 @@ export function FrameTimingCard(props: {
   // collapsing never loses an edit.
   const [open, setOpen] = useState(false);
   return (
-    <div
-      className={open ? 'group-card' : 'group-card collapsed'}
-      style={{
-        padding: '10px 12px',
-        border: '1px solid var(--glass-border)',
-        borderRadius: 'var(--radius-sm)',
-      }}
-    >
-      <div
-        className="group-head clickable"
-        role="button"
-        tabIndex={0}
-        aria-expanded={open ? 'true' : 'false'}
-        onClick={() => setOpen(v => !v)}
-        onKeyDown={e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(v => !v);
-          }
-        }}
-      >
-        <span className="caret" aria-hidden="true">
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
+    <Disclosure title="Frame timing & hitches" collapsed={!open} onToggle={() => setOpen(v => !v)} variant="nested">
+      <p className="desc" style={{ margin: '4px 0 10px' }}>
+        Measurement tuning — set once, rarely revisited. The Dashboard's
+        hardware metabar shows which frame source is in effect.
+      </p>
+      <div className="kv">
+        <span className="key">Frame source</span>
+        <span className="val">
+          <Dropdown
+            value={frameSource}
+            options={[
+              { value: 'PresentMon', label: 'PresentMon (per-present)' },
+              { value: 'WindowCaption', label: 'Window caption (coarse)' },
+            ]}
+            ariaLabel="Frame source"
+            onChange={v => {
+              if (v === 'WindowCaption') patch({ presentmon_exe: null });
+            }}
+          />
         </span>
-        <h3>Frame timing &amp; hitches</h3>
+        <span className="about">
+          How frame times are captured. PresentMon needs its executable set in Paths (Advanced); without it, the window caption is used.
+        </span>
       </div>
-      <div className="group-body">
-        <p className="desc" style={{ margin: '4px 0 10px' }}>
-          Measurement tuning — set once, rarely revisited. The Dashboard's
-          hardware metabar shows which frame source is in effect.
-        </p>
-        <div className="kv">
-          <span className="key">Frame source</span>
-          <span className="val">
-            <Dropdown
-              value={frameSource}
-              options={[
-                { value: 'PresentMon', label: 'PresentMon (per-present)' },
-                { value: 'WindowCaption', label: 'Window caption (coarse)' },
-              ]}
-              ariaLabel="Frame source"
-              onChange={v => {
-                if (v === 'WindowCaption') patch({ presentmon_exe: null });
-              }}
-            />
-          </span>
-          <span className="about">
-            How frame times are captured. PresentMon needs its executable set in Paths (Advanced); without it, the window caption is used.
-          </span>
-        </div>
-        <NumberRow
-          label="Hitch multiplier"
-          about="A frame this many times the rolling median frame time counts as a hitch."
-          value={draft.hitch_multiplier}
-          min={1.1}
-          max={10}
-          step={0.1}
-          suffix="× Median"
-          onInput={v => patch({ hitch_multiplier: v })}
-        />
-        <NumberRow
-          label="Hitch floor"
-          about="A frame is never called a hitch if it's faster than this, however it compares to recent frames."
-          value={draft.hitch_floor_ms}
-          min={1}
-          max={200}
-          step={0.5}
-          suffix="ms"
-          onInput={v => patch({ hitch_floor_ms: v })}
-        />
-        <NumberRow
-          label="Pre-roll"
-          about="Pause after Start benchmark, before the recorded scene begins replaying — time to let the game load."
-          value={draft.pre_roll_s}
-          min={0}
-          max={30}
-          step={0.5}
-          suffix="s"
-          onInput={v => patch({ pre_roll_s: v })}
-        />
-        <NumberRow
-          label="Checkpoint settle"
-          about="After a checkpoint's starting state is applied automatically, wait this long before the measured run starts on its own — lets the world stream in around the teleport so it isn't scored. 0 starts right away."
-          value={draft.checkpoint_settle_s}
-          min={0}
-          max={60}
-          step={0.5}
-          suffix="s"
-          onInput={v => patch({ checkpoint_settle_s: v })}
-        />
-        <NumberRow
-          label="Mid-recording idle trim"
-          about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
-          value={draft.mid_recording_idle_trim_s}
-          min={0}
-          max={30}
-          step={0.5}
-          suffix="s"
-          onInput={v => patch({ mid_recording_idle_trim_s: v })}
-        />
-        <div className="kv">
-          <span className="key">GPU for VRAM readings</span>
-          <span className="val">
-            <Dropdown
-              value={draft.auto_detect_vram_adapter ? '' : String(draft.vram_adapter_index)}
-              options={adapterOptions}
-              ariaLabel="GPU for VRAM readings"
-              onChange={v =>
-                patch(
-                  v === ''
-                    ? { auto_detect_vram_adapter: true, vram_adapter_index: 0 }
-                    : { vram_adapter_index: Number(v), auto_detect_vram_adapter: false },
-                )
-              }
-            />
-          </span>
-          <span className="about">
-            {draft.auto_detect_vram_adapter
-              ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at the next launch — choosing one here turns that off.'
-              : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts. Pick "Auto-detect" to turn it back on.'}
-          </span>
-        </div>
+      <NumberRow
+        label="Hitch multiplier"
+        about="A frame this many times the rolling median frame time counts as a hitch."
+        value={draft.hitch_multiplier}
+        min={1.1}
+        max={10}
+        step={0.1}
+        suffix="× Median"
+        onInput={v => patch({ hitch_multiplier: v })}
+      />
+      <NumberRow
+        label="Hitch floor"
+        about="A frame is never called a hitch if it's faster than this, however it compares to recent frames."
+        value={draft.hitch_floor_ms}
+        min={1}
+        max={200}
+        step={0.5}
+        suffix="ms"
+        onInput={v => patch({ hitch_floor_ms: v })}
+      />
+      <NumberRow
+        label="Pre-roll"
+        about="Pause after Start benchmark, before the recorded scene begins replaying — time to let the game load."
+        value={draft.pre_roll_s}
+        min={0}
+        max={30}
+        step={0.5}
+        suffix="s"
+        onInput={v => patch({ pre_roll_s: v })}
+      />
+      <NumberRow
+        label="Checkpoint settle"
+        about="After a checkpoint's starting state is applied automatically, wait this long before the measured run starts on its own — lets the world stream in around the teleport so it isn't scored. 0 starts right away."
+        value={draft.checkpoint_settle_s}
+        min={0}
+        max={60}
+        step={0.5}
+        suffix="s"
+        onInput={v => patch({ checkpoint_settle_s: v })}
+      />
+      <NumberRow
+        label="Mid-recording idle trim"
+        about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
+        value={draft.mid_recording_idle_trim_s}
+        min={0}
+        max={30}
+        step={0.5}
+        suffix="s"
+        onInput={v => patch({ mid_recording_idle_trim_s: v })}
+      />
+      <div className="kv">
+        <span className="key">GPU for VRAM readings</span>
+        <span className="val">
+          <Dropdown
+            value={draft.auto_detect_vram_adapter ? '' : String(draft.vram_adapter_index)}
+            options={adapterOptions}
+            ariaLabel="GPU for VRAM readings"
+            onChange={v =>
+              patch(
+                v === ''
+                  ? { auto_detect_vram_adapter: true, vram_adapter_index: 0 }
+                  : { vram_adapter_index: Number(v), auto_detect_vram_adapter: false },
+              )
+            }
+          />
+        </span>
+        <span className="about">
+          {draft.auto_detect_vram_adapter
+            ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at the next launch — choosing one here turns that off.'
+            : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts. Pick "Auto-detect" to turn it back on.'}
+        </span>
       </div>
-    </div>
+    </Disclosure>
   );
 }
 
@@ -420,7 +434,7 @@ export function HudCard(props: {
   return (
     <div className="card">
       <h3>HUD overlay</h3>
-      <p className="desc" style={{ marginBottom: 12 }}>
+      <p className="desc mb-12">
         The always-on-top overlay's appearance. Changes apply live when the overlay is open, and
         stick for the next time it opens.
       </p>

@@ -124,7 +124,9 @@ describe('AbReportCard', () => {
 
   it('shows a call pill for the non-control arm but not the control arm', () => {
     render(<AbReportCard test={test()} verdict={verdict()} />);
-    expect(screen.getByText('likely real')).toBeInTheDocument();
-    expect(screen.queryByText('control')).not.toBeInTheDocument();
+    // Canonical Title Case labels (lib/verdict's callLabel) — the report card
+    // used to render lowercase, which violated the Pill UI-text rule.
+    expect(screen.getByText('Likely real')).toBeInTheDocument();
+    expect(screen.queryByText('Baseline')).not.toBeInTheDocument();
   });
 });

@@ -176,6 +176,33 @@ pub fn staging_metrics_dir(store_root: &Path, temp_key: &str) -> PathBuf {
         .join("metrics")
 }
 
+/// Startup sweep for collector staging dirs a crashed/killed/power-cut
+/// ViceBench left behind under `<store>/.collector-staging/`. A run's staging
+/// dir is merged into its run folder at save (and removed), or removed on the
+/// discard/save-failure paths — but none of those run if the process dies
+/// mid-run, leaving a timestamped dir forever. Called once at startup
+/// ([`crate::app::App::new`]): no run is active before the first benchmark
+/// starts, so EVERY staging dir present at startup belongs to a previous
+/// session and is safe to remove. Returns every dir actually removed, for
+/// logging/testing.
+pub fn sweep_orphaned_collector_staging(store_root: &Path) -> Vec<PathBuf> {
+    let mut removed = Vec::new();
+    let staging_root = store_root.join(".collector-staging");
+    let Ok(entries) = fs::read_dir(&staging_root) else {
+        return removed;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        if fs::remove_dir_all(&path).is_ok() {
+            removed.push(path);
+        }
+    }
+    removed
+}
+
 /// Merge a staging `metrics/` dir into a run folder's `metrics/` subdirectory:
 /// copies every `*.jsonl` file over (atomic write, matching the run store's
 /// save discipline), then removes the staging dir. Returns the validated files
@@ -201,7 +228,10 @@ pub fn merge_staging_metrics(staging_dir: &Path, run_dir: &Path) -> (Vec<Collect
             );
         }
     }
-    // Remove the staging dir (best-effort — an orphaned one is harmless).
+    // Remove the staging dir (best-effort). Orphans are prevented at the
+    // discard/save-failure paths and swept at startup (see
+    // `sweep_orphaned_collector_staging`), so a leftover here would only come
+    // from a crash mid-merge.
     let _ = fs::remove_dir_all(staging_dir.parent().unwrap_or(staging_dir));
     (files, skipped)
 }

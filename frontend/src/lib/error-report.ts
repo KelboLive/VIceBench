@@ -9,8 +9,9 @@
  * the caller's own error handling (the toast) is untouched.
  *
  * Fire-and-forget on purpose: reporting must never block or break the caller's
- * error path. In demo mode this command isn't mirrored, so the invoke rejects —
- * swallowed here deliberately (the demo has no backend to log to).
+ * error path. In demo mode this command IS mirrored (`src/demo/ipc.ts`
+ * resolves `null` — the command's unit return), so the invoke resolves and
+ * the catch only fires on real-backend failures.
  */
 import { invoke } from '@tauri-apps/api/core';
 

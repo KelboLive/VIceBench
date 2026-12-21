@@ -6,8 +6,9 @@
  */
 import type { ReactElement } from 'react';
 import type { DriftVerdict, RunRecord, Watch } from '../../lib/api';
-import { fmtRunDate } from '../../lib/format';
+import { deltaColor, fmtRunDate, fmtSignedPct } from '../../lib/format';
 import { Pill } from '../../components/Pill';
+import { WarnBanner } from '../../components/WarnBanner';
 import { buildLabel, driftCallLabel, driftCallTone } from './helpers';
 
 export function WatchCard({
@@ -34,19 +35,16 @@ export function WatchCard({
   return (
     <div className="card">
       <h3>Regression watch</h3>
-      <p className="desc" style={{ marginTop: 0 }}>
+      <p className="desc mt-0">
         A watch pins one saved run as the baseline for its scene. Later runs of the
         same scene are compared against it — the verdict reuses the A/B noise band,
         so a call needs at least 3 comparison runs.
       </p>
       {watchesUnreadable > 0 && (
-        <div className="banner warn">
-          ◆&nbsp;
-          <span>
-            <b>Watches</b> — {watchesUnreadable} saved watch(es) couldn't be
-            read (a corrupt watch.json) and are missing.
-          </span>
-        </div>
+        <WarnBanner>
+          <b>Watches</b> — {watchesUnreadable} saved watch(es) couldn't be
+          read (a corrupt watch.json) and are missing.
+        </WarnBanner>
       )}
       {watches.length > 0 && (
         <div className="table-scroll">
@@ -99,7 +97,7 @@ export function WatchCard({
                             {driftCallLabel(verdict.call)}
                           </Pill>
                           {verdict.excluded_contaminated > 0 && (
-                            <div className="meta-fine" style={{ marginTop: 4 }}>
+                            <div className="meta-fine mt-4">
                               <span className="muted">
                                 {verdict.excluded_contaminated} contaminated run(s) excluded
                                 from the comparison
@@ -107,25 +105,18 @@ export function WatchCard({
                             </div>
                           )}
                           {(verdict.call === 'WithinNoise' || verdict.call === 'LikelyReal') && (
-                            <div className="meta-fine" style={{ marginTop: 4 }}>
+                            <div className="meta-fine mt-4">
                               {verdict.baseline_avg_fps.toFixed(1)} →{' '}
                               {verdict.comparison_avg_fps_median.toFixed(1)} FPS
                               <span
                                 style={{
-                                  color:
-                                    Math.abs(verdict.avg_fps_delta_pct) < 1
-                                      ? 'var(--muted)'
-                                      : verdict.avg_fps_delta >= 0
-                                        ? 'var(--good)'
-                                        : 'var(--bad)',
+                                  color: deltaColor(verdict.avg_fps_delta_pct, true),
                                   marginLeft: 6,
                                   fontFamily: 'var(--font-mono)',
                                 }}
                               >
                                 {verdict.avg_fps_delta >= 0 ? '+' : ''}
-                                {verdict.avg_fps_delta.toFixed(1)} (
-                                {verdict.avg_fps_delta_pct >= 0 ? '+' : ''}
-                                {verdict.avg_fps_delta_pct.toFixed(1)}%)
+                                {verdict.avg_fps_delta.toFixed(1)} ({fmtSignedPct(verdict.avg_fps_delta_pct)})
                               </span>
                               <span className="muted">
                                 {' '}· ±{verdict.noise_band.toFixed(1)} band ·{' '}

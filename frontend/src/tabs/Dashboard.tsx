@@ -6,7 +6,8 @@
  * frame-time graph, and the hitch timeline. Only existing globals.css
  * classes; no native <select>.
  *
- * This file owns the tab's STATE: the busy guard, the run-card draft fields
+ * This file owns the tab's STATE: the command runner (shared hook), the
+ * run-card draft fields
  * (duration/build/driver) with their blur-commit + "✓ saved" flash, and the
  * rolling-buffer series derivations (sparkline series, 1% low, median frame
  * time, hitch severity split). The bars/cards live in `./dashboard/` so each
@@ -24,8 +25,9 @@
  * behavior-based tests (DOM queries) stay green.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { api, type AppState } from '../lib/api';
-import { useStore } from '../state';
+import { api } from '../lib/api';
+import { useLive, useStore } from '../state';
+import { useCommandRunner } from '../lib/useCommandRunner';
 import { FrameGraph } from '../components/FrameGraph';
 import { DonateLink } from '../components/DonateLink';
 import { DetectionBar } from './dashboard/detection-bar';
@@ -54,10 +56,15 @@ const MATRIX_DEFAULT_REPETITIONS = 2;
 const MATRIX_MAX_REPETITIONS = 10;
 
 export function Dashboard(): ReactElement | null {
-  const { state, live, samples, hitches, sparkMode, detected, layerName, applyState, pushToast, setTab } =
-    useStore();
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
+  const { state, sparkMode, detected, layerName, setTab } = useStore();
+  // The telemetry-driven slice lives in its own context, so this tab re-renders
+  // on live batches without churning the command-driven tabs.
+  const { live, samples, hitches } = useLive();
+  // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
+  // `commit` is the ungated blur-commit path; it must not flip `busy`, or the
+  // action buttons would re-render disabled and swallow the click that moved
+  // focus away from the field.
+  const { busy, run, commit } = useCommandRunner('Dashboard command', 'Dashboard commit');
   // Local edits for the run-card fields; `null` = not edited, so the server
   // value shows through. Committed on blur (duration clamps to 1..=60 min).
   const [durationMin, setDurationMin] = useState<number | null>(null);
@@ -86,58 +93,6 @@ export function Dashboard(): ReactElement | null {
     if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(() => setSavedFlash(null), 1600);
   }, []);
-
-  /** Run one mutation command, then apply the fresh AppState it returns. */
-  const run = useCallback(
-    async (fn: () => Promise<AppState>) => {
-      // Synchronous re-entry guard: the `busy` state lags a click by a render,
-      // so a second click in the same frame would slip past it. The ref flips on
-      // immediately, so only the first click proceeds.
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      try {
-        applyState(await fn());
-      } catch (err) {
-        // Command-level `Err` rejects `invoke` and never reaches the telemetry
-        // toast slot, so surface it here — otherwise the failure is silent.
-        console.error('Dashboard command failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [applyState, pushToast],
-  );
-
-  /**
-   * Run a background draft-commit (a run-card field's `onBlur`) WITHOUT
-   * touching `busy`. Action buttons are disabled while `busy`, so if a
-   * blur-commit went through `run` it would flip `busy` on, re-render the
-   * buttons disabled, and swallow the very click that moved focus away from
-   * the field (type a driver, click Start → the Start click is lost).
-   * Draft-commits each set one independent field, so they never need the busy
-   * gate; Tauri serializes them.
-   *
-   * Resolves `true` when the command landed, so the caller can drop its local
-   * draft and let the fresh server value show through; `false` on failure keeps
-   * the draft (and the error toast) so the user's edit isn't lost and a re-blur
-   * can retry.
-   */
-  const commit = useCallback(
-    async (fn: () => Promise<AppState>): Promise<boolean> => {
-      try {
-        applyState(await fn());
-        return true;
-      } catch (err) {
-        console.error('Dashboard commit failed', err);
-        pushToast(err instanceof Error ? err.message : String(err), 'Error');
-        return false;
-      }
-    },
-    [applyState, pushToast],
-  );
 
   // ── Stat-tile series (from the rolling buffer) ─────────────────────────
   // Memoized: the dashboard re-renders on every live batch (10 Hz), but these
@@ -422,8 +377,8 @@ export function Dashboard(): ReactElement | null {
 
       {/* ── Frame Time card ─────────────────────────────────────────────── */}
       <div className="card">
-        <div className="row" style={{ marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>Frame Time</h3>
+        <div className="row mb-8">
+          <h3 className="m-0">Frame Time</h3>
           <span className="muted mono" style={{ fontSize: '11.5px' }}>
             last {samples.length} samples · ms
           </span>

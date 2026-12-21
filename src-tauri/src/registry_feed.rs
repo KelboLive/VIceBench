@@ -207,11 +207,19 @@ fn valid_file_name(file: &str) -> bool {
 /// falls back to the authoritative direct fetch.
 const FEED_TIMEOUT: Duration = Duration::from_secs(15);
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(FEED_TIMEOUT))
-        .build()
-        .new_agent()
+/// One lazily-built, shared ureq agent: a fresh agent per fetch would rebuild
+/// the TLS stack and connection pool every time (the feed read runs index +
+/// layer file per check, and the freshness check can fire several times a
+/// day). The agent is Send+Sync and immutable, so sharing it across threads
+/// is safe; ureq's own docs recommend exactly this pattern.
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(FEED_TIMEOUT))
+            .build()
+            .new_agent()
+    })
 }
 
 /// Fetches and parses one feed JSON document.

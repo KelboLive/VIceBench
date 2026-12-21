@@ -153,7 +153,7 @@ export const Sparkline = memo(function Sparkline({
       <svg {...svgProps}>
         <defs>
           <linearGradient id={`bg${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#9ff8ec" />
+            <stop offset="0" style={{ stopColor: 'var(--accent-hi)' }} />
             <stop offset="0.55" style={{ stopColor: 'var(--accent)' }} />
             <stop offset="1" style={{ stopColor: 'var(--accent)' }} stopOpacity={0.3} />
           </linearGradient>

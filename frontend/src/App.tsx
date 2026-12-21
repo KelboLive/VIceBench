@@ -4,7 +4,7 @@
  * toast stack. Tab navigation is frontend-owned — only one tab renders at a
  * time, so the mockup's `.view` show/hide is not needed.
  */
-import { StoreProvider, useStore, type TabId } from './state';
+import { StoreProvider, useLive, useStore, type TabId } from './state';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingBanner } from './components/OnboardingBanner';
 import { RunnerPicker } from './components/RunnerPicker';
@@ -29,7 +29,9 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 
 function Topbar() {
-  const { tab, setTab, live, ready } = useStore();
+  const { tab, setTab, ready } = useStore();
+  // The monitor/recording dots are the only live-driven chrome.
+  const { live } = useLive();
   const attached = live?.attached ?? false;
   const recordingActive = live?.recording?.active ?? false;
   const recordingElapsed = live?.recording?.elapsed_s ?? 0;

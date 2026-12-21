@@ -4,12 +4,13 @@
  * back into the tab file. `History.tsx` re-exports them so the existing unit
  * tests keep importing them from there.
  */
-import type { DriftCall, DriftVerdict, RunRecord } from '../../lib/api';
+import type { DriftCall, DriftVerdict } from '../../lib/api';
+import { callLabel } from '../../lib/verdict';
+import { buildLabel } from '../../lib/format';
 
-/** Build label for display: user label, else git describe, else em dash. */
-export function buildLabel(record: RunRecord): string {
-  return record.build.label ?? record.build.git_describe ?? '—';
-}
+/** Canonical `buildLabel` lives in lib/format (pure module) — re-exported here
+ *  so the History tab's call sites keep importing it from this module. */
+export { buildLabel };
 
 /** True when two settings snapshots disagree on any key or value (the
  *  backend's BTreeMap compare, done key-by-key over the union). */
@@ -38,18 +39,9 @@ export function driftCallTone(
   }
 }
 
-/** Drift call → Title Case pill text (Pill's UI text rule). */
+/** Drift call → Title Case pill text (Pill's UI text rule). Delegates to the
+ *  canonical `callLabel` in lib/verdict so every call surface shows the same
+ *  label — kept as a named export because the unit tests import it from here. */
 export function driftCallLabel(call: DriftCall): string {
-  switch (call) {
-    case 'BaselineMissing':
-      return 'Baseline missing';
-    case 'NoComparison':
-      return 'No comparison yet';
-    case 'InsufficientData':
-      return 'No call yet';
-    case 'WithinNoise':
-      return 'Within noise';
-    case 'LikelyReal':
-      return 'Likely real';
-  }
+  return callLabel(call);
 }

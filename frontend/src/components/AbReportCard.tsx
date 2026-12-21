@@ -4,22 +4,16 @@
  * (see that file's doc comment — the rationale is identical here).
  */
 import type { ReactElement } from 'react';
-import type { AbTest, AbVerdict, VerdictCall } from '../lib/api';
+import type { AbTest, AbVerdict } from '../lib/api';
 import { Pill } from './Pill';
-import { mbToGb } from '../lib/format';
-import { callTone } from '../tabs/AbTest';
-
-const CALL_LABEL: Record<VerdictCall, string> = {
-  Control: 'control',
-  LikelyReal: 'likely real',
-  WithinNoise: 'within noise',
-  InsufficientData: 'needs more runs',
-};
+import { HardwareLine, BrandFooter } from './ReportChrome';
+import { callLabel } from '../lib/verdict';
+import { callTone } from '../tabs/abtest/meta';
 
 export function AbReportCard({ test, verdict }: { test: AbTest; verdict: AbVerdict }): ReactElement {
   const { hardware } = test;
   return (
-    <div className="card" style={{ maxWidth: 460 }}>
+    <div className="card report-card">
       <div>
         <h3 style={{ marginBottom: 2 }}>{verdict.scene_name}</h3>
         <div className="meta-fine">
@@ -28,9 +22,7 @@ export function AbReportCard({ test, verdict }: { test: AbTest; verdict: AbVerdi
         </div>
       </div>
 
-      <div className="meta-fine" style={{ margin: '10px 0' }}>
-        {hardware.gpu_name} / {hardware.cpu_name} / {Math.round(mbToGb(hardware.ram_total_mb))}GB
-      </div>
+      <HardwareLine hardware={hardware} driverVersion={test.driver_version} />
 
       <div className="banner" style={{ alignItems: 'flex-start' }}>
         <span style={{ flex: 1 }}>{verdict.summary}</span>
@@ -43,7 +35,7 @@ export function AbReportCard({ test, verdict }: { test: AbTest; verdict: AbVerdi
               <span>{arm.label}</span>
               {!arm.is_control && (
                 <Pill tone={callTone(verdict.deltas.find(d => d.arm_id === arm.arm_id)?.call ?? 'InsufficientData')}>
-                  {CALL_LABEL[verdict.deltas.find(d => d.arm_id === arm.arm_id)?.call ?? 'InsufficientData']}
+                  {callLabel(verdict.deltas.find(d => d.arm_id === arm.arm_id)?.call ?? 'InsufficientData')}
                 </Pill>
               )}
             </div>
@@ -60,9 +52,7 @@ export function AbReportCard({ test, verdict }: { test: AbTest; verdict: AbVerdi
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
-        <span className="brand" style={{ fontSize: 13 }}>
-          <span className="brand-vi">VI</span>ceBench {hardware.tool_version}
-        </span>
+        <BrandFooter toolVersion={hardware.tool_version} />
       </div>
     </div>
   );

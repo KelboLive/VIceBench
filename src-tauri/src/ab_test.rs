@@ -178,6 +178,8 @@ impl AbTestStore {
             .map_err(|e| format!("A/B session {id}'s ab.json is corrupt: {e}"))
     }
 
+    /// Test-only convenience: the session, or `None` if absent or corrupt.
+    /// Production callers use [`Self::load_result`] (they report corruption).
     pub fn load(&self, id: &str) -> Option<AbTest> {
         self.load_result(id).ok().flatten()
     }

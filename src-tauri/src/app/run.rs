@@ -391,6 +391,15 @@ impl App {
         // still has the game running, so the restore record must stay armed
         // until that exit. Nothing to undo on the stop itself.
         if !save || run.samples.is_empty() {
+            // Phase 5: nothing will be saved, so the collector staging dir has
+            // no run folder to merge into — remove it (the `<temp-key>` dir,
+            // matching `merge_staging_metrics`'s cleanup) best-effort so it
+            // doesn't orphan. A stopped-without-save run is a designed-for,
+            // common flow (e.g. "PresentMon ran but no frame-time column"), so
+            // this is not a rare edge case.
+            if let Some(staging) = run.collector_staging.as_deref() {
+                let _ = std::fs::remove_dir_all(staging.parent().unwrap_or(staging));
+            }
             let message = if run.samples.is_empty() && self.monitor.frame_time_column_missing() {
                 "Benchmark stopped (not saved) — PresentMon ran, but its output didn't include a frame-time column \
                  this version understands. Check the PresentMon command template in App settings."

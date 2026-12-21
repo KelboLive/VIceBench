@@ -333,6 +333,9 @@ impl Monitor {
     /// availability from this: [`crate::run_record::Stats::compute`] derives it
     /// per-sample (a poll that failed marks its sample invalid), so a monitor
     /// that opens but then fails mid-run isn't persisted as if it measured.
+    /// Test-only: production reads per-sample availability instead; the two
+    /// VRAM-latch tests assert against this.
+    #[cfg(test)]
     pub fn vram_available(&self) -> bool {
         self.vram.is_some()
     }

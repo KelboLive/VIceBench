@@ -90,7 +90,7 @@ export const StatTile = memo(function StatTile({
         {unit ? <small>{unit}</small> : null}
       </div>
       {data ? (
-        <div ref={sparkWrap} style={{ marginTop: 8 }}>
+        <div ref={sparkWrap} className="mt-8">
           <Sparkline data={data} mode={mode} width={sparkW} />
         </div>
       ) : null}

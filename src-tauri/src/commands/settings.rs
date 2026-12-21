@@ -1096,22 +1096,21 @@ pub async fn apply_registry_update(app: State<'_, SharedApp>) -> Result<AppState
     })
     .await;
 
-    // Phase 3: swap the in-memory store and hand the frontend a fresh state.
+    // Phase 3: hand the frontend a fresh state. `persist_override` already
+    // swapped the in-memory store and dropped the ini cache under one lock
+    // (the lost-update fix), so there is no separate `set_overrides` here.
     match outcome {
         Err(_) => Err("the registry apply task failed to start".to_string()),
         Ok(Err(e)) => Err(format!("Couldn't apply the registry update: {e:#}")),
-        Ok(Ok(store)) => {
-            crate::registry_update::set_overrides(store);
-            mutate(&app, |a| {
-                a.notify(
-                    format!(
-                        "Applied {}'s updated registry — the editor now follows upstream.",
-                        runner.display_name()
-                    ),
-                    MessageKind::Info,
-                );
-            })
-        }
+        Ok(Ok(_)) => mutate(&app, |a| {
+            a.notify(
+                format!(
+                    "Applied {}'s updated registry — the editor now follows upstream.",
+                    runner.display_name()
+                ),
+                MessageKind::Info,
+            );
+        }),
     }
 }
 

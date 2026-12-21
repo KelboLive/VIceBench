@@ -35,8 +35,9 @@ use crate::{
 
 /// The backup file beside `settings.ini` that [`begin_swap`] copies the
 /// runner's file into before applying the creator's picture, and [`end_swap`]
-/// / [`recover_pending_swap`] move back over it.
-pub fn backup_path(ini: &Path) -> PathBuf {
+/// / [`recover_pending_swap`] move back over it. `pub(crate)`: every non-test
+/// caller is inside this module; the tests assert on it via `super::`.
+pub(crate) fn backup_path(ini: &Path) -> PathBuf {
     ini.with_extension("ini.vicebench-backup")
 }
 
@@ -44,8 +45,9 @@ pub fn backup_path(ini: &Path) -> PathBuf {
 /// swap is in flight: its existence is the record that the real path carries
 /// the creator's picture and the backup is waiting to be restored. Its
 /// content is only a timestamp, for diagnosing how long a swap has been
-/// pending.
-pub fn marker_path(ini: &Path) -> PathBuf {
+/// pending. `pub(crate)`: every non-test caller is inside this module; the
+/// tests assert on it via `super::`.
+pub(crate) fn marker_path(ini: &Path) -> PathBuf {
     ini.with_extension("ini.vicebench-swap")
 }
 

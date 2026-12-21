@@ -1,3 +1,14 @@
+/* Load-bearing, not decoration: zero Tailwind utility classes appear in the
+   app's markup, but two things silently depend on this import —
+   1. Preflight: the main app's only `box-sizing: border-box` (hud.css has its
+      own for the separate HUD entry) and the universal margin/padding reset
+      that keeps <p>/<h3>/etc. margin-free unless a rule below opts back in.
+   2. The `@theme` block below emits --font-display/--font-mono/--font-body
+      onto :root; 15+ rules here reference them.
+   Dropping Tailwind as "unused cleanup" flips box-sizing app-wide, re-adds UA
+   heading/paragraph margins, and undefines every font-family — a silent,
+   app-wide layout break. If it ever needs to go: move the font tokens into
+   :root and add an explicit universal reset here first. */
 @import "tailwindcss";
 
 /* ---------- Fonts ---------- */
@@ -34,6 +45,10 @@
   --text: #f4eeff;
   --muted: #8a8296;
   --accent: #4fe8d3;
+  /* Bright accent tint — the top stop of the chart bar gradients (FrameGraph,
+     Sparkline, histogram). Kept here so a palette shift can't leave the charts
+     behind as hardcoded literals. */
+  --accent-hi: #9ff8ec;
   --accent2: #e35fc0;
   --good: #39d988;
   --warn: #ffb020;
@@ -207,6 +222,10 @@ body::before {
   color: var(--accent);
 }
 
+/* Compact brand line for the shareable report cards (13px vs the 18px
+   header wordmark) — the exportable surface keeps the mark small. */
+.brand.sm { font-size: 13px; }
+
 .tabs {
   display: flex;
   gap: 2px;
@@ -289,6 +308,18 @@ body::before {
   margin-bottom: 12px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
+
+/* The shareable report cards (ReportCard, AbReportCard) — both exist to look
+   like app screenshots pasted into Discord/forums, so they share one width
+   instead of drifting apart (they used to be 420 vs 460). */
+.card.report-card { max-width: 440px; }
+
+/* The runs table's card: tight asymmetric padding (6/6/2) so the table's own
+   cell padding dominates the frame. Was an inline `style` object — the class
+   keeps it identical and documents the asymmetry. Out-specifies the ≥1500px
+   `.card` padding pass, so the table keeps its tight padding at every width
+   (same as the inline style it replaces). */
+.card.flush { padding: 6px 6px 2px; }
 
 .card h3 {
   font-family: var(--font-display);
@@ -683,6 +714,10 @@ input:focus {
 
 .btn:active { transform: translateY(0) scale(0.985); }
 
+/* Filled-CTA rule (from the mockup): pink = run/recording lifecycle (Start,
+   Add camera waypoint, Confirm checkpoint); teal = save/apply/config (Save
+   Scene, Apply settings, Install). Keep new filled buttons on the verb's
+   side — the same "Save" verb in two colors on adjacent tabs reads as a bug. */
 .btn.primary {
   background: linear-gradient(135deg, #f06ecb, var(--accent2));
   color: #2a0a20;
@@ -765,6 +800,17 @@ input:focus {
   padding: 3px 8px;
   border-radius: 6px;
 }
+
+/* Inline delta % text (verdict/compare tables): mono + small, no pill. Only
+   the direction color is set inline (it depends on the delta's sign). */
+.delta-pct {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* A tile value holding long text (hardware names) instead of a number — the
+   26px display size would overflow the tile. */
+.tile .value.long { font-size: 16px; }
 
 .delta.up   { color: var(--accent); background: rgba(79, 232, 211, 0.10); }
 .delta.down { color: var(--warn);   background: rgba(255, 176, 32, 0.10); }
@@ -1319,9 +1365,14 @@ kbd {
   max-width: 640px;
 }
 
+/* Sized here so the shared <SearchIcon /> (no intrinsic width/height — it
+   relies on the container's rule) renders at the right size instead of the
+   SVG default 300×150. */
 .search-wrap svg {
   position: absolute;
   left: 10px;
+  width: 14px;
+  height: 14px;
   color: var(--muted);
   pointer-events: none;
 }
@@ -1332,6 +1383,19 @@ kbd {
 .search-wrap input[type="text"] { padding-left: 32px; min-width: 260px; width: 100%; }
 
 .group-card { padding: 14px; }
+
+/* The nested variant (Disclosure `variant="nested"`): a group card living
+   inside another card or as a standalone in-flow panel — bordered with
+   tighter padding instead of the full `.card` treatment. Was an inline
+   `style` object repeated at four sites; the class keeps them identical.
+   (Out-specifies the ≥1500px `.group-card` padding pass, so the nested
+   panels keep their tighter padding at every width — same as the inline
+   styles they replace.) */
+.group-card.nested {
+  padding: 10px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+}
 
 .group-head {
   display: flex;
@@ -1704,6 +1768,8 @@ input[type="number"] {
   .tile .value { font-size: 30px; }
   .tile .value small { font-size: 13px; }
   .delta { font-size: 11.5px; padding: 3px 9px; }
+  .delta-pct { font-size: 12px; }
+  .tile .value.long { font-size: 18px; }
   .sparktoggle button { font-size: 12px; padding: 5px 14px; }
   .chart-tip { font-size: 13px; }
   .legend { font-size: 12.5px; }

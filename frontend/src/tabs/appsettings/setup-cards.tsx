@@ -22,6 +22,7 @@ import { SettingsLink } from '../../components/SettingsLink';
 import { FOCUS_CARDS, FOCUS_ROWS, layerRow } from '../../lib/focus';
 import { mbToGb } from '../../lib/format';
 import { PathRow, TextRow } from './rows';
+import { Disclosure } from '../../components/Disclosure';
 import { RUNNER_NAMES } from './meta';
 
 /** The layers with their own dedicated folder rows in PathsCard. Any other
@@ -67,7 +68,7 @@ export function HardwareCard(props: {
   return (
     <div className="card">
       <div className="row">
-        <h3 style={{ margin: 0 }}>Your hardware</h3>
+        <h3 className="m-0">Your hardware</h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRefresh}>
           Refresh
@@ -79,17 +80,17 @@ export function HardwareCard(props: {
       <div className="statgrid" style={{ marginTop: 12, marginBottom: 0 }}>
         <div className="tile">
           <div className="label">CPU</div>
-          <div className="value" style={{ fontSize: 16 }}>{hw.cpu_name}</div>
+          <div className="value long">{hw.cpu_name}</div>
         </div>
         <div className="tile">
           <div className="label">GPU</div>
-          <div className="value" style={{ fontSize: 16 }}>
+          <div className="value long">
             {hw.gpu_name} · {Math.round(mbToGb(hw.gpu_vram_total_mb))} GB
           </div>
         </div>
         <div className="tile">
           <div className="label">RAM</div>
-          <div className="value" style={{ fontSize: 16 }}>{Math.round(mbToGb(hw.ram_total_mb))} GB</div>
+          <div className="value long">{Math.round(mbToGb(hw.ram_total_mb))} GB</div>
         </div>
       </div>
       {props.driverLabel !== '' && (
@@ -114,7 +115,7 @@ export function RunnerCard(props: {
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.runner}>
       <h3>Runner</h3>
-      <p className="desc" style={{ marginBottom: 10 }}>
+      <p className="desc mb-10">
         Which compatibility layer to benchmark. Auto-detect picks{' '}
         {formatLayerNames(props.layerNames)} from the folder you point at.
       </p>
@@ -164,7 +165,7 @@ export function PathsCard(props: {
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.paths}>
       <h3>Paths</h3>
-      <p className="desc" style={{ marginBottom: 10 }}>
+      <p className="desc mb-10">
         Where VIceBench finds the game and its plugins. Everything else is set
         once and lives under Advanced.
       </p>
@@ -229,104 +230,71 @@ export function PathsCard(props: {
         onInput={v => patch({ kerosene_addon_dir: v === '' ? null : v })}
         onBrowse={() => pickFolderInto(v => patch({ kerosene_addon_dir: v }))}
       />
-      <div
-        className={advancedOpen ? 'group-card' : 'group-card collapsed'}
-        style={{
-          marginTop: 12,
-          padding: '10px 12px',
-          border: '1px solid var(--glass-border)',
-          borderRadius: 'var(--radius-sm)',
-        }}
+      <Disclosure
+        title="Advanced paths"
+        collapsed={!advancedOpen}
+        onToggle={() => setAdvancedOpen(v => !v)}
+        variant="nested"
+        className="mt-12"
       >
-        <div
-          className="group-head clickable"
-          role="button"
-          tabIndex={0}
-          aria-expanded={advancedOpen ? 'true' : 'false'}
-          onClick={() => setAdvancedOpen(v => !v)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setAdvancedOpen(v => !v);
-            }
-          }}
-        >
-          <span className="caret" aria-hidden="true">
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </span>
-          <h3>Advanced paths</h3>
-        </div>
-        <div className="group-body">
-          <PathRow
-            label="Target exe"
-            about="The process name VIceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
-            value={draft.target_exe}
-            onInput={v => patch({ target_exe: v })}
-            onBrowse={() => pickFileInto(v => patch({ target_exe: v.split(/[/\\]/).pop() ?? v }))}
-          />
-          <PathRow
-            label="settings.ini override"
-            about="Leave unset to use the active layer's folder. Set this only if settings.ini lives somewhere the layer doesn't look."
-            value={draft.settings_ini_override ?? ''}
-            placeholder="not set"
-            onInput={v => patch({ settings_ini_override: v === '' ? null : v })}
-            onBrowse={() => pickFileInto(v => patch({ settings_ini_override: v }))}
-          />
-          <PathRow
-            label="PresentMon exe"
-            about="Optional — Intel's PresentMon for a fine-grained per-present frame timeline. Left unset, the window caption is used."
-            value={draft.presentmon_exe ?? ''}
-            placeholder="not set"
-            onInput={v => patch({ presentmon_exe: v === '' ? null : v })}
-            onBrowse={() => pickFileInto(v => patch({ presentmon_exe: v }))}
-          />
-          <TextRow
-            label="PresentMon template"
-            about="How PresentMon is launched; {exe}, {pid} and {out} are filled in automatically."
-            value={draft.presentmon_template}
-            onInput={v => patch({ presentmon_template: v })}
-          />
-          <PathRow
-            label="Output dir"
-            about="Where each run's run.json, samples.csv and hitches.csv are saved. Relative paths resolve next to the tool."
-            value={draft.output_dir}
-            onInput={v => patch({ output_dir: v })}
-            onBrowse={() => pickFolderInto(v => patch({ output_dir: v }))}
-          />
-          <PathRow
-            label="Scenes dir"
-            about="Where recorded input macros (Scenes tab) are saved. Relative paths resolve next to the tool."
-            value={draft.scenes_dir}
-            onInput={v => patch({ scenes_dir: v })}
-            onBrowse={() => pickFolderInto(v => patch({ scenes_dir: v }))}
-          />
-          <PathRow
-            label="Reference scenes dir"
-            about="Where bundled reference scenes are looked for when installing the reference scene pack."
-            value={draft.reference_scenes_dir}
-            onInput={v => patch({ reference_scenes_dir: v })}
-            onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
-          />
-          <PathRow
-            label="Route pack dir"
-            about="Where bundled route files are looked for when installing the route pack."
-            value={draft.route_pack_dir}
-            onInput={v => patch({ route_pack_dir: v })}
-            onBrowse={() => pickFolderInto(v => patch({ route_pack_dir: v }))}
-          />
-        </div>
-      </div>
+        <PathRow
+          label="Target exe"
+          about="The process name VIceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
+          value={draft.target_exe}
+          onInput={v => patch({ target_exe: v })}
+          onBrowse={() => pickFileInto(v => patch({ target_exe: v.split(/[/\\]/).pop() ?? v }))}
+        />
+        <PathRow
+          label="settings.ini override"
+          about="Leave unset to use the active layer's folder. Set this only if settings.ini lives somewhere the layer doesn't look."
+          value={draft.settings_ini_override ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ settings_ini_override: v === '' ? null : v })}
+          onBrowse={() => pickFileInto(v => patch({ settings_ini_override: v }))}
+        />
+        <PathRow
+          label="PresentMon exe"
+          about="Optional — Intel's PresentMon for a fine-grained per-present frame timeline. Left unset, the window caption is used."
+          value={draft.presentmon_exe ?? ''}
+          placeholder="not set"
+          onInput={v => patch({ presentmon_exe: v === '' ? null : v })}
+          onBrowse={() => pickFileInto(v => patch({ presentmon_exe: v }))}
+        />
+        <TextRow
+          label="PresentMon template"
+          about="How PresentMon is launched; {exe}, {pid} and {out} are filled in automatically."
+          value={draft.presentmon_template}
+          onInput={v => patch({ presentmon_template: v })}
+        />
+        <PathRow
+          label="Output dir"
+          about="Where each run's run.json, samples.csv and hitches.csv are saved. Relative paths resolve next to the tool."
+          value={draft.output_dir}
+          onInput={v => patch({ output_dir: v })}
+          onBrowse={() => pickFolderInto(v => patch({ output_dir: v }))}
+        />
+        <PathRow
+          label="Scenes dir"
+          about="Where recorded input macros (Scenes tab) are saved. Relative paths resolve next to the tool."
+          value={draft.scenes_dir}
+          onInput={v => patch({ scenes_dir: v })}
+          onBrowse={() => pickFolderInto(v => patch({ scenes_dir: v }))}
+        />
+        <PathRow
+          label="Reference scenes dir"
+          about="Where bundled reference scenes are looked for when installing the reference scene pack."
+          value={draft.reference_scenes_dir}
+          onInput={v => patch({ reference_scenes_dir: v })}
+          onBrowse={() => pickFolderInto(v => patch({ reference_scenes_dir: v }))}
+        />
+        <PathRow
+          label="Route pack dir"
+          about="Where bundled route files are looked for when installing the route pack."
+          value={draft.route_pack_dir}
+          onInput={v => patch({ route_pack_dir: v })}
+          onBrowse={() => pickFolderInto(v => patch({ route_pack_dir: v }))}
+        />
+      </Disclosure>
     </div>
   );
 }
@@ -334,6 +302,9 @@ export function PathsCard(props: {
 /** The contract-drift diagnostic card: probes the install folder against the pinned contracts. */
 export function ContractCard(props: {
   report: ContractCheckReport | null;
+  /** The check fetch failed — render an error state instead of a permanent
+   * "Checking…". The Re-check button (always present) is the retry. */
+  failed: boolean;
   options: RunnerOption[];
   busy: boolean;
   onRecheck: () => void;
@@ -349,7 +320,7 @@ export function ContractCard(props: {
   return (
     <div className="card">
       <div className="row">
-        <h3 style={{ margin: 0 }}>Contract check</h3>
+        <h3 className="m-0">Contract check</h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRecheck}>
           Re-check
@@ -363,7 +334,13 @@ export function ContractCard(props: {
         game running.
       </p>
       {report === null ? (
-        <p className="muted">Checking…</p>
+        props.failed ? (
+          <p className="muted">
+            Couldn't check the contracts — use Re-check to retry.
+          </p>
+        ) : (
+          <p className="muted">Checking…</p>
+        )
       ) : (
         <>
           <div className="kv">
@@ -403,7 +380,7 @@ export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): Re
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.errorlog}>
       <div className="row">
-        <h3 style={{ margin: 0 }}>Error log</h3>
+        <h3 className="m-0">Error log</h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onExport}>
           Export…
@@ -429,7 +406,7 @@ export function GettingStartedCard(props: { busy: boolean; onReopen: () => void 
   return (
     <div className="card">
       <div className="row">
-        <h3 style={{ margin: 0 }}>Getting started</h3>
+        <h3 className="m-0">Getting started</h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onReopen}>
           Show the checklist

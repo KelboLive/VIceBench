@@ -97,7 +97,9 @@ impl WatchStore {
 
     /// Every watch, newest first. Cheap: reads only `watch.json` per folder.
     /// Equivalent to [`Self::list_with_failures`] without the failure count,
-    /// for callers that don't need to report it.
+    /// for callers that don't need to report it. Test-only convenience: the
+    /// production list command uses [`Self::list_with_failures`] directly.
+    #[cfg(test)]
     pub fn list(&self) -> Vec<Watch> {
         self.list_with_failures().0
     }
@@ -119,7 +121,10 @@ impl WatchStore {
     /// there is no watch (folder or `watch.json` absent — deleted or never
     /// created), `Err(_)` means the watch exists but its `watch.json` can't
     /// be read or parsed. Callers that would report "doesn't exist" use this
-    /// so corruption isn't misreported as absence.
+    /// so corruption isn't misreported as absence. Test-only: production
+    /// watches surface corruption through the aggregate `watches_unreadable`
+    /// count instead (unlike A/B sessions, which load per-session).
+    #[cfg(test)]
     pub fn load_result(&self, id: &str) -> Result<Option<Watch>, String> {
         let dir = self
             .watch_dir(id)
@@ -135,6 +140,8 @@ impl WatchStore {
             .map_err(|e| format!("Watch {id}'s watch.json is corrupt: {e}"))
     }
 
+    /// Test-only convenience: the watch, or `None` if absent or corrupt.
+    #[cfg(test)]
     pub fn load(&self, id: &str) -> Option<Watch> {
         self.load_result(id).ok().flatten()
     }

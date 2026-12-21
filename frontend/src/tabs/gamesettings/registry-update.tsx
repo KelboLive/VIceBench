@@ -12,6 +12,7 @@ import { useState, type ReactElement } from 'react';
 import type { LayerFreshnessRow, RegistryDiffRow, RegistryUpdateCheck, RegistryUpdateStatus } from '../../lib/api';
 import { Pill } from '../../components/Pill';
 import { EmptyNote } from '../../components/EmptyNote';
+import { Disclosure } from '../../components/Disclosure';
 
 /** One changed setting in the diff: before → after, with the changed fields. */
 function ChangeRow(props: { change: RegistryDiffRow['changed'][number] }): ReactElement {
@@ -20,12 +21,12 @@ function ChangeRow(props: { change: RegistryDiffRow['changed'][number] }): React
     <div className="kv" key={change.key}>
       <span className="key">
         {change.after.label}
-        <span className="muted" style={{ fontSize: 11.5 }}>
+        <span className="muted group-sub">
           {' '}({change.key})
         </span>
       </span>
       <span className="val">
-        <span className="muted" style={{ fontSize: 12.5 }}>
+        <span className="muted group-sub">
           {change.fields.join(', ')} changed
         </span>
       </span>
@@ -120,7 +121,7 @@ function ReviewPanel(props: {
           )}
         </>
       )}
-      <div className="subbar" style={{ marginTop: 12 }}>
+      <div className="subbar mt-12">
         <span className="spacer" />
         <button type="button" className="btn ghost" disabled={props.busy} onClick={props.onDiscard}>
           Discard
@@ -162,105 +163,74 @@ export function RegistryUpdateCard(props: {
   const activeRunner = props.activeRunner ?? null;
   const activeFresh = freshness?.find(f => f.runner === activeRunner) ?? null;
   return (
-    <div className={open ? 'card group-card' : 'card group-card collapsed'}>
-      <div
-        className="group-head clickable"
-        role="button"
-        tabIndex={0}
-        aria-expanded={open ? 'true' : 'false'}
-        onClick={() => setOpen(v => !v)}
-        onKeyDown={e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(v => !v);
-          }
-        }}
-      >
-        <span className="caret" aria-hidden="true">
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </span>
-        <h3>Advanced — runtime registry</h3>
-      </div>
-      <div className="group-body">
-        <div className="ini-head">
-          <span className="spacer" />
-          {status?.active === true ? (
-            <Pill tone="accent" title={status.source_url ?? undefined}>
-              Updated registry active
-            </Pill>
-          ) : (
-            <Pill>Vendored registry</Pill>
-          )}
-          {activeFresh !== null && activeFresh.status === 'update_available' && (
-            <Pill
-              tone="warn"
-              title={
-                activeFresh.checked_at !== null
-                  ? `Background check ${activeFresh.checked_at} — ${activeFresh.change_count} change${activeFresh.change_count === 1 ? '' : 's'} upstream`
-                  : undefined
-              }
-            >
-              Update available
-            </Pill>
-          )}
-          {activeFresh !== null && activeFresh.status === 'error' && (
-            <Pill tone="bad" title={activeFresh.error ?? undefined}>
-              Freshness check failed
-            </Pill>
-          )}
-          <button
-            type="button"
-            className="btn small ghost"
-            disabled={props.busy || check !== null}
-            onClick={props.onCheck}
-          >
-            {props.busy ? 'Checking…' : 'Check for updates'}
-          </button>
-        </div>
-        {status?.active === true && status.fetched_at !== null && (
-          <p className="desc">
-            Applied <span className="muted">{status.fetched_at}</span> from{' '}
-            <span className="muted">{status.source_url}</span>. The editor and its key/value
-            validation now follow upstream.
-          </p>
-        )}
-        {activeFresh !== null && activeFresh.status === 'update_available' && check === null && (
-          <p className="desc">
-            The background check found {activeFresh.change_count} change
-            {activeFresh.change_count === 1 ? '' : 's'} upstream
-            {activeFresh.checked_at !== null && (
-              <>
-                {' '}at <span className="muted">{activeFresh.checked_at}</span>
-              </>
-            )}
-            {activeFresh.source_url !== null && (
-              <>
-                {' '}from <span className="muted">{activeFresh.source_url}</span>
-              </>
-            )}
-            . Click Check for updates to review and apply them.
-          </p>
-        )}
-        {check !== null ? (
-          <ReviewPanel check={check} busy={props.busy} onApply={props.onApply} onDiscard={props.onDiscard} />
+    <Disclosure title="Advanced — runtime registry" collapsed={!open} onToggle={() => setOpen(v => !v)}>
+      <div className="ini-head">
+        <span className="spacer" />
+        {status?.active === true ? (
+          <Pill tone="accent" title={status.source_url ?? undefined}>
+            Updated registry active
+          </Pill>
         ) : (
-          <p className="desc">
-            Fetch the layer&apos;s upstream settings registry and review the diff before applying
-            anything. Checking never changes what the app writes.
-          </p>
+          <Pill>Vendored registry</Pill>
         )}
+        {activeFresh !== null && activeFresh.status === 'update_available' && (
+          <Pill
+            tone="warn"
+            title={
+              activeFresh.checked_at !== null
+                ? `Background check ${activeFresh.checked_at} — ${activeFresh.change_count} change${activeFresh.change_count === 1 ? '' : 's'} upstream`
+                : undefined
+            }
+          >
+            Update available
+          </Pill>
+        )}
+        {activeFresh !== null && activeFresh.status === 'error' && (
+          <Pill tone="bad" title={activeFresh.error ?? undefined}>
+            Freshness check failed
+          </Pill>
+        )}
+        <button
+          type="button"
+          className="btn small ghost"
+          disabled={props.busy || check !== null}
+          onClick={props.onCheck}
+        >
+          {props.busy ? 'Checking…' : 'Check for updates'}
+        </button>
       </div>
-    </div>
+      {status?.active === true && status.fetched_at !== null && (
+        <p className="desc">
+          Applied <span className="muted">{status.fetched_at}</span> from{' '}
+          <span className="muted">{status.source_url}</span>. The editor and its key/value
+          validation now follow upstream.
+        </p>
+      )}
+      {activeFresh !== null && activeFresh.status === 'update_available' && check === null && (
+        <p className="desc">
+          The background check found {activeFresh.change_count} change
+          {activeFresh.change_count === 1 ? '' : 's'} upstream
+          {activeFresh.checked_at !== null && (
+            <>
+              {' '}at <span className="muted">{activeFresh.checked_at}</span>
+            </>
+          )}
+          {activeFresh.source_url !== null && (
+            <>
+              {' '}from <span className="muted">{activeFresh.source_url}</span>
+            </>
+          )}
+          . Click Check for updates to review and apply them.
+        </p>
+      )}
+      {check !== null ? (
+        <ReviewPanel check={check} busy={props.busy} onApply={props.onApply} onDiscard={props.onDiscard} />
+      ) : (
+        <p className="desc">
+          Fetch the layer&apos;s upstream settings registry and review the diff before applying
+          anything. Checking never changes what the app writes.
+        </p>
+      )}
+    </Disclosure>
   );
 }

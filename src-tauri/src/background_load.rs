@@ -23,7 +23,7 @@
 
 use std::time::{Duration, Instant};
 
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{ProcessesToUpdate, System};
 
 /// How often the background-load sampler refreshes the process list. The
 /// telemetry loop polls at 20 Hz, but enumerating every process is the
@@ -115,38 +115,27 @@ impl BackgroundWatch {
         self.last_scan = Some(Instant::now());
         self.sys.refresh_processes(ProcessesToUpdate::All, true);
 
-        // Collect the PIDs of background processes first (to avoid borrowing
-        // `self.sys` immutably in the loop and then mutating it).
-        let background_pids: Vec<Pid> = self
-            .sys
-            .processes()
-            .iter()
-            .filter(|(_, process)| {
-                let exe_name = process
-                    .exe()
-                    .and_then(|p| p.file_name())
-                    .and_then(|n| n.to_str());
-                match exe_name {
-                    Some(name) => is_background(name, &self.game_exe, &self.self_exe),
-                    // A process with no readable exe name can't be attributed
-                    // to the game or ViceBench, so it counts as background.
-                    None => true,
-                }
-            })
-            .map(|(pid, _)| *pid)
-            .collect();
-
+        // `refresh_processes(All, true)` above already refreshed CPU + memory
+        // (plus disk usage + exe) for EVERY process, so summing the background
+        // processes' readings directly is correct. The old code collected
+        // background PIDs then re-fetched each one's CPU/memory with a per-PID
+        // `refresh_processes_specifics` — pure redundant OS work, since the
+        // full refresh had just produced those exact readings (~200 background
+        // processes × 2 Hz ≈ 400 extra refreshes/sec, all thrown away).
         let mut cpu_sum = 0.0;
         let mut ram_sum = 0.0;
-
-        // Refresh CPU/memory for each background process.
-        for pid in background_pids {
-            self.sys.refresh_processes_specifics(
-                ProcessesToUpdate::Some(&[pid]),
-                true,
-                ProcessRefreshKind::nothing().with_cpu().with_memory(),
-            );
-            if let Some(process) = self.sys.process(pid) {
+        for process in self.sys.processes().values() {
+            let exe_name = process
+                .exe()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str());
+            let is_bg = match exe_name {
+                Some(name) => is_background(name, &self.game_exe, &self.self_exe),
+                // A process with no readable exe name can't be attributed
+                // to the game or ViceBench, so it counts as background.
+                None => true,
+            };
+            if is_bg {
                 cpu_sum += process.cpu_usage();
                 ram_sum += process.memory() as f64 / (1024.0 * 1024.0);
             }
@@ -184,11 +173,6 @@ impl BackgroundWatch {
             peak_ram_mb,
             sample_count,
         }
-    }
-
-    /// Clears the accumulated samples (called at run start).
-    pub fn reset(&mut self) {
-        self.samples.clear();
     }
 }
 
