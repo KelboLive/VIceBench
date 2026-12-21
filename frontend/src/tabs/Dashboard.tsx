@@ -220,6 +220,11 @@ export function Dashboard(): ReactElement | null {
   const runnerValue =
     state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? '—';
   const sceneName = selectedScene?.name ?? null;
+  // Kerosene is a soft failure — the scene still runs, only its vehicle step
+  // fails — so it surfaces as a warning on the start path, never a Start
+  // refusal (contrast: a missing layer is a hard refusal). Mirrors the
+  // Scenes tab's "Vehicle needs Kerosene" pill.
+  const vehicleNeedsKerosene = selectedScene?.vehicle_needs_kerosene ?? false;
   // The layer the relaunch targets: the selected scene's own layer (what Start
   // pins to). Falls back to the runner in effect when the scene carries no
   // layer signal — then the relaunch is the same layer, and the banner reads
@@ -345,6 +350,7 @@ export function Dashboard(): ReactElement | null {
         runnerValue={runnerValue}
         relaunchLayerName={relaunchLayerName}
         sceneName={sceneName}
+        vehicleNeedsKerosene={vehicleNeedsKerosene}
         missingScenes={missingScenes}
         busy={busy}
         onStart={() => {

@@ -173,6 +173,33 @@ describe('Dashboard scene selection', () => {
   });
 });
 
+describe('Dashboard kerosene warning', () => {
+  it('warns when the selected scene needs Kerosene, without blocking Start', async () => {
+    await renderDashboard({
+      selected_scene: 0,
+      scenes: [{ ...makeScene('Mayhem Lap'), vehicle_needs_kerosene: true }],
+    });
+    expect(screen.getByText('Vehicle needs Kerosene')).toBeInTheDocument();
+    expect(screen.getByText(/no Kerosene addon folder is configured/)).toBeInTheDocument();
+    // Soft failure: the scene still runs, only the vehicle step fails — so
+    // the warning never replaces or disables the Start button.
+    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+  });
+
+  it('stays quiet when the scene needs no Kerosene', async () => {
+    await renderDashboard({
+      selected_scene: 0,
+      scenes: [makeScene('Downtown Cruise')],
+    });
+    expect(screen.queryByText('Vehicle needs Kerosene')).toBeNull();
+  });
+
+  it('stays quiet with no scene selected', async () => {
+    await renderDashboard();
+    expect(screen.queryByText('Vehicle needs Kerosene')).toBeNull();
+  });
+});
+
 describe('Dashboard run controls', () => {
   it('starts a benchmark and swaps the button to Stop', async () => {
     apiMock.requestStartBenchmark.mockResolvedValue(

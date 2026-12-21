@@ -1,11 +1,11 @@
 /**
  * The scene / run controls card: the scene picker + duration field, the
- * Start/Stop/HUD action group, the checkpoint-confirm banner (auto-apply +
- * settle countdown or the manual "in position?" gate), the scene-layer
- * relaunch gap banner, and the suite row (active suite progress or the
- * reference-suite queue button with its missing-scenes note). Split out of
- * `Dashboard.tsx`; the tab file owns the draft state and every command
- * callback, the card owns its own layout.
+ * Start/Stop/HUD action group, the Kerosene warning for vehicle scenes, the
+ * checkpoint-confirm banner (auto-apply + settle countdown or the manual
+ * "in position?" gate), the scene-layer relaunch gap banner, and the suite
+ * row (active suite progress or the reference-suite queue button with its
+ * missing-scenes note). Split out of `Dashboard.tsx`; the tab file owns the
+ * draft state and every command callback, the card owns its own layout.
  *
  * The build tag and driver fields live in a collapsed "Advanced" group: they
  * are stamped onto every run's record, but the metabar already shows both
@@ -46,6 +46,8 @@ export function RunCard({
   runnerValue,
   relaunchLayerName,
   sceneName,
+  /** The selected scene spawns a vehicle but no Kerosene addon folder is set. */
+  vehicleNeedsKerosene,
   /** Template scenes not recorded yet — the suite installs the pack first. */
   missingScenes,
   busy,
@@ -89,6 +91,7 @@ export function RunCard({
   runnerValue: string;
   relaunchLayerName: string;
   sceneName: string | null;
+  vehicleNeedsKerosene: boolean;
   missingScenes: TemplateRow[];
   busy: boolean;
   onStart: () => void;
@@ -163,6 +166,23 @@ export function RunCard({
           ⧉ HUD Overlay
         </button>
       </div>
+
+      {/* ── Kerosene warning (soft failure — the scene still runs) ─────── */}
+      {/* Mirrors the Scenes tab's "Vehicle needs Kerosene" pill: the vehicle
+          step fails without a Kerosene addon folder, but the rest of the
+          scene runs — so this warns on the start path and never blocks Start
+          (contrast: a missing layer is a hard refusal). */}
+      {vehicleNeedsKerosene && (
+        <div className="banner warn" style={{ marginTop: 12 }}>
+          ◆&nbsp;
+          <span>
+            <b>Vehicle needs Kerosene</b> — this scene spawns a vehicle, but no
+            Kerosene addon folder is configured. The vehicle step will fail
+            until you set one in App settings → Paths (or install Kerosene);
+            the rest of the scene still runs.
+          </span>
+        </div>
+      )}
 
       {/* ── Advanced: build tag + driver override ──────────────────────── */}
       {/* Both are stamped onto every run's record, but neither changes what
