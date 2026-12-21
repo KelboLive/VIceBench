@@ -301,6 +301,7 @@ export interface HudConfig {
   corner: HudCorner;
   opacity: number;
   scale: number;
+  show_graphics: boolean;
   tiles: HudTile[];
 }
 

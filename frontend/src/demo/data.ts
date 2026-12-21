@@ -90,6 +90,7 @@ export const CONFIG: AppConfig = {
     corner: 'TopLeft',
     opacity: 1,
     scale: 1,
+    show_graphics: true,
     tiles: [
       { id: 'Fps', visible: true },
       { id: 'Frame', visible: true },

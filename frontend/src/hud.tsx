@@ -30,6 +30,7 @@ export const DEFAULT_HUD: HudConfig = {
   corner: 'TopLeft',
   opacity: 1,
   scale: 1,
+  show_graphics: true,
   tiles: [
     { id: 'Fps', visible: true },
     { id: 'Frame', visible: true },
@@ -381,21 +382,24 @@ function Hud() {
 
           {/* The configured graphics the game launches with — the upscaler +
               its mode, and frame generation + its generator. Muted pills say
-              what's NOT configured; the tooltips carry the same reading. */}
-          <div className="hud-gfx-row">
-            <span className={`hud-gfx${pills.upscaler.active ? '' : ' muted'}`} title={pills.upscaler.title}>
-              <svg className="gfx-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2l2.3 7L21 11.3l-6.7 2.3L12 21l-2.3-7.4L3 11.3l6.7-2.3z" />
-              </svg>
-              <span className="gfx-up">{pills.upscaler.name}</span>
-              {pills.upscaler.mode !== null && <span className="gfx-mode">{pills.upscaler.mode}</span>}
-            </span>
-            <span className={`hud-gfx fg${pills.frameGen.active ? '' : ' off'}`} title={pills.frameGen.title}>
-              <span className="gfx-fg-label">FG</span>
-              <span className="gfx-fg-num">{pills.frameGen.multiplier}</span>
-              {pills.frameGen.generator !== null && <span className="gfx-fg-gen">{pills.frameGen.generator}</span>}
-            </span>
-          </div>
+              what's NOT configured; the tooltips carry the same reading. The
+              whole row is hidden by the HUD card's graphics toggle. */}
+          {hud.show_graphics && (
+            <div className="hud-gfx-row">
+              <span className={`hud-gfx${pills.upscaler.active ? '' : ' muted'}`} title={pills.upscaler.title}>
+                <svg className="gfx-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2l2.3 7L21 11.3l-6.7 2.3L12 21l-2.3-7.4L3 11.3l6.7-2.3z" />
+                </svg>
+                <span className="gfx-up">{pills.upscaler.name}</span>
+                {pills.upscaler.mode !== null && <span className="gfx-mode">{pills.upscaler.mode}</span>}
+              </span>
+              <span className={`hud-gfx fg${pills.frameGen.active ? '' : ' off'}`} title={pills.frameGen.title}>
+                <span className="gfx-fg-label">FG</span>
+                <span className="gfx-fg-num">{pills.frameGen.multiplier}</span>
+                {pills.frameGen.generator !== null && <span className="gfx-fg-gen">{pills.frameGen.generator}</span>}
+              </span>
+            </div>
+          )}
 
           <div className="hud-hero">
             {fpsVisible && (

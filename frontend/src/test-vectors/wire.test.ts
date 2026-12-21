@@ -408,6 +408,7 @@ const hudConfigShape: HudConfig = {
   corner: 'TopLeft',
   opacity: 1,
   scale: 1,
+  show_graphics: true,
   tiles: [hudTileShape],
 };
 

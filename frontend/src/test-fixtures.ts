@@ -81,7 +81,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       route_pack_dir: '',
       loop_scene_to_fill_duration: false,
       mid_recording_idle_trim_s: 0,
-      hud: { corner: 'BottomRight', opacity: 0.8, scale: 1, tiles: [] },
+      hud: { corner: 'BottomRight', opacity: 0.8, scale: 1, show_graphics: true, tiles: [] },
       auto_confirm_checkpoint: false,
       auto_detect_vram_adapter: true,
       onboarding_dismissed: false,

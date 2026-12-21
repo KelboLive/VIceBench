@@ -616,6 +616,7 @@ describe('AppSettings HUD tiles', () => {
           corner: 'BottomRight',
           opacity: 0.8,
           scale: 1,
+          show_graphics: true,
           tiles: [
             { id: 'Fps', visible: true },
             { id: 'Frame', visible: false },
