@@ -813,7 +813,7 @@ mod tests {
             arm_id: Some(arm_id.to_string()),
             contaminated: false,
             background_stats: None,
-        low_pct_history: Vec::new(),
+            low_pct_history: Vec::new(),
         }
     }
 

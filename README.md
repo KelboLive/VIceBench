@@ -37,10 +37,10 @@ anywhere.
 ## Screenshots
 
 ![Dashboard](assets/screenshots/dashboard.png)
-*Dashboard — scene picker, run controls (including the Run Matrix weather × repetition queue), live stat tiles, and the detection/runner metabar.*
+*Dashboard — the hero band leads with live avg FPS, 1%/0.1% low, frame time and hitches; below it the scene picker, run controls (including the Run Matrix weather × repetition queue), live stat tiles, and the detection/runner metabar. A left icon rail switches views.*
 
 ![Scenes](assets/screenshots/scenes.png)
-*Scenes — record a lap by hand, preview it, and capture starting state (position, weapon via the verified catalog picker, vehicle, weather). Scout mode marks world-space waypoints while recording, and a scouted scene gets a Drive route button that steers it closed-loop with no trainer.*
+*Scenes — three equal-weight ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or auto-generate a walkthrough. Each reveals its own steps; recording captures starting state (position, weapon via the verified catalog picker, vehicle, weather). Scout mode marks world-space waypoints while recording, and a scouted scene gets a Drive route button that steers it closed-loop with no trainer.*
 
 ![History](assets/screenshots/history.png)
 *History — every run newest-first, run-to-run repeatability per scene, a regression watch against pinned baselines, and side-by-side Compare.*
@@ -55,7 +55,7 @@ anywhere.
 *App settings — daily-use cards: hardware, runner, paths, contract check, companion plugins (with one-click Kerosene install), run defaults, and the HUD overlay; frame-timing tuning collapses under Advanced.*
 
 ![HUD](assets/screenshots/hud.png)
-*The live HUD — a hero FPS headline over the rolling frametime graph, always-on-top, so you never alt-tab out of the game mid-run.*
+*The live HUD — a hero FPS headline over the rolling frametime graph, a stat grid with live 1%/0.1% low, and a Freecam status tile while you author a flythrough; always-on-top, so you never alt-tab out of the game mid-run.*
 
 Every screenshot above was captured with the app's built-in demo mode: run
 the frontend dev server (`npm run dev` in `frontend/`) and open
@@ -94,8 +94,8 @@ GPU, driver, settings) varies.
 **Recording and replay**
 - Record a scene by playing it once; every key press, mouse move and click is captured
   with its timing and replayed exactly the same way later.
-- A global hotkey starts/stops recording without needing this window focused, so you can
-  record from inside the game.
+- A global hotkey starts/stops recording (`Insert` by default) without needing this window
+  focused, so you can record from inside the game.
 - Mid-recording idle trimming: collapse a long pause with no new input (e.g. time spent
   navigating a trainer's menu) out of the recording, without touching genuine quiet
   stretches of driving.
@@ -108,12 +108,20 @@ GPU, driver, settings) varies.
 
 **Free camera (flythroughs)**
 - **Start Freecam Scene** detaches the rendered camera into a scripted one: fly or walk
-  to a spot, then mark it as a camera waypoint — no timed input is recorded, just an
-  ordered list of places. On playback the camera glides smoothly between them in order
-  while the game world keeps simulating (only the player ped is frozen/hidden; AI and
-  traffic are untouched). A third global hotkey adds a waypoint without leaving the game;
-  an in-game toast confirms each action, and an F10 failsafe restores the player if the
-  app hangs mid-session. Saved freecam scenes get a **Fly** button on the Scenes tab.
+  to a spot, then mark it as a camera waypoint with a global hotkey (`Home` by default) —
+  no timed input is recorded, just an ordered list of places. The pending scene's card is
+  a **waypoint editor**: every stop lists, so you can remove or reorder them, type or nudge
+  the last leg's travel time (`PageUp`/`PageDown`), and undo the last stop (`End`) without
+  alt-tabbing out. The HUD grows a Freecam tile (`Delete` expands it) showing the stop
+  count, the last leg's duration, and the full hotkey legend. Every hotkey is editable in
+  App settings.
+- On playback the camera glides between the stops with a **configurable ease** — lower is
+  smoother but laggier, higher is snappier — paced by the per-leg travel times you set while
+  authoring; a per-scene ease override rides along with the saved scene. The world keeps
+  simulating throughout (only the player ped is frozen/hidden; AI and traffic are
+  untouched). Saved freecam scenes get a **Fly** button on the Scenes tab.
+- An in-game toast confirms each action, and an F10 failsafe restores the player if the
+  app hangs mid-session.
 - **Generate Orbit Here** is a one-click built-in generator: it computes a geometric
   orbit around wherever you're standing (12 stops by default, radius/height/point-count
   overridable) entirely in-app — no manual waypoint capture. A waypoint list can also be

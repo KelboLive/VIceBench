@@ -10,6 +10,7 @@ import type { Hitch, RunStatus, Snapshot } from '../lib/api';
 import { SAMPLE_MS, SIM_SAMPLE_CAP } from './constants';
 import { CONFIG, SCENES } from './data';
 import { clamp, mulberry32, round1, round2 } from './rng';
+import { percentileLow } from './series';
 
 // ── Live simulation ─────────────────────────────────────────────────────
 
@@ -207,12 +208,17 @@ export function runStatusOf(s: Sim | null): RunStatus | null {
   if (!s || s.idleUntil !== 0) return null;
   const scene = SCENES[s.sceneIndex];
   const elapsedS = (Date.now() - s.runStartedAt) / 1000;
+  // Live percentile lows over the run's samples so far — the same formula the
+  // end-of-run Stats uses (series.ts `percentileLow`), mirroring the backend's
+  // `run_record::live_fps_percentile_lows` so the HUD's live reading and the
+  // saved report's final reading agree. (0.0, 0.0) with no samples yet.
+  const fpsSorted = s.samples.map((sample) => sample.fps).sort((a, b) => a - b);
   return {
     scene_name: scene.name,
     scene_starting_checkpoint: scene.starting_checkpoint,
     scene_requires_mods: scene.requires_mods,
-    low_1pct_fps: 0,
-    low_0_1pct_fps: 0,
+    low_1pct_fps: fpsSorted.length === 0 ? 0 : round1(percentileLow(fpsSorted, 0.01)),
+    low_0_1pct_fps: fpsSorted.length === 0 ? 0 : round1(percentileLow(fpsSorted, 0.001)),
     elapsed_s: round2(elapsedS),
     target_s: CONFIG.benchmark_duration_s,
     progress: clamp(elapsedS / CONFIG.benchmark_duration_s, 0, 1),

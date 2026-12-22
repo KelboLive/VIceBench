@@ -38,7 +38,8 @@ import { RepeatedCard } from './history/repeated-card';
 import { WatchCard } from './history/watch-card';
 import { DetailPanel } from './history/detail-panel';
 import { CompareCard } from './history/compare-card';
-import { buildLabel } from './history/helpers';
+import { buildLabel, groupRepeatedRuns } from './history/helpers';
+import { EyeIcon, FilmIcon, ListCheckIcon, RepeatIcon } from './history/icons';
 
 export { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './history/helpers';
 
@@ -114,6 +115,8 @@ export function History(): ReactElement | null {
 
   const history = state.history;
   const count = history.length;
+  const scenesTracked = new Set(history.map(r => r.scene_name)).size;
+  const repeatedCount = groupRepeatedRuns(history).length;
 
   /** Resolve a record's runner to its display name; older records (null)
    *  predate the runner stamp and ran on the default layer, VODKA. */
@@ -197,11 +200,48 @@ export function History(): ReactElement | null {
 
   return (
     <>
-      {/* ── Subbar: count + refresh / import / export ──────────────────── */}
+      {/* ── Stat strip: at-a-glance counts for the tab ──────────────────── */}
+      <div className="hr-strip">
+        <div className="hr-stat">
+          <span className="icn">
+            <ListCheckIcon />
+          </span>
+          <div>
+            <div className="label">Runs recorded</div>
+            <div className="value">{count}</div>
+          </div>
+        </div>
+        <div className="hr-stat">
+          <span className="icn">
+            <FilmIcon />
+          </span>
+          <div>
+            <div className="label">Scenes tracked</div>
+            <div className="value">{scenesTracked}</div>
+          </div>
+        </div>
+        <div className="hr-stat">
+          <span className="icn">
+            <EyeIcon />
+          </span>
+          <div>
+            <div className="label">Watching</div>
+            <div className="value">{state.watches.length}</div>
+          </div>
+        </div>
+        <div className="hr-stat">
+          <span className="icn">
+            <RepeatIcon />
+          </span>
+          <div>
+            <div className="label">Repeated set</div>
+            <div className="value">{repeatedCount}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Subbar: refresh / import / export ────────────────────────────── */}
       <div className="subbar">
-        <span className="section-title m-0">
-          {count} {count === 1 ? 'run' : 'runs'} recorded
-        </span>
         <span className="spacer" />
         <button
           type="button"

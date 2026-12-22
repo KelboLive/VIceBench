@@ -16,6 +16,8 @@ import type { ReactElement, ReactNode } from 'react';
 
 export function Disclosure(props: {
   title: string;
+  /** Optional icon rendered before the title (e.g. a small inline svg). */
+  icon?: ReactNode;
   /** Short muted line shown next to the title (e.g. "{n} settings, …"). */
   subtitle?: string;
   /** True while the body is hidden. */
@@ -61,7 +63,10 @@ export function Disclosure(props: {
             <polyline points="6 9 12 15 18 9" />
           </svg>
         </span>
-        <h3>{props.title}</h3>
+        <h3 className={props.icon !== undefined ? 'with-icon' : undefined}>
+          {props.icon}
+          {props.title}
+        </h3>
         {props.subtitle !== undefined && <span className="muted group-sub">{props.subtitle}</span>}
       </div>
       <div className="group-body">{props.children}</div>

@@ -41,6 +41,7 @@ export const DEFAULT_HUD: HudConfig = {
     { id: 'Vram', visible: true },
     { id: 'Ram', visible: true },
     { id: 'Hitches', visible: true },
+    { id: 'Freecam', visible: true },
   ],
 }
 

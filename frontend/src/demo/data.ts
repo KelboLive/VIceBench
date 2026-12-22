@@ -107,6 +107,8 @@ export const CONFIG: AppConfig = {
     show_graphics: true,
     tiles: [
       { id: 'Fps', visible: true },
+      { id: 'Low1Pct', visible: true },
+      { id: 'Low01Pct', visible: true },
       { id: 'Frame', visible: true },
       { id: 'Cpu', visible: true },
       { id: 'Vram', visible: true },

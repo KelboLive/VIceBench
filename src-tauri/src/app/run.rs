@@ -459,7 +459,8 @@ impl App {
             .background_stats
             .as_ref()
             .is_some_and(crate::background_load::is_contaminated);
-        let low_pct_history = run_record::low_pct_over_time(&run.samples, run_record::LOW_PCT_BUCKET_MS);
+        let low_pct_history =
+            run_record::low_pct_over_time(&run.samples, run_record::LOW_PCT_BUCKET_MS);
         let record = RunRecord {
             id: run_record::make_run_id(&run.scene_name),
             scene_name: run.scene_name.clone(),

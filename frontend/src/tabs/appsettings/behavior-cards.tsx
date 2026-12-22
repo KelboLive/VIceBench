@@ -24,6 +24,7 @@ import { FOCUS_CARDS, FOCUS_PLUGIN_ROWS } from '../../lib/focus';
 import { NumberRow, TextRow } from './rows';
 import { Disclosure } from '../../components/Disclosure';
 import { HUD_TILE_META, PLUGIN_ROWS } from './meta';
+import { CheckIcon, GaugeIcon, MonitorIcon, PlugIcon, SlidersIcon } from './icons';
 
 /** The companion-plugins + Kerosene install card. Not part of the draft: the
  * statuses are local-only and the install commands fill the plugin-dir fields
@@ -55,14 +56,17 @@ export function PluginsCard(props: {
   } = props;
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.plugins}>
-      <h3>Companion plugins</h3>
+      <h3 className="with-icon">
+        <PlugIcon />
+        Companion plugins
+      </h3>
       <p className="desc mb-12">
         Optional in-game automation plugins. VIceBench finds the game's
         folder and installs the prebuilt .asi files straight from the latest
         release — no browsing, no manual copying.
       </p>
 
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Game folder</span>
         <span className="val">
           {pluginStatus === null ? (
@@ -93,7 +97,7 @@ export function PluginsCard(props: {
       </div>
 
       {pluginStatusFailed && (
-        <div className="kv">
+        <div className="kv as-row">
           <span className="key" />
           <span className="val">
             <button type="button" className="btn small" disabled={busy} onClick={props.onRetryPluginStatus}>
@@ -104,7 +108,7 @@ export function PluginsCard(props: {
         </div>
       )}
 
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Install both</span>
         <span className="val">
           <button
@@ -126,7 +130,7 @@ export function PluginsCard(props: {
         const status = pluginStatus === null ? undefined : pluginStatus[row.id];
         const gameDirKnown = pluginStatus !== null && pluginStatus.game_dir !== null;
         return (
-          <div className="kv" key={row.id}>
+          <div className="kv as-row" key={row.id}>
             <span className="key">{row.name}</span>
             <span className="val">
               <span className="row">
@@ -137,7 +141,10 @@ export function PluginsCard(props: {
                     <Pill>Checking…</Pill>
                   )
                 ) : status.installed ? (
-                  <Pill tone="good">Installed</Pill>
+                  <Pill tone="good" className="status-chip">
+                    <CheckIcon />
+                    Installed
+                  </Pill>
                 ) : gameDirKnown ? (
                   <Pill tone="warn">Not Installed</Pill>
                 ) : (
@@ -167,7 +174,7 @@ export function PluginsCard(props: {
         );
       })}
 
-      <div className="kv" data-focus-row={FOCUS_PLUGIN_ROWS.kerosene}>
+      <div className="kv as-row" data-focus-row={FOCUS_PLUGIN_ROWS.kerosene}>
         <span className="key">Kerosene</span>
         <span className="val">
           <span className="row">
@@ -178,7 +185,10 @@ export function PluginsCard(props: {
                 <Pill>Checking…</Pill>
               )
             ) : keroseneStatus.installed ? (
-              <Pill tone="good">Installed</Pill>
+              <Pill tone="good" className="status-chip">
+                <CheckIcon />
+                Installed
+              </Pill>
             ) : keroseneStatus.mods_dir !== null ? (
               <Pill tone="warn">Not Installed</Pill>
             ) : (
@@ -233,7 +243,10 @@ export function RunDefaultsCard(props: {
   const { draft, patch } = props;
   return (
     <div className="card">
-      <h3>Run defaults</h3>
+      <h3 className="with-icon">
+        <SlidersIcon />
+        Run defaults
+      </h3>
       <p className="desc mb-10">
         How every run behaves by default. The Dashboard can override the
         duration per run; the rest applies to all runs.
@@ -248,7 +261,7 @@ export function RunDefaultsCard(props: {
         suffix="min"
         onInput={v => patch({ benchmark_duration_s: v * 60 })}
       />
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Loop the scene to fill the duration</span>
         <span className="val">
           <input
@@ -262,7 +275,7 @@ export function RunDefaultsCard(props: {
           If the recorded scene is shorter than the duration, repeat it from the start until the duration is reached.
         </span>
       </div>
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Auto-confirm checkpoint</span>
         <span className="val">
           <input
@@ -278,7 +291,7 @@ export function RunDefaultsCard(props: {
           yourself before it starts.
         </span>
       </div>
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Auto-apply additive registry updates</span>
         <span className="val">
           <input
@@ -322,12 +335,18 @@ export function FrameTimingCard(props: {
   // collapsing never loses an edit.
   const [open, setOpen] = useState(false);
   return (
-    <Disclosure title="Frame timing & hitches" collapsed={!open} onToggle={() => setOpen(v => !v)} variant="nested">
+    <Disclosure
+      title="Frame timing & hitches"
+      icon={<GaugeIcon />}
+      collapsed={!open}
+      onToggle={() => setOpen(v => !v)}
+      variant="nested"
+    >
       <p className="desc" style={{ margin: '4px 0 10px' }}>
         Measurement tuning — set once, rarely revisited. The Dashboard's
         hardware metabar shows which frame source is in effect.
       </p>
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Frame source</span>
         <span className="val">
           <Dropdown
@@ -396,7 +415,7 @@ export function FrameTimingCard(props: {
         suffix="s"
         onInput={v => patch({ mid_recording_idle_trim_s: v })}
       />
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">GPU for VRAM readings</span>
         <span className="val">
           <Dropdown
@@ -433,12 +452,15 @@ export function HudCard(props: {
   const { draft, patch, moveTile, setTileVisible } = props;
   return (
     <div className="card">
-      <h3>HUD overlay</h3>
+      <h3 className="with-icon">
+        <MonitorIcon />
+        HUD overlay
+      </h3>
       <p className="desc mb-12">
         The always-on-top overlay's appearance. Changes apply live when the overlay is open, and
         stick for the next time it opens.
       </p>
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Screen corner</span>
         <span className="val">
           <Dropdown
@@ -475,7 +497,7 @@ export function HudCard(props: {
         suffix="×"
         onInput={v => patch({ hud: { ...draft.hud, scale: v } })}
       />
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Graphics pills</span>
         <span className="val">
           <input
@@ -497,7 +519,7 @@ export function HudCard(props: {
       {draft.hud.tiles.map((tile, i) => {
         const meta = HUD_TILE_META[tile.id];
         return (
-          <div className="kv" key={tile.id}>
+          <div className="kv as-row" key={tile.id}>
             <span className="key">
               <Pill tone={tile.visible ? 'good' : 'default'}>{tile.visible ? 'Shown' : 'Hidden'}</Pill>
               {meta.label}

@@ -22,7 +22,7 @@ export function PathRow(props: {
   onBrowse: () => void;
 }): ReactElement {
   return (
-    <div className="kv" data-focus-row={props.rowId}>
+    <div className="kv as-row" data-focus-row={props.rowId}>
       <span className="key">{props.label}</span>
       <span className="val">
         <span className="path-wrap">
@@ -99,7 +99,7 @@ export function NumberRow(props: {
   };
 
   return (
-    <div className="kv">
+    <div className="kv as-row">
       <span className="key">{props.label}</span>
       <span className="val">
         <span className="path-wrap">
@@ -136,7 +136,7 @@ export function TextRow(props: {
   onInput: (value: string) => void;
 }): ReactElement {
   return (
-    <div className="kv">
+    <div className="kv as-row">
       <span className="key">{props.label}</span>
       <span className="val">
         <input

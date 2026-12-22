@@ -1946,7 +1946,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
         },
         contaminated: false,
         background_stats: None,
-    low_pct_history: Vec::new(),
+        low_pct_history: Vec::new(),
     }
 }
 

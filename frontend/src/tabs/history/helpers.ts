@@ -4,13 +4,27 @@
  * back into the tab file. `History.tsx` re-exports them so the existing unit
  * tests keep importing them from there.
  */
-import type { DriftCall, DriftVerdict } from '../../lib/api';
+import type { DriftCall, DriftVerdict, RunRecord } from '../../lib/api';
 import { callLabel } from '../../lib/verdict';
 import { buildLabel } from '../../lib/format';
 
 /** Canonical `buildLabel` lives in lib/format (pure module) — re-exported here
  *  so the History tab's call sites keep importing it from this module. */
 export { buildLabel };
+
+/** Groups of 2+ runs that replayed the same recording (scene name + macro
+ *  hash) — the "repeated runs" aggregation, shared by `RepeatedCard` (which
+ *  renders it) and the History stat strip (which only needs the count). */
+export function groupRepeatedRuns(history: RunRecord[]): RunRecord[][] {
+  const groups = new Map<string, RunRecord[]>();
+  for (const r of history) {
+    const key = `${r.scene_name}\u0000${r.scene_macro_hash}`;
+    const g = groups.get(key);
+    if (g) g.push(r);
+    else groups.set(key, [r]);
+  }
+  return [...groups.values()].filter(g => g.length >= 2);
+}
 
 /** True when two settings snapshots disagree on any key or value (the
  *  backend's BTreeMap compare, done key-by-key over the union). */

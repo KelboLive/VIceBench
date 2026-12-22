@@ -5,6 +5,67 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.13.0] - 2026-12-22
+
+The freecam-authoring and redesign release. The free camera grows a full waypoint editor —
+every stop lists with its own leg duration, so you can reorder them, nudge the last leg, and
+undo a stop without alt-tabbing out — plus a configurable ease that shapes how the camera
+glides between stops. The recording hotkey moves off F10 (a common trainer-overlay default)
+to Insert, and the freecam-authoring hotkeys cluster on Insert/Home/End/PageUp/PageDown/Delete.
+The dashboard, scene-creation flow, and HUD get a visual redesign: a left icon rail, a hero
+band leading with live avg FPS and 1%/0.1% low, three equal-weight scene-creation cards, and
+a flatter HUD with a Freecam status tile. Native confirm() dialogs become a styled in-app
+ConfirmDialog, and unloading the companion plugin mid-freecam restores the player and camera.
+
+### Added
+
+- **Freecam waypoint editor** — the pending freecam scene's card lists every camera stop, so
+  you can remove or reorder them, type an exact travel time for the last leg or nudge it with
+  PageUp/PageDown, and undo the most recently added stop with End — all without alt-tabbing
+  out of the game. The HUD grows a Freecam tile (Delete expands it) showing the stop count,
+  the last leg's duration, the current ease, and the full hotkey legend.
+- **Freecam easing** — the playback camera glides between stops with a configurable ease
+  (App settings, default 0.18, clamped 0.02–0.6): lower is smoother but laggier, higher is
+  snappier. A per-scene ease override rides along with the saved scene, and each leg carries
+  its own authored duration (additive, so existing scene files replay identically). A
+  yaw/roll wraparound fix keeps the camera from easing the long way around at the 0°/360° seam.
+- **Live 1%/0.1% low FPS on the HUD** — the end-of-run percentile-low formula is recomputed
+  every ~100 ms from the active run's samples so far (the same formula as the saved report,
+  not an approximation), so the HUD's two new tiles show live lows mid-run.
+- **Styled ConfirmDialog** — the native `window.confirm()` popups across four tabs (Scenes,
+  History, A/B testing, Game settings) are replaced by an in-app styled dialog, so a
+  destructive action confirms in the app's own visual language instead of the OS chrome.
+
+### Changed
+
+- **Recording-hotkey default moves to Insert** — the shipped default moves off F10 (a common
+  mod-menu/trainer-overlay default, the same conflict the freecam hotkeys already avoided) to
+  Insert, which trainers rarely bind. The freecam-authoring hotkeys cluster on
+  Insert/Home/End/PageUp/PageDown/Delete — one low-conflict, easy-to-remember block.
+- **Dashboard redesign** — a left icon nav rail replaces the text-tab top bar, and a new hero
+  band leads with live avg FPS over 1%/0.1% low, frame time and hitches. The existing cards
+  (run controls, stat tiles, hardware/detection bars, hitches, frame graph) are kept and
+  re-weighted rather than collapsed, with quieter card shadows app-wide.
+- **Scene-creation redesign** — the single hero button and buried ghost buttons become three
+  equal-weight picker cards (Drive or walk it / Walk the camera through it / Auto-generate a
+  walkthrough); selecting one reveals only that mode's steps and its real action button. The
+  underlying commands (startRecording / startFreecamScene / generateFreecamOrbit) are
+  unchanged, just relocated.
+- **HUD redesign** — the overlay window grows to 232×346; the animated shimmer border and
+  glowing graphics pills become a single static accent edge and flat chips, the stat grid
+  gains hairline row dividers and the two live 1%/0.1% low rows, and the Freecam status is
+  promoted from a bare strip into its own bordered mini-card with a header.
+- The command surface grew to 90 commands; the generated API, demo IPC mirrors, and
+  wire/demo-parity tests were regenerated for every new field and command.
+
+### Fixed
+
+- **Plugin-unload camera restore** — unloading the companion plugin while a freecam session
+  is active restores the player and camera state instead of leaving the camera detached.
+- Post-release review: five Medium findings fixed, plus a pinless-install fail-open — a
+  plugin install with no pinned SHA-256 now fails safe instead of proceeding.
+- Companion-plugin downloads re-pinned to the latest reproducible build.
+
 ## [0.12.0] - 2026-12-21
 
 The free-camera and feed-first release. A scripted camera lets you fly to spots
