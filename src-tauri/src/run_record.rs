@@ -844,6 +844,19 @@ impl RunStore {
                 "hitch_count",
                 "hitch_total_extra_ms",
                 "worst_hitch_ms",
+                // The NVIDIA GPU avg/peak stats `Stats.gpu` carries — every
+                // stat means every stat, so a metric that never had a real
+                // reading this run writes an empty cell (never 0).
+                "gpu_avg_util_percent",
+                "gpu_peak_util_percent",
+                "gpu_avg_power_watts",
+                "gpu_peak_power_watts",
+                "gpu_avg_core_clock_mhz",
+                "gpu_peak_core_clock_mhz",
+                "gpu_avg_mem_clock_mhz",
+                "gpu_peak_mem_clock_mhz",
+                "gpu_avg_temp_c",
+                "gpu_peak_temp_c",
             ])?;
             for r in history {
                 writer.write_record([
@@ -913,6 +926,46 @@ impl RunStore {
                     r.stats.hitch_count.to_string(),
                     format!("{:.1}", r.stats.hitch_total_extra_ms),
                     format!("{:.1}", r.stats.worst_hitch_ms),
+                    r.stats
+                        .gpu
+                        .avg_util_percent
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .peak_util_percent
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .avg_power_watts
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .peak_power_watts
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .avg_core_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .peak_core_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .avg_mem_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .peak_mem_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .avg_temp_c
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .peak_temp_c
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
                 ])?;
             }
             writer.flush()?;
@@ -1062,9 +1115,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        EffectiveSettings, LowPctPoint, NO_DEFAULT_TEXT, RegistryKind, RegistrySource, RunRecord,
-        RunStore, SEGMENT_COUNT, Stats, build_run_id, compute_segments, low_pct_over_time,
-        make_run_id, run_id_slug, scene_identities_match, validate_run_id,
+        EffectiveSettings, GpuStatsSummary, LowPctPoint, NO_DEFAULT_TEXT, RegistryKind,
+        RegistrySource, RunRecord, RunStore, SEGMENT_COUNT, Stats, build_run_id, compute_segments,
+        low_pct_over_time, make_run_id, run_id_slug, scene_identities_match, validate_run_id,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
@@ -1440,6 +1493,57 @@ mod tests {
             b"previous export bytes",
             "the previous export must survive a failed export"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The bulk CSV carries the NVIDIA GPU avg/peak stats too — "every stat"
+    /// means every stat. A metric that never had a real reading writes an
+    /// empty cell (never 0); recorded ones write their formatted value.
+    #[test]
+    fn export_all_csv_carries_gpu_stats_columns() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-export-gpu-{n}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+
+        // One run with no GPU readings at all: the gpu_* cells stay empty.
+        let dest = root.join("history.csv");
+        RunStore::export_all_csv(&[sample_record()], &dest).unwrap();
+        let csv = std::fs::read_to_string(&dest).unwrap();
+        let mut lines = csv.lines();
+        let header = lines.next().unwrap();
+        assert!(header.contains("gpu_avg_util_percent"));
+        assert!(header.contains("gpu_peak_temp_c"));
+        let row = lines.next().unwrap();
+        assert!(
+            row.ends_with(&",".repeat(10)),
+            "unavailable gpu stats must write empty cells, got: {row}"
+        );
+
+        // One run with readings: the values land in the right columns.
+        let mut recorded = sample_record();
+        recorded.stats.gpu = GpuStatsSummary {
+            avg_util_percent: Some(38.5),
+            peak_util_percent: Some(99.0),
+            avg_power_watts: Some(41.2),
+            peak_power_watts: Some(55.5),
+            avg_core_clock_mhz: Some(2580.0),
+            peak_core_clock_mhz: Some(2700.0),
+            avg_mem_clock_mhz: Some(10251.0),
+            peak_mem_clock_mhz: Some(10251.0),
+            avg_temp_c: Some(43.5),
+            peak_temp_c: Some(51.0),
+        };
+        let dest2 = root.join("recorded.csv");
+        RunStore::export_all_csv(&[recorded], &dest2).unwrap();
+        let csv2 = std::fs::read_to_string(&dest2).unwrap();
+        let row2 = csv2.lines().nth(1).unwrap();
+        assert!(
+            row2.contains("38.5,99.0,41.2,55.5,2580,2700,10251,10251,43.5,51.0"),
+            "recorded gpu stats must be formatted into the columns, got: {row2}"
+        );
+
         let _ = std::fs::remove_dir_all(&root);
     }
 

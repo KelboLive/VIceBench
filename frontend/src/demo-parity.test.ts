@@ -1186,6 +1186,7 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
       'export_error_log_dialog',
       'export_report_png_dialog',
       'export_report_html_dialog',
+      'export_text_file_dialog',
       'cancel_relaunch',
     ]) {
       const result = await invoke()(cmd);

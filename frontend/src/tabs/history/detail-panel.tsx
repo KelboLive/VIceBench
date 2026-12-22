@@ -14,7 +14,7 @@ import { EmptyNote } from '../../components/EmptyNote';
 import { FrameHistogram } from './histogram';
 import { LowPctHistoryChart } from './low-pct-chart';
 import { buildLabel } from './helpers';
-import { CloseIcon, CopyIcon, FilmIcon, ShareIcon } from './icons';
+import { CloseIcon, CopyIcon, DownloadIcon, FilmIcon, ShareIcon } from './icons';
 
 export function DetailPanel({
   detail,
@@ -23,6 +23,8 @@ export function DetailPanel({
   copied,
   onCopySummary,
   onShare,
+  onExportCsv,
+  onExportJson,
   onClose,
   sparkMode,
 }: {
@@ -35,6 +37,10 @@ export function DetailPanel({
   copied: boolean;
   onCopySummary: () => void;
   onShare: () => void;
+  /** Raw-data export: the per-sample series + summary stats as CSV. */
+  onExportCsv: () => void;
+  /** Raw-data export: the full run detail as one JSON file. */
+  onExportJson: () => void;
   onClose: () => void;
   sparkMode: SparkMode;
 }): ReactElement {
@@ -95,6 +101,26 @@ export function DetailPanel({
           onClick={onShare}
         >
           <ShareIcon />
+        </button>
+        <button
+          type="button"
+          className="hr-icon-btn"
+          disabled={detail === null}
+          aria-label="Export CSV"
+          title="Export this run's per-sample series and summary stats as CSV"
+          onClick={onExportCsv}
+        >
+          <DownloadIcon />
+        </button>
+        <button
+          type="button"
+          className="hr-icon-btn"
+          disabled={detail === null}
+          aria-label="Export JSON"
+          title="Export this run's full detail (samples, hitches, stats) as JSON"
+          onClick={onExportJson}
+        >
+          <DownloadIcon />
         </button>
         <button
           type="button"

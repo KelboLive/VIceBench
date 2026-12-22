@@ -96,6 +96,7 @@ fn main() {
             commands::export_all_csv_dialog,
             commands::export_report_png_dialog,
             commands::export_report_html_dialog,
+            commands::export_text_file_dialog,
             commands::create_ab_test,
             commands::delete_ab_test,
             commands::set_active_ab,

@@ -47,6 +47,7 @@ import {
   groupRepeatedRuns,
   type HistoryFilters,
 } from './history/helpers';
+import { exportRunCsv, exportRunJson } from '../lib/run-data-export';
 import { EyeIcon, FilmIcon, ListCheckIcon, RepeatIcon } from './history/icons';
 
 export { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './history/helpers';
@@ -221,6 +222,25 @@ export function History(): ReactElement | null {
     void copy(text);
   };
 
+  /** Raw-data export: the open run's per-sample series + summary stats as
+   *  CSV, or its full detail as one JSON file. Errors (e.g. the save dialog
+   *  itself failing) surface as a toast rather than silently doing nothing —
+   *  same treatment as the other command failures above. */
+  const exportDetailCsv = () => {
+    if (detail === null) return;
+    exportRunCsv(detail, detail.record.scene_name).catch(err => {
+      console.error('export run CSV failed', err);
+      pushToast(err instanceof Error ? err.message : 'Could not export the run as CSV.', 'Error');
+    });
+  };
+  const exportDetailJson = () => {
+    if (detail === null) return;
+    exportRunJson(detail, detail.record.scene_name).catch(err => {
+      console.error('export run JSON failed', err);
+      pushToast(err instanceof Error ? err.message : 'Could not export the run as JSON.', 'Error');
+    });
+  };
+
   // ── Compare selection (frontend-only, over the current history) ─────────
   const checked = history.filter(r => selected.has(r.id));
 
@@ -389,6 +409,8 @@ export function History(): ReactElement | null {
             if (detailRecord !== null) copySummary(detailRecord);
           }}
           onShare={() => setSharing(true)}
+          onExportCsv={exportDetailCsv}
+          onExportJson={exportDetailJson}
           onClose={() => setDetailId(null)}
           sparkMode={sparkMode}
         />

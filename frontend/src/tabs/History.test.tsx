@@ -21,6 +21,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     deleteBaseline: vi.fn(),
     deleteRun: vi.fn(),
     getRunDetail: vi.fn(),
+    exportTextFileDialog: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -672,6 +673,87 @@ describe('History — virtualized runs list', () => {
     // worker processes) — give it real headroom rather than the 5s default.
     20_000,
   );
+});
+
+describe('History — detail panel raw-data export', () => {
+  it('Export CSV saves the samples CSV then the summary CSV via the save dialog', async () => {
+    const record = runRecord();
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [
+        { t_ms: 0, fps: 60, frame_ms: 16.67, cpu_process_percent: 10, cpu_system_percent: 20, ram_process_mb: 500, ram_system_used_mb: 4000, vram_used_mb: 1000, vram_valid: true, gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null } },
+      ],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
+    apiMock.exportTextFileDialog.mockResolvedValue(makeAppState({ history: [record] }));
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await flush();
+
+    expect(apiMock.exportTextFileDialog).toHaveBeenCalledTimes(2);
+    expect(apiMock.exportTextFileDialog).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('t_ms,fps'),
+      expect.stringContaining('-samples.csv'),
+    );
+    expect(apiMock.exportTextFileDialog).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('avg_fps'),
+      expect.stringContaining('-summary.csv'),
+    );
+  });
+
+  it('Export JSON saves the full run detail as one file via the save dialog', async () => {
+    const record = runRecord();
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
+    apiMock.exportTextFileDialog.mockResolvedValue(makeAppState({ history: [record] }));
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+    await flush();
+
+    expect(apiMock.exportTextFileDialog).toHaveBeenCalledTimes(1);
+    expect(apiMock.exportTextFileDialog).toHaveBeenCalledWith(
+      expect.stringContaining('"record"'),
+      expect.stringContaining('.json'),
+    );
+  });
+
+  it('surfaces a toast when the export save dialog fails', async () => {
+    const record = runRecord();
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
+    apiMock.exportTextFileDialog.mockRejectedValue(new Error('disk full'));
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+    await flush();
+
+    expect(screen.getByText('disk full')).toBeTruthy();
+  });
 });
 
 describe('History — per-scene compare shortcut', () => {

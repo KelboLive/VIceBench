@@ -1474,11 +1474,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'export_report_png_dialog':
     case 'export_report_html_dialog':
     case 'export_scene_dialog':
+    case 'export_text_file_dialog':
       // The native file dialogs (import a run, import a folder of runs,
       // export all runs as CSV, export the error log, export a shareable
-      // report, export a scene) can't open in a browser demo. Inert
-      // passthroughs so the History tab's, App settings' and Scenes tab's
-      // buttons resolve cleanly instead of throwing.
+      // report, export a scene, export a run's raw CSV/JSON) can't open in
+      // a browser demo. Inert passthroughs so the History tab's, App
+      // settings' and Scenes tab's buttons resolve cleanly instead of
+      // throwing.
       return buildState();
     case 'report_frontend_error':
       // Fire-and-forget error reporting to the backend's error log. The demo
