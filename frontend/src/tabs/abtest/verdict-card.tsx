@@ -164,67 +164,79 @@ export function VerdictCard({
             </table>
           </div>
 
-          {/* Deltas vs the control + noise-band calls */}
-          <div className="table-scroll mt-10">
-            <table>
-              <thead>
-                <tr>
-                  <th>Option</th>
-                  <th>Δ Avg FPS</th>
-                  <th>Δ 1% low</th>
-                  <th>Δ 95% frame</th>
-                  <th>Call</th>
-                </tr>
-              </thead>
-              <tbody>
+          {/* Deltas vs the control + noise-band calls — a horizontal
+              "worse/better" bar per option instead of a table of numbers.
+              The scale is set by the largest comparable delta (floor 5%, 25%
+              headroom) so N arms all share one readable axis; a call that
+              actually lands (LikelyReal) gets a directional arrow. */}
+          {(() => {
+            const comparable = shownVerdict.deltas.filter(d => !d.is_control && d.call !== 'InsufficientData');
+            const maxAbsPct = comparable.reduce((m, d) => Math.max(m, Math.abs(d.avg_fps_delta_pct)), 0);
+            const scale = Math.max(5, maxAbsPct * 1.25);
+            return (
+              <div className="mt-10">
+                <div className="abx-verdict-scale">
+                  <span>← worse</span>
+                  <span>better →</span>
+                </div>
                 {shownVerdict.deltas.map(d => {
+                  const arm = shownVerdict.arms.find(a => a.arm_id === d.arm_id);
                   const pct = d.avg_fps_delta_pct;
                   // The control arm is the baseline — its delta is never toned.
                   const color = d.is_control ? 'var(--muted)' : deltaColor(pct, true);
+                  const showsBar = !d.is_control && d.call !== 'InsufficientData';
+                  const halfPct = showsBar ? Math.min(50, (Math.abs(pct) / scale) * 50) : 0;
+                  const barClass = !showsBar ? 'flat' : pct >= 0 ? 'good' : 'bad';
+                  const arrow = d.call === 'LikelyReal' ? (pct >= 0 ? '▲ ' : '▼ ') : '';
                   return (
-                    <tr key={d.arm_id}>
-                      <td>
-                        <b>{d.label}</b>
-                        {d.is_control && (
-                          <span className="ml-6">
-                            <Pill tone="accent">Baseline</Pill>
-                          </span>
-                        )}
-                      </td>
-                      <td className="num">
-                        {d.is_control || d.call === 'InsufficientData' ? (
-                          <span className="muted">—</span>
-                        ) : (
-                          <>
-                            {d.avg_fps_delta >= 0 ? '+' : ''}
-                            {d.avg_fps_delta.toFixed(1)}
-                            <span className="delta-pct" style={{ color, marginLeft: 6 }}>
-                              {fmtSignedPct(pct)}
+                    <div key={d.arm_id}>
+                      <div className="abx-delta-row">
+                        <div className="abx-delta-label">
+                          <b>{d.label}</b>
+                          {d.is_control && (
+                            <span className="ml-6">
+                              <Pill tone="accent">Baseline</Pill>
                             </span>
-                          </>
-                        )}
-                      </td>
-                      <td className="num">
-                        {d.is_control || d.call === 'InsufficientData'
-                          ? <span className="muted">—</span>
-                          : `${d.low_1pct_delta >= 0 ? '+' : ''}${d.low_1pct_delta.toFixed(1)}`}
-                      </td>
-                      <td className="num">
-                        {d.is_control || d.call === 'InsufficientData'
-                          ? <span className="muted">—</span>
-                          : `${d.frame_ms_p95_delta >= 0 ? '+' : ''}${d.frame_ms_p95_delta.toFixed(2)} ms`}
-                      </td>
-                      <td>
-                        <Pill tone={callTone(d.call)} title={d.summary}>
-                          {callLabel(d.call)}
-                        </Pill>
-                      </td>
-                    </tr>
+                          )}
+                        </div>
+                        <div className="abx-delta-track">
+                          <div className="abx-delta-mid" />
+                          {showsBar && (
+                            <div
+                              className={`abx-delta-bar ${barClass}`}
+                              style={{ left: `${pct >= 0 ? 50 : 50 - halfPct}%`, width: `${halfPct}%` }}
+                            />
+                          )}
+                        </div>
+                        <div className="abx-delta-val" style={{ color: d.is_control ? undefined : color }}>
+                          {d.is_control
+                            ? arm !== undefined
+                              ? `${arm.avg_fps_median.toFixed(1)} fps`
+                              : '—'
+                            : d.call === 'InsufficientData'
+                              ? '—'
+                              : `${arrow}${fmtSignedPct(pct)}`}
+                        </div>
+                      </div>
+                      {!d.is_control && (
+                        <div className="row meta-fine" style={{ gap: 10, marginTop: -2, marginBottom: 6 }}>
+                          <span>
+                            Δ 1% low {d.call === 'InsufficientData' ? '—' : `${d.low_1pct_delta >= 0 ? '+' : ''}${d.low_1pct_delta.toFixed(1)}`}
+                          </span>
+                          <span>
+                            Δ 95% frame {d.call === 'InsufficientData' ? '—' : `${d.frame_ms_p95_delta >= 0 ? '+' : ''}${d.frame_ms_p95_delta.toFixed(2)} ms`}
+                          </span>
+                          <Pill tone={callTone(d.call)} title={d.summary}>
+                            {callLabel(d.call)}
+                          </Pill>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            );
+          })()}
         </>
       )}
     </div>
