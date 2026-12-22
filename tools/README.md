@@ -435,7 +435,7 @@ and the driver against the release exe after the app smoke test.
 - **Rust backend** — CI runs `cargo llvm-cov` as an **informational-only**
   signal in a scheduled nightly workflow (`.github/workflows/nightly-coverage.yml`,
   `continue-on-error: true`), writing the summary table to the job summary. It
-  moved out of `build-app.yml` because the instrumented test run costs ~2-4 min
+  moved out of `build-app.yml` because the instrumented test run measured ~5 min
   and shouldn't run on every push to `main`; nightly keeps the signal fresh
   without that cost, and `workflow_dispatch` triggers it on demand. For a local
   report (including per-PR, before merging):

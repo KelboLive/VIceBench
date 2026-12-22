@@ -237,18 +237,23 @@ jobs:
 
       # Rust coverage (cargo-llvm-cov) moved to a scheduled nightly workflow
       # (.github/workflows/nightly-coverage.yml). It's an informational-only
-      # signal, and the instrumented test run costs ~2-4 min, so it no longer runs
-      # on every push to main — see tools/README.md, "Test coverage".
+      # signal, and the instrumented test run measured ~5 min on the last main
+      # push before the move, so it no longer runs on every push to main — see
+      # tools/README.md, "Test coverage".
 
       # Prebuilt tauri-cli via cargo-binstall (install-action's fallback for tools
-      # outside its managed list) instead of compiling ~600 crates from source on
-      # every run (~2-3 min). Pinned to the exact release that pairs with the locked
-      # tauri crate (Cargo.lock pins tauri 2.13.1): cargo-binstall resolves
-      # `tauri-cli@2.13.1` to exactly 2.13.1 — a bare major.minor.patch is an exact
-      # pin, not caret — so the bundler can't silently drift to a different 2.x the
-      # way `^2` allowed. Bump this in lockstep with the tauri crate whenever you
-      # bump it. Trade-off: the prebuilt zip ships no checksum asset, so integrity
-      # rests on the official tauri-apps GitHub release over HTTPS rather than a
+      # outside its managed list) instead of `cargo install` compiling ~600 crates
+      # from source. The rust-cache step restores the compiled binary on cache
+      # hits (the old step then no-ops in ~2s, "already installed"), but every
+      # cache miss — a lockfile change, an evicted cache, a fresh runner — paid
+      # the full compile. The prebuilt download is ~3s regardless of cache state.
+      # Pinned to the exact release that pairs with the locked tauri crate
+      # (Cargo.lock pins tauri 2.13.1): cargo-binstall resolves `tauri-cli@2.13.1`
+      # to exactly 2.13.1 — a bare major.minor.patch is an exact pin, not caret —
+      # so the bundler can't silently drift to a different 2.x the way `^2`
+      # allowed. Bump this in lockstep with the tauri crate whenever you bump it.
+      # Trade-off: the prebuilt zip ships no checksum asset, so integrity rests on
+      # the official tauri-apps GitHub release over HTTPS rather than a
       # crates.io-verified package (the crate source is the same either way).
       - name: Install tauri-cli (prebuilt)
         uses: taiki-e/install-action@v2

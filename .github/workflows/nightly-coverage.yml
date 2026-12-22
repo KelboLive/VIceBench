@@ -2,7 +2,7 @@ name: Nightly Rust coverage
 
 # Informational-only Rust coverage (cargo-llvm-cov) on a schedule. This used to
 # run inside build-app.yml on every push to main, but the instrumented test run
-# costs ~2-4 min, so it moved here: main-push CI stays fast while the coverage
+# measured ~5 min, so it moved here: main-push CI stays fast while the coverage
 # signal still refreshes daily. Never a merge gate (continue-on-error below) —
 # it reports a number, it doesn't block. Frontend coverage stays a per-run merge
 # gate in build-app.yml (threshold-gated); this is the Rust backend's soft signal.
