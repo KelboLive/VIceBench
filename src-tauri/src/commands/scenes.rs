@@ -458,6 +458,7 @@ pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// saving, discarding — is the exact same UI already used for any other
 /// scene.
 pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, String> {
+    let cam_waypoint_hotkey = extract(app, |a| a.input.cam_waypoint_hotkey_label())?;
     let mut started = false;
     let result = mutate(app, |a| {
         // Same re-entry guards as `start_recording_inner` above, minus the
@@ -488,9 +489,24 @@ pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, Str
         started = true;
     });
     if started {
-        toast_in_game(app, "Freecam scene started");
+        toast_in_game(app, freecam_start_toast(cam_waypoint_hotkey.as_deref()));
     }
     result
+}
+
+/// The in-game toast shown the moment a freecam flythrough starts — the only
+/// feedback the player sees without alt-tabbing out of the game, so unlike
+/// the old hardcoded "Freecam scene started", it has to carry enough on its
+/// own that a first-time player isn't left guessing what to press next. A
+/// free function (not inlined above) so it's testable without a fake plugin
+/// round-trip — `toast_in_game` itself is fire-and-forget.
+pub(crate) fn freecam_start_toast(cam_waypoint_hotkey: Option<&str>) -> String {
+    match cam_waypoint_hotkey {
+        Some(key) => format!("Freecam scene started — press {key} to add a waypoint"),
+        None => "Freecam scene started — no waypoint hotkey set, use + Add camera waypoint in the \
+                 app or set one in App settings"
+            .to_string(),
+    }
 }
 
 #[tauri::command]
@@ -729,6 +745,145 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
 #[tauri::command]
 pub fn add_cam_waypoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
     add_cam_waypoint_inner(&app)
+}
+
+/// Rebuilds every stop's `t_ms` from its position in the list, same formula
+/// [`add_cam_waypoint_inner`] uses when appending. A stop's original
+/// capture-order timing is meaningless once the list has been edited — only
+/// the even, position-based spacing this produces keeps dwell time sane
+/// after a remove or reorder (see [`CamWaypoint::t_ms`]'s own doc comment:
+/// generator-authored stops already use this same even-spacing convention).
+fn renumber_cam_waypoints(waypoints: &mut [crate::input_macro::CamWaypoint]) {
+    for (i, wp) in waypoints.iter_mut().enumerate() {
+        wp.t_ms = i as u64 * DEFAULT_CAM_WAYPOINT_LEG_MS;
+    }
+}
+
+/// Deletes one stop from the freecam flythrough being authored, by its
+/// position in display order (0-based — the same order [`PendingSummary::
+/// cam_waypoint_count`] counts and the pending card lists them in). There's
+/// no undo: a capture is the only way to add a stop back, so the frontend
+/// confirms before calling this. Out-of-range silently no-ops rather than
+/// erroring — a stale index from a list that changed under the caller
+/// shouldn't surface as a hard failure, it just does nothing.
+/// Shared body for [`remove_cam_waypoint_inner`] and
+/// [`undo_cam_waypoint_inner`] — the two differ only in how `index` is
+/// resolved (an explicit row from the editor list vs. always-the-last-one
+/// for the undo hotkey), everything after that is identical.
+fn remove_cam_waypoint_at(a: &mut crate::app::App, index: usize) {
+    let Some(pending) = &mut a.pending_macro else {
+        a.notify(
+            "No freecam flythrough is being authored.",
+            MessageKind::Warn,
+        );
+        return;
+    };
+    if index >= pending.cam_waypoints.len() {
+        return;
+    }
+    pending.cam_waypoints.remove(index);
+    renumber_cam_waypoints(&mut pending.cam_waypoints);
+    let count = pending.cam_waypoints.len();
+    a.notify(
+        format!("Camera waypoint removed — {count} left."),
+        MessageKind::Info,
+    );
+}
+
+pub(crate) fn remove_cam_waypoint_inner(app: &SharedApp, index: usize) -> Result<AppState, String> {
+    mutate(app, |a| remove_cam_waypoint_at(a, index))
+}
+
+/// Removes the most recently added camera waypoint — the hotkey-driven
+/// counterpart to [`add_cam_waypoint_inner`], for undoing a stop captured in
+/// the wrong spot without alt-tabbing back to the app. Deliberately takes no
+/// index: resolving "the last one" happens here, at the moment the command
+/// actually runs, rather than in the frontend reading a possibly-stale
+/// count off an earlier event — the one genuinely safe way to target "the
+/// last stop" from a blind in-game keypress. A no-op (via
+/// [`remove_cam_waypoint_at`]'s own bounds check) when there are no stops to
+/// undo.
+pub(crate) fn undo_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String> {
+    mutate(app, |a| {
+        // `None` (no pending scene at all) resolves to index 0, which lands
+        // `remove_cam_waypoint_at` on its own "No freecam flythrough" warning
+        // branch — the right message for that case. `Some` with zero stops
+        // also resolves to 0, which is out of range (`0 >= 0`) and silently
+        // no-ops — correct too: mid-flythrough with nothing yet to undo
+        // isn't worth a warning.
+        let last = a
+            .pending_macro
+            .as_ref()
+            .map_or(0, |m| m.cam_waypoints.len().saturating_sub(1));
+        remove_cam_waypoint_at(a, last);
+    })
+}
+
+#[tauri::command]
+pub fn undo_cam_waypoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    undo_cam_waypoint_inner(&app)
+}
+
+#[tauri::command]
+pub fn remove_cam_waypoint(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
+    remove_cam_waypoint_inner(&app, index)
+}
+
+/// Swaps one stop earlier in the flythrough's playback order. `index` is the
+/// stop to move; it trades places with `index - 1`. A no-op (not an error)
+/// if `index` is already first or out of range, so a stale/edge-case index
+/// from the frontend just does nothing instead of failing the call.
+pub(crate) fn move_cam_waypoint_up_inner(
+    app: &SharedApp,
+    index: usize,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
+        let Some(pending) = &mut a.pending_macro else {
+            a.notify(
+                "No freecam flythrough is being authored.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        if index == 0 || index >= pending.cam_waypoints.len() {
+            return;
+        }
+        pending.cam_waypoints.swap(index, index - 1);
+        renumber_cam_waypoints(&mut pending.cam_waypoints);
+    })
+}
+
+#[tauri::command]
+pub fn move_cam_waypoint_up(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
+    move_cam_waypoint_up_inner(&app, index)
+}
+
+/// Swaps one stop later in the flythrough's playback order — the mirror of
+/// [`move_cam_waypoint_up_inner`]. A no-op if `index` is already last or out
+/// of range.
+pub(crate) fn move_cam_waypoint_down_inner(
+    app: &SharedApp,
+    index: usize,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
+        let Some(pending) = &mut a.pending_macro else {
+            a.notify(
+                "No freecam flythrough is being authored.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        if pending.cam_waypoints.is_empty() || index >= pending.cam_waypoints.len() - 1 {
+            return;
+        }
+        pending.cam_waypoints.swap(index, index + 1);
+        renumber_cam_waypoints(&mut pending.cam_waypoints);
+    })
+}
+
+#[tauri::command]
+pub fn move_cam_waypoint_down(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
+    move_cam_waypoint_down_inner(&app, index)
 }
 
 pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String> {

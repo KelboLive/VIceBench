@@ -104,7 +104,7 @@ pub struct AppConfig {
     /// Global key that starts/stops a recording without vicebench
     /// needing focus — `None` to disable. Must be a key name this
     /// crate's macro format understands (the same names shown when a
-    /// scene's recorded events are inspected), e.g. "F10".
+    /// scene's recorded events are inspected), e.g. "Insert".
     pub recording_hotkey: Option<String>,
     /// Global key that shows/hides the HUD overlay without vicebench
     /// needing focus — `None` to disable. Same key-name rules as
@@ -116,10 +116,21 @@ pub struct AppConfig {
     /// Global key that adds a camera waypoint to the freecam flythrough
     /// currently being authored (see [`crate::input_macro::CamWaypoint`]),
     /// without vicebench needing focus — `None` to disable. Same key-name
-    /// rules as [`Self::recording_hotkey`]. Off by default, same reasoning
-    /// as [`Self::hud_hotkey`]: the person picks a key that's free in
-    /// whatever they're running.
+    /// rules as [`Self::recording_hotkey`]. On by default (unlike
+    /// [`Self::hud_hotkey`]): freecam authoring is unusable without some way
+    /// to add a stop without alt-tabbing, so leaving it unset out of the box
+    /// would mean the feature just doesn't work until someone finds the
+    /// setting. "Home" is in the same rarely-trainer-bound cluster
+    /// [`Self::recording_hotkey`]'s "Insert" default sits in.
     pub cam_waypoint_hotkey: Option<String>,
+    /// Global key that undoes the most recently added camera waypoint —
+    /// the hotkey counterpart to [`Self::cam_waypoint_hotkey`], for
+    /// correcting a stop captured in the wrong spot without alt-tabbing
+    /// back to the app. `None` to disable; same key-name rules as
+    /// [`Self::recording_hotkey`]. On by default for the same reason as
+    /// `cam_waypoint_hotkey`: "End" pairs with "Home" in the same
+    /// low-conflict cluster.
+    pub undo_cam_waypoint_hotkey: Option<String>,
     pub output_dir: PathBuf,
     pub scenes_dir: PathBuf,
     /// Where bundled reference scenes (see `reference-scenes/README.md`
@@ -173,9 +184,20 @@ impl Default for AppConfig {
             auto_apply_additive: false,
             vram_adapter_index: 0,
             auto_detect_vram_adapter: true,
-            recording_hotkey: Some("F10".to_string()),
+            // Previously "F10" — changed because F10 is a common mod-menu/
+            // trainer-overlay default (same reasoning the two hotkeys below
+            // already gave for staying off by default), so the shipped
+            // default was fighting the exact thing it was meant to avoid.
+            // Insert is rarely bound by trainers or mod menus.
+            recording_hotkey: Some("Insert".to_string()),
             hud_hotkey: None,
-            cam_waypoint_hotkey: None,
+            // Home/End: the same low-conflict cluster "Insert" (the
+            // recording hotkey, just above) sits in — rarely bound by
+            // trainers or mod menus, and physically grouped together so the
+            // whole freecam-authoring trio (start/stop recording, add a
+            // stop, undo a stop) lives in one easy-to-remember spot.
+            cam_waypoint_hotkey: Some("Home".to_string()),
+            undo_cam_waypoint_hotkey: Some("End".to_string()),
             output_dir: PathBuf::from("benchmark-runs"),
             scenes_dir: PathBuf::from("scenes"),
             reference_scenes_dir: PathBuf::from("reference-scenes"),

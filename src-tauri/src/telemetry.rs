@@ -644,6 +644,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // can be emitted after it's released.
             let hud_toggle;
             let cam_waypoint_presses;
+            let undo_cam_waypoint_presses;
             {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
@@ -664,6 +665,13 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 // `capture_position_inner`), so just count the presses here
                 // and let the frontend call `add_cam_waypoint` once per press.
                 cam_waypoint_presses = app.input.take_cam_waypoint_presses();
+                // Same reasoning again for the undo-last-waypoint hotkey:
+                // removing a stop re-renumbers every later one's `t_ms`,
+                // which is plain in-memory work (no plugin round-trip), but
+                // the frontend still owns running it so a dropped emit (no
+                // window, bridge gone) surfaces the same way every other
+                // hotkey-driven command's failure does.
+                undo_cam_waypoint_presses = app.input.take_undo_cam_waypoint_presses();
                 let expired = app
                     .message
                     .as_ref()
@@ -704,6 +712,22 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     });
                     app.notify(
                         format!("Couldn't reach the app for the camera-waypoint hotkey: {e}"),
+                        MessageKind::Warn,
+                    );
+                    break;
+                }
+            }
+            // Same one-emit-per-press treatment for the undo hotkey — each
+            // press undoes exactly one stop, so each lands its own event
+            // rather than batching a count into one.
+            for _ in 0..undo_cam_waypoint_presses {
+                if let Err(e) = handle.emit("undo-cam-waypoint-hotkey", ()) {
+                    let mut app = app.lock().unwrap_or_else(|e| {
+                        warn_poisoned();
+                        e.into_inner()
+                    });
+                    app.notify(
+                        format!("Couldn't reach the app for the undo-waypoint hotkey: {e}"),
                         MessageKind::Warn,
                     );
                     break;

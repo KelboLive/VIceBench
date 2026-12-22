@@ -143,6 +143,10 @@ pub struct AppState {
     /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
     /// didn't parse.
     pub cam_waypoint_hotkey_label: Option<String>,
+    /// The resolved undo-last-waypoint hotkey, if one is set — same rules as
+    /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
+    /// didn't parse.
+    pub undo_cam_waypoint_hotkey_label: Option<String>,
     pub listener_error: Option<String>,
     /// The last playback's injection failure, if any — mirrors `listener_error`.
     pub playback_error: Option<String>,
@@ -639,6 +643,7 @@ fn snapshot(app: &App) -> AppState {
         hotkey_label: app.input.hotkey_label(),
         hud_hotkey_label: app.input.hud_hotkey_label(),
         cam_waypoint_hotkey_label: app.input.cam_waypoint_hotkey_label(),
+        undo_cam_waypoint_hotkey_label: app.input.undo_cam_waypoint_hotkey_label(),
         listener_error: app.input.listener_error(),
         playback_error: app.input.playback_error(),
         hud_enabled: app.hud_enabled,

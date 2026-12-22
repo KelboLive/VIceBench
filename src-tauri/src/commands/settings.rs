@@ -528,6 +528,12 @@ pub fn save_app_config(
             {
                 hotkey_warnings.push(msg);
             }
+            if let Some(msg) = guard
+                .input
+                .set_undo_cam_waypoint_hotkey(guard.config.undo_cam_waypoint_hotkey.as_deref())
+            {
+                hotkey_warnings.push(msg);
+            }
             guard.input.set_mid_idle_trim_ms(
                 (guard.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
             );

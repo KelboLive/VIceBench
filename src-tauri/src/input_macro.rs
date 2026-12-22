@@ -181,8 +181,15 @@ pub struct Engine {
     /// a counter the telemetry thread drains and turns into an
     /// `add_cam_waypoint` call — see [`Self::take_cam_waypoint_presses`].
     cam_waypoint_hotkey_name: Arc<Mutex<Option<String>>>,
+    /// Undoes the most recently added camera waypoint — the hotkey
+    /// counterpart to `undo_cam_waypoint` (see [`crate::commands::scenes::
+    /// undo_cam_waypoint_inner`]), for correcting a stop captured in the
+    /// wrong spot without alt-tabbing back to the app. Same
+    /// swallowed/never-recorded treatment as the other hotkeys here.
+    undo_cam_waypoint_hotkey_name: Arc<Mutex<Option<String>>>,
     hud_toggles: Arc<AtomicU64>,
     cam_waypoint_presses: Arc<AtomicU64>,
+    undo_cam_waypoint_presses: Arc<AtomicU64>,
     /// Mid-recording idle-gap threshold in milliseconds, shared with the
     /// listener thread so the hotkey-triggered stop path can apply the
     /// same trimming as the manual Stop button. `0` disables it.
@@ -231,6 +238,8 @@ impl Engine {
         let hud_toggles = Arc::new(AtomicU64::new(0));
         let cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
         let cam_waypoint_presses = Arc::new(AtomicU64::new(0));
+        let undo_cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
+        let undo_cam_waypoint_presses = Arc::new(AtomicU64::new(0));
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let sampler = PositionSampler::default();
         let sampler_cb = sampler.clone();
@@ -244,6 +253,8 @@ impl Engine {
         let hud_toggles_cb = hud_toggles.clone();
         let cam_waypoint_hotkey_cb = cam_waypoint_hotkey_name.clone();
         let cam_waypoint_presses_cb = cam_waypoint_presses.clone();
+        let undo_cam_waypoint_hotkey_cb = undo_cam_waypoint_hotkey_name.clone();
+        let undo_cam_waypoint_presses_cb = undo_cam_waypoint_presses.clone();
         let mid_idle_trim_ms_cb = mid_idle_trim_ms.clone();
         // Spawn failure degrades instead of propagating: the only caller chain
         // (`App::new` -> `main.rs`) can't recover from a failing constructor,
@@ -292,6 +303,15 @@ impl Engine {
                             cam_waypoint_presses_cb.fetch_add(1, Ordering::Relaxed);
                             return;
                         }
+                        // Same again for the undo-last-waypoint hotkey.
+                        let wants_undo = undo_cam_waypoint_hotkey_cb
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone();
+                        if let Some(wants) = wants_undo && key_name(k) == wants {
+                            undo_cam_waypoint_presses_cb.fetch_add(1, Ordering::Relaxed);
+                            return;
+                        }
                     }
                     let mut state = recorder_cb.lock().unwrap_or_else(|e| e.into_inner());
                     if !state.active {
@@ -329,6 +349,8 @@ impl Engine {
             hud_toggles,
             cam_waypoint_hotkey_name,
             cam_waypoint_presses,
+            undo_cam_waypoint_hotkey_name,
+            undo_cam_waypoint_presses,
             mid_idle_trim_ms,
             sampler,
             drive_plugin_dir: Arc::new(Mutex::new(None)),
@@ -503,6 +525,38 @@ impl Engine {
     /// the count rather than collapsing it to a bool.
     pub fn take_cam_waypoint_presses(&self) -> u64 {
         self.cam_waypoint_presses.swap(0, Ordering::Relaxed)
+    }
+
+    /// Sets (or, with `None`, disables) the global undo-last-waypoint
+    /// hotkey. Same key-name rules and disable-on-bad-name as
+    /// [`Self::set_hotkey`].
+    pub fn set_undo_cam_waypoint_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
+        let resolved = raw.and_then(key_from_name).map(key_name);
+        let message = match (raw, &resolved) {
+            (Some(name), None) => Some(format!(
+                "\"{name}\" isn't a key this app understands — the undo-waypoint hotkey is off."
+            )),
+            _ => None,
+        };
+        *self
+            .undo_cam_waypoint_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = resolved;
+        message
+    }
+
+    pub fn undo_cam_waypoint_hotkey_label(&self) -> Option<String> {
+        self.undo_cam_waypoint_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// How many undo-waypoint hotkey presses landed since the last drain —
+    /// same counted-not-toggled reasoning as [`Self::take_cam_waypoint_presses`].
+    pub fn take_undo_cam_waypoint_presses(&self) -> u64 {
+        self.undo_cam_waypoint_presses.swap(0, Ordering::Relaxed)
     }
 
     pub fn listener_error(&self) -> Option<String> {
@@ -1120,6 +1174,27 @@ mod tests {
         engine.cam_waypoint_presses.store(3, Ordering::Relaxed);
         assert_eq!(engine.take_cam_waypoint_presses(), 3);
         assert_eq!(engine.take_cam_waypoint_presses(), 0);
+    }
+
+    #[test]
+    fn undo_cam_waypoint_hotkey_names_parse_and_presses_drain_as_count() {
+        let engine = Engine::new();
+        assert!(
+            engine
+                .set_undo_cam_waypoint_hotkey(Some("DefinitelyNotAKey"))
+                .is_some()
+        );
+        assert_eq!(engine.undo_cam_waypoint_hotkey_label(), None);
+        assert_eq!(engine.set_undo_cam_waypoint_hotkey(Some("End")), None);
+        assert_eq!(
+            engine.undo_cam_waypoint_hotkey_label().as_deref(),
+            Some("End")
+        );
+
+        assert_eq!(engine.take_undo_cam_waypoint_presses(), 0);
+        engine.undo_cam_waypoint_presses.store(2, Ordering::Relaxed);
+        assert_eq!(engine.take_undo_cam_waypoint_presses(), 2);
+        assert_eq!(engine.take_undo_cam_waypoint_presses(), 0);
     }
 
     /// A scene carrying an event whose key name this build can't map

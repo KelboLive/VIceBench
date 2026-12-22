@@ -3137,3 +3137,212 @@ fn snapshot_reports_has_registry_from_the_active_runners_surface() {
     assert!(state.settings.registry.is_empty());
     assert!(state.settings.launch_only.is_empty());
 }
+
+// ── Freecam waypoint editing ─────────────────────────────────────────────
+
+fn cam_waypoint(t_ms: u64, x: f32) -> crate::input_macro::CamWaypoint {
+    crate::input_macro::CamWaypoint {
+        t_ms,
+        x,
+        y: 0.0,
+        z: 0.0,
+        pitch: 0.0,
+        yaw: 0.0,
+    }
+}
+
+/// `x` doubles as a stable identity marker through these tests — distinct
+/// from `t_ms`, which `remove_cam_waypoint`/`move_cam_waypoint_*` rewrite on
+/// every call — so assertions can tell which stop ended up where without
+/// depending on the very field being recomputed.
+fn pending_with_waypoints(app: &Arc<Mutex<App>>, xs: &[f32]) {
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        category: "Freecam".to_string(),
+        cam_waypoints: xs
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| cam_waypoint(i as u64 * 3_000, x))
+            .collect(),
+        ..Default::default()
+    });
+}
+
+#[test]
+fn remove_cam_waypoint_deletes_by_index_and_renumbers_t_ms() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+
+    let state = remove_cam_waypoint_inner(&app, 1).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 2);
+    let guard = app.lock().unwrap();
+    let remaining = &guard.pending_macro.as_ref().unwrap().cam_waypoints;
+    assert_eq!(
+        remaining.iter().map(|w| w.x).collect::<Vec<_>>(),
+        vec![1.0, 3.0]
+    );
+    assert_eq!(
+        remaining.iter().map(|w| w.t_ms).collect::<Vec<_>>(),
+        vec![0, 3_000]
+    );
+}
+
+#[test]
+fn remove_cam_waypoint_out_of_range_is_a_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+
+    let state = remove_cam_waypoint_inner(&app, 5).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 2);
+}
+
+#[test]
+fn remove_cam_waypoint_with_no_pending_scene_is_a_no_op() {
+    let app = hermetic_app();
+    let state = remove_cam_waypoint_inner(&app, 0).unwrap();
+    assert!(state.pending.is_none());
+}
+
+#[test]
+fn move_cam_waypoint_up_swaps_with_the_previous_stop() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+
+    move_cam_waypoint_up_inner(&app, 2).unwrap();
+    let order = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .cam_waypoints
+        .iter()
+        .map(|w| w.x)
+        .collect::<Vec<_>>();
+    assert_eq!(order, vec![1.0, 3.0, 2.0]);
+}
+
+#[test]
+fn move_cam_waypoint_up_on_the_first_stop_is_a_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+
+    move_cam_waypoint_up_inner(&app, 0).unwrap();
+    let order = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .cam_waypoints
+        .iter()
+        .map(|w| w.x)
+        .collect::<Vec<_>>();
+    assert_eq!(order, vec![1.0, 2.0]);
+}
+
+#[test]
+fn move_cam_waypoint_down_swaps_with_the_next_stop() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+
+    move_cam_waypoint_down_inner(&app, 0).unwrap();
+    let order = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .cam_waypoints
+        .iter()
+        .map(|w| w.x)
+        .collect::<Vec<_>>();
+    assert_eq!(order, vec![2.0, 1.0, 3.0]);
+}
+
+#[test]
+fn move_cam_waypoint_down_on_the_last_stop_is_a_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+
+    move_cam_waypoint_down_inner(&app, 1).unwrap();
+    let order = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .cam_waypoints
+        .iter()
+        .map(|w| w.x)
+        .collect::<Vec<_>>();
+    assert_eq!(order, vec![1.0, 2.0]);
+}
+
+#[test]
+fn move_cam_waypoint_down_on_an_empty_list_is_a_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[]);
+
+    // `index >= len - 1` would underflow on an empty Vec if len() - 1 were
+    // computed unconditionally — this guards that the `is_empty` short
+    // circuit actually runs first.
+    let state = move_cam_waypoint_down_inner(&app, 0).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 0);
+}
+
+// ── Freecam start toast ───────────────────────────────────────────────────
+
+#[test]
+fn freecam_start_toast_names_the_configured_hotkey() {
+    assert_eq!(
+        freecam_start_toast(Some("F8")),
+        "Freecam scene started — press F8 to add a waypoint"
+    );
+}
+
+#[test]
+fn freecam_start_toast_warns_when_no_hotkey_is_set() {
+    let toast = freecam_start_toast(None);
+    assert!(toast.contains("no waypoint hotkey set"));
+    assert!(toast.contains("+ Add camera waypoint"));
+    assert!(toast.contains("App settings"));
+}
+
+#[test]
+fn undo_cam_waypoint_removes_the_last_stop_and_renumbers() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+
+    let state = undo_cam_waypoint_inner(&app).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 2);
+    let guard = app.lock().unwrap();
+    let remaining = &guard.pending_macro.as_ref().unwrap().cam_waypoints;
+    assert_eq!(
+        remaining.iter().map(|w| w.x).collect::<Vec<_>>(),
+        vec![1.0, 2.0]
+    );
+}
+
+#[test]
+fn undo_cam_waypoint_on_an_empty_flythrough_is_a_silent_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[]);
+
+    let state = undo_cam_waypoint_inner(&app).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 0);
+    assert!(
+        state.message.is_none(),
+        "nothing to undo mid-flythrough shouldn't warn"
+    );
+}
+
+#[test]
+fn undo_cam_waypoint_with_no_pending_scene_warns() {
+    let app = hermetic_app();
+    let state = undo_cam_waypoint_inner(&app).unwrap();
+    assert!(state.pending.is_none());
+    let msg = state
+        .message
+        .expect("pressing undo with nothing being authored should say so");
+    assert!(msg.text.contains("No freecam flythrough is being authored"));
+}
