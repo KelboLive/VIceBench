@@ -13,6 +13,7 @@
  */
 import type { ReactElement } from 'react';
 import { WarnBanner } from '../../components/WarnBanner';
+import { RawEditorIcon } from './icons';
 
 export function RawEditorCard({
   layerName,
@@ -46,6 +47,9 @@ export function RawEditorCard({
   return (
     <div className="card">
       <div className="ini-head">
+        <span className="group-head-icon" aria-hidden="true">
+          <RawEditorIcon />
+        </span>
         <h3>Edit settings.ini directly</h3>
         <span className="spacer" />
         <button type="button" className="btn teal small" disabled={!canSave} onClick={onSave}>

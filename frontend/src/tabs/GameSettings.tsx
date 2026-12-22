@@ -278,6 +278,12 @@ export function GameSettings() {
   /** Per-row dirty: this key's pending differs from what's in the file. */
   const isDirty = (key: string): boolean => pending[key] !== values[key];
 
+  // The save pill's "N settings changed" count: every key staged differently
+  // from what's in the file, in either map (a key dropped back to Default
+  // still counts as a change even though it's then absent from `pending`).
+  const changedKeys = new Set([...Object.keys(pending), ...Object.keys(values)]);
+  const changedCount = [...changedKeys].filter(isDirty).length;
+
   /** Stage one edit: empty token = Default (key removed). Token is raw Choice.text. */
   const setKey = (key: string, token: string) => {
     void run(() => api.setSettingPending(key, token));
@@ -418,6 +424,7 @@ export function GameSettings() {
             rows.length === 0 ? null : (
               <GroupCard
                 key={def.id}
+                id={def.id}
                 title={def.title}
                 subtitle={def.subtitle}
                 rows={rows}
@@ -471,8 +478,10 @@ export function GameSettings() {
           filtering is expected. Hidden in raw mode — the raw editor carries
           its own Save button. */}
       {hasRegistry && dirty && (
-        <div className="subbar sticky">
-          <span className="spacer" />
+        <div className="save-pill sticky">
+          <span className="change-count">
+            {changedCount} setting{changedCount === 1 ? '' : 's'} changed
+          </span>
           <button type="button" className="btn ghost" disabled={busy} onClick={onReset}>
             Reset to Defaults
           </button>
