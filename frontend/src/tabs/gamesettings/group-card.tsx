@@ -8,8 +8,12 @@
 import type { ReactElement } from 'react';
 import type { SettingRow } from '../../lib/api';
 import { Disclosure } from '../../components/Disclosure';
+import { GroupIcon } from './icons';
 
 export function GroupCard(props: {
+  /** The group's id (e.g. 'picture', 'hdr', 'experimental') — picks the
+   *  group's icon; see `./icons.tsx`. */
+  id: string;
   title: string;
   subtitle: string;
   rows: SettingRow[];
@@ -21,6 +25,7 @@ export function GroupCard(props: {
     <Disclosure
       title={props.title}
       subtitle={`${props.rows.length} settings, ${props.subtitle}`}
+      icon={<GroupIcon id={props.id} />}
       collapsed={props.collapsed}
       onToggle={props.onToggle}
     >
