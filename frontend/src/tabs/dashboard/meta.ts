@@ -17,3 +17,5 @@ export const VRAM_TIP =
   'VRAM is the GPU memory in use, system-wide for the local memory segment (not strictly per-process) — treat it as an upper bound if anything else is using the GPU.';
 export const RAM_TIP =
   'System RAM is the total memory in use across the whole machine — browser, game, everything — not just ViceBench or the benchmarked process.';
+export const GPU_TIP =
+  'NVIDIA-only GPU telemetry read through NVML — utilization, power draw, core/memory clock and temperature. Shows "—" without an NVIDIA GPU or driver, or if a reading failed.';

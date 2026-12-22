@@ -39,6 +39,7 @@ export const DEFAULT_HUD: HudConfig = {
     { id: 'Frame', visible: true },
     { id: 'Cpu', visible: true },
     { id: 'Vram', visible: true },
+    { id: 'Gpu', visible: true },
     { id: 'Ram', visible: true },
     { id: 'Hitches', visible: true },
     { id: 'Freecam', visible: true },
@@ -61,6 +62,14 @@ const GRAPH_VIEW_H = 56
  * its own two-tier (compact/expanded) render path below (freecamTileContent),
  * rendered outside the normal stat grid so it can show regardless of whether
  * a benchmark run is active. */
+/** Rounds an NVIDIA GPU telemetry reading for display, or 'n/a' when that
+ * field isn't available (no NVIDIA GPU, no NVML, or the query failed) — see
+ * `gpu_telemetry::GpuTelemetry`. Mirrors the Vram tile's "n/a" treatment for
+ * a degraded reading, just per-field instead of per-sample. */
+function fmtGpuField(value: number | null, suffix: string): string {
+  return value === null ? 'n/a' : `${Math.round(value)}${suffix}`
+}
+
 export function tileRender(
   id: Exclude<HudTileId, 'Freecam'>,
   latest: Snapshot | null,
@@ -90,6 +99,16 @@ export function tileRender(
       return latest && !latest.vram_valid
         ? { label: 'VRAM', value: 'n/a', tone: 'warn' }
         : { label: 'VRAM', value: `${Math.round(latest?.vram_used_mb ?? 0)} MB` }
+    case 'Gpu':
+      // NVIDIA-only (see `gpu_telemetry.rs`) — utilization is the headline
+      // figure here, with temperature alongside; either half degrades to
+      // 'n/a' independently instead of a plausible-looking 0.
+      return {
+        label: 'GPU',
+        value: latest
+          ? `${fmtGpuField(latest.gpu.util_percent, '%')} / ${fmtGpuField(latest.gpu.temp_c, '°C')}`
+          : 'n/a / n/a',
+      }
     case 'Ram':
       return { label: 'RAM', value: `${Math.round(latest?.ram_process_mb ?? 0)} MB` }
     case 'Hitches':

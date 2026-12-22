@@ -53,6 +53,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     ram_system_used_mb: 16384,
     vram_used_mb: 6144,
     vram_valid: true,
+    gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null },
     ...overrides,
   };
 }
@@ -99,6 +100,7 @@ describe('hand-mirrored HUD constants — backend parity guard', () => {
         { id: 'Frame', visible: true },
         { id: 'Cpu', visible: true },
         { id: 'Vram', visible: true },
+        { id: 'Gpu', visible: true },
         { id: 'Ram', visible: true },
         { id: 'Hitches', visible: true },
         { id: 'Freecam', visible: true },
@@ -115,6 +117,7 @@ describe('tileRender with no data (null latest/run)', () => {
     expect(tileRender('Frame', null, null)).toEqual({ label: 'Frame', value: '0.0 ms' });
     expect(tileRender('Cpu', null, null)).toEqual({ label: 'CPU', value: '0%' });
     expect(tileRender('Vram', null, null)).toEqual({ label: 'VRAM', value: '0 MB' });
+    expect(tileRender('Gpu', null, null)).toEqual({ label: 'GPU', value: 'n/a / n/a' });
     expect(tileRender('Ram', null, null)).toEqual({ label: 'RAM', value: '0 MB' });
     expect(tileRender('Hitches', null, null)).toEqual({ label: 'Hitches', value: '0', tone: 'good' });
   });

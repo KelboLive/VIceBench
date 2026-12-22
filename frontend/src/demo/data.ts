@@ -112,6 +112,7 @@ export const CONFIG: AppConfig = {
       { id: 'Frame', visible: true },
       { id: 'Cpu', visible: true },
       { id: 'Vram', visible: true },
+      { id: 'Gpu', visible: true },
       { id: 'Ram', visible: true },
       { id: 'Hitches', visible: true },
       { id: 'Freecam', visible: true },

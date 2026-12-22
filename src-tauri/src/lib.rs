@@ -24,6 +24,7 @@ pub mod contract_check;
 pub mod dxgi_vram;
 pub mod error_log;
 pub mod game_scan;
+pub mod gpu_telemetry;
 pub mod hardware;
 pub mod hud_config;
 pub mod input_macro;

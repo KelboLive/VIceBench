@@ -30,6 +30,10 @@ pub enum HudTileId {
     Frame,
     Cpu,
     Vram,
+    /// NVIDIA-only GPU utilization — see [`crate::gpu_telemetry`]. Renders
+    /// "n/a" (not a plausible-looking 0%) on any non-NVIDIA machine, or when
+    /// the driver/NVML isn't present.
+    Gpu,
     Ram,
     Hitches,
     /// Live freecam-authoring status (waypoint count, last leg duration) —
@@ -43,13 +47,14 @@ pub enum HudTileId {
 impl HudTileId {
     /// All tile ids in default order — the arrangement a fresh config gets,
     /// and the order missing tiles are appended in during `sanitize`.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Fps,
         Self::Low1Pct,
         Self::Low01Pct,
         Self::Frame,
         Self::Cpu,
         Self::Vram,
+        Self::Gpu,
         Self::Ram,
         Self::Hitches,
         Self::Freecam,
