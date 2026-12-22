@@ -582,6 +582,19 @@ describe('computeVerdict — Welch fields on the delta (Rust mirror: ab_test.rs)
         hitch_count: 2,
         hitch_total_extra_ms: 30,
         worst_hitch_ms: 15,
+        // Neutral: no NVIDIA readings (unrelated to the Welch fields under test).
+        gpu: {
+          avg_util_percent: null,
+          peak_util_percent: null,
+          avg_power_watts: null,
+          peak_power_watts: null,
+          avg_core_clock_mhz: null,
+          peak_core_clock_mhz: null,
+          avg_mem_clock_mhz: null,
+          peak_mem_clock_mhz: null,
+          avg_temp_c: null,
+          peak_temp_c: null,
+        },
       },
     }) as RunRecord;
 
