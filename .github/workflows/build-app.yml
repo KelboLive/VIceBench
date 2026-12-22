@@ -247,13 +247,13 @@ jobs:
       # push to a PR branch, which keeps the per-PR CI time this job was tuned
       # for unchanged while still giving a regularly-updated signal on main.
       - name: Install cargo-llvm-cov
-        if: github.event_name != 'pull_request'
+        if: success() && github.event_name != 'pull_request'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
 
       - name: Rust coverage (informational)
-        if: github.event_name != 'pull_request'
+        if: success() && github.event_name != 'pull_request'
         working-directory: src-tauri
         run: cargo llvm-cov --locked --summary-only | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
         continue-on-error: true
