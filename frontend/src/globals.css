@@ -1440,6 +1440,17 @@ td.num { font-family: var(--font-mono); color: var(--accent); }
   margin-bottom: 12px;
 }
 
+/* The virtualized runs list (`RunsTable`): a bounded, scrollable viewport —
+   `@tanstack/react-virtual` absolutely positions each row-card inside it, so
+   rows no longer rely on the `.hr-rows` flex column above (its own
+   no-virtualization callers, if any are added later, keep that behavior). */
+.hr-rows-viewport {
+  max-height: 560px;
+  overflow-y: auto;
+  position: relative;
+  margin-bottom: 12px;
+}
+
 .hr-row {
   display: flex;
   align-items: center;
