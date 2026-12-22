@@ -242,6 +242,15 @@ pub struct ArmDelta {
     pub low_1pct_delta: f64,
     pub frame_ms_p95_delta: f64,
     pub call: VerdictCall,
+    /// Two-tailed Welch's t-test p-value for this arm's avg-FPS delta vs the
+    /// control — `None` until both arms have reached `need` runs (the same
+    /// floor the noise-band call waits for), mirroring `call`'s own gating.
+    pub p_value: Option<f64>,
+    /// Lower/upper bound of the `WELCH_CONFIDENCE`-level confidence interval
+    /// for the avg-FPS delta (same sign convention as `avg_fps_delta`:
+    /// arm minus control). `None` under the same gating as `p_value`.
+    pub avg_fps_ci_low: Option<f64>,
+    pub avg_fps_ci_high: Option<f64>,
     /// A one-line, shareable summary of the call.
     pub summary: String,
 }
@@ -319,6 +328,220 @@ pub(crate) const MIN_RUNS_PER_ARM: usize = 3;
 /// verdict with the exact same shape instead of a second copy of the formula.
 pub(crate) fn noise_band(a_std: f64, b_std: f64) -> f64 {
     (a_std * a_std + b_std * b_std).sqrt()
+}
+
+// ── Welch's t-test ───────────────────────────────────────────────────────
+//
+// The noise-band call above is a binary, unstated-confidence threshold: it
+// doesn't say *how* confident the call is, and (being built from each arm's
+// own std dev combined in quadrature) it doesn't correctly discount a small
+// sample the way a proper significance test does. Welch's t-test adds that:
+// unlike a pooled-variance (Student's) t-test, it doesn't assume the two
+// arms have equal variance or equal sample size — exactly the shape of two
+// independently-collected arms of a benchmark — so it's the right tool here
+// rather than the simpler pooled test. It's additive: the noise-band call
+// stays the primary pass/fail, this layers a p-value and a confidence
+// interval for the delta on top of it. No stats crate is pulled in; the
+// incomplete-beta-based t-distribution code below is the standard
+// Numerical-Recipes-style construction, mirrored bit-for-bit in
+// `verdict.ts` (`incompleteBeta`/`welchTTest`) and pinned by the same shared
+// test vectors as the rest of this module.
+
+/// Confidence level for the interval returned alongside each delta's p-value
+/// — the conventional default. `pub(crate)` so tests can assert against it
+/// without duplicating the literal.
+pub(crate) const WELCH_CONFIDENCE: f64 = 0.95;
+
+/// Lanczos approximation of ln(Γ(x)), g=7, 9 terms — the standard constants
+/// used throughout the Numerical-Recipes family of incomplete-beta
+/// implementations. Only called with positive arguments here (`a`, `b`,
+/// `a + b` from the incomplete beta below are always > 0).
+fn ln_gamma(x: f64) -> f64 {
+    const LANCZOS_G: f64 = 7.0;
+    const COEFFS: [f64; 9] = [
+        0.999_999_999_999_809_9,
+        676.520_368_121_885_1,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_1,
+        -176.615_029_162_140_6,
+        12.507_343_278_686_905,
+        -0.138_571_095_265_720_12,
+        9.984_369_578_019_572e-6,
+        1.505_632_735_149_312e-7,
+    ];
+    if x < 0.5 {
+        // Reflection formula — unused in this module (all callers pass
+        // x >= 0.5) but kept for the function to be a correct ln_gamma.
+        (std::f64::consts::PI / (std::f64::consts::PI * x).sin()).ln() - ln_gamma(1.0 - x)
+    } else {
+        let x = x - 1.0;
+        let t = x + LANCZOS_G + 0.5;
+        let mut acc = COEFFS[0];
+        for (i, c) in COEFFS.iter().enumerate().skip(1) {
+            acc += c / (x + i as f64);
+        }
+        0.5 * (2.0 * std::f64::consts::PI).ln() + (x + 0.5) * t.ln() - t + acc.ln()
+    }
+}
+
+/// Continued-fraction evaluation used by the regularized incomplete beta
+/// function (Numerical Recipes `betacf`), via Lentz's algorithm.
+fn betacf(x: f64, a: f64, b: f64) -> f64 {
+    const MAX_ITERS: usize = 200;
+    const EPS: f64 = 3.0e-14;
+    const FP_MIN: f64 = 1.0e-300;
+
+    let qab = a + b;
+    let qap = a + 1.0;
+    let qam = a - 1.0;
+    let mut c = 1.0;
+    let mut d = 1.0 - qab * x / qap;
+    if d.abs() < FP_MIN {
+        d = FP_MIN;
+    }
+    d = 1.0 / d;
+    let mut h = d;
+    for m in 1..=MAX_ITERS {
+        let mf = m as f64;
+        let m2 = 2.0 * mf;
+
+        let aa = mf * (b - mf) * x / ((qam + m2) * (a + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < FP_MIN {
+            d = FP_MIN;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < FP_MIN {
+            c = FP_MIN;
+        }
+        d = 1.0 / d;
+        h *= d * c;
+
+        let aa = -(a + mf) * (qab + mf) * x / ((a + m2) * (qap + m2));
+        d = 1.0 + aa * d;
+        if d.abs() < FP_MIN {
+            d = FP_MIN;
+        }
+        c = 1.0 + aa / c;
+        if c.abs() < FP_MIN {
+            c = FP_MIN;
+        }
+        d = 1.0 / d;
+        let del = d * c;
+        h *= del;
+
+        if (del - 1.0).abs() < EPS {
+            break;
+        }
+    }
+    h
+}
+
+/// Regularized incomplete beta function `I_x(a, b)`, via the continued
+/// fraction above (Numerical Recipes §6.4), used below to get a Student's t
+/// two-tailed p-value without a stats dependency.
+fn incomplete_beta(x: f64, a: f64, b: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let ln_front = ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln();
+    let front = ln_front.exp();
+    if x < (a + 1.0) / (a + b + 2.0) {
+        front * betacf(x, a, b) / a
+    } else {
+        1.0 - front * betacf(1.0 - x, b, a) / b
+    }
+}
+
+/// Two-tailed p-value for a Student's t statistic with `df` degrees of
+/// freedom: `P(|T| > |t|)`, via the closed-form `I_{df/(df+t²)}(df/2, 1/2)`
+/// identity, so no separate CDF/quantile split is needed.
+fn t_two_tailed_p(t: f64, df: f64) -> f64 {
+    if df <= 0.0 {
+        return 1.0;
+    }
+    let x = df / (df + t * t);
+    incomplete_beta(x, df / 2.0, 0.5).clamp(0.0, 1.0)
+}
+
+/// The critical t-value for a two-tailed test at significance `alpha` with
+/// `df` degrees of freedom, found by bisecting `t_two_tailed_p` (monotonic
+/// decreasing in `t` for `t >= 0`) — avoids a separate quantile-function
+/// implementation.
+fn t_critical(df: f64, alpha: f64) -> f64 {
+    if df <= 0.0 {
+        return f64::INFINITY;
+    }
+    let mut lo = 0.0_f64;
+    let mut hi = 1.0e4_f64;
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if t_two_tailed_p(mid, df) > alpha {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Welch's t-test result for one arm's delta vs the control: the two-tailed
+/// p-value and a confidence interval for the mean difference (`b`'s mean
+/// minus `a`'s), at `confidence` (e.g. `0.95`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WelchResult {
+    pub p_value: f64,
+    pub ci_low: f64,
+    pub ci_high: f64,
+}
+
+/// Welch's t-test for two independent samples, not assuming equal variance
+/// or equal sample size (unlike a pooled-variance Student's t-test) — the
+/// right tool for two arms collected with potentially different run counts
+/// and different run-to-run spread. `None` when either sample has fewer
+/// than 2 values (no sample variance to estimate from).
+pub(crate) fn welch_t_test(a: &[f64], b: &[f64], confidence: f64) -> Option<WelchResult> {
+    let na = a.len();
+    let nb = b.len();
+    if na < 2 || nb < 2 {
+        return None;
+    }
+    let na_f = na as f64;
+    let nb_f = nb as f64;
+    let mean_a = a.iter().sum::<f64>() / na_f;
+    let mean_b = b.iter().sum::<f64>() / nb_f;
+    let var_a = a.iter().map(|v| (v - mean_a).powi(2)).sum::<f64>() / (na_f - 1.0);
+    let var_b = b.iter().map(|v| (v - mean_b).powi(2)).sum::<f64>() / (nb_f - 1.0);
+    let se_a2 = var_a / na_f;
+    let se_b2 = var_b / nb_f;
+    let se = (se_a2 + se_b2).sqrt();
+    let delta = mean_b - mean_a;
+
+    if se == 0.0 {
+        // Both samples are perfectly flat (zero variance): no evidence of a
+        // difference beyond the point estimate itself, so the test can't
+        // reject — p = 1, and the interval collapses to the point estimate.
+        return Some(WelchResult {
+            p_value: 1.0,
+            ci_low: delta,
+            ci_high: delta,
+        });
+    }
+
+    let t = delta / se;
+    // Welch–Satterthwaite degrees of freedom.
+    let df = (se_a2 + se_b2).powi(2)
+        / (se_a2.powi(2) / (na_f - 1.0) + se_b2.powi(2) / (nb_f - 1.0));
+    let p_value = t_two_tailed_p(t, df);
+    let margin = t_critical(df, 1.0 - confidence) * se;
+    Some(WelchResult {
+        p_value,
+        ci_low: delta - margin,
+        ci_high: delta + margin,
+    })
 }
 
 /// Computes the verdict for one session from all known runs. Runs tagged
@@ -552,7 +775,7 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
     // Each arm carries its Bessel-corrected avg-FPS std dev alongside the
     // serialized summary: the verdict's noise band is built from it, while
     // the min–max spread stays on the wire as descriptive range only.
-    let arm_stats: Vec<(ArmSummary, f64)> = test
+    let arm_stats: Vec<(ArmSummary, f64, Vec<f64>)> = test
         .arms
         .iter()
         .map(|arm| {
@@ -585,10 +808,11 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                 hitch_count_median: median(&hitches),
                 below_repetitions: (mine.len() as u32) < test.repetitions,
             };
-            (summary, crate::repeatability::metric_variance(&avg).std_dev)
+            let std_dev = crate::repeatability::metric_variance(&avg).std_dev;
+            (summary, std_dev, avg)
         })
         .collect();
-    let arms: Vec<ArmSummary> = arm_stats.iter().map(|(s, _)| s.clone()).collect();
+    let arms: Vec<ArmSummary> = arm_stats.iter().map(|(s, _, _)| s.clone()).collect();
 
     // ── Deltas vs the control + noise-band calls ─────────────────────────
     // A call needs both arms at max(repetitions, MIN_RUNS_PER_ARM) runs:
@@ -596,9 +820,9 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
     // has no band at all — so the delta stays InsufficientData instead of
     // being called LikelyReal on one sample.
     let need = (test.repetitions as usize).max(MIN_RUNS_PER_ARM);
-    let control = arm_stats.iter().find(|(s, _)| s.is_control);
+    let control = arm_stats.iter().find(|(s, _, _)| s.is_control);
     let mut deltas: Vec<ArmDelta> = Vec::new();
-    for (arm, arm_std) in &arm_stats {
+    for (arm, arm_std, arm_avg) in &arm_stats {
         if arm.is_control {
             deltas.push(ArmDelta {
                 arm_id: arm.arm_id.clone(),
@@ -609,85 +833,100 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                 low_1pct_delta: 0.0,
                 frame_ms_p95_delta: 0.0,
                 call: VerdictCall::Control,
+                p_value: None,
+                avg_fps_ci_low: None,
+                avg_fps_ci_high: None,
                 summary: "Control arm — the baseline every delta is measured against.".to_string(),
             });
             continue;
         }
-        let (call, avg_delta, pct, low_delta, p95_delta, summary) = match (control, arm.run_count) {
-            (Some((c, _)), n) if c.run_count == 0 || n == 0 => (
-                VerdictCall::InsufficientData,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                if n == 0 {
-                    "No runs recorded for this arm yet.".to_string()
-                } else {
-                    "The control arm has no runs yet — nothing to compare against.".to_string()
-                },
-            ),
-            (Some((c, _)), n) if c.run_count < need || n < need => (
-                VerdictCall::InsufficientData,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                if n < need {
-                    format!(
-                        "Only {n} of {need} runs collected for this arm — keep collecting before a call."
-                    )
-                } else {
-                    format!(
-                        "The control arm has only {} of {need} runs — keep collecting before a call.",
-                        c.run_count
-                    )
-                },
-            ),
-            (Some((c, c_std)), _) => {
-                let delta = arm.avg_fps_median - c.avg_fps_median;
-                let pct = if c.avg_fps_median > 0.0 {
-                    delta / c.avg_fps_median * 100.0
-                } else {
-                    0.0
-                };
-                let low = arm.low_1pct_median - c.low_1pct_median;
-                let p95 = arm.frame_ms_p95_median - c.frame_ms_p95_median;
-                let band = noise_band(*arm_std, *c_std);
-                if delta.abs() > band {
-                    (
-                        VerdictCall::LikelyReal,
-                        delta,
-                        pct,
-                        low,
-                        p95,
+        let (call, avg_delta, pct, low_delta, p95_delta, welch, summary) =
+            match (control, arm.run_count) {
+                (Some((c, _, _)), n) if c.run_count == 0 || n == 0 => (
+                    VerdictCall::InsufficientData,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    None,
+                    if n == 0 {
+                        "No runs recorded for this arm yet.".to_string()
+                    } else {
+                        "The control arm has no runs yet — nothing to compare against.".to_string()
+                    },
+                ),
+                (Some((c, _, _)), n) if c.run_count < need || n < need => (
+                    VerdictCall::InsufficientData,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    None,
+                    if n < need {
                         format!(
-                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (beyond the ±{:.1} FPS noise band).",
-                            arm.label, c.label, delta, pct, band
-                        ),
-                    )
-                } else {
-                    (
-                        VerdictCall::WithinNoise,
-                        delta,
-                        pct,
-                        low,
-                        p95,
+                            "Only {n} of {need} runs collected for this arm — keep collecting before a call."
+                        )
+                    } else {
                         format!(
-                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (±{:.1} FPS band).",
-                            arm.label, c.label, delta, pct, band
-                        ),
-                    )
+                            "The control arm has only {} of {need} runs — keep collecting before a call.",
+                            c.run_count
+                        )
+                    },
+                ),
+                (Some((c, c_std, c_avg)), _) => {
+                    let delta = arm.avg_fps_median - c.avg_fps_median;
+                    let pct = if c.avg_fps_median > 0.0 {
+                        delta / c.avg_fps_median * 100.0
+                    } else {
+                        0.0
+                    };
+                    let low = arm.low_1pct_median - c.low_1pct_median;
+                    let p95 = arm.frame_ms_p95_median - c.frame_ms_p95_median;
+                    let band = noise_band(*arm_std, *c_std);
+                    // Welch's t-test on the two arms' raw avg-FPS samples —
+                    // additive rigor alongside (not replacing) the noise-band
+                    // call: a p-value and a confidence interval for the mean
+                    // delta, correctly discounting unequal variance/sample
+                    // size between arms instead of assuming either is equal.
+                    let welch = welch_t_test(c_avg, arm_avg, WELCH_CONFIDENCE);
+                    if delta.abs() > band {
+                        (
+                            VerdictCall::LikelyReal,
+                            delta,
+                            pct,
+                            low,
+                            p95,
+                            welch,
+                            format!(
+                                "{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (beyond the ±{:.1} FPS noise band).",
+                                arm.label, c.label, delta, pct, band
+                            ),
+                        )
+                    } else {
+                        (
+                            VerdictCall::WithinNoise,
+                            delta,
+                            pct,
+                            low,
+                            p95,
+                            welch,
+                            format!(
+                                "{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (±{:.1} FPS band).",
+                                arm.label, c.label, delta, pct, band
+                            ),
+                        )
+                    }
                 }
-            }
-            (None, _) => (
-                VerdictCall::InsufficientData,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                "No control arm in this session — add one to get deltas.".to_string(),
-            ),
-        };
+                (None, _) => (
+                    VerdictCall::InsufficientData,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    None,
+                    "No control arm in this session — add one to get deltas.".to_string(),
+                ),
+            };
         deltas.push(ArmDelta {
             arm_id: arm.arm_id.clone(),
             label: arm.label.clone(),
@@ -697,6 +936,9 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             low_1pct_delta: low_delta,
             frame_ms_p95_delta: p95_delta,
             call,
+            p_value: welch.map(|w| w.p_value),
+            avg_fps_ci_low: welch.map(|w| w.ci_low),
+            avg_fps_ci_high: welch.map(|w| w.ci_high),
             summary,
         });
     }
@@ -729,7 +971,8 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::{
-        AbArm, AbAxis, AbTest, AbTestStore, compute_verdict, make_ab_id, median, settings_diff,
+        AbArm, AbAxis, AbTest, AbTestStore, WELCH_CONFIDENCE, compute_verdict, make_ab_id, median,
+        settings_diff, welch_t_test,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
@@ -857,6 +1100,155 @@ mod tests {
         assert_eq!(median(&[5.0]), 5.0);
         assert_eq!(median(&[1.0, 3.0, 2.0]), 2.0);
         assert_eq!(median(&[1.0, 2.0, 3.0, 4.0]), 2.5);
+    }
+
+    /// Small tolerance for comparing against values independently computed
+    /// with `scipy.stats.ttest_ind` (and, for the interval, `scipy.stats.t.ppf`)
+    /// — our incomplete-beta/bisection implementation doesn't match scipy's
+    /// to full double precision, but should agree to several significant
+    /// figures.
+    fn near_scipy(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    #[test]
+    fn welch_known_significant_case() {
+        // Two clearly separated, equal-variance, equal-n samples — the
+        // textbook case a difference-in-means test exists for.
+        let a = [56.0, 58.0, 60.0, 62.0, 64.0];
+        let b = [68.0, 70.0, 72.0, 74.0, 76.0];
+        let r = welch_t_test(&a, &b, WELCH_CONFIDENCE).unwrap();
+        // scipy.stats.ttest_ind(a, b, equal_var=False): t=-6.0, p≈3.234e-4,
+        // df=8.0, 95% CI for (mean(b) - mean(a)) ≈ [7.388, 16.612].
+        assert!(near_scipy(r.p_value, 3.234e-4));
+        assert!(r.p_value < 0.05, "p-value should be significant: {r:?}");
+        assert!(near_scipy(r.ci_low, 7.387_992));
+        assert!(near_scipy(r.ci_high, 16.612_008));
+    }
+
+    #[test]
+    fn welch_known_not_significant_case() {
+        // Same shape as the significant case but the arms barely differ.
+        let a = [56.0, 58.0, 60.0, 62.0, 64.0];
+        let b = [57.0, 59.0, 61.0, 63.0, 65.0];
+        let r = welch_t_test(&a, &b, WELCH_CONFIDENCE).unwrap();
+        // scipy: t=-0.5, p≈0.6305, df=8.0, 95% CI ≈ [-3.612, 5.612].
+        assert!(near_scipy(r.p_value, 0.630_536));
+        assert!(r.p_value > 0.05, "p-value should not be significant: {r:?}");
+        assert!(near_scipy(r.ci_low, -3.612_008));
+        assert!(near_scipy(r.ci_high, 5.612_008));
+    }
+
+    #[test]
+    fn welch_handles_unequal_variance_where_pooled_would_disagree() {
+        // The whole point of Welch's over a naive pooled-variance (Student's)
+        // t-test: a tiny, high-variance sample vs a much larger, low-variance
+        // one. A pooled test shares one variance estimate across both arms,
+        // weighted toward the bigger (here, falsely tight) sample, so it
+        // under-estimates the uncertainty in the small arm's mean and calls
+        // this pair significant; Welch's own per-arm variance in the
+        // standard error doesn't make that mistake and correctly says the
+        // tiny sample's mean is too uncertain to call.
+        let a = [15.0, 105.0, 60.0]; // n=3, mean 60, huge spread (var 2025).
+        let b = [
+            87.6, 87.688_888_9, 87.777_777_8, 87.866_666_7, 87.955_555_6, 88.044_444_4,
+            88.133_333_3, 88.222_222_2, 88.311_111_1, 88.4,
+        ]; // n=10, mean ≈88, tiny spread.
+
+        let welch = welch_t_test(&a, &b, WELCH_CONFIDENCE).unwrap();
+        // scipy.stats.ttest_ind(a, b, equal_var=False): p≈0.3939, df≈2.0.
+        assert!(near_scipy(welch.p_value, 0.393_877));
+        assert!(
+            welch.p_value > 0.05,
+            "Welch's should NOT call this significant: {welch:?}"
+        );
+
+        // A naive pooled-variance t-test on the same data, computed directly
+        // here (not production code — this is the point of comparison):
+        // pools the two sample variances by degrees of freedom instead of
+        // keeping them separate in the standard error.
+        let na = a.len() as f64;
+        let nb = b.len() as f64;
+        let mean_a = a.iter().sum::<f64>() / na;
+        let mean_b = b.iter().sum::<f64>() / nb;
+        let var_a = a.iter().map(|v| (v - mean_a).powi(2)).sum::<f64>() / (na - 1.0);
+        let var_b = b.iter().map(|v| (v - mean_b).powi(2)).sum::<f64>() / (nb - 1.0);
+        let pooled_df = na + nb - 2.0;
+        let pooled_var = ((na - 1.0) * var_a + (nb - 1.0) * var_b) / pooled_df;
+        let pooled_se = (pooled_var * (1.0 / na + 1.0 / nb)).sqrt();
+        let pooled_t = (mean_b - mean_a) / pooled_se;
+        let pooled_p = super::t_two_tailed_p(pooled_t, pooled_df);
+        // scipy.stats.ttest_ind(a, b, equal_var=True): p≈0.04866 — the
+        // disagreement this test exists to demonstrate: the same data calls
+        // significant under a pooled test and not significant under Welch's.
+        assert!(near_scipy(pooled_p, 0.048_657));
+        assert!(
+            pooled_p < 0.05,
+            "the naive pooled test should (wrongly) call this significant: {pooled_p}"
+        );
+    }
+
+    #[test]
+    fn welch_handles_unequal_sample_size_per_arm() {
+        // n=7 vs n=3 — the arms were never going to collect the same number
+        // of runs; Welch's doesn't require it.
+        let a = [50.0, 52.0, 54.0, 51.0, 53.0, 55.0, 49.0];
+        let b = [58.0, 60.0, 56.0];
+        let r = welch_t_test(&a, &b, WELCH_CONFIDENCE).unwrap();
+        // scipy: t≈-4.2426, p≈0.01221, df≈4.1538, 95% CI ≈ [2.130, 9.870].
+        assert!(near_scipy(r.p_value, 0.012_209));
+        assert!(r.p_value < 0.05, "p-value should be significant: {r:?}");
+        assert!(near_scipy(r.ci_low, 2.130_207));
+        assert!(near_scipy(r.ci_high, 9.869_793));
+    }
+
+    #[test]
+    fn welch_needs_at_least_two_values_per_arm() {
+        assert!(welch_t_test(&[1.0], &[1.0, 2.0], WELCH_CONFIDENCE).is_none());
+        assert!(welch_t_test(&[1.0, 2.0], &[1.0], WELCH_CONFIDENCE).is_none());
+    }
+
+    #[test]
+    fn verdict_populates_welch_fields_once_a_call_lands() {
+        // Integration check: compute_verdict wires welch_t_test's output onto
+        // the ArmDelta it returns, gated the same way the noise-band call is
+        // (only once both arms are at `need` runs).
+        let test = session(AbAxis::Build);
+        let runs = vec![
+            tagged_run(&test, "a", 56.0, 54.0, 58.0),
+            tagged_run(&test, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test, "a", 64.0, 62.0, 66.0),
+            tagged_run(&test, "b", 68.0, 66.0, 70.0),
+            tagged_run(&test, "b", 72.0, 70.0, 74.0),
+            tagged_run(&test, "b", 76.0, 74.0, 78.0),
+        ];
+        let verdict = compute_verdict(&test, &runs);
+        let delta_b = verdict.deltas.iter().find(|d| d.arm_id == "b").unwrap();
+        assert_eq!(delta_b.call, super::VerdictCall::LikelyReal);
+        assert!(delta_b.p_value.is_some());
+        assert!(delta_b.p_value.unwrap() < 0.05);
+        assert!(delta_b.avg_fps_ci_low.is_some());
+        assert!(delta_b.avg_fps_ci_high.is_some());
+        assert!(delta_b.avg_fps_ci_low.unwrap() < delta_b.avg_fps_ci_high.unwrap());
+
+        // Still gated below the 3-run floor: no call, so no Welch fields.
+        let runs2 = vec![
+            tagged_run(&test, "a", 56.0, 54.0, 58.0),
+            tagged_run(&test, "a", 64.0, 62.0, 66.0),
+            tagged_run(&test, "b", 68.0, 66.0, 70.0),
+            tagged_run(&test, "b", 76.0, 74.0, 78.0),
+        ];
+        let verdict2 = compute_verdict(&test, &runs2);
+        let delta_b2 = verdict2.deltas.iter().find(|d| d.arm_id == "b").unwrap();
+        assert_eq!(delta_b2.call, super::VerdictCall::InsufficientData);
+        assert!(delta_b2.p_value.is_none());
+        assert!(delta_b2.avg_fps_ci_low.is_none());
+        assert!(delta_b2.avg_fps_ci_high.is_none());
+
+        // The control arm never carries Welch fields — there's nothing to
+        // test it against.
+        let delta_a = verdict.deltas.iter().find(|d| d.arm_id == "a").unwrap();
+        assert!(delta_a.p_value.is_none());
     }
 
     #[test]

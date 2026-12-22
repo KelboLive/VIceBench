@@ -80,6 +80,160 @@ export function noiseBand(aStd: number, bStd: number): number {
   return Math.sqrt(aStd * aStd + bStd * bStd);
 }
 
+// ── Welch's t-test ───────────────────────────────────────────────────────
+//
+// Mirrors `ab_test.rs`'s Welch's-t-test block bit-for-bit: same Lanczos
+// ln-gamma constants, same `betacf` continued fraction, same bisection for
+// the critical t-value. See that file's module doc for why Welch's (not a
+// pooled-variance Student's t-test) is the right tool for two independently
+// collected, possibly unequal-variance/unequal-n arms.
+
+/** `ab_test::WELCH_CONFIDENCE` — confidence level for the interval returned
+ * alongside each delta's p-value. */
+export const WELCH_CONFIDENCE = 0.95;
+
+/** `ab_test::ln_gamma` — Lanczos approximation of ln(Γ(x)), g=7, 9 terms. */
+function lnGamma(x: number): number {
+  const LANCZOS_G = 7;
+  const COEFFS = [
+    0.99999999999980993,
+    676.5203681218851,
+    -1259.1392167224028,
+    771.32342877765313,
+    -176.61502916214059,
+    12.507343278686905,
+    -0.13857109526572012,
+    9.9843695780195716e-6,
+    1.5056327351493116e-7,
+  ];
+  if (x < 0.5) {
+    return Math.log(Math.PI / Math.sin(Math.PI * x)) - lnGamma(1 - x);
+  }
+  const xm1 = x - 1;
+  const t = xm1 + LANCZOS_G + 0.5;
+  let acc = COEFFS[0];
+  for (let i = 1; i < COEFFS.length; i++) {
+    acc += COEFFS[i] / (xm1 + i);
+  }
+  return 0.5 * Math.log(2 * Math.PI) + (xm1 + 0.5) * Math.log(t) - t + Math.log(acc);
+}
+
+/** `ab_test::betacf` — continued-fraction evaluation for the regularized
+ * incomplete beta function (Numerical Recipes `betacf`), via Lentz's
+ * algorithm. */
+function betacf(x: number, a: number, b: number): number {
+  const MAX_ITERS = 200;
+  const EPS = 3.0e-14;
+  const FP_MIN = 1.0e-300;
+
+  const qab = a + b;
+  const qap = a + 1;
+  const qam = a - 1;
+  let c = 1;
+  let d = 1 - (qab * x) / qap;
+  if (Math.abs(d) < FP_MIN) d = FP_MIN;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= MAX_ITERS; m++) {
+    const m2 = 2 * m;
+
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < FP_MIN) d = FP_MIN;
+    c = 1 + aa / c;
+    if (Math.abs(c) < FP_MIN) c = FP_MIN;
+    d = 1 / d;
+    h *= d * c;
+
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < FP_MIN) d = FP_MIN;
+    c = 1 + aa / c;
+    if (Math.abs(c) < FP_MIN) c = FP_MIN;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+
+    if (Math.abs(del - 1) < EPS) break;
+  }
+  return h;
+}
+
+/** `ab_test::incomplete_beta` — regularized incomplete beta function
+ * `I_x(a, b)`. */
+function incompleteBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const lnFront = lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x);
+  const front = Math.exp(lnFront);
+  if (x < (a + 1) / (a + b + 2)) {
+    return (front * betacf(x, a, b)) / a;
+  }
+  return 1 - (front * betacf(1 - x, b, a)) / b;
+}
+
+/** `ab_test::t_two_tailed_p` — two-tailed p-value for a Student's t
+ * statistic with `df` degrees of freedom. */
+export function tTwoTailedP(t: number, df: number): number {
+  if (df <= 0) return 1;
+  const x = df / (df + t * t);
+  return Math.min(1, Math.max(0, incompleteBeta(x, df / 2, 0.5)));
+}
+
+/** `ab_test::t_critical` — the critical t-value for a two-tailed test at
+ * significance `alpha` with `df` degrees of freedom, found by bisecting
+ * `tTwoTailedP`. */
+function tCritical(df: number, alpha: number): number {
+  if (df <= 0) return Infinity;
+  let lo = 0;
+  let hi = 1.0e4;
+  for (let i = 0; i < 200; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (tTwoTailedP(mid, df) > alpha) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return 0.5 * (lo + hi);
+}
+
+/** Welch's t-test result for one arm's delta vs the control — see
+ * `ab_test::WelchResult`. */
+export interface WelchResult {
+  pValue: number;
+  ciLow: number;
+  ciHigh: number;
+}
+
+/** `ab_test::welch_t_test` — Welch's t-test for two independent samples, not
+ * assuming equal variance or equal sample size. `null` when either sample
+ * has fewer than 2 values. */
+export function welchTTest(a: number[], b: number[], confidence: number): WelchResult | null {
+  const na = a.length;
+  const nb = b.length;
+  if (na < 2 || nb < 2) return null;
+
+  const meanA = a.reduce((s, v) => s + v, 0) / na;
+  const meanB = b.reduce((s, v) => s + v, 0) / nb;
+  const varA = a.reduce((s, v) => s + (v - meanA) * (v - meanA), 0) / (na - 1);
+  const varB = b.reduce((s, v) => s + (v - meanB) * (v - meanB), 0) / (nb - 1);
+  const seA2 = varA / na;
+  const seB2 = varB / nb;
+  const se = Math.sqrt(seA2 + seB2);
+  const delta = meanB - meanA;
+
+  if (se === 0) {
+    return { pValue: 1, ciLow: delta, ciHigh: delta };
+  }
+
+  const t = delta / se;
+  const df = (seA2 + seB2) ** 2 / (seA2 ** 2 / (na - 1) + seB2 ** 2 / (nb - 1));
+  const pValue = tTwoTailedP(t, df);
+  const margin = tCritical(df, 1 - confidence) * se;
+  return { pValue, ciLow: delta - margin, ciHigh: delta + margin };
+}
+
 /** `run_record::scene_identities_match` — the single comparability rule A/B
  * eligibility, the regression watch and repeatability grouping all compare
  * on. Each identity is a pair: the input-only content hash and the full scene
@@ -231,7 +385,7 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
   // Each arm carries its Bessel-corrected avg-FPS std dev alongside the
   // serialized summary: the verdict's noise band is built from it, while
   // the min–max spread stays on the wire as descriptive range only.
-  const armStats: Array<{ summary: ArmSummary; stdDev: number }> = test.arms.map((arm) => {
+  const armStats: Array<{ summary: ArmSummary; stdDev: number; avg: number[] }> = test.arms.map((arm) => {
     const mine = eligible.filter((r) => r.arm_id === arm.arm_id);
     const avg = mine.map((r) => r.stats.avg_fps);
     const low = mine.map((r) => r.stats.low_1pct_fps);
@@ -252,6 +406,7 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
         below_repetitions: mine.length < test.repetitions,
       },
       stdDev: stdDev(avg),
+      avg,
     };
   });
   const arms: ArmSummary[] = armStats.map((a) => a.summary);
@@ -264,7 +419,7 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
   const need = Math.max(test.repetitions, MIN_RUNS_PER_ARM);
   const control = armStats.find((a) => a.summary.is_control);
   const signed = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
-  const deltas: ArmDelta[] = armStats.map(({ summary: arm, stdDev: armStd }) => {
+  const deltas: ArmDelta[] = armStats.map(({ summary: arm, stdDev: armStd, avg: armAvg }) => {
     if (arm.is_control) {
       return {
         arm_id: arm.arm_id,
@@ -275,6 +430,9 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
         low_1pct_delta: 0,
         frame_ms_p95_delta: 0,
         call: 'Control' as VerdictCall,
+        p_value: null,
+        avg_fps_ci_low: null,
+        avg_fps_ci_high: null,
         summary: 'Control arm — the baseline every delta is measured against.',
       };
     }
@@ -288,6 +446,9 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
         low_1pct_delta: 0,
         frame_ms_p95_delta: 0,
         call: 'InsufficientData' as VerdictCall,
+        p_value: null,
+        avg_fps_ci_low: null,
+        avg_fps_ci_high: null,
         summary: 'No control arm in this session — add one to get deltas.',
       };
     }
@@ -301,6 +462,9 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
         low_1pct_delta: 0,
         frame_ms_p95_delta: 0,
         call: 'InsufficientData' as VerdictCall,
+        p_value: null,
+        avg_fps_ci_low: null,
+        avg_fps_ci_high: null,
         summary:
           arm.run_count === 0
             ? 'No runs recorded for this arm yet.'
@@ -317,6 +481,9 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
         low_1pct_delta: 0,
         frame_ms_p95_delta: 0,
         call: 'InsufficientData' as VerdictCall,
+        p_value: null,
+        avg_fps_ci_low: null,
+        avg_fps_ci_high: null,
         summary:
           arm.run_count < need
             ? `Only ${arm.run_count} of ${need} runs collected for this arm — keep collecting before a call.`
@@ -329,6 +496,10 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
     const p95 = arm.frame_ms_p95_median - control.summary.frame_ms_p95_median;
     const band = noiseBand(armStd, control.stdDev);
     const likelyReal = Math.abs(delta) > band;
+    // Welch's t-test on the two arms' raw avg-FPS samples — additive rigor
+    // alongside (not replacing) the noise-band call above. Mirrors
+    // `ab_test.rs`'s `compute_verdict`.
+    const welch = welchTTest(control.avg, armAvg, WELCH_CONFIDENCE);
     return {
       arm_id: arm.arm_id,
       label: arm.label,
@@ -338,6 +509,9 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
       low_1pct_delta: low,
       frame_ms_p95_delta: p95,
       call: likelyReal ? ('LikelyReal' as VerdictCall) : ('WithinNoise' as VerdictCall),
+      p_value: welch !== null ? welch.pValue : null,
+      avg_fps_ci_low: welch !== null ? welch.ciLow : null,
+      avg_fps_ci_high: welch !== null ? welch.ciHigh : null,
       summary: `${arm.label} vs ${control.summary.label}: ${signed(delta)} avg FPS (${signed(pct)}%) — ${
         likelyReal
           ? `likely real (beyond the ±${band.toFixed(1)} FPS noise band).`
