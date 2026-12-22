@@ -12,6 +12,56 @@ import { buildLabel } from '../../lib/format';
  *  so the History tab's call sites keep importing it from this module. */
 export { buildLabel };
 
+/** Date-range presets for the History filter bar. */
+export type HistoryDateRange = 'all' | '7d' | '30d';
+
+/** The History filter bar's current state. An empty `search`/`scene` means
+ *  "no filter on that axis"; `dateRange` always has a value, `'all'` being
+ *  the no-op case. */
+export interface HistoryFilters {
+  search: string;
+  scene: string;
+  dateRange: HistoryDateRange;
+}
+
+export const defaultHistoryFilters: HistoryFilters = { search: '', scene: '', dateRange: 'all' };
+
+/** Distinct scene names in history, sorted for a stable dropdown order. */
+export function distinctScenes(history: RunRecord[]): string[] {
+  return [...new Set(history.map(r => r.scene_name))].sort((a, b) => a.localeCompare(b));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Client-side filter over the already-loaded history: free-text search
+ *  (scene name or runner display name, case-insensitive substring), an exact
+ *  scene match, and a relative date-range cutoff. Pure/no I/O — `now`
+ *  defaults to the real clock and is only overridden by tests. */
+export function filterHistory(
+  history: RunRecord[],
+  filters: HistoryFilters,
+  runnerName: (record: RunRecord) => string,
+  now: Date = new Date(),
+): RunRecord[] {
+  const search = filters.search.trim().toLowerCase();
+  const cutoffMs =
+    filters.dateRange === '7d'
+      ? now.getTime() - 7 * DAY_MS
+      : filters.dateRange === '30d'
+        ? now.getTime() - 30 * DAY_MS
+        : null;
+
+  return history.filter(r => {
+    if (filters.scene !== '' && r.scene_name !== filters.scene) return false;
+    if (cutoffMs !== null && new Date(r.started_at).getTime() < cutoffMs) return false;
+    if (search !== '') {
+      const haystack = `${r.scene_name} ${runnerName(r)}`.toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+}
+
 /** Groups of 2+ runs that replayed the same recording (scene name + macro
  *  hash) — the "repeated runs" aggregation, shared by `RepeatedCard` (which
  *  renders it) and the History stat strip (which only needs the count). */
