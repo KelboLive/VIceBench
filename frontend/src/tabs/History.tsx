@@ -39,6 +39,7 @@ import { WatchCard } from './history/watch-card';
 import { DetailPanel } from './history/detail-panel';
 import { CompareCard } from './history/compare-card';
 import { buildLabel, groupRepeatedRuns } from './history/helpers';
+import { exportRunCsv, exportRunJson } from '../lib/run-data-export';
 import { EyeIcon, FilmIcon, ListCheckIcon, RepeatIcon } from './history/icons';
 
 export { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './history/helpers';
@@ -181,6 +182,25 @@ export function History(): ReactElement | null {
       `Avg ${s.avg_fps.toFixed(1)} FPS · 1% low ${s.low_1pct_fps.toFixed(1)} FPS\n` +
       `Hitches ${s.hitch_count} · Duration ${fmtMmSs(s.duration_s)}`;
     void copy(text);
+  };
+
+  /** Raw-data export: the open run's per-sample series + summary stats as
+   *  CSV, or its full detail as one JSON file. Errors (e.g. the save dialog
+   *  itself failing) surface as a toast rather than silently doing nothing —
+   *  same treatment as the other command failures above. */
+  const exportDetailCsv = () => {
+    if (detail === null) return;
+    exportRunCsv(detail, detail.record.scene_name).catch(err => {
+      console.error('export run CSV failed', err);
+      pushToast(err instanceof Error ? err.message : 'Could not export the run as CSV.', 'Error');
+    });
+  };
+  const exportDetailJson = () => {
+    if (detail === null) return;
+    exportRunJson(detail, detail.record.scene_name).catch(err => {
+      console.error('export run JSON failed', err);
+      pushToast(err instanceof Error ? err.message : 'Could not export the run as JSON.', 'Error');
+    });
   };
 
   // ── Compare selection (frontend-only, over the current history) ─────────
@@ -344,6 +364,8 @@ export function History(): ReactElement | null {
             if (detailRecord !== null) copySummary(detailRecord);
           }}
           onShare={() => setSharing(true)}
+          onExportCsv={exportDetailCsv}
+          onExportJson={exportDetailJson}
           onClose={() => setDetailId(null)}
           sparkMode={sparkMode}
         />
