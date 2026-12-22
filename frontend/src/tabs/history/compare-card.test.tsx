@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+/**
+ * CompareCard's "Overlay graph" mode — a frame-time curve per checked run on
+ * one chart, alongside the existing numeric Table view. The api module is
+ * stubbed so `get_run_detail` returns canned samples per run id, exercising
+ * the on-demand per-run fetch, the per-series color assignment, the legend
+ * naming, and the >OVERLAY_MAX run-limit behavior.
+ */
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { RunDetail, RunRecord, Snapshot } from '../../lib/api';
+import { CompareCard } from './compare-card';
+
+const { apiMock } = vi.hoisted(() => ({
+  apiMock: { getRunDetail: vi.fn() },
+}));
+
+vi.mock('../../lib/api', () => ({ api: apiMock }));
+
+/** Full RunRecord with neutral defaults; override only what a test cares about. */
+function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
+  return {
+    id: 'run-1',
+    scene_name: 'Downtown Cruise',
+    scene_starting_checkpoint: '',
+    scene_requires_mods: [],
+    scene_macro_hash: 'abc123',
+    scene_fingerprint: '',
+    runner: 'vodka',
+    started_at: '2026-12-10T14:30:00Z',
+    duration_s: 30,
+    frame_source: 'WindowCaption',
+    target_exe: 'GTAVA.exe',
+    build: {
+      git_describe: null,
+      git_commit: null,
+      git_dirty: false,
+      exe_blake3: null,
+      exe_size_bytes: null,
+      exe_modified: null,
+      label: null,
+    },
+    hardware: {
+      cpu_name: 'CPU',
+      logical_cores: 8,
+      physical_cores: 8,
+      ram_total_mb: 32768,
+      os: 'Windows',
+      gpu_name: 'GPU',
+      gpu_vram_total_mb: 8192,
+      tool_version: '1.0',
+    },
+    driver_version: null,
+    settings_snapshot: {},
+    effective_settings: null,
+    ran_with_creator_settings: false,
+    launch_summary: null,
+    ab_test_id: null,
+    arm_id: null,
+    contaminated: false,
+    background_stats: null,
+    low_pct_history: [],
+    stats: {
+      sample_count: 0,
+      duration_s: 30,
+      avg_fps: 60,
+      min_fps: 0,
+      max_fps: 0,
+      low_1pct_fps: 0,
+      low_0_1pct_fps: 0,
+      frame_ms_p50: 0,
+      frame_ms_p95: 0,
+      frame_ms_p99: 0,
+      avg_cpu_process_percent: 0,
+      peak_cpu_process_percent: 0,
+      avg_cpu_system_percent: 0,
+      avg_vram_mb: 0,
+      peak_vram_mb: 0,
+      vram_available: true,
+      avg_ram_process_mb: 0,
+      peak_ram_process_mb: 0,
+      hitch_count: 0,
+      hitch_total_extra_ms: 0,
+      worst_hitch_ms: 0,
+    },
+    ...overrides,
+  };
+}
+
+function sample(t_ms: number, frame_ms: number): Snapshot {
+  return {
+    t_ms,
+    frame_ms,
+    fps: 1000 / frame_ms,
+    cpu_process_percent: 0,
+    cpu_system_percent: 0,
+    ram_process_mb: 0,
+    ram_system_used_mb: 0,
+    vram_used_mb: 0,
+    vram_valid: false,
+  };
+}
+
+function samples(n: number): Snapshot[] {
+  return Array.from({ length: n }, (_, i) => sample(i * 100, 16 + (i % 3)));
+}
+
+function detailFor(record: RunRecord, sampleCount: number): RunDetail {
+  return { record, samples: samples(sampleCount), hitches: [], segments: [], metrics: [], metrics_skipped: 0 };
+}
+
+const runnerName = () => 'VODKA';
+
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  apiMock.getRunDetail.mockReset();
+});
+
+describe('CompareCard overlay graph', () => {
+  it('renders one curve per run for 2, 3, and 4 selected runs', async () => {
+    for (const count of [2, 3, 4]) {
+      apiMock.getRunDetail.mockImplementation((id: string) =>
+        Promise.resolve(detailFor(runRecord({ id, scene_name: `Scene ${id}` }), 20)),
+      );
+      const checked = Array.from({ length: count }, (_, i) => runRecord({ id: `run-${i}`, scene_name: `Scene ${i}` }));
+      const { unmount } = render(<CompareCard checked={checked} runnerName={runnerName} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Overlay graph' }));
+      await flush();
+
+      const paths = document.querySelectorAll('.chart-wrap svg > path');
+      expect(paths).toHaveLength(count);
+      unmount();
+    }
+  });
+
+  it('gives each series its own distinguishable color', async () => {
+    apiMock.getRunDetail.mockImplementation((id: string) =>
+      Promise.resolve(detailFor(runRecord({ id }), 20)),
+    );
+    const checked = [
+      runRecord({ id: 'run-0', scene_name: 'Scene 0' }),
+      runRecord({ id: 'run-1', scene_name: 'Scene 1' }),
+      runRecord({ id: 'run-2', scene_name: 'Scene 2' }),
+    ];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Overlay graph' }));
+    await flush();
+
+    const paths = document.querySelectorAll('.chart-wrap svg > path');
+    const strokes = Array.from(paths).map(p => (p as SVGPathElement).style.stroke);
+    expect(new Set(strokes).size).toBe(strokes.length);
+  });
+
+  it('names the legend with each run\'s scene name and date', async () => {
+    apiMock.getRunDetail.mockImplementation((id: string) =>
+      Promise.resolve(detailFor(runRecord({ id }), 20)),
+    );
+    const checked = [
+      runRecord({ id: 'run-0', scene_name: 'Downtown Cruise', started_at: '2026-12-10T14:30:00Z' }),
+      runRecord({ id: 'run-1', scene_name: 'Highway Chase', started_at: '2026-12-11T09:00:00Z' }),
+    ];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Overlay graph' }));
+    await flush();
+
+    expect(screen.getByText(/Downtown Cruise — 2026-12-10/)).toBeInTheDocument();
+    expect(screen.getByText(/Highway Chase — 2026-12-11/)).toBeInTheDocument();
+  });
+
+  it('caps the overlay at 4 runs and says so when more are checked', async () => {
+    apiMock.getRunDetail.mockImplementation((id: string) =>
+      Promise.resolve(detailFor(runRecord({ id }), 20)),
+    );
+    const checked = Array.from({ length: 6 }, (_, i) => runRecord({ id: `run-${i}`, scene_name: `Scene ${i}` }));
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Overlay graph' }));
+    await flush();
+
+    const paths = document.querySelectorAll('.chart-wrap svg > path');
+    expect(paths).toHaveLength(4);
+    expect(screen.getByText(/first 4 of 6 checked runs/)).toBeInTheDocument();
+    // Only the first 4 (in checked order) are fetched/plotted.
+    expect(screen.queryByText(/Scene 4/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Scene 5/)).not.toBeInTheDocument();
+  });
+
+  it('still shows the Table view by default, unaffected by the overlay toggle existing', () => {
+    const checked = [runRecord({ id: 'run-0' }), runRecord({ id: 'run-1' })];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+    expect(document.querySelector('table')).not.toBeNull();
+    expect(document.querySelector('.chart-wrap')).toBeNull();
+  });
+});
