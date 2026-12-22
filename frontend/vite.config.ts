@@ -21,5 +21,19 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     setupFiles: ['./src/test-setup.ts'],
+    // Floors set at-or-slightly-below the actual baseline (measured via
+    // `npm run test:coverage`: statements ~74.1-74.7%, branches
+    // ~66.5-67.1%, functions ~67.6-67.9%, lines ~75.6-76.3% (the suite has a
+    // little run-to-run variance), so today's suite passes but a
+    // future PR can't silently drop coverage. Raise these as coverage improves
+    // — never lower them to make a failing PR pass.
+    coverage: {
+      thresholds: {
+        statements: 74,
+        branches: 66,
+        functions: 67,
+        lines: 75,
+      },
+    },
   },
 })
