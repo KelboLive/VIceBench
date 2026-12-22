@@ -260,6 +260,8 @@ impl App {
             target_duration,
             samples: Vec::new(),
             hitches: Vec::new(),
+            cached_low_pcts: (0.0, 0.0),
+            cached_low_pcts_at: 0,
             hitch_detector: metrics::HitchDetector::new(
                 self.config.hitch_floor_ms,
                 self.config.hitch_multiplier,

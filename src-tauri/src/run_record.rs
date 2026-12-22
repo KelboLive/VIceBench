@@ -36,6 +36,58 @@ fn percentile_low_of_sorted(sorted: &[f64], fraction: f64) -> f64 {
     sorted[..count].iter().sum::<f64>() / count as f64
 }
 
+/// One bucket of [`low_pct_over_time`]'s output: this bucket's own slowest
+/// 1%/0.1% of frames, not a cumulative-so-far figure — a cumulative version
+/// would mostly just trend toward the run's final numbers as more samples
+/// dilute whatever rough patch caused them, which defeats the point of a
+/// History chart meant to show WHERE in the run things got rough.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LowPctPoint {
+    /// This bucket's end time, relative to the run's first sample.
+    pub t_ms: u64,
+    pub low_1pct_fps: f64,
+    pub low_0_1pct_fps: f64,
+}
+
+/// How wide a bucket [`low_pct_over_time`] groups samples into. 5 s gives a
+/// ~24-point chart for a 2-minute run — enough resolution to see where a
+/// rough patch happened without so many points the chart turns to noise.
+pub const LOW_PCT_BUCKET_MS: u64 = 5_000;
+
+/// Buckets `samples` into fixed `bucket_ms`-wide windows (by `t_ms`, relative
+/// to the first sample) and computes each bucket's OWN 1%/0.1% low FPS —
+/// see [`LowPctPoint`] for why this is per-bucket, not cumulative. Computed
+/// once, at the end of a run (from `RunRecord`'s construction in
+/// `app/run.rs`'s `stop_benchmark`), not maintained live — unlike
+/// [`live_fps_percentile_lows`], there's no "so far" reading this needs to
+/// serve mid-run, so there's no reason to pay this cost on every telemetry
+/// tick. Empty input yields an empty history, not a panic.
+pub fn low_pct_over_time(samples: &[Snapshot], bucket_ms: u64) -> Vec<LowPctPoint> {
+    if samples.is_empty() || bucket_ms == 0 {
+        return Vec::new();
+    }
+    let first_t_ms = samples[0].t_ms;
+    let mut points = Vec::new();
+    let mut bucket_start = 0usize;
+    while bucket_start < samples.len() {
+        let bucket_end_t = samples[bucket_start].t_ms - first_t_ms + bucket_ms;
+        let bucket_end = samples[bucket_start..]
+            .iter()
+            .position(|s| s.t_ms - first_t_ms >= bucket_end_t)
+            .map(|rel| bucket_start + rel)
+            .unwrap_or(samples.len());
+        let bucket = &samples[bucket_start..bucket_end];
+        let (low_1pct_fps, low_0_1pct_fps) = live_fps_percentile_lows(bucket);
+        points.push(LowPctPoint {
+            t_ms: bucket.last().map_or(bucket_end_t, |s| s.t_ms - first_t_ms),
+            low_1pct_fps,
+            low_0_1pct_fps,
+        });
+        bucket_start = bucket_end;
+    }
+    points
+}
+
 /// The live 1% low / 0.1% low FPS over whatever an in-progress run has
 /// sampled so far — re-sorted every call rather than tracked incrementally,
 /// which is cheap at the telemetry pump's ~10 Hz cadence even for a
@@ -450,6 +502,14 @@ pub struct RunRecord {
     #[serde(default)]
     pub background_stats: Option<BackgroundStats>,
     pub stats: Stats,
+    /// This run's 1%/0.1% low FPS over time, bucketed per
+    /// [`LOW_PCT_BUCKET_MS`] — see [`LowPctPoint`]. Lets History chart WHERE
+    /// a run got rough, not just the single end-of-run low-percentile
+    /// figures already in `stats`. `#[serde(default)]` so older run.json
+    /// files (saved before this field existed) still load, just with an
+    /// empty history and no chart.
+    #[serde(default)]
+    pub low_pct_history: Vec<LowPctPoint>,
 }
 
 /// Whether two scene identities refer to the same scene for comparison
@@ -917,9 +977,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource, RunRecord, RunStore,
-        SEGMENT_COUNT, Stats, build_run_id, compute_segments, make_run_id, run_id_slug,
-        scene_identities_match, validate_run_id,
+        EffectiveSettings, LowPctPoint, NO_DEFAULT_TEXT, RegistryKind, RegistrySource, RunRecord,
+        RunStore, SEGMENT_COUNT, Stats, build_run_id, compute_segments, low_pct_over_time,
+        make_run_id, run_id_slug, scene_identities_match, validate_run_id,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
@@ -1026,6 +1086,7 @@ mod tests {
             },
             contaminated: false,
             background_stats: None,
+        low_pct_history: Vec::new(),
         }
     }
 
@@ -1251,6 +1312,41 @@ mod tests {
         assert!(record.scene_requires_mods.is_empty());
         assert_eq!(record.ab_test_id, None);
         assert_eq!(record.arm_id, None);
+        assert!(record.low_pct_history.is_empty());
+    }
+
+    #[test]
+    fn low_pct_over_time_with_no_samples_is_empty() {
+        assert_eq!(low_pct_over_time(&[], 5_000), Vec::<LowPctPoint>::new());
+    }
+
+    #[test]
+    fn low_pct_over_time_one_bucket_when_the_run_is_shorter_than_the_bucket() {
+        let samples = vec![snapshot(0, 60.0, 16.6), snapshot(1_000, 55.0, 18.0)];
+        let points = low_pct_over_time(&samples, 5_000);
+        assert_eq!(points.len(), 1);
+        assert_eq!(points[0].t_ms, 1_000);
+    }
+
+    /// The point of this function: a bucket's own low-percentile figure, not
+    /// a cumulative-so-far one — a single rough bucket surrounded by smooth
+    /// ones must show up as rough in its own point, not get diluted by the
+    /// calm samples elsewhere in the run.
+    #[test]
+    fn low_pct_over_time_reports_each_buckets_own_low_not_a_cumulative_one() {
+        // Bucket 0 (0-5000ms): all smooth, 60 fps. Bucket 1 (5000-10000ms):
+        // one bad frame (20 fps) among otherwise-smooth 60 fps samples.
+        let mut samples: Vec<_> = (0..10).map(|i| snapshot(i * 500, 60.0, 16.6)).collect();
+        samples.push(snapshot(7_000, 20.0, 50.0));
+        samples.sort_by_key(|s| s.t_ms);
+        let points = low_pct_over_time(&samples, 5_000);
+        assert_eq!(points.len(), 2);
+        // The calm first bucket's low is still ~60 — the second bucket's bad
+        // frame hasn't leaked backward into it.
+        assert_eq!(points[0].low_1pct_fps, 60.0);
+        // The rough second bucket's low reflects its own bad frame, not an
+        // average diluted by the whole run's mostly-smooth samples.
+        assert_eq!(points[1].low_1pct_fps, 20.0);
     }
 
     /// The single comparability rule every site compares on: strict

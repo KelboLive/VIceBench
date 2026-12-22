@@ -618,7 +618,12 @@ pub(crate) fn generate_freecam_orbit_inner(
     radius: Option<f32>,
     height: Option<f32>,
     point_count: Option<u32>,
+    leg_ms: Option<u64>,
 ) -> Result<AppState, String> {
+    // Same authorable range as a hand-edited stop's duration (`set_cam_waypoint_leg`)
+    // — an orbit is still a freecam flythrough once generated, so its pacing
+    // knob shouldn't have a wider range than the one the editor enforces.
+    let leg_ms = leg_ms.map(|ms| ms.clamp(MIN_LEG_MS, MAX_LEG_MS));
     let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
     let Some(dir) = dir else {
         return mutate(app, |a| {
@@ -656,6 +661,7 @@ pub(crate) fn generate_freecam_orbit_inner(
                 radius.unwrap_or(crate::input_macro::DEFAULT_ORBIT_RADIUS),
                 height.unwrap_or(crate::input_macro::DEFAULT_ORBIT_HEIGHT),
                 point_count.unwrap_or(crate::input_macro::DEFAULT_ORBIT_POINT_COUNT),
+                leg_ms,
             );
             let count = waypoints.len();
             a.pending_macro = Some(Macro {
@@ -686,8 +692,9 @@ pub fn generate_freecam_orbit(
     radius: Option<f32>,
     height: Option<f32>,
     point_count: Option<u32>,
+    leg_ms: Option<u64>,
 ) -> Result<AppState, String> {
-    generate_freecam_orbit_inner(&app, radius, height, point_count)
+    generate_freecam_orbit_inner(&app, radius, height, point_count, leg_ms)
 }
 
 /// How long, by default, the camera takes to travel from one waypoint to the

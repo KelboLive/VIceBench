@@ -108,7 +108,26 @@ pub struct ActiveRun {
     pub samples: Vec<Snapshot>,
     pub hitches: Vec<Hitch>,
     hitch_detector: metrics::HitchDetector,
+    /// The live 1%/0.1% low FPS, recomputed every
+    /// [`LOW_PCT_RECOMPUTE_EVERY`] samples rather than on every `ingest`
+    /// call — at the pump's ~20 Hz sample rate a full re-sort every tick is
+    /// cheap for an ordinary few-minute run, but this bounds the cost for an
+    /// arbitrarily long one instead of letting it grow unchecked. Read
+    /// directly by `telemetry.rs`/`commands::run_status` (no recomputation
+    /// on that path at all); updated here, in `ingest`, where the new
+    /// samples actually land.
+    cached_low_pcts: (f64, f64),
+    /// How many samples were in `self.samples` the last time
+    /// `cached_low_pcts` was recomputed — `ingest` recomputes once this
+    /// falls `LOW_PCT_RECOMPUTE_EVERY` or more samples behind.
+    cached_low_pcts_at: usize,
 }
+
+/// How many new samples `ingest` waits for before recomputing the live
+/// 1%/0.1% low — at ~20 Hz this is roughly once a second, well under what a
+/// person would notice as "stale," while keeping the per-tick cost of a long
+/// run bounded instead of re-sorting every sample on every poll.
+const LOW_PCT_RECOMPUTE_EVERY: usize = 20;
 
 impl ActiveRun {
     /// Test-support constructor: an `ActiveRun` as if it had been running since
@@ -132,10 +151,20 @@ impl ActiveRun {
             collector_staging: None,
             started_at: Instant::now(),
             target_duration: Duration::from_secs(120),
+            cached_low_pcts: crate::run_record::live_fps_percentile_lows(&samples),
+            cached_low_pcts_at: samples.len(),
             samples,
             hitches: Vec::new(),
             hitch_detector: metrics::HitchDetector::new(33.3, 2.0),
         }
+    }
+
+    /// The live 1%/0.1% low FPS — see [`Self::cached_low_pcts`]'s doc
+    /// comment. Pub(crate): read by `telemetry.rs` and
+    /// `commands::run_status` instead of recomputing from `self.samples`
+    /// themselves.
+    pub(crate) fn low_pcts(&self) -> (f64, f64) {
+        self.cached_low_pcts
     }
 
     pub fn elapsed(&self) -> Duration {
@@ -157,6 +186,10 @@ impl ActiveRun {
                 self.hitches.push(hitch);
             }
             self.samples.push(row);
+        }
+        if self.samples.len().saturating_sub(self.cached_low_pcts_at) >= LOW_PCT_RECOMPUTE_EVERY {
+            self.cached_low_pcts = crate::run_record::live_fps_percentile_lows(&self.samples);
+            self.cached_low_pcts_at = self.samples.len();
         }
     }
 }

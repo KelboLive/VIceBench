@@ -51,6 +51,12 @@ pub const DEFAULT_ORBIT_POINT_COUNT: u32 = 12;
 /// (an empty flythrough is a caller error the pending-scene refusal in
 /// `commands/scenes.rs` already catches, not something this function needs
 /// to guard against itself).
+/// `leg_ms` is how long each step of the orbit takes to glide through --
+/// `DEFAULT_ORBIT_LEG_MS` when `None`, same pacing a hand-captured flythrough
+/// gets by default. A faster value makes a brisk spin, a slower one a long
+/// cinematic drift; this is the orbit's one "pacing" knob, set at generation
+/// time (the per-stop duration field in the waypoint editor still works
+/// afterward too, same as any other freecam scene).
 pub fn generate_orbit(
     center_x: f32,
     center_y: f32,
@@ -58,7 +64,9 @@ pub fn generate_orbit(
     radius: f32,
     height: f32,
     point_count: u32,
+    leg_ms: Option<u64>,
 ) -> Vec<CamWaypoint> {
+    let leg_ms = leg_ms.unwrap_or(DEFAULT_ORBIT_LEG_MS);
     (0..point_count)
         .map(|i| {
             let angle = (i as f32) / (point_count as f32) * std::f32::consts::TAU;
@@ -68,7 +76,7 @@ pub fn generate_orbit(
             // Face back toward the center -- see the confidence note above.
             let yaw = (center_y - y).atan2(center_x - x).to_degrees();
             CamWaypoint {
-                t_ms: (i as u64) * DEFAULT_ORBIT_LEG_MS,
+                t_ms: (i as u64) * leg_ms,
                 x,
                 y,
                 z,
@@ -86,13 +94,30 @@ mod tests {
 
     #[test]
     fn generate_orbit_produces_the_requested_point_count() {
-        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 12);
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 12, None);
         assert_eq!(points.len(), 12);
     }
 
     #[test]
+    fn generate_orbit_leg_ms_sets_the_pacing() {
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 4, Some(1_000));
+        let t_ms: Vec<u64> = points.iter().map(|p| p.t_ms).collect();
+        assert_eq!(t_ms, vec![0, 1_000, 2_000, 3_000]);
+    }
+
+    #[test]
+    fn generate_orbit_with_no_leg_ms_falls_back_to_the_default() {
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 3, None);
+        let t_ms: Vec<u64> = points.iter().map(|p| p.t_ms).collect();
+        assert_eq!(
+            t_ms,
+            vec![0, DEFAULT_ORBIT_LEG_MS, DEFAULT_ORBIT_LEG_MS * 2]
+        );
+    }
+
+    #[test]
     fn generate_orbit_with_zero_points_is_total() {
-        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 0);
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 0, None);
         assert!(points.is_empty());
     }
 
@@ -100,7 +125,7 @@ mod tests {
     fn generate_orbit_every_point_sits_at_radius_and_height_from_center() {
         let (cx, cy, cz) = (100.0, -50.0, 20.0);
         let (radius, height) = (15.0, 3.0);
-        let points = generate_orbit(cx, cy, cz, radius, height, 8);
+        let points = generate_orbit(cx, cy, cz, radius, height, 8, None);
         for p in &points {
             let dx = p.x - cx;
             let dy = p.y - cy;
@@ -118,7 +143,7 @@ mod tests {
 
     #[test]
     fn generate_orbit_spaces_waypoints_evenly_in_time() {
-        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 4);
+        let points = generate_orbit(0.0, 0.0, 0.0, 15.0, 3.0, 4, None);
         let gaps: Vec<u64> = points.windows(2).map(|w| w[1].t_ms - w[0].t_ms).collect();
         assert!(
             gaps.iter().all(|&g| g == DEFAULT_ORBIT_LEG_MS),
@@ -128,8 +153,8 @@ mod tests {
 
     #[test]
     fn generate_orbit_is_deterministic() {
-        let a = generate_orbit(1.0, 2.0, 3.0, 15.0, 3.0, 12);
-        let b = generate_orbit(1.0, 2.0, 3.0, 15.0, 3.0, 12);
+        let a = generate_orbit(1.0, 2.0, 3.0, 15.0, 3.0, 12, None);
+        let b = generate_orbit(1.0, 2.0, 3.0, 15.0, 3.0, 12, None);
         assert_eq!(a.len(), b.len());
         for (pa, pb) in a.iter().zip(b.iter()) {
             assert_eq!(pa.x, pb.x);

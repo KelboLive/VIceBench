@@ -352,6 +352,12 @@ export interface LayerFreshnessRow {
   error: string | null;
 }
 
+export interface LowPctPoint {
+  t_ms: number;
+  low_1pct_fps: number;
+  low_0_1pct_fps: number;
+}
+
 export interface MetricSummary {
   metric: string;
   sample_count: number;
@@ -484,6 +490,7 @@ export interface RunRecord {
   contaminated: boolean;
   background_stats: BackgroundStats | null;
   stats: Stats;
+  low_pct_history: LowPctPoint[];
 }
 
 export interface RunStatus {
@@ -694,7 +701,7 @@ export const api = {
   stopRecording: () => invoke<AppState>('stop_recording'),
   startFreecamScene: () => invoke<AppState>('start_freecam_scene'),
   generateRouteScene: (name: string, category: string, waypoints: Waypoint[]) => invoke<AppState>('generate_route_scene', { name, category, waypoints }),
-  generateFreecamOrbit: (radius: number | null, height: number | null, pointCount: number | null) => invoke<AppState>('generate_freecam_orbit', { radius, height, pointCount }),
+  generateFreecamOrbit: (radius: number | null, height: number | null, pointCount: number | null, legMs: number | null) => invoke<AppState>('generate_freecam_orbit', { radius, height, pointCount, legMs }),
   addCamWaypoint: () => invoke<AppState>('add_cam_waypoint'),
   undoCamWaypoint: () => invoke<AppState>('undo_cam_waypoint'),
   removeCamWaypoint: (index: number) => invoke<AppState>('remove_cam_waypoint', { index }),

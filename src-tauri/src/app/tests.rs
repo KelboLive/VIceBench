@@ -1221,6 +1221,7 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
         },
         contaminated: false,
         background_stats: None,
+    low_pct_history: Vec::new(),
     }
 }
 
@@ -1885,6 +1886,7 @@ fn wire_run_record(ab_tagged: bool) -> crate::run_record::RunRecord {
         },
         contaminated: false,
         background_stats: None,
+    low_pct_history: Vec::new(),
     }
 }
 

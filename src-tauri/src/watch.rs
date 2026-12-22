@@ -435,6 +435,7 @@ mod tests {
             arm_id: None,
             contaminated: false,
             background_stats: None,
+        low_pct_history: Vec::new(),
         }
     }
 
