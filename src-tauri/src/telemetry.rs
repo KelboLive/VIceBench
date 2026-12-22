@@ -202,6 +202,11 @@ pub struct SuiteStatus {
     pub total: usize,
     /// The scene the suite is on right now, when active.
     pub current_scene: Option<String>,
+    /// True when the active suite is a user-built run queue (mirror of
+    /// `App::suite_is_custom`) — the queue-builder UI names it "Run queue"
+    /// rather than guessing from the current scene, the way it already does
+    /// for the reference suite / A/B suite distinction.
+    pub is_custom: bool,
 }
 
 /// Spawns the telemetry thread. Polls every 50 ms (20 Hz, matching the
@@ -630,6 +635,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                                     .map(|(_, m)| m.name.clone())
                             })
                             .flatten(),
+                        is_custom: app.suite_is_custom,
                     },
                     graphics: graphics_config(&app.settings_values),
                 };
@@ -920,6 +926,7 @@ mod tests {
                 remaining: 2,
                 total: 3,
                 current_scene: Some("test scene".to_string()),
+                is_custom: false,
             },
             graphics: GraphicsConfig {
                 upscaler: Some("dlss".to_string()),
@@ -1036,6 +1043,7 @@ mod tests {
                 remaining: 0,
                 total: 0,
                 current_scene: None,
+                is_custom: false,
             },
             graphics: GraphicsConfig {
                 upscaler: None,

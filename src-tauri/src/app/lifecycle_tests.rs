@@ -63,6 +63,35 @@ fn suite_app() -> App {
     app
 }
 
+/// An `App` with two scenes ("Scene A", "Scene B"), each carrying a starting
+/// checkpoint but no captured scene state — the minimum for a custom run
+/// queue's advance to arm the manual confirm gate (see `checkpoint_prepare`)
+/// instead of either starting blind (monitor never attached in a test binary)
+/// or attempting a plugin apply it has no state for.
+fn custom_queue_app() -> App {
+    let mut app = epoch_app();
+    app.scenes = vec![
+        (
+            PathBuf::from("scene-a.vmacro.json"),
+            Macro {
+                name: "Scene A".to_string(),
+                starting_checkpoint: "A bookmark".to_string(),
+                ..Default::default()
+            },
+        ),
+        (
+            PathBuf::from("scene-b.vmacro.json"),
+            Macro {
+                name: "Scene B".to_string(),
+                starting_checkpoint: "B bookmark".to_string(),
+                ..Default::default()
+            },
+        ),
+    ];
+    app.selected_scene = Some(0);
+    app
+}
+
 /// An `ActiveRun` as if it had been running since now with the given samples.
 /// Delegates to [`ActiveRun::staged`] — the constructor lives in the `app`
 /// module because the `hitch_detector` field is private there.
@@ -657,6 +686,129 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
             .as_ref()
             .is_some_and(|(text, _, _)| text.contains("Reference suite complete")),
         "the suite should complete once the queue drains"
+    );
+}
+
+// ── Run queue (queue-builder UI) ──────────────────────────────────────────
+
+/// A custom run queue with repeated entries for one scene advances
+/// automatically when the in-flight run's save is published — same
+/// three-phase save path as the reference suite — and keeps the remaining
+/// repetitions/scenes in order: the second "Scene A" rep is popped next,
+/// ahead of "Scene B", with one rep of A still left after it.
+#[test]
+fn queue_custom_suite_advances_automatically_and_respects_repetition_counts() {
+    let mut app = custom_queue_app();
+    app.run_store = temp_run_store();
+    // Simulate the first of two "Scene A" reps already in flight, queued
+    // after it: one more "Scene A" rep, then one "Scene B" rep.
+    app.active_run = Some(running_run("Scene A", vec![sample(0), sample(1000)]));
+    app.suite_active = true;
+    app.suite_is_custom = true;
+    app.suite_total = 3;
+    app.suite_queue = [SuiteEntry::plain("Scene A"), SuiteEntry::plain("Scene B")].into();
+
+    let pending = app.stop_benchmark(true);
+    assert!(app.suite_active, "must not advance until the save publishes");
+    let (record, result) = pending.unwrap().save();
+    assert!(result.is_ok(), "the run should save: {result:?}");
+    let history = result.as_ref().ok().map(|_| app.run_store.list_with_failures());
+    app.publish_run_save(record, result, history);
+
+    assert_eq!(app.history.len(), 1, "the first rep's run is saved");
+    assert!(
+        app.suite_active,
+        "two entries remain — the queue is not done"
+    );
+    assert!(
+        !app.suite_is_matrix,
+        "a custom queue must never read back as a matrix"
+    );
+    assert_eq!(
+        app.suite_queue.len(),
+        1,
+        "the second \"Scene A\" rep was popped and advanced; \"Scene B\" is still queued"
+    );
+    assert_eq!(app.suite_queue[0].scene_name, "Scene B");
+    assert_eq!(
+        app.selected_scene,
+        Some(0),
+        "the second rep re-selected \"Scene A\", not \"Scene B\""
+    );
+    assert!(
+        app.checkpoint_confirm_pending,
+        "the second rep armed the checkpoint gate"
+    );
+}
+
+/// Cancelling a custom queue mid-run stops cleanly: the in-progress run is
+/// discarded (not saved), and the cancel must not let the queue advance to
+/// its next entry — `cancel_suite` clears `suite_active` before discarding
+/// the run, so the discard's own `advance_suite_if_active` is a no-op.
+#[test]
+fn cancel_custom_suite_mid_run_stops_cleanly_without_advancing() {
+    let mut app = custom_queue_app();
+    app.run_store = temp_run_store();
+    app.active_run = Some(running_run("Scene A", vec![sample(0), sample(1000)]));
+    app.suite_active = true;
+    app.suite_is_custom = true;
+    app.suite_total = 3;
+    app.suite_queue = [SuiteEntry::plain("Scene A"), SuiteEntry::plain("Scene B")].into();
+
+    app.cancel_suite();
+
+    assert!(app.active_run.is_none(), "the in-flight run is discarded");
+    assert!(app.run_store.list().is_empty(), "discarded, not saved");
+    assert!(!app.suite_active);
+    assert!(app.suite_queue.is_empty());
+    assert!(!app.suite_is_custom, "the custom marker is cleared");
+    assert!(
+        !app.checkpoint_confirm_pending,
+        "the cancel must not auto-advance into the next queued entry"
+    );
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("cancelled")),
+        "cancel should announce the queue was cancelled"
+    );
+}
+
+/// A custom queue's completion leaves the app in the same idle state a
+/// normal single manual run ends in — no lingering suite/checkpoint/pending
+/// state — and notifies its own completion line, not the reference-suite one.
+#[test]
+fn queue_custom_suite_completion_leaves_the_app_idle_like_a_manual_run() {
+    let mut app = custom_queue_app();
+    app.run_store = temp_run_store();
+    // The LAST queued rep is in flight; nothing left behind it.
+    app.active_run = Some(running_run("Scene B", vec![sample(0), sample(1000)]));
+    app.suite_active = true;
+    app.suite_is_custom = true;
+    app.suite_total = 3;
+    app.suite_queue.clear();
+
+    let pending = app.stop_benchmark(true);
+    let (record, result) = pending.unwrap().save();
+    assert!(result.is_ok(), "the run should save: {result:?}");
+    let history = result.as_ref().ok().map(|_| app.run_store.list_with_failures());
+    app.publish_run_save(record, result, history);
+
+    // Same idle shape a manual (non-suite) Stop leaves behind.
+    assert!(app.active_run.is_none());
+    assert!(!app.suite_active);
+    assert_eq!(app.suite_total, 0);
+    assert!(!app.suite_is_custom);
+    assert!(!app.suite_is_matrix);
+    assert!(app.ab_suite_test_id.is_none());
+    assert!(!app.checkpoint_confirm_pending);
+    assert!(app.pending_checkpoint_apply.is_none());
+    assert!(app.pending_creator_run.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .is_some_and(|(text, _, _)| text.contains("Run queue complete")),
+        "the completion line must be the run-queue line, not the reference-suite one"
     );
 }
 

@@ -98,6 +98,33 @@ impl App {
         self.advance_suite_if_active();
     }
 
+    /// Queues a user-built run queue — an ordered list of (scene, repetition
+    /// count) pairs picked from the Scenes/History list in the queue-builder
+    /// UI — as one tracked suite, so an unattended overnight regression sweep
+    /// (or any hand-picked back-to-back run) is a single click instead of one
+    /// manual Start/wait/Start cycle per scene. Each entry repeats its scene
+    /// `repetitions` times, back to back, in the order given. `suite_is_custom`
+    /// marks this so the completion line reads "Run queue complete" rather
+    /// than the reference-suite line. The caller (`queue_custom_suite` command)
+    /// has already gated on busy/suite-active/checkpoint-in-flight and
+    /// validated every scene exists and every repetition count is at least 1,
+    /// like the matrix suite's own command-side gates.
+    pub fn queue_custom_suite(&mut self, entries: Vec<(String, usize)>) {
+        let mut queue = std::collections::VecDeque::new();
+        for (scene_name, repetitions) in entries {
+            for _ in 0..repetitions {
+                queue.push_back(SuiteEntry::plain(scene_name.clone()));
+            }
+        }
+        self.suite_total = queue.len();
+        self.suite_queue = queue;
+        self.suite_active = true;
+        self.suite_is_matrix = false;
+        self.suite_is_custom = true;
+        self.ab_suite_test_id = None;
+        self.advance_suite_if_active();
+    }
+
     /// Fully aborts an in-progress suite: clears the remaining queue and
     /// discards whatever scene is currently running, rather than saving
     /// a run the person no longer wants. Distinct from the ordinary Stop
@@ -109,6 +136,7 @@ impl App {
         self.suite_total = 0;
         self.ab_suite_test_id = None;
         self.suite_is_matrix = false;
+        self.suite_is_custom = false;
         self.checkpoint_confirm_pending = false;
         self.checkpoint_settle_until = None;
         if self.active_run.is_some() {
@@ -152,16 +180,22 @@ impl App {
             // An A/B suite ends with the session's verdict rather than the
             // reference-suite line: compute it from the runs tagged with the
             // session and notify its summary. When the verdict isn't ready
-            // yet (deltas still `InsufficientData`), say what's missing
             // instead of pretending a call exists. A run matrix ends with its
             // own completion line.
             let was_matrix = self.suite_is_matrix;
+            let was_custom = self.suite_is_custom;
             self.suite_is_matrix = false;
+            self.suite_is_custom = false;
             if let Some(test_id) = self.ab_suite_test_id.take() {
                 self.notify_ab_suite_verdict(&test_id);
             } else if was_matrix {
                 self.notify(
                     "Run matrix complete — every pass recorded in History.",
+                    MessageKind::Info,
+                );
+            } else if was_custom {
+                self.notify(
+                    "Run queue complete — every queued run recorded in History.",
                     MessageKind::Info,
                 );
             } else {
@@ -262,6 +296,7 @@ impl App {
             self.suite_total = 0;
             self.ab_suite_test_id = None;
             self.suite_is_matrix = false;
+            self.suite_is_custom = false;
         }
     }
 

@@ -863,6 +863,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.suiteTotal = 0;
         demo.abSuiteTestId = null;
         demo.suiteIsMatrix = false;
+        demo.suiteIsCustom = false;
         demo.checkpointPending = false;
         demo.autoApply = null;
         if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
@@ -937,12 +938,58 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       advanceSuite();
       return buildState();
     }
+    case 'queue_custom_suite': {
+      // Run queue (queue-builder UI): an ordered list of (scene, repetition
+      // count) pairs, run strictly sequentially. Same gates as the matrix
+      // suite; `sceneNames`/`repetitions` are parallel arrays (one rep count
+      // per scene), matching the real command's param shape.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up — give it a moment, then try the queue again.',
+        );
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+      }
+      const sceneNames = Array.isArray(args.sceneNames) ? (args.sceneNames as string[]) : [];
+      const repetitions = Array.isArray(args.repetitions) ? (args.repetitions as number[]) : [];
+      if (sceneNames.length !== repetitions.length) {
+        throw new Error('Each queued scene needs exactly one repetition count.');
+      }
+      if (sceneNames.length === 0) {
+        throw new Error('The run queue is empty — add at least one scene first.');
+      }
+      const indices: number[] = [];
+      for (let i = 0; i < sceneNames.length; i++) {
+        const idx = SCENES.findIndex((s) => s.name === sceneNames[i]);
+        if (idx === -1) {
+          throw new Error(`Scene "${sceneNames[i]}" not found — record it first.`);
+        }
+        const reps = repetitions[i];
+        if (!Number.isFinite(reps) || reps < 1) {
+          throw new Error(`Scene "${sceneNames[i]}" needs at least 1 repetition in the queue.`);
+        }
+        for (let r = 0; r < reps; r++) indices.push(idx);
+      }
+      demo.suiteQueue = indices;
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = false;
+      demo.suiteIsCustom = true;
+      demo.suiteActive = true;
+      advanceSuite();
+      return buildState();
+    }
     case 'cancel_suite': {
       demo.suiteActive = false;
       demo.suiteQueue = [];
       demo.suiteTotal = 0;
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = false;
+      demo.suiteIsCustom = false;
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;

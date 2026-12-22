@@ -729,6 +729,36 @@ describe('demo handler guards — benchmark control (commands.rs parity)', () =>
     expect(cancelled.checkpoint_pending).toBe(false);
   });
 
+  it('queue_custom_suite queues an ordered (scene, repetitions) list and advances through it', async () => {
+    await invoke()('stop_benchmark');
+    const first = await invoke()('get_state');
+    const sceneA = first.scenes[0].name;
+    const sceneB = first.scenes[1].name;
+    const queued = await invoke()('queue_custom_suite', {
+      sceneNames: [sceneA, sceneB],
+      repetitions: [2, 1],
+    });
+    expect(queued.suite.active).toBe(true);
+    expect(queued.suite.total).toBe(3);
+    expect(queued.suite.remaining).toBe(2);
+    expect(queued.suite.is_custom).toBe(true);
+
+    const cancelled = await invoke()('cancel_suite');
+    expect(cancelled.suite.active).toBe(false);
+    expect(cancelled.suite.is_custom).toBe(false);
+    expect(cancelled.checkpoint_pending).toBe(false);
+  });
+
+  it('queue_custom_suite rejects mismatched scene/repetition arrays and an empty queue', async () => {
+    await invoke()('stop_benchmark');
+    await expect(
+      invoke()('queue_custom_suite', { sceneNames: ['A', 'B'], repetitions: [1] }),
+    ).rejects.toThrow('Each queued scene needs exactly one repetition count.');
+    await expect(invoke()('queue_custom_suite', { sceneNames: [], repetitions: [] })).rejects.toThrow(
+      'The run queue is empty',
+    );
+  });
+
   it('set_benchmark_duration clamps both bounds and rejects non-finite values', async () => {
     // Backend: `seconds.clamp(1.0, 86400.0)` when finite, 120.0 otherwise —
     // `seconds.max(1.0)` alone would let infinity through, and a huge value

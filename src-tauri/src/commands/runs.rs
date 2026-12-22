@@ -397,6 +397,69 @@ pub fn queue_matrix_suite(
     queue_matrix_suite_inner(&app, scene_name, weathers, repetitions)
 }
 
+/// Queues a user-built run queue — an ordered list of (scene, repetition
+/// count) pairs picked in the queue-builder UI — as one tracked suite, so a
+/// hand-picked overnight regression sweep across several scenes is a single
+/// click instead of one manual Start/wait/Start cycle per scene. Runs
+/// strictly sequentially, in the order given, each scene repeated its own
+/// count of times before the next scene starts.
+///
+/// Gated at QUEUE time like `queue_matrix_suite_inner`: a queue started
+/// mid-run or mid-preview would have its first entry start on top of
+/// whatever is already injecting input. `scene_names` and `repetitions` are
+/// parallel arrays (one repetition count per scene) rather than a struct —
+/// matching every other command's param shape so the frontend generator
+/// doesn't need a new case.
+pub(crate) fn queue_custom_suite_inner(
+    app: &SharedApp,
+    scene_names: Vec<String>,
+    repetitions: Vec<usize>,
+) -> Result<AppState, String> {
+    let mut guard = crate::commands::lock_app(app);
+    if guard.active_run.is_some() || guard.input.is_playing() {
+        return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        return Err(
+            "A checkpoint scene is still being set up — give it a moment, then try the queue again."
+                .to_string(),
+        );
+    }
+    if guard.suite_active {
+        return Err(
+            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
+        );
+    }
+    if scene_names.len() != repetitions.len() {
+        return Err("Each queued scene needs exactly one repetition count.".to_string());
+    }
+    if scene_names.is_empty() {
+        return Err("The run queue is empty — add at least one scene first.".to_string());
+    }
+    for (name, reps) in scene_names.iter().zip(repetitions.iter()) {
+        if !guard.scenes.iter().any(|(_, m)| &m.name == name) {
+            return Err(format!("Scene \"{name}\" not found — record it first."));
+        }
+        if *reps == 0 {
+            return Err(format!(
+                "Scene \"{name}\" needs at least 1 repetition in the queue."
+            ));
+        }
+    }
+    let entries: Vec<(String, usize)> = scene_names.into_iter().zip(repetitions).collect();
+    guard.queue_custom_suite(entries);
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn queue_custom_suite(
+    app: State<'_, SharedApp>,
+    scene_names: Vec<String>,
+    repetitions: Vec<usize>,
+) -> Result<AppState, String> {
+    queue_custom_suite_inner(&app, scene_names, repetitions)
+}
+
 pub(crate) fn cancel_suite_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
         a.cancel_suite();
