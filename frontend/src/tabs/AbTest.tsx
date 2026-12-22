@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { api, type AbAxis, type AbTest, type AbVerdict } from '../lib/api';
 import { useCommandRunner } from '../lib/useCommandRunner';
+import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { useStore } from '../state';
 import type { DDOption } from '../components/Dropdown';
@@ -58,6 +59,7 @@ export function AbTest(): ReactElement | null {
 
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   const { busy, run } = useCommandRunner('A/B command');
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
 
   // ── Create form (frontend-local) ───────────────────────────────────────
   const [sceneIndex, setSceneIndex] = useState<number | null>(null);
@@ -204,8 +206,10 @@ export function AbTest(): ReactElement | null {
   };
 
   const deleteSession = (id: string) => {
-    if (!window.confirm('Delete this A/B session? Its tagged runs keep their tag, but the verdict can no longer be computed.')) return;
-    void run(() => api.deleteAbTest(id));
+    requestConfirm(
+      'Delete this A/B session? Its tagged runs keep their tag, but the verdict can no longer be computed.',
+      () => void run(() => api.deleteAbTest(id)),
+    );
   };
 
   // ── Verdict copy ───────────────────────────────────────────────────────
@@ -339,6 +343,8 @@ export function AbTest(): ReactElement | null {
         controlOptions={controlOptions}
         onCreate={createSession}
       />
+
+      {confirmDialog}
     </>
   );
 }
