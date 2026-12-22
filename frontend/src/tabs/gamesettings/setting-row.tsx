@@ -26,24 +26,26 @@ export function SettingRowCard(props: {
   ];
 
   return (
-    <div className={restart ? 'kv restart' : 'kv'}>
-      <span className="key">
-        {row.label}
-        {restart && (
-          <span className="badge-restart" title={row.when.reason ?? undefined}>
-            restart
-          </span>
-        )}
-      </span>
-      <span className="val">
-        <Dropdown
-          value={props.value}
-          options={options}
-          onChange={props.onSet}
-          disabled={props.disabled}
-          ariaLabel={row.label}
-        />
-      </span>
+    <div className={restart ? 'gs-row restart' : 'gs-row'}>
+      <div className="gs-row-top">
+        <span className="key">
+          {row.label}
+          {restart && (
+            <span className="badge-restart" title={row.when.reason ?? undefined}>
+              restart
+            </span>
+          )}
+        </span>
+        <span className="val">
+          <Dropdown
+            value={props.value}
+            options={options}
+            onChange={props.onSet}
+            disabled={props.disabled}
+            ariaLabel={row.label}
+          />
+        </span>
+      </div>
       <span className="about">
         {row.about}
         {row.env !== null && (

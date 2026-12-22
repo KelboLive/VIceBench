@@ -9,6 +9,7 @@ import type { ReactElement } from 'react';
 import type { AbTest, ActiveAb, SuiteStatus } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { WarnBanner } from '../../components/WarnBanner';
+import { FlagIcon, PlayerPlayIcon, PlayerStopIcon } from './icons';
 
 export function ActiveCard({
   activeAb,
@@ -60,6 +61,12 @@ export function ActiveCard({
             <b>{armLabel(activeTest, activeAb.arm_id)}</b>. Switch options or clear the tag below;
             the tag persists across runs.
           </p>
+          <div className="abx-chip-row mb-10">
+            <span className={activeAb.arm_id === activeTest.control_arm_id ? 'abx-chip static control' : 'abx-chip static'}>
+              {activeAb.arm_id === activeTest.control_arm_id && <FlagIcon size={12} />}
+              {armLabel(activeTest, activeAb.arm_id)}
+            </span>
+          </div>
           <div className="row">
             <Dropdown
               value={activeAb.arm_id}
@@ -71,6 +78,7 @@ export function ActiveCard({
             <button
               type="button"
               className="btn small teal"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               disabled={busy || suite.active}
               title={
                 suite.active
@@ -79,10 +87,16 @@ export function ActiveCard({
               }
               onClick={onRunSession}
             >
-              Run {activeTest.repetitions}×
+              <PlayerPlayIcon size={13} /> Run {activeTest.repetitions}×
             </button>
-            <button type="button" className="btn small ghost" disabled={busy} onClick={onClearTag}>
-              Stop tagging
+            <button
+              type="button"
+              className="btn small ghost"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              disabled={busy}
+              onClick={onClearTag}
+            >
+              <PlayerStopIcon size={13} /> Stop tagging
             </button>
           </div>
           {/* Live progress while this session's "Run N×" suite runs — the

@@ -13,23 +13,26 @@ import type { LayerFreshnessRow, RegistryDiffRow, RegistryUpdateCheck, RegistryU
 import { Pill } from '../../components/Pill';
 import { EmptyNote } from '../../components/EmptyNote';
 import { Disclosure } from '../../components/Disclosure';
+import { RegistryIcon } from './icons';
 
 /** One changed setting in the diff: before → after, with the changed fields. */
 function ChangeRow(props: { change: RegistryDiffRow['changed'][number] }): ReactElement {
   const { change } = props;
   return (
-    <div className="kv" key={change.key}>
-      <span className="key">
-        {change.after.label}
-        <span className="muted group-sub">
-          {' '}({change.key})
+    <div className="gs-row" key={change.key}>
+      <div className="gs-row-top">
+        <span className="key">
+          {change.after.label}
+          <span className="muted group-sub">
+            {' '}({change.key})
+          </span>
         </span>
-      </span>
-      <span className="val">
-        <span className="muted group-sub">
-          {change.fields.join(', ')} changed
+        <span className="val">
+          <span className="muted group-sub">
+            {change.fields.join(', ')} changed
+          </span>
         </span>
-      </span>
+      </div>
       <span className="about">
         <span className="muted">Before: </span>
         {change.before.about}
@@ -73,22 +76,26 @@ function ReviewPanel(props: {
       ) : (
         <>
           {d.added.length > 0 && (
-            <div className="kv">
-              <span className="key">Added</span>
-              <span className="val">
-                <Pill tone="good">{d.added.length}</Pill>
-              </span>
+            <div className="gs-row">
+              <div className="gs-row-top">
+                <span className="key">Added</span>
+                <span className="val">
+                  <Pill tone="good">{d.added.length}</Pill>
+                </span>
+              </div>
               <span className="about">
                 {d.added.map(s => s.key).join(', ')}
               </span>
             </div>
           )}
           {d.removed.length > 0 && (
-            <div className="kv">
-              <span className="key">Removed</span>
-              <span className="val">
-                <Pill tone="bad">{d.removed.length}</Pill>
-              </span>
+            <div className="gs-row">
+              <div className="gs-row-top">
+                <span className="key">Removed</span>
+                <span className="val">
+                  <Pill tone="bad">{d.removed.length}</Pill>
+                </span>
+              </div>
               <span className="about">
                 {d.removed.map(s => s.key).join(', ')}
               </span>
@@ -98,22 +105,26 @@ function ReviewPanel(props: {
             <ChangeRow key={change.key} change={change} />
           ))}
           {d.renamed_added.length > 0 && (
-            <div className="kv">
-              <span className="key">Renamed keys added</span>
-              <span className="val">
-                <Pill tone="good">{d.renamed_added.length}</Pill>
-              </span>
+            <div className="gs-row">
+              <div className="gs-row-top">
+                <span className="key">Renamed keys added</span>
+                <span className="val">
+                  <Pill tone="good">{d.renamed_added.length}</Pill>
+                </span>
+              </div>
               <span className="about">
                 {d.renamed_added.map(r => `${r.old} → ${r.new}`).join(', ')}
               </span>
             </div>
           )}
           {d.renamed_removed.length > 0 && (
-            <div className="kv">
-              <span className="key">Renamed keys removed</span>
-              <span className="val">
-                <Pill tone="bad">{d.renamed_removed.length}</Pill>
-              </span>
+            <div className="gs-row">
+              <div className="gs-row-top">
+                <span className="key">Renamed keys removed</span>
+                <span className="val">
+                  <Pill tone="bad">{d.renamed_removed.length}</Pill>
+                </span>
+              </div>
               <span className="about">
                 {d.renamed_removed.map(r => `${r.old} → ${r.new}`).join(', ')}
               </span>
@@ -163,7 +174,12 @@ export function RegistryUpdateCard(props: {
   const activeRunner = props.activeRunner ?? null;
   const activeFresh = freshness?.find(f => f.runner === activeRunner) ?? null;
   return (
-    <Disclosure title="Advanced — runtime registry" collapsed={!open} onToggle={() => setOpen(v => !v)}>
+    <Disclosure
+      title="Advanced — runtime registry"
+      icon={<RegistryIcon />}
+      collapsed={!open}
+      onToggle={() => setOpen(v => !v)}
+    >
       <div className="ini-head">
         <span className="spacer" />
         {status?.active === true ? (

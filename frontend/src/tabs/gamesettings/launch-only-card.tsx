@@ -6,6 +6,7 @@
 import type { ReactElement } from 'react';
 import type { LaunchOnlyRow } from '../../lib/api';
 import { Pill } from '../../components/Pill';
+import { LaunchIcon } from './icons';
 
 export function LaunchOnlyCard({
   items,
@@ -18,6 +19,9 @@ export function LaunchOnlyCard({
   return (
     <div className="card">
       <div className="ini-head">
+        <span className="group-head-icon" aria-hidden="true">
+          <LaunchIcon />
+        </span>
         <h3>Set at launch, not here</h3>
         <span className="spacer" />
         <Pill>
@@ -25,15 +29,14 @@ export function LaunchOnlyCard({
         </Pill>
       </div>
       {items.map(item => (
-        <div className="kv" key={item.label}>
-          <span className="key">{item.label}</span>
-          <span className="val">
-            <span className="muted group-sub">
-              These are passed as a launch option (by the {layerName} launcher, or its
-              environment variable) instead — change them there.
-            </span>
-          </span>
+        <div className="gs-row" key={item.label}>
+          <div className="gs-row-top">
+            <span className="key">{item.label}</span>
+          </div>
           <span className="about">
+            These are passed as a launch option (by the {layerName} launcher, or its
+            environment variable) instead — change them there.
+            <br />
             {item.about}
             {item.env !== null && (
               <span className="env-line">

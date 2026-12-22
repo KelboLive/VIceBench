@@ -13,6 +13,7 @@ import { FrameGraph } from '../../components/FrameGraph';
 import { EmptyNote } from '../../components/EmptyNote';
 import { FrameHistogram } from './histogram';
 import { buildLabel } from './helpers';
+import { CloseIcon, CopyIcon, FilmIcon, ShareIcon } from './icons';
 
 export function DetailPanel({
   detail,
@@ -40,7 +41,8 @@ export function DetailPanel({
   return (
     <div className="card">
       <div className="row mb-8">
-        <h3 className="m-0">
+        <h3 className="m-0 icon-h">
+          <FilmIcon />
           {detailRecord !== null
             ? `${detailRecord.scene_name} — ${buildLabel(detailRecord)}`
             : 'Run detail'}
@@ -64,29 +66,35 @@ export function DetailPanel({
             Distribution
           </button>
         </div>
+        {copied && <span className="meta-fine">Copied</span>}
         <button
           type="button"
-          className="btn small ghost"
+          className="hr-icon-btn"
           disabled={detail === null}
+          aria-label="Copy Summary"
+          title="Copy a plain-text summary of this run"
           onClick={onCopySummary}
         >
-          {copied ? 'Copied' : 'Copy Summary'}
+          <CopyIcon />
         </button>
         <button
           type="button"
-          className="btn small ghost"
+          className="hr-icon-btn"
           disabled={detail === null}
+          aria-label="Share"
+          title="Open a shareable report card for this run"
           onClick={onShare}
         >
-          Share
+          <ShareIcon />
         </button>
         <button
           type="button"
-          className="btn small ghost quiet"
+          className="hr-icon-btn"
           aria-label="Close run detail"
+          title="Close"
           onClick={onClose}
         >
-          ✕
+          <CloseIcon />
         </button>
       </div>
 

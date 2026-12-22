@@ -105,7 +105,10 @@ export function CompareCard({
 
   return (
     <div className="card">
-      <h3>Compare builds</h3>
+      <h3 className="icon-h">
+        <CompareIcon />
+        Compare builds
+      </h3>
       {checked.length < 2 ? (
         <EmptyNote icon={<CompareIcon />}>
           Check two or more runs above to compare builds side by side.
