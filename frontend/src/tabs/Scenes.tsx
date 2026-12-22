@@ -217,6 +217,10 @@ export function Scenes() {
   const hotkeys = state.hotkey_label === null ? [] : state.hotkey_label.split(' + ');
   const camWaypointHotkeys =
     state.cam_waypoint_hotkey_label === null ? [] : state.cam_waypoint_hotkey_label.split(' + ');
+  const undoCamWaypointHotkeys =
+    state.undo_cam_waypoint_hotkey_label === null
+      ? []
+      : state.undo_cam_waypoint_hotkey_label.split(' + ');
 
   /**
    * `api.updateSceneState` takes the WHOLE struct, so the manual fields merge
@@ -395,6 +399,16 @@ export function Scenes() {
           isFreecam={pending.category === 'Freecam'}
           onAddCamWaypoint={() => void run(() => api.addCamWaypoint())}
           camWaypointHotkeys={camWaypointHotkeys}
+          undoCamWaypointHotkeys={undoCamWaypointHotkeys}
+          onRemoveCamWaypoint={(index) =>
+            requestConfirm(
+              `Remove camera stop ${index + 1}? There's no undo for this.`,
+              () => void run(() => api.removeCamWaypoint(index)),
+              'Remove',
+            )
+          }
+          onMoveCamWaypointUp={(index) => void run(() => api.moveCamWaypointUp(index))}
+          onMoveCamWaypointDown={(index) => void run(() => api.moveCamWaypointDown(index))}
         />
       )}
 

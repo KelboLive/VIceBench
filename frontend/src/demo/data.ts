@@ -75,12 +75,16 @@ export const CONFIG: AppConfig = {
   // Mirrors `AppConfig::default()` — the largest-VRAM adapter is auto-picked
   // out of the box on multi-GPU machines.
   auto_detect_vram_adapter: true,
-  recording_hotkey: 'F10',
+  recording_hotkey: 'Insert',
   // Mirrors `AppConfig::default()` — the HUD-toggle hotkey ships disabled
   // until the person picks a key in App settings.
   hud_hotkey: null,
-  // Same default-off reasoning as hud_hotkey.
-  cam_waypoint_hotkey: null,
+  // Mirrors `AppConfig::default()` — Home/End ship on, in the same
+  // low-conflict cluster "Insert" (the recording hotkey, above) sits in,
+  // since freecam authoring needs some way to add/undo a stop out of the
+  // box.
+  cam_waypoint_hotkey: 'Home',
+  undo_cam_waypoint_hotkey: 'End',
   output_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\benchmark-runs',
   scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\scenes',
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',

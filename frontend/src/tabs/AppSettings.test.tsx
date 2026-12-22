@@ -662,7 +662,7 @@ describe('AppSettings save', () => {
     fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
       target: { value: 'C:/saved/vodka' },
     });
-    fireEvent.change(screen.getByPlaceholderText('e.g. F10'), { target: { value: '  ' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Insert'), { target: { value: '  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
     await flush();
     expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);

@@ -84,6 +84,14 @@ export function PendingCard(props: {
   isFreecam: boolean;
   onAddCamWaypoint: () => void;
   camWaypointHotkeys: string[];
+  /** The global hotkey that undoes the most recently added waypoint — same
+   * no-confirm, no-alt-tab reasoning as the add hotkey above. Shown as a
+   * second hotkey line, not a button: it has no manual-click equivalent of
+   * its own — the Remove button below targets a chosen stop instead. */
+  undoCamWaypointHotkeys: string[];
+  onRemoveCamWaypoint: (index: number) => void;
+  onMoveCamWaypointUp: (index: number) => void;
+  onMoveCamWaypointDown: (index: number) => void;
 }): ReactElement {
   const { pending, busy, hasVicehook, hasKerosene, playing, sceneState } = props;
   const { saveDrafts: sd, stateDrafts: st } = props;
@@ -198,6 +206,63 @@ export function PendingCard(props: {
               <span>adds one from anywhere — no need to switch back to this window.</span>
             </div>
           )}
+          {props.undoCamWaypointHotkeys.length > 0 && pending.cam_waypoint_count > 0 && (
+            <div className="hotkey-line m-0">
+              <span>Undo</span>
+              {props.undoCamWaypointHotkeys.map((k, i) => (
+                <span key={`${i}:${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  {i > 0 && <span>+</span>}
+                  <kbd>{k}</kbd>
+                </span>
+              ))}
+              <span>removes the last stop you added — no undo for the undo, so use it right away.</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {props.isFreecam && pending.cam_waypoint_count > 0 && (
+        <div className="mt-8" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {Array.from({ length: pending.cam_waypoint_count }, (_, i) => (
+            <div
+              key={i}
+              className="row"
+              style={{ gap: 8, justifyContent: 'space-between', padding: '4px 0' }}
+            >
+              <span className="muted" style={{ fontSize: 13 }}>
+                Stop {i + 1}
+              </span>
+              <div className="row" style={{ gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={busy || i === 0}
+                  title="Move this stop earlier in the flythrough's order"
+                  onClick={() => props.onMoveCamWaypointUp(i)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={busy || i === pending.cam_waypoint_count - 1}
+                  title="Move this stop later in the flythrough's order"
+                  onClick={() => props.onMoveCamWaypointDown(i)}
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="btn small ghost quiet danger-quiet"
+                  disabled={busy}
+                  title="Remove this stop — there's no undo"
+                  onClick={() => props.onRemoveCamWaypoint(i)}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

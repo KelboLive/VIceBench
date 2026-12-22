@@ -249,6 +249,13 @@ function camWaypointHotkeyLabel(): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
+function undoCamWaypointHotkeyLabel(): string | null {
+  const raw = CONFIG.undo_cam_waypoint_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
 export function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
   const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
@@ -419,11 +426,12 @@ export function buildState(): AppState {
     attached: true,
     frame_source: 'PresentMon',
     frame_time_column_missing: false,
-    hotkey_label: 'F10',
+    hotkey_label: 'Insert',
     // Derived from CONFIG.hud_hotkey (null by default, mirroring the Rust
     // default) — see hudHotkeyLabel().
     hud_hotkey_label: hudHotkeyLabel(),
     cam_waypoint_hotkey_label: camWaypointHotkeyLabel(),
+    undo_cam_waypoint_hotkey_label: undoCamWaypointHotkeyLabel(),
     listener_error: null,
     playback_error: null,
     hud_enabled: demo.hudEnabled,

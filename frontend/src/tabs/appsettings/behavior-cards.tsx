@@ -300,7 +300,7 @@ export function RunDefaultsCard(props: {
         label="Recording hotkey"
         about="Starts or stops a Scenes recording from anywhere, without switching focus. Clear the box to disable it."
         value={draft.recording_hotkey ?? ''}
-        placeholder="e.g. F10"
+        placeholder="e.g. Insert"
         onInput={v => patch({ recording_hotkey: v })}
       />
     </div>
@@ -545,8 +545,15 @@ export function HudCard(props: {
         label="Camera waypoint hotkey"
         about="While a freecam flythrough is being authored (Scenes tab), adds a camera waypoint at your current spot without switching focus — so you can walk or drive to each stop and tap one key, instead of alt-tabbing back to click a button every time. The press is swallowed — never recorded into a scene. Clear the box to disable it."
         value={draft.cam_waypoint_hotkey ?? ''}
-        placeholder="e.g. F8"
+        placeholder="e.g. Home"
         onInput={v => patch({ cam_waypoint_hotkey: v })}
+      />
+      <TextRow
+        label="Undo waypoint hotkey"
+        about="Removes the most recently added camera waypoint without switching focus — for correcting a stop captured in the wrong spot without opening the app. Always targets the last stop added; to remove or reorder a specific stop instead, use the list in the pending scene's card. The press is swallowed — never recorded into a scene. Clear the box to disable it."
+        value={draft.undo_cam_waypoint_hotkey ?? ''}
+        placeholder="e.g. End"
+        onInput={v => patch({ undo_cam_waypoint_hotkey: v })}
       />
     </div>
   );

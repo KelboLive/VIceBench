@@ -16,7 +16,7 @@ import { StoreProvider, useLive, useStore } from './state';
 import { makeAppState, makeRunStatus, makeTelemetry } from './test-fixtures';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn(), toggleHud: vi.fn() },
+  apiMock: { getState: vi.fn(), toggleHud: vi.fn(), undoCamWaypoint: vi.fn() },
   listenMock: vi.fn(),
 }));
 
@@ -110,6 +110,8 @@ beforeEach(() => {
   apiMock.getState.mockResolvedValue(makeAppState());
   apiMock.toggleHud.mockReset();
   apiMock.toggleHud.mockResolvedValue(makeAppState());
+  apiMock.undoCamWaypoint.mockReset();
+  apiMock.undoCamWaypoint.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -334,6 +336,29 @@ describe('StoreProvider hud-toggle hotkey', () => {
       listenerFor('hud-toggle')();
     });
     expect(screen.getByTestId('toast')).toHaveTextContent('Could not toggle the HUD overlay.');
+    errorSpy.mockRestore();
+  });
+});
+
+describe('StoreProvider undo-cam-waypoint hotkey', () => {
+  it('runs the undo_cam_waypoint command when the backend emits undo-cam-waypoint-hotkey', async () => {
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('undo-cam-waypoint-hotkey')();
+    });
+    expect(apiMock.undoCamWaypoint).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces a toast when the undo command fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.undoCamWaypoint.mockRejectedValue(new Error('no window'));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('undo-cam-waypoint-hotkey')();
+    });
+    expect(screen.getByTestId('toast')).toHaveTextContent('Could not undo the last camera waypoint.');
     errorSpy.mockRestore();
   });
 });

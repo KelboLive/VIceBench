@@ -18,7 +18,7 @@
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
-          "cam_waypoint_hotkey": null,
+          "cam_waypoint_hotkey": "Home",
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
@@ -71,6 +71,7 @@
           "scenes_dir": "scenes",
           "settings_ini_override": null,
           "target_exe": "game_scarlett_master.exe",
+          "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
         },
@@ -169,6 +170,7 @@
             "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
           }
         ],
+        "undo_cam_waypoint_hotkey_label": null,
         "watches": [],
         "watches_unreadable": 0
       },
@@ -191,7 +193,7 @@
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
-          "cam_waypoint_hotkey": null,
+          "cam_waypoint_hotkey": "Home",
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
@@ -244,6 +246,7 @@
           "scenes_dir": "scenes",
           "settings_ini_override": null,
           "target_exe": "game_scarlett_master.exe",
+          "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
         },
@@ -601,6 +604,7 @@
             "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
           }
         ],
+        "undo_cam_waypoint_hotkey_label": null,
         "watches": [],
         "watches_unreadable": 0
       },
@@ -701,7 +705,7 @@
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
-          "cam_waypoint_hotkey": null,
+          "cam_waypoint_hotkey": "Home",
           "checkpoint_settle_s": 5.0,
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
@@ -754,6 +758,7 @@
           "scenes_dir": "scenes",
           "settings_ini_override": null,
           "target_exe": "game_scarlett_master.exe",
+          "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
         },
@@ -1008,6 +1013,7 @@
             "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
           }
         ],
+        "undo_cam_waypoint_hotkey_label": null,
         "watches": [
           {
             "baseline_run_id": "2026-12-17_140512_mayhem",

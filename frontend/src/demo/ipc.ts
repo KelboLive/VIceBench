@@ -456,6 +456,32 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         notify(`Camera waypoint ${demo.pending.cam_waypoint_count} added.`, 'Info');
       }
       return buildState();
+    case 'remove_cam_waypoint': {
+      // Demo mode only tracks a count, not an ordered list, so there's no
+      // real "which index" to remove — any in-range index removal always
+      // lowers the count by exactly one, which is all a count can show.
+      const index = typeof args.index === 'number' ? args.index : -1;
+      if (demo.pending !== null && index >= 0 && index < demo.pending.cam_waypoint_count) {
+        demo.pending.cam_waypoint_count -= 1;
+        notify(`Camera waypoint removed — ${demo.pending.cam_waypoint_count} left.`, 'Info');
+      }
+      return buildState();
+    }
+    case 'move_cam_waypoint_up':
+    case 'move_cam_waypoint_down':
+      // Reordering needs an ordered list demo mode doesn't keep (just a
+      // count) — a real no-op here, not a simulated one, same as the real
+      // backend's own out-of-range no-op.
+      return buildState();
+    case 'undo_cam_waypoint':
+      // Same count-only reasoning as add/remove above: undo always targets
+      // "the last one", which a bare count can represent exactly (unlike
+      // reordering), so this is a faithful simulation, not a stub.
+      if (demo.pending !== null && demo.pending.cam_waypoint_count > 0) {
+        demo.pending.cam_waypoint_count -= 1;
+        notify(`Camera waypoint removed — ${demo.pending.cam_waypoint_count} left.`, 'Info');
+      }
+      return buildState();
     case 'generate_route_scene': {
       // "Generate, don't drive": the whole waypoint list arrives in one call
       // (from a script or an agent, not the recorder or the freecam capture

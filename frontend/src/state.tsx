@@ -497,6 +497,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [applyState, pushToast]);
 
+  // Undo-waypoint hotkey: mirrors cam-waypoint-hotkey above. Deliberately no
+  // confirm dialog — the whole point of a hotkey undo is to correct a stop
+  // added in the wrong spot without breaking flow by alt-tabbing to a popup;
+  // the deliberate, pick-which-stop Remove button in the pending card's own
+  // waypoint list is where the confirm dialog belongs.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: UnlistenFn | null = null;
+    listen('undo-cam-waypoint-hotkey', () => {
+      api
+        .undoCamWaypoint()
+        .then(applyState)
+        .catch(err => {
+          console.error('ViceBench: undo-cam-waypoint-hotkey failed', err);
+          pushToast('Could not undo the last camera waypoint.', 'Error');
+        });
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    }).catch(err => {
+      console.error('ViceBench: undo-cam-waypoint-hotkey listen failed', err);
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applyState, pushToast]);
+
   const ready = state !== null;
   const detected = state !== null && state.settings.path !== null;
   const layerName =

@@ -24,6 +24,10 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     resolveWeaponName: vi.fn(),
     updateSceneState: vi.fn(),
     driveScene: vi.fn(),
+    addCamWaypoint: vi.fn(),
+    removeCamWaypoint: vi.fn(),
+    moveCamWaypointUp: vi.fn(),
+    moveCamWaypointDown: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -122,6 +126,10 @@ beforeEach(() => {
   apiMock.resolveWeaponName.mockReset();
   apiMock.updateSceneState.mockReset();
   apiMock.driveScene.mockReset();
+  apiMock.addCamWaypoint.mockReset();
+  apiMock.removeCamWaypoint.mockReset();
+  apiMock.moveCamWaypointUp.mockReset();
+  apiMock.moveCamWaypointDown.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
   apiMock.renameScene.mockResolvedValue(makeAppState());
@@ -129,6 +137,10 @@ beforeEach(() => {
   apiMock.resolveWeaponName.mockResolvedValue('1668290678');
   apiMock.updateSceneState.mockResolvedValue(makeAppState());
   apiMock.driveScene.mockResolvedValue(makeAppState());
+  apiMock.addCamWaypoint.mockResolvedValue(makeAppState());
+  apiMock.removeCamWaypoint.mockResolvedValue(makeAppState());
+  apiMock.moveCamWaypointUp.mockResolvedValue(makeAppState());
+  apiMock.moveCamWaypointDown.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -650,5 +662,68 @@ describe('Scenes fair-comparison fine print', () => {
     expect(screen.getByText(/Both started from the same saved location\/checkpoint/)).toBeInTheDocument();
     expect(screen.getByText(/Mouse sensitivity and FOV match/)).toBeInTheDocument();
     expect(screen.getByText(/share the actual .vmacro.json/)).toBeInTheDocument();
+  });
+});
+
+describe('Scenes freecam waypoint editor', () => {
+  const freecamPending = {
+    ...pendingScene,
+    category: 'Freecam',
+    cam_waypoint_count: 3,
+  };
+
+  it('lists one row per captured stop, with up/down disabled at the ends', async () => {
+    await renderScenes({ pending: freecamPending });
+    expect(screen.getByText('Stop 1')).toBeInTheDocument();
+    expect(screen.getByText('Stop 2')).toBeInTheDocument();
+    expect(screen.getByText('Stop 3')).toBeInTheDocument();
+
+    const upButtons = screen.getAllByTitle("Move this stop earlier in the flythrough's order");
+    const downButtons = screen.getAllByTitle("Move this stop later in the flythrough's order");
+    expect(upButtons[0]).toBeDisabled();
+    expect(downButtons[0]).not.toBeDisabled();
+    expect(upButtons[2]).not.toBeDisabled();
+    expect(downButtons[2]).toBeDisabled();
+  });
+
+  it('is absent when there are no captured stops yet', async () => {
+    await renderScenes({ pending: { ...freecamPending, cam_waypoint_count: 0 } });
+    expect(screen.queryByText('Stop 1')).toBeNull();
+  });
+
+  it('moves a stop up or down without a confirmation', async () => {
+    // Moving a stop doesn't clear the pending scene, so the mocked resolve
+    // has to echo that back — the default makeAppState() has pending: null,
+    // which would make the whole freecam card (and its remaining buttons)
+    // disappear after the first click.
+    apiMock.moveCamWaypointUp.mockResolvedValue(makeAppState({ pending: freecamPending }));
+    apiMock.moveCamWaypointDown.mockResolvedValue(makeAppState({ pending: freecamPending }));
+    await renderScenes({ pending: freecamPending });
+    const upButtons = screen.getAllByTitle("Move this stop earlier in the flythrough's order");
+    fireEvent.click(upButtons[1]);
+    await flush();
+    expect(apiMock.moveCamWaypointUp).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const downButtons = screen.getAllByTitle("Move this stop later in the flythrough's order");
+    fireEvent.click(downButtons[0]);
+    await flush();
+    expect(apiMock.moveCamWaypointDown).toHaveBeenCalledWith(0);
+  });
+
+  it('confirms before removing a stop, and only removes on confirm', async () => {
+    await renderScenes({ pending: freecamPending });
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
+    fireEvent.click(removeButtons[1]);
+    expect(screen.getByText("Remove camera stop 2? There's no undo for this.")).toBeInTheDocument();
+    expect(apiMock.removeCamWaypoint).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(apiMock.removeCamWaypoint).not.toHaveBeenCalled();
+
+    fireEvent.click(removeButtons[1]);
+    fireEvent.click(screen.getByRole('dialog').querySelector('button.danger')!);
+    await flush();
+    expect(apiMock.removeCamWaypoint).toHaveBeenCalledWith(1);
   });
 });
