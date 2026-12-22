@@ -8,6 +8,7 @@
  */
 import { useState, type ReactElement } from 'react';
 import { Disclosure } from '../../components/Disclosure';
+import { IniPreviewIcon } from './icons';
 
 export function IniPreviewCard({
   pendingMap,
@@ -23,7 +24,12 @@ export function IniPreviewCard({
   /** Disclosure state — frontend-only, starts collapsed. */
   const [open, setOpen] = useState(false);
   return (
-    <Disclosure title="Show what will be written" collapsed={!open} onToggle={() => setOpen(v => !v)}>
+    <Disclosure
+      title="Show what will be written"
+      icon={<IniPreviewIcon />}
+      collapsed={!open}
+      onToggle={() => setOpen(v => !v)}
+    >
       <div className="ini-head">
         <span className="spacer" />
         <button type="button" className="btn small ghost" onClick={onCopy}>
