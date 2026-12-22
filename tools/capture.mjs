@@ -48,7 +48,10 @@ try {
   };
 
   // ---- Main app (six tabs) ----
-  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
+  // 'load', not 'networkidle0': the dev server's HMR WebSocket stays open and
+  // puppeteer counts open WebSockets, so networkidle0 never fires. The
+  // waitForFunction + sleep below are what actually settle the page.
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'load', timeout: 30000 });
   await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
   // Let the demo telemetry pump populate stat tiles + frame graph.
   await sleep(1600);
@@ -80,7 +83,8 @@ try {
 
   // ---- HUD overlay ----
   await tryShot('hud', async () => {
-    await page.goto(`${BASE}/hud.html?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
+    // 'load' not 'networkidle0' — same HMR-WebSocket reason as the main goto above.
+    await page.goto(`${BASE}/hud.html?demo=1`, { waitUntil: 'load', timeout: 30000 });
     await page.waitForFunction(() => !!document.querySelector('.hud'), { timeout: 20000 });
     await sleep(1600); // telemetry pump populates the run tiles
     const hudEl = await page.$('.hud');
