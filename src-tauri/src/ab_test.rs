@@ -808,6 +808,7 @@ mod tests {
                 hitch_count: 2,
                 hitch_total_extra_ms: 30.0,
                 worst_hitch_ms: 15.0,
+                gpu: crate::run_record::GpuStatsSummary::default(),
             },
             ab_test_id: Some(test.id.clone()),
             arm_id: Some(arm_id.to_string()),

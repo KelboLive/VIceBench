@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     background_load::BackgroundStats,
     build_identity::BuildIdentity,
+    gpu_telemetry::GpuTelemetry,
     hardware::HardwareInfo,
     metrics::{FrameSourceKind, Hitch, Snapshot},
     store_util::{list_json, write_atomic},
@@ -139,12 +140,80 @@ pub struct Stats {
     pub hitch_count: usize,
     pub hitch_total_extra_ms: f64,
     pub worst_hitch_ms: f64,
+    /// NVIDIA-only GPU telemetry beyond VRAM (utilization/power/clocks/temp),
+    /// averaged and peaked across the run — see [`GpuStatsSummary`] and
+    /// [`crate::gpu_telemetry`]. `#[serde(default)]` so older `run.json`
+    /// files (saved before this field existed) still load, with every
+    /// figure reported unavailable rather than a misleading 0.0.
+    #[serde(default)]
+    pub gpu: GpuStatsSummary,
 }
 
 /// Old `run.json` files predate `vram_available`; they were written when
 /// VRAM monitoring was assumed healthy, so they deserialize as available.
 fn vram_available_default() -> bool {
     true
+}
+
+/// Avg + peak NVIDIA GPU telemetry across a run — the same avg/peak
+/// treatment [`Stats`] already gives CPU and VRAM. Each field is `None`
+/// independently when that metric never had a real reading this run (no
+/// NVIDIA GPU, no NVML, every poll for that metric failed), mirroring
+/// [`crate::gpu_telemetry::GpuTelemetry`]'s per-field degrade — there's no
+/// single "gpu_available" flag because one metric (say, power) can be
+/// unsupported on a card while the others read fine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GpuStatsSummary {
+    pub avg_util_percent: Option<f64>,
+    pub peak_util_percent: Option<f64>,
+    pub avg_power_watts: Option<f64>,
+    pub peak_power_watts: Option<f64>,
+    pub avg_core_clock_mhz: Option<f64>,
+    pub peak_core_clock_mhz: Option<f64>,
+    pub avg_mem_clock_mhz: Option<f64>,
+    pub peak_mem_clock_mhz: Option<f64>,
+    pub avg_temp_c: Option<f64>,
+    pub peak_temp_c: Option<f64>,
+}
+
+/// Averages the `Some` readings of one [`GpuTelemetry`] field across
+/// `samples`, or `None` if none of them ever had a reading for it. Each
+/// metric is reduced independently (see [`GpuStatsSummary`]'s doc comment),
+/// so one metric being unsupported on a card doesn't blank out the others.
+fn avg_gpu_metric(samples: &[Snapshot], f: impl Fn(&GpuTelemetry) -> Option<f32>) -> Option<f64> {
+    let readings: Vec<f64> = samples.iter().filter_map(|s| f(&s.gpu)).map(f64::from).collect();
+    if readings.is_empty() {
+        None
+    } else {
+        Some(readings.iter().sum::<f64>() / readings.len() as f64)
+    }
+}
+
+/// Peaks the `Some` readings of one [`GpuTelemetry`] field across `samples`,
+/// or `None` if none of them ever had a reading for it. See [`avg_gpu_metric`].
+fn peak_gpu_metric(samples: &[Snapshot], f: impl Fn(&GpuTelemetry) -> Option<f32>) -> Option<f64> {
+    samples
+        .iter()
+        .filter_map(|s| f(&s.gpu))
+        .map(f64::from)
+        .fold(None, |acc, v| Some(acc.map_or(v, |a: f64| a.max(v))))
+}
+
+impl GpuStatsSummary {
+    fn compute(samples: &[Snapshot]) -> Self {
+        Self {
+            avg_util_percent: avg_gpu_metric(samples, |g| g.util_percent),
+            peak_util_percent: peak_gpu_metric(samples, |g| g.util_percent),
+            avg_power_watts: avg_gpu_metric(samples, |g| g.power_watts),
+            peak_power_watts: peak_gpu_metric(samples, |g| g.power_watts),
+            avg_core_clock_mhz: avg_gpu_metric(samples, |g| g.core_clock_mhz.map(|v| v as f32)),
+            peak_core_clock_mhz: peak_gpu_metric(samples, |g| g.core_clock_mhz.map(|v| v as f32)),
+            avg_mem_clock_mhz: avg_gpu_metric(samples, |g| g.mem_clock_mhz.map(|v| v as f32)),
+            peak_mem_clock_mhz: peak_gpu_metric(samples, |g| g.mem_clock_mhz.map(|v| v as f32)),
+            avg_temp_c: avg_gpu_metric(samples, |g| g.temp_c),
+            peak_temp_c: peak_gpu_metric(samples, |g| g.temp_c),
+        }
+    }
 }
 
 /// How many equal-duration segments a run's samples are split into for the
@@ -271,6 +340,7 @@ impl Stats {
                 hitch_count: 0,
                 hitch_total_extra_ms: 0.0,
                 worst_hitch_ms: 0.0,
+                gpu: GpuStatsSummary::default(),
             };
         }
         let n = samples.len();
@@ -331,6 +401,7 @@ impl Stats {
             hitch_count: hitches.len(),
             hitch_total_extra_ms: hitches.iter().map(|h| h.over_baseline_ms).sum(),
             worst_hitch_ms: hitches.iter().map(|h| h.frame_ms).fold(0.0, f64::max),
+            gpu: GpuStatsSummary::compute(samples),
         }
     }
 }
@@ -1001,6 +1072,7 @@ mod tests {
             ram_system_used_mb: 0.0,
             vram_used_mb: 0.0,
             vram_valid: true,
+            gpu: crate::gpu_telemetry::GpuTelemetry::default(),
         }
     }
 
@@ -1083,6 +1155,7 @@ mod tests {
                 hitch_count: 3,
                 hitch_total_extra_ms: 45.0,
                 worst_hitch_ms: 20.0,
+                gpu: crate::run_record::GpuStatsSummary::default(),
             },
             contaminated: false,
             background_stats: None,
@@ -1619,6 +1692,7 @@ mod tests {
     fn stats_mark_vram_unavailable_when_no_reading_is_real() {
         let failed = Snapshot {
             vram_valid: false,
+            gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             ..snapshot(0, 60.0, 16.6)
         };
         let stats = Stats::compute(&[failed], &[]);
@@ -1640,6 +1714,7 @@ mod tests {
         let failed = Snapshot {
             vram_used_mb: 0.0,
             vram_valid: false,
+            gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             ..snapshot(1000, 60.0, 16.6)
         };
         let stats = Stats::compute(&[good, failed], &[]);

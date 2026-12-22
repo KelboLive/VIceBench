@@ -1943,6 +1943,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
             hitch_count: 0,
             hitch_total_extra_ms: 0.0,
             worst_hitch_ms: 0.0,
+            gpu: crate::run_record::GpuStatsSummary::default(),
         },
         contaminated: false,
         background_stats: None,
@@ -2102,6 +2103,7 @@ fn stop_benchmark_releases_the_lock_during_the_history_rescan() {
                 ram_system_used_mb: 16384.25,
                 vram_used_mb: 4096.5,
                 vram_valid: true,
+                gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             }],
         ));
     }

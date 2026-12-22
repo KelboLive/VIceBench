@@ -34,6 +34,7 @@ function makeSnapshot(frame_ms: number): Snapshot {
     ram_system_used_mb: 16384,
     vram_used_mb: 6144,
     vram_valid: true,
+    gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null },
   };
 }
 

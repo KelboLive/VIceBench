@@ -81,6 +81,7 @@ fn sample(t_ms: u64) -> Snapshot {
         ram_system_used_mb: 16384.25,
         vram_used_mb: 4096.5,
         vram_valid: true,
+        gpu: crate::gpu_telemetry::GpuTelemetry::default(),
     }
 }
 
@@ -90,6 +91,7 @@ fn vram_failed_sample(t_ms: u64) -> Snapshot {
     Snapshot {
         vram_used_mb: 0.0,
         vram_valid: false,
+        gpu: crate::gpu_telemetry::GpuTelemetry::default(),
         ..sample(t_ms)
     }
 }

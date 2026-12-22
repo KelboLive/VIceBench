@@ -20,6 +20,11 @@ export const HUD_TILE_META: Record<HudTileId, { label: string; about: string }> 
   Frame: { label: 'Frame time', about: 'Average frame time in milliseconds.' },
   Cpu: { label: 'CPU', about: 'CPU use of the game.' },
   Vram: { label: 'VRAM', about: 'Video memory used by the selected GPU.' },
+  Gpu: {
+    label: 'GPU',
+    about:
+      'NVIDIA-only GPU utilization and temperature, read through NVML. Shows "n/a" without an NVIDIA GPU or driver, or if a reading failed.',
+  },
   Ram: { label: 'RAM', about: 'Memory used by the game.' },
   Hitches: { label: 'Hitches', about: 'Hitches detected so far in the run.' },
   Freecam: {

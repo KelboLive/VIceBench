@@ -75,6 +75,11 @@ function record(overrides: Partial<RunRecord> = {}): RunRecord {
       hitch_count: 0,
       hitch_total_extra_ms: 0,
       worst_hitch_ms: 0,
+      gpu: {
+        avg_util_percent: null, peak_util_percent: null, avg_power_watts: null, peak_power_watts: null,
+        avg_core_clock_mhz: null, peak_core_clock_mhz: null, avg_mem_clock_mhz: null, peak_mem_clock_mhz: null,
+        avg_temp_c: null, peak_temp_c: null,
+      },
     },
     ...overrides,
   };
@@ -91,6 +96,7 @@ function samples(n: number): Snapshot[] {
     ram_system_used_mb: 16000,
     vram_used_mb: 5800,
     vram_valid: true,
+    gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null },
   }));
 }
 

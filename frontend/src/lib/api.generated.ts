@@ -293,6 +293,27 @@ export interface FairnessItem {
   detail: string;
 }
 
+export interface GpuStatsSummary {
+  avg_util_percent: number | null;
+  peak_util_percent: number | null;
+  avg_power_watts: number | null;
+  peak_power_watts: number | null;
+  avg_core_clock_mhz: number | null;
+  peak_core_clock_mhz: number | null;
+  avg_mem_clock_mhz: number | null;
+  peak_mem_clock_mhz: number | null;
+  avg_temp_c: number | null;
+  peak_temp_c: number | null;
+}
+
+export interface GpuTelemetry {
+  util_percent: number | null;
+  power_watts: number | null;
+  core_clock_mhz: number | null;
+  mem_clock_mhz: number | null;
+  temp_c: number | null;
+}
+
 export interface HardwareInfo {
   cpu_name: string;
   logical_cores: number;
@@ -325,7 +346,7 @@ export interface HudTile {
   visible: boolean;
 }
 
-export type HudTileId = 'Fps' | 'Low1Pct' | 'Low01Pct' | 'Frame' | 'Cpu' | 'Vram' | 'Ram' | 'Hitches' | 'Freecam';
+export type HudTileId = 'Fps' | 'Low1Pct' | 'Low01Pct' | 'Frame' | 'Cpu' | 'Vram' | 'Gpu' | 'Ram' | 'Hitches' | 'Freecam';
 
 export interface KeroseneStatus {
   mods_dir: string | null;
@@ -576,6 +597,7 @@ export interface Snapshot {
   ram_system_used_mb: number;
   vram_used_mb: number;
   vram_valid: boolean;
+  gpu: GpuTelemetry;
 }
 
 export interface Stats {
@@ -600,6 +622,7 @@ export interface Stats {
   hitch_count: number;
   hitch_total_extra_ms: number;
   worst_hitch_ms: number;
+  gpu: GpuStatsSummary;
 }
 
 export interface StepFocus {

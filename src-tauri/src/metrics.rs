@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     dxgi_vram::VramMonitor,
+    gpu_telemetry::{GpuTelemetry, GpuTelemetryMonitor},
     presentmon::PresentMonSession,
     process_util::{ProcessWatch, SystemWatch},
     window_util,
@@ -41,6 +42,17 @@ fn try_open_vram(index: u32) -> Option<VramMonitor> {
     VramMonitor::open(index).ok()
 }
 
+/// Opens the NVIDIA GPU telemetry monitor (see [`crate::gpu_telemetry`]).
+/// `None` on any non-NVIDIA machine or NVML init failure — every tick's
+/// [`GpuTelemetry`] then reports all fields unavailable instead of failing
+/// the run. No test-only force-failure seam: unlike VRAM (`DXGI_ERROR_NOT_FOUND`
+/// on a bogus index, deterministic on any machine), there's no way to force
+/// an NVML failure without real hardware either way, so the degrade path here
+/// is exercised by `GpuTelemetryMonitor`'s own tests instead.
+fn try_open_default_gpu_telemetry() -> Option<GpuTelemetryMonitor> {
+    GpuTelemetryMonitor::open_default()
+}
+
 /// One row of everything the dashboard and the run record care about,
 /// taken at one instant. This is exactly what gets written to a run's
 /// `samples.csv`, so adding a field here is a (minor, additive) change to
@@ -65,6 +77,14 @@ pub struct Snapshot {
     /// parse with every sample valid.
     #[serde(default = "vram_valid_default")]
     pub vram_valid: bool,
+    /// NVIDIA-only GPU telemetry beyond VRAM (utilization/power/clocks/temp)
+    /// — see [`crate::gpu_telemetry`]. Every field is independently `None`
+    /// when unavailable (no NVIDIA GPU, no NVML, or that tick's query
+    /// failed), so this never needs its own `_valid` flag the way VRAM does.
+    /// `#[serde(default)]` so older `samples.csv` files (written before this
+    /// field existed) still parse, with every reading unavailable.
+    #[serde(default)]
+    pub gpu: GpuTelemetry,
 }
 
 /// Older `samples.csv` files predate `vram_valid`; they were written when VRAM
@@ -212,6 +232,12 @@ pub struct Monitor {
     process: ProcessWatch,
     system: SystemWatch,
     vram: Option<VramMonitor>,
+    /// NVIDIA-only GPU telemetry beyond VRAM — see [`crate::gpu_telemetry`].
+    /// Opened once alongside `vram` (best-effort; `None` on any non-NVIDIA
+    /// machine) and polled every tick. No `_unavailable` one-shot latch like
+    /// `vram`'s: every field already degrades to `None` on its own, so
+    /// there's no plausible-looking-zero failure mode to warn about.
+    gpu: Option<GpuTelemetryMonitor>,
     /// The live-stats marker of the layer in effect, so the caption
     /// parser knows which suffix to look for (see
     /// [`crate::LayerId::caption_marker`]).
@@ -265,6 +291,7 @@ impl Monitor {
             vram_poll_failed: false,
             presentmon_start_logged: false,
             vram,
+            gpu: try_open_default_gpu_telemetry(),
             frame_source: None,
             presentmon_exe: None,
             presentmon_command_template: default_presentmon_template(),
@@ -507,6 +534,10 @@ impl Monitor {
             }
             None => (0.0, false),
         };
+        // Every field degrades to `None` on its own (no monitor, or this
+        // tick's query failed), so there's no analogous `_valid` flag to
+        // track or log here — see `GpuTelemetry`'s doc comment.
+        let gpu = self.gpu.as_ref().map(|g| g.poll()).unwrap_or_default();
         let t_ms = self.start.elapsed().as_millis() as u64;
 
         let mut rows = Vec::new();
@@ -529,6 +560,7 @@ impl Monitor {
                         ram_system_used_mb: system_sample.ram_used_mb,
                         vram_used_mb: vram_mb,
                         vram_valid,
+                        gpu,
                     });
                 }
                 // The child may have died during this poll's read; latch the
@@ -557,6 +589,7 @@ impl Monitor {
                         ram_system_used_mb: system_sample.ram_used_mb,
                         vram_used_mb: vram_mb,
                         vram_valid,
+                        gpu,
                     });
                 }
             }
