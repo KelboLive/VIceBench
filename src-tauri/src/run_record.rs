@@ -2,7 +2,9 @@
 //! folder (`<output dir>/<timestamp>-<slug>/`) as:
 //!
 //! - `run.json`      — summary stats, settings snapshot, hardware, scene.
-//! - `samples.csv`   — every [`crate::metrics::Snapshot`] taken, in order.
+//! - `samples.csv`   — every [`crate::metrics::Snapshot`] taken, in order
+//!   (flattened through [`crate::metrics::SnapshotRow`], which spreads the
+//!   nested `gpu` telemetry into `gpu_*` columns).
 //! - `hitches.csv`   — every detected [`crate::metrics::Hitch`].
 //!
 //! `run.json` alone is enough to list and compare runs in History; the
@@ -23,7 +25,7 @@ use crate::{
     build_identity::BuildIdentity,
     gpu_telemetry::GpuTelemetry,
     hardware::HardwareInfo,
-    metrics::{FrameSourceKind, Hitch, Snapshot},
+    metrics::{FrameSourceKind, Hitch, Snapshot, SnapshotRow},
     store_util::{list_json, write_atomic},
 };
 
@@ -650,7 +652,11 @@ impl RunStore {
         let dir = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
-        write_atomic(&dir.join("samples.csv"), &csv_bytes(samples)?)?;
+        // Samples go through the flattened CSV row (the nested `gpu`
+        // telemetry can't be serialized inside a struct by the csv writer) —
+        // see [`crate::metrics::SnapshotRow`].
+        let rows: Vec<SnapshotRow> = samples.iter().map(Into::into).collect();
+        write_atomic(&dir.join("samples.csv"), &csv_bytes(&rows)?)?;
         write_atomic(&dir.join("hitches.csv"), &csv_bytes(hitches)?)?;
 
         write_atomic(
@@ -685,10 +691,11 @@ impl RunStore {
         let path = self.run_dir(id)?.join("samples.csv");
         let mut reader =
             csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
-        reader
+        let rows: Vec<SnapshotRow> = reader
             .deserialize()
             .collect::<Result<Vec<_>, _>>()
-            .context("parsing samples.csv")
+            .context("parsing samples.csv")?;
+        Ok(rows.into_iter().map(Snapshot::from).collect())
     }
 
     pub fn load_hitches(&self, id: &str) -> Result<Vec<Hitch>> {
@@ -1224,6 +1231,78 @@ mod tests {
         let dir2 = store.save(&record, &[], &[]).unwrap();
         assert_eq!(dir, dir2);
         assert!(run_json.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `samples.csv` round-trips through save/load: the nested `gpu`
+    /// telemetry flattens into `gpu_*` columns and comes back intact —
+    /// unavailable readings stay `None` (empty columns), never 0.
+    #[test]
+    fn samples_csv_round_trips_with_gpu_telemetry() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root = std::env::temp_dir().join(format!(
+            "vicebench-samples-roundtrip-{n}-{}",
+            std::process::id()
+        ));
+        let store = RunStore::new(root.clone());
+
+        let mut s = snapshot(0, 60.0, 16.6);
+        s.gpu = crate::gpu_telemetry::GpuTelemetry {
+            util_percent: Some(42.0),
+            power_watts: Some(43.5),
+            core_clock_mhz: Some(2640),
+            mem_clock_mhz: Some(10251),
+            temp_c: Some(44.0),
+        };
+        let record = sample_record();
+        let dir = store.save(&record, &[s], &[]).unwrap();
+
+        let csv_text = std::fs::read_to_string(dir.join("samples.csv")).unwrap();
+        assert!(
+            csv_text.contains("gpu_util_percent"),
+            "the gpu columns must be present: {csv_text}"
+        );
+
+        let back = store.load_samples(&record.id).unwrap();
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].gpu, s.gpu);
+        assert_eq!(back[0].t_ms, s.t_ms);
+        assert_eq!(back[0].fps, s.fps);
+        assert_eq!(back[0].vram_valid, s.vram_valid);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `samples.csv` written before the `gpu_*` columns existed (and before
+    /// `vram_valid`) must still parse: the flattened columns are additive,
+    /// and missing ones deserialize as unavailable readings / valid VRAM.
+    #[test]
+    fn samples_csv_without_newer_columns_still_parses() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-samples-old-{n}-{}", std::process::id()));
+        let store = RunStore::new(root.clone());
+        let record = sample_record();
+        let dir = store.run_dir(&record.id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        // The oldest format: no `vram_valid`, no `gpu_*` columns.
+        std::fs::write(
+            dir.join("samples.csv"),
+            "t_ms,fps,frame_ms,cpu_process_percent,cpu_system_percent,ram_process_mb,ram_system_used_mb,vram_used_mb\n0,60.0,16.6,0.0,0.0,0.0,0.0,0.0\n",
+        )
+        .unwrap();
+
+        let back = store.load_samples(&record.id).unwrap();
+        assert_eq!(back.len(), 1);
+        assert!(back[0].vram_valid, "pre-vram_valid files parse as valid");
+        assert_eq!(
+            back[0].gpu,
+            crate::gpu_telemetry::GpuTelemetry::default(),
+            "missing gpu columns parse as unavailable readings"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

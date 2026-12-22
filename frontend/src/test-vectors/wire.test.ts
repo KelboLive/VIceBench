@@ -602,6 +602,7 @@ const HUD_TILE_ID_TOKENS: readonly HudTileId[] = [
   'Frame',
   'Cpu',
   'Vram',
+  'Gpu',
   'Ram',
   'Hitches',
   'Freecam',

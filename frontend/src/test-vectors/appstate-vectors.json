@@ -59,6 +59,10 @@
                 "visible": true
               },
               {
+                "id": "Gpu",
+                "visible": true
+              },
+              {
                 "id": "Ram",
                 "visible": true
               },
@@ -256,6 +260,10 @@
                 "visible": true
               },
               {
+                "id": "Gpu",
+                "visible": true
+              },
+              {
                 "id": "Ram",
                 "visible": true
               },
@@ -350,7 +358,7 @@
               "tool_version": "vicebench 0.4.0"
             },
             "id": "2026-12-17_140512_mayhem",
-            "launch_summary": "series-s \u00b7 1920x1080 \u00b7 dlss default \u00b7 rt hardware",
+            "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
             "low_pct_history": [],
             "ran_with_creator_settings": false,
             "runner": "vodka",
@@ -809,6 +817,10 @@
               },
               {
                 "id": "Vram",
+                "visible": true
+              },
+              {
+                "id": "Gpu",
                 "visible": true
               },
               {
@@ -1293,6 +1305,10 @@
               "visible": true
             },
             {
+              "id": "Gpu",
+              "visible": true
+            },
+            {
               "id": "Ram",
               "visible": true
             },
@@ -1369,6 +1385,10 @@
               "visible": true
             },
             {
+              "id": "Gpu",
+              "visible": true
+            },
+            {
               "id": "Ram",
               "visible": true
             },
@@ -1410,6 +1430,10 @@
             },
             {
               "id": "Vram",
+              "visible": true
+            },
+            {
+              "id": "Gpu",
               "visible": true
             },
             {
@@ -1494,7 +1518,7 @@
             "tool_version": "vicebench 0.4.0"
           },
           "id": "2026-12-17_140512_mayhem",
-          "launch_summary": "series-s \u00b7 1920x1080 \u00b7 dlss default \u00b7 rt hardware",
+          "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
           "low_pct_history": [],
           "ran_with_creator_settings": false,
           "runner": "vodka",

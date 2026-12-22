@@ -54,9 +54,11 @@ fn try_open_default_gpu_telemetry() -> Option<GpuTelemetryMonitor> {
 }
 
 /// One row of everything the dashboard and the run record care about,
-/// taken at one instant. This is exactly what gets written to a run's
-/// `samples.csv`, so adding a field here is a (minor, additive) change to
-/// that file format too.
+/// taken at one instant. `samples.csv` writes it flattened through
+/// [`SnapshotRow`] (the csv writer needs one flat column per field and
+/// can't serialize a struct nested inside a struct), so adding a field
+/// here is a (minor, additive) change to that file format too — and has
+/// to be added to [`SnapshotRow`] as well.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub t_ms: u64,
@@ -91,6 +93,82 @@ pub struct Snapshot {
 /// monitoring was assumed healthy, so a missing column deserializes as valid.
 fn vram_valid_default() -> bool {
     true
+}
+
+/// One `samples.csv` row: [`Snapshot`] with the nested `gpu` telemetry
+/// flattened into `gpu_*` columns. The csv writer derives one column per
+/// field and can't serialize a struct nested inside a struct, so save/load
+/// convert through this row instead of writing [`Snapshot`] directly.
+/// Column names are additive: files written before the `gpu_*` columns
+/// existed still parse, with every reading unavailable — the same
+/// degrade-to-`None` contract [`Snapshot::gpu`]'s `#[serde(default)]`
+/// documents.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(crate) struct SnapshotRow {
+    pub t_ms: u64,
+    pub fps: f64,
+    pub frame_ms: f64,
+    pub cpu_process_percent: f32,
+    pub cpu_system_percent: f32,
+    pub ram_process_mb: f64,
+    pub ram_system_used_mb: f64,
+    pub vram_used_mb: f64,
+    #[serde(default = "vram_valid_default")]
+    pub vram_valid: bool,
+    #[serde(default)]
+    pub gpu_util_percent: Option<f32>,
+    #[serde(default)]
+    pub gpu_power_watts: Option<f32>,
+    #[serde(default)]
+    pub gpu_core_clock_mhz: Option<u32>,
+    #[serde(default)]
+    pub gpu_mem_clock_mhz: Option<u32>,
+    #[serde(default)]
+    pub gpu_temp_c: Option<f32>,
+}
+
+impl From<&Snapshot> for SnapshotRow {
+    fn from(s: &Snapshot) -> Self {
+        Self {
+            t_ms: s.t_ms,
+            fps: s.fps,
+            frame_ms: s.frame_ms,
+            cpu_process_percent: s.cpu_process_percent,
+            cpu_system_percent: s.cpu_system_percent,
+            ram_process_mb: s.ram_process_mb,
+            ram_system_used_mb: s.ram_system_used_mb,
+            vram_used_mb: s.vram_used_mb,
+            vram_valid: s.vram_valid,
+            gpu_util_percent: s.gpu.util_percent,
+            gpu_power_watts: s.gpu.power_watts,
+            gpu_core_clock_mhz: s.gpu.core_clock_mhz,
+            gpu_mem_clock_mhz: s.gpu.mem_clock_mhz,
+            gpu_temp_c: s.gpu.temp_c,
+        }
+    }
+}
+
+impl From<SnapshotRow> for Snapshot {
+    fn from(r: SnapshotRow) -> Self {
+        Self {
+            t_ms: r.t_ms,
+            fps: r.fps,
+            frame_ms: r.frame_ms,
+            cpu_process_percent: r.cpu_process_percent,
+            cpu_system_percent: r.cpu_system_percent,
+            ram_process_mb: r.ram_process_mb,
+            ram_system_used_mb: r.ram_system_used_mb,
+            vram_used_mb: r.vram_used_mb,
+            vram_valid: r.vram_valid,
+            gpu: GpuTelemetry {
+                util_percent: r.gpu_util_percent,
+                power_watts: r.gpu_power_watts,
+                core_clock_mhz: r.gpu_core_clock_mhz,
+                mem_clock_mhz: r.gpu_mem_clock_mhz,
+                temp_c: r.gpu_temp_c,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
