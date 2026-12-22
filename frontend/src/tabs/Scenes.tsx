@@ -520,6 +520,9 @@ export function Scenes() {
               onFly={() => {
                 void run(() => api.flyScene(scene.name));
               }}
+              onExport={() => {
+                void run(() => api.exportSceneDialog(scene.name));
+              }}
               onDelete={() => {
                 requestConfirm(`Delete scene "${scene.name}"? This cannot be undone.`, () =>
                   void run(() => api.deleteScene(i)),

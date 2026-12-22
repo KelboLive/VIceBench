@@ -1710,3 +1710,73 @@ pub async fn import_scene_dialog(app: AppHandle) -> Result<AppState, String> {
     };
     import_scene_inner(&state, std::path::Path::new(&path))
 }
+
+/// The act half of `export_scene_dialog` (resolve + act + notify), split out
+/// so the export path is testable without a Tauri runtime — the mirror of
+/// [`import_scene_inner`]. Resolves the scene by its stable name identity
+/// (same reasoning as `drive_scene_inner`/`fly_scene_inner`: the list may
+/// have re-sorted since the frontend's snapshot), then writes the scene's
+/// `Macro` — the SAME struct `Macro::save` serializes, full macro/waypoint/
+/// camera-waypoint data included, not just metadata — to the caller-picked
+/// path in exactly the format `import_scene_inner` reads back (round-tripped
+/// in `scene_export_import_round_trip_is_equivalent` below).
+pub(crate) fn export_scene_inner(
+    app: &SharedApp,
+    scene_name: &str,
+    path: &std::path::Path,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
+        let Some(scene) = a
+            .scenes
+            .iter()
+            .find(|(_, m)| m.name == scene_name)
+            .map(|(_, m)| m.clone())
+        else {
+            a.notify(
+                format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
+                MessageKind::Warn,
+            );
+            return;
+        };
+        let text = match serde_json::to_string_pretty(&scene) {
+            Ok(text) => text,
+            Err(e) => {
+                a.notify(
+                    format!("Couldn't export the scene: {e}"),
+                    MessageKind::Error,
+                );
+                return;
+            }
+        };
+        if let Err(e) = crate::store_util::write_atomic(path, text.as_bytes()) {
+            a.notify(
+                format!("Couldn't export the scene: {e:#}"),
+                MessageKind::Error,
+            );
+            return;
+        }
+        a.notify(
+            format!("Exported scene \"{scene_name}\"."),
+            MessageKind::Info,
+        );
+    })
+}
+
+/// The "Export" button next to a saved scene — the mirror of
+/// [`import_scene_dialog`]: picks a save-file path (pre-filled with the
+/// scene's own sanitized file name, same as `Macro::save` would use), then
+/// writes the scene there via [`export_scene_inner`].
+#[tauri::command]
+pub async fn export_scene_dialog(app: AppHandle, scene_name: String) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let default_name = format!(
+        "{}.vmacro.json",
+        crate::input_macro::sanitize_filename(&scene_name)
+    );
+    let picked = crate::commands::pick_save_file_named_inner(app, default_name).await?;
+    let Some(file) = picked else {
+        let guard = crate::commands::lock_app(&state);
+        return Ok(snapshot(&guard));
+    };
+    export_scene_inner(&state, &scene_name, std::path::Path::new(&file))
+}
