@@ -15,6 +15,8 @@ function run(overrides: Partial<RunStatus> = {}): RunStatus {
     scene_name: 'test',
     scene_starting_checkpoint: 'main',
     scene_requires_mods: [],
+    low_1pct_fps: 0,
+    low_0_1pct_fps: 0,
     elapsed_s: 0,
     target_s: 60,
     progress: 0,

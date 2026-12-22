@@ -249,6 +249,41 @@ function camWaypointHotkeyLabel(): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
+function undoCamWaypointHotkeyLabel(): string | null {
+  const raw = CONFIG.undo_cam_waypoint_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function camWaypointLegIncreaseHotkeyLabel(): string | null {
+  const raw = CONFIG.cam_waypoint_leg_increase_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function camWaypointLegDecreaseHotkeyLabel(): string | null {
+  const raw = CONFIG.cam_waypoint_leg_decrease_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function freecamOverlayDetailHotkeyLabel(): string | null {
+  const raw = CONFIG.freecam_overlay_detail_hotkey;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+// Mirrors the backend's `LEG_NUDGE_STEP_MS`/`MIN_LEG_MS`/`MAX_LEG_MS`
+// constants in `commands/scenes.rs` — read-only informational values the
+// frontend uses instead of hardcoding a second copy.
+const LEG_NUDGE_STEP_MS = 250;
+const MIN_LEG_MS = 500;
+const MAX_LEG_MS = 30_000;
+
 export function onboardingState(): OnboardingState | null {
   if (demo.onboardingDismissed) return null;
   const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
@@ -419,11 +454,18 @@ export function buildState(): AppState {
     attached: true,
     frame_source: 'PresentMon',
     frame_time_column_missing: false,
-    hotkey_label: 'F10',
+    hotkey_label: 'Insert',
     // Derived from CONFIG.hud_hotkey (null by default, mirroring the Rust
     // default) — see hudHotkeyLabel().
     hud_hotkey_label: hudHotkeyLabel(),
     cam_waypoint_hotkey_label: camWaypointHotkeyLabel(),
+    undo_cam_waypoint_hotkey_label: undoCamWaypointHotkeyLabel(),
+    cam_waypoint_leg_increase_hotkey_label: camWaypointLegIncreaseHotkeyLabel(),
+    cam_waypoint_leg_decrease_hotkey_label: camWaypointLegDecreaseHotkeyLabel(),
+    freecam_overlay_detail_hotkey_label: freecamOverlayDetailHotkeyLabel(),
+    leg_nudge_step_ms: LEG_NUDGE_STEP_MS,
+    min_leg_ms: MIN_LEG_MS,
+    max_leg_ms: MAX_LEG_MS,
     listener_error: null,
     playback_error: null,
     hud_enabled: demo.hudEnabled,

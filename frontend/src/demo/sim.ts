@@ -211,6 +211,8 @@ export function runStatusOf(s: Sim | null): RunStatus | null {
     scene_name: scene.name,
     scene_starting_checkpoint: scene.starting_checkpoint,
     scene_requires_mods: scene.requires_mods,
+    low_1pct_fps: 0,
+    low_0_1pct_fps: 0,
     elapsed_s: round2(elapsedS),
     target_s: CONFIG.benchmark_duration_s,
     progress: clamp(elapsedS / CONFIG.benchmark_duration_s, 0, 1),

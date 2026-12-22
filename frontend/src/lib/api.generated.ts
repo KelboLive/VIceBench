@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 84 #[tauri::command]s in
+ * Scraped from the 90 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -113,6 +113,11 @@ export interface AppConfig {
   recording_hotkey: string | null;
   hud_hotkey: string | null;
   cam_waypoint_hotkey: string | null;
+  undo_cam_waypoint_hotkey: string | null;
+  cam_waypoint_leg_increase_hotkey: string | null;
+  cam_waypoint_leg_decrease_hotkey: string | null;
+  freecam_overlay_detail_hotkey: string | null;
+  freecam_ease: number;
   output_dir: string;
   scenes_dir: string;
   reference_scenes_dir: string;
@@ -157,6 +162,13 @@ export interface AppState {
   hotkey_label: string | null;
   hud_hotkey_label: string | null;
   cam_waypoint_hotkey_label: string | null;
+  undo_cam_waypoint_hotkey_label: string | null;
+  cam_waypoint_leg_increase_hotkey_label: string | null;
+  cam_waypoint_leg_decrease_hotkey_label: string | null;
+  freecam_overlay_detail_hotkey_label: string | null;
+  leg_nudge_step_ms: number;
+  min_leg_ms: number;
+  max_leg_ms: number;
   listener_error: string | null;
   playback_error: string | null;
   hud_enabled: boolean;
@@ -313,7 +325,7 @@ export interface HudTile {
   visible: boolean;
 }
 
-export type HudTileId = 'Fps' | 'Frame' | 'Cpu' | 'Vram' | 'Ram' | 'Hitches';
+export type HudTileId = 'Fps' | 'Low1Pct' | 'Low01Pct' | 'Frame' | 'Cpu' | 'Vram' | 'Ram' | 'Hitches' | 'Freecam';
 
 export interface KeroseneStatus {
   mods_dir: string | null;
@@ -371,6 +383,7 @@ export interface PendingSummary {
   scene_state: SceneState | null;
   waypoint_count: number;
   cam_waypoint_count: number;
+  last_cam_waypoint_leg_ms: number | null;
 }
 
 export interface PluginRowStatus {
@@ -482,6 +495,8 @@ export interface RunStatus {
   progress: number;
   sample_count: number;
   hitch_count: number;
+  low_1pct_fps: number;
+  low_0_1pct_fps: number;
 }
 
 export interface RunTail {
@@ -673,7 +688,7 @@ export const api = {
   deleteScene: (index: number) => invoke<AppState>('delete_scene', { index }),
   renameScene: (oldName: string, newName: string) => invoke<AppState>('rename_scene', { oldName, newName }),
   selectTemplate: (index: number | null) => invoke<AppState>('select_template', { index }),
-  saveScene: (name: string, category: string, checkpoint: string, requires: string[]) => invoke<AppState>('save_scene', { name, category, checkpoint, requires }),
+  saveScene: (name: string, category: string, checkpoint: string, requires: string[], camEaseOverride: number | null) => invoke<AppState>('save_scene', { name, category, checkpoint, requires, camEaseOverride }),
   discardPending: () => invoke<AppState>('discard_pending'),
   startRecording: () => invoke<AppState>('start_recording'),
   stopRecording: () => invoke<AppState>('stop_recording'),
@@ -681,6 +696,12 @@ export const api = {
   generateRouteScene: (name: string, category: string, waypoints: Waypoint[]) => invoke<AppState>('generate_route_scene', { name, category, waypoints }),
   generateFreecamOrbit: (radius: number | null, height: number | null, pointCount: number | null) => invoke<AppState>('generate_freecam_orbit', { radius, height, pointCount }),
   addCamWaypoint: () => invoke<AppState>('add_cam_waypoint'),
+  undoCamWaypoint: () => invoke<AppState>('undo_cam_waypoint'),
+  removeCamWaypoint: (index: number) => invoke<AppState>('remove_cam_waypoint', { index }),
+  moveCamWaypointUp: (index: number) => invoke<AppState>('move_cam_waypoint_up', { index }),
+  moveCamWaypointDown: (index: number) => invoke<AppState>('move_cam_waypoint_down', { index }),
+  setCamWaypointLeg: (index: number, legMs: number) => invoke<AppState>('set_cam_waypoint_leg', { index, legMs }),
+  adjustLastCamWaypointLeg: (deltaMs: number) => invoke<AppState>('adjust_last_cam_waypoint_leg', { deltaMs }),
   previewPending: () => invoke<AppState>('preview_pending'),
   stopPreview: () => invoke<AppState>('stop_preview'),
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),

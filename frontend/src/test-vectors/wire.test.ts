@@ -434,6 +434,11 @@ const appConfigShape: AppConfig = {
   recording_hotkey: null,
   hud_hotkey: null,
   cam_waypoint_hotkey: null,
+  undo_cam_waypoint_hotkey: null,
+  cam_waypoint_leg_increase_hotkey: null,
+  cam_waypoint_leg_decrease_hotkey: null,
+  freecam_overlay_detail_hotkey: null,
+  freecam_ease: 0.18,
   output_dir: '',
   scenes_dir: '',
   reference_scenes_dir: '',
@@ -471,6 +476,8 @@ const runStatusShape: RunStatus = {
   scene_name: '',
   scene_starting_checkpoint: '',
   scene_requires_mods: [],
+  low_1pct_fps: 0,
+  low_0_1pct_fps: 0,
   elapsed_s: 0,
   target_s: 0,
   progress: 0,
@@ -489,6 +496,7 @@ const pendingSummaryShape: PendingSummary = {
   scene_state: sceneStateShape,
   waypoint_count: 0,
   cam_waypoint_count: 0,
+  last_cam_waypoint_leg_ms: null,
 };
 
 const toastShape: Toast = { text: '', kind: 'Info' };
@@ -534,6 +542,13 @@ const appStateShape: AppState = {
   hotkey_label: null,
   hud_hotkey_label: null,
   cam_waypoint_hotkey_label: null,
+  undo_cam_waypoint_hotkey_label: null,
+  cam_waypoint_leg_increase_hotkey_label: null,
+  cam_waypoint_leg_decrease_hotkey_label: null,
+  freecam_overlay_detail_hotkey_label: null,
+  leg_nudge_step_ms: 250,
+  min_leg_ms: 500,
+  max_leg_ms: 30_000,
   listener_error: null,
   playback_error: null,
   hud_enabled: false,
@@ -573,7 +588,17 @@ const CREATOR_PHASE_TOKENS: readonly CreatorRunPhase[] = ['WaitGameClose', 'Wait
 const WHEN_KIND_TOKENS = ['now', 'reset', 'start'] as const;
 const SETTING_PAGE_TOKENS = ['picture', 'untested'] as const;
 const HUD_CORNER_TOKENS: readonly HudCorner[] = ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'];
-const HUD_TILE_ID_TOKENS: readonly HudTileId[] = ['Fps', 'Frame', 'Cpu', 'Vram', 'Ram', 'Hitches'];
+const HUD_TILE_ID_TOKENS: readonly HudTileId[] = [
+  'Fps',
+  'Low1Pct',
+  'Low01Pct',
+  'Frame',
+  'Cpu',
+  'Vram',
+  'Ram',
+  'Hitches',
+  'Freecam',
+];
 
 describe('wire shapes — shared parity vectors (Rust mirror: app.rs)', () => {
   it('the vector file is not empty', () => {

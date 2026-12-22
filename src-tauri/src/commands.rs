@@ -143,6 +143,35 @@ pub struct AppState {
     /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
     /// didn't parse.
     pub cam_waypoint_hotkey_label: Option<String>,
+    /// The resolved undo-last-waypoint hotkey, if one is set — same rules as
+    /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
+    /// didn't parse.
+    pub undo_cam_waypoint_hotkey_label: Option<String>,
+    /// The resolved leg-increase hotkey, if one is set — same rules as
+    /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
+    /// didn't parse.
+    pub cam_waypoint_leg_increase_hotkey_label: Option<String>,
+    /// The resolved leg-decrease hotkey, if one is set — same rules as
+    /// [`Self::hotkey_label`]; `None` when the hotkey is off or its name
+    /// didn't parse.
+    pub cam_waypoint_leg_decrease_hotkey_label: Option<String>,
+    /// The resolved overlay-detail-toggle hotkey, if one is set — same
+    /// rules as [`Self::hotkey_label`]; `None` when the hotkey is off or
+    /// its name didn't parse. Only the HUD window acts on this one; the
+    /// main window exposes the label purely for the App Settings row.
+    pub freecam_overlay_detail_hotkey_label: Option<String>,
+    /// How much one press of a leg-nudge hotkey changes the last stop's leg
+    /// duration, in ms — see `commands::scenes::LEG_NUDGE_STEP_MS`. A plain
+    /// constant restated here so the frontend's hotkey listener doesn't
+    /// carry its own hardcoded copy that could drift from the backend's.
+    pub leg_nudge_step_ms: u64,
+    /// Bounds on an authored leg duration, in ms — see
+    /// `commands::scenes::MIN_LEG_MS`/`MAX_LEG_MS`. The backend clamps to
+    /// these regardless of what's sent; exposed so the editor's duration
+    /// field and the App Settings UI can show the valid range instead of
+    /// silently clamping behind the user's back.
+    pub min_leg_ms: u64,
+    pub max_leg_ms: u64,
     pub listener_error: Option<String>,
     /// The last playback's injection failure, if any — mirrors `listener_error`.
     pub playback_error: Option<String>,
@@ -639,6 +668,13 @@ fn snapshot(app: &App) -> AppState {
         hotkey_label: app.input.hotkey_label(),
         hud_hotkey_label: app.input.hud_hotkey_label(),
         cam_waypoint_hotkey_label: app.input.cam_waypoint_hotkey_label(),
+        undo_cam_waypoint_hotkey_label: app.input.undo_cam_waypoint_hotkey_label(),
+        cam_waypoint_leg_increase_hotkey_label: app.input.cam_waypoint_leg_increase_hotkey_label(),
+        cam_waypoint_leg_decrease_hotkey_label: app.input.cam_waypoint_leg_decrease_hotkey_label(),
+        freecam_overlay_detail_hotkey_label: app.input.freecam_overlay_detail_hotkey_label(),
+        leg_nudge_step_ms: crate::commands::scenes::LEG_NUDGE_STEP_MS,
+        min_leg_ms: crate::commands::scenes::MIN_LEG_MS,
+        max_leg_ms: crate::commands::scenes::MAX_LEG_MS,
         listener_error: app.input.listener_error(),
         playback_error: app.input.playback_error(),
         hud_enabled: app.hud_enabled,
@@ -762,10 +798,12 @@ fn pending_summary(m: &Macro) -> PendingSummary {
         scene_state: m.scene_state.clone(),
         waypoint_count: m.waypoints.len(),
         cam_waypoint_count: m.cam_waypoints.len(),
+        last_cam_waypoint_leg_ms: scenes::last_leg_ms(&m.cam_waypoints),
     }
 }
 
 fn run_status(run: &crate::app::ActiveRun) -> RunStatus {
+    let (low_1pct_fps, low_0_1pct_fps) = crate::run_record::live_fps_percentile_lows(&run.samples);
     RunStatus {
         scene_name: run.scene_name.clone(),
         scene_starting_checkpoint: run.scene_starting_checkpoint.clone(),
@@ -775,6 +813,8 @@ fn run_status(run: &crate::app::ActiveRun) -> RunStatus {
         progress: run.progress(),
         sample_count: run.samples.len(),
         hitch_count: run.hitches.len(),
+        low_1pct_fps,
+        low_0_1pct_fps,
     }
 }
 
@@ -829,7 +869,11 @@ fn snapshot_only(app: &SharedApp) -> Result<AppState, String> {
 /// frontend lays its content out at exactly this size and CSS-scales it by
 /// the configured factor, so the window has to match `base × scale`.
 const HUD_BASE_WIDTH: f64 = 232.0;
-const HUD_BASE_HEIGHT: f64 = 312.0;
+/// 346 (was 312) — grown to fit the two new live percentile-low rows
+/// (`Low1Pct`/`Low01Pct`) in the default tile grid without crowding the
+/// existing rows. Must stay in lockstep with the frontend's hand-mirrored
+/// copies: `HUD_BASE_HEIGHT` in hud.tsx and `.hud { height: }` in hud.css.
+const HUD_BASE_HEIGHT: f64 = 346.0;
 /// Gap between the overlay and the screen edge, in logical pixels.
 const HUD_MARGIN: f64 = 16.0;
 

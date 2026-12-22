@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -75,13 +76,45 @@ Vector3 g_freecamTargetPos{};
 Vector3 g_freecamTargetRot{};
 // Eased this fraction of the remaining distance per frame, not a fixed speed
 // -- stays smooth whether the next setpoint is near or far, and never
-// overshoots. Untuned guess; the one knob to adjust against how it actually
-// feels in game (lower = smoother but laggier, higher = snappier but closer
-// to visibly stepping between setpoints).
+// overshoots. This was originally a fixed, untuned guess; it's now runtime-
+// configurable (see g_freecamEaseAmount below) so vicebench can tune it from
+// App Settings or per saved scene without a plugin rebuild. The constant
+// remains as the fallback whenever a flythrough is started with no explicit
+// value -- keeps old behavior for anyone who never touches the new setting.
 constexpr float kFreecamEasePerFrame = 0.18f;
 
-float easeTowards(float current, float target) {
-    return current + (target - current) * kFreecamEasePerFrame;
+// The ease amount actually in effect for the current (or next) flythrough.
+// Set from `freecam_start`'s optional "ease" field; reset to the constant
+// default whenever that field is absent, so a flythrough started without it
+// behaves exactly as every flythrough always has. Clamped to a conservative
+// range on the way in (see freecam_start's handling below) -- 0 would freeze
+// the camera in place forever, and anything much above ~0.6 starts visibly
+// stepping between setpoints rather than easing.
+constexpr float kFreecamEaseMin = 0.02f;
+constexpr float kFreecamEaseMax = 0.6f;
+float g_freecamEaseAmount = kFreecamEasePerFrame;
+
+float easeTowards(float current, float target, float amount) {
+    return current + (target - current) * amount;
+}
+
+// Yaw (and any other heading in degrees) wraps at 360 -- naive subtraction
+// across the seam (e.g. current=350, target=10) gives a delta of -340 and
+// spins the camera the long way around instead of the short 20-degree turn.
+// Folds the raw delta into (-180, 180] first so easeTowards always eases
+// along the short arc, whichever side of 0/360 the two angles fall on.
+float shortestAngleDelta(float current, float target) {
+    float delta = std::fmod(target - current, 360.0f);
+    if (delta > 180.0f) {
+        delta -= 360.0f;
+    } else if (delta < -180.0f) {
+        delta += 360.0f;
+    }
+    return delta;
+}
+
+float easeTowardsAngle(float current, float target, float amount) {
+    return current + shortestAngleDelta(current, target) * amount;
 }
 
 // Shared by the ordinary `freecam_stop` command and the F10 failsafe below --
@@ -171,12 +204,18 @@ void tickFreecam() {
         stopFreecam(PLAYER::PLAYER_PED_ID());
         return;
     }
-    g_freecamPos.x = easeTowards(g_freecamPos.x, g_freecamTargetPos.x);
-    g_freecamPos.y = easeTowards(g_freecamPos.y, g_freecamTargetPos.y);
-    g_freecamPos.z = easeTowards(g_freecamPos.z, g_freecamTargetPos.z);
-    g_freecamRot.x = easeTowards(g_freecamRot.x, g_freecamTargetRot.x);
-    g_freecamRot.y = easeTowards(g_freecamRot.y, g_freecamTargetRot.y);
-    g_freecamRot.z = easeTowards(g_freecamRot.z, g_freecamTargetRot.z);
+    g_freecamPos.x = easeTowards(g_freecamPos.x, g_freecamTargetPos.x, g_freecamEaseAmount);
+    g_freecamPos.y = easeTowards(g_freecamPos.y, g_freecamTargetPos.y, g_freecamEaseAmount);
+    g_freecamPos.z = easeTowards(g_freecamPos.z, g_freecamTargetPos.z, g_freecamEaseAmount);
+    // Pitch (x) is always clamped well inside +/-90 by the capture side, so
+    // it never nears the 0/360 seam -- plain easeTowards is fine there. Yaw
+    // (z) is a full 0-360 heading and does cross that seam routinely, so it
+    // needs the shortest-arc version. Roll (y) is unused by this plugin
+    // (freecam never tilts the horizon -- see CamPose's own doc comment) but
+    // is still a heading in principle, so it gets the safe version too.
+    g_freecamRot.x = easeTowards(g_freecamRot.x, g_freecamTargetRot.x, g_freecamEaseAmount);
+    g_freecamRot.y = easeTowardsAngle(g_freecamRot.y, g_freecamTargetRot.y, g_freecamEaseAmount);
+    g_freecamRot.z = easeTowardsAngle(g_freecamRot.z, g_freecamTargetRot.z, g_freecamEaseAmount);
     // Both take one more arg here than this was first written against
     // (confirmed against natives.h): SET_CAM_COORD's trailing BOOL and
     // SET_CAM_ROT's trailing BOOL (after the existing rotation-order int)
@@ -468,6 +507,18 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         rot.x = readField(json, "pitch", pitchs) ? static_cast<float>(atof(pitchs.c_str())) : 0.0f;
         rot.z = readField(json, "yaw", yaws) ? static_cast<float>(atof(yaws.c_str())) : ENTITY::GET_ENTITY_HEADING(player);
         rot.y = 0.0f;  // roll -- freecam never rolls the horizon, keeps orientation simple to author and to fly
+
+        // Optional per-flythrough ease override (vicebench's global or
+        // per-scene setting) -- reset to the built-in default whenever this
+        // flythrough didn't send one, so a start with no "ease" field always
+        // behaves exactly like every flythrough before this existed.
+        std::string eases;
+        if (readField(json, "ease", eases)) {
+            const float parsed = static_cast<float>(atof(eases.c_str()));
+            g_freecamEaseAmount = std::clamp(parsed, kFreecamEaseMin, kFreecamEaseMax);
+        } else {
+            g_freecamEaseAmount = kFreecamEasePerFrame;
+        }
 
         // CREATE_CAMERA_WITH_PARAMS (confirmed against natives.h; the plugin
         // was first written against a 5-arg public reference under the name

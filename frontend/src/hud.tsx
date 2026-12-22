@@ -8,6 +8,7 @@ import type {
   GraphicsConfig,
   HudConfig,
   HudTileId,
+  PendingSummary,
   RecordingStatus,
   RunStatus,
   Snapshot,
@@ -21,7 +22,7 @@ import './hud.css'
  * hud.test.ts: these are a hand-mirrored copy of backend constants, so any
  * change here must be deliberate and reviewed on both sides. */
 export const HUD_BASE_WIDTH = 232
-export const HUD_BASE_HEIGHT = 312
+export const HUD_BASE_HEIGHT = 346
 
 /** Fallback appearance used until the first config lands (a fresh config or
  * a `hud-config` event). Mirrors `HudConfig::default()` in hud_config.rs —
@@ -33,6 +34,8 @@ export const DEFAULT_HUD: HudConfig = {
   show_graphics: true,
   tiles: [
     { id: 'Fps', visible: true },
+    { id: 'Low1Pct', visible: true },
+    { id: 'Low01Pct', visible: true },
     { id: 'Frame', visible: true },
     { id: 'Cpu', visible: true },
     { id: 'Vram', visible: true },
@@ -52,8 +55,16 @@ const GRAPH_VIEW_W = 200
 const GRAPH_VIEW_H = 56
 
 /** How each tile is rendered from the latest snapshot / run status. The
- * labels mirror the App-settings tile metadata (HUD_TILE_META). */
-export function tileRender(id: HudTileId, latest: Snapshot | null, run: RunStatus | null): {
+ * labels mirror the App-settings tile metadata (HUD_TILE_META). The Freecam
+ * tile is deliberately excluded — it's not a perf-snapshot reading, it has
+ * its own two-tier (compact/expanded) render path below (freecamTileContent),
+ * rendered outside the normal stat grid so it can show regardless of whether
+ * a benchmark run is active. */
+export function tileRender(
+  id: Exclude<HudTileId, 'Freecam'>,
+  latest: Snapshot | null,
+  run: RunStatus | null,
+): {
   label: string
   value: string
   tone?: 'good' | 'warn'
@@ -61,6 +72,13 @@ export function tileRender(id: HudTileId, latest: Snapshot | null, run: RunStatu
   switch (id) {
     case 'Fps':
       return { label: 'FPS', value: (latest?.fps ?? 0).toFixed(1) }
+    case 'Low1Pct':
+      // Run-scoped, not snapshot-scoped: recomputed live every telemetry
+      // tick from every sample the run has collected so far (see
+      // RunStatus.low_1pct_fps's doc comment on the Rust side).
+      return { label: '1% low', value: (run?.low_1pct_fps ?? 0).toFixed(1) }
+    case 'Low01Pct':
+      return { label: '0.1% low', value: (run?.low_0_1pct_fps ?? 0).toFixed(1) }
     case 'Frame':
       return { label: 'Frame', value: `${(latest?.frame_ms ?? 0).toFixed(1)} ms` }
     case 'Cpu':
@@ -214,6 +232,61 @@ export function graphicsPills(g: GraphicsConfig | null): GraphicsPills {
   return { upscaler, frameGen }
 }
 
+/** The 5 freecam-authoring hotkey labels the expanded Freecam tile legends —
+ * seeded once from AppState on mount, same as the rest of this file's
+ * one-shot seeding (hotkey labels rarely change mid-session). `null` means
+ * that hotkey is unset, and is skipped in the legend rather than shown as an
+ * empty binding. */
+export interface FreecamHotkeyLabels {
+  add: string | null
+  undo: string | null
+  legIncrease: string | null
+  legDecrease: string | null
+  detail: string | null
+}
+
+/** What the Freecam HUD tile shows, compact and (when expanded) in more
+ * detail. `compact: null` means the tile renders nothing at all — there's no
+ * freecam flythrough being authored, so it stays out of the way of an
+ * ordinary benchmarking session. Exported and pinned by hud.test.ts. */
+export interface FreecamTileContent {
+  compact: string | null
+  /** Extra lines shown only when the detail hotkey has expanded the tile;
+   * null when there's nothing to expand into (mirrors `compact === null`). */
+  expanded: string[] | null
+}
+
+/** Pure render logic for the Freecam tile — see FreecamTileContent. `ease` is
+ * always the app-wide default (`AppConfig.freecam_ease`): the HUD has no way
+ * to know a saved scene's own override before it's actually flying (and even
+ * then the backend doesn't surface it back out), so the expanded line says
+ * "(app default)" rather than implying a precision this doesn't have. */
+export function freecamTileContent(
+  pending: PendingSummary | null,
+  ease: number,
+  labels: FreecamHotkeyLabels,
+  detailExpanded: boolean,
+): FreecamTileContent {
+  if (pending === null || pending.cam_waypoint_count === 0) return { compact: null, expanded: null }
+
+  const count = pending.cam_waypoint_count
+  const compact =
+    count === 1
+      ? '1 stop · add another to set pacing'
+      : `${count} stops · last leg ${((pending.last_cam_waypoint_leg_ms ?? 0) / 1000).toFixed(1)}s`
+
+  if (!detailExpanded) return { compact, expanded: null }
+
+  const legend: string[] = []
+  if (labels.add !== null) legend.push(`${labels.add}: add stop`)
+  if (labels.undo !== null) legend.push(`${labels.undo}: undo`)
+  if (labels.legIncrease !== null) legend.push(`${labels.legIncrease}: longer leg`)
+  if (labels.legDecrease !== null) legend.push(`${labels.legDecrease}: shorter leg`)
+  if (labels.detail !== null) legend.push(`${labels.detail}: more/less`)
+
+  return { compact, expanded: [`Ease: ${ease.toFixed(2)} (app default)`, ...legend] }
+}
+
 function Hud() {
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null)
   // Seed for the attached flag before the first telemetry batch lands (the
@@ -228,12 +301,28 @@ function Hud() {
   // backwards = a fresh run) or when idle, so a new benchmark starts clean.
   const [frames, setFrames] = useState<number[]>([])
   const runKeyRef = useRef<{ scene: string; count: number } | null>(null)
+  // Flipped by the "freecam-overlay-detail-toggle" hotkey event — a pure
+  // display concern of this window alone, so unlike every other
+  // freecam-authoring hotkey it's not routed through a command/AppState at
+  // all (see telemetry.rs's doc comment on take_freecam_overlay_detail_toggle).
+  const [detailExpanded, setDetailExpanded] = useState(false)
+  // Seeded once on mount from AppState (see the getState().then below) —
+  // hotkey labels and the app-wide ease default rarely change mid-session.
+  const [freecamLabels, setFreecamLabels] = useState<FreecamHotkeyLabels>({
+    add: null,
+    undo: null,
+    legIncrease: null,
+    legDecrease: null,
+    detail: null,
+  })
+  const [freecamEase, setFreecamEase] = useState(0.18)
 
   useEffect(() => {
     let cancelled = false
     let unlisten: (() => void) | undefined
     let unlistenClose: (() => void) | undefined
     let unlistenHudConfig: (() => void) | undefined
+    let unlistenFreecamDetail: (() => void) | undefined
 
     listen<Telemetry>('telemetry', (event) => {
       const t = event.payload
@@ -285,6 +374,20 @@ function Hud() {
       console.error('ViceBench HUD: hud-config listen failed', err)
     })
 
+    // The Freecam tile's own detail toggle — flips local state directly,
+    // no command call, no AppState involved (see the doc comment above).
+    listen('freecam-overlay-detail-toggle', () => {
+      if (!cancelled) setDetailExpanded((d) => !d)
+    }).then((fn) => {
+      if (cancelled) {
+        fn()
+      } else {
+        unlistenFreecamDetail = fn
+      }
+    }).catch((err) => {
+      console.error('ViceBench HUD: freecam-overlay-detail-toggle listen failed', err)
+    })
+
     // Tell the backend when the window is dismissed through its own ✕ (the OS
     // title bar can't run a command otherwise), so `hud_enabled` never goes
     // stale. Fire-and-forget: the window is going away with this handler.
@@ -313,6 +416,14 @@ function Hud() {
         if (!cancelled) {
           setSeededAttached(next.attached)
           setHud(next.config.hud)
+          setFreecamEase(next.config.freecam_ease)
+          setFreecamLabels({
+            add: next.cam_waypoint_hotkey_label,
+            undo: next.undo_cam_waypoint_hotkey_label,
+            legIncrease: next.cam_waypoint_leg_increase_hotkey_label,
+            legDecrease: next.cam_waypoint_leg_decrease_hotkey_label,
+            detail: next.freecam_overlay_detail_hotkey_label,
+          })
         }
       })
       .catch(() => {})
@@ -322,6 +433,7 @@ function Hud() {
       if (unlisten) unlisten()
       if (unlistenClose) unlistenClose()
       if (unlistenHudConfig) unlistenHudConfig()
+      if (unlistenFreecamDetail) unlistenFreecamDetail()
     }
   }, [])
 
@@ -347,8 +459,17 @@ function Hud() {
   // FPS is the hero headline, not a grid row — the grid shows the remaining
   // tiles. The hero number itself honours the FPS tile's visibility toggle.
   const fpsVisible = visibleTiles.some((t) => t.id === 'Fps')
-  const gridTiles = visibleTiles.filter((t) => t.id !== 'Fps')
+  // Freecam isn't a perf-snapshot reading (see tileRender's doc comment) —
+  // pulled out of the grid the same way Fps is pulled out for the hero line,
+  // and rendered through its own two-tier compact/expanded path below.
+  const freecamVisible = visibleTiles.some((t) => t.id === 'Freecam')
+  const gridTiles = visibleTiles.filter(
+    (t): t is { id: Exclude<HudTileId, 'Freecam'>; visible: boolean } => t.id !== 'Fps' && t.id !== 'Freecam',
+  )
   const bars = frametimeBars(frames, GRAPH_VIEW_W, GRAPH_VIEW_H)
+  const freecam = freecamVisible
+    ? freecamTileContent(telemetry?.pending ?? null, freecamEase, freecamLabels, detailExpanded)
+    : { compact: null, expanded: null }
 
   return (
     <div
@@ -438,17 +559,18 @@ function Hud() {
           </div>
 
           <div className="hud-grid">
-            {gridTiles.flatMap((tile) => {
+            {gridTiles.map((tile) => {
               const t = tileRender(tile.id, latest, run)
-              return [
-                <span key={`${tile.id}-label`} className="hud-label">{t.label}</span>,
-                <span
-                  key={`${tile.id}-value`}
-                  className={`hud-value ${t.tone === 'good' ? 'hud-good' : t.tone === 'warn' ? 'hud-warn' : ''}`}
-                >
-                  {t.value}
-                </span>,
-              ]
+              return (
+                <div key={tile.id} className="hud-row">
+                  <span className="hud-label">{t.label}</span>
+                  <span
+                    className={`hud-value ${t.tone === 'good' ? 'hud-good' : t.tone === 'warn' ? 'hud-warn' : ''}`}
+                  >
+                    {t.value}
+                  </span>
+                </div>
+              )
             })}
           </div>
 
@@ -460,6 +582,33 @@ function Hud() {
               {Math.round(run.elapsed_s)}s / {Math.round(run.target_s)}s
             </span>
           </div>
+        </div>
+      )}
+
+      {/* Freecam-authoring status — rendered regardless of whether a
+          benchmark run is active, since authoring (walking around adding
+          waypoints) happens while idle. Renders nothing at all when no
+          freecam flythrough is pending (see freecamTileContent). */}
+      {freecam.compact !== null && (
+        <div className="hud-freecam">
+          <h4 className="hud-freecam-title">
+            {/* Simplified camera glyph — inline SVG, same fill="currentColor"
+                convention the graphics pills above already use (gfx-ico), so
+                this standalone overlay window never needs an icon-font
+                dependency. */}
+            <svg className="hud-freecam-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M9 4L7.5 6H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2.5L15 4H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />
+            </svg>
+            Freecam
+          </h4>
+          <span className="hud-freecam-compact">{freecam.compact}</span>
+          {freecam.expanded !== null && (
+            <div className="hud-freecam-expanded">
+              {freecam.expanded.map((line, i) => (
+                <span key={i} className="hud-freecam-line">{line}</span>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -11,6 +11,8 @@
         "auto_apply": null,
         "build_label": "",
         "cam_waypoint_hotkey_label": null,
+        "cam_waypoint_leg_decrease_hotkey_label": null,
+        "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
@@ -18,8 +20,12 @@
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
-          "cam_waypoint_hotkey": null,
+          "cam_waypoint_hotkey": "Home",
+          "cam_waypoint_leg_decrease_hotkey": "PageDown",
+          "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "freecam_ease": 0.18000000715255737,
+          "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
           "hud": {
@@ -30,6 +36,14 @@
             "tiles": [
               {
                 "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Low1Pct",
+                "visible": true
+              },
+              {
+                "id": "Low01Pct",
                 "visible": true
               },
               {
@@ -51,6 +65,10 @@
               {
                 "id": "Hitches",
                 "visible": true
+              },
+              {
+                "id": "Freecam",
+                "visible": true
               }
             ]
           },
@@ -64,13 +82,14 @@
           "pre_roll_s": 3.0,
           "presentmon_exe": null,
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
-          "recording_hotkey": "F10",
+          "recording_hotkey": "Insert",
           "reference_scenes_dir": "reference-scenes",
           "route_pack_dir": "route-pack",
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
           "target_exe": "game_scarlett_master.exe",
+          "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
         },
@@ -79,6 +98,7 @@
         "driver_label": "",
         "frame_source": null,
         "frame_time_column_missing": false,
+        "freecam_overlay_detail_hotkey_label": null,
         "hardware": {
           "cpu_name": "AMD Ryzen 7 5800X3D",
           "gpu_name": "NVIDIA GeForce RTX 3080",
@@ -93,11 +113,14 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
+        "leg_nudge_step_ms": 250,
         "listener_error": null,
+        "max_leg_ms": 30000,
         "message": {
           "kind": "Info",
           "text": "Settings saved."
         },
+        "min_leg_ms": 500,
         "onboarding": null,
         "pending": null,
         "playback_error": null,
@@ -169,6 +192,7 @@
             "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
           }
         ],
+        "undo_cam_waypoint_hotkey_label": null,
         "watches": [],
         "watches_unreadable": 0
       },
@@ -184,6 +208,8 @@
         "auto_apply": null,
         "build_label": "v0.4.0 release (v0.4.0-214-g9f2c1a7)",
         "cam_waypoint_hotkey_label": null,
+        "cam_waypoint_leg_decrease_hotkey_label": null,
+        "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
@@ -191,8 +217,12 @@
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
-          "cam_waypoint_hotkey": null,
+          "cam_waypoint_hotkey": "Home",
+          "cam_waypoint_leg_decrease_hotkey": "PageDown",
+          "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "freecam_ease": 0.18000000715255737,
+          "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
           "hud": {
@@ -203,6 +233,14 @@
             "tiles": [
               {
                 "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Low1Pct",
+                "visible": true
+              },
+              {
+                "id": "Low01Pct",
                 "visible": true
               },
               {
@@ -224,6 +262,10 @@
               {
                 "id": "Hitches",
                 "visible": true
+              },
+              {
+                "id": "Freecam",
+                "visible": true
               }
             ]
           },
@@ -237,13 +279,14 @@
           "pre_roll_s": 3.0,
           "presentmon_exe": null,
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
-          "recording_hotkey": "F10",
+          "recording_hotkey": "Insert",
           "reference_scenes_dir": "reference-scenes",
           "route_pack_dir": "route-pack",
           "runner": "vodka",
           "scenes_dir": "scenes",
           "settings_ini_override": null,
           "target_exe": "game_scarlett_master.exe",
+          "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
         },
@@ -252,6 +295,7 @@
         "driver_label": "GeForce 581.29",
         "frame_source": "PresentMon",
         "frame_time_column_missing": false,
+        "freecam_overlay_detail_hotkey_label": null,
         "hardware": {
           "cpu_name": "AMD Ryzen 7 5800X3D",
           "gpu_name": "NVIDIA GeForce RTX 3080",
@@ -349,11 +393,14 @@
         "hotkey_label": "F10",
         "hud_enabled": true,
         "hud_hotkey_label": null,
+        "leg_nudge_step_ms": 250,
         "listener_error": null,
+        "max_leg_ms": 30000,
         "message": {
           "kind": "Warn",
           "text": "Benchmark running."
         },
+        "min_leg_ms": 500,
         "onboarding": {
           "next_tab": "dashboard",
           "steps": [
@@ -393,6 +440,8 @@
         "run": {
           "elapsed_s": 60.0,
           "hitch_count": 2,
+          "low_0_1pct_fps": 39.6,
+          "low_1pct_fps": 48.2,
           "progress": 0.5,
           "sample_count": 3600,
           "scene_name": "Mayhem",
@@ -601,6 +650,7 @@
             "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
           }
         ],
+        "undo_cam_waypoint_hotkey_label": null,
         "watches": [],
         "watches_unreadable": 0
       },
@@ -694,6 +744,8 @@
         "auto_apply": null,
         "build_label": "",
         "cam_waypoint_hotkey_label": null,
+        "cam_waypoint_leg_decrease_hotkey_label": null,
+        "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
@@ -701,8 +753,12 @@
           "auto_confirm_checkpoint": false,
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
-          "cam_waypoint_hotkey": null,
+          "cam_waypoint_hotkey": "Home",
+          "cam_waypoint_leg_decrease_hotkey": "PageDown",
+          "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "freecam_ease": 0.18000000715255737,
+          "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
           "hud": {
@@ -713,6 +769,14 @@
             "tiles": [
               {
                 "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Low1Pct",
+                "visible": true
+              },
+              {
+                "id": "Low01Pct",
                 "visible": true
               },
               {
@@ -734,6 +798,10 @@
               {
                 "id": "Hitches",
                 "visible": true
+              },
+              {
+                "id": "Freecam",
+                "visible": true
               }
             ]
           },
@@ -747,13 +815,14 @@
           "pre_roll_s": 3.0,
           "presentmon_exe": null,
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
-          "recording_hotkey": "F10",
+          "recording_hotkey": "Insert",
           "reference_scenes_dir": "reference-scenes",
           "route_pack_dir": "route-pack",
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
           "target_exe": "game_scarlett_master.exe",
+          "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
         },
@@ -778,6 +847,7 @@
         "driver_label": "",
         "frame_source": "WindowCaption",
         "frame_time_column_missing": false,
+        "freecam_overlay_detail_hotkey_label": null,
         "hardware": {
           "cpu_name": "AMD Ryzen 7 5800X3D",
           "gpu_name": "NVIDIA GeForce RTX 3080",
@@ -792,11 +862,14 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
+        "leg_nudge_step_ms": 250,
         "listener_error": null,
+        "max_leg_ms": 30000,
         "message": {
           "kind": "Error",
           "text": "Suite scene failed to start."
         },
+        "min_leg_ms": 500,
         "onboarding": null,
         "pending": null,
         "playback_error": null,
@@ -811,6 +884,8 @@
         "run": {
           "elapsed_s": 30.0,
           "hitch_count": 0,
+          "low_0_1pct_fps": 47.5,
+          "low_1pct_fps": 55.0,
           "progress": 0.25,
           "sample_count": 1800,
           "scene_name": "Fast Highway Driving",
@@ -1008,6 +1083,7 @@
             "targets": "Simultaneous combat AI, physics (explosions/ragdolls), and particle/lighting load."
           }
         ],
+        "undo_cam_waypoint_hotkey_label": null,
         "watches": [
           {
             "baseline_run_id": "2026-12-17_140512_mayhem",
@@ -1103,6 +1179,7 @@
           "category": "Mayhem (CPU-heavy, riot+explosives)",
           "duration_s": 12.5,
           "event_count": 37,
+          "last_cam_waypoint_leg_ms": null,
           "requires_mods": [],
           "scene_state": {
             "clear_wanted_level": true,
@@ -1155,6 +1232,14 @@
               "visible": true
             },
             {
+              "id": "Low1Pct",
+              "visible": true
+            },
+            {
+              "id": "Low01Pct",
+              "visible": true
+            },
+            {
               "id": "Frame",
               "visible": true
             },
@@ -1172,6 +1257,10 @@
             },
             {
               "id": "Hitches",
+              "visible": true
+            },
+            {
+              "id": "Freecam",
               "visible": true
             }
           ]
@@ -1219,6 +1308,14 @@
               "visible": true
             },
             {
+              "id": "Low1Pct",
+              "visible": true
+            },
+            {
+              "id": "Low01Pct",
+              "visible": true
+            },
+            {
               "id": "Frame",
               "visible": true
             },
@@ -1236,6 +1333,10 @@
             },
             {
               "id": "Hitches",
+              "visible": true
+            },
+            {
+              "id": "Freecam",
               "visible": true
             }
           ]
@@ -1251,6 +1352,14 @@
               "visible": true
             },
             {
+              "id": "Low1Pct",
+              "visible": true
+            },
+            {
+              "id": "Low01Pct",
+              "visible": true
+            },
+            {
               "id": "Frame",
               "visible": true
             },
@@ -1268,6 +1377,10 @@
             },
             {
               "id": "Hitches",
+              "visible": true
+            },
+            {
+              "id": "Freecam",
               "visible": true
             }
           ]

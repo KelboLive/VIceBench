@@ -60,7 +60,7 @@ between runs is the game build or settings.
 
 1. Launch your layer and get to wherever the scene should start.
 2. On the **Scenes** tab, click **Start recording** (or use the recording
-   hotkey — `F10` by default, editable in App settings), then drive or walk
+   hotkey — `Insert` by default, editable in App settings), then drive or walk
    the route you want benchmarked.
 3. Click **Stop**, give it a name, and save. **Preview** replays the take
    once into the game before you commit to saving it.

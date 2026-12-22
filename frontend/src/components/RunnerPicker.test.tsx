@@ -158,6 +158,8 @@ describe('RunnerPicker mid-run guard', () => {
           scene_name: 'Downtown',
           scene_starting_checkpoint: '',
           scene_requires_mods: [],
+          low_1pct_fps: 0,
+          low_0_1pct_fps: 0,
           elapsed_s: 5,
           target_s: 30,
           progress: 0.16,

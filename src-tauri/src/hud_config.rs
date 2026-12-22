@@ -20,23 +20,39 @@ pub enum HudCorner {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HudTileId {
     Fps,
+    /// The slowest 1% of frames so far this run, averaged — recomputed live
+    /// every telemetry tick (see [`crate::telemetry::RunStatus::low_1pct_fps`]),
+    /// not just shown once the run ends.
+    Low1Pct,
+    /// The slowest 0.1% of frames so far this run — see [`Self::Low1Pct`];
+    /// same live treatment, a harsher cut.
+    Low01Pct,
     Frame,
     Cpu,
     Vram,
     Ram,
     Hitches,
+    /// Live freecam-authoring status (waypoint count, last leg duration) —
+    /// see [`crate::input_macro::FreecamStatus`]. Unlike the perf tiles
+    /// above, this one renders nothing while no freecam flythrough is
+    /// pending, so it's safe to leave visible by default without cluttering
+    /// every ordinary benchmarking session.
+    Freecam,
 }
 
 impl HudTileId {
     /// All tile ids in default order — the arrangement a fresh config gets,
     /// and the order missing tiles are appended in during `sanitize`.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Fps,
+        Self::Low1Pct,
+        Self::Low01Pct,
         Self::Frame,
         Self::Cpu,
         Self::Vram,
         Self::Ram,
         Self::Hitches,
+        Self::Freecam,
     ];
 }
 

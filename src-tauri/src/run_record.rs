@@ -26,6 +26,37 @@ use crate::{
     store_util::{list_json, write_atomic},
 };
 
+/// The slowest `fraction` of a sorted sample list, averaged — the standard
+/// "1% low" / "0.1% low" a player actually feels. `sorted` must already be
+/// ascending; shared by [`Stats::compute`] (end-of-run, over every sample)
+/// and [`live_fps_percentile_lows`] (live, over an in-progress run's samples
+/// so far).
+fn percentile_low_of_sorted(sorted: &[f64], fraction: f64) -> f64 {
+    let count = ((sorted.len() as f64 * fraction).ceil() as usize).max(1);
+    sorted[..count].iter().sum::<f64>() / count as f64
+}
+
+/// The live 1% low / 0.1% low FPS over whatever an in-progress run has
+/// sampled so far — re-sorted every call rather than tracked incrementally,
+/// which is cheap at the telemetry pump's ~10 Hz cadence even for a
+/// multi-minute run (a few thousand f64s). `(0.0, 0.0)` for no samples yet,
+/// matching [`Stats::compute`]'s empty-run convention. Pub(crate): read by
+/// `telemetry.rs` each tick to populate `RunStatus.low_1pct_fps`/
+/// `low_0_1pct_fps`, the same figures [`Stats::compute`] reports once the
+/// run ends — so the HUD's live reading and the saved report's final
+/// reading are always computed by the identical formula.
+pub(crate) fn live_fps_percentile_lows(samples: &[Snapshot]) -> (f64, f64) {
+    if samples.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mut fps_sorted: Vec<f64> = samples.iter().map(|s| s.fps).collect();
+    fps_sorted.sort_by(f64::total_cmp);
+    (
+        percentile_low_of_sorted(&fps_sorted, 0.01),
+        percentile_low_of_sorted(&fps_sorted, 0.001),
+    )
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Stats {
     pub sample_count: usize,
@@ -202,12 +233,8 @@ impl Stats {
         let mut frame_ms_sorted: Vec<f64> = samples.iter().map(|s| s.frame_ms).collect();
         frame_ms_sorted.sort_by(f64::total_cmp);
 
-        let percentile_low = |sorted: &[f64], fraction: f64| {
-            // The slowest `fraction` of frames, averaged — the standard
-            // "1% low" / "0.1% low" a player actually feels.
-            let count = ((sorted.len() as f64 * fraction).ceil() as usize).max(1);
-            sorted[..count].iter().sum::<f64>() / count as f64
-        };
+        let percentile_low =
+            |sorted: &[f64], fraction: f64| percentile_low_of_sorted(sorted, fraction);
         let percentile = |sorted: &[f64], fraction: f64| {
             sorted[((sorted.len() - 1) as f64 * fraction).round() as usize]
         };

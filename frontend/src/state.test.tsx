@@ -16,7 +16,7 @@ import { StoreProvider, useLive, useStore } from './state';
 import { makeAppState, makeRunStatus, makeTelemetry } from './test-fixtures';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
-  apiMock: { getState: vi.fn(), toggleHud: vi.fn() },
+  apiMock: { getState: vi.fn(), toggleHud: vi.fn(), undoCamWaypoint: vi.fn(), adjustLastCamWaypointLeg: vi.fn() },
   listenMock: vi.fn(),
 }));
 
@@ -115,6 +115,10 @@ beforeEach(() => {
   apiMock.getState.mockResolvedValue(makeAppState());
   apiMock.toggleHud.mockReset();
   apiMock.toggleHud.mockResolvedValue(makeAppState());
+  apiMock.undoCamWaypoint.mockReset();
+  apiMock.undoCamWaypoint.mockResolvedValue(makeAppState());
+  apiMock.adjustLastCamWaypointLeg.mockReset();
+  apiMock.adjustLastCamWaypointLeg.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -447,6 +451,76 @@ describe('StoreProvider hud-toggle hotkey', () => {
       listenerFor('hud-toggle')();
     });
     expect(screen.getByTestId('toast')).toHaveTextContent('Could not toggle the HUD overlay.');
+    errorSpy.mockRestore();
+  });
+});
+
+describe('StoreProvider undo-cam-waypoint hotkey', () => {
+  it('runs the undo_cam_waypoint command when the backend emits undo-cam-waypoint-hotkey', async () => {
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('undo-cam-waypoint-hotkey')();
+    });
+    expect(apiMock.undoCamWaypoint).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces a toast when the undo command fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.undoCamWaypoint.mockRejectedValue(new Error('no window'));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('undo-cam-waypoint-hotkey')();
+    });
+    expect(screen.getByTestId('toast')).toHaveTextContent('Could not undo the last camera waypoint.');
+    errorSpy.mockRestore();
+  });
+});
+
+describe('StoreProvider cam-waypoint-leg-increase hotkey', () => {
+  it('nudges the last leg longer by the state-provided step', async () => {
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('cam-waypoint-leg-increase-hotkey')();
+    });
+    // makeAppState()'s leg_nudge_step_ms fixture value is 250.
+    expect(apiMock.adjustLastCamWaypointLeg).toHaveBeenCalledWith(250);
+  });
+
+  it('surfaces a toast when the command fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.adjustLastCamWaypointLeg.mockRejectedValue(new Error('no pending scene'));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('cam-waypoint-leg-increase-hotkey')();
+    });
+    expect(screen.getByTestId('toast')).toHaveTextContent('Could not lengthen the last leg.');
+    errorSpy.mockRestore();
+  });
+});
+
+describe('StoreProvider cam-waypoint-leg-decrease hotkey', () => {
+  it('nudges the last leg shorter by the state-provided step', async () => {
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('cam-waypoint-leg-decrease-hotkey')();
+    });
+    expect(apiMock.adjustLastCamWaypointLeg).toHaveBeenCalledWith(-250);
+  });
+
+  it('surfaces a toast when the command fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.adjustLastCamWaypointLeg.mockRejectedValue(new Error('no pending scene'));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('cam-waypoint-leg-decrease-hotkey')();
+    });
+    expect(screen.getByTestId('toast')).toHaveTextContent('Could not shorten the last leg.');
     errorSpy.mockRestore();
   });
 });

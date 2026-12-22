@@ -60,6 +60,13 @@ import {
   takePendingFinishedRunId,
 } from './state';
 
+// Mirrors the backend's own constants in `commands/scenes.rs` — demo mode
+// only tracks a camera-waypoint count, not a real per-leg list, so these
+// drive the single "last leg" value the demo keeps instead.
+const DEFAULT_CAM_WAYPOINT_LEG_MS = 3_000;
+const MIN_LEG_MS = 500;
+const MAX_LEG_MS = 30_000;
+
 let pumpTimer: number | null = null;
 let firstBatchTimer: number | null = null;
 let firstBatchDone = false;
@@ -417,6 +424,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // An ordinary recording is never a freecam flythrough either — that
         // path goes through start_freecam_scene/add_cam_waypoint instead.
         cam_waypoint_count: 0,
+        last_cam_waypoint_leg_ms: null,
       };
       // `apply_selected_template` stamps the selected template's name onto
       // the pending card's name field (and its category/requires).
@@ -444,6 +452,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           scene_state: null,
           waypoint_count: 0,
           cam_waypoint_count: 0,
+          last_cam_waypoint_leg_ms: null,
         };
         notify('Freecam flythrough started — walk or drive to a spot and add a camera waypoint.', 'Info');
       }
@@ -453,9 +462,80 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         notify('Start a freecam flythrough before adding a camera waypoint.', 'Warn');
       } else {
         demo.pending.cam_waypoint_count += 1;
+        // The first stop has no travel time of its own; every stop after it
+        // starts out on the default even spacing, same as the real backend's
+        // `renumber_cam_waypoints`.
+        demo.pending.last_cam_waypoint_leg_ms =
+          demo.pending.cam_waypoint_count > 1 ? DEFAULT_CAM_WAYPOINT_LEG_MS : null;
         notify(`Camera waypoint ${demo.pending.cam_waypoint_count} added.`, 'Info');
       }
       return buildState();
+    case 'remove_cam_waypoint': {
+      // Demo mode only tracks a count, not an ordered list, so there's no
+      // real "which index" to remove — any in-range index removal always
+      // lowers the count by exactly one, which is all a count can show.
+      const index = typeof args.index === 'number' ? args.index : -1;
+      if (demo.pending !== null && index >= 0 && index < demo.pending.cam_waypoint_count) {
+        demo.pending.cam_waypoint_count -= 1;
+        demo.pending.last_cam_waypoint_leg_ms =
+          demo.pending.cam_waypoint_count > 1 ? DEFAULT_CAM_WAYPOINT_LEG_MS : null;
+        notify(`Camera waypoint removed — ${demo.pending.cam_waypoint_count} left.`, 'Info');
+      }
+      return buildState();
+    }
+    case 'move_cam_waypoint_up':
+    case 'move_cam_waypoint_down':
+      // Reordering needs an ordered list demo mode doesn't keep (just a
+      // count) — a real no-op here, not a simulated one, same as the real
+      // backend's own out-of-range no-op.
+      return buildState();
+    case 'undo_cam_waypoint':
+      // Same count-only reasoning as add/remove above: undo always targets
+      // "the last one", which a bare count can represent exactly (unlike
+      // reordering), so this is a faithful simulation, not a stub.
+      if (demo.pending !== null && demo.pending.cam_waypoint_count > 0) {
+        demo.pending.cam_waypoint_count -= 1;
+        demo.pending.last_cam_waypoint_leg_ms =
+          demo.pending.cam_waypoint_count > 1 ? DEFAULT_CAM_WAYPOINT_LEG_MS : null;
+        notify(`Camera waypoint removed — ${demo.pending.cam_waypoint_count} left.`, 'Info');
+      }
+      return buildState();
+    case 'set_cam_waypoint_leg': {
+      // Demo mode only tracks a count, not an ordered list, so (like
+      // move_cam_waypoint_up/down above) only the LAST stop's own leg is a
+      // real, settable value here — same limitation the real backend's
+      // `AppState`/`PendingSummary` have (they only ever surface the last
+      // stop's leg, never a full per-row array).
+      const index = typeof args.index === 'number' ? args.index : -1;
+      const legMs = typeof args.legMs === 'number' ? args.legMs : NaN;
+      if (demo.pending === null) {
+        notify('No freecam flythrough is being authored.', 'Warn');
+      } else if (index === 0) {
+        notify("The first stop has no travel time of its own — it's where the camera starts.", 'Warn');
+      } else if (index === demo.pending.cam_waypoint_count - 1 && Number.isFinite(legMs)) {
+        const clamped = clamp(legMs, MIN_LEG_MS, MAX_LEG_MS);
+        demo.pending.last_cam_waypoint_leg_ms = clamped;
+        notify(`Stop ${index + 1}: ${(clamped / 1000).toFixed(1)}s to reach it.`, 'Info');
+      }
+      return buildState();
+    }
+    case 'adjust_last_cam_waypoint_leg': {
+      const deltaMs = typeof args.deltaMs === 'number' ? args.deltaMs : 0;
+      if (demo.pending === null) {
+        notify('No freecam flythrough is being authored.', 'Warn');
+      } else if (demo.pending.cam_waypoint_count <= 1) {
+        notify(
+          'Add a second waypoint before adjusting travel time — the first stop has no travel time of its own.',
+          'Warn',
+        );
+      } else {
+        const current = demo.pending.last_cam_waypoint_leg_ms ?? DEFAULT_CAM_WAYPOINT_LEG_MS;
+        const clamped = clamp(current + deltaMs, MIN_LEG_MS, MAX_LEG_MS);
+        demo.pending.last_cam_waypoint_leg_ms = clamped;
+        notify(`Last leg: ${(clamped / 1000).toFixed(1)}s`, 'Info');
+      }
+      return buildState();
+    }
     case 'generate_route_scene': {
       // "Generate, don't drive": the whole waypoint list arrives in one call
       // (from a script or an agent, not the recorder or the freecam capture
@@ -481,6 +561,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         scene_state: null,
         waypoint_count: waypoints.length,
         cam_waypoint_count: 0,
+        last_cam_waypoint_leg_ms: null,
       };
       notify(`Route generated — ${waypoints.length} waypoints. Name and save it here.`, 'Info');
       return buildState();
@@ -504,6 +585,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         scene_state: null,
         waypoint_count: 0,
         cam_waypoint_count: pointCount,
+        // The orbit generator lays its points out with the same default
+        // even spacing `add_cam_waypoint` uses, same as the real backend.
+        last_cam_waypoint_leg_ms: pointCount > 1 ? DEFAULT_CAM_WAYPOINT_LEG_MS : null,
       };
       notify(`Freecam orbit generated — ${pointCount} waypoints. Name and save it here.`, 'Info');
       return buildState();

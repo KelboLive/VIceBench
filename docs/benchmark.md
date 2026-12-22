@@ -150,7 +150,7 @@ how hard the camera and traffic AI work) is the same every time.
 
 A few things exist specifically to cut down on recording mistakes:
 
-- **A global hotkey** (App settings — "Recording hotkey", default `F10`)
+- **A global hotkey** (App settings — "Recording hotkey", default `Insert`)
   starts or stops recording from anywhere, without
   switching focus back to VIceBench. You never have to alt-tab out of
   a drive, or out of a fight in a Mayhem recording, just to hit Stop.
@@ -696,17 +696,27 @@ coarse, a tour rather than a race, and the plugin answers position at its own
 route waypoints. **Start Freecam Scene** on the Scenes tab detaches the rendered
 camera into a scripted one (the native side drives `CREATE_CAMERA_WITH_PARAMS` /
 `SET_CAM_COORD` / `SET_CAM_ROT`, signatures verified against the pinned Kerosene
-SDK): fly or walk to a spot, then **Add camera waypoint** (or press the
-camera-waypoint hotkey) to mark it. No timed input is recorded — just an ordered
-list of places. On playback the camera glides smoothly between them in order
-while the game world keeps simulating; only the player ped is frozen/hidden, AI
-and traffic are untouched. A saved freecam scene gets a **Fly** button that plays
-the flythrough (Stop ends it). **Generate Orbit Here** computes a geometric orbit
+SDK): fly or walk to a spot, then **Add camera waypoint** (default hotkey
+`Home`) to mark it. No timed input is recorded — just an ordered list of
+places, in the order you add them. Added a stop in the wrong spot? The
+**undo-waypoint hotkey** (default `End`) removes the most recently added one
+without alt-tabbing out of the game; to remove or reorder a specific stop
+instead, open the pending scene's card, where every stop lists with its own
+move-up/move-down/remove controls. Both hotkeys are off only if cleared in
+App settings — they ship on by default, in the same rarely-trainer-bound
+cluster the recording hotkey's `Insert` default sits in. On playback the
+camera glides smoothly between the remaining stops in order while the game
+world keeps simulating; only the player ped is frozen/hidden, AI and traffic
+are untouched. A saved freecam scene gets a **Fly** button that plays the
+flythrough (Stop ends it). **Generate Orbit Here** computes a geometric orbit
 around your current position (12 stops by default, radius/height/point-count
 overridable) entirely in-app, and a waypoint list can be handed straight to a
 scene from a script or agent (`generate_route_scene`), bypassing the recorder.
-In-game toasts confirm each action, and an F10 failsafe (plain `GetAsyncKeyState`,
-independent of the app) restores the player if the app hangs mid-session.
+In-game toasts confirm each action — including naming the add-waypoint hotkey
+(or warning that none is set) the moment a flythrough starts — and an F10
+failsafe (plain `GetAsyncKeyState`, independent of the app and not the
+configurable recording hotkey above) restores the player if the app hangs
+mid-session.
 *In-game behavior — easing smoothness, orbit yaw direction, toast placement — is
 not verified in-game; only signature-correctness against the pinned SDK and a CI
 compile are.*

@@ -123,6 +123,13 @@ pub struct RunStatus {
     pub progress: f32,
     pub sample_count: usize,
     pub hitch_count: usize,
+    /// The slowest 1% / 0.1% of frames so far this run, averaged — recomputed
+    /// fresh every tick from every sample the run has collected so far (see
+    /// [`crate::run_record::live_fps_percentile_lows`]), the identical
+    /// formula the saved report uses at the end of the run. `0.0` before the
+    /// first sample lands, matching that function's empty convention.
+    pub low_1pct_fps: f64,
+    pub low_0_1pct_fps: f64,
 }
 
 #[derive(Clone, Serialize)]
@@ -155,6 +162,13 @@ pub struct PendingSummary {
     /// — the Scenes tab shows it as a running count so the person can see
     /// each addition land.
     pub cam_waypoint_count: usize,
+    /// The most recently added camera stop's own leg duration in ms (see
+    /// [`crate::input_macro::CamWaypoint::leg_ms_override`]'s doc comment
+    /// for what "leg" means here) — the HUD overlay's Freecam tile shows
+    /// this live. `None` when there's only one stop (or zero): the first
+    /// stop has no leg of its own, and every non-freecam pending scene has
+    /// zero camera stops.
+    pub last_cam_waypoint_leg_ms: Option<u64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -544,15 +558,21 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
 
                 let payload = Telemetry {
                     attached: app.monitor.is_attached(),
-                    run: app.active_run.as_ref().map(|run| RunStatus {
-                        scene_name: run.scene_name.clone(),
-                        scene_starting_checkpoint: run.scene_starting_checkpoint.clone(),
-                        scene_requires_mods: run.scene_requires_mods.clone(),
-                        elapsed_s: run.elapsed().as_secs_f64(),
-                        target_s: run.target_duration.as_secs_f64(),
-                        progress: run.progress(),
-                        sample_count: run.samples.len(),
-                        hitch_count: run.hitches.len(),
+                    run: app.active_run.as_ref().map(|run| {
+                        let (low_1pct_fps, low_0_1pct_fps) =
+                            crate::run_record::live_fps_percentile_lows(&run.samples);
+                        RunStatus {
+                            scene_name: run.scene_name.clone(),
+                            scene_starting_checkpoint: run.scene_starting_checkpoint.clone(),
+                            scene_requires_mods: run.scene_requires_mods.clone(),
+                            elapsed_s: run.elapsed().as_secs_f64(),
+                            target_s: run.target_duration.as_secs_f64(),
+                            progress: run.progress(),
+                            sample_count: run.samples.len(),
+                            hitch_count: run.hitches.len(),
+                            low_1pct_fps,
+                            low_0_1pct_fps,
+                        }
                     }),
                     latest,
                     new_samples: std::mem::take(&mut samples),
@@ -572,6 +592,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         scene_state: m.scene_state.clone(),
                         waypoint_count: m.waypoints.len(),
                         cam_waypoint_count: m.cam_waypoints.len(),
+                        last_cam_waypoint_leg_ms: crate::commands::last_leg_ms(&m.cam_waypoints),
                     }),
                     toast,
                     onboarding: app.onboarding_visible().then(|| OnboardingState {
@@ -644,6 +665,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // can be emitted after it's released.
             let hud_toggle;
             let cam_waypoint_presses;
+            let undo_cam_waypoint_presses;
+            let cam_waypoint_leg_increase_presses;
+            let cam_waypoint_leg_decrease_presses;
+            let freecam_overlay_detail_toggle;
             {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
@@ -664,6 +689,26 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 // `capture_position_inner`), so just count the presses here
                 // and let the frontend call `add_cam_waypoint` once per press.
                 cam_waypoint_presses = app.input.take_cam_waypoint_presses();
+                // Same reasoning again for the undo-last-waypoint hotkey:
+                // removing a stop re-renumbers every later one's `t_ms`,
+                // which is plain in-memory work (no plugin round-trip), but
+                // the frontend still owns running it so a dropped emit (no
+                // window, bridge gone) surfaces the same way every other
+                // hotkey-driven command's failure does.
+                undo_cam_waypoint_presses = app.input.take_undo_cam_waypoint_presses();
+                // Same reasoning again for the two leg-nudge hotkeys —
+                // plain in-memory renumbering, no plugin round-trip, but
+                // still run from the frontend for the same dropped-emit
+                // visibility.
+                cam_waypoint_leg_increase_presses =
+                    app.input.take_cam_waypoint_leg_increase_presses();
+                cam_waypoint_leg_decrease_presses =
+                    app.input.take_cam_waypoint_leg_decrease_presses();
+                // The overlay-detail toggle needs no frontend command at
+                // all (see `take_freecam_overlay_detail_toggle`'s own doc
+                // comment) — drained here purely so it can be emitted
+                // below, same as every other hotkey.
+                freecam_overlay_detail_toggle = app.input.take_freecam_overlay_detail_toggle();
                 let expired = app
                     .message
                     .as_ref()
@@ -708,6 +753,58 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     );
                     break;
                 }
+            }
+            // Same one-emit-per-press treatment for the undo hotkey — each
+            // press undoes exactly one stop, so each lands its own event
+            // rather than batching a count into one.
+            for _ in 0..undo_cam_waypoint_presses {
+                if let Err(e) = handle.emit("undo-cam-waypoint-hotkey", ()) {
+                    let mut app = app.lock().unwrap_or_else(|e| {
+                        warn_poisoned();
+                        e.into_inner()
+                    });
+                    app.notify(
+                        format!("Couldn't reach the app for the undo-waypoint hotkey: {e}"),
+                        MessageKind::Warn,
+                    );
+                    break;
+                }
+            }
+            // Same one-emit-per-press treatment for the two leg-nudge
+            // hotkeys — each press nudges the duration by one step, so each
+            // lands its own event.
+            for _ in 0..cam_waypoint_leg_increase_presses {
+                if let Err(e) = handle.emit("cam-waypoint-leg-increase-hotkey", ()) {
+                    let mut app = app.lock().unwrap_or_else(|e| {
+                        warn_poisoned();
+                        e.into_inner()
+                    });
+                    app.notify(
+                        format!("Couldn't reach the app for the leg-increase hotkey: {e}"),
+                        MessageKind::Warn,
+                    );
+                    break;
+                }
+            }
+            for _ in 0..cam_waypoint_leg_decrease_presses {
+                if let Err(e) = handle.emit("cam-waypoint-leg-decrease-hotkey", ()) {
+                    let mut app = app.lock().unwrap_or_else(|e| {
+                        warn_poisoned();
+                        e.into_inner()
+                    });
+                    app.notify(
+                        format!("Couldn't reach the app for the leg-decrease hotkey: {e}"),
+                        MessageKind::Warn,
+                    );
+                    break;
+                }
+            }
+            // Unlike every hotkey above, a dropped emit here just means the
+            // HUD stays in whichever tier it was already in — there's no
+            // command whose effect could be silently lost, so (unlike the
+            // others) this one doesn't notify on failure.
+            if freecam_overlay_detail_toggle {
+                let _ = handle.emit("freecam-overlay-detail-toggle", ());
             }
 
             std::thread::sleep(poll);
@@ -765,6 +862,8 @@ mod tests {
                 progress: 0.5,
                 sample_count: 60,
                 hitch_count: 1,
+                low_1pct_fps: 58.0,
+                low_0_1pct_fps: 52.0,
             }),
             latest: Some(snapshot(50, 16.0)),
             new_samples: vec![snapshot(0, 16.0), snapshot(50, 16.0)],
@@ -791,6 +890,7 @@ mod tests {
                 }),
                 waypoint_count: 0,
                 cam_waypoint_count: 0,
+                last_cam_waypoint_leg_ms: None,
             }),
             toast: Some(Toast {
                 text: "run saved".to_string(),
@@ -1044,6 +1144,7 @@ mod tests {
                 }),
                 waypoint_count: 0,
                 cam_waypoint_count: 0,
+                last_cam_waypoint_leg_ms: None,
             }),
             ..full_payload()
         };

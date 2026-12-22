@@ -9,11 +9,24 @@ import type { HudTileId, Runner } from '../../lib/api';
  * itself renders the same labels (see hud.tsx). */
 export const HUD_TILE_META: Record<HudTileId, { label: string; about: string }> = {
   Fps: { label: 'FPS', about: 'The big FPS headline above the frametime graph.' },
+  Low1Pct: {
+    label: '1% low',
+    about: 'The slowest 1% of frames so far this run, averaged — recomputed live, not just at the end.',
+  },
+  Low01Pct: {
+    label: '0.1% low',
+    about: 'The slowest 0.1% of frames so far this run — a harsher cut than the 1% low, same live treatment.',
+  },
   Frame: { label: 'Frame time', about: 'Average frame time in milliseconds.' },
   Cpu: { label: 'CPU', about: 'CPU use of the game.' },
   Vram: { label: 'VRAM', about: 'Video memory used by the selected GPU.' },
   Ram: { label: 'RAM', about: 'Memory used by the game.' },
   Hitches: { label: 'Hitches', about: 'Hitches detected so far in the run.' },
+  Freecam: {
+    label: 'Freecam',
+    about:
+      'Live freecam-authoring status — waypoint count, last leg duration, and (expanded) the current ease and hotkeys. Only shows anything while a freecam flythrough is being authored.',
+  },
 };
 
 /** The two companion plugins, in install order. */

@@ -16,6 +16,18 @@ use crate::{
     runner::LayerId,
 };
 
+/// Bounds on [`AppConfig::freecam_ease`] and [`crate::input_macro::Macro::cam_ease_override`] —
+/// the native plugin clamps to the same range independently (see
+/// `vicehook-plugin/vice_bench_natives.cpp`'s `kFreecamEaseMin`/`Max`), so
+/// this is belt-and-suspenders, not the only place it's enforced. Below the
+/// min the camera would barely move frame to frame; above the max it starts
+/// visibly stepping between waypoints rather than easing.
+pub const FREECAM_EASE_MIN: f32 = 0.02;
+pub const FREECAM_EASE_MAX: f32 = 0.6;
+/// Matches the native plugin's own original hardcoded constant, so a config
+/// saved before this setting existed behaves identically.
+pub const DEFAULT_FREECAM_EASE: f32 = 0.18;
+
 /// Everything persisted between launches, stored as plain JSON next to
 /// the executable (`vicebench-config.json`) — portable, like the layers
 /// themselves, with nothing written to the registry or `%APPDATA%`.
@@ -104,7 +116,7 @@ pub struct AppConfig {
     /// Global key that starts/stops a recording without vicebench
     /// needing focus — `None` to disable. Must be a key name this
     /// crate's macro format understands (the same names shown when a
-    /// scene's recorded events are inspected), e.g. "F10".
+    /// scene's recorded events are inspected), e.g. "Insert".
     pub recording_hotkey: Option<String>,
     /// Global key that shows/hides the HUD overlay without vicebench
     /// needing focus — `None` to disable. Same key-name rules as
@@ -116,10 +128,52 @@ pub struct AppConfig {
     /// Global key that adds a camera waypoint to the freecam flythrough
     /// currently being authored (see [`crate::input_macro::CamWaypoint`]),
     /// without vicebench needing focus — `None` to disable. Same key-name
-    /// rules as [`Self::recording_hotkey`]. Off by default, same reasoning
-    /// as [`Self::hud_hotkey`]: the person picks a key that's free in
-    /// whatever they're running.
+    /// rules as [`Self::recording_hotkey`]. On by default (unlike
+    /// [`Self::hud_hotkey`]): freecam authoring is unusable without some way
+    /// to add a stop without alt-tabbing, so leaving it unset out of the box
+    /// would mean the feature just doesn't work until someone finds the
+    /// setting. "Home" is in the same rarely-trainer-bound cluster
+    /// [`Self::recording_hotkey`]'s "Insert" default sits in.
     pub cam_waypoint_hotkey: Option<String>,
+    /// Global key that undoes the most recently added camera waypoint —
+    /// the hotkey counterpart to [`Self::cam_waypoint_hotkey`], for
+    /// correcting a stop captured in the wrong spot without alt-tabbing
+    /// back to the app. `None` to disable; same key-name rules as
+    /// [`Self::recording_hotkey`]. On by default for the same reason as
+    /// `cam_waypoint_hotkey`: "End" pairs with "Home" in the same
+    /// low-conflict cluster.
+    pub undo_cam_waypoint_hotkey: Option<String>,
+    /// Global key that lengthens the most recently added stop's leg
+    /// duration by [`crate::commands::scenes::LEG_NUDGE_STEP_MS`] — fine
+    /// pacing control without alt-tabbing back to the app. `None` to
+    /// disable; same key-name rules as [`Self::recording_hotkey`]. On by
+    /// default: "PageUp" sits right below "End" on a standard keyboard,
+    /// extending the same low-conflict Insert/Home/End cluster rather than
+    /// starting a new one, and "Up" reads naturally as "more time."
+    pub cam_waypoint_leg_increase_hotkey: Option<String>,
+    /// The mirror of [`Self::cam_waypoint_leg_increase_hotkey`] — shortens
+    /// the last stop's leg duration by the same step. "PageDown" pairs with
+    /// "PageUp" the same way "End" pairs with "Home".
+    pub cam_waypoint_leg_decrease_hotkey: Option<String>,
+    /// Global key that expands the HUD overlay's compact Freecam tile into
+    /// its detailed view (ease value, full hotkey legend) — a display-only
+    /// toggle handled entirely by the HUD window itself, not a command.
+    /// `None` to disable; same key-name rules as [`Self::recording_hotkey`].
+    /// On by default: "Delete" is the one key left in the
+    /// Insert/Home/End/PageUp/PageDown block, keeping the whole freecam
+    /// hotkey set in one easy-to-remember physical cluster.
+    pub freecam_overlay_detail_hotkey: Option<String>,
+    /// The ease amount the native plugin's freecam camera uses by default —
+    /// how much of the remaining distance it closes per rendered frame (see
+    /// `vicehook-plugin/vice_bench_natives.cpp`'s `easeTowards`). Lower is
+    /// smoother but laggier, higher is snappier but closer to visibly
+    /// stepping between waypoints. A saved scene's own
+    /// [`crate::input_macro::Macro::cam_ease_override`] takes precedence
+    /// over this when set. Clamped to
+    /// [`FREECAM_EASE_MIN`]..=[`FREECAM_EASE_MAX`] by [`Self::sanitize`];
+    /// `0.18` matches the native plugin's own original hardcoded constant,
+    /// so a config saved before this setting existed behaves identically.
+    pub freecam_ease: f32,
     pub output_dir: PathBuf,
     pub scenes_dir: PathBuf,
     /// Where bundled reference scenes (see `reference-scenes/README.md`
@@ -173,9 +227,27 @@ impl Default for AppConfig {
             auto_apply_additive: false,
             vram_adapter_index: 0,
             auto_detect_vram_adapter: true,
-            recording_hotkey: Some("F10".to_string()),
+            // Previously "F10" — changed because F10 is a common mod-menu/
+            // trainer-overlay default (same reasoning the two hotkeys below
+            // already gave for staying off by default), so the shipped
+            // default was fighting the exact thing it was meant to avoid.
+            // Insert is rarely bound by trainers or mod menus.
+            recording_hotkey: Some("Insert".to_string()),
             hud_hotkey: None,
-            cam_waypoint_hotkey: None,
+            // Home/End: the same low-conflict cluster "Insert" (the
+            // recording hotkey, just above) sits in — rarely bound by
+            // trainers or mod menus, and physically grouped together so the
+            // whole freecam-authoring trio (start/stop recording, add a
+            // stop, undo a stop) lives in one easy-to-remember spot.
+            cam_waypoint_hotkey: Some("Home".to_string()),
+            undo_cam_waypoint_hotkey: Some("End".to_string()),
+            // PageUp/PageDown/Delete: the rest of the same physical block
+            // Insert/Home/End already live in, keeping the whole freecam
+            // hotkey set in one easy-to-remember cluster.
+            cam_waypoint_leg_increase_hotkey: Some("PageUp".to_string()),
+            cam_waypoint_leg_decrease_hotkey: Some("PageDown".to_string()),
+            freecam_overlay_detail_hotkey: Some("Delete".to_string()),
+            freecam_ease: DEFAULT_FREECAM_EASE,
             output_dir: PathBuf::from("benchmark-runs"),
             scenes_dir: PathBuf::from("scenes"),
             reference_scenes_dir: PathBuf::from("reference-scenes"),
@@ -524,6 +596,13 @@ impl AppConfig {
                 self.hud.tiles.push(HudTile { id, visible: true });
             }
         }
+        // Same NaN/inf-falls-back-to-default, then-clamp discipline as the
+        // HUD appearance values above.
+        self.freecam_ease = if self.freecam_ease.is_finite() {
+            self.freecam_ease.clamp(FREECAM_EASE_MIN, FREECAM_EASE_MAX)
+        } else {
+            DEFAULT_FREECAM_EASE
+        };
     }
 
     /// Benchmark target as a `Duration` — guaranteed non-panicking even if the

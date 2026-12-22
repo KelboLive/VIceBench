@@ -251,6 +251,19 @@ pub struct CamWaypoint {
     /// native camera natives take degrees, so this keeps each field in the
     /// unit its own consumer expects rather than silently converting).
     pub yaw: f32,
+    /// An explicit override for this stop's own leg duration — how long the
+    /// camera takes to glide in from the previous stop, in ms. `None` means
+    /// "use the default even spacing" (the only behavior this app had before
+    /// per-leg timing existed), so every already-captured scene keeps
+    /// playing back exactly as it always has. Set via the waypoint editor's
+    /// duration field or the in-game leg-nudge hotkeys; because it lives on
+    /// the stop itself, it travels along with it through any later
+    /// remove/reorder — `renumber_cam_waypoints` is what folds it into the
+    /// authoritative absolute [`Self::t_ms`] schedule whenever the list
+    /// changes. Meaningless (and never set) on the first stop, which has no
+    /// leg of its own — the camera starts there directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leg_ms_override: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -335,6 +348,15 @@ pub struct Macro {
     /// that predates this field keeps hashing exactly as it always has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cam_waypoints: Vec<CamWaypoint>,
+    /// Overrides `AppConfig::freecam_ease` for this one scene's Fly
+    /// playback — `None` means "use the app-wide default." Set at save time
+    /// from the Scenes tab's save form; empty for every scene that isn't a
+    /// freecam flythrough, and for a freecam flythrough that hasn't set a
+    /// custom feel. Not part of [`Self::content_hash`] — it's a playback-feel
+    /// setting, not part of the recorded path, same reasoning as
+    /// [`Self::scene_state`] above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cam_ease_override: Option<f32>,
     /// Memoizes [`Self::content_hash`] — `commands.rs`'s `snapshot()` calls
     /// it for every scene on every single command dispatch (A/B fairness and
     /// the Compare view read it), so recomputing the blake3 hash of the
