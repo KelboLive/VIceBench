@@ -35,6 +35,7 @@ pub mod layer_freshness;
 pub mod metrics;
 pub mod plugin_install;
 pub mod presentmon;
+pub mod presentmon_install;
 pub mod process_util;
 pub mod registry_feed;
 pub mod registry_update;

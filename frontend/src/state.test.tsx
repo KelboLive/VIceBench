@@ -13,7 +13,14 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { Hitch, Snapshot, Telemetry } from './lib/api';
 import { StoreProvider, useLive, useStore } from './state';
-import { makeAppState, makeRunStatus, makeTelemetry } from './test-fixtures';
+import {
+  makeAppState,
+  makeDriftVerdict,
+  makeRunRecord,
+  makeRunStatus,
+  makeTelemetry,
+  makeWatch,
+} from './test-fixtures';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
   apiMock: { getState: vi.fn(), toggleHud: vi.fn(), undoCamWaypoint: vi.fn(), adjustLastCamWaypointLeg: vi.fn() },
@@ -88,6 +95,11 @@ function Probe() {
       {store.toasts.map(t => (
         <div key={t.id} data-testid="toast" className={t.out ? 'out' : ''}>
           {t.text}
+          {t.action && (
+            <button type="button" onClick={t.action.onClick}>
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -342,6 +354,87 @@ describe('StoreProvider refresh latches', () => {
       listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-1' }) });
     });
     expect(apiMock.getState.mock.calls.length).toBe(before + 1);
+  });
+});
+
+describe('StoreProvider proactive Watch drift toast', () => {
+  /** A finished run of a Watched scene, with the post-refresh snapshot's
+   *  drift verdict controlled by the test. */
+  function stateFor(call: 'LikelyReal' | 'WithinNoise' | null, opts?: { watched?: boolean }) {
+    const watched = opts?.watched ?? true;
+    const run = makeRunRecord({ id: 'run-2', scene_name: 'Downtown Drive', scene_macro_hash: 'hash-1' });
+    const watches = watched ? [makeWatch({ id: 'watch-1', scene_name: 'Downtown Drive', scene_macro_hash: 'hash-1' })] : [];
+    const drift =
+      call === null
+        ? []
+        : [
+            makeDriftVerdict({
+              watch_id: 'watch-1',
+              call,
+              summary:
+                call === 'LikelyReal'
+                  ? 'avg-FPS dropped 12.0% vs the baseline — beyond the run-to-run noise band, likely a real regression.'
+                  : 'avg-FPS held within the run-to-run noise band of the baseline (+0.0% vs baseline).',
+            }),
+          ];
+    return makeAppState({ history: [run], watches, drift });
+  }
+
+  it('an unwatched run produces no toast', async () => {
+    renderProvider();
+    await flushBootstrap();
+    apiMock.getState.mockResolvedValue(stateFor('LikelyReal', { watched: false }));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-2' }) });
+    });
+    expect(screen.queryAllByTestId('toast')).toHaveLength(0);
+  });
+
+  it('a watched run within the noise band produces no toast', async () => {
+    renderProvider();
+    await flushBootstrap();
+    apiMock.getState.mockResolvedValue(stateFor('WithinNoise'));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-2' }) });
+    });
+    expect(screen.queryAllByTestId('toast')).toHaveLength(0);
+  });
+
+  it('a watched run outside the noise band produces exactly one toast naming the scene and direction', async () => {
+    renderProvider();
+    await flushBootstrap();
+    apiMock.getState.mockResolvedValue(stateFor('LikelyReal'));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-2' }) });
+    });
+    const toasts = screen.getAllByTestId('toast');
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toHaveTextContent('Downtown Drive');
+    expect(toasts[0]).toHaveTextContent('dropped');
+  });
+
+  it('fires the same way regardless of which tab is active', async () => {
+    renderProvider();
+    await flushBootstrap();
+    // The store never mounts History (default tab is 'dashboard') — the
+    // check must not depend on the Watch card being rendered.
+    expect(screen.getByTestId('tab')).toHaveTextContent('dashboard');
+    apiMock.getState.mockResolvedValue(stateFor('LikelyReal'));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-2' }) });
+    });
+    expect(screen.getAllByTestId('toast')).toHaveLength(1);
+  });
+
+  it('the toast action jumps to the History tab', async () => {
+    renderProvider();
+    await flushBootstrap();
+    apiMock.getState.mockResolvedValue(stateFor('LikelyReal'));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-2' }) });
+    });
+    fireEvent.click(screen.getByText('View'));
+    expect(screen.getByTestId('tab')).toHaveTextContent('history');
   });
 });
 

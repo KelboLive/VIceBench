@@ -1021,6 +1021,176 @@ fn import_refuses_a_scene_whose_name_sanitizes_onto_an_existing_scene() {
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
+/// The export/import loop must actually close: a scene exported with
+/// [`export_scene_inner`] and imported back with [`import_scene_inner`]
+/// (into a different scenes folder, as it would be for someone else
+/// entirely) has to land equivalent to the original — same timed events,
+/// same scouted/camera waypoints, same metadata — not just a file that
+/// happens to parse. This is the one test that proves the export command
+/// isn't just "writes some JSON somewhere", but the mirror image of what
+/// import already reads.
+#[test]
+fn scene_export_import_round_trip_is_equivalent() {
+    use crate::input_macro::{CamWaypoint, MacroEventKind, TimedEvent, Waypoint};
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let export_dir = tempfile::tempdir().unwrap();
+    let import_dir = tempfile::tempdir().unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+    }
+
+    // A scene with a bit of everything: timed events, scouted waypoints and
+    // camera waypoints — not just metadata — so a bug that dropped any one
+    // of those from the exported file would be caught.
+    let original = crate::input_macro::Macro {
+        name: "Downtown Chase".to_string(),
+        created_at: "2026-01-01T00:00:00+00:00".to_string(),
+        duration_ms: 4_200,
+        events: vec![
+            TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("w".to_string()),
+            },
+            TimedEvent {
+                t_ms: 150,
+                kind: MacroEventKind::MouseMove { x: 12.5, y: -3.0 },
+            },
+            TimedEvent {
+                t_ms: 4_200,
+                kind: MacroEventKind::KeyUp("w".to_string()),
+            },
+        ],
+        starting_checkpoint: "Ammu-Nation parking lot".to_string(),
+        requires_mods: vec!["Kerosene".to_string()],
+        category: "Driving (CPU+GPU)".to_string(),
+        waypoints: vec![
+            Waypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                heading: 0.1,
+            },
+            Waypoint {
+                t_ms: 4_200,
+                x: 10.0,
+                y: 20.0,
+                z: 3.0,
+                heading: 0.2,
+            },
+        ],
+        cam_waypoints: vec![
+            CamWaypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                pitch: 0.0,
+                yaw: 90.0,
+                leg_ms_override: None,
+            },
+            CamWaypoint {
+                t_ms: 3_000,
+                x: 4.0,
+                y: 5.0,
+                z: 6.0,
+                pitch: -10.0,
+                yaw: 180.0,
+                leg_ms_override: Some(3_000),
+            },
+        ],
+        cam_ease_override: Some(0.5),
+        ..Default::default()
+    };
+    original.save(scenes_dir.path()).unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.refresh_scenes();
+    }
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    // Export it out to its own file — a different folder, as it would be
+    // for a recipient who has never seen this scene before.
+    let exported_path = export_dir.path().join("shared-scene.vmacro.json");
+    let state = export_scene_inner(&app, "Downtown Chase", &exported_path).unwrap();
+    let msg = state.message.expect("export must report a toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Info);
+    assert!(
+        exported_path.exists(),
+        "export must actually write the file"
+    );
+
+    // Import it back, into a completely separate scenes folder (simulating
+    // the recipient's own app) — this is the other half of the loop.
+    let recipient = hermetic_app();
+    {
+        let mut guard = recipient.lock().unwrap();
+        guard.config.scenes_dir = import_dir.path().to_path_buf();
+    }
+    let state = import_scene_inner(&recipient, &exported_path).unwrap();
+    let msg = state.message.expect("import must report a toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Info);
+    assert!(msg.text.contains("Downtown Chase"));
+
+    let imported_path = import_dir.path().join("Downtown_Chase.vmacro.json");
+    let imported = crate::input_macro::Macro::load(&imported_path).unwrap();
+
+    // Equivalent, not just present: every field export is responsible for
+    // carrying survives the round trip, including the full macro/waypoint
+    // data (not just name/category metadata).
+    assert_eq!(imported.name, original.name);
+    assert_eq!(imported.category, original.category);
+    assert_eq!(imported.starting_checkpoint, original.starting_checkpoint);
+    assert_eq!(imported.requires_mods, original.requires_mods);
+    assert_eq!(imported.duration_ms, original.duration_ms);
+    assert_eq!(imported.cam_ease_override, original.cam_ease_override);
+    assert_eq!(imported.events.len(), original.events.len());
+    assert_eq!(imported.waypoints.len(), original.waypoints.len());
+    assert_eq!(imported.cam_waypoints.len(), original.cam_waypoints.len());
+    for (a, b) in imported.waypoints.iter().zip(&original.waypoints) {
+        assert_eq!(
+            (a.t_ms, a.x, a.y, a.z, a.heading),
+            (b.t_ms, b.x, b.y, b.z, b.heading)
+        );
+    }
+    for (a, b) in imported.cam_waypoints.iter().zip(&original.cam_waypoints) {
+        assert_eq!(
+            (a.t_ms, a.x, a.y, a.z, a.pitch, a.yaw, a.leg_ms_override),
+            (b.t_ms, b.x, b.y, b.z, b.pitch, b.yaw, b.leg_ms_override)
+        );
+    }
+    // The strongest check: the content hash and full scene fingerprint —
+    // computed from the timed events, waypoints and start state together —
+    // must match exactly, proving the round trip preserves what actually
+    // gets replayed, not merely fields that happen to look right.
+    assert_eq!(imported.content_hash(), original.content_hash());
+    assert_eq!(imported.scene_fingerprint(), original.scene_fingerprint());
+}
+
+/// Exporting a scene that's no longer in the list (deleted or renamed out
+/// from under a stale snapshot) must refuse with a clear toast instead of
+/// writing an empty/garbage file — same "stale index/name" discipline as
+/// `drive_scene_inner`/`fly_scene_inner`.
+#[test]
+fn export_refuses_a_scene_no_longer_in_the_list() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gone.vmacro.json");
+    let state = export_scene_inner(&app, "Nonexistent Scene", &path).unwrap();
+    let msg = state
+        .message
+        .expect("a missing scene must report a warning toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        !path.exists(),
+        "nothing should be written for a scene that isn't there"
+    );
+}
+
 // ── Read-only snapshot ───────────────────────────────────────────────────
 
 #[test]

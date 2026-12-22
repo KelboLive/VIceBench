@@ -5,7 +5,7 @@
  * (Watch button), the re-pin confirm, the watch card's drift verdict, and the
  * delete wiring against the generated command wrappers.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppState, DriftVerdict, RunRecord, Watch } from '../lib/api';
@@ -525,6 +525,155 @@ describe('History — collected metrics (probe side-channel)', () => {
   });
 });
 
+describe('History — filter bar', () => {
+  const runnerOptions = [
+    { id: 'vodka', display_name: 'VODKA', blurb: '' },
+    { id: 'proton', display_name: 'PROTON', blurb: '' },
+  ];
+  const runs = [
+    runRecord({
+      id: 'run-a',
+      scene_name: 'Downtown Cruise',
+      runner: 'vodka',
+      started_at: '2026-12-20T10:00:00Z',
+    }),
+    runRecord({
+      id: 'run-b',
+      scene_name: 'Highway Chase',
+      runner: 'proton',
+      started_at: '2026-11-01T10:00:00Z',
+    }),
+    runRecord({
+      id: 'run-c',
+      scene_name: 'Highway Chase',
+      runner: 'vodka',
+      started_at: '2026-12-21T10:00:00Z',
+    }),
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T12:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The runs list container — scoped queries here avoid matching the scene
+   *  dropdown's own (CSS-hidden but still DOM-present) option buttons, which
+   *  repeat every scene name regardless of the active filter. */
+  const rowsContainer = () => document.querySelector('.hr-rows-viewport') as HTMLElement;
+
+  it('search filters rows by scene name, case-insensitively', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'downtown' } });
+
+    expect(within(rowsContainer()).getByText('Downtown Cruise')).toBeTruthy();
+    expect(within(rowsContainer()).queryByText('Highway Chase')).toBeNull();
+  });
+
+  it('search filters rows by runner display name', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'proton' } });
+
+    // Only run-b (PROTON) remains; the other two Highway Chase / Downtown
+    // Cruise rows ran on VODKA.
+    expect(screen.getAllByRole('checkbox', { name: /Compare/ })).toHaveLength(1);
+    expect(within(rowsContainer()).getByText('Highway Chase')).toBeTruthy();
+  });
+
+  it('the scene dropdown filters to exactly that scene', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by scene' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Highway Chase' }));
+
+    expect(screen.getAllByRole('checkbox', { name: /Compare/ })).toHaveLength(2);
+    expect(within(rowsContainer()).queryByText('Downtown Cruise')).toBeNull();
+  });
+
+  it('the date-range dropdown excludes runs older than the preset window', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by date range' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Last 7 days' }));
+
+    // run-b (2026-11-01) falls outside the last 7 days from the mocked
+    // "now" (2026-12-22); run-a and run-c (12-20/12-21) stay.
+    expect(screen.getAllByRole('checkbox', { name: /Compare/ })).toHaveLength(2);
+  });
+
+  it('shows a no-match empty state when filters exclude every run', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'nope, no such scene' } });
+
+    expect(screen.getByText('No runs match the current filters.')).toBeTruthy();
+  });
+
+  it('the stat strip shows the filtered count alongside the full total while a filter is active', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    expect(screen.getByText('3')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'downtown' } });
+    expect(screen.getByText('1 of 3')).toBeTruthy();
+  });
+
+  it('the Repeated set and Scenes tracked stats stay based on the full history while filtered', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'downtown' } });
+
+    // 2 distinct scenes across all 3 runs, unaffected by the active filter.
+    const scenesStat = screen.getByText('Scenes tracked').closest('.hr-stat');
+    expect(within(scenesStat as HTMLElement).getByText('2')).toBeTruthy();
+  });
+
+  it('a Compare selection survives clearing the filter that hid it', async () => {
+    await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    // Select run-a (Downtown Cruise), then filter it out of view.
+    fireEvent.click(screen.getAllByRole('checkbox', { name: /Compare/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by scene' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Highway Chase' }));
+    expect(within(rowsContainer()).queryByText('Downtown Cruise')).toBeNull();
+
+    // Clear the filter — the Compare panel still reflects the selection
+    // (it never relies on which rows are currently rendered).
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by scene' }));
+    fireEvent.click(screen.getByRole('option', { name: 'All scenes' }));
+    const boxes = screen.getAllByRole('checkbox', { name: /Compare/ });
+    expect(boxes.find(b => (b as HTMLInputElement).checked)).toBeTruthy();
+  });
+});
+
+describe('History — virtualized runs list', () => {
+  it(
+    'renders fewer row-cards than the full history for a long list',
+    async () => {
+      const many = Array.from({ length: 200 }, (_, i) =>
+        runRecord({ id: `run-${i}`, scene_name: `Scene ${i}`, started_at: '2026-12-10T10:00:00Z' }),
+      );
+      await renderHistory({ history: many });
+
+      const rendered = screen.getAllByRole('checkbox', { name: /Compare/ }).length;
+      expect(rendered).toBeGreaterThan(0);
+      expect(rendered).toBeLessThan(200);
+      // The stat strip still reflects the true, full count.
+      const runsStat = screen.getByText('Runs recorded').closest('.hr-stat');
+      expect(within(runsStat as HTMLElement).getByText('200')).toBeTruthy();
+    },
+    // Rendering/measuring 200 row-cards is slower than the usual few-run
+    // fixtures, and slower still under a loaded test-runner (many parallel
+    // worker processes) — give it real headroom rather than the 5s default.
+    20_000,
+  );
+});
+
 describe('History — per-scene compare shortcut', () => {
   // Three runs of the same scene+hash; history is newest-first.
   const sceneRuns = [
@@ -572,5 +721,35 @@ describe('History — per-scene compare shortcut', () => {
     expect(boxes[0]).toBeChecked();
     expect(boxes[1]).toBeChecked();
     expect(boxes[2]).not.toBeChecked();
+  });
+});
+
+describe('History — share comparison report', () => {
+  const sceneRuns = [
+    runRecord({ id: 'run-1', started_at: '2026-12-12T10:00:00Z' }),
+    runRecord({ id: 'run-2', started_at: '2026-12-11T10:00:00Z' }),
+    runRecord({ id: 'run-3', started_at: '2026-12-10T10:00:00Z' }),
+  ];
+
+  it('has no "Share this comparison" button when fewer than two runs are checked', async () => {
+    await renderHistory({ history: sceneRuns });
+    expect(screen.queryByRole('button', { name: 'Share this comparison' })).not.toBeInTheDocument();
+  });
+
+  it('opens a shareable report for 3 checked runs via the existing Compare checkboxes', async () => {
+    await renderHistory({ history: sceneRuns });
+
+    const boxes = screen.getAllByRole('checkbox', { name: 'Compare Downtown Cruise' });
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    fireEvent.click(boxes[2]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share this comparison' }));
+
+    // The modal renders the generalized multi-run report, not the two-arm
+    // numeric Compare table's baseline framing.
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Run comparison')).toBeInTheDocument();
+    expect(dialog.getByText('3 runs')).toBeInTheDocument();
   });
 });

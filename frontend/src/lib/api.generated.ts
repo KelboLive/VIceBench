@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 90 #[tauri::command]s in
+ * Scraped from the 93 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -419,6 +419,11 @@ export interface PluginRowStatus {
   verified: boolean | null;
 }
 
+export interface PresentMonStatus {
+  installed: boolean;
+  exe_path: string | null;
+}
+
 export interface RecordingStatus {
   active: boolean;
   elapsed_s: number;
@@ -745,6 +750,7 @@ export const api = {
   resolveVehicleName: (name: string) => invoke<string>('resolve_vehicle_name', { name }),
   resolveWeaponName: (name: string) => invoke<string>('resolve_weapon_name', { name }),
   importSceneDialog: () => invoke<AppState>('import_scene_dialog'),
+  exportSceneDialog: (sceneName: string) => invoke<AppState>('export_scene_dialog', { sceneName }),
   setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),
   toggleHud: () => invoke<AppState>('toggle_hud'),
   hudClosed: () => invoke<AppState>('hud_closed'),
@@ -761,6 +767,8 @@ export const api = {
   installAllCompanionPlugins: () => invoke<AppState>('install_all_companion_plugins'),
   keroseneStatus: () => invoke<KeroseneStatus>('kerosene_status'),
   installKerosene: () => invoke<AppState>('install_kerosene'),
+  presentmonStatus: () => invoke<PresentMonStatus>('presentmon_status'),
+  installPresentmon: () => invoke<AppState>('install_presentmon'),
   checkRegistryUpdate: () => invoke<RegistryUpdateCheck>('check_registry_update'),
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
   discardRegistryUpdate: () => invoke<AppState>('discard_registry_update'),
