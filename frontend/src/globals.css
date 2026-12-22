@@ -1323,6 +1323,162 @@ tbody tr:hover td { background: rgba(79, 232, 211, 0.05); }
 
 td.num { font-family: var(--font-mono); color: var(--accent); }
 
+/* ---------- History tab: stat strip, row-cards, icon actions ----------
+   Extends the shared `.card`/`.pill`/`.meta-fine` tokens above — no new
+   palette, just the row-card and icon-action shapes the History redesign
+   needs and nothing else uses yet. Prefixed `.hr-` for "history row". */
+
+/* A card header with a leading icon (Regression watch, Repeated runs,
+   Compare builds, the run-detail panel) — opt-in via `.icon-h` so it only
+   affects headers that actually carry an icon. */
+.card h3.icon-h,
+.hero h3.icon-h {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.card h3.icon-h svg,
+.hero h3.icon-h svg {
+  color: var(--muted);
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* Four icon-badge stat cards: runs recorded / scenes tracked / watching /
+   repeated set — the at-a-glance strip that replaces the old plain
+   "N runs recorded" text. */
+.hr-strip {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.hr-stat {
+  flex: 1 1 160px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.hr-stat .icn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(79, 232, 211, 0.08);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hr-stat .icn svg { width: 16px; height: 16px; }
+
+.hr-stat .label { font-size: 10.5px; color: var(--muted); margin-bottom: 3px; letter-spacing: 0.2px; }
+.hr-stat .value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* The runs list: one row-card per run, replacing the old plain table. */
+.hr-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.hr-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.hr-row:hover { border-color: rgba(79, 232, 211, 0.3); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22); }
+
+.hr-row-scene { flex: 1 1 200px; min-width: 0; }
+.hr-row-scene-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hr-row-scene-top b { font-size: 13.5px; }
+
+.hr-row-spark { flex: none; opacity: 0.85; }
+
+.hr-row-stats { display: flex; gap: 18px; flex: none; }
+.hr-row-stats > div { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 11px; color: var(--muted); }
+.hr-row-stats b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.hr-row-actions { display: flex; gap: 4px; flex: none; }
+
+/* Icon-only action buttons (Graph / Watch / Delete / Copy Summary / Share /
+   close), with a title tooltip for discoverability since they carry no
+   visible label. */
+.hr-icon-btn {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 7px;
+  border: 1px solid var(--glass-border);
+  background: var(--tile);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.hr-icon-btn svg { width: 14px; height: 14px; }
+.hr-icon-btn:hover { color: var(--accent); border-color: rgba(79, 232, 211, 0.35); background: rgba(79, 232, 211, 0.08); }
+.hr-icon-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(79, 232, 211, 0.45); background: rgba(79, 232, 211, 0.1); }
+.hr-icon-btn.danger:hover { color: var(--bad); border-color: rgba(255, 77, 109, 0.4); background: rgba(255, 77, 109, 0.08); }
+.hr-icon-btn:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
+
+/* Mini-rows inside the Regression watch / Repeated runs cards — the same
+   row-card language at a smaller scale, replacing their old plain tables. */
+.hr-mini-rows { display: flex; flex-direction: column; }
+
+.hr-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.hr-mini-row:last-child { border-bottom: none; }
+
+.hr-mini-row-scene { flex: 1 1 170px; min-width: 0; font-size: 13px; }
+.hr-mini-row-baseline { flex: 1 1 220px; min-width: 0; font-size: 12.5px; }
+.hr-mini-row-drift { flex: 1 1 220px; min-width: 0; font-size: 12.5px; }
+
+.hr-mini-row-stats { display: flex; gap: 20px; flex: 1 1 auto; }
+.hr-mini-row-stats > div { font-size: 11px; color: var(--muted); }
+.hr-mini-row-stats b {
+  display: block;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+  color: var(--text);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
 /* themed checkbox: no OS-default white square */
 input[type="checkbox"] {
   appearance: none;
