@@ -9,6 +9,7 @@ import { StoreProvider, useLive, useStore, type TabId } from './state';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingBanner } from './components/OnboardingBanner';
 import { RunnerPicker } from './components/RunnerPicker';
+import { KeyboardShortcutsEntry } from './components/KeyboardShortcuts';
 import { FOCUS_CARDS, layerRow } from './lib/focus';
 import { SetupHint } from './components/SetupHint';
 import { Toasts } from './components/Toasts';
@@ -153,6 +154,9 @@ function Rail() {
             {t.label}
           </button>
         ))}
+      </div>
+      <div className="rail-footer">
+        <KeyboardShortcutsEntry />
       </div>
     </nav>
   );
