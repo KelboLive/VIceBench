@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 90 #[tauri::command]s in
+ * Scraped from the 95 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -296,6 +296,27 @@ export interface FairnessItem {
   detail: string;
 }
 
+export interface GpuStatsSummary {
+  avg_util_percent: number | null;
+  peak_util_percent: number | null;
+  avg_power_watts: number | null;
+  peak_power_watts: number | null;
+  avg_core_clock_mhz: number | null;
+  peak_core_clock_mhz: number | null;
+  avg_mem_clock_mhz: number | null;
+  peak_mem_clock_mhz: number | null;
+  avg_temp_c: number | null;
+  peak_temp_c: number | null;
+}
+
+export interface GpuTelemetry {
+  util_percent: number | null;
+  power_watts: number | null;
+  core_clock_mhz: number | null;
+  mem_clock_mhz: number | null;
+  temp_c: number | null;
+}
+
 export interface HardwareInfo {
   cpu_name: string;
   logical_cores: number;
@@ -328,7 +349,7 @@ export interface HudTile {
   visible: boolean;
 }
 
-export type HudTileId = 'Fps' | 'Low1Pct' | 'Low01Pct' | 'Frame' | 'Cpu' | 'Vram' | 'Ram' | 'Hitches' | 'Freecam';
+export type HudTileId = 'Fps' | 'Low1Pct' | 'Low01Pct' | 'Frame' | 'Cpu' | 'Vram' | 'Gpu' | 'Ram' | 'Hitches' | 'Freecam';
 
 export interface KeroseneStatus {
   mods_dir: string | null;
@@ -399,6 +420,11 @@ export interface PluginRowStatus {
   installed: boolean;
   asi_path: string | null;
   verified: boolean | null;
+}
+
+export interface PresentMonStatus {
+  installed: boolean;
+  exe_path: string | null;
 }
 
 export interface RecordingStatus {
@@ -579,6 +605,7 @@ export interface Snapshot {
   ram_system_used_mb: number;
   vram_used_mb: number;
   vram_valid: boolean;
+  gpu: GpuTelemetry;
 }
 
 export interface Stats {
@@ -603,6 +630,7 @@ export interface Stats {
   hitch_count: number;
   hitch_total_extra_ms: number;
   worst_hitch_ms: number;
+  gpu: GpuStatsSummary;
 }
 
 export interface StepFocus {
@@ -615,6 +643,7 @@ export interface SuiteStatus {
   remaining: number;
   total: number;
   current_scene: string | null;
+  is_custom: boolean;
 }
 
 export interface TemplateRow {
@@ -677,12 +706,14 @@ export const api = {
   exportErrorLogDialog: () => invoke<AppState>('export_error_log_dialog'),
   exportReportPngDialog: (bytes: number[], defaultName: string) => invoke<AppState>('export_report_png_dialog', { bytes, defaultName }),
   exportReportHtmlDialog: (html: string, defaultName: string) => invoke<AppState>('export_report_html_dialog', { html, defaultName }),
+  exportTextFileDialog: (text: string, defaultName: string) => invoke<AppState>('export_text_file_dialog', { text, defaultName }),
   requestStartBenchmark: () => invoke<AppState>('request_start_benchmark'),
   confirmCheckpoint: () => invoke<AppState>('confirm_checkpoint'),
   cancelCheckpoint: () => invoke<AppState>('cancel_checkpoint'),
   stopBenchmark: () => invoke<AppState>('stop_benchmark'),
   queueReferenceSuite: () => invoke<AppState>('queue_reference_suite'),
   queueMatrixSuite: (sceneName: string, weathers: string[], repetitions: number) => invoke<AppState>('queue_matrix_suite', { sceneName, weathers, repetitions }),
+  queueCustomSuite: (sceneNames: string[], repetitions: number[]) => invoke<AppState>('queue_custom_suite', { sceneNames, repetitions }),
   cancelSuite: () => invoke<AppState>('cancel_suite'),
   cancelRelaunch: () => invoke<AppState>('cancel_relaunch'),
   setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),
@@ -725,6 +756,7 @@ export const api = {
   resolveVehicleName: (name: string) => invoke<string>('resolve_vehicle_name', { name }),
   resolveWeaponName: (name: string) => invoke<string>('resolve_weapon_name', { name }),
   importSceneDialog: () => invoke<AppState>('import_scene_dialog'),
+  exportSceneDialog: (sceneName: string) => invoke<AppState>('export_scene_dialog', { sceneName }),
   setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),
   toggleHud: () => invoke<AppState>('toggle_hud'),
   hudClosed: () => invoke<AppState>('hud_closed'),
@@ -741,6 +773,8 @@ export const api = {
   installAllCompanionPlugins: () => invoke<AppState>('install_all_companion_plugins'),
   keroseneStatus: () => invoke<KeroseneStatus>('kerosene_status'),
   installKerosene: () => invoke<AppState>('install_kerosene'),
+  presentmonStatus: () => invoke<PresentMonStatus>('presentmon_status'),
+  installPresentmon: () => invoke<AppState>('install_presentmon'),
   checkRegistryUpdate: () => invoke<RegistryUpdateCheck>('check_registry_update'),
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
   discardRegistryUpdate: () => invoke<AppState>('discard_registry_update'),

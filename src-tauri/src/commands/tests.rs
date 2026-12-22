@@ -1021,6 +1021,176 @@ fn import_refuses_a_scene_whose_name_sanitizes_onto_an_existing_scene() {
     assert_eq!(app.lock().unwrap().scenes.len(), 1);
 }
 
+/// The export/import loop must actually close: a scene exported with
+/// [`export_scene_inner`] and imported back with [`import_scene_inner`]
+/// (into a different scenes folder, as it would be for someone else
+/// entirely) has to land equivalent to the original — same timed events,
+/// same scouted/camera waypoints, same metadata — not just a file that
+/// happens to parse. This is the one test that proves the export command
+/// isn't just "writes some JSON somewhere", but the mirror image of what
+/// import already reads.
+#[test]
+fn scene_export_import_round_trip_is_equivalent() {
+    use crate::input_macro::{CamWaypoint, MacroEventKind, TimedEvent, Waypoint};
+
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let export_dir = tempfile::tempdir().unwrap();
+    let import_dir = tempfile::tempdir().unwrap();
+
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = scenes_dir.path().to_path_buf();
+    }
+
+    // A scene with a bit of everything: timed events, scouted waypoints and
+    // camera waypoints — not just metadata — so a bug that dropped any one
+    // of those from the exported file would be caught.
+    let original = crate::input_macro::Macro {
+        name: "Downtown Chase".to_string(),
+        created_at: "2026-01-01T00:00:00+00:00".to_string(),
+        duration_ms: 4_200,
+        events: vec![
+            TimedEvent {
+                t_ms: 0,
+                kind: MacroEventKind::KeyDown("w".to_string()),
+            },
+            TimedEvent {
+                t_ms: 150,
+                kind: MacroEventKind::MouseMove { x: 12.5, y: -3.0 },
+            },
+            TimedEvent {
+                t_ms: 4_200,
+                kind: MacroEventKind::KeyUp("w".to_string()),
+            },
+        ],
+        starting_checkpoint: "Ammu-Nation parking lot".to_string(),
+        requires_mods: vec!["Kerosene".to_string()],
+        category: "Driving (CPU+GPU)".to_string(),
+        waypoints: vec![
+            Waypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                heading: 0.1,
+            },
+            Waypoint {
+                t_ms: 4_200,
+                x: 10.0,
+                y: 20.0,
+                z: 3.0,
+                heading: 0.2,
+            },
+        ],
+        cam_waypoints: vec![
+            CamWaypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                pitch: 0.0,
+                yaw: 90.0,
+                leg_ms_override: None,
+            },
+            CamWaypoint {
+                t_ms: 3_000,
+                x: 4.0,
+                y: 5.0,
+                z: 6.0,
+                pitch: -10.0,
+                yaw: 180.0,
+                leg_ms_override: Some(3_000),
+            },
+        ],
+        cam_ease_override: Some(0.5),
+        ..Default::default()
+    };
+    original.save(scenes_dir.path()).unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.refresh_scenes();
+    }
+    assert_eq!(app.lock().unwrap().scenes.len(), 1);
+
+    // Export it out to its own file — a different folder, as it would be
+    // for a recipient who has never seen this scene before.
+    let exported_path = export_dir.path().join("shared-scene.vmacro.json");
+    let state = export_scene_inner(&app, "Downtown Chase", &exported_path).unwrap();
+    let msg = state.message.expect("export must report a toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Info);
+    assert!(
+        exported_path.exists(),
+        "export must actually write the file"
+    );
+
+    // Import it back, into a completely separate scenes folder (simulating
+    // the recipient's own app) — this is the other half of the loop.
+    let recipient = hermetic_app();
+    {
+        let mut guard = recipient.lock().unwrap();
+        guard.config.scenes_dir = import_dir.path().to_path_buf();
+    }
+    let state = import_scene_inner(&recipient, &exported_path).unwrap();
+    let msg = state.message.expect("import must report a toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Info);
+    assert!(msg.text.contains("Downtown Chase"));
+
+    let imported_path = import_dir.path().join("Downtown_Chase.vmacro.json");
+    let imported = crate::input_macro::Macro::load(&imported_path).unwrap();
+
+    // Equivalent, not just present: every field export is responsible for
+    // carrying survives the round trip, including the full macro/waypoint
+    // data (not just name/category metadata).
+    assert_eq!(imported.name, original.name);
+    assert_eq!(imported.category, original.category);
+    assert_eq!(imported.starting_checkpoint, original.starting_checkpoint);
+    assert_eq!(imported.requires_mods, original.requires_mods);
+    assert_eq!(imported.duration_ms, original.duration_ms);
+    assert_eq!(imported.cam_ease_override, original.cam_ease_override);
+    assert_eq!(imported.events.len(), original.events.len());
+    assert_eq!(imported.waypoints.len(), original.waypoints.len());
+    assert_eq!(imported.cam_waypoints.len(), original.cam_waypoints.len());
+    for (a, b) in imported.waypoints.iter().zip(&original.waypoints) {
+        assert_eq!(
+            (a.t_ms, a.x, a.y, a.z, a.heading),
+            (b.t_ms, b.x, b.y, b.z, b.heading)
+        );
+    }
+    for (a, b) in imported.cam_waypoints.iter().zip(&original.cam_waypoints) {
+        assert_eq!(
+            (a.t_ms, a.x, a.y, a.z, a.pitch, a.yaw, a.leg_ms_override),
+            (b.t_ms, b.x, b.y, b.z, b.pitch, b.yaw, b.leg_ms_override)
+        );
+    }
+    // The strongest check: the content hash and full scene fingerprint —
+    // computed from the timed events, waypoints and start state together —
+    // must match exactly, proving the round trip preserves what actually
+    // gets replayed, not merely fields that happen to look right.
+    assert_eq!(imported.content_hash(), original.content_hash());
+    assert_eq!(imported.scene_fingerprint(), original.scene_fingerprint());
+}
+
+/// Exporting a scene that's no longer in the list (deleted or renamed out
+/// from under a stale snapshot) must refuse with a clear toast instead of
+/// writing an empty/garbage file — same "stale index/name" discipline as
+/// `drive_scene_inner`/`fly_scene_inner`.
+#[test]
+fn export_refuses_a_scene_no_longer_in_the_list() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gone.vmacro.json");
+    let state = export_scene_inner(&app, "Nonexistent Scene", &path).unwrap();
+    let msg = state
+        .message
+        .expect("a missing scene must report a warning toast");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        !path.exists(),
+        "nothing should be written for a scene that isn't there"
+    );
+}
+
 // ── Read-only snapshot ───────────────────────────────────────────────────
 
 #[test]
@@ -1943,6 +2113,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
             hitch_count: 0,
             hitch_total_extra_ms: 0.0,
             worst_hitch_ms: 0.0,
+            gpu: crate::run_record::GpuStatsSummary::default(),
         },
         contaminated: false,
         background_stats: None,
@@ -2102,6 +2273,7 @@ fn stop_benchmark_releases_the_lock_during_the_history_rescan() {
                 ram_system_used_mb: 16384.25,
                 vram_used_mb: 4096.5,
                 vram_valid: true,
+                gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             }],
         ));
     }
@@ -3006,6 +3178,161 @@ fn queue_matrix_suite_queues_the_scene_across_conditions() {
     assert!(
         apply.scene_state.weather_frozen,
         "the matrix weather is frozen"
+    );
+}
+
+// ── Run queue (queue-builder UI) ─────────────────────────────────────────
+
+/// Adds a scene carrying a starting checkpoint (but no captured scene state)
+/// to the hermetic app's scene list. A checkpoint with no captured state arms
+/// the manual confirm gate without attempting an apply (see
+/// `checkpoint_prepare`), which is what every queue test needs: the monitor is
+/// never attached in a test binary, so a scene with NO checkpoint would hit
+/// `start_benchmark`'s "no process found" refusal and the queue would be
+/// cleared by `fail_suite_if_start_failed` before the test could observe it.
+fn add_scene_with_checkpoint(app: &Arc<Mutex<App>>, name: &str) {
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: name.to_string(),
+            starting_checkpoint: format!("{name} bookmark"),
+            ..Default::default()
+        },
+    ));
+}
+
+/// The busy gate: a replay in flight means the queue's first entry would start
+/// on top of whatever is already injecting input.
+#[test]
+fn queue_custom_suite_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![2]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a busy-gate refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+    assert!(
+        !app.lock().unwrap().suite_active,
+        "a refused queue must not activate a suite"
+    );
+}
+
+/// The checkpoint gate: a scene still being set up (the unlocked plugin
+/// round-trip in flight) must finish before a queue is started on top of it.
+#[test]
+fn queue_custom_suite_refuses_while_a_checkpoint_is_in_flight() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    app.lock().unwrap().checkpoint_apply_in_flight = true;
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![2]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a checkpoint-gate refusal"),
+    };
+    assert!(err.contains("checkpoint"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// A suite already running: starting a queue on top of it would interleave two
+/// queues. The command refuses and says to finish or cancel the first.
+#[test]
+fn queue_custom_suite_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    app.lock().unwrap().suite_active = true;
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![2]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("suite"), "{err}");
+}
+
+/// A mismatched pair of arrays (one repetition count per scene) is refused
+/// rather than silently zipping to the shorter length.
+#[test]
+fn queue_custom_suite_refuses_mismatched_lengths() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    let err = match queue_custom_suite_inner(
+        &app,
+        vec!["Queue Scene".to_string(), "Other Scene".to_string()],
+        vec![2],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a mismatched-length refusal"),
+    };
+    assert!(err.contains("exactly one repetition"), "{err}");
+}
+
+/// An empty queue (nothing added in the builder) is refused rather than
+/// starting a suite that runs nothing.
+#[test]
+fn queue_custom_suite_refuses_an_empty_queue() {
+    let app = hermetic_app();
+    let err = match queue_custom_suite_inner(&app, vec![], vec![]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an empty-queue refusal"),
+    };
+    assert!(err.contains("empty"), "{err}");
+}
+
+/// A scene that's gone (deleted out from under the request, or never
+/// recorded) can't be queued.
+#[test]
+fn queue_custom_suite_refuses_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    let err = match queue_custom_suite_inner(&app, vec!["No Such Scene".to_string()], vec![1]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a missing-scene refusal"),
+    };
+    assert!(err.contains("not found"), "{err}");
+}
+
+/// A zero repetition count for a scene is refused — it would queue nothing
+/// for that entry and silently shrink the suite.
+#[test]
+fn queue_custom_suite_refuses_a_zero_repetition_count() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![0]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a zero-repetition refusal"),
+    };
+    assert!(err.contains("at least 1 repetition"), "{err}");
+}
+
+/// The happy path: an ordered list of (scene, repetitions) pairs queues as one
+/// tracked suite, strictly sequential and marked custom (not matrix, not A/B).
+/// The first entry is popped and arms the checkpoint gate.
+#[test]
+fn queue_custom_suite_queues_scenes_in_order_with_repetitions() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Scene A");
+    add_scene_with_checkpoint(&app, "Scene B");
+    queue_custom_suite_inner(
+        &app,
+        vec!["Scene A".to_string(), "Scene B".to_string()],
+        vec![2, 1],
+    )
+    .unwrap();
+    let guard = app.lock().unwrap();
+    assert!(guard.suite_active, "the queue must activate a suite");
+    assert!(
+        guard.suite_is_custom,
+        "the suite must be marked as a custom run queue"
+    );
+    assert!(!guard.suite_is_matrix);
+    assert!(guard.ab_suite_test_id.is_none());
+    assert_eq!(guard.suite_total, 3, "2 reps of A + 1 rep of B = 3 runs");
+    // The first entry is popped and advanced; the remaining queue holds the
+    // other 2 (one more A, then B) in order.
+    assert_eq!(guard.suite_queue.len(), 2);
+    assert_eq!(guard.suite_queue[0].scene_name, "Scene A");
+    assert_eq!(guard.suite_queue[1].scene_name, "Scene B");
+    assert!(
+        guard.checkpoint_confirm_pending,
+        "the first entry arms the checkpoint gate"
     );
 }
 

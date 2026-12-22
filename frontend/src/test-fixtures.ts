@@ -8,7 +8,7 @@
  * fails here the moment the wire shape changes — and each test only spells out
  * the fields it cares about via `overrides`.
  */
-import type { AppState, RunStatus, TemplateRow, Telemetry } from './lib/api';
+import type { AppState, DriftVerdict, RunRecord, RunStatus, TemplateRow, Telemetry, Watch } from './lib/api';
 
 /** Minimal-but-complete TemplateRow; tsc fails if a wire field is missing. */
 export function makeTemplate(name: string): TemplateRow {
@@ -50,7 +50,7 @@ export function makeTelemetry(overrides?: Partial<Telemetry>): Telemetry {
     auto_apply: null,
     checkpoint_settle_remaining_s: null,
     creator_relaunch: null,
-    suite: { active: false, remaining: 0, total: 0, current_scene: null },
+    suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
     graphics: { upscaler: null, upscaler_mode: null, frame_generation: null, frame_generator: null },
     ...overrides,
   };
@@ -120,7 +120,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     drift: [],
     settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [], has_registry: false },
     onboarding: null,
-    suite: { active: false, remaining: 0, total: 0, current_scene: null },
+    suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
     checkpoint_pending: false,
     auto_apply: null,
     checkpoint_settle_remaining_s: null,
@@ -149,6 +149,115 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     build_label: '',
     driver_label: '',
     message: null,
+    ...overrides,
+  };
+}
+
+/** Minimal-but-complete RunRecord; tsc fails if a wire field is missing. */
+export function makeRunRecord(overrides?: Partial<RunRecord>): RunRecord {
+  return {
+    id: 'run-1',
+    scene_name: 'Downtown Drive',
+    scene_starting_checkpoint: 'Downtown bookmark',
+    scene_requires_mods: [],
+    scene_macro_hash: 'hash-1',
+    scene_fingerprint: '',
+    runner: 'vodka',
+    started_at: '2026-12-17T12:00:00-05:00',
+    duration_s: 60,
+    frame_source: 'PresentMon',
+    target_exe: 'game_scarlett_master.exe',
+    build: {
+      git_describe: null,
+      git_commit: null,
+      git_dirty: false,
+      exe_blake3: null,
+      exe_size_bytes: null,
+      exe_modified: null,
+      label: null,
+    },
+    hardware: {
+      cpu_name: 'Test CPU',
+      logical_cores: 16,
+      physical_cores: 8,
+      ram_total_mb: 32768,
+      os: 'Windows 11',
+      gpu_name: 'Test GPU',
+      gpu_vram_total_mb: 16384,
+      tool_version: '1.0',
+    },
+    driver_version: null,
+    settings_snapshot: {},
+    effective_settings: null,
+    ran_with_creator_settings: false,
+    launch_summary: null,
+    ab_test_id: null,
+    arm_id: null,
+    contaminated: false,
+    background_stats: null,
+    low_pct_history: [],
+    stats: {
+      sample_count: 600,
+      duration_s: 60,
+      avg_fps: 60,
+      min_fps: 50,
+      max_fps: 80,
+      low_1pct_fps: 42,
+      low_0_1pct_fps: 35,
+      frame_ms_p50: 14,
+      frame_ms_p95: 16,
+      frame_ms_p99: 20,
+      avg_cpu_process_percent: 30,
+      peak_cpu_process_percent: 55,
+      avg_cpu_system_percent: 10,
+      avg_vram_mb: 8000,
+      peak_vram_mb: 9000,
+      vram_available: true,
+      avg_ram_process_mb: 4000,
+      peak_ram_process_mb: 5000,
+      hitch_count: 2,
+      hitch_total_extra_ms: 30,
+      worst_hitch_ms: 15,
+      gpu: {
+        avg_util_percent: null, peak_util_percent: null, avg_power_watts: null, peak_power_watts: null,
+        avg_core_clock_mhz: null, peak_core_clock_mhz: null, avg_mem_clock_mhz: null, peak_mem_clock_mhz: null,
+        avg_temp_c: null, peak_temp_c: null,
+      },
+    },
+    ...overrides,
+  };
+}
+
+/** Minimal-but-complete Watch; tsc fails if a wire field is missing. */
+export function makeWatch(overrides?: Partial<Watch>): Watch {
+  return {
+    id: 'watch-1',
+    scene_name: 'Downtown Drive',
+    scene_macro_hash: 'hash-1',
+    scene_fingerprint: '',
+    baseline_run_id: 'run-baseline',
+    created_at: '2026-12-17T12:00:00-05:00',
+    note: null,
+    ...overrides,
+  };
+}
+
+/** Minimal-but-complete DriftVerdict; tsc fails if a wire field is missing. */
+export function makeDriftVerdict(overrides?: Partial<DriftVerdict>): DriftVerdict {
+  return {
+    watch_id: 'watch-1',
+    scene_name: 'Downtown Drive',
+    scene_macro_hash: 'hash-1',
+    baseline_run_id: 'run-baseline',
+    baseline_avg_fps: 60,
+    comparison_run_count: 3,
+    excluded_contaminated: 0,
+    comparison_avg_fps_median: 60,
+    avg_fps_delta: 0,
+    avg_fps_delta_pct: 0,
+    noise_band: 2,
+    call: 'WithinNoise',
+    summary: 'avg-FPS held within the run-to-run noise band of the baseline (+0.0% vs baseline).',
     ...overrides,
   };
 }

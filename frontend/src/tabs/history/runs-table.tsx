@@ -10,13 +10,23 @@
  * the list re-renders whenever the parent's state changes — a memoized row
  * bails out unless its own record, trend or selection actually changed.
  */
-import { memo, useMemo, type ReactElement } from 'react';
+import { memo, useMemo, useRef, type ReactElement } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import type { RunRecord } from '../../lib/api';
 import { fmtRunDate } from '../../lib/format';
 import { Pill } from '../../components/Pill';
 import { Sparkline } from '../../components/Sparkline';
+import { EmptyNote, SearchIcon } from '../../components/EmptyNote';
 import { ChartLineIcon, EyeIcon, TrashIcon } from './icons';
 import { buildLabel } from './helpers';
+
+/** Estimated row-card height (px) for the virtualizer's first layout pass —
+ *  it then measures each row's real height (`measureElement`) and corrects
+ *  itself, so this only has to be a reasonable guess, not exact. Includes
+ *  the `.hr-rows` 7px gap, reproduced per-row below since absolutely
+ *  positioned rows can't rely on flex `gap`. */
+const ESTIMATED_ROW_HEIGHT = 69;
+const ROW_GAP = 7;
 
 /** How many points the row sparkline shows — the scene's most recent runs. */
 const TREND_POINTS = 12;
@@ -153,6 +163,7 @@ const Row = memo(function Row({
 
 export function RunsTable({
   history,
+  rows,
   selected,
   busy,
   detailId,
@@ -162,7 +173,13 @@ export function RunsTable({
   onPinBaseline,
   onDeleteRun,
 }: {
+  /** The FULL, unfiltered history — only used to build each row's
+   *  own-scene trend sparkline, which must reflect every past run of that
+   *  scene regardless of the active filter. */
   history: RunRecord[];
+  /** The runs to actually render, in display order — `history` itself when
+   *  no filter is active, or the filtered subset otherwise. */
+  rows: RunRecord[];
   /** Run ids checked for the Compare panel. */
   selected: Set<string>;
   busy: boolean;
@@ -176,23 +193,61 @@ export function RunsTable({
   onDeleteRun: (id: string) => void;
 }): ReactElement {
   const trends = useMemo(() => buildSceneTrends(history), [history]);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ESTIMATED_ROW_HEIGHT,
+    overscan: 8,
+    // jsdom (and any environment without real layout) reports a 0×0
+    // bounding rect before the first ResizeObserver callback, which would
+    // otherwise compute an empty visible range — matches the viewport's
+    // `max-height` (.hr-rows-viewport) so the initial range is sane both in
+    // tests and on first paint.
+    initialRect: { width: 0, height: 560 },
+  });
+
+  if (rows.length === 0) {
+    return (
+      <EmptyNote icon={<SearchIcon />}>No runs match the current filters.</EmptyNote>
+    );
+  }
+
   return (
-    <div className="hr-rows">
-      {history.map(record => (
-        <Row
-          key={record.id}
-          record={record}
-          trend={trends.get(record.id) ?? [record.stats.avg_fps]}
-          selected={selected.has(record.id)}
-          busy={busy}
-          detailId={detailId}
-          runnerName={runnerName}
-          onToggleSelect={onToggleSelect}
-          onToggleGraph={onToggleGraph}
-          onPinBaseline={onPinBaseline}
-          onDeleteRun={onDeleteRun}
-        />
-      ))}
+    <div className="hr-rows-viewport" ref={scrollRef}>
+      <div style={{ position: 'relative', height: virtualizer.getTotalSize(), width: '100%' }}>
+        {virtualizer.getVirtualItems().map(item => {
+          const record = rows[item.index];
+          return (
+            <div
+              key={record.id}
+              ref={virtualizer.measureElement}
+              data-index={item.index}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                paddingBottom: ROW_GAP,
+                transform: `translateY(${item.start}px)`,
+              }}
+            >
+              <Row
+                record={record}
+                trend={trends.get(record.id) ?? [record.stats.avg_fps]}
+                selected={selected.has(record.id)}
+                busy={busy}
+                detailId={detailId}
+                runnerName={runnerName}
+                onToggleSelect={onToggleSelect}
+                onToggleGraph={onToggleGraph}
+                onPinBaseline={onPinBaseline}
+                onDeleteRun={onDeleteRun}
+              />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

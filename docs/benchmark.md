@@ -246,8 +246,10 @@ settings snapshot), `samples.csv` (every per-tick reading), `hitches.csv`
 Compare; the CSVs load only when you open a run's graph.
 
 The **History** tab lists every run newest-first with its scene, build,
-runner layer, date, driver and key stats (Avg FPS, 1% low, hitch count);
-each row's actions are **Graph**, **Watch** and **Delete** — click **Graph**
+runner layer, date, driver and key stats (Avg FPS, 1% low, hitch count). A
+filter bar above the table narrows the list by free-text search (scene or
+runner name), a chosen scene, or a date range (all time, last 7 or 30 days).
+Each row's actions are **Graph**, **Watch** and **Delete** — click **Graph**
 for its full frame-time plot and stats, **Watch** to pin it as its scene's
 regression baseline, or check two or more rows to open **Compare**. When
 you've run the same scene more than once, a **Repeated runs** panel below
@@ -270,6 +272,14 @@ the driver version is shown per column for reference, with no delta. When
 the checked runs disagree on the scene replay, settings, build, hardware or
 driver version, a warning banner appears above the table so a settings or
 hardware difference isn't misread as a build win.
+
+A **Table** / **Overlay graph** toggle in the card's header switches between
+that summary table and an overlay that plots the checked runs' frame-time
+series on one chart, each run in its own color — so you can compare curve
+shape (where a run dips, hitches, or recovers), not just the summary numbers.
+It plots up to four runs (the first four checked), on an elapsed-time axis
+from each run's own start, so equal-length replays of the same scene line up
+tick-for-tick and a run that ends early simply stops short.
 
 Each run's detail view also has a plain-text **Copy Summary** — scene,
 runner, date, driver, Avg FPS, 1% low, hitches and duration in a few lines,
@@ -300,6 +310,10 @@ run folder is meant to be portable:
   verdict card) opens a shareable report laid out like the app itself —
   **Save as image** writes a PNG, **Save as HTML** writes a standalone HTML
   file — ready to paste into Discord or a forum post without a screenshot.
+- **Share this comparison** in the Compare card's header (once two or more
+  runs are checked) shares that hand-picked set as one report — a table with
+  a column per run, each run's Avg FPS bar scaled against the set's best —
+  with the same **Save as image** / **Save as HTML** options.
 
 A run folder carries hardware (CPU/GPU/RAM), build identity (git
 describe/commit or an exe hash), and the settings.ini overrides that were

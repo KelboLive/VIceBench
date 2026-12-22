@@ -201,3 +201,29 @@ pub async fn export_report_html_dialog(
         ),
     })
 }
+
+/// Saves arbitrary export text the frontend has already serialized — a
+/// run's raw per-sample CSV, its summary CSV, or its full JSON dump — to a
+/// path the person picks. Same shape as [`export_report_html_dialog`], just
+/// a content-neutral notify message: unlike the HTML export this isn't
+/// always a "report", so this is the one generic text-to-picked-path
+/// primitive the raw-data-export actions in History's detail panel share
+/// instead of each growing its own near-identical dialog command.
+#[tauri::command]
+pub async fn export_text_file_dialog(
+    app: AppHandle,
+    text: String,
+    default_name: String,
+) -> Result<AppState, String> {
+    let state = app.state::<SharedApp>().inner().clone();
+    let picked = crate::commands::pick_save_file_named_inner(app, default_name).await?;
+    let Some(file) = picked else {
+        let guard = crate::commands::lock_app(&state);
+        return Ok(snapshot(&guard));
+    };
+    let result = crate::store_util::write_atomic(std::path::Path::new(&file), text.as_bytes());
+    mutate(&state, |a| match &result {
+        Ok(()) => a.notify(format!("Exported to {file}"), MessageKind::Info),
+        Err(e) => a.notify(format!("Couldn't export: {e:#}"), MessageKind::Error),
+    })
+}

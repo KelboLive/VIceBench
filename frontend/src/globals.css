@@ -256,6 +256,16 @@ body::before {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  flex: 1;
+}
+
+.rail-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-top: 1px solid var(--glass-border);
+  padding-top: 8px;
+  margin-top: 8px;
 }
 
 .tab {
@@ -370,6 +380,39 @@ body::before {
    like app screenshots pasted into Discord/forums, so they share one width
    instead of drifting apart (they used to be 420 vs 460). */
 .card.report-card { max-width: 440px; }
+
+/* The multi-run compare report (MultiCompareReportCard) has no fixed arm
+   count — it's a table with one column per checked run — so it needs more
+   room than the fixed single-run/A-B report width above. */
+.card.report-card.report-card-wide { max-width: 760px; }
+
+/* Multi-run compare report: per-run avg-FPS bars. Not baseline-relative (no
+   "control" concept here) — each bar is just that run's share of the set's
+   highest avg FPS, scaled 0-100%. */
+.mcx-bar-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+
+.mcx-bar-label {
+  flex: 0 0 120px;
+  min-width: 0;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcx-bar-track {
+  flex: 1;
+  min-width: 60px;
+  height: 14px;
+  position: relative;
+  background: var(--tile);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.mcx-bar-fill { height: 100%; background: var(--accent); border-radius: 4px; }
+
+.mcx-bar-val { flex: 0 0 34px; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 /* Secondary/low-priority card: flat, dashed border, no shadow — visibly
    quieter than `.card` for content that matters less than what's above it
@@ -1397,6 +1440,17 @@ td.num { font-family: var(--font-mono); color: var(--accent); }
   margin-bottom: 12px;
 }
 
+/* The virtualized runs list (`RunsTable`): a bounded, scrollable viewport —
+   `@tanstack/react-virtual` absolutely positions each row-card inside it, so
+   rows no longer rely on the `.hr-rows` flex column above (its own
+   no-virtualization callers, if any are added later, keep that behavior). */
+.hr-rows-viewport {
+  max-height: 560px;
+  overflow-y: auto;
+  position: relative;
+  margin-bottom: 12px;
+}
+
 .hr-row {
   display: flex;
   align-items: center;
@@ -2408,6 +2462,43 @@ input[type="number"] {
 @keyframes modalIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+.shortcuts-card {
+  width: 480px;
+  max-width: 100%;
+  max-height: 80vh;
+  overflow: auto;
+  margin-bottom: 0;
+}
+.shortcuts-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.shortcuts-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.shortcuts-group h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.shortcuts-table td {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--glass-border);
+  vertical-align: top;
+}
+.shortcuts-table tr:last-child td {
+  border-bottom: none;
 }
 
 /* Tab content fade-in on switch — the one abrupt moment in an otherwise

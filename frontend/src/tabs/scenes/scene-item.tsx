@@ -23,6 +23,7 @@ export function SceneItem({
   onSelect,
   onDrive,
   onFly,
+  onExport,
   onDelete,
   onStartRename,
   onCommitRename,
@@ -51,6 +52,8 @@ export function SceneItem({
   /** Fly this scene's camera waypoints in open loop (only offered when the
    * scene carries camera waypoints — a freecam flythrough). */
   onFly: () => void;
+  /** Export this scene to a file someone else can import. */
+  onExport: () => void;
   onDelete: () => void;
   onStartRename: () => void;
   onCommitRename: (newName: string) => void;
@@ -199,6 +202,15 @@ export function SceneItem({
           Fly
         </button>
       )}
+      <button
+        type="button"
+        className="btn small ghost quiet"
+        disabled={busy}
+        title="Save this scene to a file you can share — the recipient imports it with Import Scene…."
+        onClick={onExport}
+      >
+        Export
+      </button>
       <button
         type="button"
         className={selected ? 'btn small ghost' : 'btn small ghost quiet'}

@@ -56,6 +56,11 @@ windows = { version = "0.62.2", features = [
 # `windows` range (>=0.59, <0.63) admits the 0.62.2 above, so no second
 # windows-rs is compiled.
 wmi = "0.18"
+# NVIDIA-only GPU telemetry beyond VRAM (utilization/power/clocks/temp) — see
+# src/gpu_telemetry.rs. Wraps NVML, which every NVIDIA driver ships (dynamically
+# loads nvml.dll at runtime, no separate SDK download). AMD (ADLX) / Intel
+# (IGCL) are a follow-up, not pulled in here.
+nvml-wrapper = "0.13"
 
 # Input macro recording/playback (keyboard, mouse) for the scripted scene.
 rdev = "0.5"

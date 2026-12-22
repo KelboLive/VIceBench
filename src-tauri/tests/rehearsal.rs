@@ -177,6 +177,7 @@ fn rehearsal_app(
         suite_total: 0,
         ab_suite_test_id: None,
         suite_is_matrix: false,
+        suite_is_custom: false,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,
@@ -561,6 +562,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
             vram_valid: true,
+            gpu: vicebench::gpu_telemetry::GpuTelemetry::default(),
         },
         vicebench::metrics::Snapshot {
             t_ms: 100,
@@ -572,6 +574,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
             vram_valid: true,
+            gpu: vicebench::gpu_telemetry::GpuTelemetry::default(),
         },
         vicebench::metrics::Snapshot {
             t_ms: 200,
@@ -583,6 +586,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
             vram_valid: true,
+            gpu: vicebench::gpu_telemetry::GpuTelemetry::default(),
         },
     ];
     let stats = Stats::compute(&samples, &[]);

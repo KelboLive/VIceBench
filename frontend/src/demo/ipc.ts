@@ -298,6 +298,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         dll_installed: true,
         dll_path: 'C:\\Games\\OpenWorld\\xinput1_4.dll',
       };
+    case 'presentmon_status':
+      // Demo: PresentMon fully installed — mirrors the real PresentMonStatus
+      // shape; `install_presentmon` is an explicit inert case below.
+      return {
+        installed: true,
+        exe_path: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
+      };
     case 'check_contracts':
       // Demo: the contract-drift diagnostic over the demo's VODKA setup —
       // every pinned contract in place (the complete-setup state the demo
@@ -863,6 +870,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.suiteTotal = 0;
         demo.abSuiteTestId = null;
         demo.suiteIsMatrix = false;
+        demo.suiteIsCustom = false;
         demo.checkpointPending = false;
         demo.autoApply = null;
         if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
@@ -937,12 +945,58 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       advanceSuite();
       return buildState();
     }
+    case 'queue_custom_suite': {
+      // Run queue (queue-builder UI): an ordered list of (scene, repetition
+      // count) pairs, run strictly sequentially. Same gates as the matrix
+      // suite; `sceneNames`/`repetitions` are parallel arrays (one rep count
+      // per scene), matching the real command's param shape.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up — give it a moment, then try the queue again.',
+        );
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+      }
+      const sceneNames = Array.isArray(args.sceneNames) ? (args.sceneNames as string[]) : [];
+      const repetitions = Array.isArray(args.repetitions) ? (args.repetitions as number[]) : [];
+      if (sceneNames.length !== repetitions.length) {
+        throw new Error('Each queued scene needs exactly one repetition count.');
+      }
+      if (sceneNames.length === 0) {
+        throw new Error('The run queue is empty — add at least one scene first.');
+      }
+      const indices: number[] = [];
+      for (let i = 0; i < sceneNames.length; i++) {
+        const idx = SCENES.findIndex((s) => s.name === sceneNames[i]);
+        if (idx === -1) {
+          throw new Error(`Scene "${sceneNames[i]}" not found — record it first.`);
+        }
+        const reps = repetitions[i];
+        if (!Number.isFinite(reps) || reps < 1) {
+          throw new Error(`Scene "${sceneNames[i]}" needs at least 1 repetition in the queue.`);
+        }
+        for (let r = 0; r < reps; r++) indices.push(idx);
+      }
+      demo.suiteQueue = indices;
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = null;
+      demo.suiteIsMatrix = false;
+      demo.suiteIsCustom = true;
+      demo.suiteActive = true;
+      advanceSuite();
+      return buildState();
+    }
     case 'cancel_suite': {
       demo.suiteActive = false;
       demo.suiteQueue = [];
       demo.suiteTotal = 0;
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = false;
+      demo.suiteIsCustom = false;
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;
@@ -1439,6 +1493,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // layer folder to write into; kerosene_status above already shows it
       // installed). Inert, like the companion-plugin installs.
       return buildState();
+    case 'install_presentmon':
+      // The PresentMon install — equally unmirrored in the demo (no folder to
+      // write into; presentmon_status above already shows it installed).
+      // Inert, like the Kerosene install.
+      return buildState();
     case 'refresh_hardware':
       // Re-probing hardware is a real-backend action (adapter/PresentMon
       // scan); the demo's hardware list is static demo data with nothing to
@@ -1461,10 +1520,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'export_error_log_dialog':
     case 'export_report_png_dialog':
     case 'export_report_html_dialog':
+    case 'export_scene_dialog':
+    case 'export_text_file_dialog':
       // The native file dialogs (import a run, import a folder of runs,
       // export all runs as CSV, export the error log, export a shareable
-      // report) can't open in a browser demo. Inert passthroughs so the
-      // History tab's and App settings' buttons resolve cleanly instead of
+      // report, export a scene, export a run's raw CSV/JSON) can't open in
+      // a browser demo. Inert passthroughs so the History tab's, App
+      // settings' and Scenes tab's buttons resolve cleanly instead of
       // throwing.
       return buildState();
     case 'report_frontend_error':

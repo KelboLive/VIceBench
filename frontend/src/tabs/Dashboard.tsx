@@ -35,6 +35,7 @@ import { HardwareBar } from './dashboard/hardware-bar';
 import { RunCard } from './dashboard/run-card';
 import { StatTiles } from './dashboard/stat-tiles';
 import { HitchesCard } from './dashboard/hitches-card';
+import { QueueBuilder, type QueueDraftEntry } from './dashboard/queue-builder';
 
 /** The weather conditions a run matrix can vary — ids from the game's own
  * weather list (the same ids a scene's captured state carries, verified
@@ -79,6 +80,11 @@ export function Dashboard(): ReactElement | null {
   // original one-click clear-vs-rain × 2 behavior.
   const [matrixWeathers, setMatrixWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
   const [matrixReps, setMatrixReps] = useState(MATRIX_DEFAULT_REPETITIONS);
+  // Run-queue builder draft: an ordered list of (scene, repetitions) picked
+  // before Start Queue is clicked. Lives here (not in QueueBuilder) so it
+  // survives that component re-rendering, same as the matrix drafts above.
+  const [queueDraft, setQueueDraft] = useState<QueueDraftEntry[]>([]);
+  const [queueAddValue, setQueueAddValue] = useState('');
 
   // Clear the flash timer on unmount so it can't fire against a torn-down
   // component; repeat flashes replace the pending timer instead of stacking.
@@ -102,6 +108,13 @@ export function Dashboard(): ReactElement | null {
   const cpuSeries = useMemo(() => samples.map(s => s.cpu_process_percent), [samples]);
   const vramSeries = useMemo(() => samples.map(s => s.vram_used_mb), [samples]);
   const ramSeries = useMemo(() => samples.map(s => s.ram_system_used_mb), [samples]);
+  // NVIDIA-only (see `gpu_telemetry.rs`); `null` readings are dropped rather
+  // than plotted as 0, so a GPU with no utilization reading doesn't draw a
+  // misleading flat-zero sparkline.
+  const gpuUtilSeries = useMemo(
+    () => samples.map(s => s.gpu.util_percent).filter((v): v is number => v !== null),
+    [samples],
+  );
 
   // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
   // Computed over the rolling ≤600-sample buffer (the live tile's data source),
@@ -179,7 +192,9 @@ export function Dashboard(): ReactElement | null {
     activeAb !== null ? state.ab_tests.find(t => t.id === activeAb.test_id) ?? null : null;
   const suiteIsAb =
     suite.active && activeAbTest !== null && suite.current_scene === activeAbTest.scene_name;
-  const suiteLabel = suiteIsAb ? 'A/B suite' : 'Reference suite';
+  // Unlike the A/B-vs-reference guess above, the run queue carries its own
+  // wire flag (`is_custom`) — no heuristic needed.
+  const suiteLabel = suite.is_custom ? 'Run queue' : suiteIsAb ? 'A/B suite' : 'Reference suite';
   // When the suite is an A/B suite, name the option whose runs are queued (the
   // arm the tag points at) so the row says WHICH arm is being run.
   const suiteArmName =
@@ -292,6 +307,47 @@ export function Dashboard(): ReactElement | null {
 
   const onMatrixRepsChange = (n: number) => {
     setMatrixReps(Math.min(MATRIX_MAX_REPETITIONS, Math.max(1, Math.round(n))));
+  };
+
+  // ── Run-queue builder callbacks ─────────────────────────────────────────
+  const onAddToQueue = () => {
+    if (queueAddValue === '') return;
+    setQueueDraft(d => [...d, { sceneName: queueAddValue, repetitions: 1 }]);
+    setQueueAddValue('');
+  };
+  const onRemoveFromQueue = (index: number) => {
+    setQueueDraft(d => d.filter((_, i) => i !== index));
+  };
+  const onMoveQueueEntryUp = (index: number) => {
+    if (index <= 0) return;
+    setQueueDraft(d => {
+      const next = [...d];
+      [next[index - 1], next[index]] = [next[index], next[index - 1]];
+      return next;
+    });
+  };
+  const onMoveQueueEntryDown = (index: number) => {
+    setQueueDraft(d => {
+      if (index >= d.length - 1) return d;
+      const next = [...d];
+      [next[index], next[index + 1]] = [next[index + 1], next[index]];
+      return next;
+    });
+  };
+  const onQueueRepsChange = (index: number, n: number) => {
+    const clamped = Math.min(50, Math.max(1, Math.round(n)));
+    setQueueDraft(d => d.map((e, i) => (i === index ? { ...e, repetitions: clamped } : e)));
+  };
+  const onStartQueue = () => {
+    if (queueDraft.length === 0) return;
+    void run(() =>
+      api.queueCustomSuite(
+        queueDraft.map(e => e.sceneName),
+        queueDraft.map(e => e.repetitions),
+      ),
+    ).then(ok => {
+      if (ok) setQueueDraft([]);
+    });
   };
 
   return (
@@ -411,6 +467,27 @@ export function Dashboard(): ReactElement | null {
         onRecordScenes={() => setTab('scenes')}
       />
 
+      {/* ── Run queue (queue-builder UI) ────────────────────────────────
+          Hidden whenever a run or any suite is active — RunCard's own suite
+          row already shows the live status strip (current scene, position N
+          of M, elapsed via the hero, Cancel) for this queue the same as it
+          does for the reference/A/B/matrix suites. */}
+      {!checkpointPending && !suite.active && runStatus === null && (
+        <QueueBuilder
+          sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
+          draft={queueDraft}
+          addValue={queueAddValue}
+          onAddValueChange={setQueueAddValue}
+          onAdd={onAddToQueue}
+          onRemove={onRemoveFromQueue}
+          onMoveUp={onMoveQueueEntryUp}
+          onMoveDown={onMoveQueueEntryDown}
+          onRepsChange={onQueueRepsChange}
+          onStart={onStartQueue}
+          busy={busy}
+        />
+      )}
+
       {/* ── Hardware metabar ────────────────────────────────────────────── */}
       <HardwareBar hw={state.hardware} frameSource={state.frame_source} />
 
@@ -421,6 +498,7 @@ export function Dashboard(): ReactElement | null {
         cpuSeries={cpuSeries}
         vramSeries={vramSeries}
         ramSeries={ramSeries}
+        gpuUtilSeries={gpuUtilSeries}
         low1pct={low1pct}
         low01pct={low01pct}
         sparkMode={sparkMode}

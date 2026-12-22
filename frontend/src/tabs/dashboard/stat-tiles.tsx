@@ -9,7 +9,7 @@ import type { Snapshot } from '../../lib/api';
 import type { SparkMode } from '../../state';
 import { StatTile } from '../../components/StatTile';
 import { mbToGb } from '../../lib/format';
-import { LOW_1PCT_TIP, LOW_01PCT_TIP, CPU_TIP, VRAM_TIP, RAM_TIP } from './meta';
+import { LOW_1PCT_TIP, LOW_01PCT_TIP, CPU_TIP, VRAM_TIP, RAM_TIP, GPU_TIP } from './meta';
 
 export function StatTiles({
   latest,
@@ -17,6 +17,7 @@ export function StatTiles({
   cpuSeries,
   vramSeries,
   ramSeries,
+  gpuUtilSeries,
   low1pct,
   low01pct,
   sparkMode,
@@ -27,6 +28,8 @@ export function StatTiles({
   cpuSeries: number[];
   vramSeries: number[];
   ramSeries: number[];
+  /** NVIDIA-only; `null` readings already filtered out (see Dashboard.tsx). */
+  gpuUtilSeries: number[];
   /** Mean of the lowest max(1, ceil(n*0.01)) fps values (egui math). */
   low1pct: number;
   /** Mean of the lowest max(1, ceil(n*0.001)) fps values — the 0.1% low. */
@@ -81,6 +84,18 @@ export function StatTiles({
         data={ramSeries}
         mode={sparkMode}
         title={RAM_TIP}
+      />
+      <StatTile
+        label="GPU"
+        value={
+          latest === null || latest.gpu.util_percent === null
+            ? '—'
+            : Math.round(latest.gpu.util_percent).toString()
+        }
+        unit={latest?.gpu.util_percent !== null && latest !== null ? '%' : undefined}
+        data={gpuUtilSeries.length > 0 ? gpuUtilSeries : undefined}
+        mode={sparkMode}
+        title={GPU_TIP}
       />
     </div>
   );

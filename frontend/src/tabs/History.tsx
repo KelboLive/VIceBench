@@ -23,7 +23,7 @@
  * The components render the same DOM the monolith produced, so the
  * behavior-based tests (DOM queries) stay green.
  */
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { api, type RunDetail, type RunRecord } from '../lib/api';
 import { useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
@@ -38,7 +38,16 @@ import { RepeatedCard } from './history/repeated-card';
 import { WatchCard } from './history/watch-card';
 import { DetailPanel } from './history/detail-panel';
 import { CompareCard } from './history/compare-card';
-import { buildLabel, groupRepeatedRuns } from './history/helpers';
+import { FilterBar } from './history/filter-bar';
+import {
+  buildLabel,
+  defaultHistoryFilters,
+  distinctScenes,
+  filterHistory,
+  groupRepeatedRuns,
+  type HistoryFilters,
+} from './history/helpers';
+import { exportRunCsv, exportRunJson } from '../lib/run-data-export';
 import { EyeIcon, FilmIcon, ListCheckIcon, RepeatIcon } from './history/icons';
 
 export { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './history/helpers';
@@ -60,6 +69,10 @@ export function History(): ReactElement | null {
    *  see lib/useCopiedFeedback). */
   const { copied, copy } = useCopiedFeedback();
   const [sharing, setSharing] = useState(false);
+  /** The filter bar's current search/scene/date-range picks (frontend-only,
+   *  client-side over the already-loaded `state.history` — no backend
+   *  command). */
+  const [filters, setFilters] = useState<HistoryFilters>(defaultHistoryFilters);
   /** Anchor target for the per-scene Compare shortcut (RepeatedCard). */
   const compareRef = useRef<HTMLDivElement | null>(null);
 
@@ -111,17 +124,43 @@ export function History(): ReactElement | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
+  /** Resolve a record's runner to its display name given a runner-options
+   *  list; older records (null) predate the runner stamp and ran on the
+   *  default layer, VODKA. Takes the options explicitly (rather than
+   *  closing over `state`) so it can be built before the `state === null`
+   *  early return below, for the hooks that must run unconditionally. */
+  const runnerNameWith =
+    (options: { id: string; display_name: string }[]) =>
+    (record: RunRecord): string =>
+      options.find(o => o.id === record.runner)?.display_name ?? 'VODKA';
+
+  // Hooks must run unconditionally, ahead of the `state === null` early
+  // return below — both read `state` defensively (empty fallback) so the
+  // dependent values are safe to compute even before the store has loaded.
+  const scenes = useMemo(() => distinctScenes(state?.history ?? []), [state]);
+  const filteredHistory = useMemo(
+    () =>
+      state === null
+        ? []
+        : filterHistory(state.history, filters, runnerNameWith(state.runner.options)),
+    [state, filters],
+  );
+
   if (state === null) return null;
 
   const history = state.history;
   const count = history.length;
+  // Stat strip, Watch card and Repeated-runs card all read the FULL history
+  // — filtering only narrows which rows the runs list shows, never these.
   const scenesTracked = new Set(history.map(r => r.scene_name)).size;
   const repeatedCount = groupRepeatedRuns(history).length;
 
   /** Resolve a record's runner to its display name; older records (null)
    *  predate the runner stamp and ran on the default layer, VODKA. */
-  const runnerName = (record: RunRecord): string =>
-    state.runner.options.find(o => o.id === record.runner)?.display_name ?? 'VODKA';
+  const runnerName = runnerNameWith(state.runner.options);
+
+  const filterActive =
+    filters.search.trim() !== '' || filters.scene !== '' || filters.dateRange !== 'all';
 
   const toggleSelect = (id: string) => {
     setSelected(prev => {
@@ -183,6 +222,25 @@ export function History(): ReactElement | null {
     void copy(text);
   };
 
+  /** Raw-data export: the open run's per-sample series + summary stats as
+   *  CSV, or its full detail as one JSON file. Errors (e.g. the save dialog
+   *  itself failing) surface as a toast rather than silently doing nothing —
+   *  same treatment as the other command failures above. */
+  const exportDetailCsv = () => {
+    if (detail === null) return;
+    exportRunCsv(detail, detail.record.scene_name).catch(err => {
+      console.error('export run CSV failed', err);
+      pushToast(err instanceof Error ? err.message : 'Could not export the run as CSV.', 'Error');
+    });
+  };
+  const exportDetailJson = () => {
+    if (detail === null) return;
+    exportRunJson(detail, detail.record.scene_name).catch(err => {
+      console.error('export run JSON failed', err);
+      pushToast(err instanceof Error ? err.message : 'Could not export the run as JSON.', 'Error');
+    });
+  };
+
   // ── Compare selection (frontend-only, over the current history) ─────────
   const checked = history.filter(r => selected.has(r.id));
 
@@ -208,7 +266,9 @@ export function History(): ReactElement | null {
           </span>
           <div>
             <div className="label">Runs recorded</div>
-            <div className="value">{count}</div>
+            <div className="value">
+              {filterActive ? `${filteredHistory.length} of ${count}` : count}
+            </div>
           </div>
         </div>
         <div className="hr-stat">
@@ -291,12 +351,17 @@ export function History(): ReactElement | null {
         scene's regression baseline.
       </p>
 
+      {/* ── Filter bar: search / scene / date-range, client-side over
+            state.history ─────────────────────────────────────────────── */}
+      {count > 0 && <FilterBar filters={filters} scenes={scenes} onChange={setFilters} />}
+
       {/* ── Runs table ─────────────────────────────────────────────────── */}
       {count === 0 ? (
         <EmptyNote>No runs recorded yet — run a benchmark to populate History.</EmptyNote>
       ) : (
         <RunsTable
           history={history}
+          rows={filteredHistory}
           selected={selected}
           busy={busy}
           detailId={detailId}
@@ -344,6 +409,8 @@ export function History(): ReactElement | null {
             if (detailRecord !== null) copySummary(detailRecord);
           }}
           onShare={() => setSharing(true)}
+          onExportCsv={exportDetailCsv}
+          onExportJson={exportDetailJson}
           onClose={() => setDetailId(null)}
           sparkMode={sparkMode}
         />
