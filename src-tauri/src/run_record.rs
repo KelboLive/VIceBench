@@ -181,7 +181,11 @@ pub struct GpuStatsSummary {
 /// metric is reduced independently (see [`GpuStatsSummary`]'s doc comment),
 /// so one metric being unsupported on a card doesn't blank out the others.
 fn avg_gpu_metric(samples: &[Snapshot], f: impl Fn(&GpuTelemetry) -> Option<f32>) -> Option<f64> {
-    let readings: Vec<f64> = samples.iter().filter_map(|s| f(&s.gpu)).map(f64::from).collect();
+    let readings: Vec<f64> = samples
+        .iter()
+        .filter_map(|s| f(&s.gpu))
+        .map(f64::from)
+        .collect();
     if readings.is_empty() {
         None
     } else {
