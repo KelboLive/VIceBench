@@ -18,6 +18,9 @@ export function Disclosure(props: {
   title: string;
   /** Short muted line shown next to the title (e.g. "{n} settings, …"). */
   subtitle?: string;
+  /** Optional leading glyph before the title (e.g. a group's icon). Purely
+   *  decorative — omitted by every caller that doesn't pass one. */
+  icon?: ReactNode;
   /** True while the body is hidden. */
   collapsed: boolean;
   onToggle: () => void;
@@ -61,6 +64,11 @@ export function Disclosure(props: {
             <polyline points="6 9 12 15 18 9" />
           </svg>
         </span>
+        {props.icon !== undefined && (
+          <span className="group-head-icon" aria-hidden="true">
+            {props.icon}
+          </span>
+        )}
         <h3>{props.title}</h3>
         {props.subtitle !== undefined && <span className="muted group-sub">{props.subtitle}</span>}
       </div>

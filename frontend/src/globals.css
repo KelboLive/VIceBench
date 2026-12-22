@@ -1870,6 +1870,385 @@ textarea.ini-editor:focus {
   box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(79, 232, 211, 0.15);
 }
 
+/* ---------- A/B testing: stepped create flow, arm chips, delta bars ----------
+   New patterns the rest of the app didn't need yet (the stepped form, an
+   editable chip, a session's progress-track row, the verdict's horizontal
+   delta bars) get their own `abx-` classes here; everything else in the tab
+   (cards, pills, tables, kv rows, buttons) reuses what's already above. */
+.abx-steps {
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  padding: 4px 18px 10px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.abx-step {
+  display: flex;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.abx-step:last-child { border-bottom: none; padding-bottom: 6px; }
+
+.abx-step-num {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--tile);
+  border: 1px solid var(--glass-border);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.abx-step-body { flex: 1; min-width: 0; }
+
+.abx-step-body .title {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+/* Editable arm chip — the baseline/control arm gets an accent edge and an
+   accent flag instead of a separate "Baseline" dropdown elsewhere in the
+   form: the flag both shows and sets which option is the control. */
+.abx-chip-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+.abx-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--tile);
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  padding: 5px 7px;
+}
+
+.abx-chip.control { border-color: rgba(79, 232, 211, 0.4); }
+
+.abx-chip input {
+  background: var(--bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 5px 7px;
+  min-width: 0;
+}
+
+.abx-chip-flag {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.abx-chip-flag:hover { color: var(--accent); background: rgba(79, 232, 211, 0.08); }
+.abx-chip.control .abx-chip-flag { color: var(--accent); }
+.abx-chip-flag:disabled { opacity: 0.45; cursor: default; }
+
+.abx-chip-remove {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--glass-border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.abx-chip-remove:hover { color: var(--bad); border-color: rgba(255, 77, 109, 0.35); }
+.abx-chip-remove:disabled { opacity: 0.4; cursor: default; }
+
+.abx-add-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px dashed var(--glass-border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.abx-add-chip:hover { color: var(--accent); border-color: rgba(79, 232, 211, 0.35); }
+
+/* A read-only arm chip (sessions card, active-tagging card) — same shape,
+   no inputs. */
+.abx-chip.static { padding: 6px 10px; font-size: 12.5px; }
+
+/* A/B session card: identity row, then the arm chips, then a hairline-
+   separated progress-track + run-count + icon actions row. */
+.abx-session {
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  padding: 13px 15px;
+  margin-bottom: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.abx-session:hover { border-color: rgba(79, 232, 211, 0.25); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22); }
+
+.abx-session-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.abx-session-top b { font-size: 13.5px; }
+
+.abx-session-chips { margin: 8px 0 0; }
+
+.abx-session-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--glass-border);
+  flex-wrap: wrap;
+}
+
+.abx-progress-track {
+  flex: 1 1 80px;
+  min-width: 60px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--tile);
+  overflow: hidden;
+}
+
+.abx-progress-fill { height: 100%; background: var(--accent); }
+
+.abx-icon-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+
+.abx-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--glass-border);
+  background: var(--tile);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.abx-icon-btn:hover { color: var(--accent); border-color: rgba(79, 232, 211, 0.35); background: rgba(79, 232, 211, 0.08); }
+.abx-icon-btn.danger:hover { color: var(--bad); border-color: rgba(255, 77, 109, 0.35); background: rgba(255, 77, 109, 0.08); }
+.abx-icon-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(79, 232, 211, 0.4); background: rgba(79, 232, 211, 0.1); }
+.abx-icon-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* Verdict: horizontal delta bars instead of a table of numbers — a
+   "worse/better" scale centered on the baseline, with a good/bad-colored bar
+   per option and a directional arrow on the call that actually lands. */
+.abx-verdict-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+  margin: -2px 0 10px;
+  padding: 0 0 0 112px;
+}
+
+.abx-delta-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+
+.abx-delta-label {
+  flex: 0 0 112px;
+  min-width: 0;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abx-delta-track {
+  flex: 1;
+  min-width: 60px;
+  height: 22px;
+  position: relative;
+  background: var(--tile);
+  border-radius: 5px;
+}
+
+.abx-delta-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--glass-border); }
+
+.abx-delta-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 4px;
+  transition: width 0.4s ease, left 0.4s ease;
+}
+
+.abx-delta-bar.good { background: var(--good); }
+.abx-delta-bar.bad { background: var(--bad); }
+.abx-delta-bar.flat { background: var(--muted); opacity: 0.55; }
+
+.abx-delta-val {
+  flex: 0 0 82px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* ---------- Game settings: icon-headed groups, two-line rows, save pill ----------
+   Game settings is the one tab where every control sat in an identical
+   3-column `.kv` grid regardless of group — correct, but it read as one
+   undifferentiated wall. `.group-head-icon` gives a group's head a quiet
+   leading glyph (additive on the shared `Disclosure` — every other caller
+   just doesn't pass one). `.gs-row` is the two-line variant of `.kv` used
+   for this tab's own rows (dropdown row, change row, launch-only row): the
+   control sits on its own top line, the description quietly underneath,
+   instead of a dense 3-column grid row — easier to scan a long settings
+   list at a glance. `.save-pill` replaces the full-width `.subbar` for this
+   tab's own Reset/Save bar with a floating, pill-shaped one that only takes
+   as much width as its content needs. */
+.group-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  flex: none;
+}
+
+.group-head-icon svg { width: 15px; height: 15px; }
+
+.gs-row {
+  position: relative;
+  padding: 10px 12px;
+  margin: 0 0 6px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.gs-row:last-child { margin-bottom: 0; }
+.gs-row:hover { border-color: rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.045); }
+
+.gs-row.restart { border-color: rgba(255, 176, 32, 0.32); background: rgba(255, 176, 32, 0.045); }
+.gs-row.restart:hover { border-color: rgba(255, 176, 32, 0.5); background: rgba(255, 176, 32, 0.07); }
+
+.gs-row.restart::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--warn);
+  box-shadow: 0 0 10px rgba(255, 176, 32, 0.55);
+}
+
+.gs-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gs-row-top .key {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gs-row-top .val { flex: none; min-width: 150px; }
+.gs-row-top .val .dd { width: 100%; }
+
+.gs-row .about {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.gs-row .about .env-line {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gs-row .about .env-name {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text);
+  opacity: 0.72;
+}
+
+/* Floating pill-shaped save bar — the Game settings tab's own Reset/Save
+   controls, replacing the shared full-width `.subbar.sticky` with a
+   fit-content pill that still pins to the bottom of the scrollport. */
+.save-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  margin-left: auto;
+  padding: 8px 10px 8px 16px;
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.save-pill.sticky {
+  position: sticky;
+  bottom: 12px;
+  z-index: 3;
+}
+
+.save-pill .change-count {
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.save-pill .btn {
+  border-radius: 999px;
+}
+
 /* ---------- path inputs ---------- */
 .path-wrap {
   display: flex;

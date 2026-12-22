@@ -239,10 +239,6 @@ export function AbTest(): ReactElement | null {
   const activeArmOptions: DDOption[] = activeTest !== null
     ? activeTest.arms.map(a => ({ value: a.arm_id, label: a.label }))
     : [];
-  const controlOptions: DDOption[] = arms.map(a => ({
-    value: a.arm_id,
-    label: a.label.trim() === '' ? a.arm_id : a.label,
-  }));
 
   return (
     <>
@@ -340,7 +336,6 @@ export function AbTest(): ReactElement | null {
         registryEmpty={state.settings.registry.length === 0}
         sceneOptions={sceneOptions}
         settingOptions={settingOptions}
-        controlOptions={controlOptions}
         onCreate={createSession}
       />
 
