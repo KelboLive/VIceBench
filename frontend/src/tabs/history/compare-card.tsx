@@ -14,6 +14,8 @@ import { deltaColor, fmtMmSs, fmtRunDate, fmtSignedPct } from '../../lib/format'
 import { Pill } from '../../components/Pill';
 import { EmptyNote, CompareIcon } from '../../components/EmptyNote';
 import { WarnBanner } from '../../components/WarnBanner';
+import { ReportModal } from '../../components/ReportModal';
+import { MultiCompareReportCard } from '../../components/MultiCompareReportCard';
 import { buildLabel, settingsDiffer } from './helpers';
 import { OverlayGraph, type OverlaySeries } from './overlay-graph';
 
@@ -70,6 +72,7 @@ export function CompareCard({
   /** Resolve a record's runner to its display name. */
   runnerName: (record: RunRecord) => string;
 }): ReactElement {
+  const [sharing, setSharing] = useState(false);
   const baseline = checked.length >= 2 ? checked[0] : null;
   const [mode, setMode] = useState<ViewMode>('table');
   /** Per-frame samples for the overlay, keyed by run id — fetched on demand
@@ -164,6 +167,9 @@ export function CompareCard({
         {checked.length >= 2 && (
           <>
             <span className="spacer" />
+            <button type="button" className="btn small ghost" onClick={() => setSharing(true)}>
+              Share this comparison
+            </button>
             <div className="sparktoggle">
               <button type="button" className={mode === 'table' ? 'on' : ''} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>
                 Table
@@ -297,6 +303,16 @@ export function CompareCard({
           </div>
           )}
         </>
+      )}
+
+      {sharing && checked.length >= 2 && (
+        <ReportModal
+          title="Run comparison — shareable report"
+          baseName={`compare-${checked.length}-runs`}
+          onClose={() => setSharing(false)}
+        >
+          <MultiCompareReportCard runs={checked} runnerName={runnerName} />
+        </ReportModal>
       )}
     </div>
   );
