@@ -452,10 +452,13 @@ pub struct RunRecord {
     pub target_exe: String,
     pub build: BuildIdentity,
     pub hardware: HardwareInfo,
-    /// Free-text, e.g. "GeForce 581.29" — not auto-detected (reliable,
-    /// vendor-neutral driver version probing needs more than this tool
-    /// wants to depend on), but valuable enough for community hardware
-    /// comparisons that it's worth asking for.
+    /// E.g. "GeForce 581.29" — auto-detected at run finish from
+    /// [`crate::app::App::driver_label`] (itself a best-effort
+    /// [`crate::wmi::driver_version_label`] lookup against the DXGI-probed
+    /// GPU, refreshed whenever hardware is re-probed), with a manual
+    /// override via [`crate::commands::set_driver_label`] always winning
+    /// (see [`crate::app::App::driver_label_is_manual`]). `None` only when
+    /// the label is empty (WMI unavailable/restricted, or cleared by hand).
     pub driver_version: Option<String>,
     /// The settings.ini overrides in effect for this run (what the editor
     /// shows, not the whole file's contents).

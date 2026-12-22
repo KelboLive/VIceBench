@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 91 #[tauri::command]s in
+ * Scraped from the 93 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -398,6 +398,11 @@ export interface PluginRowStatus {
   verified: boolean | null;
 }
 
+export interface PresentMonStatus {
+  installed: boolean;
+  exe_path: string | null;
+}
+
 export interface RecordingStatus {
   active: boolean;
   elapsed_s: number;
@@ -739,6 +744,8 @@ export const api = {
   installAllCompanionPlugins: () => invoke<AppState>('install_all_companion_plugins'),
   keroseneStatus: () => invoke<KeroseneStatus>('kerosene_status'),
   installKerosene: () => invoke<AppState>('install_kerosene'),
+  presentmonStatus: () => invoke<PresentMonStatus>('presentmon_status'),
+  installPresentmon: () => invoke<AppState>('install_presentmon'),
   checkRegistryUpdate: () => invoke<RegistryUpdateCheck>('check_registry_update'),
   applyRegistryUpdate: () => invoke<AppState>('apply_registry_update'),
   discardRegistryUpdate: () => invoke<AppState>('discard_registry_update'),

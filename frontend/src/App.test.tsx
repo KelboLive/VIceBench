@@ -18,6 +18,7 @@ const { apiMock, listenMock, onboardingThrows } = vi.hoisted(() => ({
     getState: vi.fn(),
     pluginStatus: vi.fn(),
     keroseneStatus: vi.fn(),
+    presentmonStatus: vi.fn(),
     checkContracts: vi.fn(),
     listAdapters: vi.fn(),
   },
@@ -74,6 +75,12 @@ beforeEach(() => {
     asi_path: null,
     dll_installed: false,
     dll_path: null,
+  });
+  // Same "nothing set up" fixture: PresentMon not found anywhere, install
+  // target path shown instead.
+  apiMock.presentmonStatus.mockResolvedValue({
+    installed: false,
+    exe_path: 'C:\\VIceBench\\presentmon\\PresentMon.exe',
   });
   // Same "nothing set up" fixture: no layer in effect, so the contract check
   // reports the missing setup as a failed row rather than an error.

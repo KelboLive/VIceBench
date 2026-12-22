@@ -298,6 +298,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         dll_installed: true,
         dll_path: 'C:\\Games\\OpenWorld\\xinput1_4.dll',
       };
+    case 'presentmon_status':
+      // Demo: PresentMon fully installed — mirrors the real PresentMonStatus
+      // shape; `install_presentmon` is an explicit inert case below.
+      return {
+        installed: true,
+        exe_path: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
+      };
     case 'check_contracts':
       // Demo: the contract-drift diagnostic over the demo's VODKA setup —
       // every pinned contract in place (the complete-setup state the demo
@@ -1438,6 +1445,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // The Kerosene mod-menu install — equally unmirrored in the demo (no
       // layer folder to write into; kerosene_status above already shows it
       // installed). Inert, like the companion-plugin installs.
+      return buildState();
+    case 'install_presentmon':
+      // The PresentMon install — equally unmirrored in the demo (no folder to
+      // write into; presentmon_status above already shows it installed).
+      // Inert, like the Kerosene install.
       return buildState();
     case 'refresh_hardware':
       // Re-probing hardware is a real-backend action (adapter/PresentMon

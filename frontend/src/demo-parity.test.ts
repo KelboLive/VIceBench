@@ -1135,6 +1135,27 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
     expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
   });
 
+  it('presentmon_status mirrors the demo PresentMonStatus shape', async () => {
+    // presentmon_status is a status query (not a mutation), so the demo
+    // mirrors it with demo data — PresentMon already installed — instead of
+    // an inert passthrough. Pinned so the demo can't drop the case and make
+    // the App-settings PresentMon row throw.
+    const result = await invoke()('presentmon_status');
+    expect(result).toMatchObject({
+      installed: true,
+      exe_path: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
+    });
+  });
+
+  it('install_presentmon is an explicit inert no-op returning AppState', async () => {
+    // The PresentMon install — unmirrored in the demo (no folder to write
+    // into; presentmon_status above already shows it installed). Explicit
+    // inert case, like the Kerosene install, so the "Install PresentMon"
+    // button resolves cleanly in demo mode.
+    const result = await invoke()('install_presentmon');
+    expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
+  });
+
   it('report_frontend_error resolves to null in demo (no backend to log to)', async () => {
     // The generated API wrapper reports every rejected command here,
     // fire-and-forget. The demo has no backend, so the case resolves with the

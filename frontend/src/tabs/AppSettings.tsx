@@ -53,6 +53,7 @@ import {
   type FrameSourceKind,
   type HudTileId,
   type KeroseneStatus,
+  type PresentMonStatus,
 } from '../lib/api';
 import { useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
@@ -101,6 +102,13 @@ export function AppSettings() {
   const [keroseneStatusFailed, setKeroseneStatusFailed] = useState(false);
   const [installingKerosene, setInstallingKerosene] = useState(false);
 
+  // PresentMon — same local-only status pattern as Kerosene (refreshed on
+  // mount and after each install); the backend pins the release and
+  // SHA-256-checks it before writing anything, so the button only triggers it.
+  const [presentMonStatus, setPresentMonStatus] = useState<PresentMonStatus | null>(null);
+  const [presentMonStatusFailed, setPresentMonStatusFailed] = useState(false);
+  const [installingPresentMon, setInstallingPresentMon] = useState(false);
+
   // Diagnostics disclosure (contract check + error log): collapsed by
   // default behind a dashed affordance — these are rarely revisited once the
   // setup is working, so they shouldn't cost permanent scroll space. Purely
@@ -120,6 +128,22 @@ export function AppSettings() {
         // surface it here — otherwise the Kerosene row silently stays blank.
         console.error('kerosene_status failed', err);
         setKeroseneStatusFailed(true);
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+      });
+  }, [pushToast]);
+
+  const refreshPresentMonStatus = useCallback(() => {
+    api
+      .presentmonStatus()
+      .then(status => {
+        setPresentMonStatus(status);
+        setPresentMonStatusFailed(false);
+      })
+      .catch(err => {
+        // Command-level `Err` never reaches the telemetry toast slot, so
+        // surface it here — otherwise the PresentMon row silently stays blank.
+        console.error('presentmon_status failed', err);
+        setPresentMonStatusFailed(true);
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
       });
   }, [pushToast]);
@@ -166,8 +190,9 @@ export function AppSettings() {
   useEffect(() => {
     refreshPluginStatus();
     refreshKeroseneStatus();
+    refreshPresentMonStatus();
     refreshContractReport();
-  }, [refreshPluginStatus, refreshKeroseneStatus, refreshContractReport]);
+  }, [refreshPluginStatus, refreshKeroseneStatus, refreshPresentMonStatus, refreshContractReport]);
 
   // GPU adapter list for the VRAM adapter picker (loaded once).
   useEffect(() => {
@@ -319,6 +344,30 @@ export function AppSettings() {
       setInstallingKerosene(false);
     }
   }, [run, busyRef, refreshKeroseneStatus]);
+
+  /**
+   * Downloads + installs PresentMon itself (the pinned console application)
+   * beside the VIceBench executable, then mirrors the backend's
+   * `presentmon_exe` fill-in into the draft — same guard and draft-merge
+   * pattern as `installPlugin`, since this install (unlike Kerosene) fills a
+   * config field the Frame-timing card reads.
+   */
+  const installPresentMon = useCallback(async () => {
+    if (busyRef.current) return;
+    setInstallingPresentMon(true);
+    try {
+      await run(async () => {
+        const fresh = await api.installPresentmon();
+        setDraft(prev =>
+          prev ? { ...prev, presentmon_exe: fresh.config.presentmon_exe } : prev,
+        );
+        refreshPresentMonStatus();
+        return fresh;
+      }, 'install_presentmon');
+    } finally {
+      setInstallingPresentMon(false);
+    }
+  }, [run, busyRef, refreshPresentMonStatus]);
 
   if (state === null || draft === null) return null;
 
@@ -497,14 +546,19 @@ export function AppSettings() {
         pluginStatusFailed={pluginStatusFailed}
         keroseneStatus={keroseneStatus}
         keroseneStatusFailed={keroseneStatusFailed}
+        presentMonStatus={presentMonStatus}
+        presentMonStatusFailed={presentMonStatusFailed}
         installing={installing}
         installingKerosene={installingKerosene}
+        installingPresentMon={installingPresentMon}
         busy={busy}
         onInstallPlugin={plugin => void installPlugin(plugin)}
         onInstallAll={() => void installAllPlugins()}
         onInstallKerosene={() => void installKerosene()}
+        onInstallPresentMon={() => void installPresentMon()}
         onRetryPluginStatus={refreshPluginStatus}
         onRetryKeroseneStatus={refreshKeroseneStatus}
+        onRetryPresentMonStatus={refreshPresentMonStatus}
       />
       <RunDefaultsCard draft={draft} patch={patch} />
       <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />

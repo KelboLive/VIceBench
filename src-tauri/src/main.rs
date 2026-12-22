@@ -117,6 +117,8 @@ fn main() {
             commands::install_all_companion_plugins,
             commands::kerosene_status,
             commands::install_kerosene,
+            commands::presentmon_status,
+            commands::install_presentmon,
             commands::check_registry_update,
             commands::apply_registry_update,
             commands::discard_registry_update,
