@@ -15,6 +15,7 @@ interface ToastFixture {
   text: string;
   kind: MessageKind;
   out: boolean;
+  action?: { label: string; onClick: () => void } | null;
 }
 
 const store = vi.hoisted(() => ({
@@ -101,5 +102,23 @@ describe('Toasts', () => {
     // dismiss handler unless stopped — both paths must stay on the link.
     fireEvent.keyDown(screen.getByRole('button', { name: 'Details' }), { key: 'Enter' });
     expect(store.dismissToast).not.toHaveBeenCalled();
+  });
+
+  it('a toast with an action renders its label as a click-through link', () => {
+    const onClick = vi.fn();
+    store.toasts = [
+      { id: 8, text: 'Downtown Drive drifted.', kind: 'Warn', out: false, action: { label: 'View', onClick } },
+    ];
+    render(<Toasts />);
+    expect(screen.getByRole('button', { name: 'View' })).toHaveClass('toast-details');
+    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(store.dismissToast).not.toHaveBeenCalled();
+  });
+
+  it('a toast with no action renders no extra link', () => {
+    store.toasts = [{ id: 9, text: 'Plain toast.', kind: 'Info', out: false, action: null }];
+    render(<Toasts />);
+    expect(document.querySelector('.toast-details')).toBeNull();
   });
 });

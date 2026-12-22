@@ -8,15 +8,25 @@
  * The compare panel intentionally does NOT port `noise_band` or
  * `shortlog_between` (not ported to Tauri); `macro_mismatch_warnings` is.
  */
-import { useState, type ReactElement } from 'react';
-import type { RunRecord, Stats } from '../../lib/api';
-import { deltaColor, fmtMmSs, fmtSignedPct } from '../../lib/format';
+import { useEffect, useState, type ReactElement } from 'react';
+import { api, type RunRecord, type Snapshot, type Stats } from '../../lib/api';
+import { deltaColor, fmtMmSs, fmtRunDate, fmtSignedPct } from '../../lib/format';
 import { Pill } from '../../components/Pill';
 import { EmptyNote, CompareIcon } from '../../components/EmptyNote';
 import { WarnBanner } from '../../components/WarnBanner';
 import { ReportModal } from '../../components/ReportModal';
 import { MultiCompareReportCard } from '../../components/MultiCompareReportCard';
 import { buildLabel, settingsDiffer } from './helpers';
+import { OverlayGraph, type OverlaySeries } from './overlay-graph';
+
+/** Distinct, colorblind-reasonable series colors — the four accent/status
+ *  colors already in globals.css, so the overlay needs no new CSS. Caps the
+ *  overlay at 4 runs: a 5th color would have to repeat or dilute, and 4
+ *  overlaid curves is already close to the readable limit. */
+const SERIES_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--good)', 'var(--warn)'];
+const OVERLAY_MAX = SERIES_COLORS.length;
+
+type ViewMode = 'table' | 'overlay';
 
 /** One compare cell: value + % delta vs the baseline, toned by improvement. */
 function MetricCell({
@@ -64,6 +74,47 @@ export function CompareCard({
 }): ReactElement {
   const [sharing, setSharing] = useState(false);
   const baseline = checked.length >= 2 ? checked[0] : null;
+  const [mode, setMode] = useState<ViewMode>('table');
+  /** Per-frame samples for the overlay, keyed by run id — fetched on demand
+   *  (same `get_run_detail` the detail panel uses) so switching to Table
+   *  never pays for samples nobody's looking at, and runs stay cached across
+   *  a Table ⇄ Overlay toggle. */
+  const [sampleCache, setSampleCache] = useState<Map<string, Snapshot[]>>(new Map());
+
+  // The overlay can't usefully show more than OVERLAY_MAX curves at once —
+  // plot the first OVERLAY_MAX checked runs (checked's own order) and say so,
+  // rather than silently dropping the rest or blocking the toggle outright.
+  const overlayRuns = checked.slice(0, OVERLAY_MAX);
+  const overlayRunIds = overlayRuns.map(r => r.id).join(',');
+
+  useEffect(() => {
+    if (mode !== 'overlay') return;
+    const missing = overlayRuns.filter(r => !sampleCache.has(r.id));
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      missing.map(r =>
+        api
+          .getRunDetail(r.id)
+          .then((d): [string, Snapshot[]] => [r.id, d.samples])
+          .catch((): [string, Snapshot[]] => [r.id, []]),
+      ),
+    ).then(results => {
+      if (cancelled) return;
+      setSampleCache(prev => {
+        const next = new Map(prev);
+        for (const [id, samples] of results) next.set(id, samples);
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Re-fetch only when the overlay's run selection or mode changes — not on
+    // every `sampleCache` update (that would re-trigger itself: the `.then`
+    // above calls `setSampleCache`, which is the state this effect reads).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, overlayRunIds]);
 
   // ── Fairness warnings (macro_mismatch_warnings, ported from egui) ───────
   // Only surface a warning when the checked set actually disagrees on a
@@ -108,15 +159,31 @@ export function CompareCard({
 
   return (
     <div className="card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 className="icon-h">
+      <div className="row mb-8">
+        <h3 className="m-0 icon-h">
           <CompareIcon />
           Compare builds
         </h3>
         {checked.length >= 2 && (
-          <button type="button" className="btn small ghost" onClick={() => setSharing(true)}>
-            Share this comparison
-          </button>
+          <>
+            <span className="spacer" />
+            <button type="button" className="btn small ghost" onClick={() => setSharing(true)}>
+              Share this comparison
+            </button>
+            <div className="sparktoggle">
+              <button type="button" className={mode === 'table' ? 'on' : ''} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>
+                Table
+              </button>
+              <button
+                type="button"
+                className={mode === 'overlay' ? 'on' : ''}
+                aria-pressed={mode === 'overlay'}
+                onClick={() => setMode('overlay')}
+              >
+                Overlay graph
+              </button>
+            </div>
+          </>
         )}
       </div>
       {checked.length < 2 ? (
@@ -130,6 +197,26 @@ export function CompareCard({
               <b>{w.lead}</b> — {w.body}
             </WarnBanner>
           ))}
+          {mode === 'overlay' ? (
+            <>
+              {checked.length > OVERLAY_MAX && (
+                <div className="meta-fine mb-8">
+                  Showing the first {OVERLAY_MAX} of {checked.length} checked runs — uncheck some above to overlay a
+                  different set.
+                </div>
+              )}
+              <OverlayGraph
+                series={overlayRuns.map(
+                  (record, i): OverlaySeries => ({
+                    id: record.id,
+                    label: `${record.scene_name} — ${fmtRunDate(record.started_at)}`,
+                    color: SERIES_COLORS[i],
+                    samples: sampleCache.get(record.id) ?? null,
+                  }),
+                )}
+              />
+            </>
+          ) : (
           <div className="table-scroll">
             <table>
               <thead>
@@ -214,6 +301,7 @@ export function CompareCard({
               </tbody>
             </table>
           </div>
+          )}
         </>
       )}
 
