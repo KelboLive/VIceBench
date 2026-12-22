@@ -112,6 +112,10 @@ interface DemoState {
    * `App::suite_is_matrix`): the completion line reads "Run matrix complete"
    * rather than the reference-suite line. */
   suiteIsMatrix: boolean;
+  /** True when the active suite is a user-built run queue (mirror of
+   * `App::suite_is_custom`): the completion line reads "Run queue complete"
+   * rather than the reference-suite line. */
+  suiteIsCustom: boolean;
   /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
   recordingActive: boolean;
   recordingStartedAt: number;
@@ -152,6 +156,7 @@ export const demo: DemoState = {
   suiteTotal: TEMPLATES.length,
   abSuiteTestId: null,
   suiteIsMatrix: false,
+  suiteIsCustom: false,
   recordingActive: false,
   recordingStartedAt: 0,
   pending: null,
@@ -200,6 +205,7 @@ export function suiteStatus(): SuiteStatus {
       demo.suiteActive && demo.selectedScene !== null
         ? SCENES[demo.selectedScene]?.name ?? null
         : null,
+    is_custom: demo.suiteIsCustom,
   };
 }
 
@@ -362,12 +368,16 @@ export function advanceSuite(): void {
     // exists. A run matrix ends with its own completion line.
     const testId = demo.abSuiteTestId;
     const wasMatrix = demo.suiteIsMatrix;
+    const wasCustom = demo.suiteIsCustom;
     demo.abSuiteTestId = null;
     demo.suiteIsMatrix = false;
+    demo.suiteIsCustom = false;
     if (testId !== null) {
       notifyAbSuiteVerdict(testId);
     } else if (wasMatrix) {
       notify('Run matrix complete — every pass recorded in History.', 'Info');
+    } else if (wasCustom) {
+      notify('Run queue complete — every queued run recorded in History.', 'Info');
     } else {
       notify('Reference suite complete — all reference scenes recorded in History.', 'Info');
     }

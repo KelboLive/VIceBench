@@ -3181,6 +3181,161 @@ fn queue_matrix_suite_queues_the_scene_across_conditions() {
     );
 }
 
+// ── Run queue (queue-builder UI) ─────────────────────────────────────────
+
+/// Adds a scene carrying a starting checkpoint (but no captured scene state)
+/// to the hermetic app's scene list. A checkpoint with no captured state arms
+/// the manual confirm gate without attempting an apply (see
+/// `checkpoint_prepare`), which is what every queue test needs: the monitor is
+/// never attached in a test binary, so a scene with NO checkpoint would hit
+/// `start_benchmark`'s "no process found" refusal and the queue would be
+/// cleared by `fail_suite_if_start_failed` before the test could observe it.
+fn add_scene_with_checkpoint(app: &Arc<Mutex<App>>, name: &str) {
+    app.lock().unwrap().scenes.push((
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: name.to_string(),
+            starting_checkpoint: format!("{name} bookmark"),
+            ..Default::default()
+        },
+    ));
+}
+
+/// The busy gate: a replay in flight means the queue's first entry would start
+/// on top of whatever is already injecting input.
+#[test]
+fn queue_custom_suite_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![2]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a busy-gate refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+    assert!(
+        !app.lock().unwrap().suite_active,
+        "a refused queue must not activate a suite"
+    );
+}
+
+/// The checkpoint gate: a scene still being set up (the unlocked plugin
+/// round-trip in flight) must finish before a queue is started on top of it.
+#[test]
+fn queue_custom_suite_refuses_while_a_checkpoint_is_in_flight() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    app.lock().unwrap().checkpoint_apply_in_flight = true;
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![2]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a checkpoint-gate refusal"),
+    };
+    assert!(err.contains("checkpoint"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// A suite already running: starting a queue on top of it would interleave two
+/// queues. The command refuses and says to finish or cancel the first.
+#[test]
+fn queue_custom_suite_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    app.lock().unwrap().suite_active = true;
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![2]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("suite"), "{err}");
+}
+
+/// A mismatched pair of arrays (one repetition count per scene) is refused
+/// rather than silently zipping to the shorter length.
+#[test]
+fn queue_custom_suite_refuses_mismatched_lengths() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    let err = match queue_custom_suite_inner(
+        &app,
+        vec!["Queue Scene".to_string(), "Other Scene".to_string()],
+        vec![2],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a mismatched-length refusal"),
+    };
+    assert!(err.contains("exactly one repetition"), "{err}");
+}
+
+/// An empty queue (nothing added in the builder) is refused rather than
+/// starting a suite that runs nothing.
+#[test]
+fn queue_custom_suite_refuses_an_empty_queue() {
+    let app = hermetic_app();
+    let err = match queue_custom_suite_inner(&app, vec![], vec![]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an empty-queue refusal"),
+    };
+    assert!(err.contains("empty"), "{err}");
+}
+
+/// A scene that's gone (deleted out from under the request, or never
+/// recorded) can't be queued.
+#[test]
+fn queue_custom_suite_refuses_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    let err = match queue_custom_suite_inner(&app, vec!["No Such Scene".to_string()], vec![1]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a missing-scene refusal"),
+    };
+    assert!(err.contains("not found"), "{err}");
+}
+
+/// A zero repetition count for a scene is refused — it would queue nothing
+/// for that entry and silently shrink the suite.
+#[test]
+fn queue_custom_suite_refuses_a_zero_repetition_count() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    let err = match queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![0]) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a zero-repetition refusal"),
+    };
+    assert!(err.contains("at least 1 repetition"), "{err}");
+}
+
+/// The happy path: an ordered list of (scene, repetitions) pairs queues as one
+/// tracked suite, strictly sequential and marked custom (not matrix, not A/B).
+/// The first entry is popped and arms the checkpoint gate.
+#[test]
+fn queue_custom_suite_queues_scenes_in_order_with_repetitions() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Scene A");
+    add_scene_with_checkpoint(&app, "Scene B");
+    queue_custom_suite_inner(
+        &app,
+        vec!["Scene A".to_string(), "Scene B".to_string()],
+        vec![2, 1],
+    )
+    .unwrap();
+    let guard = app.lock().unwrap();
+    assert!(guard.suite_active, "the queue must activate a suite");
+    assert!(
+        guard.suite_is_custom,
+        "the suite must be marked as a custom run queue"
+    );
+    assert!(!guard.suite_is_matrix);
+    assert!(guard.ab_suite_test_id.is_none());
+    assert_eq!(guard.suite_total, 3, "2 reps of A + 1 rep of B = 3 runs");
+    // The first entry is popped and advanced; the remaining queue holds the
+    // other 2 (one more A, then B) in order.
+    assert_eq!(guard.suite_queue.len(), 2);
+    assert_eq!(guard.suite_queue[0].scene_name, "Scene A");
+    assert_eq!(guard.suite_queue[1].scene_name, "Scene B");
+    assert!(
+        guard.checkpoint_confirm_pending,
+        "the first entry arms the checkpoint gate"
+    );
+}
+
 // ── Raw settings editor ─────────────────────────────────────────────────
 
 /// `read_settings_raw_inner` reads the settings.ini text byte-for-byte. The

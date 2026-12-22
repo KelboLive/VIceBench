@@ -517,6 +517,13 @@ pub struct App {
     /// suite. On completion the notify says "Run matrix complete" instead of
     /// the reference-suite line. Cleared when the suite ends or is cancelled.
     pub suite_is_matrix: bool,
+    /// True when the active suite is a user-built run queue (queued by
+    /// [`App::queue_custom_suite`] — the queue-builder UI's ordered
+    /// scene/repetition-count list) rather than the reference suite, an A/B
+    /// suite, or a run matrix. On completion the notify says "Run queue
+    /// complete" instead of the reference-suite line. Cleared when the suite
+    /// ends or is cancelled.
+    pub suite_is_custom: bool,
 
     /// Shows a small always-on-top window with live FPS/frame-time/CPU
     /// while a benchmark runs, so you never have to alt-tab back to this
@@ -815,6 +822,7 @@ impl App {
             suite_total: 0,
             ab_suite_test_id: None,
             suite_is_matrix: false,
+            suite_is_custom: false,
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
@@ -907,6 +915,7 @@ pub(crate) fn epoch_app() -> App {
         suite_total: 0,
         ab_suite_test_id: None,
         suite_is_matrix: false,
+        suite_is_custom: false,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,

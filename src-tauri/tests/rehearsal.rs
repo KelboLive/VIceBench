@@ -177,6 +177,7 @@ fn rehearsal_app(
         suite_total: 0,
         ab_suite_test_id: None,
         suite_is_matrix: false,
+        suite_is_custom: false,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,

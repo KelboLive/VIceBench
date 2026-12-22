@@ -831,6 +831,7 @@ fn suite_status(app: &App) -> SuiteStatus {
                     .map(|(_, m)| m.name.clone())
             })
             .flatten(),
+        is_custom: app.suite_is_custom,
     }
 }
 

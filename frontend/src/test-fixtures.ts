@@ -50,7 +50,7 @@ export function makeTelemetry(overrides?: Partial<Telemetry>): Telemetry {
     auto_apply: null,
     checkpoint_settle_remaining_s: null,
     creator_relaunch: null,
-    suite: { active: false, remaining: 0, total: 0, current_scene: null },
+    suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
     graphics: { upscaler: null, upscaler_mode: null, frame_generation: null, frame_generator: null },
     ...overrides,
   };
@@ -120,7 +120,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     drift: [],
     settings: { path: null, values: {}, pending: {}, registry: [], launch_only: [], has_registry: false },
     onboarding: null,
-    suite: { active: false, remaining: 0, total: 0, current_scene: null },
+    suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
     checkpoint_pending: false,
     auto_apply: null,
     checkpoint_settle_remaining_s: null,

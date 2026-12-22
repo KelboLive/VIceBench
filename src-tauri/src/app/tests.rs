@@ -1615,6 +1615,115 @@ fn fail_suite_if_start_failed_clears_the_matrix_marker() {
     assert!(app.suite_queue.is_empty());
 }
 
+/// Cancelling a custom run queue clears the custom marker too, so a later
+/// suite isn't mislabeled as a run queue (and reports the wrong completion
+/// line).
+#[test]
+fn cancel_suite_clears_the_custom_marker() {
+    let mut app = epoch_app();
+    app.suite_active = true;
+    app.suite_total = 3;
+    app.suite_is_custom = true;
+    app.suite_queue = [SuiteEntry::plain("Scene")].into();
+
+    app.cancel_suite();
+
+    assert!(!app.suite_active);
+    assert!(
+        !app.suite_is_custom,
+        "the custom marker is cleared on cancel"
+    );
+    assert!(app.suite_queue.is_empty());
+}
+
+/// A custom run queue whose Start failed is cleared along with its custom
+/// marker — no run-queue completion line is notified for a suite that never
+/// ran.
+#[test]
+fn fail_suite_if_start_failed_clears_the_custom_marker() {
+    let mut app = epoch_app();
+    app.suite_active = true;
+    app.suite_total = 3;
+    app.suite_is_custom = true;
+    app.suite_queue = [SuiteEntry::plain("Scene")].into();
+    // No active_run, no pending_creator_run → the start "failed".
+
+    app.fail_suite_if_start_failed();
+
+    assert!(!app.suite_active);
+    assert!(
+        !app.suite_is_custom,
+        "the custom marker is cleared on a failed start"
+    );
+    assert!(app.suite_queue.is_empty());
+}
+
+/// A custom run queue ends with its own completion line — not the
+/// reference-suite line — and clears the custom marker so a later suite isn't
+/// mislabeled.
+#[test]
+fn a_custom_suite_completion_notifies_the_run_queue_line() {
+    let mut app = epoch_app();
+    // Drive the completion branch: empty queue + active suite + custom marker.
+    app.suite_active = true;
+    app.suite_queue = std::collections::VecDeque::new();
+    app.suite_is_custom = true;
+    app.advance_suite_if_active();
+
+    assert!(!app.suite_active);
+    assert_eq!(app.suite_total, 0);
+    assert!(
+        !app.suite_is_custom,
+        "the custom marker is taken on completion"
+    );
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Info);
+    assert!(text.contains("Run queue complete"), "{text}");
+}
+
+/// Queues an ordered list of (scene, repetitions) pairs: each scene repeats
+/// back to back, in the order given, before the next scene's reps begin.
+#[test]
+fn queue_custom_suite_builds_the_queue_in_order_with_repetitions() {
+    let mut app = epoch_app();
+    app.scenes = vec![
+        (
+            std::path::PathBuf::new(),
+            crate::input_macro::Macro {
+                name: "Scene A".to_string(),
+                ..Default::default()
+            },
+        ),
+        (
+            std::path::PathBuf::new(),
+            crate::input_macro::Macro {
+                name: "Scene B".to_string(),
+                ..Default::default()
+            },
+        ),
+    ];
+    // No monitor attached and no checkpoints on either scene, so the first
+    // entry's start fails and `fail_suite_if_start_failed` clears the queue —
+    // exercise the queue SHAPE via the gated state right before that happens
+    // isn't observable here, so assert through a scene carrying a checkpoint
+    // instead (mirrors `custom_queue_app` in `lifecycle_tests`).
+    app.scenes[0].1.starting_checkpoint = "A bookmark".to_string();
+    app.scenes[1].1.starting_checkpoint = "B bookmark".to_string();
+
+    app.queue_custom_suite(vec![("Scene A".to_string(), 2), ("Scene B".to_string(), 1)]);
+
+    assert!(app.suite_active);
+    assert!(app.suite_is_custom);
+    assert!(!app.suite_is_matrix);
+    assert_eq!(app.suite_total, 3, "2 reps of A + 1 rep of B = 3 runs");
+    // The first entry (rep 1 of Scene A) is popped and advanced, arming the
+    // checkpoint gate; the remaining queue holds rep 2 of A, then B.
+    assert_eq!(app.suite_queue.len(), 2);
+    assert_eq!(app.suite_queue[0].scene_name, "Scene A");
+    assert_eq!(app.suite_queue[1].scene_name, "Scene B");
+    assert!(app.checkpoint_confirm_pending);
+}
+
 // ── Shared wire-shape vectors ─────────────────────────────────────────
 
 /// Representative hardware for the vectors — every field populated.
@@ -2038,6 +2147,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             remaining: 0,
             total: 3,
             current_scene: None,
+            is_custom: false,
         },
         checkpoint_pending: false,
         auto_apply: None,
@@ -2127,6 +2237,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             remaining: 0,
             total: 3,
             current_scene: None,
+            is_custom: false,
         },
         checkpoint_pending: false,
         auto_apply: None,
@@ -2227,6 +2338,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             remaining: 1,
             total: 3,
             current_scene: Some("Fast Highway Driving".to_string()),
+            is_custom: false,
         },
         checkpoint_pending: false,
         auto_apply: None,
@@ -2320,6 +2432,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             remaining: 0,
             total: 3,
             current_scene: None,
+            is_custom: false,
         },
         graphics: crate::telemetry::GraphicsConfig {
             upscaler: Some("dlss".to_string()),
