@@ -599,12 +599,23 @@ void uiMain() {
 }  // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
-    (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         DisableThreadLibraryCalls(module);
         scriptRegister(module, uiMain);
     } else if (reason == DLL_PROCESS_DETACH) {
+        // `reserved` is non-null when the whole process is terminating: DLL
+        // unload order isn't guaranteed at that point, so calling back into
+        // the game's natives is unsafe -- and moot anyway, since the process
+        // (freecam's frozen ped included) is about to disappear with it.
+        // `reserved` is null only for an explicit FreeLibrary-driven unload
+        // with the game process still running (e.g. ViceHook reloading
+        // plugins) -- the one case where a left-active freecam would
+        // otherwise strand the player ped frozen, invisible and
+        // non-collidable with no F10 handler left around to recover it.
+        if (reserved == nullptr && g_freecamActive) {
+            stopFreecam(PLAYER::PLAYER_PED_ID());
+        }
         scriptUnregister(module);
     }
     return TRUE;

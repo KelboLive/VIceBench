@@ -55,6 +55,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type LayerFreshnessRow, type RegistryUpdateCheck, type RegistryUpdateStatus, type SettingRow } from '../lib/api';
 import { useCommandRunner } from '../lib/useCommandRunner';
+import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { useStore } from '../state';
 import { EmptyNote, SearchIcon } from '../components/EmptyNote';
@@ -79,6 +80,7 @@ export function GameSettings() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   const { busy, run } = useCommandRunner('game settings command');
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   /** Brief "Copied" feedback on the Copy button (shared hook —
    *  see lib/useCopiedFeedback). */
   const { copied, copy } = useCopiedFeedback();
@@ -309,8 +311,15 @@ export function GameSettings() {
   // when something is staged — same discipline as scene/run/session deletes.
   // Saved settings are safe either way; this only guards the draft.
   const onReset = () => {
-    if (dirty && !window.confirm('Reset all staged changes to defaults? Your unsaved edits will be discarded.')) return;
-    void run(() => api.clearSettingsPending());
+    if (!dirty) {
+      void run(() => api.clearSettingsPending());
+      return;
+    }
+    requestConfirm(
+      'Reset all staged changes to defaults? Your unsaved edits will be discarded.',
+      () => void run(() => api.clearSettingsPending()),
+      'Reset',
+    );
   };
 
   // Save needs a path, a runner, no command in flight, and something changed.
@@ -478,6 +487,8 @@ export function GameSettings() {
           </button>
         </div>
       )}
+
+      {confirmDialog}
     </>
   );
 }

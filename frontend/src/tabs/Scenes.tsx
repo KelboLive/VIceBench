@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type AppConfig, type Runner, type SceneRow, type SceneState } from '../lib/api';
 import { useLive, useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
+import { useConfirmDialog } from '../lib/useConfirmDialog';
 import type { DDOption } from '../components/Dropdown';
 import { Disclosure } from '../components/Disclosure';
 import { EmptyNote } from '../components/EmptyNote';
@@ -75,6 +76,7 @@ export function Scenes() {
   // must not flip `busy`, or the action buttons would re-render disabled and
   // swallow the click that moved focus away from the field.
   const { busy, run, commit } = useCommandRunner('Scenes command', 'Scenes commit');
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
 
   // Pending-card drafts. Seeded when a pending scene appears (see the effect
   // below). The category/checkpoint/requires fields no longer commit on blur —
@@ -382,14 +384,11 @@ export function Scenes() {
             // irreversible action in the app, so it gets the same guard the
             // other destructive actions (scene/run/session delete, baseline
             // re-pin) already have.
-            if (
-              !window.confirm(
-                'Discard this pending scene? The recording will be lost.',
-              )
-            ) {
-              return;
-            }
-            void run(() => api.discardPending());
+            requestConfirm(
+              'Discard this pending scene? The recording will be lost.',
+              () => void run(() => api.discardPending()),
+              'Discard',
+            );
           }}
           onPreview={() => void run(() => api.previewPending())}
           onStopPreview={() => void run(() => api.stopPreview())}
@@ -480,8 +479,9 @@ export function Scenes() {
                 void run(() => api.flyScene(scene.name));
               }}
               onDelete={() => {
-                if (!window.confirm(`Delete scene "${scene.name}"? This cannot be undone.`)) return;
-                void run(() => api.deleteScene(i));
+                requestConfirm(`Delete scene "${scene.name}"? This cannot be undone.`, () =>
+                  void run(() => api.deleteScene(i)),
+                );
               }}
               onStartRename={() => startRename(scene.name)}
               onCommitRename={(newName) => commitRename(scene.name, newName)}
@@ -520,6 +520,8 @@ export function Scenes() {
           &ldquo;the same route&rdquo; and assuming it plays out identically.
         </p>
       </Disclosure>
+
+      {confirmDialog}
     </>
   );
 }

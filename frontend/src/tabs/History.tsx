@@ -27,6 +27,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { api, type RunDetail, type RunRecord } from '../lib/api';
 import { useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
+import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { fmtRunDate, fmtMmSs } from '../lib/format';
 import { EmptyNote } from '../components/EmptyNote';
@@ -46,6 +47,7 @@ export function History(): ReactElement | null {
 
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   const { busy, run } = useCommandRunner('History command');
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   /** Run ids checked for the Compare panel (frontend-local). */
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   /** The run whose detail panel is open (frontend-local). */
@@ -133,15 +135,16 @@ export function History(): ReactElement | null {
   };
 
   const deleteRun = (id: string) => {
-    if (!window.confirm('Delete this run? This cannot be undone.')) return;
-    setSelected(prev => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
+    requestConfirm('Delete this run? This cannot be undone.', () => {
+      setSelected(prev => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      if (detailId === id) setDetailId(null);
+      void run(() => api.deleteRun(id));
     });
-    if (detailId === id) setDetailId(null);
-    void run(() => api.deleteRun(id));
   };
 
   /** Pin this run as its scene's regression-watch baseline. Re-pinning a scene
@@ -156,13 +159,12 @@ export function History(): ReactElement | null {
     if (existing !== undefined) {
       const old = history.find(r => r.id === existing.baseline_run_id);
       const what = old !== undefined ? `run ${old.id}` : existing.baseline_run_id;
-      if (
-        !window.confirm(
-          `Re-pin the baseline for ${record.scene_name}? The current watch (${what}) will be replaced.`,
-        )
-      ) {
-        return;
-      }
+      requestConfirm(
+        `Re-pin the baseline for ${record.scene_name}? The current watch (${what}) will be replaced.`,
+        () => void run(() => api.setBaseline(record.id, null)),
+        'Re-pin',
+      );
+      return;
     }
     void run(() => api.setBaseline(record.id, null));
   };
@@ -282,8 +284,11 @@ export function History(): ReactElement | null {
             // Deleting a watch is recoverable (the runs stay untouched, and
             // re-pinning is one click), but it silently drops the drift
             // baseline — confirm like every other delete in the app.
-            if (!window.confirm('Remove this watch? The runs stay untouched — you can re-pin a baseline any time.')) return;
-            void run(() => api.deleteBaseline(id));
+            requestConfirm(
+              'Remove this watch? The runs stay untouched — you can re-pin a baseline any time.',
+              () => void run(() => api.deleteBaseline(id)),
+              'Remove',
+            );
           }}
         />
       )}
@@ -319,6 +324,8 @@ export function History(): ReactElement | null {
       <div ref={compareRef}>
         <CompareCard checked={checked} runnerName={runnerName} />
       </div>
+
+      {confirmDialog}
     </>
   );
 }

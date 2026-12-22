@@ -171,7 +171,6 @@ describe('History — regression watch', () => {
   });
 
   it('re-pinning a watched scene confirms before replacing the baseline', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     apiMock.setBaseline.mockResolvedValue(makeAppState({ history: [runRecord()] }));
     await renderHistory({
       history: [runRecord()],
@@ -179,19 +178,23 @@ describe('History — regression watch', () => {
       drift: [driftVerdict()],
     });
 
-    // Declining the confirm leaves the existing watch alone.
+    // Declining the confirm dialog leaves the existing watch alone.
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
     await flush();
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(apiMock.setBaseline).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(apiMock.setBaseline).not.toHaveBeenCalled();
 
     // Accepting replaces it.
-    confirmSpy.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Re-pin' }));
     await flush();
     expect(apiMock.setBaseline).toHaveBeenCalledTimes(1);
     expect(apiMock.setBaseline).toHaveBeenCalledWith('run-1', null);
-    confirmSpy.mockRestore();
   });
 
   it('the watch card shows the scene, baseline, note, and drift verdict', async () => {
@@ -232,7 +235,6 @@ describe('History — regression watch', () => {
   });
 
   it('the watch Delete button removes the watch', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     apiMock.deleteBaseline.mockResolvedValue(makeAppState({ history: [runRecord()] }));
     await renderHistory({
       history: [runRecord()],
@@ -242,10 +244,11 @@ describe('History — regression watch', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete watch for Downtown Cruise' }));
     await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await flush();
 
     expect(apiMock.deleteBaseline).toHaveBeenCalledTimes(1);
     expect(apiMock.deleteBaseline).toHaveBeenCalledWith('watch-1');
-    confirmSpy.mockRestore();
   });
 
   it('an unreadable watch count surfaces a warning banner', async () => {
