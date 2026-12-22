@@ -256,6 +256,16 @@ body::before {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  flex: 1;
+}
+
+.rail-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-top: 1px solid var(--glass-border);
+  padding-top: 8px;
+  margin-top: 8px;
 }
 
 .tab {
@@ -2429,6 +2439,43 @@ input[type="number"] {
 @keyframes modalIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+.shortcuts-card {
+  width: 480px;
+  max-width: 100%;
+  max-height: 80vh;
+  overflow: auto;
+  margin-bottom: 0;
+}
+.shortcuts-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.shortcuts-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.shortcuts-group h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.shortcuts-table td {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--glass-border);
+  vertical-align: top;
+}
+.shortcuts-table tr:last-child td {
+  border-bottom: none;
 }
 
 /* Tab content fade-in on switch — the one abrupt moment in an otherwise
