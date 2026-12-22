@@ -102,6 +102,13 @@ export function Dashboard(): ReactElement | null {
   const cpuSeries = useMemo(() => samples.map(s => s.cpu_process_percent), [samples]);
   const vramSeries = useMemo(() => samples.map(s => s.vram_used_mb), [samples]);
   const ramSeries = useMemo(() => samples.map(s => s.ram_system_used_mb), [samples]);
+  // NVIDIA-only (see `gpu_telemetry.rs`); `null` readings are dropped rather
+  // than plotted as 0, so a GPU with no utilization reading doesn't draw a
+  // misleading flat-zero sparkline.
+  const gpuUtilSeries = useMemo(
+    () => samples.map(s => s.gpu.util_percent).filter((v): v is number => v !== null),
+    [samples],
+  );
 
   // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
   // Computed over the rolling ≤600-sample buffer (the live tile's data source),
@@ -421,6 +428,7 @@ export function Dashboard(): ReactElement | null {
         cpuSeries={cpuSeries}
         vramSeries={vramSeries}
         ramSeries={ramSeries}
+        gpuUtilSeries={gpuUtilSeries}
         low1pct={low1pct}
         low01pct={low01pct}
         sparkMode={sparkMode}

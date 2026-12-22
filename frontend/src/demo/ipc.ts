@@ -298,6 +298,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         dll_installed: true,
         dll_path: 'C:\\Games\\OpenWorld\\xinput1_4.dll',
       };
+    case 'presentmon_status':
+      // Demo: PresentMon fully installed — mirrors the real PresentMonStatus
+      // shape; `install_presentmon` is an explicit inert case below.
+      return {
+        installed: true,
+        exe_path: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
+      };
     case 'check_contracts':
       // Demo: the contract-drift diagnostic over the demo's VODKA setup —
       // every pinned contract in place (the complete-setup state the demo
@@ -1439,6 +1446,11 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // layer folder to write into; kerosene_status above already shows it
       // installed). Inert, like the companion-plugin installs.
       return buildState();
+    case 'install_presentmon':
+      // The PresentMon install — equally unmirrored in the demo (no folder to
+      // write into; presentmon_status above already shows it installed).
+      // Inert, like the Kerosene install.
+      return buildState();
     case 'refresh_hardware':
       // Re-probing hardware is a real-backend action (adapter/PresentMon
       // scan); the demo's hardware list is static demo data with nothing to
@@ -1461,12 +1473,14 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     case 'export_error_log_dialog':
     case 'export_report_png_dialog':
     case 'export_report_html_dialog':
+    case 'export_scene_dialog':
     case 'export_text_file_dialog':
       // The native file dialogs (import a run, import a folder of runs,
       // export all runs as CSV, export the error log, export a shareable
-      // report, export a run's raw CSV/JSON) can't open in a browser demo.
-      // Inert passthroughs so the History tab's and App settings' buttons
-      // resolve cleanly instead of throwing.
+      // report, export a scene, export a run's raw CSV/JSON) can't open in
+      // a browser demo. Inert passthroughs so the History tab's, App
+      // settings' and Scenes tab's buttons resolve cleanly instead of
+      // throwing.
       return buildState();
     case 'report_frontend_error':
       // Fire-and-forget error reporting to the backend's error log. The demo

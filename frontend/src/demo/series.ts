@@ -4,9 +4,34 @@
  * the leaf helpers (rng, constants), so nothing here can cycle.
  */
 
-import type { Hitch, SegmentStats, Snapshot, Stats } from '../lib/api';
+import type { GpuStatsSummary, GpuTelemetry, Hitch, SegmentStats, Snapshot, Stats } from '../lib/api';
 import { SAMPLE_MS } from './constants';
 import { clamp, mulberry32, round1, round2 } from './rng';
+
+/** The demo sim has no real NVIDIA hardware to read, so every GPU telemetry
+ * field is always unavailable here — same shape a real run gets on a
+ * non-NVIDIA machine (see `gpu_telemetry::GpuTelemetry`). */
+export const NO_GPU_TELEMETRY: GpuTelemetry = {
+  util_percent: null,
+  power_watts: null,
+  core_clock_mhz: null,
+  mem_clock_mhz: null,
+  temp_c: null,
+};
+
+/** See [`NO_GPU_TELEMETRY`] — mirrors `run_record::GpuStatsSummary::default()`. */
+const NO_GPU_STATS: GpuStatsSummary = {
+  avg_util_percent: null,
+  peak_util_percent: null,
+  avg_power_watts: null,
+  peak_power_watts: null,
+  avg_core_clock_mhz: null,
+  peak_core_clock_mhz: null,
+  avg_mem_clock_mhz: null,
+  peak_mem_clock_mhz: null,
+  avg_temp_c: null,
+  peak_temp_c: null,
+};
 
 // ── Sample generation ───────────────────────────────────────────────────
 
@@ -82,6 +107,7 @@ export function generateSeries(spec: SeriesSpec): Series {
       ram_system_used_mb: Math.round(clamp(15800 + Math.sin(ramPhase * 0.71 + 1.3) * 3200 + (rng() - 0.5) * 380, 12000, 20000)),
       vram_used_mb: Math.round(clamp(7300 + Math.sin(vramPhase) * 1050 + (rng() - 0.5) * 160, 6000, 9000)),
       vram_valid: true,
+      gpu: NO_GPU_TELEMETRY,
     });
     t += SAMPLE_MS;
   }
@@ -113,7 +139,7 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
       low_1pct_fps: 0, low_0_1pct_fps: 0, frame_ms_p50: 0, frame_ms_p95: 0, frame_ms_p99: 0,
       avg_cpu_process_percent: 0, peak_cpu_process_percent: 0, avg_cpu_system_percent: 0,
       avg_vram_mb: 0, peak_vram_mb: 0, vram_available: false, avg_ram_process_mb: 0, peak_ram_process_mb: 0,
-      hitch_count: 0, hitch_total_extra_ms: 0, worst_hitch_ms: 0,
+      hitch_count: 0, hitch_total_extra_ms: 0, worst_hitch_ms: 0, gpu: NO_GPU_STATS,
     };
   }
   const fpsSorted = samples.map((s) => s.fps).sort((a, b) => a - b);
@@ -148,6 +174,7 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
     hitch_count: hitches.length,
     hitch_total_extra_ms: round1(hitches.reduce((a, h) => a + h.over_baseline_ms, 0)),
     worst_hitch_ms: round1(hitches.reduce((a, h) => Math.max(a, h.frame_ms), 0)),
+    gpu: NO_GPU_STATS,
   };
 }
 

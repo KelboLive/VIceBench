@@ -59,6 +59,10 @@
                 "visible": true
               },
               {
+                "id": "Gpu",
+                "visible": true
+              },
+              {
                 "id": "Ram",
                 "visible": true
               },
@@ -256,6 +260,10 @@
                 "visible": true
               },
               {
+                "id": "Gpu",
+                "visible": true
+              },
+              {
                 "id": "Ram",
                 "visible": true
               },
@@ -350,7 +358,7 @@
               "tool_version": "vicebench 0.4.0"
             },
             "id": "2026-12-17_140512_mayhem",
-            "launch_summary": "series-s \u00b7 1920x1080 \u00b7 dlss default \u00b7 rt hardware",
+            "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
             "low_pct_history": [],
             "ran_with_creator_settings": false,
             "runner": "vodka",
@@ -375,6 +383,18 @@
               "frame_ms_p50": 11.5,
               "frame_ms_p95": 16.25,
               "frame_ms_p99": 18.75,
+              "gpu": {
+                "avg_core_clock_mhz": null,
+                "avg_mem_clock_mhz": null,
+                "avg_power_watts": null,
+                "avg_temp_c": null,
+                "avg_util_percent": null,
+                "peak_core_clock_mhz": null,
+                "peak_mem_clock_mhz": null,
+                "peak_power_watts": null,
+                "peak_temp_c": null,
+                "peak_util_percent": null
+              },
               "hitch_count": 3,
               "hitch_total_extra_ms": 45.5,
               "low_0_1pct_fps": 48.25,
@@ -464,6 +484,13 @@
               "cpu_system_percent": 12.75,
               "fps": 80.0,
               "frame_ms": 12.5,
+              "gpu": {
+                "core_clock_mhz": null,
+                "mem_clock_mhz": null,
+                "power_watts": null,
+                "temp_c": null,
+                "util_percent": null
+              },
               "ram_process_mb": 2048.5,
               "ram_system_used_mb": 16384.25,
               "t_ms": 60000,
@@ -793,6 +820,10 @@
                 "visible": true
               },
               {
+                "id": "Gpu",
+                "visible": true
+              },
+              {
                 "id": "Ram",
                 "visible": true
               },
@@ -904,6 +935,13 @@
               "cpu_system_percent": 12.75,
               "fps": 80.0,
               "frame_ms": 12.5,
+              "gpu": {
+                "core_clock_mhz": null,
+                "mem_clock_mhz": null,
+                "power_watts": null,
+                "temp_c": null,
+                "util_percent": null
+              },
               "ram_process_mb": 2048.5,
               "ram_system_used_mb": 16384.25,
               "t_ms": 30000,
@@ -1123,6 +1161,13 @@
           "cpu_system_percent": 12.75,
           "fps": 80.0,
           "frame_ms": 12.5,
+          "gpu": {
+            "core_clock_mhz": null,
+            "mem_clock_mhz": null,
+            "power_watts": null,
+            "temp_c": null,
+            "util_percent": null
+          },
           "ram_process_mb": 2048.5,
           "ram_system_used_mb": 16384.25,
           "t_ms": 60000,
@@ -1142,6 +1187,13 @@
             "cpu_system_percent": 12.75,
             "fps": 80.0,
             "frame_ms": 12.5,
+            "gpu": {
+              "core_clock_mhz": null,
+              "mem_clock_mhz": null,
+              "power_watts": null,
+              "temp_c": null,
+              "util_percent": null
+            },
             "ram_process_mb": 2048.5,
             "ram_system_used_mb": 16384.25,
             "t_ms": 59950,
@@ -1253,6 +1305,10 @@
               "visible": true
             },
             {
+              "id": "Gpu",
+              "visible": true
+            },
+            {
               "id": "Ram",
               "visible": true
             },
@@ -1329,6 +1385,10 @@
               "visible": true
             },
             {
+              "id": "Gpu",
+              "visible": true
+            },
+            {
               "id": "Ram",
               "visible": true
             },
@@ -1370,6 +1430,10 @@
             },
             {
               "id": "Vram",
+              "visible": true
+            },
+            {
+              "id": "Gpu",
               "visible": true
             },
             {
@@ -1454,7 +1518,7 @@
             "tool_version": "vicebench 0.4.0"
           },
           "id": "2026-12-17_140512_mayhem",
-          "launch_summary": "series-s \u00b7 1920x1080 \u00b7 dlss default \u00b7 rt hardware",
+          "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
           "low_pct_history": [],
           "ran_with_creator_settings": false,
           "runner": "vodka",
@@ -1479,6 +1543,18 @@
             "frame_ms_p50": 11.5,
             "frame_ms_p95": 16.25,
             "frame_ms_p99": 18.75,
+            "gpu": {
+              "avg_core_clock_mhz": null,
+              "avg_mem_clock_mhz": null,
+              "avg_power_watts": null,
+              "avg_temp_c": null,
+              "avg_util_percent": null,
+              "peak_core_clock_mhz": null,
+              "peak_mem_clock_mhz": null,
+              "peak_power_watts": null,
+              "peak_temp_c": null,
+              "peak_util_percent": null
+            },
             "hitch_count": 3,
             "hitch_total_extra_ms": 45.5,
             "low_0_1pct_fps": 48.25,
@@ -1500,6 +1576,13 @@
             "cpu_system_percent": 12.75,
             "fps": 80.0,
             "frame_ms": 12.5,
+            "gpu": {
+              "core_clock_mhz": null,
+              "mem_clock_mhz": null,
+              "power_watts": null,
+              "temp_c": null,
+              "util_percent": null
+            },
             "ram_process_mb": 2048.5,
             "ram_system_used_mb": 16384.25,
             "t_ms": 0,
@@ -1511,6 +1594,13 @@
             "cpu_system_percent": 12.75,
             "fps": 80.0,
             "frame_ms": 12.5,
+            "gpu": {
+              "core_clock_mhz": null,
+              "mem_clock_mhz": null,
+              "power_watts": null,
+              "temp_c": null,
+              "util_percent": null
+            },
             "ram_process_mb": 2048.5,
             "ram_system_used_mb": 16384.25,
             "t_ms": 1000,
@@ -1532,6 +1622,18 @@
               "frame_ms_p50": 12.5,
               "frame_ms_p95": 12.5,
               "frame_ms_p99": 12.5,
+              "gpu": {
+                "avg_core_clock_mhz": null,
+                "avg_mem_clock_mhz": null,
+                "avg_power_watts": null,
+                "avg_temp_c": null,
+                "avg_util_percent": null,
+                "peak_core_clock_mhz": null,
+                "peak_mem_clock_mhz": null,
+                "peak_power_watts": null,
+                "peak_temp_c": null,
+                "peak_util_percent": null
+              },
               "hitch_count": 0,
               "hitch_total_extra_ms": -0.0,
               "low_0_1pct_fps": 80.0,
@@ -1559,6 +1661,18 @@
               "frame_ms_p50": 0.0,
               "frame_ms_p95": 0.0,
               "frame_ms_p99": 0.0,
+              "gpu": {
+                "avg_core_clock_mhz": null,
+                "avg_mem_clock_mhz": null,
+                "avg_power_watts": null,
+                "avg_temp_c": null,
+                "avg_util_percent": null,
+                "peak_core_clock_mhz": null,
+                "peak_mem_clock_mhz": null,
+                "peak_power_watts": null,
+                "peak_temp_c": null,
+                "peak_util_percent": null
+              },
               "hitch_count": 0,
               "hitch_total_extra_ms": 0.0,
               "low_0_1pct_fps": 0.0,
@@ -1586,6 +1700,18 @@
               "frame_ms_p50": 0.0,
               "frame_ms_p95": 0.0,
               "frame_ms_p99": 0.0,
+              "gpu": {
+                "avg_core_clock_mhz": null,
+                "avg_mem_clock_mhz": null,
+                "avg_power_watts": null,
+                "avg_temp_c": null,
+                "avg_util_percent": null,
+                "peak_core_clock_mhz": null,
+                "peak_mem_clock_mhz": null,
+                "peak_power_watts": null,
+                "peak_temp_c": null,
+                "peak_util_percent": null
+              },
               "hitch_count": 0,
               "hitch_total_extra_ms": 0.0,
               "low_0_1pct_fps": 0.0,
@@ -1613,6 +1739,18 @@
               "frame_ms_p50": 12.5,
               "frame_ms_p95": 12.5,
               "frame_ms_p99": 12.5,
+              "gpu": {
+                "avg_core_clock_mhz": null,
+                "avg_mem_clock_mhz": null,
+                "avg_power_watts": null,
+                "avg_temp_c": null,
+                "avg_util_percent": null,
+                "peak_core_clock_mhz": null,
+                "peak_mem_clock_mhz": null,
+                "peak_power_watts": null,
+                "peak_temp_c": null,
+                "peak_util_percent": null
+              },
               "hitch_count": 1,
               "hitch_total_extra_ms": 45.5,
               "low_0_1pct_fps": 80.0,
