@@ -74,6 +74,7 @@ fn main() {
             commands::install_reference_pack,
             commands::install_route_pack,
             commands::import_scene_dialog,
+            commands::export_scene_dialog,
             commands::request_start_benchmark,
             commands::confirm_checkpoint,
             commands::cancel_checkpoint,
