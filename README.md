@@ -43,7 +43,7 @@ anywhere.
 *Scenes — three equal-weight ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or auto-generate a walkthrough. Each reveals its own steps; recording captures starting state (position, weapon via the verified catalog picker, vehicle, weather). Scout mode marks world-space waypoints while recording, and a scouted scene gets a Drive route button that steers it closed-loop with no trainer.*
 
 ![History](assets/screenshots/history.png)
-*History — every run newest-first, run-to-run repeatability per scene, a regression watch against pinned baselines, and side-by-side Compare.*
+*History — every run newest-first with search and scene/date filters, run-to-run repeatability per scene, a regression watch against pinned baselines, and side-by-side Compare.*
 
 ![A/B testing](assets/screenshots/ab-testing.png)
 *A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), queue the repetitions with Run N×, and get a noise-band verdict.*
@@ -175,8 +175,12 @@ GPU, driver, settings) varies.
 - Every run is saved with its build identity (a content hash of the engine binary, plus
   git describe/commit when the layer folder is a source checkout, so you always know
   exactly which build a result came from), driver version, scene, and full sample data.
-- Compare any two runs side by side — Avg FPS, 1% low, hitches, duration and driver
-  version, each shown against a baseline (green/red deltas on the numeric metrics).
+- The History list stays navigable as it grows — search by scene or runner name,
+  filter to one scene, or narrow to the last 7 or 30 days.
+- Compare runs side by side — Avg FPS, 1% low, hitches, duration and driver
+  version, each shown against a baseline (green/red deltas on the numeric metrics) —
+  or flip to an overlay that plots their frame-time curves on one chart to compare
+  shape, not just the summary numbers.
 - Open any run's graph for a time-series frame-time plot and a frame-time-distribution
   (histogram) view — per-run detail toggles, so you can see how janky one run was before
   comparing it to another.
@@ -187,9 +191,9 @@ GPU, driver, settings) varies.
   row); later runs of that scene get a drift verdict against the pinned baseline in
   the History tab's watch card, so regressions read against a pinned reference
   instead of being judged by feel.
-- **Shareable reports** — any run or A/B session exports as a shareable PNG or a
-  standalone HTML report, laid out like the app itself, ready to paste into
-  Discord or a forum post.
+- **Shareable reports** — any run, A/B session, or hand-picked run comparison
+  exports as a shareable PNG or a standalone HTML report, laid out like the app
+  itself, ready to paste into Discord or a forum post.
 
 **A/B testing**
 - Pit two builds against each other head-to-head: persisted sessions, capture-time fairness
