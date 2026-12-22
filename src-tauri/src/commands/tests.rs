@@ -1068,12 +1068,40 @@ fn scene_export_import_round_trip_is_equivalent() {
         requires_mods: vec!["Kerosene".to_string()],
         category: "Driving (CPU+GPU)".to_string(),
         waypoints: vec![
-            Waypoint { t_ms: 0, x: 1.0, y: 2.0, z: 3.0, heading: 0.1 },
-            Waypoint { t_ms: 4_200, x: 10.0, y: 20.0, z: 3.0, heading: 0.2 },
+            Waypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                heading: 0.1,
+            },
+            Waypoint {
+                t_ms: 4_200,
+                x: 10.0,
+                y: 20.0,
+                z: 3.0,
+                heading: 0.2,
+            },
         ],
         cam_waypoints: vec![
-            CamWaypoint { t_ms: 0, x: 1.0, y: 2.0, z: 3.0, pitch: 0.0, yaw: 90.0, leg_ms_override: None },
-            CamWaypoint { t_ms: 3_000, x: 4.0, y: 5.0, z: 6.0, pitch: -10.0, yaw: 180.0, leg_ms_override: Some(3_000) },
+            CamWaypoint {
+                t_ms: 0,
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                pitch: 0.0,
+                yaw: 90.0,
+                leg_ms_override: None,
+            },
+            CamWaypoint {
+                t_ms: 3_000,
+                x: 4.0,
+                y: 5.0,
+                z: 6.0,
+                pitch: -10.0,
+                yaw: 180.0,
+                leg_ms_override: Some(3_000),
+            },
         ],
         cam_ease_override: Some(0.5),
         ..Default::default()
@@ -1091,7 +1119,10 @@ fn scene_export_import_round_trip_is_equivalent() {
     let state = export_scene_inner(&app, "Downtown Chase", &exported_path).unwrap();
     let msg = state.message.expect("export must report a toast");
     assert_eq!(msg.kind, crate::app::MessageKind::Info);
-    assert!(exported_path.exists(), "export must actually write the file");
+    assert!(
+        exported_path.exists(),
+        "export must actually write the file"
+    );
 
     // Import it back, into a completely separate scenes folder (simulating
     // the recipient's own app) — this is the other half of the loop.
@@ -1121,7 +1152,10 @@ fn scene_export_import_round_trip_is_equivalent() {
     assert_eq!(imported.waypoints.len(), original.waypoints.len());
     assert_eq!(imported.cam_waypoints.len(), original.cam_waypoints.len());
     for (a, b) in imported.waypoints.iter().zip(&original.waypoints) {
-        assert_eq!((a.t_ms, a.x, a.y, a.z, a.heading), (b.t_ms, b.x, b.y, b.z, b.heading));
+        assert_eq!(
+            (a.t_ms, a.x, a.y, a.z, a.heading),
+            (b.t_ms, b.x, b.y, b.z, b.heading)
+        );
     }
     for (a, b) in imported.cam_waypoints.iter().zip(&original.cam_waypoints) {
         assert_eq!(
@@ -1147,9 +1181,14 @@ fn export_refuses_a_scene_no_longer_in_the_list() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gone.vmacro.json");
     let state = export_scene_inner(&app, "Nonexistent Scene", &path).unwrap();
-    let msg = state.message.expect("a missing scene must report a warning toast");
+    let msg = state
+        .message
+        .expect("a missing scene must report a warning toast");
     assert_eq!(msg.kind, crate::app::MessageKind::Warn);
-    assert!(!path.exists(), "nothing should be written for a scene that isn't there");
+    assert!(
+        !path.exists(),
+        "nothing should be written for a scene that isn't there"
+    );
 }
 
 // ── Read-only snapshot ───────────────────────────────────────────────────

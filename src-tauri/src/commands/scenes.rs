@@ -1726,7 +1726,11 @@ pub(crate) fn export_scene_inner(
     path: &std::path::Path,
 ) -> Result<AppState, String> {
     mutate(app, |a| {
-        let Some(scene) = a.scenes.iter().find(|(_, m)| m.name == scene_name).map(|(_, m)| m.clone())
+        let Some(scene) = a
+            .scenes
+            .iter()
+            .find(|(_, m)| m.name == scene_name)
+            .map(|(_, m)| m.clone())
         else {
             a.notify(
                 format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
