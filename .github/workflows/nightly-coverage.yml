@@ -1,0 +1,58 @@
+name: Nightly Rust coverage
+
+# Informational-only Rust coverage (cargo-llvm-cov) on a schedule. This used to
+# run inside build-app.yml on every push to main, but the instrumented test run
+# costs ~2-4 min, so it moved here: main-push CI stays fast while the coverage
+# signal still refreshes daily. Never a merge gate (continue-on-error below) —
+# it reports a number, it doesn't block. Frontend coverage stays a per-run merge
+# gate in build-app.yml (threshold-gated); this is the Rust backend's soft signal.
+# See tools/README.md, "Test coverage".
+
+on:
+  schedule:
+    - cron: "17 7 * * *" # 07:17 UTC daily (off the top of the hour)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out ViceBench
+        uses: actions/checkout@v5
+
+      # Same pinned toolchain as build-app.yml (rust-toolchain.toml in src-tauri/).
+      # Coverage only needs the base rustc/cargo components, so rustfmt/clippy are
+      # not added here (build-app.yml adds them for the fmt/clippy gate steps).
+      - name: Install the pinned Rust toolchain
+        working-directory: src-tauri
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel
+          rustup show active-toolchain
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            tools/stub-layer
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Rust coverage (informational)
+        working-directory: src-tauri
+        run: cargo llvm-cov --locked --summary-only | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+        continue-on-error: true

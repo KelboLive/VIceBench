@@ -426,16 +426,19 @@ and the driver against the release exe after the app smoke test.
   merge gate: `frontend/vite.config.ts`'s `test.coverage.thresholds` sets a
   floor for statements/branches/functions/lines, set at-or-slightly-below the
   measured baseline when the gate was added, so today's suite passes but a
-  regression fails the build. CI runs the same command ("Frontend coverage
-  (threshold-gated)" in `.github/workflows/build-app.yml`) and uploads the
-  report as the `frontend-coverage` artifact regardless of outcome. Raise the
+  regression fails the build. CI runs the same command ("Frontend tests +
+  coverage (threshold-gated)" in `.github/workflows/build-app.yml` — one step
+  replaces a separate plain `npm test` run, since `--coverage` executes the
+  full suite) and uploads the report as the `frontend-coverage` artifact
+  regardless of outcome. Raise the
   thresholds as coverage improves; never lower them to make a failing PR pass.
 - **Rust backend** — CI runs `cargo llvm-cov` as an **informational-only**
-  step ("Rust coverage (informational)", `continue-on-error: true`), writing
-  the summary table to the job summary. Installing `cargo-llvm-cov` takes
-  ~2-3 minutes, so to keep that cost off every PR push the step only runs on
-  push to `main` (and on manual `workflow_dispatch`/`release` runs), not on
-  `pull_request` runs. For a local report (including per-PR, before merging):
+  signal in a scheduled nightly workflow (`.github/workflows/nightly-coverage.yml`,
+  `continue-on-error: true`), writing the summary table to the job summary. It
+  moved out of `build-app.yml` because the instrumented test run costs ~2-4 min
+  and shouldn't run on every push to `main`; nightly keeps the signal fresh
+  without that cost, and `workflow_dispatch` triggers it on demand. For a local
+  report (including per-PR, before merging):
 
   ```powershell
   cargo install cargo-llvm-cov

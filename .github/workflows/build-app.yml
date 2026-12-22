@@ -24,7 +24,8 @@ name: Build vicebench.exe
 # regression tests (`node tools/gen-api.test.mjs`),
 # `cargo fmt --check` (rustfmt-clean tree, vendor files skipped), `cargo clippy
 # --all-targets -- -D warnings` (zero clippy findings), `npm run lint`
-# (ESLint), and `npm test` (vitest); Rust tests then run before bundling so a
+# (ESLint), and the vitest suite via `npm run test:coverage` (which also gates
+# the coverage floor); Rust tests then run before bundling so a
 # test regression fails the build, not just the link. After bundling, the app
 # smoke test and the rehearsal driver both run against the release exe, so a
 # boot or attach regression fails the build before the installers upload.
@@ -197,17 +198,13 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings
 
-      - name: Run frontend tests
-        working-directory: frontend
-        run: npm test
-
-      # Gated on a threshold floor set at-or-slightly-below the measured
-      # baseline (see vitest.config's `test.coverage.thresholds` in
-      # frontend/vite.config.ts) — vitest itself fails the step (exit non-zero)
-      # when coverage drops below the floor, so this is no longer
-      # continue-on-error. Raise the floor as coverage improves; never lower it
+      # `vitest run --coverage` executes the full suite AND enforces the coverage
+      # threshold floor (see `test.coverage.thresholds` in frontend/vite.config.ts)
+      # — vitest exits non-zero on both test failures and coverage drops, so this
+      # single step replaces a separate plain `npm test` run (which would re-execute
+      # the identical suite). Raise the floor as coverage improves; never lower it
       # to make a failing PR pass.
-      - name: Frontend coverage (threshold-gated)
+      - name: Frontend tests + coverage (threshold-gated)
         working-directory: frontend
         run: npm run test:coverage
 
@@ -238,32 +235,25 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
-      # Rust coverage (cargo-llvm-cov) is an informational-only CI signal, never
-      # a merge gate (continue-on-error: true below) — it reports a number, it
-      # doesn't block. Installing the tool costs ~2-3 min (see tools/README.md,
-      # "Test coverage", for the original "would bloat every build" reasoning),
-      # so it's skipped on PR runs and only runs on push to main (and on manual
-      # workflow_dispatch/release runs) — once per merge instead of once per
-      # push to a PR branch, which keeps the per-PR CI time this job was tuned
-      # for unchanged while still giving a regularly-updated signal on main.
-      - name: Install cargo-llvm-cov
-        if: success() && github.event_name != 'pull_request'
+      # Rust coverage (cargo-llvm-cov) moved to a scheduled nightly workflow
+      # (.github/workflows/nightly-coverage.yml). It's an informational-only
+      # signal, and the instrumented test run costs ~2-4 min, so it no longer runs
+      # on every push to main — see tools/README.md, "Test coverage".
+
+      # Prebuilt tauri-cli via cargo-binstall (install-action's fallback for tools
+      # outside its managed list) instead of compiling ~600 crates from source on
+      # every run (~2-3 min). Pinned to the exact release that pairs with the locked
+      # tauri crate (Cargo.lock pins tauri 2.13.1): cargo-binstall resolves
+      # `tauri-cli@2.13.1` to exactly 2.13.1 — a bare major.minor.patch is an exact
+      # pin, not caret — so the bundler can't silently drift to a different 2.x the
+      # way `^2` allowed. Bump this in lockstep with the tauri crate whenever you
+      # bump it. Trade-off: the prebuilt zip ships no checksum asset, so integrity
+      # rests on the official tauri-apps GitHub release over HTTPS rather than a
+      # crates.io-verified package (the crate source is the same either way).
+      - name: Install tauri-cli (prebuilt)
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-llvm-cov
-
-      - name: Rust coverage (informational)
-        if: success() && github.event_name != 'pull_request'
-        working-directory: src-tauri
-        run: cargo llvm-cov --locked --summary-only | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-        continue-on-error: true
-
-      - name: Install tauri-cli
-        # Pinned to the exact tauri-cli release that pairs with the locked tauri
-        # crate (Cargo.lock pins tauri 2.13.1), so the bundler can't silently
-        # drift to a different 2.x between runs the way `^2` allowed. Bump this
-        # in lockstep with the tauri crate whenever you bump it.
-        run: cargo install tauri-cli --version "=2.13.1" --locked
+          tool: tauri-cli@2.13.1
 
       - name: Build (Tauri app + bundle)
         working-directory: src-tauri
