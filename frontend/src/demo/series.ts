@@ -94,8 +94,11 @@ function percentile(sorted: number[], fraction: number): number {
   return sorted[Math.round((sorted.length - 1) * fraction)];
 }
 
-/** The slowest `fraction` of frames, averaged — the "1% low" a player feels. */
-function percentileLow(sorted: number[], fraction: number): number {
+/** The slowest `fraction` of frames, averaged — the "1% low" a player feels.
+ * Exported so the live sim's `RunStatus` (sim.ts) reports the same figure the
+ * end-of-run `Stats` does, mirroring the backend's shared
+ * `run_record::percentile_low_of_sorted`. */
+export function percentileLow(sorted: number[], fraction: number): number {
   const count = Math.max(1, Math.ceil(sorted.length * fraction));
   let sum = 0;
   for (let i = 0; i < count; i++) sum += sorted[i];
