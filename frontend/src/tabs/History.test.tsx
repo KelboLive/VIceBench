@@ -6,7 +6,7 @@
  * delete wiring against the generated command wrappers.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppState, DriftVerdict, RunRecord, Watch } from '../lib/api';
 import { Toasts } from '../components/Toasts';
@@ -320,6 +320,56 @@ describe('History — contamination surfacing', () => {
     expect(screen.getByText(/Background load/)).toBeTruthy();
     expect(screen.getByText(/35\.0%/)).toBeTruthy();
     expect(screen.getByText(/contaminated: this run is excluded/)).toBeTruthy();
+  });
+
+  it('the detail panel switches to the low-percentile-history chart on toggle', async () => {
+    const record = runRecord({
+      low_pct_history: [
+        { t_ms: 0, low_1pct_fps: 58, low_0_1pct_fps: 50 },
+        { t_ms: 5_000, low_1pct_fps: 59, low_0_1pct_fps: 52 },
+      ],
+    });
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+    // Before the toggle: the usual empty-samples note, not the lows chart.
+    expect(screen.getByText(/No per-frame samples saved/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lows over time' }));
+    expect(screen.queryByText(/No per-frame samples saved/)).toBeNull();
+    const chart = document.querySelector('.chart-wrap');
+    expect(chart).not.toBeNull();
+    expect(chart!.querySelectorAll('svg > path')).toHaveLength(2);
+    expect(within(chart!.parentElement as HTMLElement).getByText('1% low')).toBeTruthy();
+    expect(within(chart!.parentElement as HTMLElement).getByText('0.1% low')).toBeTruthy();
+  });
+
+  it('the lows chart shows its own empty note for a run recorded before this history existed', async () => {
+    const record = runRecord({ low_pct_history: [] });
+    apiMock.getRunDetail.mockResolvedValue({
+      record,
+      samples: [],
+      hitches: [],
+      segments: [],
+      metrics: [],
+      metrics_skipped: 0,
+    });
+    await renderHistory({ history: [record] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Lows over time' }));
+
+    expect(screen.getByText(/recorded before this chart existed/)).toBeTruthy();
   });
 });
 
