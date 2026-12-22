@@ -7,9 +7,11 @@
  *
  * Two shapes, mirroring what the task actually asked for:
  * - "Export CSV": the full per-sample series (one row per `Snapshot` — fps,
- *   frame_ms, CPU/RAM/VRAM) as one file, plus the run's summary stats (avg
- *   fps, 1%/0.1% low, hitches, CPU/VRAM/RAM, ...) as a second, small file —
- *   two separate save dialogs, since CSV can't naturally nest the two.
+ *   frame_ms, CPU/RAM/VRAM, NVIDIA GPU telemetry) as one file, plus the run's
+ *   summary stats (avg fps, 1%/0.1% low, hitches, CPU/VRAM/RAM/GPU, ...) as
+ *   a second, small file — two separate save dialogs, since CSV can't
+ *   naturally nest the two. The CSV column names mirror `samples.csv`/
+ *   `run.json` on disk, so an export and the saved file agree.
  * - "Export JSON": one file with everything (record, samples, hitches)
  *   nested, since JSON has no such limit.
  *
@@ -60,13 +62,29 @@ const SAMPLE_COLUMNS = [
   'vram_valid',
 ] as const satisfies ReadonlyArray<keyof Snapshot>;
 
+/** The per-sample GPU telemetry, flattened into the same `gpu_*` column
+ *  names and order `samples.csv` uses on disk (the backend's `SnapshotRow`
+ *  in metrics.rs) — the export mirrors the saved file rather than silently
+ *  dropping readings the JSON export keeps. `null` (unavailable) writes an
+ *  empty cell, never a plausible-looking 0. */
+const SAMPLE_GPU_COLUMNS: ReadonlyArray<readonly [string, (s: Snapshot) => number | null]> = [
+  ['gpu_util_percent', s => s.gpu.util_percent],
+  ['gpu_power_watts', s => s.gpu.power_watts],
+  ['gpu_core_clock_mhz', s => s.gpu.core_clock_mhz],
+  ['gpu_mem_clock_mhz', s => s.gpu.mem_clock_mhz],
+  ['gpu_temp_c', s => s.gpu.temp_c],
+];
+
 /** The run's full per-sample series as CSV — one row per `Snapshot`. Empty
  *  (header-only) when the run has no saved samples, same case the detail
  *  panel already shows an `EmptyNote` for. */
 export function buildSamplesCsv(samples: Snapshot[]): string {
   return toCsv(
-    [...SAMPLE_COLUMNS],
-    samples.map(s => SAMPLE_COLUMNS.map(col => s[col])),
+    [...SAMPLE_COLUMNS, ...SAMPLE_GPU_COLUMNS.map(([header]) => header)],
+    samples.map(s => [
+      ...SAMPLE_COLUMNS.map(col => s[col]),
+      ...SAMPLE_GPU_COLUMNS.map(([, get]) => get(s)),
+    ]),
   );
 }
 
@@ -113,6 +131,18 @@ export function buildSummaryCsv(record: RunRecord): string {
     'hitch_count',
     'hitch_total_extra_ms',
     'worst_hitch_ms',
+    // The NVIDIA GPU avg/peak stats `Stats.gpu` carries (GpuStatsSummary) —
+    // `null` (a metric that never had a real reading) writes an empty cell.
+    'gpu_avg_util_percent',
+    'gpu_peak_util_percent',
+    'gpu_avg_power_watts',
+    'gpu_peak_power_watts',
+    'gpu_avg_core_clock_mhz',
+    'gpu_peak_core_clock_mhz',
+    'gpu_avg_mem_clock_mhz',
+    'gpu_peak_mem_clock_mhz',
+    'gpu_avg_temp_c',
+    'gpu_peak_temp_c',
   ];
   const row = [
     record.id,
@@ -149,6 +179,16 @@ export function buildSummaryCsv(record: RunRecord): string {
     s.hitch_count,
     s.hitch_total_extra_ms,
     s.worst_hitch_ms,
+    s.gpu.avg_util_percent,
+    s.gpu.peak_util_percent,
+    s.gpu.avg_power_watts,
+    s.gpu.peak_power_watts,
+    s.gpu.avg_core_clock_mhz,
+    s.gpu.peak_core_clock_mhz,
+    s.gpu.avg_mem_clock_mhz,
+    s.gpu.peak_mem_clock_mhz,
+    s.gpu.avg_temp_c,
+    s.gpu.peak_temp_c,
   ];
   return toCsv(headers, [row]);
 }

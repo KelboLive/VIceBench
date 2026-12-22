@@ -681,7 +681,7 @@ describe('History — detail panel raw-data export', () => {
     apiMock.getRunDetail.mockResolvedValue({
       record,
       samples: [
-        { t_ms: 0, fps: 60, frame_ms: 16.67, cpu_process_percent: 10, cpu_system_percent: 20, ram_process_mb: 500, ram_system_used_mb: 4000, vram_used_mb: 1000, vram_valid: true },
+        { t_ms: 0, fps: 60, frame_ms: 16.67, cpu_process_percent: 10, cpu_system_percent: 20, ram_process_mb: 500, ram_system_used_mb: 4000, vram_used_mb: 1000, vram_valid: true, gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null } },
       ],
       hitches: [],
       segments: [],

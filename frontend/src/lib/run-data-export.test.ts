@@ -36,6 +36,14 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     ram_system_used_mb: 4096,
     vram_used_mb: 1024,
     vram_valid: true,
+    // Neutral: no NVIDIA readings (every field unavailable).
+    gpu: {
+      util_percent: null,
+      power_watts: null,
+      core_clock_mhz: null,
+      mem_clock_mhz: null,
+      temp_c: null,
+    },
     ...overrides,
   };
 }
@@ -105,6 +113,19 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
       hitch_count: 1,
       hitch_total_extra_ms: 5,
       worst_hitch_ms: 5,
+      // Neutral: no NVIDIA readings ever recorded this run.
+      gpu: {
+        avg_util_percent: null,
+        peak_util_percent: null,
+        avg_power_watts: null,
+        peak_power_watts: null,
+        avg_core_clock_mhz: null,
+        peak_core_clock_mhz: null,
+        avg_mem_clock_mhz: null,
+        peak_mem_clock_mhz: null,
+        avg_temp_c: null,
+        peak_temp_c: null,
+      },
     },
     ...overrides,
   };
@@ -130,11 +151,40 @@ describe('buildSamplesCsv', () => {
     ]);
     const lines = csv.trim().split('\r\n');
     expect(lines[0]).toBe(
-      't_ms,fps,frame_ms,cpu_process_percent,cpu_system_percent,ram_process_mb,ram_system_used_mb,vram_used_mb,vram_valid',
+      't_ms,fps,frame_ms,cpu_process_percent,cpu_system_percent,ram_process_mb,ram_system_used_mb,vram_used_mb,vram_valid,gpu_util_percent,gpu_power_watts,gpu_core_clock_mhz,gpu_mem_clock_mhz,gpu_temp_c',
     );
-    expect(lines[1]).toBe('0,60,16.67,10,20,512,4096,1024,true');
-    expect(lines[2]).toBe('16,58,17.2,10,20,512,4096,1024,true');
+    // Neutral fixture: no GPU readings — the gpu_* cells stay empty, never 0.
+    expect(lines[1]).toBe('0,60,16.67,10,20,512,4096,1024,true,,,,,');
+    expect(lines[2]).toBe('16,58,17.2,10,20,512,4096,1024,true,,,,,');
     expect(lines).toHaveLength(3);
+  });
+
+  it('writes real GPU readings into the gpu_* columns, per-field independently', () => {
+    const csv = buildSamplesCsv([
+      snapshot({
+        gpu: {
+          util_percent: 42,
+          power_watts: 43.5,
+          core_clock_mhz: 2640,
+          mem_clock_mhz: 10251,
+          temp_c: 44,
+        },
+      }),
+      // One metric unsupported (power) degrades to an empty cell alone.
+      snapshot({
+        t_ms: 16,
+        gpu: {
+          util_percent: 50,
+          power_watts: null,
+          core_clock_mhz: 2700,
+          mem_clock_mhz: 10251,
+          temp_c: 46,
+        },
+      }),
+    ]);
+    const lines = csv.trim().split('\r\n');
+    expect(lines[1]).toBe('0,60,16.67,10,20,512,4096,1024,true,42,43.5,2640,10251,44');
+    expect(lines[2]).toBe('16,60,16.67,10,20,512,4096,1024,true,50,,2700,10251,46');
   });
 
   it('produces a header-only CSV for a run with no saved samples', () => {
@@ -151,11 +201,38 @@ describe('buildSummaryCsv', () => {
     expect(lines[0]).toContain('avg_fps');
     expect(lines[0]).toContain('hitch_count');
     expect(lines[0]).toContain('gpu_name');
-    // The GPU name field embeds a comma-adjacent quote — must come back quoted
+    // The NVIDIA GPU avg/peak stats are part of "every stat" too.
+    expect(lines[0]).toContain('gpu_avg_util_percent');
+    expect(lines[0]).toContain('gpu_peak_temp_c');
+    // The GPU name field embeds a comma-adjacent quote - must come back quoted
     // and escaped, not split across extra columns.
     expect(lines[1]).toContain('"CPU, ""Fancy"" Edition"');
     expect(lines[1]).toContain('run-1');
     expect(lines[1]).toContain('Downtown Cruise');
+  });
+
+  it('writes the run\'s GPU stats into the gpu_* columns, unavailable ones empty', () => {
+    const csv = buildSummaryCsv(
+      runRecord({
+        stats: {
+          ...runRecord().stats,
+          gpu: {
+            avg_util_percent: 38.5,
+            peak_util_percent: 99,
+            avg_power_watts: 41.2,
+            peak_power_watts: 55.75,
+            avg_core_clock_mhz: 2580.5,
+            peak_core_clock_mhz: 2700,
+            avg_mem_clock_mhz: 10251,
+            peak_mem_clock_mhz: 10251,
+            avg_temp_c: 43.5,
+            peak_temp_c: 51,
+          },
+        },
+      }),
+    );
+    const lines = csv.trim().split('\r\n');
+    expect(lines[1]).toContain('38.5,99,41.2,55.75,2580.5,2700,10251,10251,43.5,51');
   });
 
   it('quotes a scene name containing a comma and an embedded quote', () => {
