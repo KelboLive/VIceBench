@@ -1017,6 +1017,103 @@ pub async fn install_kerosene(app: State<'_, SharedApp>) -> Result<AppState, Str
     })
 }
 
+// ── PresentMon ────────────────────────────────────────────────────────────
+
+/// Local-only status for the App-settings "PresentMon" row: whether a usable
+/// PresentMon executable is already in place (configured, found on PATH /
+/// Program Files, or previously installed by [`install_presentmon`]), and
+/// where. No network, so it's safe to call on every tab mount.
+pub(crate) fn presentmon_status_inner(
+    app: &SharedApp,
+) -> Result<crate::presentmon_install::PresentMonStatus, String> {
+    extract(app, |a| {
+        crate::presentmon_install::status(a.config.presentmon_exe.as_deref())
+    })
+}
+
+#[tauri::command]
+pub fn presentmon_status(
+    app: State<'_, SharedApp>,
+) -> Result<crate::presentmon_install::PresentMonStatus, String> {
+    presentmon_status_inner(&app)
+}
+
+/// Downloads + installs PresentMon itself — the pinned, signed-by-pin
+/// (SHA-256) console application — into a `presentmon` folder beside the
+/// VIceBench executable, and fills in `presentmon_exe` so it's used without
+/// any manual path editing.
+///
+/// Same lock discipline as [`install_kerosene`]: the busy gate runs under one
+/// short lock hold, the download + file write runs OFF the lock
+/// (`spawn_blocking`), and the in-flight flag gates benchmark starts for the
+/// whole install window. Unlike the companion plugins and Kerosene, this
+/// install has no game folder to find — PresentMon lives beside VIceBench
+/// itself, not inside the game's mods folder.
+#[tauri::command]
+pub async fn install_presentmon(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    // Phase 1 (locked): busy gate only — there's no game folder to detect.
+    let busy = {
+        let guard = crate::commands::lock_app(&app);
+        guard.active_run.is_some() || guard.input.is_playing()
+    };
+    if busy {
+        return Err(
+            "A benchmark or replay is running — install PresentMon once it finishes.".to_string(),
+        );
+    }
+    // Mark the install in-flight so a benchmark start (or a second install) is
+    // refused for the WHOLE install window, not just at check time. Every exit
+    // path below clears it, so it can never be left stuck.
+    {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = true;
+    }
+
+    // Phase 2 (UNLOCKED): network + file I/O — the UI keeps responding.
+    let outcome =
+        tauri::async_runtime::spawn_blocking(crate::presentmon_install::install).await;
+
+    // Phase 3 (locked): clear in-flight and, on success, fill in the config
+    // field and apply it to the live monitor, then snapshot the config to
+    // persist OFF the lock.
+    let outcome = match outcome {
+        // The install task itself never started (runtime shutdown).
+        Err(_) => {
+            crate::commands::lock_app(&app).plugin_install_in_flight = false;
+            return Err("the install task failed to start".to_string());
+        }
+        // The install ran but reported a failure — leave the config untouched.
+        Ok(Err(e)) => {
+            crate::commands::lock_app(&app).plugin_install_in_flight = false;
+            return Err(e);
+        }
+        Ok(Ok(outcome)) => outcome,
+    };
+    let config_to_save = {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = false;
+        guard.config.presentmon_exe = Some(outcome.exe_path.clone());
+        // Live-apply immediately, same as save_settings_inner — a run started
+        // right after this install should see it without a separate save.
+        let template = guard.config.presentmon_template.clone();
+        guard
+            .monitor
+            .set_presentmon(Some(outcome.exe_path), template);
+        guard.config.clone()
+    };
+
+    // Phase 4 (UNLOCKED): the blocking config write — off the lock like the
+    // other installs, so a slow disk can't freeze the app.
+    let save_result = config_to_save.save();
+
+    // Phase 5 (locked): notify the outcome and hand the frontend a fresh state
+    // (its draft re-syncs from the new config).
+    mutate(&app, |a| match save_result {
+        Ok(()) => a.notify(outcome.message, MessageKind::Info),
+        Err(e) => a.notify(format!("{} {e}", outcome.message), MessageKind::Error),
+    })
+}
+
 // ── Runtime registry updates ─────────────────────────────────────────────
 
 /// Checks whether the active runner's upstream registry has drifted from the
