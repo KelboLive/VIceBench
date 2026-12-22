@@ -201,10 +201,15 @@ jobs:
         working-directory: frontend
         run: npm test
 
-      - name: Frontend coverage (informational)
+      # Gated on a threshold floor set at-or-slightly-below the measured
+      # baseline (see vitest.config's `test.coverage.thresholds` in
+      # frontend/vite.config.ts) — vitest itself fails the step (exit non-zero)
+      # when coverage drops below the floor, so this is no longer
+      # continue-on-error. Raise the floor as coverage improves; never lower it
+      # to make a failing PR pass.
+      - name: Frontend coverage (threshold-gated)
         working-directory: frontend
         run: npm run test:coverage
-        continue-on-error: true
 
       - name: Upload frontend coverage report
         uses: actions/upload-artifact@v4
@@ -233,20 +238,25 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
-      # Rust coverage (cargo-llvm-cov) is deliberately a LOCAL signal only —
-      # installing the tool takes ~2-3 min, which would bloat every build.
-      # See tools/README.md ("Test coverage") for the local command. If a CI
-      # coverage signal is ever wanted, add an informational step like:
-      #
-      # - name: Install cargo-llvm-cov
-      #   uses: taiki-e/install-action@v2
-      #   with:
-      #     tool: cargo-llvm-cov
-      #
-      # - name: Rust coverage (informational)
-      #   working-directory: src-tauri
-      #   run: cargo llvm-cov
-      #   continue-on-error: true
+      # Rust coverage (cargo-llvm-cov) is an informational-only CI signal, never
+      # a merge gate (continue-on-error: true below) — it reports a number, it
+      # doesn't block. Installing the tool costs ~2-3 min (see tools/README.md,
+      # "Test coverage", for the original "would bloat every build" reasoning),
+      # so it's skipped on PR runs and only runs on push to main (and on manual
+      # workflow_dispatch/release runs) — once per merge instead of once per
+      # push to a PR branch, which keeps the per-PR CI time this job was tuned
+      # for unchanged while still giving a regularly-updated signal on main.
+      - name: Install cargo-llvm-cov
+        if: success() && github.event_name != 'pull_request'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Rust coverage (informational)
+        if: success() && github.event_name != 'pull_request'
+        working-directory: src-tauri
+        run: cargo llvm-cov --locked --summary-only | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+        continue-on-error: true
 
       - name: Install tauri-cli
         # Pinned to the exact tauri-cli release that pairs with the locked tauri
