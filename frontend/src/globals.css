@@ -2160,6 +2160,170 @@ input[type="number"] {
   line-height: 1.5;
 }
 
+/* ---------- App settings: quick-glance strip, icon-headed groups,
+   collapsed diagnostics ---------- */
+.as-strip {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  flex-wrap: wrap;
+}
+
+.as-strip-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.as-strip-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: rgba(79, 232, 211, 0.08);
+  border: 1px solid rgba(79, 232, 211, 0.22);
+}
+
+.as-strip-icon svg { width: 16px; height: 16px; }
+
+.as-strip-text { min-width: 0; }
+
+.as-strip-text .label {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-bottom: 1px;
+}
+
+.as-strip-text .value {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Icon-headed card/group titles — an svg beside the usual `.card h3` text,
+   matching Scenes' `.sc-detail h5 svg` convention. */
+.card h3.with-icon,
+.hero h3.with-icon,
+.group-head h3.with-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card h3.with-icon svg,
+.hero h3.with-icon svg,
+.group-head h3.with-icon svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+  flex: none;
+}
+
+/* A quieter install-status chip with an inline check mark — reuses `.pill`'s
+   tones, just adds room for the icon. */
+.status-chip { display: inline-flex; align-items: center; gap: 5px; }
+.status-chip svg { width: 12px; height: 12px; }
+
+/* The collapsed-by-default diagnostics affordance: a dashed, hoverable strip
+   standing in for content that's set once and rarely revisited, instead of a
+   permanently-visible card taking up scroll space. */
+.as-diagnostics { margin-bottom: 12px; }
+
+.as-diagnostics-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: 1px dashed var(--glass-border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.as-diagnostics-toggle:hover { border-color: rgba(79, 232, 211, 0.3); color: var(--text); }
+.as-diagnostics-toggle:hover svg { color: var(--accent); }
+
+.as-diagnostics-toggle svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  transition: transform 0.15s, color 0.15s;
+}
+
+.as-diagnostics.open .as-diagnostics-toggle svg { transform: rotate(90deg); }
+.as-diagnostics.open .as-diagnostics-toggle { border-style: solid; }
+
+.as-diagnostics-body { margin-top: 12px; }
+.as-diagnostics:not(.open) .as-diagnostics-body { display: none; }
+
+/* Numbered step list — the getting-started card's setup flow, in the spirit
+   of the A/B tab's step-by-step session creation. */
+.as-steps { display: flex; flex-direction: column; gap: 2px; margin: 10px 0 0; padding: 0; list-style: none; }
+
+.as-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.as-step:last-child { border-bottom: none; }
+
+.as-step-num {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--tile);
+  border: 1px solid var(--glass-border);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.as-step-body { font-size: 12.5px; color: var(--text); line-height: 1.5; padding-top: 2px; }
+
+/* App settings' own `.kv` variant: a two-line row (control up top beside the
+   key, description quietly underneath) instead of the three-column grid —
+   scoped to `.as-row` so it doesn't touch `.kv`'s other tabs. */
+.kv.as-row {
+  display: grid;
+  grid-template-columns: minmax(150px, auto) 1fr;
+  grid-template-areas: "key val" "about about";
+  column-gap: 14px;
+  row-gap: 6px;
+  align-items: center;
+}
+
+.kv.as-row .key { grid-area: key; }
+.kv.as-row .val { grid-area: val; }
+.kv.as-row .about { grid-area: about; }
+
 @media (max-width: 860px) {
   .sc-choices { grid-template-columns: 1fr; }
 }

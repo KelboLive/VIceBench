@@ -10,21 +10,25 @@
  * - `appsettings/behavior-cards.tsx` — companion plugins, frame timing, HUD overlay
  * - `appsettings/rows.tsx`         — the `.kv` row primitives (path / number / text)
  * - `appsettings/meta.ts`          — the static label/blurbs tables
+ * - `appsettings/icons.tsx`        — the tab's hand-drawn inline svg icons
  *
- * Cards, daily-use first: hardware snapshot, runner pick, configurable paths
- * (layer folders + plugin dirs; the rest collapses under "Advanced paths"),
- * companion plugins (auto-detect + one-click install), run defaults (duration,
- * looping, checkpoint gate, recording hotkey), then the HUD overlay. The
+ * Cards, daily-use first: a quick-glance strip (GPU / driver / runner), the
+ * hardware snapshot, runner pick, configurable paths (layer folders + plugin
+ * dirs; the rest collapses under "Advanced paths"), companion plugins
+ * (auto-detect + one-click install), run defaults (duration, looping,
+ * checkpoint gate, recording hotkey), then the HUD overlay. The
  * frame-timing & hitches panel is collapsed by default — measurement tuning
- * set once — followed by the contract-drift diagnostic and the error log.
- * Then a save subbar that only appears once the draft differs from the saved
- * config, pinned to the bottom of the scrollport so it stays reachable on the
- * long form. Everything except the runner pick is edited in a LOCAL copy of
- * `AppConfig` (Browse dialogs and inputs mutate the copy); "Save App Settings"
- * sends the whole copy in one `save_app_config` call, which replicates the old
- * `apply_and_save` sequence on the backend (re-resolve the layer, persist,
- * re-probe, reload settings.ini, notify). The runner pick is the one field
- * applied immediately via `set_runner_pick`.
+ * set once — followed by "Diagnostics & support" (the contract-drift
+ * diagnostic and the error log), collapsed behind its own dashed affordance
+ * for the same reason: checked again only when something seems off, not on
+ * every visit. Then a save subbar that only appears once the draft differs
+ * from the saved config, pinned to the bottom of the scrollport so it stays
+ * reachable on the long form. Everything except the runner pick is edited in
+ * a LOCAL copy of `AppConfig` (Browse dialogs and inputs mutate the copy);
+ * "Save App Settings" sends the whole copy in one `save_app_config` call,
+ * which replicates the old `apply_and_save` sequence on the backend
+ * (re-resolve the layer, persist, re-probe, reload settings.ini, notify).
+ * The runner pick is the one field applied immediately via `set_runner_pick`.
  *
  * The companion-plugins card is the one card that isn't part of the draft:
  * `plugin_status` is local-only (refreshed on mount and after each install),
@@ -32,10 +36,12 @@
  * mirrors the backend's plugin-dir fill-in into the draft without discarding
  * other unsaved edits.
  *
- * Uses only existing globals.css classes (`.card`, `.kv`, `.path-wrap`,
- * `.statgrid`, `.tile`, `.btn`, `.subbar`, `.meta-fine`, `.dd` via the
- * themed Dropdown) and the shared `Pill` component — no new CSS, no native
- * `<select>`, no jarring motion.
+ * Visual language shared with the Dashboard/Scenes/HUD redesign: existing
+ * globals.css classes (`.card`, `.kv`, `.path-wrap`, `.statgrid`, `.tile`,
+ * `.btn`, `.subbar`, `.meta-fine`, `.dd` via the themed Dropdown) and the
+ * shared `Pill` component, plus a small set of App-settings-scoped additions
+ * (`.as-strip`, `.as-diagnostics`, `.as-steps`, icon-headed `h3.with-icon`)
+ * — no native `<select>`, no jarring motion.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -55,6 +61,7 @@ import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
 import { ContractCard, ErrorLogCard, GettingStartedCard, HardwareCard, PathsCard, RunnerCard } from './appsettings/setup-cards';
 import { FrameTimingCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
+import { ChevronRightIcon, CpuIcon, GitBranchIcon, RocketIcon } from './appsettings/icons';
 
 export function AppSettings() {
   const { state, pushToast, focus, clearFocus } = useStore();
@@ -93,6 +100,13 @@ export function AppSettings() {
   const [keroseneStatus, setKeroseneStatus] = useState<KeroseneStatus | null>(null);
   const [keroseneStatusFailed, setKeroseneStatusFailed] = useState(false);
   const [installingKerosene, setInstallingKerosene] = useState(false);
+
+  // Diagnostics disclosure (contract check + error log): collapsed by
+  // default behind a dashed affordance — these are rarely revisited once the
+  // setup is working, so they shouldn't cost permanent scroll space. Purely
+  // presentational: both cards still fetch/refresh their status underneath,
+  // whether or not the section is open.
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 
   const refreshKeroseneStatus = useCallback(() => {
     api
@@ -319,6 +333,14 @@ export function AppSettings() {
     ...state.runner.options.map(o => ({ value: o.id, label: o.display_name })),
   ];
 
+  // The quick-glance strip's "Runner" value: the pinned pick's display name,
+  // falling back to the auto-detected layer, same precedence as RunnerCard's
+  // "Detected: …" copy.
+  const runnerStripValue =
+    (state.runner.pick !== null
+      ? state.runner.options.find(o => o.id === state.runner.pick)?.display_name
+      : undefined) ?? autoName ?? 'Not detected';
+
   // "Auto-detect" (value '') mirrors the runner picker's pattern: picking it
   // turns `auto_detect_vram_adapter` back on and clears the pinned index back
   // to 0 ("no explicit choice" — `App::new`'s auto-pick condition), so the
@@ -417,6 +439,38 @@ export function AppSettings() {
 
   return (
     <>
+      {/* ── Quick glance ─────────────────────────────────────────────
+          GPU / driver / runner at a glance, before the detail cards below. */}
+      <div className="as-strip">
+        <div className="as-strip-item">
+          <span className="as-strip-icon">
+            <CpuIcon />
+          </span>
+          <span className="as-strip-text">
+            <div className="label">GPU</div>
+            <div className="value">{hw.gpu_name}</div>
+          </span>
+        </div>
+        <div className="as-strip-item">
+          <span className="as-strip-icon">
+            <GitBranchIcon />
+          </span>
+          <span className="as-strip-text">
+            <div className="label">Driver</div>
+            <div className="value">{state.driver_label !== '' ? state.driver_label : 'Not detected'}</div>
+          </span>
+        </div>
+        <div className="as-strip-item">
+          <span className="as-strip-icon">
+            <RocketIcon />
+          </span>
+          <span className="as-strip-text">
+            <div className="label">Runner</div>
+            <div className="value">{runnerStripValue}</div>
+          </span>
+        </div>
+      </div>
+
       <HardwareCard
         hw={hw}
         driverLabel={state.driver_label}
@@ -468,15 +522,33 @@ export function AppSettings() {
           metabar shows which frame source is in effect. */}
       <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} adapterOptions={adapterOptions} />
 
-      {/* ── Diagnostics & support ────────────────────────────────────── */}
-      <ContractCard
-        report={contractReport}
-        failed={contractFailed}
-        options={state.runner.options}
-        busy={busy}
-        onRecheck={refreshContractReport}
-      />
-      <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
+      {/* ── Diagnostics & support ─────────────────────────────────────
+          Collapsed by default behind a dashed affordance, same spirit as
+          Frame timing above: set up once, checked again only when something
+          seems off. Both cards keep fetching/refreshing their status
+          underneath whether or not this is open. */}
+      <div className={diagnosticsOpen ? 'as-diagnostics open' : 'as-diagnostics'}>
+        <button
+          type="button"
+          className="as-diagnostics-toggle"
+          aria-expanded={diagnosticsOpen}
+          onClick={() => setDiagnosticsOpen(v => !v)}
+        >
+          <ChevronRightIcon />
+          Diagnostics & support
+          <span className="meta-fine">— contract check, error log</span>
+        </button>
+        <div className="as-diagnostics-body">
+          <ContractCard
+            report={contractReport}
+            failed={contractFailed}
+            options={state.runner.options}
+            busy={busy}
+            onRecheck={refreshContractReport}
+          />
+          <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
+        </div>
+      </div>
 
       {/* ── Save ─────────────────────────────────────────────────────
           Only rendered while the draft differs from the saved config
