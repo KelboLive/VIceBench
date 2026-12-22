@@ -533,8 +533,8 @@ pub(crate) fn welch_t_test(a: &[f64], b: &[f64], confidence: f64) -> Option<Welc
 
     let t = delta / se;
     // Welch–Satterthwaite degrees of freedom.
-    let df = (se_a2 + se_b2).powi(2)
-        / (se_a2.powi(2) / (na_f - 1.0) + se_b2.powi(2) / (nb_f - 1.0));
+    let df =
+        (se_a2 + se_b2).powi(2) / (se_a2.powi(2) / (na_f - 1.0) + se_b2.powi(2) / (nb_f - 1.0));
     let p_value = t_two_tailed_p(t, df);
     let margin = t_critical(df, 1.0 - confidence) * se;
     Some(WelchResult {
@@ -840,93 +840,95 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
             });
             continue;
         }
-        let (call, avg_delta, pct, low_delta, p95_delta, welch, summary) =
-            match (control, arm.run_count) {
-                (Some((c, _, _)), n) if c.run_count == 0 || n == 0 => (
-                    VerdictCall::InsufficientData,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    None,
-                    if n == 0 {
-                        "No runs recorded for this arm yet.".to_string()
-                    } else {
-                        "The control arm has no runs yet — nothing to compare against.".to_string()
-                    },
-                ),
-                (Some((c, _, _)), n) if c.run_count < need || n < need => (
-                    VerdictCall::InsufficientData,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    None,
-                    if n < need {
+        let (call, avg_delta, pct, low_delta, p95_delta, welch, summary) = match (
+            control,
+            arm.run_count,
+        ) {
+            (Some((c, _, _)), n) if c.run_count == 0 || n == 0 => (
+                VerdictCall::InsufficientData,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                None,
+                if n == 0 {
+                    "No runs recorded for this arm yet.".to_string()
+                } else {
+                    "The control arm has no runs yet — nothing to compare against.".to_string()
+                },
+            ),
+            (Some((c, _, _)), n) if c.run_count < need || n < need => (
+                VerdictCall::InsufficientData,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                None,
+                if n < need {
+                    format!(
+                        "Only {n} of {need} runs collected for this arm — keep collecting before a call."
+                    )
+                } else {
+                    format!(
+                        "The control arm has only {} of {need} runs — keep collecting before a call.",
+                        c.run_count
+                    )
+                },
+            ),
+            (Some((c, c_std, c_avg)), _) => {
+                let delta = arm.avg_fps_median - c.avg_fps_median;
+                let pct = if c.avg_fps_median > 0.0 {
+                    delta / c.avg_fps_median * 100.0
+                } else {
+                    0.0
+                };
+                let low = arm.low_1pct_median - c.low_1pct_median;
+                let p95 = arm.frame_ms_p95_median - c.frame_ms_p95_median;
+                let band = noise_band(*arm_std, *c_std);
+                // Welch's t-test on the two arms' raw avg-FPS samples —
+                // additive rigor alongside (not replacing) the noise-band
+                // call: a p-value and a confidence interval for the mean
+                // delta, correctly discounting unequal variance/sample
+                // size between arms instead of assuming either is equal.
+                let welch = welch_t_test(c_avg, arm_avg, WELCH_CONFIDENCE);
+                if delta.abs() > band {
+                    (
+                        VerdictCall::LikelyReal,
+                        delta,
+                        pct,
+                        low,
+                        p95,
+                        welch,
                         format!(
-                            "Only {n} of {need} runs collected for this arm — keep collecting before a call."
-                        )
-                    } else {
+                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (beyond the ±{:.1} FPS noise band).",
+                            arm.label, c.label, delta, pct, band
+                        ),
+                    )
+                } else {
+                    (
+                        VerdictCall::WithinNoise,
+                        delta,
+                        pct,
+                        low,
+                        p95,
+                        welch,
                         format!(
-                            "The control arm has only {} of {need} runs — keep collecting before a call.",
-                            c.run_count
-                        )
-                    },
-                ),
-                (Some((c, c_std, c_avg)), _) => {
-                    let delta = arm.avg_fps_median - c.avg_fps_median;
-                    let pct = if c.avg_fps_median > 0.0 {
-                        delta / c.avg_fps_median * 100.0
-                    } else {
-                        0.0
-                    };
-                    let low = arm.low_1pct_median - c.low_1pct_median;
-                    let p95 = arm.frame_ms_p95_median - c.frame_ms_p95_median;
-                    let band = noise_band(*arm_std, *c_std);
-                    // Welch's t-test on the two arms' raw avg-FPS samples —
-                    // additive rigor alongside (not replacing) the noise-band
-                    // call: a p-value and a confidence interval for the mean
-                    // delta, correctly discounting unequal variance/sample
-                    // size between arms instead of assuming either is equal.
-                    let welch = welch_t_test(c_avg, arm_avg, WELCH_CONFIDENCE);
-                    if delta.abs() > band {
-                        (
-                            VerdictCall::LikelyReal,
-                            delta,
-                            pct,
-                            low,
-                            p95,
-                            welch,
-                            format!(
-                                "{} vs {}: {:+.1} avg FPS ({:+.1}%) — likely real (beyond the ±{:.1} FPS noise band).",
-                                arm.label, c.label, delta, pct, band
-                            ),
-                        )
-                    } else {
-                        (
-                            VerdictCall::WithinNoise,
-                            delta,
-                            pct,
-                            low,
-                            p95,
-                            welch,
-                            format!(
-                                "{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (±{:.1} FPS band).",
-                                arm.label, c.label, delta, pct, band
-                            ),
-                        )
-                    }
+                            "{} vs {}: {:+.1} avg FPS ({:+.1}%) — within noise (±{:.1} FPS band).",
+                            arm.label, c.label, delta, pct, band
+                        ),
+                    )
                 }
-                (None, _) => (
-                    VerdictCall::InsufficientData,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    None,
-                    "No control arm in this session — add one to get deltas.".to_string(),
-                ),
-            };
+            }
+            (None, _) => (
+                VerdictCall::InsufficientData,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                None,
+                "No control arm in this session — add one to get deltas.".to_string(),
+            ),
+        };
         deltas.push(ArmDelta {
             arm_id: arm.arm_id.clone(),
             label: arm.label.clone(),
@@ -1152,8 +1154,16 @@ mod tests {
         // tiny sample's mean is too uncertain to call.
         let a = [15.0, 105.0, 60.0]; // n=3, mean 60, huge spread (var 2025).
         let b = [
-            87.6, 87.688_888_9, 87.777_777_8, 87.866_666_7, 87.955_555_6, 88.044_444_4,
-            88.133_333_3, 88.222_222_2, 88.311_111_1, 88.4,
+            87.6,
+            87.688_888_9,
+            87.777_777_8,
+            87.866_666_7,
+            87.955_555_6,
+            88.044_444_4,
+            88.133_333_3,
+            88.222_222_2,
+            88.311_111_1,
+            88.4,
         ]; // n=10, mean ≈88, tiny spread.
 
         let welch = welch_t_test(&a, &b, WELCH_CONFIDENCE).unwrap();
