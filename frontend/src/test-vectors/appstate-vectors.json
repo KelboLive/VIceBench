@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared Rust\u2194TS wire-shape vectors for the Tauri bridge. Each case's `expected` is exactly what serde_json renders for the Rust struct it documents: src-tauri/src/app.rs (wire_vectors_match_rust_serialization) asserts this file against freshly constructed values, and frontend/src/test-vectors/wire.test.ts asserts the same file's key sets against the TS wire types in frontend/src/lib/api.ts. Drift on either side fails one of the two suites. Values are representative \u2014 they pin field names, enum tokens and value shapes, not a full world. Regenerate only after an intentional shape change, from the constructors in app.rs's test module.",
+  "$comment": "Shared Rust↔TS wire-shape vectors for the Tauri bridge. Each case's `expected` is exactly what serde_json renders for the Rust struct it documents: src-tauri/src/app.rs (wire_vectors_match_rust_serialization) asserts this file against freshly constructed values, and frontend/src/test-vectors/wire.test.ts asserts the same file's key sets against the TS wire types in frontend/src/lib/api.ts. Drift on either side fails one of the two suites. Values are representative — they pin field names, enum tokens and value shapes, not a full world. Regenerate only after an intentional shape change, from the constructors in app.rs's test module.",
   "cases": [
     {
       "description": "First launch: no layer picked, no scenes, no history, nothing running. Pins the empty/None shape of every AppState field.",
@@ -11,6 +11,8 @@
         "auto_apply": null,
         "build_label": "",
         "cam_waypoint_hotkey_label": null,
+        "cam_waypoint_leg_decrease_hotkey_label": null,
+        "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
@@ -19,7 +21,11 @@
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
           "cam_waypoint_hotkey": "Home",
+          "cam_waypoint_leg_decrease_hotkey": "PageDown",
+          "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "freecam_ease": 0.18000000715255737,
+          "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
           "hud": {
@@ -30,6 +36,14 @@
             "tiles": [
               {
                 "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Low1Pct",
+                "visible": true
+              },
+              {
+                "id": "Low01Pct",
                 "visible": true
               },
               {
@@ -51,6 +65,10 @@
               {
                 "id": "Hitches",
                 "visible": true
+              },
+              {
+                "id": "Freecam",
+                "visible": true
               }
             ]
           },
@@ -64,7 +82,7 @@
           "pre_roll_s": 3.0,
           "presentmon_exe": null,
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
-          "recording_hotkey": "F10",
+          "recording_hotkey": "Insert",
           "reference_scenes_dir": "reference-scenes",
           "route_pack_dir": "route-pack",
           "runner": null,
@@ -73,17 +91,14 @@
           "target_exe": "game_scarlett_master.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
-          "vram_adapter_index": 0,
-          "cam_waypoint_leg_increase_hotkey": "PageUp",
-          "cam_waypoint_leg_decrease_hotkey": "PageDown",
-          "freecam_overlay_detail_hotkey": "Delete",
-          "freecam_ease": 0.18
+          "vram_adapter_index": 0
         },
         "creator_relaunch": null,
         "drift": [],
         "driver_label": "",
         "frame_source": null,
         "frame_time_column_missing": false,
+        "freecam_overlay_detail_hotkey_label": null,
         "hardware": {
           "cpu_name": "AMD Ryzen 7 5800X3D",
           "gpu_name": "NVIDIA GeForce RTX 3080",
@@ -98,11 +113,14 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
+        "leg_nudge_step_ms": 250,
         "listener_error": null,
+        "max_leg_ms": 30000,
         "message": {
           "kind": "Info",
           "text": "Settings saved."
         },
+        "min_leg_ms": 500,
         "onboarding": null,
         "pending": null,
         "playback_error": null,
@@ -165,7 +183,7 @@
               "Set a fixed weather + time-of-day preset.",
               "Trigger Kerosene's riot mode (Mass world).",
               "Equip explosive or incendiary rounds from the Weapons menu.",
-              "60\u201390s of continuous chaos \u2014 fire into the rioting crowd, ideally catching a vehicle or two in it."
+              "60–90s of continuous chaos — fire into the rioting crowd, ideally catching a vehicle or two in it."
             ],
             "name": "Mayhem",
             "requires": [
@@ -176,13 +194,7 @@
         ],
         "undo_cam_waypoint_hotkey_label": null,
         "watches": [],
-        "watches_unreadable": 0,
-        "cam_waypoint_leg_increase_hotkey_label": null,
-        "cam_waypoint_leg_decrease_hotkey_label": null,
-        "freecam_overlay_detail_hotkey_label": null,
-        "leg_nudge_step_ms": 250,
-        "min_leg_ms": 500,
-        "max_leg_ms": 30000
+        "watches_unreadable": 0
       },
       "name": "appstate-idle"
     },
@@ -196,6 +208,8 @@
         "auto_apply": null,
         "build_label": "v0.4.0 release (v0.4.0-214-g9f2c1a7)",
         "cam_waypoint_hotkey_label": null,
+        "cam_waypoint_leg_decrease_hotkey_label": null,
+        "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
@@ -204,7 +218,11 @@
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
           "cam_waypoint_hotkey": "Home",
+          "cam_waypoint_leg_decrease_hotkey": "PageDown",
+          "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "freecam_ease": 0.18000000715255737,
+          "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
           "hud": {
@@ -215,6 +233,14 @@
             "tiles": [
               {
                 "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Low1Pct",
+                "visible": true
+              },
+              {
+                "id": "Low01Pct",
                 "visible": true
               },
               {
@@ -236,6 +262,10 @@
               {
                 "id": "Hitches",
                 "visible": true
+              },
+              {
+                "id": "Freecam",
+                "visible": true
               }
             ]
           },
@@ -249,7 +279,7 @@
           "pre_roll_s": 3.0,
           "presentmon_exe": null,
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
-          "recording_hotkey": "F10",
+          "recording_hotkey": "Insert",
           "reference_scenes_dir": "reference-scenes",
           "route_pack_dir": "route-pack",
           "runner": "vodka",
@@ -258,17 +288,14 @@
           "target_exe": "game_scarlett_master.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
-          "vram_adapter_index": 0,
-          "cam_waypoint_leg_increase_hotkey": "PageUp",
-          "cam_waypoint_leg_decrease_hotkey": "PageDown",
-          "freecam_overlay_detail_hotkey": "Delete",
-          "freecam_ease": 0.18
+          "vram_adapter_index": 0
         },
         "creator_relaunch": "Running",
         "drift": [],
         "driver_label": "GeForce 581.29",
         "frame_source": "PresentMon",
         "frame_time_column_missing": false,
+        "freecam_overlay_detail_hotkey_label": null,
         "hardware": {
           "cpu_name": "AMD Ryzen 7 5800X3D",
           "gpu_name": "NVIDIA GeForce RTX 3080",
@@ -323,7 +350,7 @@
               "tool_version": "vicebench 0.4.0"
             },
             "id": "2026-12-17_140512_mayhem",
-            "launch_summary": "series-s \u00b7 1920x1080 \u00b7 dlss default \u00b7 rt hardware",
+            "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
             "ran_with_creator_settings": false,
             "runner": "vodka",
             "scene_fingerprint": "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b",
@@ -366,11 +393,14 @@
         "hotkey_label": "F10",
         "hud_enabled": true,
         "hud_hotkey_label": null,
+        "leg_nudge_step_ms": 250,
         "listener_error": null,
+        "max_leg_ms": 30000,
         "message": {
           "kind": "Warn",
           "text": "Benchmark running."
         },
+        "min_leg_ms": 500,
         "onboarding": {
           "next_tab": "dashboard",
           "steps": [
@@ -611,7 +641,7 @@
               "Set a fixed weather + time-of-day preset.",
               "Trigger Kerosene's riot mode (Mass world).",
               "Equip explosive or incendiary rounds from the Weapons menu.",
-              "60\u201390s of continuous chaos \u2014 fire into the rioting crowd, ideally catching a vehicle or two in it."
+              "60–90s of continuous chaos — fire into the rioting crowd, ideally catching a vehicle or two in it."
             ],
             "name": "Mayhem",
             "requires": [
@@ -622,13 +652,7 @@
         ],
         "undo_cam_waypoint_hotkey_label": null,
         "watches": [],
-        "watches_unreadable": 0,
-        "cam_waypoint_leg_increase_hotkey_label": null,
-        "cam_waypoint_leg_decrease_hotkey_label": null,
-        "freecam_overlay_detail_hotkey_label": null,
-        "leg_nudge_step_ms": 250,
-        "min_leg_ms": 500,
-        "max_leg_ms": 30000
+        "watches_unreadable": 0
       },
       "name": "appstate-run-active"
     },
@@ -720,6 +744,8 @@
         "auto_apply": null,
         "build_label": "",
         "cam_waypoint_hotkey_label": null,
+        "cam_waypoint_leg_decrease_hotkey_label": null,
+        "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
         "config": {
@@ -728,7 +754,11 @@
           "auto_detect_vram_adapter": true,
           "benchmark_duration_s": 120.0,
           "cam_waypoint_hotkey": "Home",
+          "cam_waypoint_leg_decrease_hotkey": "PageDown",
+          "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "freecam_ease": 0.18000000715255737,
+          "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
           "hitch_multiplier": 2.0,
           "hud": {
@@ -739,6 +769,14 @@
             "tiles": [
               {
                 "id": "Fps",
+                "visible": true
+              },
+              {
+                "id": "Low1Pct",
+                "visible": true
+              },
+              {
+                "id": "Low01Pct",
                 "visible": true
               },
               {
@@ -760,6 +798,10 @@
               {
                 "id": "Hitches",
                 "visible": true
+              },
+              {
+                "id": "Freecam",
+                "visible": true
               }
             ]
           },
@@ -773,7 +815,7 @@
           "pre_roll_s": 3.0,
           "presentmon_exe": null,
           "presentmon_template": "\"{exe}\" --process_id {pid} --output_file \"{out}\" --terminate_on_proc_exit --stop_existing_session",
-          "recording_hotkey": "F10",
+          "recording_hotkey": "Insert",
           "reference_scenes_dir": "reference-scenes",
           "route_pack_dir": "route-pack",
           "runner": null,
@@ -782,11 +824,7 @@
           "target_exe": "game_scarlett_master.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
-          "vram_adapter_index": 0,
-          "cam_waypoint_leg_increase_hotkey": "PageUp",
-          "cam_waypoint_leg_decrease_hotkey": "PageDown",
-          "freecam_overlay_detail_hotkey": "Delete",
-          "freecam_ease": 0.18
+          "vram_adapter_index": 0
         },
         "creator_relaunch": null,
         "drift": [
@@ -802,13 +840,14 @@
             "noise_band": 0.0,
             "scene_macro_hash": "3e8f5a2c9d1b7e04f6a5c4b3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3",
             "scene_name": "Mayhem",
-            "summary": "No runs of \"Mayhem\" recorded since the baseline \u2014 nothing to compare yet.",
+            "summary": "No runs of \"Mayhem\" recorded since the baseline — nothing to compare yet.",
             "watch_id": "2026-12-18_093000_mayhem"
           }
         ],
         "driver_label": "",
         "frame_source": "WindowCaption",
         "frame_time_column_missing": false,
+        "freecam_overlay_detail_hotkey_label": null,
         "hardware": {
           "cpu_name": "AMD Ryzen 7 5800X3D",
           "gpu_name": "NVIDIA GeForce RTX 3080",
@@ -823,11 +862,14 @@
         "hotkey_label": null,
         "hud_enabled": false,
         "hud_hotkey_label": null,
+        "leg_nudge_step_ms": 250,
         "listener_error": null,
+        "max_leg_ms": 30000,
         "message": {
           "kind": "Error",
           "text": "Suite scene failed to start."
         },
+        "min_leg_ms": 500,
         "onboarding": null,
         "pending": null,
         "playback_error": null,
@@ -1032,7 +1074,7 @@
               "Set a fixed weather + time-of-day preset.",
               "Trigger Kerosene's riot mode (Mass world).",
               "Equip explosive or incendiary rounds from the Weapons menu.",
-              "60\u201390s of continuous chaos \u2014 fire into the rioting crowd, ideally catching a vehicle or two in it."
+              "60–90s of continuous chaos — fire into the rioting crowd, ideally catching a vehicle or two in it."
             ],
             "name": "Mayhem",
             "requires": [
@@ -1053,13 +1095,7 @@
             "scene_name": "Mayhem"
           }
         ],
-        "watches_unreadable": 0,
-        "cam_waypoint_leg_increase_hotkey_label": null,
-        "cam_waypoint_leg_decrease_hotkey_label": null,
-        "freecam_overlay_detail_hotkey_label": null,
-        "leg_nudge_step_ms": 250,
-        "min_leg_ms": 500,
-        "max_leg_ms": 30000
+        "watches_unreadable": 0
       },
       "name": "appstate-suite-active"
     },
@@ -1143,6 +1179,7 @@
           "category": "Mayhem (CPU-heavy, riot+explosives)",
           "duration_s": 12.5,
           "event_count": 37,
+          "last_cam_waypoint_leg_ms": null,
           "requires_mods": [],
           "scene_state": {
             "clear_wanted_level": true,
@@ -1159,8 +1196,7 @@
             "z": 15.75
           },
           "starting_checkpoint": "Downtown apartment",
-          "waypoint_count": 0,
-          "last_cam_waypoint_leg_ms": null
+          "waypoint_count": 0
         },
         "playing": false,
         "recording": {
@@ -1177,7 +1213,7 @@
         },
         "toast": {
           "kind": "Info",
-          "text": "Recording stopped \u2014 name it and save."
+          "text": "Recording stopped — name it and save."
         }
       },
       "name": "telemetry"
@@ -1193,6 +1229,14 @@
           "tiles": [
             {
               "id": "Fps",
+              "visible": true
+            },
+            {
+              "id": "Low1Pct",
+              "visible": true
+            },
+            {
+              "id": "Low01Pct",
               "visible": true
             },
             {
@@ -1213,6 +1257,10 @@
             },
             {
               "id": "Hitches",
+              "visible": true
+            },
+            {
+              "id": "Freecam",
               "visible": true
             }
           ]
@@ -1260,6 +1308,14 @@
               "visible": true
             },
             {
+              "id": "Low1Pct",
+              "visible": true
+            },
+            {
+              "id": "Low01Pct",
+              "visible": true
+            },
+            {
               "id": "Frame",
               "visible": true
             },
@@ -1277,6 +1333,10 @@
             },
             {
               "id": "Hitches",
+              "visible": true
+            },
+            {
+              "id": "Freecam",
               "visible": true
             }
           ]
@@ -1292,6 +1352,14 @@
               "visible": true
             },
             {
+              "id": "Low1Pct",
+              "visible": true
+            },
+            {
+              "id": "Low01Pct",
+              "visible": true
+            },
+            {
               "id": "Frame",
               "visible": true
             },
@@ -1310,6 +1378,10 @@
             {
               "id": "Hitches",
               "visible": true
+            },
+            {
+              "id": "Freecam",
+              "visible": true
             }
           ]
         }
@@ -1317,7 +1389,7 @@
       "name": "hud-config"
     },
     {
-      "description": "One finished run's detail \u2014 record + samples + hitches \u2014 with A/B session stamping.",
+      "description": "One finished run's detail — record + samples + hitches — with A/B session stamping.",
       "expected": {
         "hitches": [
           {
@@ -1381,7 +1453,7 @@
             "tool_version": "vicebench 0.4.0"
           },
           "id": "2026-12-17_140512_mayhem",
-          "launch_summary": "series-s \u00b7 1920x1080 \u00b7 dlss default \u00b7 rt hardware",
+          "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
           "ran_with_creator_settings": false,
           "runner": "vodka",
           "scene_fingerprint": "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b",

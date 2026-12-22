@@ -233,7 +233,8 @@ impl Stats {
         let mut frame_ms_sorted: Vec<f64> = samples.iter().map(|s| s.frame_ms).collect();
         frame_ms_sorted.sort_by(f64::total_cmp);
 
-        let percentile_low = |sorted: &[f64], fraction: f64| percentile_low_of_sorted(sorted, fraction);
+        let percentile_low =
+            |sorted: &[f64], fraction: f64| percentile_low_of_sorted(sorted, fraction);
         let percentile = |sorted: &[f64], fraction: f64| {
             sorted[((sorted.len() - 1) as f64 * fraction).round() as usize]
         };

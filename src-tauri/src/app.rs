@@ -696,8 +696,8 @@ impl App {
         ) {
             startup_warnings.push(msg);
         }
-        if let Some(msg) = input
-            .set_freecam_overlay_detail_hotkey(config.freecam_overlay_detail_hotkey.as_deref())
+        if let Some(msg) =
+            input.set_freecam_overlay_detail_hotkey(config.freecam_overlay_detail_hotkey.as_deref())
         {
             startup_warnings.push(msg);
         }

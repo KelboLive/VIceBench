@@ -3371,9 +3371,10 @@ fn set_cam_waypoint_leg_overrides_just_that_stop_and_renumbers() {
     // Stop 1's own override shortens the gap feeding into it; stop 2's own
     // (still-default) leg is untouched, so it adds the same 3_000 after the
     // new, shorter t_ms — not blanket-renumbered back to even spacing.
-    assert_eq!(wps.iter().map(|w| w.t_ms).collect::<Vec<_>>(), vec![
-        0, 1_500, 4_500
-    ]);
+    assert_eq!(
+        wps.iter().map(|w| w.t_ms).collect::<Vec<_>>(),
+        vec![0, 1_500, 4_500]
+    );
 }
 
 #[test]
@@ -3383,7 +3384,10 @@ fn set_cam_waypoint_leg_clamps_to_the_authorable_range() {
 
     set_cam_waypoint_leg_inner(&app, 1, 999_999).unwrap();
     let guard = app.lock().unwrap();
-    assert_eq!(guard.pending_macro.as_ref().unwrap().cam_waypoints[1].t_ms, MAX_LEG_MS);
+    assert_eq!(
+        guard.pending_macro.as_ref().unwrap().cam_waypoints[1].t_ms,
+        MAX_LEG_MS
+    );
 }
 
 #[test]
@@ -3395,7 +3399,10 @@ fn set_cam_waypoint_leg_on_the_first_stop_warns_instead_of_setting() {
     let msg = state.message.expect("index 0 has no leg of its own");
     assert!(msg.text.contains("first stop has no travel time"));
     let guard = app.lock().unwrap();
-    assert_eq!(guard.pending_macro.as_ref().unwrap().cam_waypoints[0].t_ms, 0);
+    assert_eq!(
+        guard.pending_macro.as_ref().unwrap().cam_waypoints[0].t_ms,
+        0
+    );
 }
 
 #[test]
@@ -3431,15 +3438,9 @@ fn adjust_last_cam_waypoint_leg_nudges_up_and_down() {
     pending_with_waypoints(&app, &[1.0, 2.0]);
 
     let state = adjust_last_cam_waypoint_leg_inner(&app, 250).unwrap();
-    assert_eq!(
-        state.pending.unwrap().last_cam_waypoint_leg_ms,
-        Some(3_250)
-    );
+    assert_eq!(state.pending.unwrap().last_cam_waypoint_leg_ms, Some(3_250));
     let state = adjust_last_cam_waypoint_leg_inner(&app, -500).unwrap();
-    assert_eq!(
-        state.pending.unwrap().last_cam_waypoint_leg_ms,
-        Some(2_750)
-    );
+    assert_eq!(state.pending.unwrap().last_cam_waypoint_leg_ms, Some(2_750));
 }
 
 #[test]

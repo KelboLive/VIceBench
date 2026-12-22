@@ -588,7 +588,17 @@ const CREATOR_PHASE_TOKENS: readonly CreatorRunPhase[] = ['WaitGameClose', 'Wait
 const WHEN_KIND_TOKENS = ['now', 'reset', 'start'] as const;
 const SETTING_PAGE_TOKENS = ['picture', 'untested'] as const;
 const HUD_CORNER_TOKENS: readonly HudCorner[] = ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'];
-const HUD_TILE_ID_TOKENS: readonly HudTileId[] = ['Fps', 'Frame', 'Cpu', 'Vram', 'Ram', 'Hitches'];
+const HUD_TILE_ID_TOKENS: readonly HudTileId[] = [
+  'Fps',
+  'Low1Pct',
+  'Low01Pct',
+  'Frame',
+  'Cpu',
+  'Vram',
+  'Ram',
+  'Hitches',
+  'Freecam',
+];
 
 describe('wire shapes — shared parity vectors (Rust mirror: app.rs)', () => {
   it('the vector file is not empty', () => {

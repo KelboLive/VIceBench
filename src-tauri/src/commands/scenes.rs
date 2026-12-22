@@ -261,8 +261,12 @@ pub(crate) fn save_scene_inner(
         // `AppConfig::sanitize`) — a scene file is just as externally
         // editable as app_config.json, so an out-of-range value typed or
         // pasted in there shouldn't reach the native plugin unclamped.
-        to_save.cam_ease_override = cam_ease_override
-            .map(|e| e.clamp(crate::app_config::FREECAM_EASE_MIN, crate::app_config::FREECAM_EASE_MAX));
+        to_save.cam_ease_override = cam_ease_override.map(|e| {
+            e.clamp(
+                crate::app_config::FREECAM_EASE_MIN,
+                crate::app_config::FREECAM_EASE_MAX,
+            )
+        });
         // Two distinct names can sanitize to the same file name; saving one
         // over an existing scene's file would silently destroy that scene.
         // Refuse when the target file belongs to a different scene (a
@@ -329,7 +333,14 @@ pub fn save_scene(
     requires: Vec<String>,
     cam_ease_override: Option<f32>,
 ) -> Result<AppState, String> {
-    save_scene_inner(&app, name, category, checkpoint, requires, cam_ease_override)
+    save_scene_inner(
+        &app,
+        name,
+        category,
+        checkpoint,
+        requires,
+        cam_ease_override,
+    )
 }
 
 pub(crate) fn discard_pending_inner(app: &SharedApp) -> Result<AppState, String> {
@@ -808,7 +819,11 @@ pub(crate) fn last_leg_ms(waypoints: &[crate::input_macro::CamWaypoint]) -> Opti
     if last == 0 {
         return None;
     }
-    Some(waypoints[last].t_ms.saturating_sub(waypoints[last - 1].t_ms))
+    Some(
+        waypoints[last]
+            .t_ms
+            .saturating_sub(waypoints[last - 1].t_ms),
+    )
 }
 
 /// Deletes one stop from the freecam flythrough being authored, by its
@@ -971,7 +986,11 @@ pub(crate) fn set_cam_waypoint_leg_inner(
         pending.cam_waypoints[index].leg_ms_override = Some(clamped);
         renumber_cam_waypoints(&mut pending.cam_waypoints);
         a.notify(
-            format!("Stop {}: {:.1}s to reach it.", index + 1, clamped as f64 / 1000.0),
+            format!(
+                "Stop {}: {:.1}s to reach it.",
+                index + 1,
+                clamped as f64 / 1000.0
+            ),
             MessageKind::Info,
         );
     })
@@ -1017,7 +1036,8 @@ pub(crate) fn adjust_last_cam_waypoint_leg_inner(
             return;
         }
         let current = last_leg_ms(&pending.cam_waypoints).unwrap_or(DEFAULT_CAM_WAYPOINT_LEG_MS);
-        let new_leg = (current as i64 + delta_ms).clamp(MIN_LEG_MS as i64, MAX_LEG_MS as i64) as u64;
+        let new_leg =
+            (current as i64 + delta_ms).clamp(MIN_LEG_MS as i64, MAX_LEG_MS as i64) as u64;
         let pending = a.pending_macro.as_mut().expect("checked above");
         pending.cam_waypoints[last].leg_ms_override = Some(new_leg);
         renumber_cam_waypoints(&mut pending.cam_waypoints);

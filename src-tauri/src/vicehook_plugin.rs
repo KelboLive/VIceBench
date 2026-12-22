@@ -756,7 +756,16 @@ mod tests {
         );
         assert_eq!(with_pose.get("x").and_then(Value::as_f64), Some(1.0));
         assert_eq!(with_pose.get("yaw").and_then(Value::as_f64), Some(90.0));
-        assert_eq!(with_pose.get("ease").and_then(Value::as_f64), Some(0.3));
+        // `ease` is an f32: serde_json widens it when rendering (0.3f32 →
+        // 0.30000001192092896), so compare back through f32 instead of
+        // hardcoding the widened literal.
+        assert_eq!(
+            with_pose
+                .get("ease")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32),
+            Some(0.3)
+        );
         let without_pose: Value = serde_json::from_str(&recorded[1]).unwrap();
         assert_eq!(
             without_pose.get("action").and_then(Value::as_str),

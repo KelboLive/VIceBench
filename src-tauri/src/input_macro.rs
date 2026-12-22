@@ -625,7 +625,10 @@ impl Engine {
 
     /// Sets (or, with `None`, disables) the global leg-increase hotkey.
     /// Same key-name rules and disable-on-bad-name as [`Self::set_hotkey`].
-    pub fn set_cam_waypoint_leg_increase_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+    pub fn set_cam_waypoint_leg_increase_hotkey(
+        &self,
+        key_name_str: Option<&str>,
+    ) -> Option<String> {
         let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
         let resolved = raw.and_then(key_from_name).map(key_name);
         let message = match (raw, &resolved) {
@@ -652,12 +655,16 @@ impl Engine {
     /// each press should nudge the duration again, same counted-not-toggled
     /// reasoning as [`Self::take_cam_waypoint_presses`].
     pub fn take_cam_waypoint_leg_increase_presses(&self) -> u64 {
-        self.cam_waypoint_leg_increase_presses.swap(0, Ordering::Relaxed)
+        self.cam_waypoint_leg_increase_presses
+            .swap(0, Ordering::Relaxed)
     }
 
     /// Sets (or, with `None`, disables) the global leg-decrease hotkey.
     /// Same key-name rules and disable-on-bad-name as [`Self::set_hotkey`].
-    pub fn set_cam_waypoint_leg_decrease_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+    pub fn set_cam_waypoint_leg_decrease_hotkey(
+        &self,
+        key_name_str: Option<&str>,
+    ) -> Option<String> {
         let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
         let resolved = raw.and_then(key_from_name).map(key_name);
         let message = match (raw, &resolved) {
@@ -682,7 +689,8 @@ impl Engine {
 
     /// How many leg-decrease hotkey presses landed since the last drain.
     pub fn take_cam_waypoint_leg_decrease_presses(&self) -> u64 {
-        self.cam_waypoint_leg_decrease_presses.swap(0, Ordering::Relaxed)
+        self.cam_waypoint_leg_decrease_presses
+            .swap(0, Ordering::Relaxed)
     }
 
     /// Sets (or, with `None`, disables) the global overlay-detail-toggle
@@ -719,7 +727,9 @@ impl Engine {
     /// compact/expanded state — there's no command to call, since which
     /// tier to show is a display concern of that window alone.
     pub fn take_freecam_overlay_detail_toggle(&self) -> bool {
-        self.freecam_overlay_detail_toggles.swap(0, Ordering::Relaxed) > 0
+        self.freecam_overlay_detail_toggles
+            .swap(0, Ordering::Relaxed)
+            > 0
     }
 
     pub fn listener_error(&self) -> Option<String> {
@@ -1162,7 +1172,9 @@ impl Engine {
                     my_gen,
                     &gen_shared,
                     &active,
-                    move |wp| crate::vicehook_plugin::freecam_start(&start_dir, Some(to_pose(wp)), ease),
+                    move |wp| {
+                        crate::vicehook_plugin::freecam_start(&start_dir, Some(to_pose(wp)), ease)
+                    },
                     move |wp| crate::vicehook_plugin::freecam_set(&set_dir, to_pose(wp)),
                     move || crate::vicehook_plugin::freecam_stop(&stop_dir),
                 );
