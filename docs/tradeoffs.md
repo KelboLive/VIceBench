@@ -101,32 +101,50 @@ site whose window can be widened gets a lock-polling test — `create_ab_test`'s
 session save serializes the settings snapshot, so padding it widens the window
 and the split is pinned by a poller.
 
-## Native `window.confirm` for destructive actions
+## Styled ConfirmDialog for destructive actions
 
-**What it is.** The three genuinely destructive actions ask for confirmation
-with the browser-native `window.confirm`:
+**What it is.** Destructive actions are guarded by a styled `ConfirmDialog`
+(`frontend/src/components/ConfirmDialog.tsx`) built on the app's shared `Modal`
+chrome, driven by the `useConfirmDialog` hook
+(`frontend/src/lib/useConfirmDialog.ts`). Eight call sites across four tabs:
 
+- Discard the pending scene — `frontend/src/tabs/Scenes.tsx` (destroys the
+  only copy of a fresh recording; recovering means re-recording in-game, so
+  this is the most irreversible action in the app)
+- Remove a camera waypoint — `frontend/src/tabs/Scenes.tsx` (no undo for a
+  removed stop)
 - Delete a scene — `frontend/src/tabs/Scenes.tsx`
 - Delete a run — `frontend/src/tabs/History.tsx`
-- Delete an A/B session — `frontend/src/tabs/AbTest.tsx`
+- Re-pin a baseline watch — `frontend/src/tabs/History.tsx` (replaces the
+  current watch; the runs it was built from stay untouched)
+- Delete an A/B session — `frontend/src/tabs/AbTest.tsx` (the tagged runs keep
+  their tag, but the verdict can no longer be computed)
 
-**Why it is deliberate.** These are rare, irreversible actions where a native
-confirm is the right tool: it is unambiguous, it blocks the action until the
-user answers, and it comes with keyboard and screen-reader support for free. A
-custom in-app modal would add code, its own accessibility burden, and styling,
-to buy a marginally nicer look for an interaction that happens a few times per
-session at most. The native dialog briefly blocks the UI thread, which is
-acceptable — and arguably desirable — for a "are you sure?" on an
-un-deletable-by-design action.
+Two softer guards use the same dialog even though they are recoverable:
+removing a baseline watch (re-pin any time) and resetting staged Game Settings
+changes (unsaved edits only). They deserve a blocking prompt just as much, so
+they share the mechanism.
 
-**What it costs.** The dialog is a stock OS confirm, so it does not match the
-app's visual language, and it blocks the window while open. Both are cosmetic
-and low-impact at this interaction frequency.
+**Why it is deliberate.** These guards replaced the native `window.confirm` the
+app used to hand-duplicate across the same tabs. A native confirm blocks the
+whole page, can't be styled, and reads differently across browsers; the app
+already shares one `Modal` chrome (extracted from `ReportModal`, its first
+popup), so reusing it keeps every dialog in the app's visual language. The hook
+owns the open/closed state and the pending action, so a call site is just
+`requestConfirm(message, () => doTheThing())` — no per-site state plumbing.
 
-**When to revisit.** If the app later adopts a consistent design language for
-all dialogs, or if these actions become frequent enough that a blocking native
-prompt hurts flow, replacing them with a styled, non-blocking confirm component
-is the move. Until then it is polish, not correctness.
+**What it costs.** The custom dialog carries its own accessibility burden.
+`Modal` provides Escape-to-close, click-outside-to-close, `role="dialog"`,
+`aria-modal="true"` and `aria-label`, but deliberately no focus trap and no
+portal — a native confirm gets keyboard and screen-reader support for free,
+this has to be maintained by hand. That is acceptable for the occasional
+confirm popup; a future modal with heavier needs should extend `Modal` rather
+than fork it.
+
+**When to revisit.** If a dialog needs nested focus management or animated
+enter/exit, extend `Modal`. If these confirm popups become frequent enough that
+the modal's full-screen backdrop hurts flow, a non-blocking inline confirm is
+the move. Until then it is polish, not correctness.
 
 ## Closed-loop drive steers bang-bang, not proportionally
 
