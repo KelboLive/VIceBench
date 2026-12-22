@@ -421,18 +421,21 @@ and the driver against the release exe after the app smoke test.
 
 ## Test coverage
 
-Coverage is an **informational signal, never a merge gate** — nothing about it
-can block a PR.
-
 - **Frontend (vitest + V8)** — `npm run test:coverage` in `frontend/` runs the
-  suite with coverage and writes the report to `frontend/coverage/`. CI runs
-  the same command as an informational step ("Frontend coverage
-  (informational)" in `.github/workflows/build-app.yml`,
-  `continue-on-error: true`) and uploads the report as the `frontend-coverage`
-  artifact.
-- **Rust backend** — there is deliberately **no CI coverage step**: installing
-  `cargo-llvm-cov` takes ~2-3 minutes and would bloat every build. For a local
-  report, install the tool once and run it from `src-tauri/`:
+  suite with coverage and writes the report to `frontend/coverage/`. This IS a
+  merge gate: `frontend/vite.config.ts`'s `test.coverage.thresholds` sets a
+  floor for statements/branches/functions/lines, set at-or-slightly-below the
+  measured baseline when the gate was added, so today's suite passes but a
+  regression fails the build. CI runs the same command ("Frontend coverage
+  (threshold-gated)" in `.github/workflows/build-app.yml`) and uploads the
+  report as the `frontend-coverage` artifact regardless of outcome. Raise the
+  thresholds as coverage improves; never lower them to make a failing PR pass.
+- **Rust backend** — CI runs `cargo llvm-cov` as an **informational-only**
+  step ("Rust coverage (informational)", `continue-on-error: true`), writing
+  the summary table to the job summary. Installing `cargo-llvm-cov` takes
+  ~2-3 minutes, so to keep that cost off every PR push the step only runs on
+  push to `main` (and on manual `workflow_dispatch`/`release` runs), not on
+  `pull_request` runs. For a local report (including per-PR, before merging):
 
   ```powershell
   cargo install cargo-llvm-cov
@@ -441,5 +444,4 @@ can block a PR.
   ```
 
   `cargo llvm-cov --html` writes an HTML report to
-  `src-tauri/target/llvm-cov/html/index.html`. Like the frontend signal, it is
-  a local-only check and never gates a merge.
+  `src-tauri/target/llvm-cov/html/index.html`.

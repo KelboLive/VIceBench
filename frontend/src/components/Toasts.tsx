@@ -50,6 +50,19 @@ export function Toasts() {
               Details
             </button>
           )}
+          {t.action && (
+            <button
+              type="button"
+              className="toast-details"
+              onClick={e => {
+                e.stopPropagation();
+                t.action?.onClick();
+              }}
+              onKeyDown={e => e.stopPropagation()}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>
