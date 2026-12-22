@@ -79,6 +79,7 @@ export function makeRecord(
     // sampler, mirroring the backend's pre-stamp state (false / None).
     contaminated: false,
     background_stats: null,
+    low_pct_history: [],
     stats,
   };
 }

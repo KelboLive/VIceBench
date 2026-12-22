@@ -117,6 +117,19 @@ export function Dashboard(): ReactElement | null {
     return sum / n;
   }, [fpsSeries]);
 
+  // 0.1% low — same recent-window math as the 1% low above, just a sharper
+  // slice (the lowest 0.1% rather than 1%). Also client-computed over the
+  // rolling buffer, distinct from the hero's `runStatus.low_0_1pct_fps`
+  // (a whole-run backend figure, only present while a run is active).
+  const low01pct = useMemo(() => {
+    if (fpsSeries.length === 0) return 0;
+    const sorted = [...fpsSeries].sort((a, b) => a - b);
+    const n = Math.max(1, Math.ceil(sorted.length * 0.001));
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += sorted[i];
+    return sum / n;
+  }, [fpsSeries]);
+
   // Median frame time — the hitch severity baseline (0 when no samples).
   const median = useMemo(() => {
     if (samples.length === 0) return 0;
@@ -409,6 +422,7 @@ export function Dashboard(): ReactElement | null {
         vramSeries={vramSeries}
         ramSeries={ramSeries}
         low1pct={low1pct}
+        low01pct={low01pct}
         sparkMode={sparkMode}
       />
 

@@ -246,6 +246,7 @@ describe('StoreProvider refresh latches', () => {
     scene_state: null,
     waypoint_count: 0,
     cam_waypoint_count: 0,
+    last_cam_waypoint_leg_ms: null,
   };
 
   it('retries a failed pending refresh on the next telemetry batch', async () => {

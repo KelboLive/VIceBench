@@ -86,9 +86,16 @@ export function CreatePicker(props: {
   onStart: () => void;
   onStop: () => void;
   onStartFreecam: () => void;
-  onGenerateOrbit: () => void;
+  /** `legMs` is `null` for the default pacing (3000 ms/leg, the backend's own
+   * fallback) or an explicit duration in milliseconds, clamped server-side to
+   * the same 500–30,000 ms range as a hand-edited waypoint's duration. */
+  onGenerateOrbit: (legMs: number | null) => void;
 }): ReactElement {
   const [mode, setMode] = useState<Mode>('drive');
+  // The orbit pacing draft, in whole seconds as the person types it — `''`
+  // means "untouched", which generates with the backend's default pacing
+  // (`null`). Kept as a string so a half-cleared field doesn't snap to 0.
+  const [orbitPacingS, setOrbitPacingS] = useState('');
   const { recording } = props;
 
   // While a timed recording is actually running, the picker gives way to the
@@ -326,6 +333,23 @@ export function CreatePicker(props: {
             </li>
           </ol>
           <div className="row mt-12">
+            <label className="field">
+              Pacing
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={30}
+                  step={0.5}
+                  placeholder="3.0"
+                  value={orbitPacingS}
+                  style={{ width: 70, minWidth: 0 }}
+                  title="How long each step of the orbit takes to glide through, in seconds — leave blank for the default (3.0 s/stop). Clamped to 0.5–30 s."
+                  onChange={e => setOrbitPacingS(e.target.value)}
+                />
+                <span className="muted">s / stop</span>
+              </span>
+            </label>
             <span className="spacer" />
             <button
               type="button"
@@ -336,7 +360,11 @@ export function CreatePicker(props: {
                   ? "One click: generates a 12-stop camera orbit around wherever you're standing right now — no manual waypoint capture needed. Edit the stops afterward like any freecam scene."
                   : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
               }
-              onClick={props.onGenerateOrbit}
+              onClick={() => {
+                const raw = orbitPacingS.trim();
+                const legMs = raw === '' ? null : Math.round(Number(raw) * 1000);
+                props.onGenerateOrbit(legMs !== null && Number.isFinite(legMs) ? legMs : null);
+              }}
             >
               ↻ Generate Orbit Here
             </button>
