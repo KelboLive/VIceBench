@@ -76,6 +76,11 @@ function Probe() {
       <button type="button" onClick={() => store.pushToast('Saved.', 'Info')}>
         toast
       </button>
+      {/* A stale command response landing after a newer refresh — drives the
+          applyState re-arm tests (pending back to null). */}
+      <button type="button" onClick={() => store.applyState(makeAppState({ pending: null }))}>
+        apply-stale
+      </button>
       <button type="button" onClick={() => store.dismissToast(store.toasts[0]?.id ?? -1)}>
         dismiss
       </button>
@@ -223,6 +228,114 @@ describe('StoreProvider telemetry stream', () => {
       listenerFor('telemetry')({ payload: makeTelemetry({ run: null }) });
     });
     expect(screen.getByTestId('samples')).toHaveTextContent('2');
+  });
+});
+
+describe('StoreProvider refresh latches', () => {
+  /** A PendingSummary with the full wire shape (scene_state nullable). */
+  const pendingFixture = {
+    duration_s: 30,
+    event_count: 0,
+    category: 'benchmark',
+    requires_mods: [],
+    starting_checkpoint: '',
+    scene_state: null,
+    waypoint_count: 0,
+    cam_waypoint_count: 0,
+  };
+
+  it('retries a failed pending refresh on the next telemetry batch', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderProvider();
+    await flushBootstrap();
+    const before = apiMock.getState.mock.calls.length;
+    // The hotkey-created pending reaches telemetry; the refresh fails.
+    apiMock.getState.mockRejectedValueOnce(new Error('hiccup'));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ pending: pendingFixture }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(before + 1);
+    // The latch is owned by applyState, so a failed refresh leaves it unset —
+    // the next batch retries instead of missing the pending card forever.
+    apiMock.getState.mockResolvedValue(makeAppState({ pending: pendingFixture }));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ pending: pendingFixture }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(before + 2);
+    errorSpy.mockRestore();
+  });
+
+  it('does not re-refresh while the applied snapshot already carries the pending', async () => {
+    renderProvider();
+    await flushBootstrap();
+    apiMock.getState.mockResolvedValue(makeAppState({ pending: pendingFixture }));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ pending: pendingFixture }) });
+    });
+    // Bootstrap + the one pending refresh.
+    expect(apiMock.getState.mock.calls.length).toBe(2);
+    // Further batches with the same pending don't re-fire — the applied
+    // snapshot carries it, so the latch is set.
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ pending: pendingFixture }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(2);
+  });
+
+  it('re-arms the pending refresh when a stale command snapshot re-nulls it', async () => {
+    renderProvider();
+    await flushBootstrap();
+    apiMock.getState.mockResolvedValue(makeAppState({ pending: pendingFixture }));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ pending: pendingFixture }) });
+    });
+    // A stale command response lands after the successful refresh — its
+    // snapshot still says pending: null, clobbering the live pending.
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-stale'));
+    });
+    const before = apiMock.getState.mock.calls.length;
+    // The next batch sees the pending again with the latch unset → refresh
+    // fires and the fresh snapshot lands (the clobber self-heals).
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ pending: pendingFixture }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(before + 1);
+  });
+
+  it('retries a failed finished-run refresh on the next batch', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderProvider();
+    await flushBootstrap();
+    const before = apiMock.getState.mock.calls.length;
+    apiMock.getState.mockRejectedValueOnce(new Error('hiccup'));
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-1' }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(before + 1);
+    // The failed refresh re-armed the latch — the next batch retries instead
+    // of leaving History stale until the next finished run.
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-1' }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(before + 2);
+    errorSpy.mockRestore();
+  });
+
+  it('handles a finished run exactly once when the refresh succeeds', async () => {
+    renderProvider();
+    await flushBootstrap();
+    const before = apiMock.getState.mock.calls.length;
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-1' }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(before + 1);
+    // The backend re-sends the same finished_run_id every batch while no run
+    // is active — the latch suppresses the re-fire.
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-1' }) });
+    });
+    expect(apiMock.getState.mock.calls.length).toBe(before + 1);
   });
 });
 

@@ -139,8 +139,10 @@ interface Store {
   /** Drop a consumed focus target (App settings calls this after it lands the
    * scroll + row focus). */
   clearFocus: () => void;
-  /** Re-fetch the full snapshot (after a command, or on a finished run). */
-  refresh: () => Promise<void>;
+  /** Re-fetch the full snapshot (after a command, or on a finished run).
+   * Resolves true when the fresh snapshot landed, false when it failed — the
+   * telemetry listener's retry latches key off the result. */
+  refresh: () => Promise<boolean>;
   /** Apply a command's returned `AppState` (keeps live fields in step). */
   applyState: (next: AppState) => void;
   /** Push a toast directly — used to surface command-level `Err` returns. */
@@ -283,17 +285,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // consumers keyed on `live` don't churn on every command return.
       return liveEqual(prev, liveNext) ? prev : liveNext;
     });
+    // The pending-refresh latch is owned HERE, not by the telemetry listener:
+    // it tracks what the last APPLIED snapshot says, so a failed refresh leaves
+    // it unset (the next telemetry batch retries) and a stale command response
+    // that re-nulls `pending` re-arms it (the next batch refreshes again and the
+    // fresh snapshot lands). Latching on the telemetry observation instead made
+    // a failed refresh permanent and let a stale `pending: null` persist until
+    // the next command.
+    pendingSeen.current = next.pending !== null;
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<boolean> => {
     try {
       const next = await api.getState();
       applyState(next);
+      return true;
     } catch (err) {
       console.error('ViceBench: refresh failed', err);
       // Surface it — a silent no-op leaves the user staring at stale data
       // with no clue why Refresh "did nothing".
       pushToast('Could not refresh — the app did not respond.', 'Error');
+      return false;
     }
   }, [applyState, pushToast]);
 
@@ -411,14 +423,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // recording overwrite the pending one. Refresh the snapshot the moment
       // telemetry first reports a pending, so the pending card (and its name
       // pre-fill) appear. Only the null→some direction is out-of-band; the
-      // some→null direction always comes back through a command.
+      // some→null direction always comes back through a command. `pendingSeen`
+      // is set by applyState (the last APPLIED snapshot), so a failed refresh
+      // leaves it unset and the next batch retries, and a stale command
+      // snapshot that re-nulls `pending` re-arms the refresh.
       const hasPending = t.pending !== null;
       if (hasPending && !pendingSeen.current) void refresh();
-      pendingSeen.current = hasPending;
-      // A finished run refreshes History exactly once.
-      if (t.finished_run_id && t.finished_run_id !== handledFinishedRun.current) {
-        handledFinishedRun.current = t.finished_run_id;
-        void refresh();
+      // A finished run refreshes History exactly once — but a FAILED refresh
+      // re-arms the latch, so the next batch retries instead of leaving History
+      // stale until the next finished run.
+      const finishedId = t.finished_run_id;
+      if (finishedId && finishedId !== handledFinishedRun.current) {
+        handledFinishedRun.current = finishedId;
+        void refresh().then(ok => {
+          if (!ok && handledFinishedRun.current === finishedId) {
+            handledFinishedRun.current = null;
+          }
+        });
       }
     }).then(fn => {
       if (cancelled) fn();

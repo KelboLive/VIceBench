@@ -13,9 +13,10 @@ name: Vendor sync check
 # (real upstream drift isn't something the PR author can fix). The push/
 # pull_request trigger below is different: it only fires on a change to the
 # sync tooling itself (or the vendor directory it diffs), so a bug in
-# tools/sync-vendor.mjs / tools/check-vendor-sync.mjs gets caught on the PR
-# that introduced it instead of waiting up to a week for the next Monday
-# cron run — that run can reasonably be a required/blocking check. It only
+# tools/sync-vendor.mjs / tools/check-vendor-sync.mjs / tools/vendor-sources.mjs
+# (the shared config both scripts import) gets caught on the PR that introduced
+# it instead of waiting up to a week for the next Monday cron run — that run can
+# reasonably be a required/blocking check. It only
 # runs the lightweight `vendor-sync` job (the diff-and-report one); `sync`
 # (which force-pushes a branch and opens a PR) stays schedule/dispatch-only
 # below, so an arbitrary push or PR can't trigger it.
@@ -28,11 +29,13 @@ on:
     paths:
       - "tools/sync-vendor.mjs"
       - "tools/check-vendor-sync.mjs"
+      - "tools/vendor-sources.mjs"
       - "src-tauri/src/vendor/**"
   pull_request:
     paths:
       - "tools/sync-vendor.mjs"
       - "tools/check-vendor-sync.mjs"
+      - "tools/vendor-sources.mjs"
       - "src-tauri/src/vendor/**"
   workflow_dispatch:
 

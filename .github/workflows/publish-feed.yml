@@ -79,6 +79,14 @@ jobs:
           git -C feed config core.autocrlf false
           # Publish into the clone (the publisher creates the dir if missing).
           ./src-tauri/target/release/feed_publish.exe feed
+          # The publisher writes each layer JSON before the index, so a mid-run
+          # failure leaves the layer files updated with a stale index — which the
+          # commit below would happily push as green. pwsh doesn't stop on a
+          # native exit code, so check it here or a broken publisher looks healthy.
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::feed_publish failed with exit code $LASTEXITCODE"
+            exit 1
+          }
 
           git -C feed config user.name "vicebench-feed-bot"
           git -C feed config user.email "feed-bot@users.noreply.github.com"

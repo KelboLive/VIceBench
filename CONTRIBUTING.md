@@ -86,7 +86,8 @@ matched").
    it, not which file or struct was involved.
 5. Run the full gate before committing — `node tools/gate.mjs` from the repo
    root (what it runs, and why, is in `tools/README.md`'s "The full gate"
-   section). A green local run means a green CI build.
+   section). A green local run means the CI build's checks pass too, short of
+   the rehearsal harness, which needs a built exe and runs CI-only.
 6. Open the PR against `main` and describe what changed and why; link an
    issue if there is one.
 
@@ -101,12 +102,14 @@ UI text, card layouts, and hard-coded counts drift silently between releases,
 and the screenshots are the first thing a new user sees.
 
 1. **Gates green.** Run `node tools/gate.mjs` from the repo root — one command,
-   fail-fast, the same checks CI runs: cargo fmt/clippy/test from `src-tauri/`,
+   fail-fast, the core checks CI runs: cargo fmt/clippy/test + the stub-layer
+   crate's own tests from `src-tauri/`,
    `npx tsc -b` + lint + test from `frontend/`, and the root tooling checks
    (gen-api drift + regression tests, the path-filter checker's regression
    test, the capture-scripts regression test, and the four workflow-lint
-   checkers). These mirror the CI gates, so a green local run means a green
-   build. (The individual commands live in `tools/README.md`'s "The full
+   checkers). A green local run means the CI build's checks pass too, short of
+   the rehearsal harness, which needs a built exe and runs CI-only. (The
+   individual commands live in `tools/README.md`'s "The full
    gate" section.)
 2. **Pick the version.** Minor bump for new features, patch for fixes only.
 3. **Bump all six version spots**: `node tools/bump-version.mjs X.Y.Z` (the

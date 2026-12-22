@@ -1,11 +1,14 @@
 // gate.mjs — run the full pre-commit gate in one command.
 //
-// The gate is the same set of checks CI runs (mirrored in CONTRIBUTING.md's
-// release checklist): Rust fmt/clippy/test from src-tauri/, tsc/eslint/vitest
-// from frontend/, and the root tooling checks — gen-api drift + its regression
-// tests, the path-filter checker's own regression test, the capture-scripts
-// regression test, and the four workflow-lint checkers documented in
-// tools/README.md. Fail-fast, like CI's sequential steps: the first red step
+// The gate runs the core checks CI runs (mirrored in CONTRIBUTING.md's
+// release checklist): Rust fmt/clippy/test + the stub-layer crate's own tests
+// from src-tauri/, tsc/eslint/vitest from frontend/, and the root tooling
+// checks — gen-api drift + its regression tests, the path-filter checker's
+// own regression test, the capture-scripts regression test, and the four
+// workflow-lint checkers documented in tools/README.md. CI additionally runs
+// the rehearsal harness against a BUILT stub exe (build-app.yml), which needs
+// the build step and so stays CI-only; a green local run covers everything
+// short of that. Fail-fast, like CI's sequential steps: the first red step
 // stops the run and prints its exit code.
 //
 // `tsc -b` is deliberately in the gate: a type-only regression once slipped
@@ -14,7 +17,9 @@
 //
 // NOT included: tools/check-repo-description.mjs — it hits the GitHub API, so
 // it can't run offline; CI's repo-meta job runs it on every push instead. The
-// smoke/rehearsal harnesses need a built exe and are run by build-app.yml.
+// rehearsal harness (src-tauri/tests/rehearsal.rs) needs a built stub exe and
+// is run by build-app.yml; the stub crate's own unit tests DO run here,
+// mirroring build-app.yml's "Stub layer tests and build" step.
 //
 // Plain Node, no dependencies. Needs a Rust toolchain and frontend deps
 // (`npm ci` in frontend/). Usage: node tools/gate.mjs
@@ -41,6 +46,11 @@ const steps = [
   { label: 'cargo fmt', cmd: 'cargo', args: ['fmt', '--', '--check'], cwd: 'src-tauri' },
   { label: 'cargo clippy', cmd: 'cargo', args: ['clippy', '--locked', '--all-targets', '--', '-D', 'warnings'], cwd: 'src-tauri' },
   { label: 'cargo test', cmd: 'cargo', args: ['test', '--locked'], cwd: 'src-tauri' },
+  // Mirrors build-app.yml's "Stub layer tests and build (rehearsal harness)":
+  // the stub crate's own tests, run from src-tauri/ so rust-toolchain.toml
+  // pins the toolchain (the stub crate has no toolchain file of its own). The
+  // harness build + rehearsal run stay CI-only (they need the built exe).
+  { label: 'stub-layer tests', cmd: 'cargo', args: ['test', '--locked', '--manifest-path', '../tools/stub-layer/Cargo.toml'], cwd: 'src-tauri' },
   { label: 'tsc -b', cmd: 'npx', args: ['tsc', '-b'], cwd: 'frontend', shell: true },
   { label: 'eslint', cmd: 'npm', args: ['run', 'lint'], cwd: 'frontend', shell: true },
   { label: 'vitest', cmd: 'npm', args: ['test'], cwd: 'frontend', shell: true },

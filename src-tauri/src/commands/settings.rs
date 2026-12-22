@@ -769,12 +769,13 @@ pub async fn install_companion_plugin(
     let save_result = config_to_save.save();
 
     // Phase 5 (locked): notify the outcome and hand the frontend a fresh state
-    // (its draft re-syncs from the new config).
-    mutate(&app, |a| {
-        if let Err(e) = save_result {
-            a.notify(e, MessageKind::Error);
-        }
-        a.notify(outcome.message, MessageKind::Info);
+    // (its draft re-syncs from the new config). notify is a single slot, so a
+    // failed config-save is joined into the outcome message instead of notified
+    // separately — the second notify would erase the first — and the worst kind
+    // wins (the capture_scene_state_inner pattern).
+    mutate(&app, |a| match save_result {
+        Ok(()) => a.notify(outcome.message, MessageKind::Info),
+        Err(e) => a.notify(format!("{} {e}", outcome.message), MessageKind::Error),
     })
 }
 
@@ -874,9 +875,6 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
     // single slot, so the two per-plugin messages are joined), plus the
     // config-save error if there was one, and a fresh state snapshot.
     mutate(&app, |a| {
-        if let Err(e) = save_result {
-            a.notify(e, MessageKind::Error);
-        }
         let mut parts: Vec<String> = Vec::new();
         let mut failures = 0usize;
         match &natives {
@@ -895,11 +893,18 @@ pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<
         }
         // Both landed → Info; one failed → Warn (the other still worked);
         // both failed → Error.
-        let kind = match failures {
+        let mut kind = match failures {
             0 => MessageKind::Info,
             1 => MessageKind::Warn,
             _ => MessageKind::Error,
         };
+        // The config-save error rides in the same summary — a separate notify
+        // would erase it (single slot) — and escalates the kind: the installs
+        // landed, but the config didn't persist.
+        if let Err(e) = save_result {
+            parts.push(format!("The config didn't save: {e}"));
+            kind = MessageKind::Error;
+        }
         a.notify(parts.join(" "), kind);
     })
 }

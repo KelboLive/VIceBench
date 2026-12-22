@@ -3,9 +3,10 @@
 // weekly cron run (non-blocking even then, per the workflow's own header
 // comment) — a PR that broke the sync tooling itself got zero CI feedback
 // until the next Monday. This asserts the workflow has a push/pull_request
-// trigger whose `paths:` covers the sync tooling and the vendor directory it
-// diffs, so a regression in the tooling is caught on the PR that introduced
-// it.
+// trigger whose `paths:` covers the sync tooling (including the shared
+// `vendor-sources.mjs` config both scripts import) and the vendor directory
+// it diffs, so a regression in the tooling is caught on the PR that
+// introduced it.
 //
 // Narrow, regex/indentation-based check (shares workflow-yaml-lite.mjs's
 // pathsUnder() with the other tools/check-workflow-*.mjs scripts) — not a
@@ -21,7 +22,12 @@ import { pathsUnder } from './workflow-yaml-lite.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 const FILE = path.join(repoRoot, '.github', 'workflows', 'vendor-sync.yml');
-const REQUIRED_PATHS = ['tools/sync-vendor.mjs', 'tools/check-vendor-sync.mjs', 'src-tauri/src/vendor/**'];
+const REQUIRED_PATHS = [
+  'tools/sync-vendor.mjs',
+  'tools/check-vendor-sync.mjs',
+  'tools/vendor-sources.mjs',
+  'src-tauri/src/vendor/**',
+];
 
 function main() {
   if (!fs.existsSync(FILE)) {
@@ -34,7 +40,8 @@ function main() {
   if (prPaths === null) {
     console.error(
       `FAIL: ${path.relative(repoRoot, FILE)} has no "pull_request.paths" trigger — ` +
-        'a PR that breaks tools/sync-vendor.mjs or tools/check-vendor-sync.mjs gets no CI feedback ' +
+        'a PR that breaks the sync tooling (tools/sync-vendor.mjs, ' +
+        'tools/check-vendor-sync.mjs, tools/vendor-sources.mjs) gets no CI feedback ' +
         'until the next scheduled run.',
     );
     process.exit(1);

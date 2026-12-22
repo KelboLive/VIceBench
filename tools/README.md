@@ -329,9 +329,8 @@ release ships unsigned and the app falls back to the SHA-256 pin.
 
 ## The full gate
 
-`gate.mjs` runs the entire pre-commit gate in one command — the same set of
-checks CI runs, fail-fast (the first red step stops the run and prints its
-exit code):
+`gate.mjs` runs the entire pre-commit gate in one command — the core checks CI
+runs, fail-fast (the first red step stops the run and prints its exit code):
 
 ```powershell
 node tools/gate.mjs
@@ -340,7 +339,11 @@ node tools/gate.mjs
 The steps, in order:
 
 1. From `src-tauri/`: `cargo fmt -- --check`, `cargo clippy --locked
-   --all-targets -- -D warnings`, `cargo test --locked`.
+   --all-targets -- -D warnings`, `cargo test --locked`, and the stub-layer
+   crate's own tests (`cargo test --locked --manifest-path
+   ../tools/stub-layer/Cargo.toml` — mirrors build-app.yml's "Stub layer tests
+   and build" step; the harness build + rehearsal run stay CI-only because
+   they need the built exe).
 2. From `frontend/`: `npx tsc -b`, `npm run lint`, `npm test`.
 3. From the repo root: `gen-api.mjs --check` + its regression tests, the
    path-filter checker's regression test, the capture-scripts regression test

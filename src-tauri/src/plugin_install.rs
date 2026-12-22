@@ -429,9 +429,12 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
     // ships one — the stronger anchor, since only the signing key could have
     // produced it — and fall back to the SHA-256 pin for releases published
     // before signing landed. A signature that is present but does not verify is
-    // a hard failure, never silently downgraded to the pin. The signature hex is
-    // kept so step 4 can re-verify it against the bytes that actually land on
-    // disk.
+    // a hard failure, never silently downgraded to the pin. With NO anchor at
+    // all (no signature AND no pin) the install also hard-fails — unverified
+    // bytes never land. (Every asset in PINNED_SHA256 has a pin, enforced by
+    // the tests below, so this arm is insurance against a pin-table edit.) The
+    // signature hex is kept so step 4 can re-verify it against the bytes that
+    // actually land on disk.
     let signature_hex: Option<String> = match download_optional(&format!("{url}.sig")) {
         Ok(Some(sig)) => {
             let raw = String::from_utf8(sig).map_err(|_| {
@@ -447,14 +450,17 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
         // fall back to the pin: the pin is still a valid integrity check, and a
         // signature we simply couldn't fetch must not block the install.
         Ok(None) | Err(_) => {
-            if let Some(expected) = pinned_sha256(asset) {
-                let actual = sha256_hex(&bytes);
-                if actual != expected {
-                    return Err(format!(
-                        "{} didn't match its pinned checksum — the download may be corrupted or the release artifact changed. Nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases",
-                        asset
-                    ));
-                }
+            let expected = pinned_sha256(asset).ok_or_else(|| {
+                format!(
+                    "{asset} carries no signature on this release and ViceBench has no pinned checksum for it — there is nothing to verify against, so nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases"
+                )
+            })?;
+            let actual = sha256_hex(&bytes);
+            if actual != expected {
+                return Err(format!(
+                    "{} didn't match its pinned checksum — the download may be corrupted or the release artifact changed. Nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases",
+                    asset
+                ));
             }
             None
         }
