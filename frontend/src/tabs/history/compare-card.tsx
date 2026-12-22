@@ -8,12 +8,14 @@
  * The compare panel intentionally does NOT port `noise_band` or
  * `shortlog_between` (not ported to Tauri); `macro_mismatch_warnings` is.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { RunRecord, Stats } from '../../lib/api';
 import { deltaColor, fmtMmSs, fmtSignedPct } from '../../lib/format';
 import { Pill } from '../../components/Pill';
 import { EmptyNote, CompareIcon } from '../../components/EmptyNote';
 import { WarnBanner } from '../../components/WarnBanner';
+import { ReportModal } from '../../components/ReportModal';
+import { MultiCompareReportCard } from '../../components/MultiCompareReportCard';
 import { buildLabel, settingsDiffer } from './helpers';
 
 /** One compare cell: value + % delta vs the baseline, toned by improvement. */
@@ -60,6 +62,7 @@ export function CompareCard({
   /** Resolve a record's runner to its display name. */
   runnerName: (record: RunRecord) => string;
 }): ReactElement {
+  const [sharing, setSharing] = useState(false);
   const baseline = checked.length >= 2 ? checked[0] : null;
 
   // ── Fairness warnings (macro_mismatch_warnings, ported from egui) ───────
@@ -105,10 +108,17 @@ export function CompareCard({
 
   return (
     <div className="card">
-      <h3 className="icon-h">
-        <CompareIcon />
-        Compare builds
-      </h3>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3 className="icon-h">
+          <CompareIcon />
+          Compare builds
+        </h3>
+        {checked.length >= 2 && (
+          <button type="button" className="btn small ghost" onClick={() => setSharing(true)}>
+            Share this comparison
+          </button>
+        )}
+      </div>
       {checked.length < 2 ? (
         <EmptyNote icon={<CompareIcon />}>
           Check two or more runs above to compare builds side by side.
@@ -205,6 +215,16 @@ export function CompareCard({
             </table>
           </div>
         </>
+      )}
+
+      {sharing && checked.length >= 2 && (
+        <ReportModal
+          title="Run comparison — shareable report"
+          baseName={`compare-${checked.length}-runs`}
+          onClose={() => setSharing(false)}
+        >
+          <MultiCompareReportCard runs={checked} runnerName={runnerName} />
+        </ReportModal>
       )}
     </div>
   );

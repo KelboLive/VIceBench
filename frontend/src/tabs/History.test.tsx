@@ -569,3 +569,33 @@ describe('History — per-scene compare shortcut', () => {
     expect(boxes[2]).not.toBeChecked();
   });
 });
+
+describe('History — share comparison report', () => {
+  const sceneRuns = [
+    runRecord({ id: 'run-1', started_at: '2026-12-12T10:00:00Z' }),
+    runRecord({ id: 'run-2', started_at: '2026-12-11T10:00:00Z' }),
+    runRecord({ id: 'run-3', started_at: '2026-12-10T10:00:00Z' }),
+  ];
+
+  it('has no "Share this comparison" button when fewer than two runs are checked', async () => {
+    await renderHistory({ history: sceneRuns });
+    expect(screen.queryByRole('button', { name: 'Share this comparison' })).not.toBeInTheDocument();
+  });
+
+  it('opens a shareable report for 3 checked runs via the existing Compare checkboxes', async () => {
+    await renderHistory({ history: sceneRuns });
+
+    const boxes = screen.getAllByRole('checkbox', { name: 'Compare Downtown Cruise' });
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    fireEvent.click(boxes[2]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share this comparison' }));
+
+    // The modal renders the generalized multi-run report, not the two-arm
+    // numeric Compare table's baseline framing.
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Run comparison')).toBeInTheDocument();
+    expect(dialog.getByText('3 runs')).toBeInTheDocument();
+  });
+});
