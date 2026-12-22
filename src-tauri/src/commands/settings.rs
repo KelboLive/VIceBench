@@ -1070,8 +1070,7 @@ pub async fn install_presentmon(app: State<'_, SharedApp>) -> Result<AppState, S
     }
 
     // Phase 2 (UNLOCKED): network + file I/O — the UI keeps responding.
-    let outcome =
-        tauri::async_runtime::spawn_blocking(crate::presentmon_install::install).await;
+    let outcome = tauri::async_runtime::spawn_blocking(crate::presentmon_install::install).await;
 
     // Phase 3 (locked): clear in-flight and, on success, fill in the config
     // field and apply it to the live monitor, then snapshot the config to

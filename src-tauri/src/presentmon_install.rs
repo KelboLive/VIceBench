@@ -149,8 +149,7 @@ pub fn install() -> Result<PresentMonInstallOutcome, String> {
     // rename helper so an interrupted write (crash, disk full, power loss)
     // can never leave a truncated exe at the final path.
     let dir = install_dir();
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
     let exe_path = dir.join(PRESENTMON_EXE_NAME);
     crate::store_util::write_atomic(&exe_path, &bytes).map_err(|e| {
         format!(
@@ -248,6 +247,9 @@ mod tests {
         std::fs::write(&exe, b"not a real exe, just needs to exist").unwrap();
         let status = status(Some(&exe));
         assert!(status.installed);
-        assert_eq!(status.exe_path.as_deref(), Some(exe.display().to_string()).as_deref());
+        assert_eq!(
+            status.exe_path.as_deref(),
+            Some(exe.display().to_string()).as_deref()
+        );
     }
 }
