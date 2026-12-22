@@ -2172,6 +2172,18 @@ textarea.ini-editor:focus {
 .abx-delta-bar.bad { background: var(--bad); }
 .abx-delta-bar.flat { background: var(--muted); opacity: 0.55; }
 
+/* Welch 95% confidence interval: a faint band behind the point-estimate
+   bar, spanning the track's full height so it reads as "uncertainty around
+   the bar" rather than a second bar. */
+.abx-delta-ci {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--muted);
+  opacity: 0.18;
+  border-radius: 5px;
+}
+
 .abx-delta-val {
   flex: 0 0 82px;
   text-align: right;

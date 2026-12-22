@@ -187,6 +187,9 @@ export interface ArmDelta {
   low_1pct_delta: number;
   frame_ms_p95_delta: number;
   call: VerdictCall;
+  p_value: number | null;
+  avg_fps_ci_low: number | null;
+  avg_fps_ci_high: number | null;
   summary: string;
 }
 

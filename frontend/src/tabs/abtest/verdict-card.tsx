@@ -172,7 +172,18 @@ export function VerdictCard({
           {(() => {
             const comparable = shownVerdict.deltas.filter(d => !d.is_control && d.call !== 'InsufficientData');
             const maxAbsPct = comparable.reduce((m, d) => Math.max(m, Math.abs(d.avg_fps_delta_pct)), 0);
-            const scale = Math.max(5, maxAbsPct * 1.25);
+            const controlArm = shownVerdict.arms.find(a => a.is_control);
+            // The Welch confidence interval is in avg-FPS; the bar's scale is
+            // a percentage of the control's median, so convert the same way
+            // avg_fps_delta_pct does. Widens the scale's headroom so a wide
+            // interval isn't clipped off the track.
+            const ciPct = (fps: number): number =>
+              controlArm !== undefined && controlArm.avg_fps_median > 0 ? (fps / controlArm.avg_fps_median) * 100 : 0;
+            const maxAbsCiPct = comparable.reduce((m, d) => {
+              if (d.avg_fps_ci_low === null || d.avg_fps_ci_high === null) return m;
+              return Math.max(m, Math.abs(ciPct(d.avg_fps_ci_low)), Math.abs(ciPct(d.avg_fps_ci_high)));
+            }, 0);
+            const scale = Math.max(5, maxAbsPct * 1.25, maxAbsCiPct * 1.1);
             return (
               <div className="mt-10">
                 <div className="abx-verdict-scale">
@@ -201,6 +212,23 @@ export function VerdictCard({
                         </div>
                         <div className="abx-delta-track">
                           <div className="abx-delta-mid" />
+                          {showsBar && d.avg_fps_ci_low !== null && d.avg_fps_ci_high !== null && (() => {
+                            // Shaded band for the Welch 95% CI, under the
+                            // point-estimate bar — the chart's at-a-glance
+                            // pass/fail stays the bar/arrow; this is the
+                            // added rigor, not a replacement for it.
+                            const lowPos = Math.max(0, Math.min(100, 50 + (ciPct(d.avg_fps_ci_low) / scale) * 50));
+                            const highPos = Math.max(0, Math.min(100, 50 + (ciPct(d.avg_fps_ci_high) / scale) * 50));
+                            const left = Math.min(lowPos, highPos);
+                            const width = Math.abs(highPos - lowPos);
+                            return width > 0 ? (
+                              <div
+                                className="abx-delta-ci"
+                                style={{ left: `${left}%`, width: `${width}%` }}
+                                title={`95% CI: ${d.avg_fps_ci_low >= 0 ? '+' : ''}${d.avg_fps_ci_low.toFixed(1)} to ${d.avg_fps_ci_high >= 0 ? '+' : ''}${d.avg_fps_ci_high.toFixed(1)} fps`}
+                              />
+                            ) : null;
+                          })()}
                           {showsBar && (
                             <div
                               className={`abx-delta-bar ${barClass}`}
@@ -226,6 +254,13 @@ export function VerdictCard({
                           <span>
                             Δ 95% frame {d.call === 'InsufficientData' ? '—' : `${d.frame_ms_p95_delta >= 0 ? '+' : ''}${d.frame_ms_p95_delta.toFixed(2)} ms`}
                           </span>
+                          {d.p_value !== null && d.avg_fps_ci_low !== null && d.avg_fps_ci_high !== null && (
+                            <span title={`Welch's t-test, p = ${d.p_value.toFixed(3)}`}>
+                              95% CI {d.avg_fps_ci_low >= 0 ? '+' : ''}
+                              {d.avg_fps_ci_low.toFixed(1)} to {d.avg_fps_ci_high >= 0 ? '+' : ''}
+                              {d.avg_fps_ci_high.toFixed(1)} fps
+                            </span>
+                          )}
                           <Pill tone={callTone(d.call)} title={d.summary}>
                             {callLabel(d.call)}
                           </Pill>
