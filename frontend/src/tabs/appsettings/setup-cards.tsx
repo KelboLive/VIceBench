@@ -24,6 +24,7 @@ import { mbToGb } from '../../lib/format';
 import { PathRow, TextRow } from './rows';
 import { Disclosure } from '../../components/Disclosure';
 import { RUNNER_NAMES } from './meta';
+import { CpuIcon, FileTextIcon, FlagIcon, FolderIcon, RocketIcon, ShieldCheckIcon } from './icons';
 
 /** The layers with their own dedicated folder rows in PathsCard. Any other
  * layer in `runner.options` gets a generated row from its display name. */
@@ -68,7 +69,10 @@ export function HardwareCard(props: {
   return (
     <div className="card">
       <div className="row">
-        <h3 className="m-0">Your hardware</h3>
+        <h3 className="m-0 with-icon">
+          <CpuIcon />
+          Your hardware
+        </h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRefresh}>
           Refresh
@@ -114,12 +118,15 @@ export function RunnerCard(props: {
 }): ReactElement {
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.runner}>
-      <h3>Runner</h3>
+      <h3 className="with-icon">
+        <RocketIcon />
+        Runner
+      </h3>
       <p className="desc mb-10">
         Which compatibility layer to benchmark. Auto-detect picks{' '}
         {formatLayerNames(props.layerNames)} from the folder you point at.
       </p>
-      <div className="kv">
+      <div className="kv as-row">
         <span className="key">Runner</span>
         <span className="val">
           <Dropdown
@@ -164,7 +171,10 @@ export function PathsCard(props: {
   const runtimeLayers = options.filter(layer => !BUILT_IN_RUNNERS.has(layer.id));
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.paths}>
-      <h3>Paths</h3>
+      <h3 className="with-icon">
+        <FolderIcon />
+        Paths
+      </h3>
       <p className="desc mb-10">
         Where VIceBench finds the game and its plugins. Everything else is set
         once and lives under Advanced.
@@ -320,7 +330,10 @@ export function ContractCard(props: {
   return (
     <div className="card">
       <div className="row">
-        <h3 className="m-0">Contract check</h3>
+        <h3 className="m-0 with-icon">
+          <ShieldCheckIcon />
+          Contract check
+        </h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRecheck}>
           Re-check
@@ -343,7 +356,7 @@ export function ContractCard(props: {
         )
       ) : (
         <>
-          <div className="kv">
+          <div className="kv as-row">
             <span className="key">Result</span>
             <span className="val">
               {report.all_ok ? (
@@ -360,7 +373,7 @@ export function ContractCard(props: {
             </span>
           </div>
           {report.rows.map(row => (
-            <div className="kv" key={row.check}>
+            <div className="kv as-row" key={row.check}>
               <span className="key">{row.check}</span>
               <span className="val">
                 <Pill tone={row.ok ? 'good' : 'bad'}>{row.ok ? 'Passed' : 'Failed'}</Pill>{' '}
@@ -380,7 +393,10 @@ export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): Re
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.errorlog}>
       <div className="row">
-        <h3 className="m-0">Error log</h3>
+        <h3 className="m-0 with-icon">
+          <FileTextIcon />
+          Error log
+        </h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onExport}>
           Export…
@@ -402,21 +418,41 @@ export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): Re
  * rendered while the banner is dismissed, so it never competes with the banner
  * itself.
  */
+/** The setup flow's steps, in order — shown as a numbered list (the banner's
+ * own checklist retraces the same five steps). Pure display data; reopening
+ * the banner doesn't re-run or validate any of them here. */
+const GETTING_STARTED_STEPS = [
+  'Find the game folder',
+  'Point VIceBench at it',
+  'Install the companion plugins',
+  'Record a scene',
+  'Run the first benchmark',
+];
+
 export function GettingStartedCard(props: { busy: boolean; onReopen: () => void }): ReactElement {
   return (
     <div className="card">
       <div className="row">
-        <h3 className="m-0">Getting started</h3>
+        <h3 className="m-0 with-icon">
+          <FlagIcon />
+          Getting started
+        </h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onReopen}>
           Show the checklist
         </button>
       </div>
       <p className="desc" style={{ marginTop: 6 }}>
-        You dismissed the getting-started banner. Bring it back to retrace the setup steps —
-        find the game folder, point VIceBench at it, install the plugins, record a scene, run
-        the first benchmark.
+        You dismissed the getting-started banner. Bring it back to retrace the setup steps below.
       </p>
+      <ol className="as-steps">
+        {GETTING_STARTED_STEPS.map((step, i) => (
+          <li className="as-step" key={step}>
+            <span className="as-step-num">{i + 1}</span>
+            <span className="as-step-body">{step}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
