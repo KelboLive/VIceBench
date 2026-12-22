@@ -803,7 +803,7 @@ fn pending_summary(m: &Macro) -> PendingSummary {
 }
 
 fn run_status(run: &crate::app::ActiveRun) -> RunStatus {
-    let (low_1pct_fps, low_0_1pct_fps) = crate::run_record::live_fps_percentile_lows(&run.samples);
+    let (low_1pct_fps, low_0_1pct_fps) = run.low_pcts();
     RunStatus {
         scene_name: run.scene_name.clone(),
         scene_starting_checkpoint: run.scene_starting_checkpoint.clone(),

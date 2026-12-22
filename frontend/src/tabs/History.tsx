@@ -55,7 +55,7 @@ export function History(): ReactElement | null {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   /** 'series' = time series, 'hist' = distribution (frontend-local). */
-  const [detailMode, setDetailMode] = useState<'series' | 'hist'>('series');
+  const [detailMode, setDetailMode] = useState<'series' | 'hist' | 'lows'>('series');
   /** Brief "Copied" feedback on the Copy Summary button (shared hook —
    *  see lib/useCopiedFeedback). */
   const { copied, copy } = useCopiedFeedback();

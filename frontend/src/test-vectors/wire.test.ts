@@ -254,6 +254,7 @@ const runRecordShape: RunRecord = {
   arm_id: null,
   contaminated: false,
   background_stats: null,
+  low_pct_history: [],
   stats: statsShape,
 };
 

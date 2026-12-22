@@ -9,7 +9,7 @@ import type { Snapshot } from '../../lib/api';
 import type { SparkMode } from '../../state';
 import { StatTile } from '../../components/StatTile';
 import { mbToGb } from '../../lib/format';
-import { LOW_1PCT_TIP, CPU_TIP, VRAM_TIP, RAM_TIP } from './meta';
+import { LOW_1PCT_TIP, LOW_01PCT_TIP, CPU_TIP, VRAM_TIP, RAM_TIP } from './meta';
 
 export function StatTiles({
   latest,
@@ -18,6 +18,7 @@ export function StatTiles({
   vramSeries,
   ramSeries,
   low1pct,
+  low01pct,
   sparkMode,
 }: {
   /** The latest live snapshot, or null before the first batch. */
@@ -28,6 +29,8 @@ export function StatTiles({
   ramSeries: number[];
   /** Mean of the lowest max(1, ceil(n*0.01)) fps values (egui math). */
   low1pct: number;
+  /** Mean of the lowest max(1, ceil(n*0.001)) fps values — the 0.1% low. */
+  low01pct: number;
   sparkMode: SparkMode;
 }): ReactElement {
   return (
@@ -44,6 +47,13 @@ export function StatTiles({
         data={fpsSeries}
         mode={sparkMode}
         title={LOW_1PCT_TIP}
+      />
+      <StatTile
+        label="0.1% low (recent)"
+        value={low01pct.toFixed(1)}
+        data={fpsSeries}
+        mode={sparkMode}
+        title={LOW_01PCT_TIP}
       />
       <StatTile
         label="CPU (proc / sys)"

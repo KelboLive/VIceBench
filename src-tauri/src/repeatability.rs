@@ -354,6 +354,7 @@ mod tests {
             },
             contaminated: false,
             background_stats: None,
+            low_pct_history: Vec::new(),
         }
     }
 

@@ -337,7 +337,7 @@ export function Scenes() {
           onStart={() => void run(() => api.startRecording())}
           onStop={() => void run(() => api.stopRecording())}
           onStartFreecam={() => void run(() => api.startFreecamScene())}
-          onGenerateOrbit={() => void run(() => api.generateFreecamOrbit(null, null, null))}
+          onGenerateOrbit={legMs => void run(() => api.generateFreecamOrbit(null, null, null, legMs))}
         />
       )}
 

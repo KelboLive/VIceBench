@@ -52,6 +52,7 @@ function record(overrides: Partial<RunRecord> = {}): RunRecord {
     arm_id: null,
     contaminated: false,
     background_stats: null,
+    low_pct_history: [],
     stats: {
       sample_count: 900,
       duration_s: 90,

@@ -601,6 +601,13 @@ describe('Dashboard stats', () => {
     // secondary-stats row both show it), so assert on the count rather than
     // a single unique match.
     expect(screen.getAllByText('30.0').length).toBeGreaterThanOrEqual(1);
+    // 0.1% low over 3 samples: ceil(3 * 0.001) = 1, so it's the same single
+    // lowest fps value (30) — the StatTiles grid's "0.1% low (recent)" tile
+    // renders it too, so '30.0' shows at least 3 times total (hero 1% low,
+    // hero's own 0.1% low falls back to '—' with no run_status here, grid's
+    // 1% low tile, grid's 0.1% low tile).
+    expect(screen.getByText('0.1% low (recent)')).toBeInTheDocument();
+    expect(screen.getAllByText('30.0').length).toBeGreaterThanOrEqual(2);
   });
 
   it('shows the good pill and empty graph note with no hitches or samples', async () => {

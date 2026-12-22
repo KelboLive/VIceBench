@@ -874,7 +874,7 @@ fn generate_route_scene_refuses_when_a_pending_scene_already_exists() {
 #[test]
 fn generate_freecam_orbit_warns_when_the_plugin_dir_is_unset() {
     let app = hermetic_app();
-    let state = generate_freecam_orbit_inner(&app, None, None, None).unwrap();
+    let state = generate_freecam_orbit_inner(&app, None, None, None, None).unwrap();
     assert!(
         state
             .message
@@ -1946,6 +1946,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
         },
         contaminated: false,
         background_stats: None,
+        low_pct_history: Vec::new(),
     }
 }
 

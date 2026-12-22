@@ -10,6 +10,8 @@ export const HUD_TIP =
   'Opens a small always-on-top window with live FPS/frame-time/CPU, so you never have to alt-tab here to check progress.';
 export const LOW_1PCT_TIP =
   'The average frame rate of the slowest 1% of the most recent frames — a better stutter indicator than average FPS, since a high average can hide frequent dips. The whole-run figure lands in History once the run is saved.';
+export const LOW_01PCT_TIP =
+  'The average frame rate of the slowest 0.1% of the most recent frames — a sharper stutter indicator than the 1% low, since it isolates the rarest, worst dips rather than averaging across a wider slice. The whole-run figure lands in History once the run is saved.';
 export const CPU_TIP = 'Left: just the benchmarked process. Right: the whole system, all processes.';
 export const VRAM_TIP =
   'VRAM is the GPU memory in use, system-wide for the local memory segment (not strictly per-process) — treat it as an upper bound if anything else is using the GPU.';

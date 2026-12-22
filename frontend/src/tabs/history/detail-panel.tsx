@@ -12,6 +12,7 @@ import type { SparkMode } from '../../state';
 import { FrameGraph } from '../../components/FrameGraph';
 import { EmptyNote } from '../../components/EmptyNote';
 import { FrameHistogram } from './histogram';
+import { LowPctHistoryChart } from './low-pct-chart';
 import { buildLabel } from './helpers';
 import { CloseIcon, CopyIcon, FilmIcon, ShareIcon } from './icons';
 
@@ -27,9 +28,9 @@ export function DetailPanel({
 }: {
   /** The loaded detail for the open run, or null while loading / on failure. */
   detail: RunDetail | null;
-  /** 'series' = time series, 'hist' = distribution. */
-  detailMode: 'series' | 'hist';
-  onDetailMode: (mode: 'series' | 'hist') => void;
+  /** 'series' = time series, 'hist' = distribution, 'lows' = 1%/0.1% low over time. */
+  detailMode: 'series' | 'hist' | 'lows';
+  onDetailMode: (mode: 'series' | 'hist' | 'lows') => void;
   /** Brief "Copied" feedback on the Copy Summary button. */
   copied: boolean;
   onCopySummary: () => void;
@@ -64,6 +65,14 @@ export function DetailPanel({
             onClick={() => onDetailMode('hist')}
           >
             Distribution
+          </button>
+          <button
+            type="button"
+            className={detailMode === 'lows' ? 'on' : ''}
+            aria-pressed={detailMode === 'lows'}
+            onClick={() => onDetailMode('lows')}
+          >
+            Lows over time
           </button>
         </div>
         {copied && <span className="meta-fine">Copied</span>}
@@ -123,6 +132,8 @@ export function DetailPanel({
 
       {detail === null ? (
         <div className="meta-fine">Loading run detail…</div>
+      ) : detailMode === 'lows' ? (
+        <LowPctHistoryChart history={detailRecord?.low_pct_history ?? []} />
       ) : detail.samples.length === 0 ? (
         <EmptyNote>No per-frame samples saved for this run.</EmptyNote>
       ) : (
