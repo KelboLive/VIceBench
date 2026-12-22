@@ -28,6 +28,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     removeCamWaypoint: vi.fn(),
     moveCamWaypointUp: vi.fn(),
     moveCamWaypointDown: vi.fn(),
+    setCamWaypointLeg: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -130,6 +131,7 @@ beforeEach(() => {
   apiMock.removeCamWaypoint.mockReset();
   apiMock.moveCamWaypointUp.mockReset();
   apiMock.moveCamWaypointDown.mockReset();
+  apiMock.setCamWaypointLeg.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
   apiMock.renameScene.mockResolvedValue(makeAppState());
@@ -141,6 +143,7 @@ beforeEach(() => {
   apiMock.removeCamWaypoint.mockResolvedValue(makeAppState());
   apiMock.moveCamWaypointUp.mockResolvedValue(makeAppState());
   apiMock.moveCamWaypointDown.mockResolvedValue(makeAppState());
+  apiMock.setCamWaypointLeg.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -292,6 +295,7 @@ const pendingScene = {
   scene_state: null,
   waypoint_count: 0,
   cam_waypoint_count: 0,
+  last_cam_waypoint_leg_ms: null,
 };
 
 describe('Scenes pending editor surfacing', () => {
@@ -381,6 +385,7 @@ describe('Scenes bundled save & capture', () => {
     scene_state: null,
     waypoint_count: 0,
     cam_waypoint_count: 0,
+    last_cam_waypoint_leg_ms: null,
   };
 
   it('Save Scene carries the card drafts into one saveScene call', async () => {
@@ -397,6 +402,7 @@ describe('Scenes bundled save & capture', () => {
       'Driving',
       'Highway bookmark',
       ['Kerosene'],
+      null,
     );
   });
 
@@ -410,10 +416,13 @@ describe('Scenes bundled save & capture', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save Scene' }));
     await flush();
-    expect(apiMock.saveScene).toHaveBeenCalledWith('Draft Scene', 'Driving', 'Highway bookmark', [
-      'Kerosene',
-      'Vanilla',
-    ]);
+    expect(apiMock.saveScene).toHaveBeenCalledWith(
+      'Draft Scene',
+      'Driving',
+      'Highway bookmark',
+      ['Kerosene', 'Vanilla'],
+      null,
+    );
   });
 
   it('Capture All fires one captureSceneState call when both plugin dirs are set', async () => {
@@ -474,6 +483,7 @@ describe('Scenes name pickers', () => {
     scene_state: sceneState,
     waypoint_count: 0,
     cam_waypoint_count: 0,
+    last_cam_waypoint_leg_ms: null,
   };
 
   it('resolves a typed vehicle name and stamps vehicle_name without storing the key', async () => {
@@ -670,6 +680,7 @@ describe('Scenes freecam waypoint editor', () => {
     ...pendingScene,
     category: 'Freecam',
     cam_waypoint_count: 3,
+    last_cam_waypoint_leg_ms: 3000,
   };
 
   it('lists one row per captured stop, with up/down disabled at the ends', async () => {
@@ -725,5 +736,86 @@ describe('Scenes freecam waypoint editor', () => {
     fireEvent.click(screen.getByRole('dialog').querySelector('button.danger')!);
     await flush();
     expect(apiMock.removeCamWaypoint).toHaveBeenCalledWith(1);
+  });
+
+  it('shows a travel-time field only on the last stop, seeded from last_cam_waypoint_leg_ms', async () => {
+    await renderScenes({ pending: freecamPending });
+    const durationInputs = screen.getAllByLabelText('Travel time to reach this stop, in seconds');
+    // Only the last stop (index 2 of 3) has a settable duration — the backend
+    // never surfaces a full per-row array, only the last stop's own leg.
+    expect(durationInputs).toHaveLength(1);
+    expect(durationInputs[0]).toHaveValue(3);
+  });
+
+  it('is absent with one stop or fewer (the first stop has no leg of its own)', async () => {
+    await renderScenes({ pending: { ...freecamPending, cam_waypoint_count: 1, last_cam_waypoint_leg_ms: null } });
+    expect(screen.queryByLabelText('Travel time to reach this stop, in seconds')).toBeNull();
+  });
+
+  it('commits the last stop\'s duration on blur, clamped to the backend\'s range', async () => {
+    await renderScenes({ pending: freecamPending });
+    const input = screen.getByLabelText('Travel time to reach this stop, in seconds');
+    fireEvent.change(input, { target: { value: '5' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setCamWaypointLeg).toHaveBeenCalledWith(2, 5000);
+  });
+
+  it('clamps an out-of-range typed duration to the backend-provided bounds', async () => {
+    await renderScenes({ pending: freecamPending });
+    const input = screen.getByLabelText('Travel time to reach this stop, in seconds');
+    // makeAppState()'s fixture bounds are 500..30_000 ms (0.5s..30s).
+    fireEvent.change(input, { target: { value: '999' } });
+    fireEvent.blur(input);
+    await flush();
+    expect(apiMock.setCamWaypointLeg).toHaveBeenCalledWith(2, 30_000);
+  });
+});
+
+describe('Scenes per-scene camera ease override', () => {
+  const freecamDraft = {
+    duration_s: 0,
+    event_count: 0,
+    category: 'Freecam',
+    requires_mods: [],
+    starting_checkpoint: '',
+    scene_state: null,
+    waypoint_count: 0,
+    cam_waypoint_count: 2,
+    last_cam_waypoint_leg_ms: 3000,
+  };
+
+  it('is absent for an ordinary (non-freecam) pending scene', async () => {
+    await renderScenes({
+      pending: {
+        duration_s: 10,
+        event_count: 5,
+        category: 'Driving',
+        requires_mods: [],
+        starting_checkpoint: '',
+        scene_state: null,
+        waypoint_count: 0,
+        cam_waypoint_count: 0,
+        last_cam_waypoint_leg_ms: null,
+      },
+      recording_name: 'A Drive',
+    });
+    expect(screen.queryByText(/Camera ease/)).toBeNull();
+  });
+
+  it('left blank, passes null — the saved scene uses the app-wide default', async () => {
+    await renderScenes({ pending: freecamDraft, recording_name: 'An Orbit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Scene' }));
+    await flush();
+    expect(apiMock.saveScene).toHaveBeenCalledWith('An Orbit', 'Freecam', '', [], null);
+  });
+
+  it('a typed value is parsed and passed through as this scene\'s own override', async () => {
+    await renderScenes({ pending: freecamDraft, recording_name: 'An Orbit' });
+    const input = screen.getByLabelText(/Camera ease/);
+    fireEvent.change(input, { target: { value: '0.3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Scene' }));
+    await flush();
+    expect(apiMock.saveScene).toHaveBeenCalledWith('An Orbit', 'Freecam', '', [], 0.3);
   });
 });

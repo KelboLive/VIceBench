@@ -290,6 +290,43 @@ export function Dashboard(): ReactElement | null {
       {state.listener_error !== null && <div className="banner error">{state.listener_error}</div>}
       {state.playback_error !== null && <div className="banner error">{state.playback_error}</div>}
 
+      {/* ── Hero: the one thing a glance should land on first ──────────── */}
+      <div className="hero">
+        <div>
+          <div className="hero-eyebrow mono">
+            {sceneName ?? 'No scene selected'} · {runnerValue}
+          </div>
+          <div className="hero-num">
+            {latest === null ? '—' : latest.fps.toFixed(1)}
+            <small>fps{runStatus === null ? ' (latest)' : ' avg'}</small>
+          </div>
+          <div className="hero-sub">
+            <div>
+              1% low
+              <b>{low1pct.toFixed(1)}</b>
+            </div>
+            <div>
+              0.1% low
+              <b>{runStatus === null ? '—' : runStatus.low_0_1pct_fps.toFixed(1)}</b>
+            </div>
+            <div>
+              Frame time
+              <b>{latest === null ? '—' : `${latest.frame_ms.toFixed(1)} ms`}</b>
+            </div>
+            <div>
+              Hitches
+              <b>{hitches.length}</b>
+            </div>
+          </div>
+        </div>
+        {runStatus !== null && (
+          <span className="hero-live">
+            <span className="dot sm" />
+            running · {Math.round(runStatus.elapsed_s)}s / {Math.round(runStatus.target_s)}s
+          </span>
+        )}
+      </div>
+
       {/* ── Detection / runner metabar ─────────────────────────────────── */}
       <DetectionBar
         detected={detected}

@@ -199,7 +199,12 @@ describe('App shell', () => {
     expect(screen.getByText('Something went wrong')).toBeInTheDocument();
     // The tab content (main) is a separate boundary — still live.
     expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
-    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    // The rail (brand + tab nav) is its own boundary too, separate from the
+    // topbar/onboarding area that threw — the redesign splits chrome and
+    // navigation into independent regions, so a crash in one doesn't take
+    // the other down with it. The tabs stay usable even while the onboarding
+    // banner's fallback is showing.
+    expect(screen.queryAllByRole('tab')).toHaveLength(6);
     onboardingThrows.value = false;
     errorSpy.mockRestore();
   });

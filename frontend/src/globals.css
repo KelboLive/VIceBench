@@ -180,28 +180,54 @@ body::before {
     radial-gradient(900px 600px at 50% 115%, rgba(79, 232, 211, 0.05), transparent 60%);
 }
 
-/* ---------- glass top bar ---------- */
-.topbar {
+/* ---------- shell: left icon rail + slim top strip ----------
+   Replaces the old horizontal glass topbar. The rail is a fixed-width
+   sidebar (brand + nav); a slim strip above the content area carries the
+   runner picker + monitor/recording status, which used to live in the
+   topbar. #shell is the flex row the rail and the rest of the app sit in
+   (see App.tsx's new wrapper). */
+#shell {
   display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 18px;
-  position: sticky;
-  top: 0;
-  /* Above `main`'s scroll context (also z-index 1, and later in the DOM):
-     the topbar's dropdown popover must paint over the scrolling content, and
-     an equal z-index would defer to DOM order, putting main's cards on top. */
-  z-index: 2;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Everything that isn't the rail — the slim status strip, the onboarding
+   banner, the active tab's <main>, toasts — stacks in its own column next
+   to the rail, same as it used to stack directly in #root. */
+.content-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rail {
+  flex: none;
+  width: 184px;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 10px;
+  gap: 2px;
   background: rgba(16, 10, 24, 0.72);
   backdrop-filter: blur(16px) saturate(1.3);
   -webkit-backdrop-filter: blur(16px) saturate(1.3);
-  border-bottom: 1px solid var(--glass-border);
-  box-shadow: 0 1px 0 rgba(79, 232, 211, 0.05), 0 12px 32px rgba(0, 0, 0, 0.38);
+  border-right: 1px solid var(--glass-border);
+  position: relative;
+  z-index: 2;
+}
+
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px 18px;
 }
 
 .logo {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   flex: none;
   display: block;
   filter: drop-shadow(0 0 8px rgba(79, 232, 211, 0.3));
@@ -210,8 +236,8 @@ body::before {
 .brand {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: 18px;
-  letter-spacing: 0.5px;
+  font-size: 17px;
+  letter-spacing: 0.3px;
   white-space: nowrap;
 }
 
@@ -222,31 +248,37 @@ body::before {
   color: var(--accent);
 }
 
-/* Compact brand line for the shareable report cards (13px vs the 18px
-   header wordmark) — the exportable surface keeps the mark small. */
+/* Compact brand line for the shareable report cards (13px vs the 17px rail
+   wordmark) — the exportable surface keeps the mark small. */
 .brand.sm { font-size: 13px; }
 
-.tabs {
+.rail-nav {
   display: flex;
-  gap: 2px;
-  padding: 4px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 13.5px;
-  padding: 6px 14px;
-  border-radius: 9px;
+  font-size: 13px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 8px;
   cursor: pointer;
   white-space: nowrap;
+  text-align: left;
   color: var(--muted);
   border: none;
+  border-left: 2px solid transparent;
   background: transparent;
-  transition: color 0.18s, background 0.18s, box-shadow 0.18s;
+  transition: color 0.18s, background 0.18s, border-color 0.18s;
+}
+
+.tab svg {
+  flex: none;
 }
 
 .tab:hover {
@@ -255,9 +287,29 @@ body::before {
 }
 
 .tab.active {
-  color: #06251f;
-  background: var(--accent);
-  box-shadow: 0 0 14px rgba(79, 232, 211, 0.35);
+  color: var(--text);
+  background: rgba(79, 232, 211, 0.07);
+  border-left-color: var(--accent);
+}
+
+.tab.active i {
+  color: var(--accent);
+}
+
+/* The slim strip above the content area: runner picker + monitor/recording
+   status, carried over from the old topbar. */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 18px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: rgba(16, 10, 24, 0.72);
+  backdrop-filter: blur(16px) saturate(1.3);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  border-bottom: 1px solid var(--glass-border);
 }
 
 .status {
@@ -299,20 +351,123 @@ body::before {
 }
 
 /* ---------- glass cards ---------- */
+/* Quiet by default — a single soft drop shadow, not the old gradient +
+   heavy glow + inset highlight (that treatment made every card look like a
+   floating glass panel regardless of how important its content was; the
+   redesign spends weight deliberately instead — see `.hero` and
+   `.card-plain` below). */
 .card {
   position: relative;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 42%), var(--card);
+  background: var(--card);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius);
   padding: 14px;
   margin-bottom: 12px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* The shareable report cards (ReportCard, AbReportCard) — both exist to look
    like app screenshots pasted into Discord/forums, so they share one width
    instead of drifting apart (they used to be 420 vs 460). */
 .card.report-card { max-width: 440px; }
+
+/* Secondary/low-priority card: flat, dashed border, no shadow — visibly
+   quieter than `.card` for content that matters less than what's above it
+   (e.g. the detection metabar's info sitting under the dashboard hero). */
+.card-plain {
+  background: transparent;
+  border: 1px dashed var(--glass-border);
+  box-shadow: none;
+}
+
+/* The dashboard's hero band: the one thing a glance should land on first.
+   A flat card with a single accent edge on top instead of a glow or an
+   animated border — the accent is spent in exactly one place. */
+.hero {
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-top: 2px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.hero-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.hero-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 42px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: var(--text);
+}
+
+.hero-num small {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 600;
+  margin-left: 8px;
+}
+
+.hero-sub {
+  display: flex;
+  gap: 24px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.hero-sub div {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hero-sub b {
+  display: block;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  color: var(--text);
+  font-weight: 600;
+  margin-top: 3px;
+}
+
+.hero-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--good);
+  background: rgba(57, 217, 136, 0.08);
+  border: 1px solid rgba(57, 217, 136, 0.22);
+  border-radius: 999px;
+  padding: 6px 14px 6px 10px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+/* Card headers get a hairline separator from their body so the label reads
+   as a title, not a loose line floating above the rows. */
+.card h3,
+.hero h3 {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--glass-border);
+}
 
 /* The runs table's card: tight asymmetric padding (6/6/2) so the table's own
    cell padding dominates the frame. Was an inline `style` object — the class
@@ -1871,4 +2026,140 @@ input[type="number"] {
 
 @keyframes save-flash-in {
   from { opacity: 0; transform: translateY(2px); }
+}
+
+/* ───────────────────────────────────────────────────────────────────────
+   Scene-creation picker (create-picker.tsx) — 3 equally-weighted mode
+   cards replacing the old one-primary-button-plus-ghost-buttons layout.
+   Scoped under .sc-* so it can't collide with any other tab's classes;
+   reuses the existing --card/--bg/--tile/--border/--accent/--font-display
+   tokens rather than introducing new colors.
+   ─────────────────────────────────────────────────────────────────────── */
+.sc-wrap { display: flex; flex-direction: column; }
+
+.sc-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+
+.sc-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+
+.sc-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.sc-choice {
+  text-align: left;
+  cursor: pointer;
+  background: var(--bg);
+  border: 1px solid var(--glass-border);
+  border-left: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 14px 14px 12px;
+  font-family: var(--font-body);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sc-choice:hover { border-color: var(--accent); }
+
+.sc-choice.sel {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+}
+
+.sc-choice .sc-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tile);
+  color: var(--accent);
+}
+
+.sc-choice .sc-icon svg { width: 18px; height: 18px; }
+
+.sc-choice.sel .sc-icon { background: var(--accent); color: var(--bg); }
+
+.sc-choice h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sc-choice p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.sc-choice .sc-best {
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.sc-detail {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  border-top: 2px solid var(--accent);
+  background: var(--bg);
+}
+
+.sc-detail h5 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.sc-detail h5 svg { width: 15px; height: 15px; color: var(--accent); }
+
+.sc-detail .steps {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text);
+}
+
+.sc-detail .steps li + li { margin-top: 2px; }
+
+.sc-no-kerosene {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--tile);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  margin: 10px 0 0;
+  line-height: 1.5;
+}
+
+@media (max-width: 860px) {
+  .sc-choices { grid-template-columns: 1fr; }
 }

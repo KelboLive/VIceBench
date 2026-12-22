@@ -85,6 +85,13 @@ export const CONFIG: AppConfig = {
   // box.
   cam_waypoint_hotkey: 'Home',
   undo_cam_waypoint_hotkey: 'End',
+  // Mirrors `AppConfig::default()` — PageUp/PageDown/Delete round out the
+  // same low-conflict freecam-authoring cluster (Insert/Home/End, above).
+  cam_waypoint_leg_increase_hotkey: 'PageUp',
+  cam_waypoint_leg_decrease_hotkey: 'PageDown',
+  freecam_overlay_detail_hotkey: 'Delete',
+  // Mirrors `DEFAULT_FREECAM_EASE` in app_config.rs.
+  freecam_ease: 0.18,
   output_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\benchmark-runs',
   scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\scenes',
   reference_scenes_dir: 'C:\\Users\\Player\\Documents\\VIceBench\\reference-scenes',
@@ -105,6 +112,7 @@ export const CONFIG: AppConfig = {
       { id: 'Vram', visible: true },
       { id: 'Ram', visible: true },
       { id: 'Hitches', visible: true },
+      { id: 'Freecam', visible: true },
     ],
   },
   // The demo starts with the onboarding banner visible (so it's reachable and

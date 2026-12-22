@@ -13,6 +13,7 @@
  * scene-state fields that commit individually on blur/change) — so the card
  * gets one prop per group instead of a dozen flat ones.
  */
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { PendingSummary, SceneState } from '../../lib/api';
 import { fmtClock } from '../../lib/format';
@@ -32,6 +33,11 @@ interface SaveDrafts {
   onCheckpoint: (value: string) => void;
   requires: string;
   onRequires: (value: string) => void;
+  /** Per-scene camera ease override, as typed text (empty = "use the app
+   * default"). Only meaningful for a freecam flythrough — a drive-recorded
+   * scene has no camera easing to tune. */
+  easeOverride: string;
+  onEaseOverride: (value: string) => void;
 }
 
 /** The scene-state field drafts + their per-field commit / resolve callbacks. */
@@ -52,6 +58,80 @@ interface StateDrafts {
   onCommit: (patch: Partial<SceneState>) => void;
   onResolveVehicle: () => void;
   onResolveWeapon: () => void;
+}
+
+/**
+ * The last camera stop's own leg-duration field (seconds) — the "App list"
+ * half of the per-leg authored duration feature, the in-game nudge hotkeys
+ * being the other half (see the hotkey-line block below). Only the LAST stop
+ * has a settable duration here: `PendingSummary` only ever surfaces the last
+ * stop's leg, never a full per-row array (the same limit the backend's own
+ * wire types have — see `commands/scenes.rs`'s `last_leg_ms`), so every
+ * earlier row's duration genuinely isn't known to the frontend.
+ *
+ * Commit-on-blur/Enter, same pattern as `appsettings/rows.tsx`'s `NumberRow`:
+ * the raw text lives in local state so typing isn't clamped mid-keystroke,
+ * and an empty/invalid draft reverts to the last committed value instead of
+ * firing a command.
+ */
+function LastLegDurationField(props: {
+  legMs: number;
+  minMs: number;
+  maxMs: number;
+  busy: boolean;
+  onCommit: (legMs: number) => void;
+}): ReactElement {
+  const seconds = props.legMs / 1000;
+  const [draft, setDraft] = useState(() => seconds.toFixed(1));
+  const editing = useRef(false);
+
+  useEffect(() => {
+    if (!editing.current) setDraft(seconds.toFixed(1));
+    // Only re-sync from the committed value — recomputing `seconds` every
+    // render would re-run this on every keystroke of an unrelated field.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.legMs]);
+
+  const commit = () => {
+    editing.current = false;
+    const text = draft.trim();
+    if (text === '') {
+      setDraft(seconds.toFixed(1));
+      return;
+    }
+    const n = Number(text);
+    if (!Number.isFinite(n)) {
+      setDraft(seconds.toFixed(1));
+      return;
+    }
+    const clampedMs = Math.min(props.maxMs, Math.max(props.minMs, Math.round(n * 1000)));
+    setDraft((clampedMs / 1000).toFixed(1));
+    if (clampedMs !== props.legMs) props.onCommit(clampedMs);
+  };
+
+  return (
+    <span className="row" style={{ gap: 4, alignItems: 'center' }}>
+      <input
+        type="number"
+        value={draft}
+        min={props.minMs / 1000}
+        max={props.maxMs / 1000}
+        step={0.1}
+        disabled={props.busy}
+        aria-label="Travel time to reach this stop, in seconds"
+        style={{ width: 64 }}
+        onChange={e => {
+          editing.current = true;
+          setDraft(e.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={e => {
+          if (e.key === 'Enter') commit();
+        }}
+      />
+      <span className="meta-fine">s</span>
+    </span>
+  );
 }
 
 export function PendingCard(props: {
@@ -92,6 +172,18 @@ export function PendingCard(props: {
   onRemoveCamWaypoint: (index: number) => void;
   onMoveCamWaypointUp: (index: number) => void;
   onMoveCamWaypointDown: (index: number) => void;
+  /** The last stop's own leg duration, in ms — `null` until there's a second
+   * stop (the first stop has no travel time of its own). */
+  minLegMs: number;
+  maxLegMs: number;
+  onSetLastLegMs: (legMs: number) => void;
+  /** The two in-game nudge hotkeys for the last stop's leg — shown as a third
+   * hotkey line, same shape as camWaypointHotkeys/undoCamWaypointHotkeys above. */
+  legIncreaseHotkeys: string[];
+  legDecreaseHotkeys: string[];
+  /** The app-wide ease default, shown as the field's placeholder so leaving
+   * it blank reads honestly as "use this" rather than as an unset number. */
+  appDefaultEase: number;
 }): ReactElement {
   const { pending, busy, hasVicehook, hasKerosene, playing, sceneState } = props;
   const { saveDrafts: sd, stateDrafts: st } = props;
@@ -218,6 +310,34 @@ export function PendingCard(props: {
               <span>removes the last stop you added — no undo for the undo, so use it right away.</span>
             </div>
           )}
+          {(props.legIncreaseHotkeys.length > 0 || props.legDecreaseHotkeys.length > 0) &&
+            pending.cam_waypoint_count > 1 && (
+              <div className="hotkey-line m-0">
+                <span>Pacing</span>
+                {props.legIncreaseHotkeys.length > 0 && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    {props.legIncreaseHotkeys.map((k, i) => (
+                      <span key={`inc:${i}:${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        {i > 0 && <span>+</span>}
+                        <kbd>{k}</kbd>
+                      </span>
+                    ))}
+                  </span>
+                )}
+                <span>lengthens the last leg</span>
+                {props.legDecreaseHotkeys.length > 0 && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    {props.legDecreaseHotkeys.map((k, i) => (
+                      <span key={`dec:${i}:${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        {i > 0 && <span>+</span>}
+                        <kbd>{k}</kbd>
+                      </span>
+                    ))}
+                  </span>
+                )}
+                <span>shortens it — from anywhere, no need to switch back to this window.</span>
+              </div>
+            )}
         </div>
       )}
 
@@ -232,7 +352,16 @@ export function PendingCard(props: {
               <span className="muted" style={{ fontSize: 13 }}>
                 Stop {i + 1}
               </span>
-              <div className="row" style={{ gap: 4 }}>
+              <div className="row" style={{ gap: 8 }}>
+                {i > 0 && i === pending.cam_waypoint_count - 1 && (
+                  <LastLegDurationField
+                    legMs={pending.last_cam_waypoint_leg_ms ?? 3000}
+                    minMs={props.minLegMs}
+                    maxMs={props.maxLegMs}
+                    busy={busy}
+                    onCommit={props.onSetLastLegMs}
+                  />
+                )}
                 <button
                   type="button"
                   className="btn small ghost"
@@ -264,6 +393,26 @@ export function PendingCard(props: {
             </div>
           ))}
         </div>
+      )}
+
+      {props.isFreecam && (
+        <label
+          className="field mt-10"
+          title="How quickly the camera eases toward each waypoint on playback. Leave it blank to use the app-wide default (set in App settings); a value here applies to this scene alone."
+        >
+          Camera ease (optional, 0.02–0.6)
+          <input
+            type="number"
+            value={sd.easeOverride}
+            min={0.02}
+            max={0.6}
+            step={0.02}
+            placeholder={`e.g. ${props.appDefaultEase.toFixed(2)} — the app default`}
+            disabled={busy}
+            onChange={e => sd.onEaseOverride(e.target.value)}
+            style={{ maxWidth: 220 }}
+          />
+        </label>
       )}
 
       {/* Surfaced out of the collapsed "Advanced setup" group: capturing the

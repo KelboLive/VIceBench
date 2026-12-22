@@ -525,6 +525,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [applyState, pushToast]);
 
+  // Last-leg nudge hotkeys: mirror cam-waypoint-hotkey above. The backend
+  // emits one event per press (not a batched count), so a single
+  // adjust_last_cam_waypoint_leg call per event is correct. The command never
+  // rejects — it notifies (toast) instead of throwing when there's no pending
+  // freecam scene or only one stop — so this listener needs no error branch
+  // beyond the bridge itself. `legNudgeStepMs` reads the backend's own
+  // read-only constant off state instead of hardcoding a second copy of it.
+  const legNudgeStepMs = state?.leg_nudge_step_ms ?? 250;
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: UnlistenFn | null = null;
+    listen('cam-waypoint-leg-increase-hotkey', () => {
+      api
+        .adjustLastCamWaypointLeg(legNudgeStepMs)
+        .then(applyState)
+        .catch(err => {
+          console.error('ViceBench: cam-waypoint-leg-increase-hotkey failed', err);
+          pushToast('Could not lengthen the last leg.', 'Error');
+        });
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    }).catch(err => {
+      console.error('ViceBench: cam-waypoint-leg-increase-hotkey listen failed', err);
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applyState, pushToast, legNudgeStepMs]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: UnlistenFn | null = null;
+    listen('cam-waypoint-leg-decrease-hotkey', () => {
+      api
+        .adjustLastCamWaypointLeg(-legNudgeStepMs)
+        .then(applyState)
+        .catch(err => {
+          console.error('ViceBench: cam-waypoint-leg-decrease-hotkey failed', err);
+          pushToast('Could not shorten the last leg.', 'Error');
+        });
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    }).catch(err => {
+      console.error('ViceBench: cam-waypoint-leg-decrease-hotkey listen failed', err);
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applyState, pushToast, legNudgeStepMs]);
+
   const ready = state !== null;
   const detected = state !== null && state.settings.path !== null;
   const layerName =

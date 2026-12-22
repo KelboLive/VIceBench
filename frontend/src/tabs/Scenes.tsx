@@ -9,7 +9,9 @@
  * and the saved-scene row live in `./scenes/` so each one is a small
  * presentational component with explicit props:
  *
- * - `scenes/record-card.tsx`  — the "Record a new scene" card
+ * - `scenes/create-picker.tsx` — the "create a new scene" 3-mode picker
+ *                                 (drive / freecam / orbit) and the compact
+ *                                 recording-in-progress bar
  * - `scenes/pending-card.tsx` — the pending-scene editor card
  * - `scenes/scene-item.tsx`   — one saved-scene row
  * - `scenes/helpers.ts`       — the pure display helpers (re-exported below
@@ -28,7 +30,7 @@ import { Disclosure } from '../components/Disclosure';
 import { EmptyNote } from '../components/EmptyNote';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { PendingCard } from './scenes/pending-card';
-import { RecordCard } from './scenes/record-card';
+import { CreatePicker } from './scenes/create-picker';
 import { SceneItem } from './scenes/scene-item';
 
 export { densBars, vehicleKeyHex } from './scenes/helpers';
@@ -86,6 +88,9 @@ export function Scenes() {
   const [categoryDraft, setCategoryDraft] = useState('');
   const [checkpointDraft, setCheckpointDraft] = useState('');
   const [requiresDraft, setRequiresDraft] = useState('');
+  // Per-scene camera-ease override draft, as typed text — empty means "use
+  // the app-wide default" (saveScene's new 5th arg takes `null` for that).
+  const [easeOverrideDraft, setEaseOverrideDraft] = useState('');
 
   // Scene-state drafts. Seeded when a captured scene state first appears.
   const [weatherDraft, setWeatherDraft] = useState('');
@@ -133,6 +138,7 @@ export function Scenes() {
     setCategoryDraft(p.category);
     setCheckpointDraft(p.starting_checkpoint);
     setRequiresDraft(p.requires_mods.join(', '));
+    setEaseOverrideDraft('');
     // Keyed on presence only so in-progress edits survive later pending updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending === null]);
@@ -221,6 +227,14 @@ export function Scenes() {
     state.undo_cam_waypoint_hotkey_label === null
       ? []
       : state.undo_cam_waypoint_hotkey_label.split(' + ');
+  const legIncreaseHotkeys =
+    state.cam_waypoint_leg_increase_hotkey_label === null
+      ? []
+      : state.cam_waypoint_leg_increase_hotkey_label.split(' + ');
+  const legDecreaseHotkeys =
+    state.cam_waypoint_leg_decrease_hotkey_label === null
+      ? []
+      : state.cam_waypoint_leg_decrease_hotkey_label.split(' + ');
 
   /**
    * `api.updateSceneState` takes the WHOLE struct, so the manual fields merge
@@ -304,27 +318,28 @@ export function Scenes() {
         <div className="banner error">{state.playback_error}</div>
       )}
 
-      {/* ── Record a new scene ─────────────────────────────────────────── */}
-      <RecordCard
-        recording={recording}
-        hasKerosene={hasKerosene}
-        hasVicehook={hasVicehook}
-        overlayOn={state.plugin_overlay_on}
-        onToggleOverlay={on => void run(() => api.setPluginOverlay(on))}
-        showRecordRow={showRecordRow}
-        showTemplatePicker={showTemplatePicker}
-        templateValue={templateValue}
-        templateOptions={templateOptions}
-        onSelectTemplate={index => void run(() => api.selectTemplate(index))}
-        tpl={tpl}
-        pendingExists={pending !== null}
-        hotkeys={hotkeys}
-        onStartFreecam={() => void run(() => api.startFreecamScene())}
-        onGenerateOrbit={() => void run(() => api.generateFreecamOrbit(null, null, null))}
-        busy={busy}
-        onStart={() => void run(() => api.startRecording())}
-        onStop={() => void run(() => api.stopRecording())}
-      />
+      {/* ── Create a new scene ─────────────────────────────────────────── */}
+      {showRecordRow && (
+        <CreatePicker
+          recording={recording}
+          hasKerosene={hasKerosene}
+          hasVicehook={hasVicehook}
+          overlayOn={state.plugin_overlay_on}
+          onToggleOverlay={on => void run(() => api.setPluginOverlay(on))}
+          templateValue={templateValue}
+          templateOptions={templateOptions}
+          onSelectTemplate={index => void run(() => api.selectTemplate(index))}
+          tpl={showTemplatePicker ? tpl : null}
+          hotkeys={hotkeys}
+          camWaypointHotkeys={camWaypointHotkeys}
+          undoCamWaypointHotkeys={undoCamWaypointHotkeys}
+          busy={busy}
+          onStart={() => void run(() => api.startRecording())}
+          onStop={() => void run(() => api.stopRecording())}
+          onStartFreecam={() => void run(() => api.startFreecamScene())}
+          onGenerateOrbit={() => void run(() => api.generateFreecamOrbit(null, null, null))}
+        />
+      )}
 
       {/* ── Pending scene: recorded but not saved yet ──────────────────── */}
       {pending !== null && (
@@ -346,6 +361,8 @@ export function Scenes() {
             onCheckpoint: setCheckpointDraft,
             requires: requiresDraft,
             onRequires: setRequiresDraft,
+            easeOverride: easeOverrideDraft,
+            onEaseOverride: setEaseOverrideDraft,
           }}
           stateDrafts={{
             weather: weatherDraft,
@@ -369,7 +386,9 @@ export function Scenes() {
           onCaptureWeapon={() => void run(() => api.captureWeapon())}
           onCaptureVehicle={() => void run(() => api.captureVehicle())}
           onClearState={() => void run(() => api.clearSceneState())}
-          onSave={() =>
+          onSave={() => {
+            const easeText = easeOverrideDraft.trim();
+            const easeOverride = easeText === '' ? null : parseFloat(easeText);
             void run(() =>
               api.saveScene(
                 pendingName.trim(),
@@ -379,9 +398,10 @@ export function Scenes() {
                   .split(',')
                   .map(s => s.trim())
                   .filter(s => s !== ''),
+                easeOverride !== null && Number.isFinite(easeOverride) ? easeOverride : null,
               ),
-            )
-          }
+            );
+          }}
           onDiscard={() => {
             // Discarding destroys the only copy of the freshly recorded
             // capture (recovering means re-recording in-game) — the most
@@ -409,6 +429,14 @@ export function Scenes() {
           }
           onMoveCamWaypointUp={(index) => void run(() => api.moveCamWaypointUp(index))}
           onMoveCamWaypointDown={(index) => void run(() => api.moveCamWaypointDown(index))}
+          minLegMs={state.min_leg_ms}
+          maxLegMs={state.max_leg_ms}
+          onSetLastLegMs={(legMs) =>
+            void run(() => api.setCamWaypointLeg(pending.cam_waypoint_count - 1, legMs))
+          }
+          legIncreaseHotkeys={legIncreaseHotkeys}
+          legDecreaseHotkeys={legDecreaseHotkeys}
+          appDefaultEase={state.config.freecam_ease}
         />
       )}
 

@@ -555,6 +555,37 @@ export function HudCard(props: {
         placeholder="e.g. End"
         onInput={v => patch({ undo_cam_waypoint_hotkey: v })}
       />
+      <TextRow
+        label="Lengthen last leg hotkey"
+        about="While authoring a freecam flythrough, nudges the last stop's own travel time longer without switching focus — the in-game counterpart to the duration field in the pending scene's card. The press is swallowed — never recorded into a scene. Clear the box to disable it."
+        value={draft.cam_waypoint_leg_increase_hotkey ?? ''}
+        placeholder="e.g. PageUp"
+        onInput={v => patch({ cam_waypoint_leg_increase_hotkey: v })}
+      />
+      <TextRow
+        label="Shorten last leg hotkey"
+        about="The decrease counterpart to the hotkey above — nudges the last stop's own travel time shorter. The press is swallowed — never recorded into a scene. Clear the box to disable it."
+        value={draft.cam_waypoint_leg_decrease_hotkey ?? ''}
+        placeholder="e.g. PageDown"
+        onInput={v => patch({ cam_waypoint_leg_decrease_hotkey: v })}
+      />
+      <TextRow
+        label="Freecam overlay detail hotkey"
+        about="Expands or collapses the HUD overlay's Freecam tile between a compact one-line status and a fuller view (ease value, full hotkey legend). A display toggle only — it doesn't change anything about how the flythrough is authored. Clear the box to disable it."
+        value={draft.freecam_overlay_detail_hotkey ?? ''}
+        placeholder="e.g. Delete"
+        onInput={v => patch({ freecam_overlay_detail_hotkey: v })}
+      />
+      <NumberRow
+        label="Freecam ease"
+        about="How quickly the camera eases toward each waypoint: lower is smoother but laggier, higher is snappier and closer to stepping between stops. This is the app-wide default — a scene can set its own override when it's saved, which takes precedence over this."
+        value={draft.freecam_ease}
+        min={0.02}
+        max={0.6}
+        step={0.02}
+        suffix="×"
+        onInput={v => patch({ freecam_ease: v })}
+      />
     </div>
   );
 }

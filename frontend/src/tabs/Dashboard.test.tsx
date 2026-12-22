@@ -596,8 +596,11 @@ describe('Dashboard stats', () => {
     expect(screen.getByText('1 Severe')).toBeInTheDocument();
     expect(screen.getByText('worst 40.0 ms')).toBeInTheDocument();
     expect(screen.getByText('last 3 samples · ms')).toBeInTheDocument();
-    // 1% low over 3 samples averages the single lowest fps value (30).
-    expect(screen.getByText('30.0')).toBeInTheDocument();
+    // 1% low over 3 samples averages the single lowest fps value (30) — it
+    // now renders twice (the StatTiles grid and the dashboard hero's
+    // secondary-stats row both show it), so assert on the count rather than
+    // a single unique match.
+    expect(screen.getAllByText('30.0').length).toBeGreaterThanOrEqual(1);
   });
 
   it('shows the good pill and empty graph note with no hitches or samples', async () => {

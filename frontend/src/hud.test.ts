@@ -6,16 +6,41 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { GraphicsConfig, RunStatus, Snapshot } from './lib/api';
+import type { GraphicsConfig, PendingSummary, RunStatus, Snapshot } from './lib/api';
 import {
   DEFAULT_HUD,
   HUD_BASE_HEIGHT,
   HUD_BASE_WIDTH,
   frametimeBars,
+  freecamTileContent,
   graphicsPills,
   stutterThreshold,
   tileRender,
 } from './hud';
+import type { FreecamHotkeyLabels } from './hud';
+
+function pendingSummary(overrides: Partial<PendingSummary> = {}): PendingSummary {
+  return {
+    duration_s: 0,
+    event_count: 0,
+    category: 'Freecam',
+    requires_mods: [],
+    starting_checkpoint: '',
+    scene_state: null,
+    waypoint_count: 0,
+    cam_waypoint_count: 0,
+    last_cam_waypoint_leg_ms: null,
+    ...overrides,
+  };
+}
+
+const noHotkeys: FreecamHotkeyLabels = {
+  add: null,
+  undo: null,
+  legIncrease: null,
+  legDecrease: null,
+  detail: null,
+};
 
 function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -37,6 +62,8 @@ function runStatus(overrides: Partial<RunStatus> = {}): RunStatus {
     scene_name: 'Downtown Cruise',
     scene_starting_checkpoint: '',
     scene_requires_mods: [],
+    low_1pct_fps: 48.2,
+    low_0_1pct_fps: 39.6,
     elapsed_s: 12,
     target_s: 30,
     progress: 0.4,
@@ -54,7 +81,9 @@ describe('hand-mirrored HUD constants — backend parity guard', () => {
   // pins in the same review — an unreviewed change to the mirror fails here.
   it('HUD_BASE_WIDTH / HUD_BASE_HEIGHT match commands.rs', () => {
     expect(HUD_BASE_WIDTH).toBe(232);
-    expect(HUD_BASE_HEIGHT).toBe(312);
+    // Grew from 312 to fit the two new live percentile-low rows
+    // (Low1Pct/Low01Pct) in the default tile grid.
+    expect(HUD_BASE_HEIGHT).toBe(346);
   });
 
   it('DEFAULT_HUD matches HudConfig::default() in hud_config.rs', () => {
@@ -65,6 +94,8 @@ describe('hand-mirrored HUD constants — backend parity guard', () => {
       show_graphics: true,
       tiles: [
         { id: 'Fps', visible: true },
+        { id: 'Low1Pct', visible: true },
+        { id: 'Low01Pct', visible: true },
         { id: 'Frame', visible: true },
         { id: 'Cpu', visible: true },
         { id: 'Vram', visible: true },
@@ -78,11 +109,32 @@ describe('hand-mirrored HUD constants — backend parity guard', () => {
 describe('tileRender with no data (null latest/run)', () => {
   it('every tile falls back to zero', () => {
     expect(tileRender('Fps', null, null)).toEqual({ label: 'FPS', value: '0.0' });
+    expect(tileRender('Low1Pct', null, null)).toEqual({ label: '1% low', value: '0.0' });
+    expect(tileRender('Low01Pct', null, null)).toEqual({ label: '0.1% low', value: '0.0' });
     expect(tileRender('Frame', null, null)).toEqual({ label: 'Frame', value: '0.0 ms' });
     expect(tileRender('Cpu', null, null)).toEqual({ label: 'CPU', value: '0%' });
     expect(tileRender('Vram', null, null)).toEqual({ label: 'VRAM', value: '0 MB' });
     expect(tileRender('Ram', null, null)).toEqual({ label: 'RAM', value: '0 MB' });
     expect(tileRender('Hitches', null, null)).toEqual({ label: 'Hitches', value: '0', tone: 'good' });
+  });
+});
+
+describe('tileRender Low1Pct/Low01Pct — run-scoped, not snapshot-scoped', () => {
+  it('reads live off RunStatus, recomputed every tick, not off the end-of-run report', () => {
+    expect(tileRender('Low1Pct', null, runStatus({ low_1pct_fps: 48.2 }))).toEqual({
+      label: '1% low',
+      value: '48.2',
+    });
+    expect(tileRender('Low01Pct', null, runStatus({ low_0_1pct_fps: 39.6 }))).toEqual({
+      label: '0.1% low',
+      value: '39.6',
+    });
+  });
+
+  it('a populated snapshot has no bearing on these two — only run matters', () => {
+    expect(
+      tileRender('Low1Pct', snapshot({ fps: 999 }), runStatus({ low_1pct_fps: 48.2 })),
+    ).toEqual({ label: '1% low', value: '48.2' });
   });
 });
 
@@ -264,5 +316,68 @@ describe('graphicsPills — the HUD\'s two graphics pills', () => {
     const p = graphicsPills({ ...none, upscaler: 'nonsense', frame_generation: '9x' });
     expect(p.upscaler.name).toBe('No upscaling');
     expect(p.frameGen.multiplier).toBe('9x');
+  });
+});
+
+describe('freecamTileContent — the HUD\'s Freecam tile', () => {
+  it('renders nothing when there is no pending freecam flythrough', () => {
+    expect(freecamTileContent(null, 0.18, noHotkeys, false)).toEqual({ compact: null, expanded: null });
+    expect(freecamTileContent(pendingSummary({ cam_waypoint_count: 0 }), 0.18, noHotkeys, false)).toEqual({
+      compact: null,
+      expanded: null,
+    });
+  });
+
+  it('a single stop prompts for a second one, with no leg to show yet', () => {
+    const content = freecamTileContent(
+      pendingSummary({ cam_waypoint_count: 1, last_cam_waypoint_leg_ms: null }),
+      0.18,
+      noHotkeys,
+      false,
+    );
+    expect(content.compact).toBe('1 stop · add another to set pacing');
+    expect(content.expanded).toBeNull();
+  });
+
+  it('multiple stops show the count and the last leg, in seconds to one decimal', () => {
+    const content = freecamTileContent(
+      pendingSummary({ cam_waypoint_count: 3, last_cam_waypoint_leg_ms: 2500 }),
+      0.18,
+      noHotkeys,
+      false,
+    );
+    expect(content.compact).toBe('3 stops · last leg 2.5s');
+    expect(content.expanded).toBeNull();
+  });
+
+  it('stays compact-only until the detail hotkey expands it', () => {
+    const pending = pendingSummary({ cam_waypoint_count: 2, last_cam_waypoint_leg_ms: 3000 });
+    expect(freecamTileContent(pending, 0.18, noHotkeys, false).expanded).toBeNull();
+    const expanded = freecamTileContent(pending, 0.18, noHotkeys, true).expanded;
+    expect(expanded).not.toBeNull();
+  });
+
+  it('the expanded view leads with the app-default ease, labelled as such', () => {
+    const pending = pendingSummary({ cam_waypoint_count: 2, last_cam_waypoint_leg_ms: 3000 });
+    const expanded = freecamTileContent(pending, 0.25, noHotkeys, true).expanded;
+    expect(expanded?.[0]).toBe('Ease: 0.25 (app default)');
+  });
+
+  it('the expanded legend lists only the hotkeys that are actually set', () => {
+    const pending = pendingSummary({ cam_waypoint_count: 2, last_cam_waypoint_leg_ms: 3000 });
+    const labels: FreecamHotkeyLabels = {
+      add: 'Home',
+      undo: null,
+      legIncrease: 'PageUp',
+      legDecrease: null,
+      detail: 'Delete',
+    };
+    const expanded = freecamTileContent(pending, 0.18, labels, true).expanded ?? [];
+    expect(expanded.some(l => l.includes('Home'))).toBe(true);
+    expect(expanded.some(l => l.includes('PageUp'))).toBe(true);
+    expect(expanded.some(l => l.includes('Delete'))).toBe(true);
+    // undo and legDecrease are unset (null) — nothing in the legend names them.
+    expect(expanded.some(l => l.toLowerCase().includes('undo'))).toBe(false);
+    expect(expanded.some(l => l.includes('shorter'))).toBe(false);
   });
 });
