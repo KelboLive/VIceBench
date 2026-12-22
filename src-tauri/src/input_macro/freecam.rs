@@ -52,6 +52,12 @@ pub struct FlyOptions {
     /// same spirit as [`super::drive::DriveOptions::max_duration`] guarding
     /// the whole drive rather than one tick.
     pub max_leg: Duration,
+    /// How much of the remaining distance the native plugin's camera closes
+    /// per rendered frame for this one flythrough — forwarded verbatim to
+    /// `vicehook_plugin::freecam_start`'s own `ease` field. `None` leaves
+    /// the plugin's built-in default in place, which is what every
+    /// flythrough did before this setting existed.
+    pub ease: Option<f32>,
 }
 
 impl Default for FlyOptions {
@@ -63,6 +69,7 @@ impl Default for FlyOptions {
             max_consecutive_failures: 5,
             min_leg: Duration::from_millis(500),
             max_leg: Duration::from_secs(30),
+            ease: None,
         }
     }
 }
@@ -251,6 +258,7 @@ mod tests {
             z: 0.0,
             pitch: 0.0,
             yaw: 0.0,
+            leg_ms_override: None,
         }
     }
 

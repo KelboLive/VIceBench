@@ -260,8 +260,14 @@ fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
 /// `g_freecamHandle` for why that's true). `start` is the camera's first
 /// pose; `None` tells the plugin to start from wherever the player currently
 /// is, which is the common case — a freecam recording usually starts "right
-/// here", not at an authored coordinate.
-pub fn freecam_start(plugin_dir: &Path, start: Option<CamPose>) -> Result<()> {
+/// here", not at an authored coordinate. `ease` sets how much of the
+/// remaining distance the camera closes per frame for this one flythrough
+/// (see the plugin's `easeTowards`); `None` resets it to the plugin's own
+/// built-in default, so a start with no ease behaves exactly as every
+/// flythrough always has. Authoring (no scripted movement happens until
+/// `freecam_set` is actually called) always passes `None` here — ease only
+/// matters once the camera is actually being driven between waypoints.
+pub fn freecam_start(plugin_dir: &Path, start: Option<CamPose>, ease: Option<f32>) -> Result<()> {
     let mut command = json!({"action": "freecam_start"});
     if let Some(pose) = start {
         command["x"] = json!(pose.x);
@@ -269,6 +275,9 @@ pub fn freecam_start(plugin_dir: &Path, start: Option<CamPose>) -> Result<()> {
         command["z"] = json!(pose.z);
         command["pitch"] = json!(pose.pitch);
         command["yaw"] = json!(pose.yaw);
+    }
+    if let Some(ease) = ease {
+        command["ease"] = json!(ease);
     }
     send_command(plugin_dir, &command, DEFAULT_TIMEOUT)?;
     Ok(())
@@ -734,9 +743,10 @@ mod tests {
                 pitch: -10.0,
                 yaw: 90.0,
             }),
+            Some(0.3),
         )
         .unwrap();
-        freecam_start(dir.path(), None).unwrap();
+        freecam_start(dir.path(), None, None).unwrap();
         let recorded = plugin.join().unwrap();
         assert_eq!(recorded.len(), 2);
         let with_pose: Value = serde_json::from_str(&recorded[0]).unwrap();
@@ -746,6 +756,7 @@ mod tests {
         );
         assert_eq!(with_pose.get("x").and_then(Value::as_f64), Some(1.0));
         assert_eq!(with_pose.get("yaw").and_then(Value::as_f64), Some(90.0));
+        assert_eq!(with_pose.get("ease").and_then(Value::as_f64), Some(0.3));
         let without_pose: Value = serde_json::from_str(&recorded[1]).unwrap();
         assert_eq!(
             without_pose.get("action").and_then(Value::as_str),
@@ -753,6 +764,7 @@ mod tests {
         );
         assert!(without_pose.get("x").is_none());
         assert!(without_pose.get("pitch").is_none());
+        assert!(without_pose.get("ease").is_none());
     }
 
     #[test]

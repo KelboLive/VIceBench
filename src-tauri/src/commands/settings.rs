@@ -534,6 +534,21 @@ pub fn save_app_config(
             {
                 hotkey_warnings.push(msg);
             }
+            if let Some(msg) = guard.input.set_cam_waypoint_leg_increase_hotkey(
+                guard.config.cam_waypoint_leg_increase_hotkey.as_deref(),
+            ) {
+                hotkey_warnings.push(msg);
+            }
+            if let Some(msg) = guard.input.set_cam_waypoint_leg_decrease_hotkey(
+                guard.config.cam_waypoint_leg_decrease_hotkey.as_deref(),
+            ) {
+                hotkey_warnings.push(msg);
+            }
+            if let Some(msg) = guard.input.set_freecam_overlay_detail_hotkey(
+                guard.config.freecam_overlay_detail_hotkey.as_deref(),
+            ) {
+                hotkey_warnings.push(msg);
+            }
             guard.input.set_mid_idle_trim_ms(
                 (guard.config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64,
             );

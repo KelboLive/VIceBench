@@ -41,11 +41,15 @@ later via ViceHook's own `giveWeapon` helper, not a raw native call.
 
 `freecam_start` detaches the rendered camera into a scripted one, with no
 fields needed (it starts from wherever the player currently is) or an
-explicit `x`/`y`/`z`/`pitch`/`yaw` start pose for an authored flythrough.
+explicit `x`/`y`/`z`/`pitch`/`yaw` start pose for an authored flythrough, plus
+an optional `ease` (0.02-0.6, default 0.18 when omitted) setting how much of
+the remaining distance the camera eases per frame for this one flythrough —
+vicebench's own global or per-scene setting, not something to tune here.
 `freecam_set` moves it — degrees for `pitch`/`yaw`, no roll (freecam never
-tilts the horizon). Sent at any cadence; the plugin eases toward each new
-target every rendered frame on its own, so sparse setpoints (vicebench's
-command polling is ~4/second) still look smooth. None of this pauses the
+tilts the horizon), heading always taking the short way around the 0/360
+seam. Sent at any cadence; the plugin eases toward each new target every
+rendered frame on its own, so sparse setpoints (vicebench's command polling
+is ~4/second) still look smooth. None of this pauses the
 world — every other ped, vehicle, and the AI driving them keeps simulating
 exactly as in normal play; only the player's own ped is frozen, hidden, and
 made non-collidable for the duration. There's no native in this SDK to

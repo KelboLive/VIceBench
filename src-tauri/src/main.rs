@@ -54,6 +54,8 @@ fn main() {
             commands::undo_cam_waypoint,
             commands::move_cam_waypoint_up,
             commands::move_cam_waypoint_down,
+            commands::set_cam_waypoint_leg,
+            commands::adjust_last_cam_waypoint_leg,
             commands::generate_route_scene,
             commands::generate_freecam_orbit,
             commands::preview_pending,

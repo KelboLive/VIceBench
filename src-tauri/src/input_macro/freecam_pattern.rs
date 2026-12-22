@@ -74,6 +74,7 @@ pub fn generate_orbit(
                 z,
                 pitch: 0.0,
                 yaw,
+                leg_ms_override: None,
             }
         })
         .collect()

@@ -686,6 +686,21 @@ impl App {
         {
             startup_warnings.push(msg);
         }
+        if let Some(msg) = input.set_cam_waypoint_leg_increase_hotkey(
+            config.cam_waypoint_leg_increase_hotkey.as_deref(),
+        ) {
+            startup_warnings.push(msg);
+        }
+        if let Some(msg) = input.set_cam_waypoint_leg_decrease_hotkey(
+            config.cam_waypoint_leg_decrease_hotkey.as_deref(),
+        ) {
+            startup_warnings.push(msg);
+        }
+        if let Some(msg) = input
+            .set_freecam_overlay_detail_hotkey(config.freecam_overlay_detail_hotkey.as_deref())
+        {
+            startup_warnings.push(msg);
+        }
         input.set_mid_idle_trim_ms((config.mid_recording_idle_trim_s.max(0.0) * 1000.0) as u64);
         // Scout-mode waypoint sampling polls this plugin dir during recordings;
         // `None` (plugin not installed) just means recordings carry no waypoints.

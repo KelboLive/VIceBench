@@ -16,6 +16,18 @@ use crate::{
     runner::LayerId,
 };
 
+/// Bounds on [`AppConfig::freecam_ease`] and [`crate::input_macro::Macro::cam_ease_override`] —
+/// the native plugin clamps to the same range independently (see
+/// `vicehook-plugin/vice_bench_natives.cpp`'s `kFreecamEaseMin`/`Max`), so
+/// this is belt-and-suspenders, not the only place it's enforced. Below the
+/// min the camera would barely move frame to frame; above the max it starts
+/// visibly stepping between waypoints rather than easing.
+pub const FREECAM_EASE_MIN: f32 = 0.02;
+pub const FREECAM_EASE_MAX: f32 = 0.6;
+/// Matches the native plugin's own original hardcoded constant, so a config
+/// saved before this setting existed behaves identically.
+pub const DEFAULT_FREECAM_EASE: f32 = 0.18;
+
 /// Everything persisted between launches, stored as plain JSON next to
 /// the executable (`vicebench-config.json`) — portable, like the layers
 /// themselves, with nothing written to the registry or `%APPDATA%`.
@@ -131,6 +143,37 @@ pub struct AppConfig {
     /// `cam_waypoint_hotkey`: "End" pairs with "Home" in the same
     /// low-conflict cluster.
     pub undo_cam_waypoint_hotkey: Option<String>,
+    /// Global key that lengthens the most recently added stop's leg
+    /// duration by [`crate::commands::scenes::LEG_NUDGE_STEP_MS`] — fine
+    /// pacing control without alt-tabbing back to the app. `None` to
+    /// disable; same key-name rules as [`Self::recording_hotkey`]. On by
+    /// default: "PageUp" sits right below "End" on a standard keyboard,
+    /// extending the same low-conflict Insert/Home/End cluster rather than
+    /// starting a new one, and "Up" reads naturally as "more time."
+    pub cam_waypoint_leg_increase_hotkey: Option<String>,
+    /// The mirror of [`Self::cam_waypoint_leg_increase_hotkey`] — shortens
+    /// the last stop's leg duration by the same step. "PageDown" pairs with
+    /// "PageUp" the same way "End" pairs with "Home".
+    pub cam_waypoint_leg_decrease_hotkey: Option<String>,
+    /// Global key that expands the HUD overlay's compact Freecam tile into
+    /// its detailed view (ease value, full hotkey legend) — a display-only
+    /// toggle handled entirely by the HUD window itself, not a command.
+    /// `None` to disable; same key-name rules as [`Self::recording_hotkey`].
+    /// On by default: "Delete" is the one key left in the
+    /// Insert/Home/End/PageUp/PageDown block, keeping the whole freecam
+    /// hotkey set in one easy-to-remember physical cluster.
+    pub freecam_overlay_detail_hotkey: Option<String>,
+    /// The ease amount the native plugin's freecam camera uses by default —
+    /// how much of the remaining distance it closes per rendered frame (see
+    /// `vicehook-plugin/vice_bench_natives.cpp`'s `easeTowards`). Lower is
+    /// smoother but laggier, higher is snappier but closer to visibly
+    /// stepping between waypoints. A saved scene's own
+    /// [`crate::input_macro::Macro::cam_ease_override`] takes precedence
+    /// over this when set. Clamped to
+    /// [`FREECAM_EASE_MIN`]..=[`FREECAM_EASE_MAX`] by [`Self::sanitize`];
+    /// `0.18` matches the native plugin's own original hardcoded constant,
+    /// so a config saved before this setting existed behaves identically.
+    pub freecam_ease: f32,
     pub output_dir: PathBuf,
     pub scenes_dir: PathBuf,
     /// Where bundled reference scenes (see `reference-scenes/README.md`
@@ -198,6 +241,13 @@ impl Default for AppConfig {
             // stop, undo a stop) lives in one easy-to-remember spot.
             cam_waypoint_hotkey: Some("Home".to_string()),
             undo_cam_waypoint_hotkey: Some("End".to_string()),
+            // PageUp/PageDown/Delete: the rest of the same physical block
+            // Insert/Home/End already live in, keeping the whole freecam
+            // hotkey set in one easy-to-remember cluster.
+            cam_waypoint_leg_increase_hotkey: Some("PageUp".to_string()),
+            cam_waypoint_leg_decrease_hotkey: Some("PageDown".to_string()),
+            freecam_overlay_detail_hotkey: Some("Delete".to_string()),
+            freecam_ease: DEFAULT_FREECAM_EASE,
             output_dir: PathBuf::from("benchmark-runs"),
             scenes_dir: PathBuf::from("scenes"),
             reference_scenes_dir: PathBuf::from("reference-scenes"),
@@ -546,6 +596,13 @@ impl AppConfig {
                 self.hud.tiles.push(HudTile { id, visible: true });
             }
         }
+        // Same NaN/inf-falls-back-to-default, then-clamp discipline as the
+        // HUD appearance values above.
+        self.freecam_ease = if self.freecam_ease.is_finite() {
+            self.freecam_ease.clamp(FREECAM_EASE_MIN, FREECAM_EASE_MAX)
+        } else {
+            DEFAULT_FREECAM_EASE
+        };
     }
 
     /// Benchmark target as a `Duration` — guaranteed non-panicking even if the
