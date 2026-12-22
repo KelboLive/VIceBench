@@ -16,6 +16,7 @@ import type {
   HudCorner,
   HudTileId,
   KeroseneStatus,
+  PresentMonStatus,
 } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Pill } from '../../components/Pill';
@@ -36,22 +37,30 @@ export function PluginsCard(props: {
   pluginStatusFailed: boolean;
   keroseneStatus: KeroseneStatus | null;
   keroseneStatusFailed: boolean;
+  presentMonStatus: PresentMonStatus | null;
+  presentMonStatusFailed: boolean;
   installing: 'natives' | 'control' | 'all' | null;
   installingKerosene: boolean;
+  installingPresentMon: boolean;
   busy: boolean;
   onInstallPlugin: (plugin: 'natives' | 'control') => void;
   onInstallAll: () => void;
   onInstallKerosene: () => void;
+  onInstallPresentMon: () => void;
   onRetryPluginStatus: () => void;
   onRetryKeroseneStatus: () => void;
+  onRetryPresentMonStatus: () => void;
 }): ReactElement {
   const {
     pluginStatus,
     pluginStatusFailed,
     keroseneStatus,
     keroseneStatusFailed,
+    presentMonStatus,
+    presentMonStatusFailed,
     installing,
     installingKerosene,
+    installingPresentMon,
     busy,
   } = props;
   return (
@@ -222,6 +231,59 @@ export function PluginsCard(props: {
               style={{ display: 'block', marginTop: 6 }}
               disabled={busy}
               onClick={props.onRetryKeroseneStatus}
+            >
+              Retry
+            </button>
+          )}
+        </span>
+      </div>
+
+      <div className="kv as-row" data-focus-row={FOCUS_PLUGIN_ROWS.presentmon}>
+        <span className="key">PresentMon</span>
+        <span className="val">
+          <span className="row">
+            {presentMonStatus === null ? (
+              presentMonStatusFailed ? (
+                <Pill tone="bad">Check Failed</Pill>
+              ) : (
+                <Pill>Checking…</Pill>
+              )
+            ) : presentMonStatus.installed ? (
+              <Pill tone="good" className="status-chip">
+                <CheckIcon />
+                Installed
+              </Pill>
+            ) : (
+              <Pill tone="warn">Not Installed</Pill>
+            )}
+            {!presentMonStatus?.installed && (
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy || installing !== null || installingPresentMon}
+                onClick={props.onInstallPresentMon}
+              >
+                {installingPresentMon ? 'Installing…' : 'Download & Install'}
+              </button>
+            )}
+          </span>
+        </span>
+        <span className="about">
+          High-resolution per-present frame timing. VIceBench downloads Intel's
+          pinned PresentMon release, verifies its SHA-256, and installs it beside
+          itself — no browsing, no manual copying.
+          {presentMonStatus?.exe_path ? (
+            <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
+              {presentMonStatus.exe_path}
+            </span>
+          ) : null}
+          {presentMonStatusFailed && (
+            <button
+              type="button"
+              className="btn small"
+              style={{ display: 'block', marginTop: 6 }}
+              disabled={busy}
+              onClick={props.onRetryPresentMonStatus}
             >
               Retry
             </button>

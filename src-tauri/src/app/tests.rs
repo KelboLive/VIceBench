@@ -1218,6 +1218,7 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
             hitch_count: 2,
             hitch_total_extra_ms: 30.0,
             worst_hitch_ms: 15.0,
+            gpu: crate::run_record::GpuStatsSummary::default(),
         },
         contaminated: false,
         background_stats: None,
@@ -1628,7 +1629,10 @@ fn cancel_suite_clears_the_custom_marker() {
     app.cancel_suite();
 
     assert!(!app.suite_active);
-    assert!(!app.suite_is_custom, "the custom marker is cleared on cancel");
+    assert!(
+        !app.suite_is_custom,
+        "the custom marker is cleared on cancel"
+    );
     assert!(app.suite_queue.is_empty());
 }
 
@@ -1706,10 +1710,7 @@ fn queue_custom_suite_builds_the_queue_in_order_with_repetitions() {
     app.scenes[0].1.starting_checkpoint = "A bookmark".to_string();
     app.scenes[1].1.starting_checkpoint = "B bookmark".to_string();
 
-    app.queue_custom_suite(vec![
-        ("Scene A".to_string(), 2),
-        ("Scene B".to_string(), 1),
-    ]);
+    app.queue_custom_suite(vec![("Scene A".to_string(), 2), ("Scene B".to_string(), 1)]);
 
     assert!(app.suite_active);
     assert!(app.suite_is_custom);
@@ -1755,6 +1756,7 @@ fn wire_snapshot(t_ms: u64) -> crate::metrics::Snapshot {
         ram_system_used_mb: 16384.25,
         vram_used_mb: 4096.5,
         vram_valid: true,
+        gpu: crate::gpu_telemetry::GpuTelemetry::default(),
     }
 }
 
@@ -1992,6 +1994,7 @@ fn wire_run_record(ab_tagged: bool) -> crate::run_record::RunRecord {
             hitch_count: 3,
             hitch_total_extra_ms: 45.5,
             worst_hitch_ms: 87.25,
+            gpu: crate::run_record::GpuStatsSummary::default(),
         },
         contaminated: false,
         background_stats: None,

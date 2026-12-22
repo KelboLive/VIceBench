@@ -114,3 +114,14 @@ export function CloseIcon(): ReactElement {
     </svg>
   );
 }
+
+/** Downward arrow into a tray: the raw-data export actions (CSV/JSON). */
+export function DownloadIcon(): ReactElement {
+  return (
+    <svg {...common}>
+      <path d="M12 4v11" />
+      <path d="M7.5 11.5 12 16l4.5-4.5" />
+      <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
+    </svg>
+  );
+}

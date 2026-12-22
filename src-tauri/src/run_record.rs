@@ -2,7 +2,9 @@
 //! folder (`<output dir>/<timestamp>-<slug>/`) as:
 //!
 //! - `run.json`      — summary stats, settings snapshot, hardware, scene.
-//! - `samples.csv`   — every [`crate::metrics::Snapshot`] taken, in order.
+//! - `samples.csv`   — every [`crate::metrics::Snapshot`] taken, in order
+//!   (flattened through [`crate::metrics::SnapshotRow`], which spreads the
+//!   nested `gpu` telemetry into `gpu_*` columns).
 //! - `hitches.csv`   — every detected [`crate::metrics::Hitch`].
 //!
 //! `run.json` alone is enough to list and compare runs in History; the
@@ -21,8 +23,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     background_load::BackgroundStats,
     build_identity::BuildIdentity,
+    gpu_telemetry::GpuTelemetry,
     hardware::HardwareInfo,
-    metrics::{FrameSourceKind, Hitch, Snapshot},
+    metrics::{FrameSourceKind, Hitch, Snapshot, SnapshotRow},
     store_util::{list_json, write_atomic},
 };
 
@@ -139,12 +142,84 @@ pub struct Stats {
     pub hitch_count: usize,
     pub hitch_total_extra_ms: f64,
     pub worst_hitch_ms: f64,
+    /// NVIDIA-only GPU telemetry beyond VRAM (utilization/power/clocks/temp),
+    /// averaged and peaked across the run — see [`GpuStatsSummary`] and
+    /// [`crate::gpu_telemetry`]. `#[serde(default)]` so older `run.json`
+    /// files (saved before this field existed) still load, with every
+    /// figure reported unavailable rather than a misleading 0.0.
+    #[serde(default)]
+    pub gpu: GpuStatsSummary,
 }
 
 /// Old `run.json` files predate `vram_available`; they were written when
 /// VRAM monitoring was assumed healthy, so they deserialize as available.
 fn vram_available_default() -> bool {
     true
+}
+
+/// Avg + peak NVIDIA GPU telemetry across a run — the same avg/peak
+/// treatment [`Stats`] already gives CPU and VRAM. Each field is `None`
+/// independently when that metric never had a real reading this run (no
+/// NVIDIA GPU, no NVML, every poll for that metric failed), mirroring
+/// [`crate::gpu_telemetry::GpuTelemetry`]'s per-field degrade — there's no
+/// single "gpu_available" flag because one metric (say, power) can be
+/// unsupported on a card while the others read fine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GpuStatsSummary {
+    pub avg_util_percent: Option<f64>,
+    pub peak_util_percent: Option<f64>,
+    pub avg_power_watts: Option<f64>,
+    pub peak_power_watts: Option<f64>,
+    pub avg_core_clock_mhz: Option<f64>,
+    pub peak_core_clock_mhz: Option<f64>,
+    pub avg_mem_clock_mhz: Option<f64>,
+    pub peak_mem_clock_mhz: Option<f64>,
+    pub avg_temp_c: Option<f64>,
+    pub peak_temp_c: Option<f64>,
+}
+
+/// Averages the `Some` readings of one [`GpuTelemetry`] field across
+/// `samples`, or `None` if none of them ever had a reading for it. Each
+/// metric is reduced independently (see [`GpuStatsSummary`]'s doc comment),
+/// so one metric being unsupported on a card doesn't blank out the others.
+fn avg_gpu_metric(samples: &[Snapshot], f: impl Fn(&GpuTelemetry) -> Option<f32>) -> Option<f64> {
+    let readings: Vec<f64> = samples
+        .iter()
+        .filter_map(|s| f(&s.gpu))
+        .map(f64::from)
+        .collect();
+    if readings.is_empty() {
+        None
+    } else {
+        Some(readings.iter().sum::<f64>() / readings.len() as f64)
+    }
+}
+
+/// Peaks the `Some` readings of one [`GpuTelemetry`] field across `samples`,
+/// or `None` if none of them ever had a reading for it. See [`avg_gpu_metric`].
+fn peak_gpu_metric(samples: &[Snapshot], f: impl Fn(&GpuTelemetry) -> Option<f32>) -> Option<f64> {
+    samples
+        .iter()
+        .filter_map(|s| f(&s.gpu))
+        .map(f64::from)
+        .fold(None, |acc, v| Some(acc.map_or(v, |a: f64| a.max(v))))
+}
+
+impl GpuStatsSummary {
+    fn compute(samples: &[Snapshot]) -> Self {
+        Self {
+            avg_util_percent: avg_gpu_metric(samples, |g| g.util_percent),
+            peak_util_percent: peak_gpu_metric(samples, |g| g.util_percent),
+            avg_power_watts: avg_gpu_metric(samples, |g| g.power_watts),
+            peak_power_watts: peak_gpu_metric(samples, |g| g.power_watts),
+            avg_core_clock_mhz: avg_gpu_metric(samples, |g| g.core_clock_mhz.map(|v| v as f32)),
+            peak_core_clock_mhz: peak_gpu_metric(samples, |g| g.core_clock_mhz.map(|v| v as f32)),
+            avg_mem_clock_mhz: avg_gpu_metric(samples, |g| g.mem_clock_mhz.map(|v| v as f32)),
+            peak_mem_clock_mhz: peak_gpu_metric(samples, |g| g.mem_clock_mhz.map(|v| v as f32)),
+            avg_temp_c: avg_gpu_metric(samples, |g| g.temp_c),
+            peak_temp_c: peak_gpu_metric(samples, |g| g.temp_c),
+        }
+    }
 }
 
 /// How many equal-duration segments a run's samples are split into for the
@@ -271,6 +346,7 @@ impl Stats {
                 hitch_count: 0,
                 hitch_total_extra_ms: 0.0,
                 worst_hitch_ms: 0.0,
+                gpu: GpuStatsSummary::default(),
             };
         }
         let n = samples.len();
@@ -331,6 +407,7 @@ impl Stats {
             hitch_count: hitches.len(),
             hitch_total_extra_ms: hitches.iter().map(|h| h.over_baseline_ms).sum(),
             worst_hitch_ms: hitches.iter().map(|h| h.frame_ms).fold(0.0, f64::max),
+            gpu: GpuStatsSummary::compute(samples),
         }
     }
 }
@@ -452,10 +529,13 @@ pub struct RunRecord {
     pub target_exe: String,
     pub build: BuildIdentity,
     pub hardware: HardwareInfo,
-    /// Free-text, e.g. "GeForce 581.29" — not auto-detected (reliable,
-    /// vendor-neutral driver version probing needs more than this tool
-    /// wants to depend on), but valuable enough for community hardware
-    /// comparisons that it's worth asking for.
+    /// E.g. "GeForce 581.29" — auto-detected at run finish from
+    /// [`crate::app::App::driver_label`] (itself a best-effort
+    /// [`crate::wmi::driver_version_label`] lookup against the DXGI-probed
+    /// GPU, refreshed whenever hardware is re-probed), with a manual
+    /// override via [`crate::commands::set_driver_label`] always winning
+    /// (see [`crate::app::App::driver_label_is_manual`]). `None` only when
+    /// the label is empty (WMI unavailable/restricted, or cleared by hand).
     pub driver_version: Option<String>,
     /// The settings.ini overrides in effect for this run (what the editor
     /// shows, not the whole file's contents).
@@ -572,7 +652,11 @@ impl RunStore {
         let dir = self.run_dir(&record.id)?;
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
 
-        write_atomic(&dir.join("samples.csv"), &csv_bytes(samples)?)?;
+        // Samples go through the flattened CSV row (the nested `gpu`
+        // telemetry can't be serialized inside a struct by the csv writer) —
+        // see [`crate::metrics::SnapshotRow`].
+        let rows: Vec<SnapshotRow> = samples.iter().map(Into::into).collect();
+        write_atomic(&dir.join("samples.csv"), &csv_bytes(&rows)?)?;
         write_atomic(&dir.join("hitches.csv"), &csv_bytes(hitches)?)?;
 
         write_atomic(
@@ -607,10 +691,11 @@ impl RunStore {
         let path = self.run_dir(id)?.join("samples.csv");
         let mut reader =
             csv::Reader::from_path(&path).with_context(|| format!("reading {}", path.display()))?;
-        reader
+        let rows: Vec<SnapshotRow> = reader
             .deserialize()
             .collect::<Result<Vec<_>, _>>()
-            .context("parsing samples.csv")
+            .context("parsing samples.csv")?;
+        Ok(rows.into_iter().map(Snapshot::from).collect())
     }
 
     pub fn load_hitches(&self, id: &str) -> Result<Vec<Hitch>> {
@@ -759,6 +844,19 @@ impl RunStore {
                 "hitch_count",
                 "hitch_total_extra_ms",
                 "worst_hitch_ms",
+                // The NVIDIA GPU avg/peak stats `Stats.gpu` carries — every
+                // stat means every stat, so a metric that never had a real
+                // reading this run writes an empty cell (never 0).
+                "gpu_avg_util_percent",
+                "gpu_peak_util_percent",
+                "gpu_avg_power_watts",
+                "gpu_peak_power_watts",
+                "gpu_avg_core_clock_mhz",
+                "gpu_peak_core_clock_mhz",
+                "gpu_avg_mem_clock_mhz",
+                "gpu_peak_mem_clock_mhz",
+                "gpu_avg_temp_c",
+                "gpu_peak_temp_c",
             ])?;
             for r in history {
                 writer.write_record([
@@ -828,6 +926,46 @@ impl RunStore {
                     r.stats.hitch_count.to_string(),
                     format!("{:.1}", r.stats.hitch_total_extra_ms),
                     format!("{:.1}", r.stats.worst_hitch_ms),
+                    r.stats
+                        .gpu
+                        .avg_util_percent
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .peak_util_percent
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .avg_power_watts
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .peak_power_watts
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .avg_core_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .peak_core_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .avg_mem_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .peak_mem_clock_mhz
+                        .map_or_else(String::new, |v| format!("{:.0}", v)),
+                    r.stats
+                        .gpu
+                        .avg_temp_c
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
+                    r.stats
+                        .gpu
+                        .peak_temp_c
+                        .map_or_else(String::new, |v| format!("{:.1}", v)),
                 ])?;
             }
             writer.flush()?;
@@ -977,9 +1115,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        EffectiveSettings, LowPctPoint, NO_DEFAULT_TEXT, RegistryKind, RegistrySource, RunRecord,
-        RunStore, SEGMENT_COUNT, Stats, build_run_id, compute_segments, low_pct_over_time,
-        make_run_id, run_id_slug, scene_identities_match, validate_run_id,
+        EffectiveSettings, GpuStatsSummary, LowPctPoint, NO_DEFAULT_TEXT, RegistryKind,
+        RegistrySource, RunRecord, RunStore, SEGMENT_COUNT, Stats, build_run_id, compute_segments,
+        low_pct_over_time, make_run_id, run_id_slug, scene_identities_match, validate_run_id,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
@@ -1001,6 +1139,7 @@ mod tests {
             ram_system_used_mb: 0.0,
             vram_used_mb: 0.0,
             vram_valid: true,
+            gpu: crate::gpu_telemetry::GpuTelemetry::default(),
         }
     }
 
@@ -1083,6 +1222,7 @@ mod tests {
                 hitch_count: 3,
                 hitch_total_extra_ms: 45.0,
                 worst_hitch_ms: 20.0,
+                gpu: crate::run_record::GpuStatsSummary::default(),
             },
             contaminated: false,
             background_stats: None,
@@ -1144,6 +1284,78 @@ mod tests {
         let dir2 = store.save(&record, &[], &[]).unwrap();
         assert_eq!(dir, dir2);
         assert!(run_json.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `samples.csv` round-trips through save/load: the nested `gpu`
+    /// telemetry flattens into `gpu_*` columns and comes back intact —
+    /// unavailable readings stay `None` (empty columns), never 0.
+    #[test]
+    fn samples_csv_round_trips_with_gpu_telemetry() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root = std::env::temp_dir().join(format!(
+            "vicebench-samples-roundtrip-{n}-{}",
+            std::process::id()
+        ));
+        let store = RunStore::new(root.clone());
+
+        let mut s = snapshot(0, 60.0, 16.6);
+        s.gpu = crate::gpu_telemetry::GpuTelemetry {
+            util_percent: Some(42.0),
+            power_watts: Some(43.5),
+            core_clock_mhz: Some(2640),
+            mem_clock_mhz: Some(10251),
+            temp_c: Some(44.0),
+        };
+        let record = sample_record();
+        let dir = store.save(&record, &[s], &[]).unwrap();
+
+        let csv_text = std::fs::read_to_string(dir.join("samples.csv")).unwrap();
+        assert!(
+            csv_text.contains("gpu_util_percent"),
+            "the gpu columns must be present: {csv_text}"
+        );
+
+        let back = store.load_samples(&record.id).unwrap();
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].gpu, s.gpu);
+        assert_eq!(back[0].t_ms, s.t_ms);
+        assert_eq!(back[0].fps, s.fps);
+        assert_eq!(back[0].vram_valid, s.vram_valid);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `samples.csv` written before the `gpu_*` columns existed (and before
+    /// `vram_valid`) must still parse: the flattened columns are additive,
+    /// and missing ones deserialize as unavailable readings / valid VRAM.
+    #[test]
+    fn samples_csv_without_newer_columns_still_parses() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-samples-old-{n}-{}", std::process::id()));
+        let store = RunStore::new(root.clone());
+        let record = sample_record();
+        let dir = store.run_dir(&record.id).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        // The oldest format: no `vram_valid`, no `gpu_*` columns.
+        std::fs::write(
+            dir.join("samples.csv"),
+            "t_ms,fps,frame_ms,cpu_process_percent,cpu_system_percent,ram_process_mb,ram_system_used_mb,vram_used_mb\n0,60.0,16.6,0.0,0.0,0.0,0.0,0.0\n",
+        )
+        .unwrap();
+
+        let back = store.load_samples(&record.id).unwrap();
+        assert_eq!(back.len(), 1);
+        assert!(back[0].vram_valid, "pre-vram_valid files parse as valid");
+        assert_eq!(
+            back[0].gpu,
+            crate::gpu_telemetry::GpuTelemetry::default(),
+            "missing gpu columns parse as unavailable readings"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1281,6 +1493,57 @@ mod tests {
             b"previous export bytes",
             "the previous export must survive a failed export"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The bulk CSV carries the NVIDIA GPU avg/peak stats too — "every stat"
+    /// means every stat. A metric that never had a real reading writes an
+    /// empty cell (never 0); recorded ones write their formatted value.
+    #[test]
+    fn export_all_csv_carries_gpu_stats_columns() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("vicebench-export-gpu-{n}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+
+        // One run with no GPU readings at all: the gpu_* cells stay empty.
+        let dest = root.join("history.csv");
+        RunStore::export_all_csv(&[sample_record()], &dest).unwrap();
+        let csv = std::fs::read_to_string(&dest).unwrap();
+        let mut lines = csv.lines();
+        let header = lines.next().unwrap();
+        assert!(header.contains("gpu_avg_util_percent"));
+        assert!(header.contains("gpu_peak_temp_c"));
+        let row = lines.next().unwrap();
+        assert!(
+            row.ends_with(&",".repeat(10)),
+            "unavailable gpu stats must write empty cells, got: {row}"
+        );
+
+        // One run with readings: the values land in the right columns.
+        let mut recorded = sample_record();
+        recorded.stats.gpu = GpuStatsSummary {
+            avg_util_percent: Some(38.5),
+            peak_util_percent: Some(99.0),
+            avg_power_watts: Some(41.2),
+            peak_power_watts: Some(55.5),
+            avg_core_clock_mhz: Some(2580.0),
+            peak_core_clock_mhz: Some(2700.0),
+            avg_mem_clock_mhz: Some(10251.0),
+            peak_mem_clock_mhz: Some(10251.0),
+            avg_temp_c: Some(43.5),
+            peak_temp_c: Some(51.0),
+        };
+        let dest2 = root.join("recorded.csv");
+        RunStore::export_all_csv(&[recorded], &dest2).unwrap();
+        let csv2 = std::fs::read_to_string(&dest2).unwrap();
+        let row2 = csv2.lines().nth(1).unwrap();
+        assert!(
+            row2.contains("38.5,99.0,41.2,55.5,2580,2700,10251,10251,43.5,51.0"),
+            "recorded gpu stats must be formatted into the columns, got: {row2}"
+        );
+
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1619,6 +1882,7 @@ mod tests {
     fn stats_mark_vram_unavailable_when_no_reading_is_real() {
         let failed = Snapshot {
             vram_valid: false,
+            gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             ..snapshot(0, 60.0, 16.6)
         };
         let stats = Stats::compute(&[failed], &[]);
@@ -1640,6 +1904,7 @@ mod tests {
         let failed = Snapshot {
             vram_used_mb: 0.0,
             vram_valid: false,
+            gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             ..snapshot(1000, 60.0, 16.6)
         };
         let stats = Stats::compute(&[good, failed], &[]);

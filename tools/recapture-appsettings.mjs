@@ -25,7 +25,10 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 1 });
 
-  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle0', timeout: 30000 });
+  // 'load', not 'networkidle0': the dev server's HMR WebSocket stays open and
+  // puppeteer counts open WebSockets, so networkidle0 never fires. The
+  // waitForFunction + sleep below are what actually settle the page.
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'load', timeout: 30000 });
   await page.waitForFunction(() => !!document.querySelector('#tab-dashboard'), { timeout: 20000 });
   await sleep(1200);
 

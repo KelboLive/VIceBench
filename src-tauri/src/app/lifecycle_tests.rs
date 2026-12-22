@@ -110,6 +110,7 @@ fn sample(t_ms: u64) -> Snapshot {
         ram_system_used_mb: 16384.25,
         vram_used_mb: 4096.5,
         vram_valid: true,
+        gpu: crate::gpu_telemetry::GpuTelemetry::default(),
     }
 }
 
@@ -119,6 +120,7 @@ fn vram_failed_sample(t_ms: u64) -> Snapshot {
     Snapshot {
         vram_used_mb: 0.0,
         vram_valid: false,
+        gpu: crate::gpu_telemetry::GpuTelemetry::default(),
         ..sample(t_ms)
     }
 }
@@ -709,10 +711,16 @@ fn queue_custom_suite_advances_automatically_and_respects_repetition_counts() {
     app.suite_queue = [SuiteEntry::plain("Scene A"), SuiteEntry::plain("Scene B")].into();
 
     let pending = app.stop_benchmark(true);
-    assert!(app.suite_active, "must not advance until the save publishes");
+    assert!(
+        app.suite_active,
+        "must not advance until the save publishes"
+    );
     let (record, result) = pending.unwrap().save();
     assert!(result.is_ok(), "the run should save: {result:?}");
-    let history = result.as_ref().ok().map(|_| app.run_store.list_with_failures());
+    let history = result
+        .as_ref()
+        .ok()
+        .map(|_| app.run_store.list_with_failures());
     app.publish_run_save(record, result, history);
 
     assert_eq!(app.history.len(), 1, "the first rep's run is saved");
@@ -791,7 +799,10 @@ fn queue_custom_suite_completion_leaves_the_app_idle_like_a_manual_run() {
     let pending = app.stop_benchmark(true);
     let (record, result) = pending.unwrap().save();
     assert!(result.is_ok(), "the run should save: {result:?}");
-    let history = result.as_ref().ok().map(|_| app.run_store.list_with_failures());
+    let history = result
+        .as_ref()
+        .ok()
+        .map(|_| app.run_store.list_with_failures());
     app.publish_run_save(record, result, history);
 
     // Same idle shape a manual (non-suite) Stop leaves behind.

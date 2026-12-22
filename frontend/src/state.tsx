@@ -50,6 +50,7 @@ import {
   type Telemetry,
 } from './lib/api';
 import { appendCapped, seedCapped, shouldClearBuffers } from './lib/runBuffer';
+import { sceneIdentitiesMatch } from './lib/verdict';
 
 export type TabId = 'dashboard' | 'scenes' | 'history' | 'ab' | 'game' | 'app';
 export type SparkMode = 'flow' | 'bars' | 'dots';
@@ -72,6 +73,11 @@ interface ToastItem {
   kind: MessageKind;
   /** True while the slide-out animation plays. */
   out: boolean;
+  /** Optional click-through, rendered as a link inside the toast (e.g. the
+   *  regression-drift toast jumping to History's Watch card). Null when the
+   *  toast has no action — distinct from the Error kind's own hardcoded
+   *  "Details" link into the error log. */
+  action: { label: string; onClick: () => void } | null;
 }
 
 /** Live fields that both telemetry batches and command returns carry. */
@@ -140,13 +146,15 @@ interface Store {
    * scroll + row focus). */
   clearFocus: () => void;
   /** Re-fetch the full snapshot (after a command, or on a finished run).
-   * Resolves true when the fresh snapshot landed, false when it failed — the
-   * telemetry listener's retry latches key off the result. */
-  refresh: () => Promise<boolean>;
+   * Resolves with the fresh `AppState` when it landed, null when it failed —
+   * the telemetry listener's retry latches, and its drift-toast check, key
+   * off the result. */
+  refresh: () => Promise<AppState | null>;
   /** Apply a command's returned `AppState` (keeps live fields in step). */
   applyState: (next: AppState) => void;
-  /** Push a toast directly — used to surface command-level `Err` returns. */
-  pushToast: (text: string, kind: MessageKind) => void;
+  /** Push a toast directly — used to surface command-level `Err` returns.
+   * An optional action renders as a click-through link inside the toast. */
+  pushToast: (text: string, kind: MessageKind, action?: { label: string; onClick: () => void }) => void;
   dismissToast: (id: number) => void;
   /** True once the first snapshot has loaded — gates load-time flicker. */
   ready: boolean;
@@ -213,24 +221,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** In-flight toast timers: toast id → pending timeout handles. */
   const toastTimers = useRef<Map<number, number[]>>(new Map());
 
-  const pushToast = useCallback((text: string, kind: MessageKind) => {
-    const id = ++toastSeq.current;
-    setToasts(prev => [...prev, { id, text, kind, out: false }]);
-    const handles: number[] = [];
-    const autoDismiss = window.setTimeout(() => {
-      setToasts(prev => prev.map(t => (t.id === id ? { ...t, out: true } : t)));
-      const remove = window.setTimeout(() => {
-        setToasts(prev => prev.filter(t => t.id !== id));
-        // The toast's lifecycle is over: drop the Map entry so it can't
-        // linger (the auto-dismiss path never passes through dismissToast,
-        // which is the only other place entries are removed).
-        toastTimers.current.delete(id);
-      }, 200);
-      handles.push(remove);
-    }, 3300);
-    handles.push(autoDismiss);
-    toastTimers.current.set(id, handles);
-  }, []);
+  const pushToast = useCallback(
+    (text: string, kind: MessageKind, action?: { label: string; onClick: () => void }) => {
+      const id = ++toastSeq.current;
+      setToasts(prev => [...prev, { id, text, kind, out: false, action: action ?? null }]);
+      const handles: number[] = [];
+      const autoDismiss = window.setTimeout(() => {
+        setToasts(prev => prev.map(t => (t.id === id ? { ...t, out: true } : t)));
+        const remove = window.setTimeout(() => {
+          setToasts(prev => prev.filter(t => t.id !== id));
+          // The toast's lifecycle is over: drop the Map entry so it can't
+          // linger (the auto-dismiss path never passes through dismissToast,
+          // which is the only other place entries are removed).
+          toastTimers.current.delete(id);
+        }, 200);
+        handles.push(remove);
+      }, 3300);
+      handles.push(autoDismiss);
+      toastTimers.current.set(id, handles);
+    },
+    [],
+  );
 
   const dismissToast = useCallback((id: number) => {
     setToasts(prev => {
@@ -295,19 +306,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     pendingSeen.current = next.pending !== null;
   }, []);
 
-  const refresh = useCallback(async (): Promise<boolean> => {
+  const refresh = useCallback(async (): Promise<AppState | null> => {
     try {
       const next = await api.getState();
       applyState(next);
-      return true;
+      return next;
     } catch (err) {
       console.error('ViceBench: refresh failed', err);
       // Surface it — a silent no-op leaves the user staring at stale data
       // with no clue why Refresh "did nothing".
       pushToast('Could not refresh — the app did not respond.', 'Error');
-      return false;
+      return null;
     }
   }, [applyState, pushToast]);
+
+  /** Regression-watch proactive trigger: when a completed run belongs to a
+   * Watched scene and its drift verdict is `LikelyReal`, fire a toast right
+   * away instead of waiting for someone to open History's Watch card. Runs
+   * off the fresh snapshot `refresh()` just applied, so it fires regardless
+   * of which tab is active — it's driven by the finished-run event, not by
+   * the Watch card being mounted. */
+  const maybeNotifyDrift = useCallback(
+    (next: AppState, finishedRunId: string) => {
+      const finishedRun = next.history.find(r => r.id === finishedRunId);
+      if (finishedRun === undefined) return;
+      const watch = next.watches.find(
+        w =>
+          w.scene_name === finishedRun.scene_name &&
+          sceneIdentitiesMatch(
+            finishedRun.scene_macro_hash,
+            finishedRun.scene_fingerprint,
+            w.scene_macro_hash,
+            w.scene_fingerprint,
+          ),
+      );
+      if (watch === undefined) return;
+      const verdict = next.drift.find(d => d.watch_id === watch.id);
+      if (verdict === undefined || verdict.call !== 'LikelyReal') return;
+      pushToast(`${watch.scene_name}: ${verdict.summary}`, 'Warn', {
+        label: 'View',
+        onClick: () => setTab('history'),
+      });
+    },
+    [pushToast, setTab],
+  );
 
   // Bootstrap: one snapshot; the run tail seeds the buffers.
   useEffect(() => {
@@ -435,10 +477,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const finishedId = t.finished_run_id;
       if (finishedId && finishedId !== handledFinishedRun.current) {
         handledFinishedRun.current = finishedId;
-        void refresh().then(ok => {
-          if (!ok && handledFinishedRun.current === finishedId) {
-            handledFinishedRun.current = null;
+        void refresh().then(next => {
+          if (next === null) {
+            if (handledFinishedRun.current === finishedId) {
+              handledFinishedRun.current = null;
+            }
+            return;
           }
+          // Proactive Watch trigger — regardless of which tab is active.
+          maybeNotifyDrift(next, finishedId);
         });
       }
     }).then(fn => {
@@ -457,7 +504,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       unlisten?.();
     };
-  }, [pushToast, refresh]);
+  }, [pushToast, refresh, maybeNotifyDrift]);
 
   // HUD-toggle hotkey: the backend drains a swallowed keypress from the
   // input listener and emits `hud-toggle` (the telemetry thread can't build

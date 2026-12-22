@@ -562,6 +562,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
             vram_valid: true,
+            gpu: vicebench::gpu_telemetry::GpuTelemetry::default(),
         },
         vicebench::metrics::Snapshot {
             t_ms: 100,
@@ -573,6 +574,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
             vram_valid: true,
+            gpu: vicebench::gpu_telemetry::GpuTelemetry::default(),
         },
         vicebench::metrics::Snapshot {
             t_ms: 200,
@@ -584,6 +586,7 @@ fn the_run_stats_match_the_documented_math() {
             ram_system_used_mb: 20.0,
             vram_used_mb: 30.0,
             vram_valid: true,
+            gpu: vicebench::gpu_telemetry::GpuTelemetry::default(),
         },
     ];
     let stats = Stats::compute(&samples, &[]);

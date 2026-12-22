@@ -41,7 +41,9 @@ pub use freecam_pattern::{
 };
 pub(crate) use sampler::PositionSampler;
 pub(crate) use scene::sanitize_filename;
-pub use scene::{CamWaypoint, CreatorSettings, Macro, SceneState, TimedEvent, Waypoint};
+pub use scene::{
+    CamWaypoint, CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, Waypoint,
+};
 
 use codec::{key_from_name, key_name, to_kind};
 use playback::player_loop;
