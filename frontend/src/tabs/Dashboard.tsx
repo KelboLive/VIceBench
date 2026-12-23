@@ -1,25 +1,34 @@
 /**
  * The Dashboard tab: the live benchmark surface. Ports the egui
- * `ui/dashboard.rs` behavior onto the mockup's markup — detection/runner
- * metabar, scene + run controls with the checkpoint-confirm and reference-
- * suite rows, the hardware metabar, four stat tiles with sparklines, the
- * frame-time graph, and the hitch timeline. Only existing globals.css
- * classes; no native <select>.
+ * `ui/dashboard.rs` behavior onto the mockup's markup, tiered by how much a
+ * glance should land on it:
+ *
+ * 1. The hero — scene, duration, live FPS/lows and the one primary Start
+ *    (the tab's only solid accent-filled control).
+ * 2. The detection/hardware status strips, then the stat tiles — still
+ *    prominent, just not the thing.
+ * 3. The frame-time graph and hitch timeline, at normal weight.
+ * 4. "Automation" — the Part-A run-builder panel (repeat / settings sweep /
+ *    weather × setting), quiet, dashed, collapsed by default; one click away
+ *    rather than competing with Start.
  *
  * This file owns the tab's STATE: the command runner (shared hook), the
  * run-card draft fields
- * (duration/build/driver) with their blur-commit + "✓ saved" flash, and the
- * rolling-buffer series derivations (sparkline series, 1% low, median frame
- * time, hitch severity split). The bars/cards live in `./dashboard/` so each
- * one is a small presentational component with explicit props:
+ * (duration/build/driver) with their blur-commit + "✓ saved" flash, the
+ * run-builder-panel drafts (one scene shared by all three modes, plus each
+ * mode's own draft), and the rolling-buffer series derivations (sparkline
+ * series, 1% low, median frame time, hitch severity split). The bars/cards
+ * live in `./dashboard/` so each one is a small presentational component
+ * with explicit props:
  *
- * - `dashboard/meta.ts`           — hover tips carried over from egui
- * - `dashboard/status-hero.tsx`   — the toned status hero (shared by bars)
- * - `dashboard/detection-bar.tsx` — detection / runner metabar
- * - `dashboard/hardware-bar.tsx`  — hardware metabar
- * - `dashboard/run-card.tsx`      — scene / run controls + checkpoint/suite rows
- * - `dashboard/stat-tiles.tsx`    — the stat-tile grid
- * - `dashboard/hitches-card.tsx`  — the hitches card
+ * - `dashboard/meta.ts`              — hover tips carried over from egui
+ * - `dashboard/status-hero.tsx`      — the toned status hero (shared by bars)
+ * - `dashboard/detection-bar.tsx`    — detection / runner metabar
+ * - `dashboard/hardware-bar.tsx`     — hardware metabar
+ * - `dashboard/run-card.tsx`         — scene / run controls + checkpoint/suite rows
+ * - `dashboard/stat-tiles.tsx`       — the stat-tile grid
+ * - `dashboard/hitches-card.tsx`     — the hitches card
+ * - `dashboard/run-builder-panel.tsx` — the "Build a run" automation panel
  *
  * The components render the same DOM the monolith produced, so the
  * behavior-based tests (DOM queries) stay green.
@@ -32,14 +41,13 @@ import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { FrameGraph } from '../components/FrameGraph';
 import { DonateLink } from '../components/DonateLink';
+import { Disclosure } from '../components/Disclosure';
 import { DetectionBar } from './dashboard/detection-bar';
 import { HardwareBar } from './dashboard/hardware-bar';
 import { RunCard } from './dashboard/run-card';
 import { StatTiles } from './dashboard/stat-tiles';
 import { HitchesCard } from './dashboard/hitches-card';
-import { QueueBuilder, type QueueDraftEntry } from './dashboard/queue-builder';
-import { SweepBuilder } from './dashboard/sweep-builder';
-import { WeatherMatrixBuilder } from './dashboard/weather-matrix-builder';
+import { RunBuilderPanel, type BuilderMode, type QueueDraftEntry } from './dashboard/run-builder-panel';
 import {
   MATRIX_WEATHER_OPTIONS,
   MATRIX_DEFAULT_WEATHERS,
@@ -81,23 +89,26 @@ export function Dashboard(): ReactElement | null {
   // original one-click clear-vs-rain × 2 behavior.
   const [matrixWeathers, setMatrixWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
   const [matrixReps, setMatrixReps] = useState(MATRIX_DEFAULT_REPETITIONS);
-  // Run-queue builder draft: an ordered list of (scene, repetitions) picked
-  // before Start Queue is clicked. Lives here (not in QueueBuilder) so it
-  // survives that component re-rendering, same as the matrix drafts above.
+  // Purely presentational — the "Automation" cluster's own collapse state;
+  // collapsed by default so it stays quiet next to the hero's Start action.
+  const [automationOpen, setAutomationOpen] = useState(false);
+  // ── "Build a run" panel draft (RunBuilderPanel) ─────────────────────────
+  // One scene shared by all three modes, plus each mode's own draft — lives
+  // here (not in RunBuilderPanel) so it survives that component unmounting
+  // whenever a run/suite goes active (the panel is hidden then, same as the
+  // three builders it replaces were).
+  const [builderMode, setBuilderMode] = useState<BuilderMode>('repeat');
+  const [builderScene, setBuilderScene] = useState('');
+  // Repeat (run-queue): an ordered list of (scene, repetitions) picked before
+  // Start Queue is clicked.
   const [queueDraft, setQueueDraft] = useState<QueueDraftEntry[]>([]);
-  const [queueAddValue, setQueueAddValue] = useState('');
-  // Settings-sweep builder draft: the scene, the setting key, and the set of
-  // that setting's values checked so far. Lives here (not in SweepBuilder)
-  // for the same reason the queue/matrix drafts do — it survives that
-  // component re-rendering.
-  const [sweepScene, setSweepScene] = useState('');
+  // Settings sweep: the setting key and the set of that setting's values
+  // checked so far (the scene is `builderScene`, shared).
   const [sweepSettingKey, setSweepSettingKey] = useState('');
   const [sweepValues, setSweepValues] = useState<string[]>([]);
-  // Weather × settings matrix builder draft: scene, setting key, checked
-  // values, checked weathers, and the repetition count — lives here for the
-  // same reason every other builder's draft does (survives that component
-  // re-rendering). Weather defaults mirror the plain run-matrix's.
-  const [wxScene, setWxScene] = useState('');
+  // Weather × settings matrix: setting key, checked values, checked weathers,
+  // and the repetition count (the scene is `builderScene`, shared). Weather
+  // defaults mirror the plain run-matrix's.
   const [wxSettingKey, setWxSettingKey] = useState('');
   const [wxValues, setWxValues] = useState<string[]>([]);
   const [wxWeathers, setWxWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
@@ -330,130 +341,11 @@ export function Dashboard(): ReactElement | null {
     setMatrixReps(Math.min(MATRIX_MAX_REPETITIONS, Math.max(1, Math.round(n))));
   };
 
-  // ── Run-queue builder callbacks ─────────────────────────────────────────
-  const onAddToQueue = () => {
-    if (queueAddValue === '') return;
-    setQueueDraft(d => [...d, { sceneName: queueAddValue, repetitions: 1 }]);
-    setQueueAddValue('');
-  };
-  const onRemoveFromQueue = (index: number) => {
-    setQueueDraft(d => d.filter((_, i) => i !== index));
-  };
-  const onMoveQueueEntryUp = (index: number) => {
-    if (index <= 0) return;
-    setQueueDraft(d => {
-      const next = [...d];
-      [next[index - 1], next[index]] = [next[index], next[index - 1]];
-      return next;
-    });
-  };
-  const onMoveQueueEntryDown = (index: number) => {
-    setQueueDraft(d => {
-      if (index >= d.length - 1) return d;
-      const next = [...d];
-      [next[index], next[index + 1]] = [next[index + 1], next[index]];
-      return next;
-    });
-  };
-  const onQueueRepsChange = (index: number, n: number) => {
-    const clamped = Math.min(50, Math.max(1, Math.round(n)));
-    setQueueDraft(d => d.map((e, i) => (i === index ? { ...e, repetitions: clamped } : e)));
-  };
-  const onStartQueue = () => {
-    if (queueDraft.length === 0) return;
-    const startQueue = () => {
-      void run(() =>
-        api.queueCustomSuite(
-          queueDraft.map(e => e.sceneName),
-          queueDraft.map(e => e.repetitions),
-        ),
-      ).then(ok => {
-        if (ok) setQueueDraft([]);
-      });
-    };
-
-    const totalRuns = queueDraft.reduce((sum, e) => sum + e.repetitions, 0);
-    const estimatedMinutes = totalRuns * effDuration;
-    if (totalRuns <= QUEUE_CONFIRM_RUN_THRESHOLD && estimatedMinutes <= QUEUE_CONFIRM_MINUTES_THRESHOLD) {
-      startQueue();
-      return;
-    }
-
-    const hours = Math.floor(estimatedMinutes / 60);
-    const minutes = estimatedMinutes % 60;
-    const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-    requestConfirm(
-      `This will queue ${totalRuns} run${totalRuns === 1 ? '' : 's'} across ${queueDraft.length} scene${
-        queueDraft.length === 1 ? '' : 's'
-      } — about ${timeStr} unattended at ${effDuration} min/run. Start it?`,
-      startQueue,
-      'Start Queue',
-    );
-  };
-
-  // ── Settings-sweep builder callbacks ────────────────────────────────────
   // Only `Now`/`Reset` settings apply without a relaunch — a `Start`-only
-  // setting is never offered as a sweep candidate (the backend command
-  // refuses it too, so this is belt-and-suspenders against a stale list).
+  // setting is never offered as a sweep/matrix candidate (the backend
+  // command refuses it too, so this is belt-and-suspenders against a stale
+  // list). Shared by both RunBuilderPanel modes that pick a setting.
   const liveSettings = state.settings.registry.filter(s => s.when.kind !== 'start');
-  const onToggleSweepValue = (text: string) => {
-    setSweepValues(v => (v.includes(text) ? v.filter(t => t !== text) : [...v, text]));
-  };
-  const onSweepSettingKeyChange = (key: string) => {
-    setSweepSettingKey(key);
-    setSweepValues([]);
-  };
-  const onStartSweep = () => {
-    if (sweepScene === '' || sweepSettingKey === '' || sweepValues.length === 0) return;
-    void run(() => api.queueSettingsSweep(sweepScene, sweepSettingKey, sweepValues)).then(ok => {
-      if (ok) setSweepValues([]);
-    });
-  };
-
-  // ── Weather × settings matrix builder callbacks ─────────────────────────
-  const onToggleWxValue = (text: string) => {
-    setWxValues(v => (v.includes(text) ? v.filter(t => t !== text) : [...v, text]));
-  };
-  const onWxSettingKeyChange = (key: string) => {
-    setWxSettingKey(key);
-    setWxValues([]);
-  };
-  const onToggleWxWeather = (id: string) => {
-    setWxWeathers(ws => (ws.includes(id) ? ws.filter(w => w !== id) : [...ws, id]));
-  };
-  const onWxRepsChange = (n: number) => {
-    setWxReps(Math.min(MATRIX_MAX_REPETITIONS, Math.max(1, Math.round(n))));
-  };
-  const onStartWx = () => {
-    if (wxScene === '' || wxSettingKey === '' || wxValues.length === 0 || wxWeathers.length === 0) {
-      return;
-    }
-    const startWx = () => {
-      void run(() =>
-        api.queueWeatherSettingsMatrix(wxScene, wxSettingKey, wxValues, wxWeathers, wxReps),
-      ).then(ok => {
-        if (ok) setWxValues([]);
-      });
-    };
-
-    const totalRuns = wxWeathers.length * wxValues.length * wxReps;
-    const estimatedMinutes = totalRuns * effDuration;
-    if (totalRuns <= QUEUE_CONFIRM_RUN_THRESHOLD && estimatedMinutes <= QUEUE_CONFIRM_MINUTES_THRESHOLD) {
-      startWx();
-      return;
-    }
-
-    const hours = Math.floor(estimatedMinutes / 60);
-    const minutes = estimatedMinutes % 60;
-    const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-    requestConfirm(
-      `This will queue ${totalRuns} runs (${wxWeathers.length} weather × ${wxValues.length} value${
-        wxValues.length === 1 ? '' : 's'
-      } × ${wxReps} repetition${wxReps === 1 ? '' : 's'}) — about ${timeStr} unattended at ${effDuration} min/run. Start it?`,
-      startWx,
-      'Start Matrix',
-    );
-  };
 
   return (
     <>
@@ -465,10 +357,18 @@ export function Dashboard(): ReactElement | null {
       {state.playback_error !== null && <div className="banner error">{state.playback_error}</div>}
 
       {/* ── Hero: the one thing a glance should land on first ──────────── */}
+      {/* The primary action, not just the live readout — scene + duration
+          up front and one big Start, so the daily "pick a scene, hit go"
+          path never has to look past this card. The accent-filled Start
+          button is the only solid accent fill on this tab (everywhere else
+          the accent stays a thin edge/text color) — it's the one thing this
+          glance should land on. Swaps for the running badge + Stop once a
+          run is live; hidden mid-checkpoint, where RunCard's own gate
+          (confirm/cancel) is the thing to look at instead. */}
       <div className="hero">
         <div>
           <div className="hero-eyebrow mono">
-            {sceneName ?? 'No scene selected'} · {runnerValue}
+            {sceneName ?? 'No scene selected'} · {runnerValue} · {effDuration} min
           </div>
           <div className="hero-num">
             {latest === null ? '—' : latest.fps.toFixed(1)}
@@ -493,15 +393,37 @@ export function Dashboard(): ReactElement | null {
             </div>
           </div>
         </div>
-        {runStatus !== null && (
-          <span className="hero-live">
-            <span className="dot sm" />
-            running · {Math.round(runStatus.elapsed_s)}s / {Math.round(runStatus.target_s)}s
+        {runStatus !== null ? (
+          <span className="row" style={{ gap: 10 }}>
+            <span className="hero-live">
+              <span className="dot sm" />
+              running · {Math.round(runStatus.elapsed_s)}s / {Math.round(runStatus.target_s)}s
+            </span>
+            <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => api.stopBenchmark())}>
+              ■ Stop
+            </button>
           </span>
+        ) : (
+          !checkpointPending && (
+            <button
+              type="button"
+              className="btn hero-start"
+              disabled={busy}
+              onClick={() => {
+                // The backend decides start-vs-arm-checkpoint from the scene.
+                void run(() => api.requestStartBenchmark());
+              }}
+            >
+              ▶ Start Benchmark
+            </button>
+          )
         )}
       </div>
 
-      {/* ── Detection / runner metabar ─────────────────────────────────── */}
+      {/* ── Detection / hardware status strips ─────────────────────────── */}
+      {/* Small, quiet strips, not full cards — they're "is everything
+          attached right" readouts, not actions, so they sit below the hero
+          rather than competing with it. */}
       <DetectionBar
         detected={detected}
         layerName={layerName}
@@ -510,6 +432,7 @@ export function Dashboard(): ReactElement | null {
         driverLabel={state.driver_label}
         sceneName={sceneName}
       />
+      <HardwareBar hw={state.hardware} frameSource={state.frame_source} />
 
       {/* ── Scene / run controls ───────────────────────────────────────── */}
       <RunCard
@@ -542,11 +465,6 @@ export function Dashboard(): ReactElement | null {
         vehicleNeedsKerosene={vehicleNeedsKerosene}
         missingScenes={missingScenes}
         busy={busy}
-        onStart={() => {
-          // The backend decides start-vs-arm-checkpoint from the scene.
-          void run(() => api.requestStartBenchmark());
-        }}
-        onStop={() => void run(() => api.stopBenchmark())}
         onToggleHud={() => void run(() => api.toggleHud())}
         onConfirmCheckpoint={() => void run(() => api.confirmCheckpoint())}
         onCancelCheckpoint={() =>
@@ -572,69 +490,9 @@ export function Dashboard(): ReactElement | null {
         onRecordScenes={() => setTab('scenes')}
       />
 
-      {/* ── Run queue (queue-builder UI) ────────────────────────────────
-          Hidden whenever a run or any suite is active — RunCard's own suite
-          row already shows the live status strip (current scene, position N
-          of M, elapsed via the hero, Cancel) for this queue the same as it
-          does for the reference/A/B/matrix suites. */}
-      {!checkpointPending && !suite.active && runStatus === null && (
-        <QueueBuilder
-          sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
-          draft={queueDraft}
-          addValue={queueAddValue}
-          onAddValueChange={setQueueAddValue}
-          onAdd={onAddToQueue}
-          onRemove={onRemoveFromQueue}
-          onMoveUp={onMoveQueueEntryUp}
-          onMoveDown={onMoveQueueEntryDown}
-          onRepsChange={onQueueRepsChange}
-          onStart={onStartQueue}
-          busy={busy}
-        />
-      )}
-
-      {/* ── Settings sweep (sweep-builder UI) ───────────────────────────── */}
-      {!checkpointPending && !suite.active && runStatus === null && (
-        <SweepBuilder
-          sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
-          sceneName={sweepScene}
-          onSceneChange={setSweepScene}
-          liveSettings={liveSettings}
-          settingKey={sweepSettingKey}
-          onSettingKeyChange={onSweepSettingKeyChange}
-          values={sweepValues}
-          onToggleValue={onToggleSweepValue}
-          onStart={onStartSweep}
-          busy={busy}
-        />
-      )}
-
-      {/* ── Weather × settings matrix (weather-matrix-builder UI) ───────── */}
-      {!checkpointPending && !suite.active && runStatus === null && (
-        <WeatherMatrixBuilder
-          sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
-          sceneName={wxScene}
-          onSceneChange={setWxScene}
-          liveSettings={liveSettings}
-          settingKey={wxSettingKey}
-          onSettingKeyChange={onWxSettingKeyChange}
-          values={wxValues}
-          onToggleValue={onToggleWxValue}
-          weatherOptions={MATRIX_WEATHER_OPTIONS}
-          weathers={wxWeathers}
-          onToggleWeather={onToggleWxWeather}
-          repetitions={wxReps}
-          onRepetitionsChange={onWxRepsChange}
-          maxRepetitions={MATRIX_MAX_REPETITIONS}
-          onStart={onStartWx}
-          busy={busy}
-        />
-      )}
-
-      {/* ── Hardware metabar ────────────────────────────────────────────── */}
-      <HardwareBar hw={state.hardware} frameSource={state.frame_source} />
-
       {/* ── Stat tiles ──────────────────────────────────────────────────── */}
+      {/* Stays prominent, directly under the hero — the next thing worth a
+          glance, just not THE thing. */}
       <StatTiles
         latest={latest}
         fpsSeries={fpsSeries}
@@ -668,6 +526,64 @@ export function Dashboard(): ReactElement | null {
         severeCount={severeCount}
         worstMs={worstMs}
       />
+
+      {/* ── Automation (the Part-A "Build a run" panel) ─────────────────
+          Quiet by design: dashed border, no shadow, collapsed by default
+          (`card-plain`) — this is an occasional, deliberate action, not the
+          thing a glance should land on, so it sits well below the hero/stat
+          tiles/graphs instead of competing with them. Hidden whenever a run
+          or any suite is active, same as the three builders it replaces —
+          RunCard's own suite row already shows the live status strip
+          (current scene, position N of M, elapsed via the hero, Cancel) for
+          every suite kind, this one included. */}
+      {!checkpointPending && !suite.active && runStatus === null && (
+        <Disclosure
+          title="Automation"
+          subtitle="repeat, sweep or matrix a scene, unattended"
+          collapsed={!automationOpen}
+          onToggle={() => setAutomationOpen(v => !v)}
+          className="card-plain mt-12"
+        >
+          {/* Rendered only while open (not just CSS-hidden): a second
+              mounted "Scene" Dropdown over the same scene list would
+              otherwise collide with RunCard's own "Scene to replay"
+              picker's options for any `getByRole` query that doesn't scope
+              to a container — same reason the three builders this panel
+              replaced only rendered their body while open. */}
+          {automationOpen && (
+            <RunBuilderPanel
+              busy={busy}
+              run={run}
+              requestConfirm={requestConfirm}
+              effDuration={effDuration}
+              confirmRunThreshold={QUEUE_CONFIRM_RUN_THRESHOLD}
+              confirmMinutesThreshold={QUEUE_CONFIRM_MINUTES_THRESHOLD}
+              sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
+              liveSettings={liveSettings}
+              weatherOptions={MATRIX_WEATHER_OPTIONS}
+              maxRepetitions={MATRIX_MAX_REPETITIONS}
+              mode={builderMode}
+              setMode={setBuilderMode}
+              scene={builderScene}
+              setScene={setBuilderScene}
+              queueDraft={queueDraft}
+              setQueueDraft={setQueueDraft}
+              sweepSettingKey={sweepSettingKey}
+              setSweepSettingKey={setSweepSettingKey}
+              sweepValues={sweepValues}
+              setSweepValues={setSweepValues}
+              wxSettingKey={wxSettingKey}
+              setWxSettingKey={setWxSettingKey}
+              wxValues={wxValues}
+              setWxValues={setWxValues}
+              wxWeathers={wxWeathers}
+              setWxWeathers={setWxWeathers}
+              wxReps={wxReps}
+              setWxReps={setWxReps}
+            />
+          )}
+        </Disclosure>
+      )}
 
       {/* ── Footer ───────────────────────────────────────────────────── */}
       <div className="subbar">

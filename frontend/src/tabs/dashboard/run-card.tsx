@@ -1,6 +1,7 @@
 /**
- * The scene / run controls card: the scene picker + duration field, the
- * Start/Stop/HUD action group, the Kerosene warning for vehicle scenes, the
+ * The scene / run controls card: the scene picker + duration field, the HUD
+ * toggle (Start/Stop now live on the dashboard hero, the tab's one primary
+ * action), the Kerosene warning for vehicle scenes, the
  * checkpoint-confirm banner (auto-apply + settle countdown or the manual
  * "in position?" gate), the scene-layer relaunch gap banner, and the suite
  * row (active suite progress or the reference-suite queue button with its
@@ -53,8 +54,6 @@ export function RunCard({
   /** Template scenes not recorded yet — the suite installs the pack first. */
   missingScenes,
   busy,
-  onStart,
-  onStop,
   onToggleHud,
   onConfirmCheckpoint,
   onCancelCheckpoint,
@@ -106,8 +105,6 @@ export function RunCard({
   vehicleNeedsKerosene: boolean;
   missingScenes: TemplateRow[];
   busy: boolean;
-  onStart: () => void;
-  onStop: () => void;
   onToggleHud: () => void;
   onConfirmCheckpoint: () => void;
   onCancelCheckpoint: () => void;
@@ -173,16 +170,6 @@ export function RunCard({
           <span className="mono muted">
             {fmtMmSs(runStatus.elapsed_s)} / {fmtMmSs(runStatus.target_s)}
           </span>
-        )}
-        {runStatus === null && !checkpointPending && (
-          <button type="button" className="btn primary" disabled={busy} onClick={onStart}>
-            ▶ Start Benchmark
-          </button>
-        )}
-        {runStatus !== null && (
-          <button type="button" className="btn danger" disabled={busy} onClick={onStop}>
-            ■ Stop
-          </button>
         )}
         <button type="button" className="btn ghost" title={HUD_TIP} disabled={busy} onClick={onToggleHud}>
           ⧉ HUD Overlay
