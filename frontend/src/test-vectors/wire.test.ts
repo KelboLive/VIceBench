@@ -477,7 +477,7 @@ const suiteStatusShape: SuiteStatus = {
   remaining: 0,
   total: 0,
   current_scene: null,
-  is_custom: false,
+  suite_kind_label: null,
 };
 
 const autoApplyShape: AutoApply = { applied: false, error: null };

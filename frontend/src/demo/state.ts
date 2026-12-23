@@ -210,7 +210,17 @@ export function suiteStatus(): SuiteStatus {
       demo.suiteActive && demo.selectedScene !== null
         ? SCENES[demo.selectedScene]?.name ?? null
         : null,
-    is_custom: demo.suiteIsCustom,
+    suite_kind_label: !demo.suiteActive
+      ? null
+      : demo.suiteIsCustom
+        ? 'Run queue'
+        : demo.suiteIsMatrix
+          ? 'Run matrix'
+          : demo.suiteIsSweep
+            ? 'Settings sweep'
+            : demo.abSuiteTestId !== null
+              ? 'A/B suite'
+              : 'Reference suite',
   };
 }
 
