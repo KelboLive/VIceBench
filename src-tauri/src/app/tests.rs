@@ -1546,7 +1546,9 @@ fn cancel_suite_clears_the_ab_suite_bookkeeping() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 3;
-    app.suite_kind = Some(SuiteKind::AbTest("2026-12-17_140512_build-compare".to_string()));
+    app.suite_kind = Some(SuiteKind::AbTest(
+        "2026-12-17_140512_build-compare".to_string(),
+    ));
     app.suite_queue = [SuiteEntry::plain("Scene")].into();
 
     app.cancel_suite();
@@ -1564,7 +1566,9 @@ fn fail_suite_if_start_failed_clears_the_ab_suite_bookkeeping() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 3;
-    app.suite_kind = Some(SuiteKind::AbTest("2026-12-17_140512_build-compare".to_string()));
+    app.suite_kind = Some(SuiteKind::AbTest(
+        "2026-12-17_140512_build-compare".to_string(),
+    ));
     app.suite_queue = [SuiteEntry::plain("Scene")].into();
     // No active_run, no pending_creator_run → the start "failed".
 
