@@ -1155,7 +1155,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_peak_brightness',
     label: 'HDR peak brightness',
-    about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. the game's default is 1000.",
+    about: "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. The game's default is 1000.",
     page: 'picture',
     choices: HDR_PEAK_CHOICES,
     when: { kind: 'now', reason: null },
@@ -1164,7 +1164,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_brightness',
     label: 'HDR brightness',
-    about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. the game's default is 50.",
+    about: "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. The game's default is 50.",
     page: 'picture',
     choices: HDR_LEVEL_CHOICES,
     when: { kind: 'now', reason: null },
@@ -1173,7 +1173,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'hdr_paper_white',
     label: 'HDR HUD brightness',
-    about: "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+    about: "Brightness of the HUD, the game's menus and the performance and settings overlays in HDR, in nits. The default is 150.",
     page: 'picture',
     choices: HDR_PAPER_WHITE_CHOICES,
     when: { kind: 'now', reason: null },
@@ -1222,7 +1222,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'upscaler_sharpening',
     label: 'Upscaler sharpening',
-    about: "Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.",
+    about: 'Sharpening strength for the upscaled picture (off to 1.0): RCAS or NIS with DLSS and FSR, CAS with DLSS only.',
     page: 'picture',
     choices: SHARPENING_CHOICES,
     when: { kind: 'now', reason: null },
@@ -1230,12 +1230,13 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   },
   {
     key: 'upscaler_sharpener',
-    label: 'DLSS sharpener',
-    about: 'Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.',
+    label: 'Sharpening filter',
+    about: 'RCAS (default) or NIS with DLSS and FSR. CAS requires DLSS. Switches live.',
     page: 'picture',
     choices: [
       { text: 'rcas', value: 0 },
       { text: 'cas', value: 1 },
+      { text: 'nis', value: 2 },
     ],
     when: { kind: 'now', reason: null },
     env: 'LARP_SHARPENER',
@@ -1266,7 +1267,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'texture_detail',
     label: 'Texture detail',
-    about: "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
+    about: "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the performance overlay).",
     page: 'picture',
     choices: [
       { text: 'full', value: 0 },
@@ -1347,7 +1348,7 @@ export const SETTINGS_REGISTRY: SettingRow[] = [
   {
     key: 'panel_scale',
     label: 'Performance overlay size',
-    about: 'Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.',
+    about: 'Resize the performance overlay and its text. Large sizes shrink to fit the screen.',
     page: 'picture',
     choices: PANEL_SCALE_CHOICES,
     when: { kind: 'now', reason: null },

@@ -964,43 +964,81 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses one `c(text, value)` choice. The value may be a literal, an
-    /// arithmetic expression (`2.0 / 3.0`), or `size(w, h)`.
+    /// Parses one choice element: either a `c(text, value)` call (the value
+    /// may be a literal, an arithmetic expression (`2.0 / 3.0`), `size(w, h)`,
+    /// or any of those with an `as <type>` cast), or an indexed reference into
+    /// an earlier choice const (`PANEL_KEYS[0]`), which picks that const's
+    /// element at the given index.
     fn parse_choice(
         &mut self,
-        _choice_consts: &BTreeMap<&'a str, Vec<ChoiceRecord>>,
+        choice_consts: &BTreeMap<&'a str, Vec<ChoiceRecord>>,
     ) -> Result<ChoiceRecord> {
-        self.eat_ident("c")?;
-        self.eat_punct("(")?;
-        let text = self.expect_str()?;
-        self.eat_punct(",")?;
-        let value = self.parse_f64_expr()?;
-        self.eat_punct(")")?;
-        Ok(ChoiceRecord { text, value })
+        // An indexed const reference (`NAME[i]`) — any identifier that is not
+        // the `c` helper.
+        if matches!(self.peek(), Some(Tok::Ident(s)) if *s != "c") {
+            let name = match self.next()? {
+                Tok::Ident(s) => *s,
+                other => bail!("off-shape choice element: {other:?}"),
+            };
+            self.eat_punct("[")?;
+            let index = self.expect_num()?;
+            self.eat_punct("]")?;
+            let arr = choice_consts
+                .get(name)
+                .ok_or_else(|| anyhow::anyhow!("unknown choice const `{name}`"))?;
+            if index.fract() != 0.0 || index < 0.0 {
+                bail!("choice index {index} in `{name}[…]` is not a whole, non-negative number");
+            }
+            let idx = index as usize;
+            arr.get(idx).cloned().ok_or_else(|| {
+                anyhow::anyhow!("choice const `{name}` has no element at index {idx}")
+            })
+        } else {
+            self.eat_ident("c")?;
+            self.eat_punct("(")?;
+            let text = self.expect_str()?;
+            self.eat_punct(",")?;
+            let value = self.parse_f64_expr()?;
+            self.eat_punct(")")?;
+            Ok(ChoiceRecord { text, value })
+        }
     }
 
     /// Parses an f64 value expression: a literal, `size(w, h)`
-    /// (= w*65536 + h), or `a / b` division.
+    /// (= w*65536 + h), `a / b` division, or any of those followed by an
+    /// `as <type>` cast (e.g. `0x70 as f64` in the overlay key table). The
+    /// cast's type is inert for the editor surface — only the numeric value
+    /// matters — so it is consumed and discarded.
     fn parse_f64_expr(&mut self) -> Result<f64> {
-        if self.at_ident("size") {
+        let value = if self.at_ident("size") {
             self.pos += 1;
             self.eat_punct("(")?;
             let w = self.expect_num()?;
             self.eat_punct(",")?;
             let h = self.expect_num()?;
             self.eat_punct(")")?;
-            return Ok(w * 65536.0 + h);
-        }
-        let first = self.expect_num()?;
-        if self.at_punct("/") {
-            self.pos += 1;
-            let second = self.expect_num()?;
-            if second == 0.0 {
-                bail!("division by zero in a choice value");
+            w * 65536.0 + h
+        } else {
+            let first = self.expect_num()?;
+            if self.at_punct("/") {
+                self.pos += 1;
+                let second = self.expect_num()?;
+                if second == 0.0 {
+                    bail!("division by zero in a choice value");
+                }
+                first / second
+            } else {
+                first
             }
-            return Ok(first / second);
+        };
+        if self.at_ident("as") {
+            self.pos += 1;
+            match self.next()? {
+                Tok::Ident(_) => {}
+                other => bail!("off-shape cast type after `as` in a choice value: {other:?}"),
+            }
         }
-        Ok(first)
+        Ok(value)
     }
 
     fn expect_num(&mut self) -> Result<f64> {
@@ -1709,6 +1747,41 @@ mod tests {
         assert_eq!(fov.choices.last().unwrap().value, 120.0);
     }
 
+    /// The overlay key table (`PANEL_KEYS`) writes its virtual-key codes as
+    /// `0x70 as f64` casts, and `menu_key` mixes indexed references into the
+    /// table (`PANEL_KEYS[0]`, …) with an inline `c(...)`. The parser must
+    /// consume the cast (its type is inert — only the number matters) and
+    /// resolve the indexed refs to the const's elements, matching the
+    /// vendored values bit-for-bit.
+    #[test]
+    fn overlay_key_table_casts_and_indexed_refs_parse() {
+        let parsed = vendored_registry(LayerId::VODKA).unwrap();
+        // `panel_key` uses the whole table: `c("f1", 0x70 as f64)` → 112.0.
+        let panel_key = parsed
+            .settings
+            .iter()
+            .find(|s| s.key == "panel_key")
+            .expect("panel_key must exist");
+        assert_eq!(panel_key.choices.first().unwrap().text, "f1");
+        assert_eq!(
+            panel_key.choices.first().unwrap().value.to_bits(),
+            (112.0f64).to_bits(),
+            "0x70 as f64 must read as 112.0"
+        );
+        // `menu_key` = PANEL_KEYS[0..4] + c("f10", 121.0): the indexed refs
+        // resolve to the table's first four entries, then the inline choice.
+        let menu_key = parsed
+            .settings
+            .iter()
+            .find(|s| s.key == "menu_key")
+            .expect("menu_key must exist");
+        assert_eq!(menu_key.choices.len(), 5);
+        assert_eq!(menu_key.choices[0].text, "f1");
+        assert_eq!(menu_key.choices[3].text, "f4");
+        assert_eq!(menu_key.choices[4].text, "f10");
+        assert_eq!(menu_key.choices[4].value.to_bits(), (121.0f64).to_bits());
+    }
+
     #[test]
     fn parser_is_strict_about_off_shape_input() {
         // No SETTINGS array at all.
@@ -1743,6 +1816,47 @@ mod tests {
         assert!(
             parse_settings(unknown_const).is_err(),
             "unknown const must fail"
+        );
+    }
+
+    /// The overlay-key syntax the parser now accepts must still fail safe on
+    /// off-shape input: an `as` cast onto a non-type, an indexed const ref
+    /// past the end of the table, and a fractional index. The "check for
+    /// updates" feature parses arbitrary upstream files, so a misread here
+    /// must bail rather than silently produce a wrong choice.
+    #[test]
+    fn parser_is_strict_about_the_new_choice_syntax() {
+        // `as` onto a non-type (a number) must fail.
+        let bad_cast = "pub const SETTINGS: &[Setting] = &[Setting {\
+            key: \"k\", page: Page::Picture, label: \"l\", about: \"a\",\
+            target: Target::Field { at: 0x1, kind: Kind::U32 },\
+            choices: &[c(\"x\", 0x70 as 3)], when: When::Now, env: None\
+        }];";
+        assert!(
+            parse_settings(bad_cast).is_err(),
+            "off-shape cast type must fail"
+        );
+        // An indexed ref past the end of the table must fail.
+        let out_of_range = "const KEYS: &[Choice] = &[c(\"f1\", 0x70 as f64)];\
+            pub const SETTINGS: &[Setting] = &[Setting {\
+            key: \"k\", page: Page::Picture, label: \"l\", about: \"a\",\
+            target: Target::Field { at: 0x1, kind: Kind::U32 },\
+            choices: &[KEYS[5]], when: When::Now, env: None\
+        }];";
+        assert!(
+            parse_settings(out_of_range).is_err(),
+            "out-of-range index must fail"
+        );
+        // A fractional index must fail.
+        let fractional = "const KEYS: &[Choice] = &[c(\"f1\", 0x70 as f64)];\
+            pub const SETTINGS: &[Setting] = &[Setting {\
+            key: \"k\", page: Page::Picture, label: \"l\", about: \"a\",\
+            target: Target::Field { at: 0x1, kind: Kind::U32 },\
+            choices: &[KEYS[1.5]], when: When::Now, env: None\
+        }];";
+        assert!(
+            parse_settings(fractional).is_err(),
+            "fractional index must fail"
         );
     }
 

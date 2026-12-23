@@ -1264,22 +1264,22 @@
           "label": "HDR10"
         },
         {
-          "about": "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. the game's default is 1000.",
+          "about": "Brightest highlights in HDR, in nits. Set it to your display's peak brightness. The game's default is 1000.",
           "key": "hdr_peak_brightness",
           "label": "HDR peak brightness"
         },
         {
-          "about": "How dark the shadows get in HDR. Lower gives deeper blacks. the game's default is 50.",
+          "about": "How dark the shadows get in HDR. Lower gives deeper blacks. The game's default is 50.",
           "key": "hdr_black_level",
           "label": "HDR black level"
         },
         {
-          "about": "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. the game's default is 50.",
+          "about": "Overall brightness of the picture in HDR. Highlights stay under the peak brightness. The game's default is 50.",
           "key": "hdr_brightness",
           "label": "HDR brightness"
         },
         {
-          "about": "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+          "about": "Brightness of the HUD, the game's menus and the performance and settings overlays in HDR, in nits. The default is 150.",
           "key": "hdr_paper_white",
           "label": "HDR HUD brightness"
         },
@@ -1287,6 +1287,11 @@
           "about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
           "key": "frame_rate",
           "label": "Frame-rate cap"
+        },
+        {
+          "about": "Keeps frames evenly spaced when the game runs below the frame rate limit. May add a little input delay.",
+          "key": "frame_pacing",
+          "label": "Smooth frame pacing"
         },
         {
           "about": "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
@@ -1299,19 +1304,24 @@
           "label": "Upscaler mode"
         },
         {
-          "about": "Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.",
+          "about": "Sharpening strength for the upscaled picture (off to 1.0): RCAS or NIS with DLSS and FSR, CAS with DLSS only.",
           "key": "upscaler_sharpening",
           "label": "Upscaler sharpening"
         },
         {
-          "about": "Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.",
+          "about": "RCAS (default) or NIS with DLSS and FSR. CAS requires DLSS. Switches live.",
           "key": "upscaler_sharpener",
-          "label": "DLSS sharpener"
+          "label": "Sharpening filter"
         },
         {
           "about": "Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.",
           "key": "ray_reconstruction",
           "label": "Ray Reconstruction"
+        },
+        {
+          "about": "Sharper, fuller reflections: the title hands them on unfiltered and Ray Reconstruction cleans them. Costs GPU time. Needs DLSS with ray_reconstruction on at the start; both stay on while they run.",
+          "key": "raw_reflections",
+          "label": "Raw reflections"
         },
         {
           "about": "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
@@ -1322,6 +1332,46 @@
           "about": "Sets the model resolution. Lower settings reduce GPU work and fine detail. The display resolution stays the same.",
           "key": "neural_rendering_scale",
           "label": "Neural Rendering resolution"
+        },
+        {
+          "about": "Extra passes cost GPU time and VRAM. Cards with 8 GB or low available memory run at 1x even when you choose 2x or 3x.",
+          "key": "neural_rendering_passes",
+          "label": "Neural Rendering passes"
+        },
+        {
+          "about": "Natural keeps the game's exposure and colours. Standard and cinematic add stronger contrast and shadow darkening.",
+          "key": "neural_rendering_style",
+          "label": "Neural Rendering style"
+        },
+        {
+          "about": "Blends the neural picture with the game's own picture in linear light. Lower values keep more of the original lighting.",
+          "key": "neural_rendering_strength",
+          "label": "Neural Rendering strength"
+        },
+        {
+          "about": "Fine surface detail and micro-contrast added by DLSS 5. Lower values reduce sharpening without lowering resolution.",
+          "key": "neural_rendering_detail",
+          "label": "Neural Rendering detail"
+        },
+        {
+          "about": "Local contrast and tone mapping strength applied by DLSS 5 (default 0%). Updates live without recreating the model.",
+          "key": "neural_rendering_local_tone",
+          "label": "Neural Rendering local tone"
+        },
+        {
+          "about": "Detail strength on character skin: Auto follows the model default, or set 0% to 100% live without recreating the model.",
+          "key": "neural_rendering_skin_detail",
+          "label": "Neural Rendering skin detail"
+        },
+        {
+          "about": "Lets DLSS 5 automatically mask characters and foreground elements (default on). Updates live.",
+          "key": "neural_rendering_auto_mask",
+          "label": "Neural Rendering auto mask"
+        },
+        {
+          "about": "Model variant: Auto lets the driver choose, A is the main model, and B is the lighter, faster model.",
+          "key": "neural_rendering_preset",
+          "label": "Neural Rendering preset"
         },
         {
           "about": "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
@@ -1349,9 +1399,24 @@
           "label": "Frame Warp reach"
         },
         {
-          "about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
+          "about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the performance overlay).",
           "key": "texture_detail",
           "label": "Texture detail"
+        },
+        {
+          "about": "Sharp keeps fine texture detail when upscaling, as the title asks. Soft is one level softer, for grating or fabric that shimmers. Off looks blurry.",
+          "key": "texture_sharpness",
+          "label": "Texture sharpness"
+        },
+        {
+          "about": "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the title's own, lower levels. A change prepares some pipelines again.",
+          "key": "anisotropic_filtering",
+          "label": "16x anisotropic filtering"
+        },
+        {
+          "about": "Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Costs GPU time.",
+          "key": "full_reflections",
+          "label": "Full-detail reflections"
         },
         {
           "about": "Experimental. Off: no depth-of-field blur, everything stays in focus.",
@@ -1359,7 +1424,7 @@
           "label": "Depth of field"
         },
         {
-          "about": "Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.",
+          "about": "Switches to the character's view on foot and while driving. Game build 1.0.2.1 only.",
           "key": "first_person",
           "label": "First-person view"
         },
@@ -1367,6 +1432,11 @@
           "about": "Base horizontal field of view at 16:9. Zoom still works.",
           "key": "first_person_fov",
           "label": "First-person FOV"
+        },
+        {
+          "about": "Reduces the yellow cast in the picture. 0% leaves it unchanged; 100% gives the strongest correction.",
+          "key": "color_filter",
+          "label": "Colour filter"
         },
         {
           "about": "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).",
@@ -1444,9 +1514,29 @@
           "label": "Rain Fix override (F10)"
         },
         {
-          "about": "Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.",
+          "about": "Open or close settings. Reset to restore F10.",
+          "key": "menu_key",
+          "label": "Settings menu key"
+        },
+        {
+          "about": "Choose Off to free F7 for another action.",
+          "key": "first_person_key",
+          "label": "First-person key"
+        },
+        {
+          "about": "Show a compact frame rate display or detailed performance statistics.",
+          "key": "perf_overlay",
+          "label": "Performance overlay"
+        },
+        {
+          "about": "Resize the performance overlay and its text. Large sizes shrink to fit the screen.",
           "key": "panel_scale",
           "label": "Performance overlay size"
+        },
+        {
+          "about": "Cycle the performance overlay between Off, Simple and Full. Choose Off to disable the shortcut.",
+          "key": "panel_key",
+          "label": "Performance overlay key"
         },
         {
           "about": "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
