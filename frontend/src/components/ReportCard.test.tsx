@@ -141,6 +141,23 @@ describe('ReportCard', () => {
     expect(screen.getByText('3 hitches')).toBeInTheDocument();
   });
 
+  it('shows a Contaminated pill alongside the clean/hitch pill when the run was contaminated', () => {
+    render(
+      <ReportCard
+        record={record({ contaminated: true })}
+        samples={samples(5)}
+        runnerDisplayName="VODKA"
+      />,
+    );
+    expect(screen.getByText('Contaminated')).toBeInTheDocument();
+    expect(screen.getByText('clean run')).toBeInTheDocument();
+  });
+
+  it('shows no Contaminated pill for a clean, uncontaminated run', () => {
+    render(<ReportCard record={record()} samples={samples(5)} runnerDisplayName="VODKA" />);
+    expect(screen.queryByText('Contaminated')).not.toBeInTheDocument();
+  });
+
   it('shows a "Settings used" panel with the run\'s effective settings', () => {
     render(
       <ReportCard

@@ -40,9 +40,19 @@ export function ReportCard({
             {runnerDisplayName} · build {buildLabel(record)}
           </div>
         </div>
-        <Pill tone={clean ? 'good' : 'warn'}>
-          {clean ? 'clean run' : `${stats.hitch_count} hitch${stats.hitch_count === 1 ? '' : 'es'}`}
-        </Pill>
+        <div className="row" style={{ gap: 6 }}>
+          {record.contaminated && (
+            <Pill
+              tone="warn"
+              title="Measured while background load competed for resources — these numbers may not be reliable"
+            >
+              Contaminated
+            </Pill>
+          )}
+          <Pill tone={clean ? 'good' : 'warn'}>
+            {clean ? 'clean run' : `${stats.hitch_count} hitch${stats.hitch_count === 1 ? '' : 'es'}`}
+          </Pill>
+        </div>
       </div>
 
       <HardwareLine hardware={hardware} driverVersion={record.driver_version} />

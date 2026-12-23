@@ -20,6 +20,7 @@ import type { ReactElement } from 'react';
 import type { RunRecord } from '../lib/api';
 import { buildLabel, fmtRunDate, fmtMmSs } from '../lib/format';
 import { BrandFooter } from './ReportChrome';
+import { Pill } from './Pill';
 
 /** Union of every run's `settings_snapshot` keys, sorted — the row set for
  *  the settings table below. Full `effective_settings` isn't used here: it's
@@ -55,6 +56,7 @@ export function MultiCompareReportCard({
   // fall back to the first run's rather than assuming they agree.
   const toolVersion = runs[0]?.hardware.tool_version ?? '';
   const settingsKeyList = settingsKeys(runs);
+  const contaminatedRuns = runs.filter(r => r.contaminated);
 
   return (
     <div className="card report-card report-card-wide">
@@ -62,6 +64,14 @@ export function MultiCompareReportCard({
         <h3 style={{ marginBottom: 2 }}>{title ?? 'Run comparison'}</h3>
         <div className="meta-fine">{runs.length} runs</div>
       </div>
+
+      {contaminatedRuns.length > 0 && (
+        <div className="meta-fine" style={{ color: 'var(--warn)' }}>
+          {contaminatedRuns.length === 1 ? 'One run' : `${contaminatedRuns.length} runs`}{' '}
+          ({contaminatedRuns.map(r => label(r)).join(', ')}) measured under background load competing for
+          resources — included here, but may not be reliable.
+        </div>
+      )}
 
       <div className="section-title">Avg FPS</div>
       <div className="mcx-bars">
@@ -71,6 +81,11 @@ export function MultiCompareReportCard({
             <div className="mcx-bar-row" key={record.id}>
               <div className="mcx-bar-label" title={`${label(record)} · ${record.scene_name}`}>
                 {label(record)}
+                {record.contaminated && (
+                  <Pill tone="warn" title="Measured under background load — may not be reliable">
+                    Contaminated
+                  </Pill>
+                )}
               </div>
               <div className="mcx-bar-track">
                 <div className="mcx-bar-fill" style={{ width: `${pct}%` }} />
@@ -90,6 +105,11 @@ export function MultiCompareReportCard({
               {runs.map(record => (
                 <th key={record.id}>
                   {label(record)}
+                  {record.contaminated && (
+                    <Pill tone="warn" title="Measured under background load — may not be reliable">
+                      Contaminated
+                    </Pill>
+                  )}
                   <div className="muted" style={{ fontWeight: 400, textTransform: 'none' }}>
                     {record.scene_name} · {runnerName(record)}
                   </div>
