@@ -275,3 +275,26 @@ describe('CompareCard weather-matrix view', () => {
     expect(screen.getByText('Rain')).toBeInTheDocument();
   });
 });
+
+describe('CompareCard contaminated-run attribution', () => {
+  it('flags a contaminated run in the fairness checklist and the table header, unlike Repeatability/Watch/A-B it does not exclude it', () => {
+    const checked = [
+      runRecord({ id: 'run-0' }),
+      runRecord({ id: 'run-1', contaminated: true }),
+    ];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+
+    expect(screen.getByText('Background')).toBeInTheDocument();
+    expect(screen.getByText(/One run was measured while background load competed for resources/)).toBeInTheDocument();
+    expect(screen.getAllByText('Contaminated')).toHaveLength(1);
+    // Still included in the table (not excluded) — its stats still render.
+    expect(document.querySelectorAll('table tbody tr')[0].querySelectorAll('td.num')).toHaveLength(2);
+  });
+
+  it('shows no Background fairness warning when no checked run is contaminated', () => {
+    const checked = [runRecord({ id: 'run-0' }), runRecord({ id: 'run-1' })];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+    expect(screen.queryByText('Background')).not.toBeInTheDocument();
+    expect(screen.queryByText('Contaminated')).not.toBeInTheDocument();
+  });
+});

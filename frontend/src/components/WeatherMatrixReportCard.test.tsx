@@ -135,4 +135,21 @@ describe('WeatherMatrixReportCard', () => {
     render(<WeatherMatrixReportCard runs={runs} settingKey="display_mode" settingLabel="Window mode" />);
     expect(screen.getByText('—')).toBeInTheDocument();
   });
+
+  it('flags a cell whose run was contaminated, without dropping it from the average', () => {
+    const runs = [
+      { ...record('r0', 'am_clear', 'windowed', 90), contaminated: true },
+      record('r1', 'am_rain', 'windowed', 70),
+    ];
+    render(<WeatherMatrixReportCard runs={runs} settingKey="display_mode" settingLabel="Window mode" />);
+    expect(screen.getByText(/Cells marked \* include a run measured under background load/)).toBeInTheDocument();
+    expect(screen.getByText('90.0')).toBeInTheDocument(); // the contaminated run's own value still counts
+    expect(screen.getByText('*')).toBeInTheDocument();
+  });
+
+  it('shows no contamination note when no run is contaminated', () => {
+    const runs = [record('r0', 'am_clear', 'windowed', 90), record('r1', 'am_rain', 'windowed', 70)];
+    render(<WeatherMatrixReportCard runs={runs} settingKey="display_mode" settingLabel="Window mode" />);
+    expect(screen.queryByText(/Cells marked \*/)).not.toBeInTheDocument();
+  });
 });

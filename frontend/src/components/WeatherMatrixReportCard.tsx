@@ -57,13 +57,14 @@ export function WeatherMatrixReportCard({
   const grid = weathers.map(weather =>
     values.map(value => {
       const cell = cellRuns(runs, weather, settingKey, value);
-      return { weather, value, cell, avgFps: cellAvgFps(cell) };
+      return { weather, value, cell, avgFps: cellAvgFps(cell), contaminated: cell.some(r => r.contaminated) };
     }),
   );
   const maxAvgFps = grid.reduce(
     (m, row) => row.reduce((rm, c) => Math.max(rm, c.avgFps ?? 0), m),
     0,
   );
+  const anyContaminated = grid.some(row => row.some(c => c.contaminated));
 
   return (
     <div className="card report-card report-card-wide">
@@ -74,6 +75,13 @@ export function WeatherMatrixReportCard({
           {runs.length} run{runs.length === 1 ? '' : 's'}
         </div>
       </div>
+
+      {anyContaminated && (
+        <div className="meta-fine" style={{ color: 'var(--warn)' }}>
+          Cells marked * include a run measured under background load competing for resources — may not be
+          reliable.
+        </div>
+      )}
 
       <div className="section-title">Avg FPS</div>
       <div className="table-scroll">
@@ -92,20 +100,23 @@ export function WeatherMatrixReportCard({
             {grid.map((row, i) => (
               <tr key={weathers[i]}>
                 <td className="muted">{weatherLabel(weathers[i])}</td>
-                {row.map(({ value, cell, avgFps }) => (
+                {row.map(({ value, cell, avgFps, contaminated }) => (
                   <td
                     key={value}
                     className="num"
                     title={
-                      cell.length > 1
-                        ? `Mean of ${cell.length} repetitions`
-                        : cell.length === 1
-                          ? undefined
-                          : 'No run recorded for this pair'
+                      contaminated
+                        ? 'Includes a run measured under background load — may not be reliable'
+                        : cell.length > 1
+                          ? `Mean of ${cell.length} repetitions`
+                          : cell.length === 1
+                            ? undefined
+                            : 'No run recorded for this pair'
                     }
                     style={{ background: cellTone(avgFps, maxAvgFps) }}
                   >
                     {avgFps === null ? '—' : avgFps.toFixed(1)}
+                    {contaminated && <span style={{ color: 'var(--warn)' }}>*</span>}
                   </td>
                 ))}
               </tr>

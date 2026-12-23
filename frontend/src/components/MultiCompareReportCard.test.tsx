@@ -163,4 +163,19 @@ describe('MultiCompareReportCard', () => {
     render(<MultiCompareReportCard runs={runs(3)} runnerName={runnerName} />);
     expect(screen.queryByText(/Settings used/)).not.toBeInTheDocument();
   });
+
+  it('flags a contaminated run in the bar row and the table column, without excluding it', () => {
+    const dirty = runs(2).map((r, i) => (i === 1 ? { ...r, contaminated: true } : r));
+    render(<MultiCompareReportCard runs={dirty} runnerName={runnerName} />);
+    expect(screen.getAllByText('Contaminated')).toHaveLength(2); // bar row + table header
+    expect(screen.getByText(/One run/)).toBeInTheDocument();
+    expect(screen.getByText(/measured under background load competing for/)).toBeInTheDocument();
+    // Run B's stats still render — not dropped from the report.
+    expect(screen.getByText('85.0')).toBeInTheDocument();
+  });
+
+  it('shows no contamination note when no run is contaminated', () => {
+    render(<MultiCompareReportCard runs={runs(2)} runnerName={runnerName} />);
+    expect(screen.queryByText('Contaminated')).not.toBeInTheDocument();
+  });
 });

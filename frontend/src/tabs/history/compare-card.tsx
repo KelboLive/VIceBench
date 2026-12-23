@@ -200,6 +200,13 @@ export function CompareCard({
     if (drivers.size > 1) {
       fairnessWarnings.push({ lead: 'Drivers', body: 'Different driver versions.' });
     }
+    const contaminated = checked.filter(r => r.contaminated);
+    if (contaminated.length > 0) {
+      fairnessWarnings.push({
+        lead: 'Background',
+        body: `${contaminated.length === 1 ? 'One run was' : `${contaminated.length} runs were`} measured while background load competed for resources — unlike Repeatability/Watch/A-B, this comparison does not exclude them, so their numbers may not be reliable.`,
+      });
+    }
   }
 
   return (
@@ -314,6 +321,16 @@ export function CompareCard({
                       {record.id === baseline?.id && (
                         <span style={{ textTransform: 'none', marginLeft: 6 }}>
                           <Pill tone="accent">Baseline</Pill>
+                        </span>
+                      )}
+                      {record.contaminated && (
+                        <span style={{ textTransform: 'none', marginLeft: 6 }}>
+                          <Pill
+                            tone="warn"
+                            title="Measured while background load competed for resources — this comparison does not exclude it, so its numbers may not be reliable"
+                          >
+                            Contaminated
+                          </Pill>
                         </span>
                       )}
                       <div className="muted" style={{ fontWeight: 400, textTransform: 'none' }}>
