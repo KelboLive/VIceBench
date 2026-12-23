@@ -22,9 +22,15 @@ describe('StatTile basics', () => {
     expect(document.querySelector('.value small')).toBeNull();
   });
 
-  it('passes the title through to the tile', () => {
+  it('wraps the tile in a Tooltip carrying the title text', () => {
     render(<StatTile label="FPS" value="59.9" title="Average FPS" />);
-    expect(document.querySelector('.tile')).toHaveAttribute('title', 'Average FPS');
+    expect(document.querySelector('.tile')).not.toHaveAttribute('title');
+    expect(document.querySelector('.tile')).toHaveAttribute('aria-describedby');
+  });
+
+  it('renders a plain tile with no Tooltip wiring when no title is given', () => {
+    render(<StatTile label="FPS" value="59.9" />);
+    expect(document.querySelector('.tile')).not.toHaveAttribute('aria-describedby');
   });
 });
 

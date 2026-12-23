@@ -6,12 +6,27 @@
  * Dashboard.test.tsx; this file exists for the GPU n/a/tooltip distinction
  * that test doesn't exercise.
  */
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { Snapshot } from '../../lib/api';
 import { StatTiles } from './stat-tiles';
 import { GPU_TIP, GPU_UNAVAILABLE_TIP, VRAM_TIP, VRAM_UNAVAILABLE_TIP } from './meta';
+
+/** Hovers a tile and reads its Tooltip bubble's text, past the component's
+ *  flicker-guard show delay. */
+function tipTextOf(tile: Element): string {
+  vi.useFakeTimers();
+  try {
+    fireEvent.mouseEnter(tile);
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    return document.querySelector('[role="tooltip"]')?.textContent ?? '';
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -44,7 +59,7 @@ const baseProps = {
 describe('StatTiles GPU tile — no data yet', () => {
   it('shows the dash placeholder before the first snapshot, with the generic tip', () => {
     render(<StatTiles {...baseProps} latest={null} />);
-    expect(screen.getByText('GPU').closest('.tile')).toHaveAttribute('title', GPU_TIP);
+    expect(tipTextOf(screen.getByText('GPU').closest('.tile') as HTMLElement)).toBe(GPU_TIP);
     const value = screen.getByText('GPU').closest('.tile')!.querySelector('.value')!;
     expect(value.textContent).toBe('—');
   });
@@ -54,7 +69,7 @@ describe('StatTiles GPU tile — unavailable (non-NVIDIA GPU, no NVML, or a fail
   it('shows a clear "n/a", not a bare dash, with an explanatory tooltip', () => {
     render(<StatTiles {...baseProps} latest={snapshot()} />);
     const tile = screen.getByText('GPU').closest('.tile')!;
-    expect(tile).toHaveAttribute('title', GPU_UNAVAILABLE_TIP);
+    expect(tipTextOf(tile)).toBe(GPU_UNAVAILABLE_TIP);
     expect(tile.querySelector('.value')!.textContent).toBe('n/a');
     // No '%' unit rendered alongside an unavailable reading.
     expect(tile.querySelector('.value small')).toBeNull();
@@ -70,7 +85,7 @@ describe('StatTiles GPU tile — telemetry available', () => {
       />,
     );
     const tile = screen.getByText('GPU').closest('.tile')!;
-    expect(tile).toHaveAttribute('title', GPU_TIP);
+    expect(tipTextOf(tile)).toBe(GPU_TIP);
     expect(tile.querySelector('.value')!.textContent).toBe('43%');
   });
 });
@@ -79,7 +94,7 @@ describe('StatTiles VRAM tile — no data yet', () => {
   it('shows the dash placeholder before the first snapshot, with the generic tip', () => {
     render(<StatTiles {...baseProps} latest={null} />);
     const tile = screen.getByText('VRAM').closest('.tile')!;
-    expect(tile).toHaveAttribute('title', VRAM_TIP);
+    expect(tipTextOf(tile)).toBe(VRAM_TIP);
     expect(tile.querySelector('.value')!.textContent).toBe('—');
   });
 });
@@ -88,7 +103,7 @@ describe('StatTiles VRAM tile — unavailable (monitor down or a failed poll)', 
   it('shows a clear "n/a", not 0.0/0.0, with an explanatory tooltip', () => {
     render(<StatTiles {...baseProps} latest={snapshot({ vram_valid: false, vram_used_mb: 0, vram_budget_mb: 0 })} />);
     const tile = screen.getByText('VRAM').closest('.tile')!;
-    expect(tile).toHaveAttribute('title', VRAM_UNAVAILABLE_TIP);
+    expect(tipTextOf(tile)).toBe(VRAM_UNAVAILABLE_TIP);
     expect(tile.querySelector('.value')!.textContent).toBe('n/a');
     expect(tile.querySelector('.value small')).toBeNull();
   });
@@ -98,7 +113,7 @@ describe('StatTiles VRAM tile — real reading', () => {
   it('renders used/budget in GB with the generic tip', () => {
     render(<StatTiles {...baseProps} latest={snapshot({ vram_used_mb: 6144, vram_budget_mb: 8192 })} />);
     const tile = screen.getByText('VRAM').closest('.tile')!;
-    expect(tile).toHaveAttribute('title', VRAM_TIP);
+    expect(tipTextOf(tile)).toBe(VRAM_TIP);
     expect(tile.querySelector('.value')!.textContent).toBe('6.0 / 8.0GB');
   });
 

@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { SparkMode } from '../state';
 import { Sparkline } from './Sparkline';
+import { Tooltip } from './Tooltip';
 
 /**
  * One stat tile — the React port of the mockup's `renderStatCards()`:
@@ -87,8 +88,8 @@ export const StatTile = memo(function StatTile({
     // its own.
   }, []);
 
-  return (
-    <div className="tile" title={title}>
+  const tile = (
+    <div className="tile">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <div className="row" style={{ gap: 6 }}>
           <div className="label">{label}</div>
@@ -116,4 +117,6 @@ export const StatTile = memo(function StatTile({
       ) : null}
     </div>
   );
+
+  return title ? <Tooltip content={title}>{tile}</Tooltip> : tile;
 });

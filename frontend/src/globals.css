@@ -2635,6 +2635,29 @@ input[type="number"] {
   }
 }
 
+/* The `Tooltip` component's floating card — replaces the native `title=`
+   tooltip (no viewport clamping, no styling, a long OS-controlled delay).
+   Positioned in JS (`position: fixed`, measured off the anchor), so this
+   only carries the visual card and the fade. */
+.tooltip-bubble {
+  z-index: 60;
+  max-width: 280px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.tooltip-bubble.show { opacity: 1; }
+
 /* ---------- wide-viewport scale pass (≥1500px): wider column, bigger type ---------- */
 @media (min-width: 1500px) {
   /* Wide-viewport column + padding, matching the mockup's ≥1500px pass. The

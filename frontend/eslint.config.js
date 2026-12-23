@@ -53,4 +53,19 @@ export default defineConfig(
       'react-refresh/only-export-components': 'off',
     },
   },
+
+  // `Tooltip` clones its single anchor child (`cloneElement`) to attach
+  // hover/focus handlers without adding a wrapping DOM node — the only way
+  // to instrument an arbitrary caller-supplied element in place. The
+  // compiler's `refs` rule flags any `cloneElement` call as a potential
+  // during-render ref read because React 19 elements can carry a `ref`
+  // prop, but this clone never reads or forwards the child's own `ref` (it
+  // reads the anchor's node off each event's `currentTarget` instead), so
+  // there's nothing here for the rule to actually be protecting against.
+  {
+    files: ['src/components/Tooltip.tsx'],
+    rules: {
+      'react-hooks/refs': 'off',
+    },
+  },
 )
