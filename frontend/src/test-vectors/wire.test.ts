@@ -564,6 +564,7 @@ const appStateShape: AppState = {
   build_label: '',
   driver_label: '',
   message: toastShape,
+  error_log_count: 0,
 };
 
 const telemetryShape: Telemetry = {
@@ -584,6 +585,7 @@ const telemetryShape: Telemetry = {
   creator_relaunch: null,
   suite: suiteStatusShape,
   graphics: graphicsShape,
+  error_log_count: 0,
 };
 
 // ── Enum tokens (hand-written TS lists vs the vectors) ───────────────────

@@ -184,6 +184,7 @@ function emitBatch(): void {
     creator_relaunch: null,
     suite: suiteStatus(),
     graphics: graphicsConfig(),
+    error_log_count: 0,
   };
   emitToListeners('telemetry', batch);
 }

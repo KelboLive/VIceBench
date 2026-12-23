@@ -52,6 +52,7 @@ export function makeTelemetry(overrides?: Partial<Telemetry>): Telemetry {
     creator_relaunch: null,
     suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
     graphics: { upscaler: null, upscaler_mode: null, frame_generation: null, frame_generator: null },
+    error_log_count: 0,
     ...overrides,
   };
 }
@@ -149,6 +150,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
     build_label: '',
     driver_label: '',
     message: null,
+    error_log_count: 0,
     ...overrides,
   };
 }

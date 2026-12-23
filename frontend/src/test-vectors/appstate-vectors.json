@@ -100,6 +100,7 @@
         "creator_relaunch": null,
         "drift": [],
         "driver_label": "",
+        "error_log_count": 0,
         "frame_source": null,
         "frame_time_column_missing": false,
         "freecam_overlay_detail_hotkey_label": null,
@@ -302,6 +303,7 @@
         "creator_relaunch": "Running",
         "drift": [],
         "driver_label": "GeForce 581.29",
+        "error_log_count": 0,
         "frame_source": "PresentMon",
         "frame_time_column_missing": false,
         "freecam_overlay_detail_hotkey_label": null,
@@ -879,6 +881,7 @@
           }
         ],
         "driver_label": "",
+        "error_log_count": 0,
         "frame_source": "WindowCaption",
         "frame_time_column_missing": false,
         "freecam_overlay_detail_hotkey_label": null,
@@ -1152,6 +1155,7 @@
         "checkpoint_pending": true,
         "checkpoint_settle_remaining_s": 3.5,
         "creator_relaunch": null,
+        "error_log_count": 7,
         "finished_run_id": "2026-12-17_140512_mayhem",
         "graphics": {
           "frame_generation": "2x",

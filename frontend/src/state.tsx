@@ -49,6 +49,7 @@ import {
   type SuiteStatus,
   type Telemetry,
 } from './lib/api';
+import { FOCUS_CARDS } from './lib/focus';
 import { appendCapped, seedCapped, shouldClearBuffers } from './lib/runBuffer';
 import { sceneIdentitiesMatch } from './lib/verdict';
 
@@ -218,6 +219,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const prevRun = useRef<RunStatus | null>(null);
   const handledFinishedRun = useRef<string | null>(null);
   const pendingSeen = useRef(false);
+  /** The `error_log_count` last applied from a command/bootstrap snapshot —
+   * the telemetry listener's "last seen" cursor. `null` until the first
+   * snapshot lands, so the very first telemetry batch never toasts entries
+   * logged before this session even opened. */
+  const lastErrorLogCount = useRef<number | null>(null);
   /** In-flight toast timers: toast id → pending timeout handles. */
   const toastTimers = useRef<Map<number, number[]>>(new Map());
 
@@ -304,6 +310,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // a failed refresh permanent and let a stale `pending: null` persist until
     // the next command.
     pendingSeen.current = next.pending !== null;
+    // A command that itself logged an error (e.g. a failed save) already
+    // surfaces its own toast from the command's catch site — jump the
+    // cursor to match so the next telemetry batch doesn't ALSO toast for it.
+    lastErrorLogCount.current = next.error_log_count;
   }, []);
 
   const refresh = useCallback(async (): Promise<AppState | null> => {
@@ -367,6 +377,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setSamples(seedCapped(next.run_tail.samples, GRAPH_WINDOW));
         setHitches(seedCapped(next.run_tail.hitches, GRAPH_WINDOW));
         prevRun.current = next.run;
+        lastErrorLogCount.current = next.error_log_count;
         setLive(prev => ({
           attached: next.attached,
           run: next.run,
@@ -458,6 +469,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setHitches(prevHitches => appendCapped(prevHitches, t.new_hitches, GRAPH_WINDOW));
       }
       if (t.toast) pushToast(t.toast.text, t.toast.kind);
+      // Push path for error-log entries that never went through the message
+      // slot above (a panic, or a silently-caught error recorded directly) —
+      // without this a user only ever learns about them by opening App
+      // settings and exporting the log. `lastErrorLogCount` starts at the
+      // bootstrap/command snapshot's count, so this only fires for entries
+      // logged AFTER this session observed the app, never a backlog from
+      // before.
+      const seenErrorCount = lastErrorLogCount.current;
+      if (seenErrorCount !== null && t.error_log_count > seenErrorCount) {
+        const delta = t.error_log_count - seenErrorCount;
+        pushToast(`${delta} new error${delta === 1 ? '' : 's'} logged`, 'Warn', {
+          label: 'View',
+          onClick: () => focusAppSettings(FOCUS_CARDS.errorlog),
+        });
+      }
+      lastErrorLogCount.current = t.error_log_count;
       // A pending scene created by the GLOBAL HOTKEY never round-trips a
       // command (poll_hotkey runs inside the telemetry thread), so the command
       // snapshot (`state`) goes stale and the Scenes tab would silently miss it
@@ -504,7 +531,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       unlisten?.();
     };
-  }, [pushToast, refresh, maybeNotifyDrift]);
+  }, [pushToast, refresh, maybeNotifyDrift, focusAppSettings]);
 
   // HUD-toggle hotkey: the backend drains a swallowed keypress from the
   // input listener and emits `hud-toggle` (the telemetry thread can't build

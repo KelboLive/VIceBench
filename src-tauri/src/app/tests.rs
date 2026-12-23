@@ -2187,6 +2187,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             text: "Settings saved.".to_string(),
             kind: MessageKind::Info,
         }),
+        error_log_count: 0,
     };
 
     let run_active_config = AppConfig {
@@ -2288,6 +2289,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             text: "Benchmark running.".to_string(),
             kind: MessageKind::Warn,
         }),
+        error_log_count: 0,
     };
 
     let suite_active = crate::commands::AppState {
@@ -2389,6 +2391,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             text: "Suite scene failed to start.".to_string(),
             kind: MessageKind::Error,
         }),
+        error_log_count: 0,
     };
 
     let telemetry = crate::telemetry::Telemetry {
@@ -2440,6 +2443,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             frame_generation: Some("2x".to_string()),
             frame_generator: Some("dlss".to_string()),
         },
+        error_log_count: 0,
     };
 
     let hud = serde_json::to_value(vec![

@@ -182,6 +182,12 @@ pub struct AppState {
     /// The current message slot, so a toast already on screen survives a
     /// reload instead of vanishing.
     pub message: Option<Toast>,
+    /// How many entries [`crate::error_log`] has recorded this process run
+    /// (see [`crate::error_log::count`]) — mirrors the same field on
+    /// [`crate::telemetry::Telemetry`] so the frontend's "last seen" cursor
+    /// starts correct on mount/refresh instead of toasting every entry
+    /// logged before the app was ever opened this session.
+    pub error_log_count: u64,
 }
 
 #[derive(Clone, Serialize)]
@@ -685,6 +691,7 @@ fn snapshot(app: &App) -> AppState {
             text: text.clone(),
             kind: *kind,
         }),
+        error_log_count: crate::error_log::count(),
     }
 }
 
