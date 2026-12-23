@@ -320,6 +320,53 @@ fn temp_csv_nonce(pid: u32) -> String {
 mod tests {
     use super::*;
 
+    /// A real, short-lived executable to stand in for a PresentMon process
+    /// that exits almost immediately — `PresentMonSession` only cares that
+    /// its child process is a real OS process, not that it is PresentMon
+    /// itself, so the Windows command shell (always present on the Windows
+    /// machines these tests run on) makes a perfectly good stand-in for
+    /// "a process that dies". `None` when no shell can be found (e.g. a
+    /// non-Windows dev machine), so the test can skip instead of failing for
+    /// an unrelated reason.
+    fn test_shell_exe() -> Option<std::path::PathBuf> {
+        let path = std::path::PathBuf::from(std::env::var("COMSPEC").ok()?);
+        path.is_file().then_some(path)
+    }
+
+    /// The whole point of [`PresentMonSession::poll`]'s `try_wait` check: a
+    /// process that exits (crash, kill, or — here — just running to
+    /// completion) must be detected as dead exactly once, not missed and not
+    /// reported on every subsequent poll.
+    #[test]
+    fn a_dead_child_is_detected_via_take_child_exited() {
+        let Some(exe) = test_shell_exe() else {
+            return; // No shell found on this machine — nothing to test against.
+        };
+        let mut session = PresentMonSession::start(&exe, r#""{exe}" /C exit 0"#, std::process::id())
+            .expect("the shell executable must start");
+
+        let mut exited = false;
+        for _ in 0..500 {
+            session.poll();
+            if session.take_child_exited() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            exited,
+            "a process that exits almost immediately must be detected as dead"
+        );
+        // One-shot: without a new death, the flag must not report again.
+        assert!(!session.take_child_exited());
+        session.poll();
+        assert!(
+            !session.take_child_exited(),
+            "polling a session whose child already exited must not re-latch the flag"
+        );
+    }
+
     #[test]
     fn splits_quoted_paths() {
         let parts = shell_split(
