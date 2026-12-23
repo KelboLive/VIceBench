@@ -6,6 +6,7 @@
  */
 import type { ReactElement } from 'react';
 import type { RunDetail } from '../../lib/api';
+import { Tooltip } from '../../components/Tooltip';
 
 /** Histogram bins for the distribution view (mockup uses 28; spec asks ~40). */
 const HIST_BINS = 40;
@@ -42,18 +43,18 @@ export function FrameHistogram({ samples }: { samples: RunDetail['samples'] }): 
             const lo = min + (i * span) / HIST_BINS;
             const hi = min + ((i + 1) * span) / HIST_BINS;
             return (
-              <div
-                key={i}
-                title={`${lo.toFixed(1)}–${hi.toFixed(1)} ms · ${c} frames`}
-                style={{
-                  flex: 1,
-                  minWidth: 2,
-                  height: `${Math.max(2, (c / maxCount) * 100)}%`,
-                  background:
-                    'linear-gradient(180deg, var(--accent-hi) 0%, var(--accent) 55%, color-mix(in srgb, var(--accent) 28%, transparent) 100%)',
-                  borderRadius: '3px 3px 0 0',
-                }}
-              />
+              <Tooltip key={i} content={`${lo.toFixed(1)}–${hi.toFixed(1)} ms · ${c} frames`}>
+                <div
+                  style={{
+                    flex: 1,
+                    minWidth: 2,
+                    height: `${Math.max(2, (c / maxCount) * 100)}%`,
+                    background:
+                      'linear-gradient(180deg, var(--accent-hi) 0%, var(--accent) 55%, color-mix(in srgb, var(--accent) 28%, transparent) 100%)',
+                    borderRadius: '3px 3px 0 0',
+                  }}
+                />
+              </Tooltip>
             );
           })}
         </div>

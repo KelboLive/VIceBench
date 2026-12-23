@@ -12,6 +12,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { api, type RunRecord, type Snapshot, type Stats } from '../../lib/api';
 import { deltaColor, fmtMmSs, fmtRunDate, fmtSignedPct } from '../../lib/format';
 import { Pill } from '../../components/Pill';
+import { Tooltip } from '../../components/Tooltip';
 import { EmptyNote, CompareIcon } from '../../components/EmptyNote';
 import { WarnBanner } from '../../components/WarnBanner';
 import { ReportModal } from '../../components/ReportModal';
@@ -259,15 +260,20 @@ export function CompareCard({
               <button type="button" className={mode === 'table' ? 'on' : ''} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>
                 Table
               </button>
-              <button
-                type="button"
-                className={mode === 'overlay' ? 'on' : ''}
-                aria-pressed={mode === 'overlay'}
-                title={overlayCapHint(checked.length)}
-                onClick={() => setMode('overlay')}
-              >
-                Overlay graph
-              </button>
+              {(() => {
+                const btn = (
+                  <button
+                    type="button"
+                    className={mode === 'overlay' ? 'on' : ''}
+                    aria-pressed={mode === 'overlay'}
+                    onClick={() => setMode('overlay')}
+                  >
+                    Overlay graph
+                  </button>
+                );
+                const hint = overlayCapHint(checked.length);
+                return hint !== undefined ? <Tooltip content={hint}>{btn}</Tooltip> : btn;
+              })()}
             </div>
           </>
         )}

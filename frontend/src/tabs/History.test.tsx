@@ -145,6 +145,22 @@ function driftVerdict(overrides: Partial<DriftVerdict> = {}): DriftVerdict {
   };
 }
 
+/** Hovers an element and reads its Tooltip bubble's text, past the
+ *  component's flicker-guard show delay — same pattern as
+ *  `stat-tiles.test.tsx`'s `tipTextOf`. */
+function tipTextOf(el: Element): string {
+  vi.useFakeTimers();
+  try {
+    fireEvent.mouseEnter(el);
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    return document.querySelector('[role="tooltip"]')?.textContent ?? '';
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 /** Flush pending promise chains (bootstrap, command returns) under act. */
 async function flush() {
   await act(async () => {
@@ -227,9 +243,9 @@ describe('History — regression watch', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Regression watch' }));
     expect(screen.getByRole('heading', { name: 'Regression watch' })).toBeTruthy();
-    // The drift pill carries the call and the shareable summary as its title.
+    // The drift pill is wrapped in a Tooltip carrying the shareable summary.
     const pill = screen.getByText('Likely real');
-    expect(pill.getAttribute('title')).toContain('likely a real regression');
+    expect(tipTextOf(pill)).toContain('likely a real regression');
     // The note is shown verbatim.
     expect(screen.getByText('after driver 566.36')).toBeTruthy();
     // The drift numbers: baseline → comparison median, delta, band, run count.
@@ -301,8 +317,8 @@ describe('History — contamination surfacing', () => {
     await renderHistory({ history: [runRecord({ contaminated: true })] });
 
     const pill = screen.getByText('Contaminated');
-    // The pill explains what contamination means for comparisons.
-    expect(pill.getAttribute('title')).toContain('excluded from A/B');
+    // The pill explains what contamination means for comparisons, via Tooltip.
+    expect(tipTextOf(pill)).toContain('excluded from A/B');
   });
 
   it('a clean run carries no contamination pill', async () => {

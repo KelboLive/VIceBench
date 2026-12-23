@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { api, type RepeatabilityReport, type SceneRepeatability } from '../../lib/api';
 import { Pill } from '../../components/Pill';
+import { Tooltip } from '../../components/Tooltip';
 import { GaugeIcon } from './icons';
 
 /** Tone cut points for a metric's coefficient of variation (CV = std_dev /
@@ -193,9 +194,9 @@ export function RepeatabilityCard({ historyCount }: { historyCount: number }): R
                 </td>
                 <td>
                   {g.mixed_hardware ? (
-                    <Pill tone="warn" title="This scene's clean runs span more than one CPU/GPU — the variance above mixes a hardware change with run-to-run noise">
-                      Mixed HW
-                    </Pill>
+                    <Tooltip content="This scene's clean runs span more than one CPU/GPU — the variance above mixes a hardware change with run-to-run noise">
+                      <Pill tone="warn">Mixed HW</Pill>
+                    </Tooltip>
                   ) : (
                     <span className="muted">—</span>
                   )}

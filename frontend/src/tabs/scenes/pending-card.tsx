@@ -21,6 +21,7 @@ import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
 import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { Disclosure } from '../../components/Disclosure';
+import { Tooltip } from '../../components/Tooltip';
 import {
   appendRequires,
   pendingSceneNeedsKerosene,
@@ -31,6 +32,13 @@ import {
 import { WaypointPathDiagram } from './waypoint-path-diagram';
 import type { WaypointPoint } from './waypoint-path-diagram';
 import { CatalogBrowseIcon, DragHandleIcon } from './icons';
+
+/** Wraps `el` in a `Tooltip` only when `content` is set — same conditional
+ *  pattern as `StatTile`, so a disabled button with nothing to explain gets
+ *  no tooltip wiring at all. */
+function withTooltip(content: string | undefined, el: ReactElement): ReactElement {
+  return content !== undefined ? <Tooltip content={content}>{el}</Tooltip> : el;
+}
 
 /** The four text drafts the bundled Save carries in one call. */
 interface SaveDrafts {
@@ -330,29 +338,25 @@ export function PendingCard(props: {
         <h3 className="m-0">Pending scene</h3>
         {props.isFreecam && (
           <span className="ml-8">
-            <Pill
-              tone="accent"
-              title="This scene was started with Start Freecam Scene — fly or walk to a spot, then add a camera waypoint. On playback the camera glides smoothly between them in order."
-            >
-              Freecam · {pending.cam_waypoint_count} waypoints
-            </Pill>
+            <Tooltip content="This scene was started with Start Freecam Scene — fly or walk to a spot, then add a camera waypoint. On playback the camera glides smoothly between them in order.">
+              <Pill tone="accent">Freecam · {pending.cam_waypoint_count} waypoints</Pill>
+            </Tooltip>
           </span>
         )}
         {!props.isFreecam && pending.waypoint_count > 0 && (
           <span className="ml-8">
-            <Pill
-              tone="accent"
-              title={`${pending.waypoint_count} world-space positions were sampled along this route while you recorded, so it can be driven as well as previewed. Replay still uses the timed input; the waypoints describe the path it traced.`}
+            <Tooltip
+              content={`${pending.waypoint_count} world-space positions were sampled along this route while you recorded, so it can be driven as well as previewed. Replay still uses the timed input; the waypoints describe the path it traced.`}
             >
-              Drivable route · {pending.waypoint_count} waypoints
-            </Pill>
+              <Pill tone="accent">Drivable route · {pending.waypoint_count} waypoints</Pill>
+            </Tooltip>
           </span>
         )}
         {!props.isFreecam && pending.waypoint_count === 0 && (
           <span className="ml-8">
-            <Pill title="No route positions were sampled while recording, so there's nothing to drive — this scene can only be previewed.">
-              Walkthrough only
-            </Pill>
+            <Tooltip content="No route positions were sampled while recording, so there's nothing to drive — this scene can only be previewed.">
+              <Pill>Walkthrough only</Pill>
+            </Tooltip>
           </span>
         )}
         <span className="spacer" />
@@ -405,38 +409,42 @@ export function PendingCard(props: {
       {/* Surfaced out of the collapsed "Advanced setup" group: the
           checkpoint is the one field that decides whether a later run
           matches, so it shouldn't hide behind a disclosure. */}
-      <label
-        className="field mt-10"
-        title={
+      <Tooltip
+        content={
           'What has to be true right before you press Start, so a later run — yours or someone else\'s — matches. A short recipe for anything "Starting state" below doesn\'t capture.'
         }
       >
-        Starting checkpoint
-        <input
-          type="text"
-          value={sd.checkpoint}
-          onChange={e => sd.onCheckpoint(e.target.value)}
-          placeholder="e.g. Kerosene bookmark: Highway Loop Start"
-          disabled={busy}
-          style={{ width: '100%', minWidth: 0 }}
-        />
-      </label>
+        <label className="field mt-10">
+          Starting checkpoint
+          <input
+            type="text"
+            value={sd.checkpoint}
+            onChange={e => sd.onCheckpoint(e.target.value)}
+            placeholder="e.g. Kerosene bookmark: Highway Loop Start"
+            disabled={busy}
+            style={{ width: '100%', minWidth: 0 }}
+          />
+        </label>
+      </Tooltip>
 
       {props.isFreecam && (
         <div className="row mt-12" style={{ gap: 8 }}>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy || !hasVicehook}
-            title={
+          <Tooltip
+            content={
               hasVicehook
                 ? 'Fly or walk to where the camera should stop next, then click this — the exact order you add them in is the order it flies on playback.'
                 : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
             }
-            onClick={props.onAddCamWaypoint}
           >
-            + Add camera waypoint
-          </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy || !hasVicehook}
+              onClick={props.onAddCamWaypoint}
+            >
+              + Add camera waypoint
+            </button>
+          </Tooltip>
           {props.camWaypointHotkeys.length > 0 && (
             <div className="hotkey-line m-0">
               <span>Hotkey</span>
@@ -499,18 +507,19 @@ export function PendingCard(props: {
               Drag a stop to reorder, or use the ↑/↓ buttons.
             </span>
             {selected.size > 0 && (
-              <button
-                type="button"
-                className="btn small ghost quiet danger-quiet"
-                disabled={busy}
-                title="Remove every selected stop — there's no undo"
-                onClick={() => {
-                  props.onRemoveCamWaypoints([...selected]);
-                  setSelected(new Set());
-                }}
-              >
-                Remove selected ({selected.size})
-              </button>
+              <Tooltip content="Remove every selected stop — there's no undo">
+                <button
+                  type="button"
+                  className="btn small ghost quiet danger-quiet"
+                  disabled={busy}
+                  onClick={() => {
+                    props.onRemoveCamWaypoints([...selected]);
+                    setSelected(new Set());
+                  }}
+                >
+                  Remove selected ({selected.size})
+                </button>
+              </Tooltip>
             )}
           </div>
           <div className="mt-6" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -540,21 +549,22 @@ export function PendingCard(props: {
                 }}
               >
                 <div className="row" style={{ gap: 6, alignItems: 'center', minWidth: 0 }}>
-                  <span
-                    className="waypoint-row-grip"
-                    draggable={!busy}
-                    onDragStart={onRowDragStart(i)}
-                    onDragOver={onRowDragOver(i)}
-                    onDrop={onRowDrop(i)}
-                    onDragEnd={onRowDragEnd}
-                    role="button"
-                    tabIndex={-1}
-                    aria-label={`Drag to reorder stop ${i + 1}`}
-                    title="Drag to reorder this stop"
-                    style={busy ? { cursor: 'default', opacity: 0.4 } : undefined}
-                  >
-                    <DragHandleIcon />
-                  </span>
+                  <Tooltip content="Drag to reorder this stop">
+                    <span
+                      className="waypoint-row-grip"
+                      draggable={!busy}
+                      onDragStart={onRowDragStart(i)}
+                      onDragOver={onRowDragOver(i)}
+                      onDrop={onRowDrop(i)}
+                      onDragEnd={onRowDragEnd}
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={`Drag to reorder stop ${i + 1}`}
+                      style={busy ? { cursor: 'default', opacity: 0.4 } : undefined}
+                    >
+                      <DragHandleIcon />
+                    </span>
+                  </Tooltip>
                   <input
                     type="checkbox"
                     aria-label={`Select stop ${i + 1}`}
@@ -582,47 +592,53 @@ export function PendingCard(props: {
                       onCommit={legMs => props.onSetCamWaypointLeg(i, legMs)}
                     />
                   )}
-                  <button
-                    type="button"
-                    className="btn small ghost"
-                    disabled={busy || !hasVicehook}
-                    title={
+                  <Tooltip
+                    content={
                       hasVicehook
                         ? 'Jump the Freecam camera straight to this stop, without re-flying there'
                         : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
                     }
-                    onClick={() => props.onJumpCamWaypointTo(i)}
                   >
-                    Jump
-                  </button>
-                  <button
-                    type="button"
-                    className="btn small ghost"
-                    disabled={busy || i === 0}
-                    title="Move this stop earlier in the flythrough's order"
-                    onClick={() => props.onMoveCamWaypointUp(i)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className="btn small ghost"
-                    disabled={busy || i === camWaypoints.length - 1}
-                    title="Move this stop later in the flythrough's order"
-                    onClick={() => props.onMoveCamWaypointDown(i)}
-                  >
-                    ↓
-                  </button>
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      disabled={busy || !hasVicehook}
+                      onClick={() => props.onJumpCamWaypointTo(i)}
+                    >
+                      Jump
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Move this stop earlier in the flythrough's order">
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      disabled={busy || i === 0}
+                      onClick={() => props.onMoveCamWaypointUp(i)}
+                    >
+                      ↑
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Move this stop later in the flythrough's order">
+                    <button
+                      type="button"
+                      className="btn small ghost"
+                      disabled={busy || i === camWaypoints.length - 1}
+                      onClick={() => props.onMoveCamWaypointDown(i)}
+                    >
+                      ↓
+                    </button>
+                  </Tooltip>
                   <span className="row-divider" />
-                  <button
-                    type="button"
-                    className="btn small ghost quiet danger-quiet"
-                    disabled={busy}
-                    title="Remove this stop — there's no undo"
-                    onClick={() => props.onRemoveCamWaypoint(i)}
-                  >
-                    Remove
-                  </button>
+                  <Tooltip content="Remove this stop — there's no undo">
+                    <button
+                      type="button"
+                      className="btn small ghost quiet danger-quiet"
+                      disabled={busy}
+                      onClick={() => props.onRemoveCamWaypoint(i)}
+                    >
+                      Remove
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             ))}
@@ -638,23 +654,22 @@ export function PendingCard(props: {
       )}
 
       {props.isFreecam && (
-        <label
-          className="field mt-10"
-          title="How quickly the camera eases toward each waypoint on playback. Leave it blank to use the app-wide default (set in App settings); a value here applies to this scene alone."
-        >
-          Camera ease (optional, 0.02–0.6)
-          <input
-            type="number"
-            value={sd.easeOverride}
-            min={0.02}
-            max={0.6}
-            step={0.02}
-            placeholder={`e.g. ${props.appDefaultEase.toFixed(2)} — the app default`}
-            disabled={busy}
-            onChange={e => sd.onEaseOverride(e.target.value)}
-            style={{ maxWidth: 220 }}
-          />
-        </label>
+        <Tooltip content="How quickly the camera eases toward each waypoint on playback. Leave it blank to use the app-wide default (set in App settings); a value here applies to this scene alone.">
+          <label className="field mt-10">
+            Camera ease (optional, 0.02–0.6)
+            <input
+              type="number"
+              value={sd.easeOverride}
+              min={0.02}
+              max={0.6}
+              step={0.02}
+              placeholder={`e.g. ${props.appDefaultEase.toFixed(2)} — the app default`}
+              disabled={busy}
+              onChange={e => sd.onEaseOverride(e.target.value)}
+              style={{ maxWidth: 220 }}
+            />
+          </label>
+        </Tooltip>
       )}
 
       {/* Surfaced out of the collapsed "Advanced setup" group: capturing the
@@ -671,70 +686,79 @@ export function PendingCard(props: {
       </div>
 
       <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          className="btn primary small"
-          disabled={busy || !hasVicehook || !hasKerosene}
-          title={
-            hasVicehook && hasKerosene
-              ? 'Capture position, weapon, vehicle, and wanted level in one click — stand where the scene should start, equip its weapon, spawn its vehicle, set its wanted level, then click this.'
-              : undefined
-          }
-          onClick={props.onCaptureAll}
-        >
-          Capture All
-        </button>
+        {withTooltip(
+          hasVicehook && hasKerosene
+            ? 'Capture position, weapon, vehicle, and wanted level in one click — stand where the scene should start, equip its weapon, spawn its vehicle, set its wanted level, then click this.'
+            : undefined,
+          <button
+            type="button"
+            className="btn primary small"
+            disabled={busy || !hasVicehook || !hasKerosene}
+            onClick={props.onCaptureAll}
+          >
+            Capture All
+          </button>,
+        )}
         <div className="capture-cluster">
-          <button
-            type="button"
-            className="btn small ghost"
-            disabled={busy || !hasVicehook}
-            title={hasVicehook ? 'Stand where this scene should start, then click this.' : undefined}
-            onClick={props.onCapturePosition}
-          >
-            Capture Position
-          </button>
-          <button
-            type="button"
-            className="btn small ghost"
-            disabled={busy || !hasVicehook}
-            title={hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined}
-            onClick={props.onCaptureWeapon}
-          >
-            Capture Weapon
-          </button>
-          <button
-            type="button"
-            className="btn small ghost"
-            disabled={busy || !hasVicehook}
-            title={hasVicehook ? "Set the wanted level you want this scene to start with in-game, then click this." : undefined}
-            onClick={props.onCaptureWantedLevel}
-          >
-            Capture Wanted Level
-          </button>
-          <button
-            type="button"
-            className="btn small ghost"
-            disabled={busy || !hasKerosene}
-            title={
-              hasKerosene
-                ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
-                : undefined
-            }
-            onClick={props.onCaptureVehicle}
-          >
-            Capture Vehicle
-          </button>
+          {withTooltip(
+            hasVicehook ? 'Stand where this scene should start, then click this.' : undefined,
+            <button
+              type="button"
+              className="btn small ghost"
+              disabled={busy || !hasVicehook}
+              onClick={props.onCapturePosition}
+            >
+              Capture Position
+            </button>,
+          )}
+          {withTooltip(
+            hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined,
+            <button
+              type="button"
+              className="btn small ghost"
+              disabled={busy || !hasVicehook}
+              onClick={props.onCaptureWeapon}
+            >
+              Capture Weapon
+            </button>,
+          )}
+          {withTooltip(
+            hasVicehook
+              ? 'Set the wanted level you want this scene to start with in-game, then click this.'
+              : undefined,
+            <button
+              type="button"
+              className="btn small ghost"
+              disabled={busy || !hasVicehook}
+              onClick={props.onCaptureWantedLevel}
+            >
+              Capture Wanted Level
+            </button>,
+          )}
+          {withTooltip(
+            hasKerosene
+              ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
+              : undefined,
+            <button
+              type="button"
+              className="btn small ghost"
+              disabled={busy || !hasKerosene}
+              onClick={props.onCaptureVehicle}
+            >
+              Capture Vehicle
+            </button>,
+          )}
         </div>
-        <button
-          type="button"
-          className="btn small ghost quiet danger-quiet"
-          disabled={busy || sceneState === null}
-          title="Clears everything captured here for this scene."
-          onClick={props.onClearState}
-        >
-          Clear
-        </button>
+        <Tooltip content="Clears everything captured here for this scene.">
+          <button
+            type="button"
+            className="btn small ghost quiet danger-quiet"
+            disabled={busy || sceneState === null}
+            onClick={props.onClearState}
+          >
+            Clear
+          </button>
+        </Tooltip>
       </div>
 
       {/* Visible prompts replace the old tooltip-only hints: a disabled
@@ -786,20 +810,19 @@ export function PendingCard(props: {
         variant="nested"
         className="mt-12"
       >
-        <label
-          className="field mt-10"
-          title="Third-party tools a later run of this scene depends on. Comma-separated — shown to anyone who loads this scene."
-        >
-          Requires
-          <input
-            type="text"
-            value={sd.requires}
-            onChange={e => sd.onRequires(e.target.value)}
-            placeholder="e.g. Kerosene"
-            disabled={busy}
-            style={{ width: '100%', minWidth: 0 }}
-          />
-        </label>
+        <Tooltip content="Third-party tools a later run of this scene depends on. Comma-separated — shown to anyone who loads this scene.">
+          <label className="field mt-10">
+            Requires
+            <input
+              type="text"
+              value={sd.requires}
+              onChange={e => sd.onRequires(e.target.value)}
+              placeholder="e.g. Kerosene"
+              disabled={busy}
+              style={{ width: '100%', minWidth: 0 }}
+            />
+          </label>
+        </Tooltip>
         {pendingSceneNeedsKerosene(sceneState, hasKerosene) &&
           !requiresMentions(sd.requires, 'Kerosene') && (
             <div className="row" style={{ marginTop: 6, gap: 8, alignItems: 'center' }}>
@@ -834,25 +857,27 @@ export function PendingCard(props: {
                   style={{ minWidth: 180 }}
                 />
               </label>
-              <button
-                type="button"
-                className="btn small ghost"
-                disabled={busy || st.vehicleName.trim() === ''}
-                title="Resolve the name to its model key via the vehicle catalog — only names with a verified key resolve; capture any other vehicle instead."
-                onClick={st.onResolveVehicle}
-              >
-                Resolve
-              </button>
-              <button
-                type="button"
-                className="btn small ghost icon-btn"
-                disabled={busy}
-                title="Browse the verified vehicle catalog — search and filter by category instead of typing a name blind."
-                onClick={props.onBrowseVehicles}
-              >
-                <CatalogBrowseIcon />
-                Browse…
-              </button>
+              <Tooltip content="Resolve the name to its model key via the vehicle catalog — only names with a verified key resolve; capture any other vehicle instead.">
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={busy || st.vehicleName.trim() === ''}
+                  onClick={st.onResolveVehicle}
+                >
+                  Resolve
+                </button>
+              </Tooltip>
+              <Tooltip content="Browse the verified vehicle catalog — search and filter by category instead of typing a name blind.">
+                <button
+                  type="button"
+                  className="btn small ghost icon-btn"
+                  disabled={busy}
+                  onClick={props.onBrowseVehicles}
+                >
+                  <CatalogBrowseIcon />
+                  Browse…
+                </button>
+              </Tooltip>
             </div>
             <div className="row" style={{ marginTop: 10, gap: 8 }}>
               <label className="field">
@@ -869,25 +894,27 @@ export function PendingCard(props: {
                   style={{ minWidth: 180 }}
                 />
               </label>
-              <button
-                type="button"
-                className="btn small ghost"
-                disabled={busy || st.weaponName.trim() === ''}
-                title="Resolve the name to its item-catalog hash via the weapon catalog."
-                onClick={st.onResolveWeapon}
-              >
-                Resolve
-              </button>
-              <button
-                type="button"
-                className="btn small ghost icon-btn"
-                disabled={busy}
-                title="Browse the verified weapon catalog — search and filter by category instead of typing a name blind."
-                onClick={props.onBrowseWeapons}
-              >
-                <CatalogBrowseIcon />
-                Browse…
-              </button>
+              <Tooltip content="Resolve the name to its item-catalog hash via the weapon catalog.">
+                <button
+                  type="button"
+                  className="btn small ghost"
+                  disabled={busy || st.weaponName.trim() === ''}
+                  onClick={st.onResolveWeapon}
+                >
+                  Resolve
+                </button>
+              </Tooltip>
+              <Tooltip content="Browse the verified weapon catalog — search and filter by category instead of typing a name blind.">
+                <button
+                  type="button"
+                  className="btn small ghost icon-btn"
+                  disabled={busy}
+                  onClick={props.onBrowseWeapons}
+                >
+                  <CatalogBrowseIcon />
+                  Browse…
+                </button>
+              </Tooltip>
             </div>
             <div className="row" style={{ marginTop: 10, gap: 12 }}>
               <label className="field">
@@ -928,24 +955,24 @@ export function PendingCard(props: {
                 />
                 Clear wanted level
               </label>
-              <label
-                className="row"
-                style={{ gap: 8, cursor: 'pointer' }}
-                title={
+              <Tooltip
+                content={
                   'Set by hand — there\'s no way to read this back from the game, so "Capture" can\'t fill it in for you.'
                 }
               >
-                <input
-                  type="checkbox"
-                  checked={st.god}
-                  disabled={busy}
-                  onChange={e => {
-                    st.onGod(e.target.checked);
-                    st.onCommit({ invincible: e.target.checked });
-                  }}
-                />
-                God mode
-              </label>
+                <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={st.god}
+                    disabled={busy}
+                    onChange={e => {
+                      st.onGod(e.target.checked);
+                      st.onCommit({ invincible: e.target.checked });
+                    }}
+                  />
+                  God mode
+                </label>
+              </Tooltip>
             </div>
           </>
         )}

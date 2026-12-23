@@ -7,7 +7,7 @@
  * layer isn't set up.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppState, SceneRow } from '../lib/api';
 import { StoreProvider, useStore } from '../state';
@@ -74,6 +74,15 @@ async function flush() {
   await act(async () => {
     await Promise.resolve();
   });
+}
+
+/** The "Browse…" button next to the given field's label ("Vehicle name" or
+ *  "Weapon name") — both buttons share the same accessible name, so this
+ *  scopes to the field's own row instead of relying on a disambiguating
+ *  title (now a Tooltip, not an HTML attribute). */
+function browseButtonFor(fieldLabel: string): HTMLElement {
+  const row = screen.getByText(fieldLabel).closest('.row') as HTMLElement;
+  return within(row).getByRole('button', { name: /Browse/ });
 }
 
 /** Renders the store's current tab so the setup-jump wiring is observable. */
@@ -655,7 +664,7 @@ describe('Scenes catalog picker wiring', () => {
 
   it('fetches the vehicle catalog on first "Browse…" and shows it in a picker', async () => {
     await renderScenes({ pending, recording_name: 'Draft Scene' });
-    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    fireEvent.click(browseButtonFor('Vehicle name'));
     await flush();
     expect(apiMock.listVehicleCatalog).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Choose a vehicle')).toBeInTheDocument();
@@ -665,7 +674,7 @@ describe('Scenes catalog picker wiring', () => {
 
   it('"Use for this scene" in the vehicle picker resolves and stamps the name, then closes', async () => {
     await renderScenes({ pending, recording_name: 'Draft Scene' });
-    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    fireEvent.click(browseButtonFor('Vehicle name'));
     await flush();
     fireEvent.click(screen.getByText('Use for this scene'));
     await flush();
@@ -676,7 +685,7 @@ describe('Scenes catalog picker wiring', () => {
 
   it('"Spawn now" calls spawn_vehicle_by_name and does not stamp the scene or close the picker', async () => {
     await renderScenes({ pending, recording_name: 'Draft Scene', config: bothPluginDirsConfigured });
-    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    fireEvent.click(browseButtonFor('Vehicle name'));
     await flush();
     fireEvent.click(screen.getByText('Spawn now'));
     await flush();
@@ -689,14 +698,14 @@ describe('Scenes catalog picker wiring', () => {
   it('disables "Spawn now" until both plugin dirs are configured', async () => {
     // Default config: both dirs null.
     await renderScenes({ pending, recording_name: 'Draft Scene' });
-    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    fireEvent.click(browseButtonFor('Vehicle name'));
     await flush();
     expect(screen.getByText('Spawn now')).toBeDisabled();
   });
 
   it('a capture-only vehicle row (no verified model key) offers no actions', async () => {
     await renderScenes({ pending, recording_name: 'Draft Scene' });
-    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    fireEvent.click(browseButtonFor('Vehicle name'));
     await flush();
     const emerusRow = screen.getByText('Emerus').closest('[role="option"]') as HTMLElement;
     expect(emerusRow.querySelector('button')).toBeNull();
@@ -704,7 +713,7 @@ describe('Scenes catalog picker wiring', () => {
 
   it('fetches the weapon catalog on first "Browse…" and "Give now" calls give_weapon_by_name', async () => {
     await renderScenes({ pending, recording_name: 'Draft Scene', config: bothPluginDirsConfigured });
-    fireEvent.click(screen.getByTitle(/Browse the verified weapon catalog/));
+    fireEvent.click(browseButtonFor('Weapon name'));
     await flush();
     expect(apiMock.listWeaponCatalog).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Duke 1922')).toBeInTheDocument();
@@ -842,8 +851,8 @@ describe('Scenes freecam waypoint editor', () => {
     expect(screen.getByText('Stop 2')).toBeInTheDocument();
     expect(screen.getByText('Stop 3')).toBeInTheDocument();
 
-    const upButtons = screen.getAllByTitle("Move this stop earlier in the flythrough's order");
-    const downButtons = screen.getAllByTitle("Move this stop later in the flythrough's order");
+    const upButtons = screen.getAllByRole('button', { name: '↑' });
+    const downButtons = screen.getAllByRole('button', { name: '↓' });
     expect(upButtons[0]).toBeDisabled();
     expect(downButtons[0]).not.toBeDisabled();
     expect(upButtons[2]).not.toBeDisabled();
@@ -863,13 +872,13 @@ describe('Scenes freecam waypoint editor', () => {
     apiMock.moveCamWaypointUp.mockResolvedValue(makeAppState({ pending: freecamPending }));
     apiMock.moveCamWaypointDown.mockResolvedValue(makeAppState({ pending: freecamPending }));
     await renderScenes({ pending: freecamPending });
-    const upButtons = screen.getAllByTitle("Move this stop earlier in the flythrough's order");
+    const upButtons = screen.getAllByRole('button', { name: '↑' });
     fireEvent.click(upButtons[1]);
     await flush();
     expect(apiMock.moveCamWaypointUp).toHaveBeenCalledWith(1);
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    const downButtons = screen.getAllByTitle("Move this stop later in the flythrough's order");
+    const downButtons = screen.getAllByRole('button', { name: '↓' });
     fireEvent.click(downButtons[0]);
     await flush();
     expect(apiMock.moveCamWaypointDown).toHaveBeenCalledWith(0);

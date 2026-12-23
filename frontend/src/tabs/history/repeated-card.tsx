@@ -12,6 +12,7 @@ import type { RunRecord } from '../../lib/api';
 import { median } from '../../lib/verdict';
 import { RepeatIcon, ChartLineIcon } from './icons';
 import { groupRepeatedRuns } from './helpers';
+import { Tooltip } from '../../components/Tooltip';
 
 export function RepeatedCard({
   history,
@@ -81,15 +82,16 @@ export function RepeatedCard({
                   newest-first), checked and anchored to the Compare panel —
                   no hunting for checkboxes, no scrolling past the cards
                   above. */}
-              <button
-                type="button"
-                className="hr-icon-btn"
-                aria-label={`Compare the last 2 runs of ${group[0].scene_name}`}
-                title={`Compare ${group[0].scene_name}'s last 2 runs side by side`}
-                onClick={() => onCompare(group)}
-              >
-                <ChartLineIcon />
-              </button>
+              <Tooltip content={`Compare ${group[0].scene_name}'s last 2 runs side by side`}>
+                <button
+                  type="button"
+                  className="hr-icon-btn"
+                  aria-label={`Compare the last 2 runs of ${group[0].scene_name}`}
+                  onClick={() => onCompare(group)}
+                >
+                  <ChartLineIcon />
+                </button>
+              </Tooltip>
             </div>
           );
         })}
