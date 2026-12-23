@@ -16,7 +16,11 @@
  * - `abtest/active-card.tsx`   — the active tagging card
  * - `abtest/sessions-card.tsx` — the sessions table
  * - `abtest/verdict-card.tsx`  — the verdict card
- * - `abtest/create-card.tsx`   — the new-session create form
+ * - `abtest/create-card.tsx`   — the new-session create form body, rendered
+ *                                inside a `Disclosure` (collapsed by default,
+ *                                same pattern as Dashboard's Automation
+ *                                cluster) so it doesn't compete with the
+ *                                Sessions table above it
  * - `abtest/meta.ts`           — axis constants + the tone helper (callTone
  *                                is re-exported below so the unit test keeps
  *                                importing it from here)
@@ -31,6 +35,7 @@ import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { useStore } from '../state';
 import type { DDOption } from '../components/Dropdown';
+import { Disclosure } from '../components/Disclosure';
 import { AbReportCard } from '../components/AbReportCard';
 import { ReportModal } from '../components/ReportModal';
 import { ActiveCard } from './abtest/active-card';
@@ -69,6 +74,10 @@ export function AbTest(): ReactElement | null {
   const [arms, setArms] = useState<ArmDraft[]>(DEFAULT_ARMS);
   const [controlArmId, setControlArmId] = useState('a');
   const [repetitions, setRepetitions] = useState(3);
+  // Purely presentational — the "New session" form's own collapse state;
+  // collapsed by default so it doesn't compete with the Sessions table above
+  // it (same pattern as Dashboard's Automation cluster).
+  const [createOpen, setCreateOpen] = useState(false);
 
   // ── Verdict panel (frontend-local) ─────────────────────────────────────
   /** The session whose verdict card is open. */
@@ -316,28 +325,42 @@ export function AbTest(): ReactElement | null {
         );
       })()}
 
-      {/* ── Create session ─────────────────────────────────────────────── */}
-      <CreateCard
-        sceneIndex={sceneIndex}
-        onSceneIndex={setSceneIndex}
-        axis={axis}
-        onAxis={setAxis}
-        targetSetting={targetSetting}
-        onTargetSetting={setTargetSetting}
-        arms={arms}
-        onUpdateArm={updateArm}
-        onRemoveArm={removeArm}
-        onAddArm={() => setArms(prev => [...prev, { arm_id: nextArmId(prev), label: '' }])}
-        controlArmId={controlArmId}
-        onControlArmId={setControlArmId}
-        repetitions={repetitions}
-        onRepetitions={setRepetitions}
-        busy={busy}
-        registryEmpty={state.settings.registry.length === 0}
-        sceneOptions={sceneOptions}
-        settingOptions={settingOptions}
-        onCreate={createSession}
-      />
+      {/* ── Create session ───────────────────────────────────────────────
+          Collapsed by default: a full, permanently-open form here would
+          compete with the Sessions table above it — same pattern as
+          Dashboard's Automation cluster (see Dashboard.tsx). The "New
+          session" head doubles as the "+ New session" trigger. */}
+      <Disclosure
+        title="New session"
+        subtitle="pin a scene, label options, set reps per option"
+        collapsed={!createOpen}
+        onToggle={() => setCreateOpen(v => !v)}
+        className="mt-12"
+      >
+        {createOpen && (
+          <CreateCard
+            sceneIndex={sceneIndex}
+            onSceneIndex={setSceneIndex}
+            axis={axis}
+            onAxis={setAxis}
+            targetSetting={targetSetting}
+            onTargetSetting={setTargetSetting}
+            arms={arms}
+            onUpdateArm={updateArm}
+            onRemoveArm={removeArm}
+            onAddArm={() => setArms(prev => [...prev, { arm_id: nextArmId(prev), label: '' }])}
+            controlArmId={controlArmId}
+            onControlArmId={setControlArmId}
+            repetitions={repetitions}
+            onRepetitions={setRepetitions}
+            busy={busy}
+            registryEmpty={state.settings.registry.length === 0}
+            sceneOptions={sceneOptions}
+            settingOptions={settingOptions}
+            onCreate={createSession}
+          />
+        )}
+      </Disclosure>
 
       {confirmDialog}
     </>
