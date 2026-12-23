@@ -9,6 +9,7 @@ import type { ReactElement } from 'react';
 import type { DriftVerdict, RunRecord, Watch } from '../../lib/api';
 import { deltaColor, fmtRunDate, fmtSignedPct } from '../../lib/format';
 import { Pill } from '../../components/Pill';
+import { Tooltip } from '../../components/Tooltip';
 import { WarnBanner } from '../../components/WarnBanner';
 import { EyeIcon, TrashIcon } from './icons';
 import { buildLabel, driftCallLabel, driftCallTone } from './helpers';
@@ -93,9 +94,9 @@ export function WatchCard({
                     <span className="muted">—</span>
                   ) : (
                     <>
-                      <Pill tone={driftCallTone(verdict)} title={verdict.summary}>
-                        {driftCallLabel(verdict.call)}
-                      </Pill>
+                      <Tooltip content={verdict.summary}>
+                        <Pill tone={driftCallTone(verdict)}>{driftCallLabel(verdict.call)}</Pill>
+                      </Tooltip>
                       {verdict.excluded_contaminated > 0 && (
                         <div className="meta-fine mt-4">
                           <span className="muted">
@@ -127,16 +128,17 @@ export function WatchCard({
                     </>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="hr-icon-btn danger"
-                  disabled={busy}
-                  aria-label={`Delete watch for ${watch.scene_name}`}
-                  title="Remove this watch — the runs stay untouched"
-                  onClick={() => onDeleteBaseline(watch.id)}
-                >
-                  <TrashIcon />
-                </button>
+                <Tooltip content="Remove this watch — the runs stay untouched">
+                  <button
+                    type="button"
+                    className="hr-icon-btn danger"
+                    disabled={busy}
+                    aria-label={`Delete watch for ${watch.scene_name}`}
+                    onClick={() => onDeleteBaseline(watch.id)}
+                  >
+                    <TrashIcon />
+                  </button>
+                </Tooltip>
               </div>
             );
           })}

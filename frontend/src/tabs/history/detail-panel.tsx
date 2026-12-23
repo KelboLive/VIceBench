@@ -11,6 +11,7 @@ import type { RunDetail } from '../../lib/api';
 import type { SparkMode } from '../../state';
 import { FrameGraph } from '../../components/FrameGraph';
 import { EmptyNote } from '../../components/EmptyNote';
+import { Tooltip } from '../../components/Tooltip';
 import { FrameHistogram } from './histogram';
 import { LowPctHistoryChart } from './low-pct-chart';
 import { buildLabel } from './helpers';
@@ -82,55 +83,55 @@ export function DetailPanel({
           </button>
         </div>
         {copied && <span className="meta-fine">Copied</span>}
-        <button
-          type="button"
-          className="hr-icon-btn"
-          disabled={detail === null}
-          aria-label="Copy Summary"
-          title="Copy a plain-text summary of this run"
-          onClick={onCopySummary}
-        >
-          <CopyIcon />
-        </button>
-        <button
-          type="button"
-          className="hr-icon-btn"
-          disabled={detail === null}
-          aria-label="Share"
-          title="Open a shareable report card for this run"
-          onClick={onShare}
-        >
-          <ShareIcon />
-        </button>
-        <button
-          type="button"
-          className="hr-icon-btn"
-          disabled={detail === null}
-          aria-label="Export CSV"
-          title="Export this run's per-sample series and summary stats as CSV"
-          onClick={onExportCsv}
-        >
-          <DownloadIcon />
-        </button>
-        <button
-          type="button"
-          className="hr-icon-btn"
-          disabled={detail === null}
-          aria-label="Export JSON"
-          title="Export this run's full detail (samples, hitches, stats) as JSON"
-          onClick={onExportJson}
-        >
-          <DownloadIcon />
-        </button>
-        <button
-          type="button"
-          className="hr-icon-btn"
-          aria-label="Close run detail"
-          title="Close"
-          onClick={onClose}
-        >
-          <CloseIcon />
-        </button>
+        <Tooltip content="Copy a plain-text summary of this run">
+          <button
+            type="button"
+            className="hr-icon-btn"
+            disabled={detail === null}
+            aria-label="Copy Summary"
+            onClick={onCopySummary}
+          >
+            <CopyIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Open a shareable report card for this run">
+          <button
+            type="button"
+            className="hr-icon-btn"
+            disabled={detail === null}
+            aria-label="Share"
+            onClick={onShare}
+          >
+            <ShareIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Export this run's per-sample series and summary stats as CSV">
+          <button
+            type="button"
+            className="hr-icon-btn"
+            disabled={detail === null}
+            aria-label="Export CSV"
+            onClick={onExportCsv}
+          >
+            <DownloadIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Export this run's full detail (samples, hitches, stats) as JSON">
+          <button
+            type="button"
+            className="hr-icon-btn"
+            disabled={detail === null}
+            aria-label="Export JSON"
+            onClick={onExportJson}
+          >
+            <DownloadIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Close">
+          <button type="button" className="hr-icon-btn" aria-label="Close run detail" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </Tooltip>
       </div>
 
       {detailRecord !== null && (

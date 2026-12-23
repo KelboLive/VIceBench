@@ -16,6 +16,7 @@ import type { RunRecord } from '../../lib/api';
 import { fmtRunDate } from '../../lib/format';
 import { Pill } from '../../components/Pill';
 import { Sparkline } from '../../components/Sparkline';
+import { Tooltip } from '../../components/Tooltip';
 import { EmptyNote, SearchIcon } from '../../components/EmptyNote';
 import { ChartLineIcon, EyeIcon, TrashIcon } from './icons';
 import { buildLabel } from './helpers';
@@ -91,25 +92,24 @@ const Row = memo(function Row({
         <div className="hr-row-scene-top">
           <b>{record.scene_name}</b>
           <Pill tone="accent">{buildLabel(record)}</Pill>
-          <Pill tone="accent" title="Compatibility layer this run used">
-            {runnerName(record)}
-          </Pill>
+          <Tooltip content="Compatibility layer this run used">
+            <Pill tone="accent">{runnerName(record)}</Pill>
+          </Tooltip>
           {record.contaminated && (
-            <Pill
-              tone="warn"
-              title="Measured while background load competed for resources — excluded from A/B, drift, and repeatability comparisons"
-            >
-              Contaminated
-            </Pill>
+            <Tooltip content="Measured while background load competed for resources — excluded from A/B, drift, and repeatability comparisons">
+              <Pill tone="warn">Contaminated</Pill>
+            </Tooltip>
           )}
         </div>
         <div className="meta-fine mt-4">
           {fmtRunDate(record.started_at)} · Driver {record.driver_version ?? '—'}
         </div>
       </div>
-      <div className="hr-row-spark" title="This scene's avg-FPS trend, oldest to newest">
-        <Sparkline data={trend} mode="bars" width={92} height={28} />
-      </div>
+      <Tooltip content="This scene's avg-FPS trend, oldest to newest">
+        <div className="hr-row-spark">
+          <Sparkline data={trend} mode="bars" width={92} height={28} />
+        </div>
+      </Tooltip>
       <div className="hr-row-stats">
         <div>
           <span>Avg</span>
@@ -125,37 +125,40 @@ const Row = memo(function Row({
         </div>
       </div>
       <div className="hr-row-actions">
-        <button
-          type="button"
-          className="hr-icon-btn"
-          disabled={busy}
-          aria-pressed={detailId === record.id}
-          aria-label="Graph"
-          title="Graph this run's frame-time series or distribution"
-          onClick={() => onToggleGraph(record.id)}
-        >
-          <ChartLineIcon />
-        </button>
-        <button
-          type="button"
-          className="hr-icon-btn"
-          disabled={busy}
-          aria-label="Watch"
-          title="Pin this run as its scene's regression-watch baseline"
-          onClick={() => onPinBaseline(record)}
-        >
-          <EyeIcon />
-        </button>
-        <button
-          type="button"
-          className="hr-icon-btn danger"
-          disabled={busy}
-          aria-label="Delete"
-          title="Delete this run"
-          onClick={() => onDeleteRun(record.id)}
-        >
-          <TrashIcon />
-        </button>
+        <Tooltip content="Graph this run's frame-time series or distribution">
+          <button
+            type="button"
+            className="hr-icon-btn"
+            disabled={busy}
+            aria-pressed={detailId === record.id}
+            aria-label="Graph"
+            onClick={() => onToggleGraph(record.id)}
+          >
+            <ChartLineIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Pin this run as its scene's regression-watch baseline">
+          <button
+            type="button"
+            className="hr-icon-btn"
+            disabled={busy}
+            aria-label="Watch"
+            onClick={() => onPinBaseline(record)}
+          >
+            <EyeIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Delete this run">
+          <button
+            type="button"
+            className="hr-icon-btn danger"
+            disabled={busy}
+            aria-label="Delete"
+            onClick={() => onDeleteRun(record.id)}
+          >
+            <TrashIcon />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

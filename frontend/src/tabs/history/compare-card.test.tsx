@@ -131,6 +131,22 @@ async function flush() {
   });
 }
 
+/** Hovers an element and reads its Tooltip bubble's text, past the
+ *  component's flicker-guard show delay — same pattern as
+ *  `stat-tiles.test.tsx`'s `tipTextOf`. */
+function tipTextOf(el: Element): string {
+  vi.useFakeTimers();
+  try {
+    fireEvent.mouseEnter(el);
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    return document.querySelector('[role="tooltip"]')?.textContent ?? '';
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 beforeEach(() => {
   apiMock.getRunDetail.mockReset();
 });
@@ -208,13 +224,13 @@ describe('CompareCard overlay graph', () => {
     const checked4 = Array.from({ length: 4 }, (_, i) => runRecord({ id: `run-${i}`, scene_name: `Scene ${i}` }));
     const { unmount } = render(<CompareCard checked={checked4} runnerName={runnerName} />);
     const toggle4 = screen.getByRole('button', { name: 'Overlay graph' });
-    expect(toggle4.getAttribute('title')).toMatch(/overlay limit \(4 runs\)/);
+    expect(tipTextOf(toggle4)).toMatch(/overlay limit \(4 runs\)/);
     unmount();
 
     const checked6 = Array.from({ length: 6 }, (_, i) => runRecord({ id: `run-${i}`, scene_name: `Scene ${i}` }));
     render(<CompareCard checked={checked6} runnerName={runnerName} />);
     const toggle6 = screen.getByRole('button', { name: 'Overlay graph' });
-    expect(toggle6.getAttribute('title')).toMatch(/only plots the first 4 checked runs/);
+    expect(tipTextOf(toggle6)).toMatch(/only plots the first 4 checked runs/);
   });
 
   it('gives the overlay toggle no cap tooltip below the cap', () => {
@@ -222,6 +238,7 @@ describe('CompareCard overlay graph', () => {
     render(<CompareCard checked={checked} runnerName={runnerName} />);
     const toggle = screen.getByRole('button', { name: 'Overlay graph' });
     expect(toggle.getAttribute('title')).toBeNull();
+    expect(toggle.getAttribute('aria-describedby')).toBeNull();
   });
 
   it('still shows the Table view by default, unaffected by the overlay toggle existing', () => {
