@@ -159,7 +159,7 @@ GPU, driver, settings) varies.
   default — point VIceBench at Intel's PresentMon if you want true per-present times.
 - **NVIDIA GPU telemetry** — utilization %, power draw, core/memory clock speeds, and
   temperature ride along with every sample via NVML (bundled with every NVIDIA
-  driver). Each field degrades independently to "—" when unavailable rather than
+  driver). Each field degrades independently to "n/a" when unavailable rather than
   reporting a misleading zero; the wire shape is vendor-agnostic for a future
   AMD/Intel backend.
 - **Auto-detection fills in the boring parts**: the largest-VRAM graphics adapter is

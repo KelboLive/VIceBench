@@ -70,7 +70,7 @@ choosing one there pins it across restarts.
 On an NVIDIA card, every sample also carries **GPU telemetry** — utilization
 %, power draw (W), core/memory clock speeds (MHz), and temperature (°C) —
 read via NVML (bundled with every NVIDIA driver, nothing extra to install).
-Each field degrades independently to "—" when the driver doesn't expose it,
+Each field degrades independently to "n/a" when the driver doesn't expose it,
 so a card that doesn't report power draw still shows the rest; no plausible-
 looking zero is ever recorded in its place. The Dashboard and the HUD's Gpu
 tile show the live values, and the fields ride through every CSV/JSON export.
