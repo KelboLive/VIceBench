@@ -117,7 +117,11 @@ describe('tileRender with no data (null latest/run)', () => {
     expect(tileRender('Frame', null, null)).toEqual({ label: 'Frame', value: '0.0 ms' });
     expect(tileRender('Cpu', null, null)).toEqual({ label: 'CPU', value: '0%' });
     expect(tileRender('Vram', null, null)).toEqual({ label: 'VRAM', value: '0 MB' });
-    expect(tileRender('Gpu', null, null)).toEqual({ label: 'GPU', value: 'n/a / n/a' });
+    expect(tileRender('Gpu', null, null)).toEqual({
+      label: 'GPU',
+      value: 'n/a / n/a',
+      title: 'NVIDIA GPUs only — no NVML, a non-NVIDIA GPU, or the reading failed',
+    });
     expect(tileRender('Ram', null, null)).toEqual({ label: 'RAM', value: '0 MB' });
     expect(tileRender('Hitches', null, null)).toEqual({ label: 'Hitches', value: '0', tone: 'good' });
   });
@@ -166,6 +170,30 @@ describe('tileRender with a populated snapshot', () => {
       label: 'VRAM',
       value: 'n/a',
       tone: 'warn',
+    });
+  });
+
+  it('Gpu reports whole numbers once telemetry is actually available', () => {
+    expect(
+      tileRender(
+        'Gpu',
+        snapshot({ gpu: { util_percent: 42.6, power_watts: 120, core_clock_mhz: 1800, mem_clock_mhz: 7000, temp_c: 67.4 } }),
+        null,
+      ),
+    ).toEqual({ label: 'GPU', value: '43% / 67°C', title: undefined });
+  });
+
+  it('Gpu carries the NVIDIA-only title when only one field is unavailable', () => {
+    expect(
+      tileRender(
+        'Gpu',
+        snapshot({ gpu: { util_percent: 42.6, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null } }),
+        null,
+      ),
+    ).toEqual({
+      label: 'GPU',
+      value: '43% / n/a',
+      title: 'NVIDIA GPUs only — no NVML, a non-NVIDIA GPU, or the reading failed',
     });
   });
 });
