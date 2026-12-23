@@ -1,10 +1,13 @@
 /**
- * The "New session" create card: a numbered step-by-step flow — pin a scene,
- * pick what varies, label each option as an editable chip (the chip's flag
- * both shows and sets the baseline, replacing a separate "Baseline"
- * dropdown), then runs-each — plus the Create button. Split out of
- * `AbTest.tsx`; the tab file owns the draft state and the submit validation,
- * the card owns its own layout, and every action arrives as a callback prop.
+ * The "New session" create form body: a numbered step-by-step flow — pin a
+ * scene, pick what varies, label each option as an editable chip (the chip's
+ * flag both shows and sets the baseline, replacing a separate "Baseline"
+ * dropdown), then runs-each — plus the Create button. Rendered inside a
+ * `Disclosure` (collapsed by default — see `AbTest.tsx`) rather than owning
+ * its own card chrome, so this component is just the body: no outer card
+ * div, no heading. Split out of `AbTest.tsx`; the tab file owns the draft
+ * state and the submit validation, the card owns its own layout, and every
+ * action arrives as a callback prop.
  */
 import type { ReactElement } from 'react';
 import type { AbAxis } from '../../lib/api';
@@ -56,8 +59,7 @@ export function CreateCard({
   onCreate: () => void;
 }): ReactElement {
   return (
-    <div className="card">
-      <h3>New session</h3>
+    <>
       <p className="desc mt-0">
         Pins the selected scene (name + content hash + starting checkpoint) and the current
         settings, hardware, and driver. Runs started afterwards are tagged with the option you pick.
@@ -200,6 +202,6 @@ export function CreateCard({
           Create session
         </button>
       </div>
-    </div>
+    </>
   );
 }

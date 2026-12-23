@@ -75,9 +75,26 @@ beforeEach(() => {
 });
 
 describe('AbTest create-form reset', () => {
+  /** Open the collapsed "New session" disclosure. */
+  function openCreateForm() {
+    fireEvent.click(screen.getByRole('button', { name: /^New session/ }));
+  }
+
+  it('collapses the "New session" form under its own disclosure by default', async () => {
+    // A permanently-open form here would compete with the Sessions table
+    // above it, so it starts collapsed — same pattern as Dashboard's
+    // Automation cluster and GameSettings' runtime-registry disclosure.
+    await renderAbTest();
+    const head = screen.getByRole('button', { name: /^New session/ });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('clears the draft back to its defaults once the session is created', async () => {
     apiMock.createAbTest.mockResolvedValue(makeAppState({ scenes: [makeScene('Downtown Cruise')] }));
     await renderAbTest();
+    openCreateForm();
 
     // Pick the scene and edit every other draft field away from its default.
     fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
@@ -102,6 +119,7 @@ describe('AbTest create-form reset', () => {
 
   it('refuses duplicate option ids client-side, without calling the command', async () => {
     await renderAbTest();
+    openCreateForm();
 
     // Pick the scene, then duplicate option 2's id onto option 1's ('a').
     fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
@@ -123,6 +141,7 @@ describe('AbTest create-form reset', () => {
 
   it('fills the next free id when an option is added', async () => {
     await renderAbTest();
+    openCreateForm();
 
     // The defaults are a/b, so the third option gets 'c' without typing.
     fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
@@ -139,6 +158,7 @@ describe('AbTest create-form reset', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.createAbTest.mockRejectedValue(new Error('boom'));
     await renderAbTest();
+    openCreateForm();
 
     fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
     fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
