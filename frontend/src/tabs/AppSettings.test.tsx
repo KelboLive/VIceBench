@@ -132,6 +132,14 @@ function kvRow(label: string): HTMLElement {
   return row as HTMLElement;
 }
 
+/** The TierGroup disclosure head whose title (exact `h3` text) matches. */
+function tierHead(title: string): HTMLElement {
+  const h3 = screen.getByText(title, { selector: '.group-head h3' });
+  const head = h3.closest('.group-head');
+  if (!head) throw new Error(`no tier head for ${title}`);
+  return head as HTMLElement;
+}
+
 beforeEach(() => {
   for (const fn of Object.values(apiMock)) fn.mockReset();
   apiMock.getState.mockResolvedValue(makeAppState());
@@ -319,6 +327,57 @@ describe('AppSettings daily/advanced split', () => {
     expect(head).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(head);
     expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
+describe('AppSettings tier grouping', () => {
+  it('opens "Day to day" by default and collapses "Set up once" and "Advanced"', async () => {
+    await renderAppSettings();
+    expect(tierHead('Day to day')).toHaveAttribute('aria-expanded', 'true');
+    expect(tierHead('Set up once')).toHaveAttribute('aria-expanded', 'false');
+    expect(tierHead('Advanced')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('groups Run defaults, HUD overlay and Your hardware under "Day to day"', async () => {
+    await renderAppSettings();
+    const tier = tierHead('Day to day').closest('.as-tier');
+    if (!tier) throw new Error('no "Day to day" tier');
+    expect(within(tier as HTMLElement).getByText('Run defaults')).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('HUD overlay')).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Your hardware')).toBeInTheDocument();
+  });
+
+  it('groups Paths, Companion plugins and Runner under "Set up once"', async () => {
+    await renderAppSettings();
+    const tier = tierHead('Set up once').closest('.as-tier');
+    if (!tier) throw new Error('no "Set up once" tier');
+    expect(within(tier as HTMLElement).getByText('Paths', { selector: 'h3' })).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Companion plugins')).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Runner', { selector: 'h3' })).toBeInTheDocument();
+  });
+
+  it('groups Frame timing, Contract check and Error log under "Advanced"', async () => {
+    await renderAppSettings();
+    const tier = tierHead('Advanced').closest('.as-tier');
+    if (!tier) throw new Error('no "Advanced" tier');
+    expect(within(tier as HTMLElement).getByText('Frame timing & hitches')).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Contract check')).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Error log')).toBeInTheDocument();
+  });
+
+  it('expands "Set up once" when a deep-link jumps to a card it holds', async () => {
+    apiMock.pluginStatus.mockResolvedValue(
+      makePluginStatus({ game_dir: null, game_dir_source: null }),
+    );
+    // A detected layer keeps the runner card's own link out, so the only
+    // "Paths" link available is the plugins card's — see the deep-link
+    // describe block below for the same setup.
+    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } });
+    const setupHead = tierHead('Set up once');
+    expect(setupHead).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Paths' }));
+    await flush();
+    expect(setupHead).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
