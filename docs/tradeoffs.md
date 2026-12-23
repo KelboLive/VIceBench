@@ -239,3 +239,41 @@ plugin dirs (`vicehook_plugin_dir`, `kerosene_addon_dir`).
 **When to revisit.** When a second setup backend appears, the trait earns its
 keep — adding it then is a refactor of two call sites, not a rewrite. The seam
 is documented in `docs/port-agnostic-phase2-design.md` (untracked).
+
+## Hand-edited wire test vectors are unverified in this sandbox
+
+**What it is.** `frontend/src/test-vectors/appstate-vectors.json` has been
+hand-edited directly (not regenerated from the Rust constructors the file's
+own `$comment` calls for) several times across this project's rounds of work,
+whenever a wire shape changed and the sandbox doing the editing couldn't run
+the check that's supposed to catch a mistake in that edit:
+`wire_vectors_match_rust_serialization` (`src-tauri/src/app/tests.rs`) is a
+Rust test, so it only runs as a compiled Windows binary — and this sandbox
+can compile and `clippy` that binary but can't execute it (confirmed by
+actually trying it under Wine here, which crashes immediately on an unrelated
+dependency issue before it ever reaches the test). `frontend/src/test-vectors/wire.test.ts`
+still runs and still checks the file's *key sets* against the TS wire types,
+so a missing or renamed field is caught — but not a wrong *value* (a field
+present under the right name with the wrong shape or content), which is what
+`wire_vectors_match_rust_serialization` alone would catch.
+
+**Why it is deliberate (as a known gap, not a fix).** Hand-editing the JSON
+is the only way to keep the vectors in sync with a wire-shape change made in
+this sandbox at all, given the real check can't run here — refusing to touch
+the file would just leave it stale (failing the TS side's key-set check
+outright) instead of merely unverified on the value side.
+
+**What it costs.** Every hand-edit since — across the suite-kind-enum
+refactor, the repeatability panel, the run-queue/settings-used wiring, the
+weather × settings matrix, and this round's `is_custom` → `suite_kind_label`
+change among them — has gone in without the one test built specifically to
+catch a hand-edit mistake actually running. None is known to be wrong, but
+none has been positively confirmed right by that test either; this is a
+structural sandbox limitation that silently applies to every PR built here,
+not a one-off caveat specific to any single change.
+
+**When to revisit.** The next time a real Windows CI run (or any environment
+that can execute the compiled test binary) is available, run
+`cargo test wire_vectors_match_rust_serialization` once against current
+`main` to confirm the accumulated hand-edits, rather than re-flagging this
+same gap in every future PR's description.

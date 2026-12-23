@@ -667,7 +667,7 @@ export function PendingCard(props: {
           disabled={busy || !hasVicehook || !hasKerosene}
           title={
             hasVicehook && hasKerosene
-              ? 'Capture position, weapon, and vehicle in one click — stand where the scene should start, equip its weapon, spawn its vehicle, then click this.'
+              ? 'Capture position, weapon, vehicle, and wanted level in one click — stand where the scene should start, equip its weapon, spawn its vehicle, set its wanted level, then click this.'
               : undefined
           }
           onClick={props.onCaptureAll}

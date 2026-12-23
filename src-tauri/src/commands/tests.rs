@@ -525,11 +525,12 @@ fn save_scene_releases_the_lock_during_the_settings_capture() {
     );
 }
 
-/// `capture_scene_state` bundles position/weapon/vehicle into one call. With
-/// both plugin dirs unset, no plugin I/O runs: position skips silently (exactly
-/// like the single `capture_position`), while weapon and vehicle warn with the
-/// same "Set one in App settings." text their singles give. The bundle joins
-/// the per-part messages into one notify (notify is a single slot).
+/// `capture_scene_state` bundles position/weapon/vehicle/wanted level into one
+/// call. With both plugin dirs unset, no plugin I/O runs: position skips
+/// silently (exactly like the single `capture_position`), while weapon,
+/// vehicle, and wanted level warn with the same "Set one in App settings."
+/// text their singles give. The bundle joins the per-part messages into one
+/// notify (notify is a single slot).
 #[test]
 fn capture_scene_state_warns_per_part_when_the_dirs_are_unset() {
     let app = hermetic_app();
@@ -541,9 +542,9 @@ fn capture_scene_state_warns_per_part_when_the_dirs_are_unset() {
     });
     let state = capture_scene_state_inner(&app).unwrap();
     let msg = state.message.expect("the bundle must report something");
-    // Warn (weapon/vehicle unset-dir), not Error or Info.
+    // Warn (weapon/vehicle/wanted-level unset-dir), not Error or Info.
     assert_eq!(msg.kind, crate::app::MessageKind::Warn);
-    // Weapon + vehicle warns, each with its exact unset-dir text.
+    // Weapon + vehicle + wanted level warns, each with its exact unset-dir text.
     assert!(
         msg.text
             .contains("Can't capture weapon — no ViceHook plugin folder configured"),
@@ -556,12 +557,65 @@ fn capture_scene_state_warns_per_part_when_the_dirs_are_unset() {
         "unexpected message: {}",
         msg.text
     );
+    assert!(
+        msg.text
+            .contains("Can't capture wanted level — no ViceHook plugin folder configured"),
+        "unexpected message: {}",
+        msg.text
+    );
     // Position is silent — no position message at all (mirrors capture_position).
     assert!(
         !msg.text.contains("osition"),
         "position must skip silently: {}",
         msg.text
     );
+}
+
+/// The happy path, with only the ViceHook dir configured (no Kerosene addon
+/// dir): position, weapon, and wanted level all land on the pending scene in
+/// one `capture_scene_state` call, while vehicle still warns for its missing
+/// dir — the bundle's wanted-level part behaves exactly like the dedicated
+/// `capture_wanted_level` command's happy path.
+#[test]
+fn capture_scene_state_captures_wanted_level_alongside_position_and_weapon() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    });
+
+    // Three round trips in sequence: get_position, get_weapon, get_wanted_level.
+    // Each fake-plugin round answers with a payload carrying all three fields —
+    // `send_command` only reads the field its caller asks for, so one shared
+    // result is simpler than tracking which round is which.
+    let plugin = crate::vicehook_plugin::fake_plugin(
+        dir.path().to_path_buf(),
+        3,
+        r#"{"ok":true,"x":1.0,"y":2.0,"z":3.0,"heading":90.0,"weapon_hash":111,"wanted_level":2}"#,
+    );
+    let state = capture_scene_state_inner(&app).unwrap();
+    plugin.join().unwrap();
+
+    let msg = state.message.expect("the bundle must report something");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn, "vehicle still warns: {}", msg.text);
+    assert!(
+        msg.text.contains("Wanted level captured."),
+        "unexpected message: {}",
+        msg.text
+    );
+    let scene_state = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .scene_state
+        .clone()
+        .expect("scene state must exist after capture");
+    assert_eq!(scene_state.captured_wanted_level, Some(2));
+    assert_eq!(scene_state.weapon_hash, Some(111));
 }
 
 /// `capture_wanted_level` with no plugin dir configured warns the same way
