@@ -104,16 +104,62 @@ describe('Toasts', () => {
     expect(store.dismissToast).not.toHaveBeenCalled();
   });
 
-  it('a toast with an action renders its label as a click-through link', () => {
+  it('a toast with an action renders its label as a click-through link with a contextual aria-label', () => {
     const onClick = vi.fn();
     store.toasts = [
       { id: 8, text: 'Downtown Drive drifted.', kind: 'Warn', out: false, action: { label: 'View', onClick } },
     ];
     render(<Toasts />);
-    expect(screen.getByRole('button', { name: 'View' })).toHaveClass('toast-details');
-    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    const button = screen.getByRole('button', { name: 'View: Downtown Drive drifted.' });
+    expect(button).toHaveClass('toast-details');
+    expect(button).toHaveTextContent('View');
+  });
+
+  it('clicking a toast action runs onClick and also dismisses the toast', () => {
+    const onClick = vi.fn();
+    store.toasts = [
+      { id: 8, text: 'Downtown Drive drifted.', kind: 'Warn', out: false, action: { label: 'View', onClick } },
+    ];
+    render(<Toasts />);
+    fireEvent.click(screen.getByRole('button', { name: 'View: Downtown Drive drifted.' }));
     expect(onClick).toHaveBeenCalledTimes(1);
+    expect(store.dismissToast).toHaveBeenCalledWith(8);
+  });
+
+  it('Enter on the action button stays on the link, not the toast dismiss', () => {
+    const onClick = vi.fn();
+    store.toasts = [{ id: 10, text: 'Drifted.', kind: 'Warn', out: false, action: { label: 'View', onClick } }];
+    render(<Toasts />);
+    const button = screen.getByRole('button', { name: 'View: Drifted.' });
+    // The browser fires the action button's own click on Enter/Space; this
+    // keydown must not also bubble to the toast's dismiss handler.
+    fireEvent.keyDown(button, { key: 'Enter' });
     expect(store.dismissToast).not.toHaveBeenCalled();
+  });
+
+  it('Escape on the toast body dismisses it', () => {
+    store.toasts = [{ id: 11, text: 'Dismiss me.', kind: 'Info', out: false }];
+    render(<Toasts />);
+    fireEvent.keyDown(screen.getByText('Dismiss me.'), { key: 'Escape' });
+    expect(store.dismissToast).toHaveBeenCalledWith(11);
+  });
+
+  it('Escape on a focused action button still dismisses the toast', () => {
+    const onClick = vi.fn();
+    store.toasts = [
+      { id: 12, text: 'Drifted again.', kind: 'Warn', out: false, action: { label: 'View', onClick } },
+    ];
+    render(<Toasts />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'View: Drifted again.' }), { key: 'Escape' });
+    expect(store.dismissToast).toHaveBeenCalledWith(12);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('Escape on a focused Details link still dismisses the toast', () => {
+    store.toasts = [{ id: 13, text: 'It broke.', kind: 'Error', out: false }];
+    render(<Toasts />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Details' }), { key: 'Escape' });
+    expect(store.dismissToast).toHaveBeenCalledWith(13);
   });
 
   it('a toast with no action renders no extra link', () => {

@@ -67,16 +67,42 @@ interface FocusTarget {
 /** Rolling-buffer cap — mirrors the backend's `RUN_TAIL_LEN` (600). */
 const GRAPH_WINDOW = 600;
 
+/**
+ * Toast action contract
+ * ----------------------
+ * `pushToast`'s optional third argument renders as a click-through link
+ * inside the toast (e.g. the regression-drift toast jumping to History's
+ * Watch card). Keep any new caller inside this contract so toast actions
+ * read as one consistent affordance app-wide:
+ *
+ *  - Navigational or informational only ("View", "Open", jump to a tab or
+ *    card). Never destructive, and never the sole confirmation step for a
+ *    destructive action — a toast can vanish on its own timer or be
+ *    dismissed by accident, so it must never be the only place a delete,
+ *    discard, or other irreversible action is confirmed.
+ *  - Label: short and verb-led — "View", "Open", "Undo" — never a sentence
+ *    ("Click here to view"). `Toasts` builds the button's accessible name
+ *    from this label plus the toast's own text, so the label itself can
+ *    stay terse; it never needs to restate what the toast says.
+ *  - Clicking the action both runs `onClick` and dismisses the toast (same
+ *    as clicking anywhere else on it) — an action is a shortcut through the
+ *    toast, not a second surface competing with it. This is distinct from
+ *    the Error kind's own hardcoded "Details" link into the error log,
+ *    which deliberately does *not* dismiss: it's the only way back to a
+ *    toast that already auto-dismissed on its timer.
+ *  - Keyboard: the action renders as a real `<button>`, so Tab reaches it
+ *    and Enter/Space activate it natively. `Escape` dismisses the toast
+ *    regardless of where focus is (the toast body or the action button) —
+ *    a user must never be forced to click the action just to get rid of
+ *    the toast.
+ */
 interface ToastItem {
   id: number;
   text: string;
   kind: MessageKind;
   /** True while the slide-out animation plays. */
   out: boolean;
-  /** Optional click-through, rendered as a link inside the toast (e.g. the
-   *  regression-drift toast jumping to History's Watch card). Null when the
-   *  toast has no action — distinct from the Error kind's own hardcoded
-   *  "Details" link into the error log. */
+  /** See "Toast action contract" above. Null when the toast has no action. */
   action: { label: string; onClick: () => void } | null;
 }
 
@@ -153,7 +179,8 @@ interface Store {
   /** Apply a command's returned `AppState` (keeps live fields in step). */
   applyState: (next: AppState) => void;
   /** Push a toast directly — used to surface command-level `Err` returns.
-   * An optional action renders as a click-through link inside the toast. */
+   * An optional action renders as a click-through link inside the toast —
+   * see the "Toast action contract" doc comment above `ToastItem`. */
   pushToast: (text: string, kind: MessageKind, action?: { label: string; onClick: () => void }) => void;
   dismissToast: (id: number) => void;
   /** True once the first snapshot has loaded — gates load-time flicker. */
