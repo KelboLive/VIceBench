@@ -1241,6 +1241,7 @@
         },
         "pending": {
           "cam_waypoint_count": 0,
+          "cam_waypoints": [],
           "category": "Mayhem (CPU-heavy, riot+explosives)",
           "duration_s": 12.5,
           "event_count": 37,
