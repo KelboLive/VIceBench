@@ -586,6 +586,70 @@ describe('History — filter bar', () => {
     expect(within(rowsContainer()).getByText('Highway Chase')).toBeTruthy();
   });
 
+  it('search filters rows by driver version', async () => {
+    const runsWithDrivers = [
+      runRecord({ id: 'run-a', scene_name: 'Downtown Cruise', driver_version: 'GeForce 581.29' }),
+      runRecord({ id: 'run-b', scene_name: 'Highway Chase', driver_version: 'Radeon 24.12.1' }),
+    ];
+    await renderHistory({ history: runsWithDrivers, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: '581.29' } });
+
+    expect(within(rowsContainer()).getByText('Downtown Cruise')).toBeTruthy();
+    expect(within(rowsContainer()).queryByText('Highway Chase')).toBeNull();
+  });
+
+  it('search filters rows by build label', async () => {
+    const runsWithBuilds = [
+      runRecord({
+        id: 'run-a',
+        scene_name: 'Downtown Cruise',
+        build: {
+          git_describe: null,
+          git_commit: null,
+          git_dirty: false,
+          exe_blake3: null,
+          exe_size_bytes: null,
+          exe_modified: null,
+          label: 'shader-branch #214',
+        },
+      }),
+      runRecord({ id: 'run-b', scene_name: 'Highway Chase' }),
+    ];
+    await renderHistory({ history: runsWithBuilds, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'shader-branch' } });
+
+    expect(within(rowsContainer()).getByText('Downtown Cruise')).toBeTruthy();
+    expect(within(rowsContainer()).queryByText('Highway Chase')).toBeNull();
+  });
+
+  it('search filters rows by GPU name', async () => {
+    const runsWithGpus = [
+      runRecord({
+        id: 'run-a',
+        scene_name: 'Downtown Cruise',
+        hardware: {
+          cpu_name: 'CPU',
+          logical_cores: 8,
+          physical_cores: 8,
+          ram_total_mb: 32768,
+          os: 'Windows',
+          gpu_name: 'RTX 4090',
+          gpu_vram_total_mb: 24576,
+          tool_version: '1.0',
+        },
+      }),
+      runRecord({ id: 'run-b', scene_name: 'Highway Chase' }),
+    ];
+    await renderHistory({ history: runsWithGpus, runner: { pick: null, auto: null, options: runnerOptions } });
+
+    fireEvent.change(screen.getByLabelText('Search history'), { target: { value: 'rtx 4090' } });
+
+    expect(within(rowsContainer()).getByText('Downtown Cruise')).toBeTruthy();
+    expect(within(rowsContainer()).queryByText('Highway Chase')).toBeNull();
+  });
+
   it('the scene dropdown filters to exactly that scene', async () => {
     await renderHistory({ history: runs, runner: { pick: null, auto: null, options: runnerOptions } });
 

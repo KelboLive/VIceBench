@@ -34,9 +34,10 @@ export function distinctScenes(history: RunRecord[]): string[] {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Client-side filter over the already-loaded history: free-text search
- *  (scene name or runner display name, case-insensitive substring), an exact
- *  scene match, and a relative date-range cutoff. Pure/no I/O — `now`
- *  defaults to the real clock and is only overridden by tests. */
+ *  (scene name, runner display name, build label, driver version, or GPU
+ *  name, case-insensitive substring), an exact scene match, and a relative
+ *  date-range cutoff. Pure/no I/O — `now` defaults to the real clock and is
+ *  only overridden by tests. */
 export function filterHistory(
   history: RunRecord[],
   filters: HistoryFilters,
@@ -55,7 +56,7 @@ export function filterHistory(
     if (filters.scene !== '' && r.scene_name !== filters.scene) return false;
     if (cutoffMs !== null && new Date(r.started_at).getTime() < cutoffMs) return false;
     if (search !== '') {
-      const haystack = `${r.scene_name} ${runnerName(r)}`.toLowerCase();
+      const haystack = `${r.scene_name} ${runnerName(r)} ${buildLabel(r)} ${r.driver_version ?? ''} ${r.hardware.gpu_name}`.toLowerCase();
       if (!haystack.includes(search)) return false;
     }
     return true;
