@@ -1,8 +1,9 @@
 // ViceBench Natives: a minimal standalone ViceHook plugin (NOT a Kerosene
 // addon -- it works with or without Kerosene installed) that drives the game's
 // own script natives directly: teleport, weather, wanted level, god mode,
-// re-equipping a previously captured weapon, a scripted freecam, and
-// short-lived in-game status toasts. This is
+// re-equipping a previously captured weapon, a scripted freecam,
+// short-lived in-game status toasts, and handing the player's current
+// vehicle off to the game's own AI driver. This is
 // the "no memory offsets needed" path: ViceHook calls the game's own native
 // function table by 64-bit hash id, the same mechanism Script Hook V uses
 // for GTA V, and the same one Kerosene itself and every other ViceHook
@@ -500,6 +501,78 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         // to the player's inventory and have it ready to use.
         const bool ok = giveWeapon(player, static_cast<uint32_t>(strtoull(hashStr.c_str(), nullptr, 10)));
         writeResult(resultPath, ok, ok ? "weapon given" : "giveWeapon failed");
+    } else if (action == "drive_to_coord") {
+        // corroborated (the native itself, per the pinned natives.h). Hands
+        // the player's current vehicle off to the game's own AI driver --
+        // the same task ambient traffic runs -- rather than anything
+        // closed-loop on our side. Needs the player actually in a vehicle
+        // first; there's no sensible fallback (spawning/placing a vehicle is
+        // explicitly out of scope here, see kerosene-addon/ for that), so
+        // that case is a clear, distinct failure result rather than a
+        // silent no-op -- same convention give_weapon above uses for its own
+        // precondition (a captured weapon_hash to re-equip).
+        if (!PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE)) {  // corroborated
+            writeResult(resultPath, false, "drive_to_coord needs the player in a vehicle");
+            return;
+        }
+        // corroborated, but the BOOL param's meaning isn't confirmed --
+        // guessed FALSE here the same way get_position's GET_ENTITY_COORDS
+        // call guesses its own trailing BOOL.
+        const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+        if (!vehicle.valid()) {
+            writeResult(resultPath, false, "drive_to_coord: player is in a vehicle but it couldn't be resolved");
+            return;
+        }
+        std::string xs, ys, zs, speedStr, styleStr, rangeStr;
+        if (!readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs)) {
+            writeResult(resultPath, false, "drive_to_coord needs x, y, z");
+            return;
+        }
+        Vector3 dest{};
+        dest.x = static_cast<float>(atof(xs.c_str()));
+        dest.y = static_cast<float>(atof(ys.c_str()));
+        dest.z = static_cast<float>(atof(zs.c_str()));
+        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : 15.0f;
+        const int drivingStyle = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : 0;
+        const float stopRange = readField(json, "stop_range", rangeStr) ? static_cast<float>(atof(rangeStr.c_str())) : 5.0f;
+        // TASK_VEHICLE_DRIVE_TO_COORD(Entity p0, Entity p1, Vector3 p2, float p3,
+        //   int p4, Hash p5, int p6, float p7, float p8) -- corroborated for the
+        // native itself, but every param past p2 is an unlabeled, unconfirmed
+        // guess (nothing here has been run in-game yet). Reasoning, by analogy
+        // with GTA V's own (differently-shaped, scalar-xyz) equivalent native
+        // of the same name, which this one's param count and ordering lines up
+        // with once x/y/z are folded into p2's Vector3:
+        //   p0 = driver ped (the ped who should drive -- the player, same as
+        //        every other action here)
+        //   p1 = the vehicle to drive (the player's current one, resolved above)
+        //   p2 = destination coord
+        //   p3 = cruise speed, JSON "speed" (game units/sec, guessed default
+        //        15.0 -- roughly a brisk city-street pace, not confirmed)
+        //   p4 = unlabeled int, GTA V's own equivalent native also has an
+        //        unexplained int in this position -- left at 0, not exposed
+        //   p5 = vehicle model hash -- in GTA V this selects a *different*
+        //        vehicle than p1 for some internal check; doesn't apply when
+        //        we're already driving p1, so left at 0 (unused)
+        //   p6 = driving style flags, JSON "driving_style" (an int bitmask,
+        //        not a Hash, despite "driving style" sounding like one --
+        //        e.g. GTA V's are things like "ignore lights", "avoid
+        //        vehicles"; GTA VI's actual bit values are unconfirmed, so
+        //        0 is the default and the caller supplies whatever it knows)
+        //   p7 = stop range, JSON "stop_range" (how close counts as
+        //        "arrived", guessed default 5.0 game units)
+        //   p8 = unlabeled float, likely a straight-line/arrival-distance
+        //        tolerance akin to p7 -- left at 0.0, not exposed
+        // None of p4/p5/p8 are exposed as JSON fields above: there's nothing
+        // trustworthy to guess they'd do if set to anything else, and the
+        // issue this ticket covers only calls for speed/driving-style/stop-
+        // range. If TASK_VEHICLE_DRIVE_TO_COORD doesn't behave as expected
+        // once tested in-game, TASK_VEHICLE_DRIVE_TO_DESTINATION (also
+        // corroborated, same pinned header) is the documented fallback to
+        // try next -- it takes an extra BOOL/BOOL pair this one doesn't,
+        // possibly for stop-at-destination behavior. Not built here per the
+        // issue ("don't build both blindly").
+        TASK::TASK_VEHICLE_DRIVE_TO_COORD(player, vehicle, dest, speed, 0, 0, drivingStyle, stopRange, 0.0f);
+        writeResult(resultPath, true, "drive_to_coord dispatched");
     } else if (action == "freecam_start") {
         if (g_freecamActive) {
             writeResult(resultPath, false, "freecam already active -- freecam_stop first");
