@@ -4084,11 +4084,20 @@ fn list_vehicle_catalog_flags_resolvable_rows_correctly() {
     // resolvable flag must track model_key.is_some() exactly.
     assert_eq!(resolvable, 25);
 
-    let tempesta = rows
+    // tempesta appears in several rows — a plain unkeyed row plus keyed
+    // variants — so the flag is decided per row, not per name.
+    let tempesta_rows = rows
         .iter()
-        .find(|r| r.name.eq_ignore_ascii_case("tempesta"))
-        .expect("tempesta is one of the 25 keyed rows");
-    assert!(tempesta.resolvable);
+        .filter(|r| r.name.eq_ignore_ascii_case("tempesta"))
+        .collect::<Vec<_>>();
+    assert!(
+        tempesta_rows.iter().any(|r| r.resolvable),
+        "tempesta has keyed variants"
+    );
+    assert!(
+        tempesta_rows.iter().any(|r| !r.resolvable),
+        "tempesta has a plain unkeyed row"
+    );
 
     let emerus = rows
         .iter()
@@ -4138,7 +4147,10 @@ fn give_weapon_by_name_warns_with_no_plugin_dir_configured() {
     let app = hermetic_app();
     let state = give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
     let msg = state.message.expect("should warn about the missing dir");
-    assert!(msg.text.contains("no ViceBenchNatives plugin folder configured"));
+    assert!(
+        msg.text
+            .contains("no ViceBenchNatives plugin folder configured")
+    );
 }
 
 #[test]
@@ -4166,7 +4178,11 @@ fn give_weapon_by_name_rejects_a_unique_variant_without_touching_the_plugin() {
     // docs) — resolve() errors for it, naming the base weapon instead.
     let state = give_weapon_by_name_inner(&app, "The Silver 1922".to_string()).unwrap();
     let msg = state.message.expect("should report the resolve failure");
-    assert!(msg.text.contains("Duke 1922"), "unexpected message: {}", msg.text);
+    assert!(
+        msg.text.contains("Duke 1922"),
+        "unexpected message: {}",
+        msg.text
+    );
     assert!(!dir.path().join("vicebench-command.json").exists());
 }
 
@@ -4181,7 +4197,11 @@ fn give_weapon_by_name_resolves_then_gives_on_the_happy_path() {
     let recorded = plugin.join().unwrap();
 
     let msg = state.message.expect("should confirm the give");
-    assert!(msg.text.contains("Gave"), "unexpected message: {}", msg.text);
+    assert!(
+        msg.text.contains("Gave"),
+        "unexpected message: {}",
+        msg.text
+    );
     let command: serde_json::Value = serde_json::from_str(&recorded[0]).unwrap();
     assert_eq!(command["action"], "give_weapon");
     assert_eq!(command["weapon_hash"], 0x6370_1876u32);
@@ -4258,7 +4278,11 @@ fn spawn_vehicle_by_name_reads_position_then_spawns_on_the_happy_path() {
     let spawn_recorded = spawn_plugin.join().unwrap();
 
     let msg = state.message.expect("should confirm the spawn");
-    assert!(msg.text.contains("Spawned"), "unexpected message: {}", msg.text);
+    assert!(
+        msg.text.contains("Spawned"),
+        "unexpected message: {}",
+        msg.text
+    );
 
     let position_cmd: serde_json::Value = serde_json::from_str(&position_recorded[0]).unwrap();
     assert_eq!(position_cmd["action"], "get_position");

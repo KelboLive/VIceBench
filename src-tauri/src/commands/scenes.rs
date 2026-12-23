@@ -1782,7 +1782,10 @@ pub(crate) fn spawn_vehicle_by_name_inner(
     let ok = spawned.is_ok();
     let result = mutate(app, |a| match &spawned {
         Ok(()) => a.notify(format!("Spawned \"{name}\"."), MessageKind::Info),
-        Err(e) => a.notify(format!("Couldn't spawn \"{name}\": {e}"), MessageKind::Error),
+        Err(e) => a.notify(
+            format!("Couldn't spawn \"{name}\": {e}"),
+            MessageKind::Error,
+        ),
     });
     if ok {
         let _ = crate::vicehook_plugin::show_toast(&vicehook_dir, &format!("Spawned {name}"));
