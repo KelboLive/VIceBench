@@ -19,12 +19,14 @@
 //!
 //! The monitor is never attached in a test binary (`ProcessWatch::new` sets
 //! no pid and `start_benchmark` never polls before checking `is_attached`),
-//! so `start_benchmark` notifies "No process named … found yet" and creates
-//! no run — these tests assert the state transitions, not a scored run.
+//! so a Start never scores a run here: with a layer in effect and resolvable
+//! it arms the cold-launch relaunch instead, and with nothing resolvable it
+//! notifies "No process named … found yet". These tests assert the state
+//! transitions, not a scored run.
 
 #![allow(clippy::unwrap_used)]
 
-use super::{ActiveRun, App, SuiteEntry, SuiteKind};
+use super::{ActiveRun, App, CreatorRunPhase, SuiteEntry, SuiteKind};
 use super::{checkpointed_epoch_app, epoch_app};
 use crate::input_macro::{Macro, SceneState};
 use crate::metrics::Snapshot;
@@ -413,11 +415,24 @@ fn confirm_during_the_settle_window_starts_now_and_drops_the_deadline() {
 
 /// The full checkpointed suite progression: queue → first scene arms the
 /// gate (with a prepared plugin plan) → a verified apply arms the settle
-/// window → the window expires into an auto-start. The monitor isn't attached,
-/// so the start fails and the suite gives up rather than spinning.
+/// window → the window expires into an auto-start. The monitor isn't
+/// attached, so the auto-start arms the cold-launch relaunch instead of
+/// warning: the suite stays active with its queue intact — a pending
+/// relaunch means the Start is still progressing, not failed (see
+/// `fail_suite_if_start_failed`). The run itself begins once the launched
+/// game attaches and settles (see
+/// `start_benchmark_cold_launches_the_active_layer_when_nothing_is_attached`).
 #[test]
-fn suite_progression_checkpointed_scene_arms_the_gate_then_settle_gives_up() {
+fn suite_progression_checkpointed_scene_arms_the_gate_then_settle_auto_launches() {
     let mut app = suite_app();
+    // Hermetic: a runner + root in effect, so the auto-start resolves the
+    // layer on any machine — autodetecting a real install would make the
+    // outcome machine-dependent (see commands/tests.rs).
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vodka");
+    std::fs::create_dir_all(&root).unwrap();
+    app.config.runner = Some(crate::runner::LayerId::VODKA);
+    app.config.set_root(crate::runner::LayerId::VODKA, root);
     app.queue_reference_suite();
 
     // The first scene armed the gate instead of starting blind.
@@ -434,20 +449,21 @@ fn suite_progression_checkpointed_scene_arms_the_gate_then_settle_gives_up() {
     app.checkpoint_finish(apply.epoch, Ok(()));
     assert!(app.checkpoint_settle_until.is_some());
 
-    // The settle window expires → auto-start. The start fails (monitor not
-    // attached), so the suite gives up instead of burning its remaining scenes.
+    // The settle window expires → auto-start. Nothing is attached, so the
+    // start arms the cold-launch relaunch instead of warning "launch the
+    // game first": the suite stays active with its queue intact.
     app.checkpoint_settle_until = Some(Instant::now() - Duration::from_secs(1));
     app.settle_complete_start();
     assert!(!app.checkpoint_confirm_pending);
     assert!(app.checkpoint_settle_until.is_none());
-    assert!(!app.suite_active);
-    assert!(app.suite_queue.is_empty());
-    assert!(
-        app.message
-            .as_ref()
-            .is_some_and(|(text, _, _)| text.contains("No process named")),
-        "the failed start should explain why no run began"
-    );
+    assert!(app.suite_active);
+    assert_eq!(app.suite_queue.len(), 2);
+    let pending = app
+        .pending_creator_run
+        .as_ref()
+        .expect("the auto-start should arm the cold-launch relaunch");
+    assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
+    assert!(pending.cold_launch);
 }
 
 /// The suite's stash-window race: between the advance arming the gate and the

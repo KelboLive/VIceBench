@@ -54,6 +54,10 @@ export interface Telemetry {
    * flight — the Dashboard's relaunch banner keeps up across the gap. Null
    * when no relaunch is pending. */
   creator_relaunch: CreatorRunPhase | null;
+  /** True while `creator_relaunch` is pending and nothing was attached when
+   * it was armed (a cold boot, not a relaunch into an already-warm engine) —
+   * picks the Dashboard banner's cold-start-aware copy. */
+  creator_relaunch_cold_launch: boolean;
   suite: SuiteStatus;
   /** The graphics settings the game launches with, projected from the cached
    * settings.ini overrides. `null` means the key isn't in settings.ini — the

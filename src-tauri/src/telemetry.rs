@@ -77,6 +77,10 @@ pub struct Telemetry {
     /// relaunch banner keeps up to date across the gap without a command
     /// round-trip. `None` when no relaunch is pending.
     pub creator_relaunch: Option<CreatorRunPhase>,
+    /// Same projection as [`crate::commands::AppState::creator_relaunch_cold_launch`] —
+    /// `true` while `creator_relaunch` is pending and nothing was attached
+    /// when it was armed.
+    pub creator_relaunch_cold_launch: bool,
     /// Reference-suite progress.
     pub suite: SuiteStatus,
     /// The graphics settings the game launches with, projected from the
@@ -674,6 +678,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         })
                         .flatten(),
                     creator_relaunch: app.pending_creator_run.as_ref().map(|p| p.phase),
+                    creator_relaunch_cold_launch: app
+                        .pending_creator_run
+                        .as_ref()
+                        .is_some_and(|p| p.cold_launch),
                     suite: SuiteStatus {
                         active: app.suite_active,
                         remaining: app.suite_queue.len(),
@@ -977,6 +985,7 @@ mod tests {
             }),
             checkpoint_settle_remaining_s: Some(4.5),
             creator_relaunch: Some(CreatorRunPhase::WaitAttach),
+            creator_relaunch_cold_launch: true,
             suite: SuiteStatus {
                 active: true,
                 remaining: 2,
@@ -1097,6 +1106,7 @@ mod tests {
             auto_apply: None,
             checkpoint_settle_remaining_s: None,
             creator_relaunch: None,
+            creator_relaunch_cold_launch: false,
             suite: SuiteStatus {
                 active: false,
                 remaining: 0,
@@ -1134,6 +1144,7 @@ mod tests {
         assert_eq!(json["new_hitches"], json!([]));
         assert!(json["suite"]["current_scene"].is_null());
         assert_eq!(json["attached"], json!(false));
+        assert_eq!(json["creator_relaunch_cold_launch"], json!(false));
         assert_eq!(json["recording"]["active"], json!(false));
         // graphics is always present (the HUD's pills need it every tick), but
         // with no settings.ini overrides every key serializes as null — the

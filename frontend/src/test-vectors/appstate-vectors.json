@@ -24,6 +24,7 @@
           "cam_waypoint_leg_decrease_hotkey": "PageDown",
           "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "cold_launch_settle_s": 20.0,
           "freecam_ease": 0.18000000715255737,
           "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
@@ -98,6 +99,7 @@
           "vram_adapter_index": 0
         },
         "creator_relaunch": null,
+        "creator_relaunch_cold_launch": false,
         "drift": [],
         "driver_label": "",
         "error_log_count": 0,
@@ -227,6 +229,7 @@
           "cam_waypoint_leg_decrease_hotkey": "PageDown",
           "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "cold_launch_settle_s": 20.0,
           "freecam_ease": 0.18000000715255737,
           "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
@@ -301,6 +304,7 @@
           "vram_adapter_index": 0
         },
         "creator_relaunch": "Running",
+        "creator_relaunch_cold_launch": false,
         "drift": [],
         "driver_label": "GeForce 581.29",
         "error_log_count": 0,
@@ -799,6 +803,7 @@
           "cam_waypoint_leg_decrease_hotkey": "PageDown",
           "cam_waypoint_leg_increase_hotkey": "PageUp",
           "checkpoint_settle_s": 5.0,
+          "cold_launch_settle_s": 20.0,
           "freecam_ease": 0.18000000715255737,
           "freecam_overlay_detail_hotkey": "Delete",
           "hitch_floor_ms": 33.333333333333336,
@@ -873,6 +878,7 @@
           "vram_adapter_index": 0
         },
         "creator_relaunch": null,
+        "creator_relaunch_cold_launch": false,
         "drift": [
           {
             "avg_fps_delta": 0.0,
@@ -1168,6 +1174,7 @@
         "checkpoint_pending": true,
         "checkpoint_settle_remaining_s": 3.5,
         "creator_relaunch": null,
+        "creator_relaunch_cold_launch": false,
         "error_log_count": 0,
         "finished_run_id": "2026-12-17_140512_mayhem",
         "graphics": {

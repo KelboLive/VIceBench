@@ -51,6 +51,9 @@ pub enum RelaunchTransition {
         /// `App::take_relaunch_transition`'s doc comment).
         watcher_switch: bool,
         settings_ini_override: Option<PathBuf>,
+        /// Carried through from the original [`PendingCreatorRun`] — see its
+        /// own `cold_launch` doc comment.
+        cold_launch: bool,
     },
     /// `WaitAttach` → capture the settings in effect and start the run.
     CompleteStart { pending: PendingCreatorRun },
@@ -133,6 +136,7 @@ pub fn apply_relaunch_transition(transition: RelaunchTransition) -> RelaunchOutc
             creator,
             watcher_switch,
             settings_ini_override,
+            cold_launch,
         } => apply_relaunch(
             scene,
             runner,
@@ -140,6 +144,7 @@ pub fn apply_relaunch_transition(transition: RelaunchTransition) -> RelaunchOutc
             creator,
             watcher_switch,
             settings_ini_override,
+            cold_launch,
         ),
         RelaunchTransition::CompleteStart { pending } => {
             // Same resolution `apply_creator_picture` used to apply the
@@ -174,6 +179,7 @@ fn apply_relaunch(
     creator: Option<CreatorSettings>,
     watcher_switch: bool,
     settings_ini_override: Option<PathBuf>,
+    cold_launch: bool,
 ) -> RelaunchOutcome {
     let (applied_ini, data_root) = match creator.as_ref() {
         Some(creator) => {
@@ -220,6 +226,10 @@ fn apply_relaunch(
             data_root,
             restore_armed: false,
             watcher_switched: watcher_switch,
+            cold_launch,
+            // Armed on the first `WaitAttach` tick that sees the process
+            // attached (see `App::take_relaunch_transition`), not here.
+            cold_launch_settle_until: None,
         },
         watcher_switch,
     }

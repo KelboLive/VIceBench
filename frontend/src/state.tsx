@@ -125,6 +125,10 @@ interface LiveSlice {
    * flight — the Dashboard's relaunch banner keeps up across the gap. Null
    * when no relaunch is pending. */
   creator_relaunch: CreatorRunPhase | null;
+  /** True while `creator_relaunch` is pending and nothing was attached when
+   * it was armed (a cold boot, not a relaunch into an already-warm engine) —
+   * picks the Dashboard banner's cold-start-aware copy. */
+  creator_relaunch_cold_launch: boolean;
   suite: SuiteStatus;
 }
 
@@ -323,6 +327,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         auto_apply: next.auto_apply,
         checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
         creator_relaunch: next.creator_relaunch,
+        creator_relaunch_cold_launch: next.creator_relaunch_cold_launch,
         suite: next.suite,
       };
       // Keep the slice's identity stable when its values didn't change, so
@@ -417,6 +422,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           auto_apply: next.auto_apply,
           checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
           creator_relaunch: next.creator_relaunch,
+          creator_relaunch_cold_launch: next.creator_relaunch_cold_launch,
           suite: next.suite,
         }));
         // The message slot is sticky, so a toast already on screen before a
@@ -472,6 +478,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           auto_apply: t.auto_apply,
           checkpoint_settle_remaining_s: t.checkpoint_settle_remaining_s,
           creator_relaunch: t.creator_relaunch,
+          creator_relaunch_cold_launch: t.creator_relaunch_cold_launch,
           suite: t.suite,
         };
         // An idle batch re-sends identical values (the backend re-serializes

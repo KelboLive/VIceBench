@@ -468,6 +468,16 @@ export function FrameTimingCard(props: {
         onInput={v => patch({ checkpoint_settle_s: v })}
       />
       <NumberRow
+        label="Cold-launch settle"
+        about="When Start launches the game itself (nothing was running), wait this long after it's detected before the measured run starts — a cold boot's shader/asset/engine init needs more settling than a checkpoint teleport does. 0 starts right away."
+        value={draft.cold_launch_settle_s}
+        min={0}
+        max={60}
+        step={0.5}
+        suffix="s"
+        onInput={v => patch({ cold_launch_settle_s: v })}
+      />
+      <NumberRow
         label="Mid-recording idle trim"
         about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
         value={draft.mid_recording_idle_trim_s}

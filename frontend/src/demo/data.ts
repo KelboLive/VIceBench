@@ -68,6 +68,7 @@ export const CONFIG: AppConfig = {
   benchmark_duration_s: 120,
   pre_roll_s: 3,
   checkpoint_settle_s: 5,
+  cold_launch_settle_s: 20,
   // Mirrors `AppConfig::default()` — the manual gate ships as the default;
   // auto-confirm is an explicit opt-in in App settings.
   auto_confirm_checkpoint: false,
