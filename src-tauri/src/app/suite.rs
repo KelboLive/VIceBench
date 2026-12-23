@@ -122,6 +122,79 @@ impl App {
         self.advance_suite_if_active();
     }
 
+    /// Queues a settings sweep — the selected scene replayed once per value
+    /// of one `Now`/`Reset` setting — as one tracked suite. Each entry
+    /// carries the setting's key and that pass's value, applied live
+    /// (through the same path the Game Settings UI uses for an immediate
+    /// change — see [`Self::apply_sweep_setting`]) right before the run
+    /// starts; unlike the run matrix there is no checkpoint/teleport step,
+    /// since a sweep varies a setting, not a game-world position.
+    ///
+    /// `values` comes pre-validated by the caller (the `queue_settings_sweep`
+    /// command), which has already gated on busy/suite-active/checkpoint-in-
+    /// flight, confirmed the scene exists, and confirmed the setting key
+    /// exists in the registry and is `Now`/`Reset` (never `Start`), like the
+    /// run matrix's own command-side gates. An empty `values` is a no-op that
+    /// says why, mirroring [`Self::queue_matrix_suite`].
+    pub fn queue_settings_sweep(&mut self, scene_name: String, setting_key: String, values: Vec<String>) {
+        if values.is_empty() {
+            self.notify(
+                "Can't start the settings sweep — no values to sweep across.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        let mut queue = std::collections::VecDeque::new();
+        for value in values {
+            queue.push_back(SuiteEntry::sweep(scene_name.clone(), setting_key.clone(), value));
+        }
+        self.suite_total = queue.len();
+        self.suite_queue = queue;
+        self.suite_active = true;
+        self.suite_kind = Some(SuiteKind::Sweep(setting_key));
+        self.advance_suite_if_active();
+    }
+
+    /// Applies one sweep pass's setting value live — the same path the Game
+    /// Settings UI uses for an immediate change
+    /// ([`crate::commands::set_setting_pending_inner`] +
+    /// [`crate::commands::save_settings_inner`]): stage the token in the
+    /// pending map and write it to settings.ini. Refuses (rather than
+    /// silently skipping) a key the registry doesn't know, a token that
+    /// isn't one of its choices, or a `Start`-only setting — the queue
+    /// command already checked these at QUEUE time, so a refusal here means
+    /// something changed (a registry override, say) between queueing and
+    /// this pass running.
+    fn apply_sweep_setting(&mut self, key: &str, token: &str) -> Result<(), String> {
+        let runner = self
+            .config
+            .active_runner()
+            .ok_or_else(|| "no runner configured".to_string())?;
+        let path = self
+            .settings_path
+            .clone()
+            .ok_or_else(|| "no settings.ini found".to_string())?;
+        let settings = settings_ini::ini_settings(runner);
+        let setting = settings
+            .iter()
+            .find(|s| s.key == key)
+            .ok_or_else(|| format!("\"{key}\" isn't a setting this layer ships"))?;
+        if !matches!(setting.when, settings_ini::When::Now | settings_ini::When::Reset) {
+            return Err(format!(
+                "\"{key}\" needs a relaunch to apply — not a valid sweep setting"
+            ));
+        }
+        if !setting.choices.iter().any(|c| c.text == token) {
+            return Err(format!("\"{token}\" isn't one of {key}'s choices"));
+        }
+        let mut pending = self.settings_pending.clone();
+        pending.insert(key.to_string(), token.to_string());
+        settings_ini::save(runner, &path, &pending).map_err(|e| format!("{e:#}"))?;
+        self.settings_values = pending.clone();
+        self.settings_pending = pending;
+        Ok(())
+    }
+
     /// Fully aborts an in-progress suite: clears the remaining queue and
     /// discards whatever scene is currently running, rather than saving
     /// a run the person no longer wants. Distinct from the ordinary Stop
@@ -188,6 +261,10 @@ impl App {
                     "Run queue complete — every queued run recorded in History.",
                     MessageKind::Info,
                 ),
+                Some(SuiteKind::Sweep(key)) => self.notify(
+                    format!("Settings sweep complete — every \"{key}\" value recorded in History."),
+                    MessageKind::Info,
+                ),
                 Some(SuiteKind::Reference) | None => self.notify(
                     "Reference suite complete — all reference scenes recorded in History.",
                     MessageKind::Info,
@@ -208,6 +285,23 @@ impl App {
             return;
         };
         self.selected_scene = Some(i);
+
+        // A sweep entry carries a (setting key, value) pair: apply it live,
+        // right now, with no checkpoint/teleport step — a sweep varies a
+        // setting, not a game-world position. A failure here (the setting
+        // vanished from the registry, the token stopped being valid) skips
+        // just this pass rather than aborting the whole sweep, the same way
+        // a deleted scene is skipped above.
+        if let Some((key, value)) = entry.sweep_setting.clone()
+            && let Err(e) = self.apply_sweep_setting(&key, &value)
+        {
+            self.notify(
+                format!("Sweep pass for \"{name}\" skipped — couldn't apply {key}=\"{value}\": {e}"),
+                MessageKind::Warn,
+            );
+            self.advance_suite_if_active(); // recurse to try the next pass
+            return;
+        }
 
         // A matrix entry carries a weather override: apply it (frozen) through
         // the checkpoint path before the run, so each pass runs under its own

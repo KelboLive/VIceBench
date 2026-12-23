@@ -460,6 +460,78 @@ pub fn queue_custom_suite(
     queue_custom_suite_inner(&app, scene_names, repetitions)
 }
 
+/// Queues a settings sweep — one scene replayed once per value of one
+/// `Now`/`Reset` setting — as one tracked suite. Each pass applies its value
+/// live (the same path the Game Settings UI uses for an immediate change)
+/// before it starts, so one click yields a full before/after comparison
+/// across the setting's range, recorded in History under the scene's name.
+///
+/// Gated at QUEUE time like `queue_matrix_suite_inner`: a sweep queued
+/// mid-run or mid-preview would have its first pass start on top of whatever
+/// is already injecting input. `Start`-only settings need a full relaunch to
+/// take effect, which this suite doesn't do — refused here (not silently
+/// skipped) so the UI never queues something that won't apply.
+pub(crate) fn queue_settings_sweep_inner(
+    app: &SharedApp,
+    scene_name: String,
+    setting_key: String,
+    values: Vec<String>,
+) -> Result<AppState, String> {
+    let mut guard = crate::commands::lock_app(app);
+    if guard.active_run.is_some() || guard.input.is_playing() {
+        return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        return Err(
+            "A checkpoint scene is still being set up — give it a moment, then try the sweep again."
+                .to_string(),
+        );
+    }
+    if guard.suite_active {
+        return Err(
+            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
+        );
+    }
+    let Some(runner) = guard.config.active_runner() else {
+        return Err("Pick a runner in App settings before sweeping a setting.".to_string());
+    };
+    if !guard.scenes.iter().any(|(_, m)| m.name == scene_name) {
+        return Err(format!("Scene \"{scene_name}\" not found — record it first."));
+    }
+    let settings = crate::settings_ini::ini_settings(runner);
+    let Some(setting) = settings.iter().find(|s| s.key == setting_key) else {
+        return Err(format!("\"{setting_key}\" isn't a setting this layer ships."));
+    };
+    if !matches!(
+        setting.when,
+        crate::settings_ini::When::Now | crate::settings_ini::When::Reset
+    ) {
+        return Err(format!(
+            "\"{setting_key}\" needs a relaunch to take effect — pick a setting that applies live."
+        ));
+    }
+    if values.is_empty() {
+        return Err("A settings sweep needs at least one value to sweep across.".to_string());
+    }
+    for value in &values {
+        if !setting.choices.iter().any(|c| &c.text == value) {
+            return Err(format!("\"{value}\" isn't one of {setting_key}'s choices."));
+        }
+    }
+    guard.queue_settings_sweep(scene_name, setting_key, values);
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn queue_settings_sweep(
+    app: State<'_, SharedApp>,
+    scene_name: String,
+    setting_key: String,
+    values: Vec<String>,
+) -> Result<AppState, String> {
+    queue_settings_sweep_inner(&app, scene_name, setting_key, values)
+}
+
 pub(crate) fn cancel_suite_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
         a.cancel_suite();

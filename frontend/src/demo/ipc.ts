@@ -871,6 +871,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.suiteTotal = 0;
         demo.abSuiteTestId = null;
         demo.suiteIsMatrix = false;
+        demo.suiteIsSweep = false;
         demo.suiteIsCustom = false;
         demo.checkpointPending = false;
         demo.autoApply = null;
@@ -902,6 +903,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = false;
+      demo.suiteIsSweep = false;
       demo.suiteActive = true;
       advanceSuite();
       return buildState();
@@ -938,6 +940,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = true;
+      demo.suiteIsSweep = false;
       demo.suiteActive = true;
       notify(
         `Run matrix queued — ${passes} passes (${weathers.length} weather × ${repetitions} repetitions). Demo mode can't set weather; the backend applies it per pass.`,
@@ -986,8 +989,62 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = false;
+      demo.suiteIsSweep = false;
       demo.suiteIsCustom = true;
       demo.suiteActive = true;
+      advanceSuite();
+      return buildState();
+    }
+    case 'queue_settings_sweep': {
+      // Settings sweep (MVP): the scene replayed once per checked value of
+      // one `Now`/`Reset` setting. The demo has no live game process to
+      // apply a setting to, so (like the run matrix) it queues the scene N
+      // times and toasts that the real backend applies each pass's value;
+      // the gates mirror `queue_settings_sweep_inner`'s.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up — give it a moment, then try the sweep again.',
+        );
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+      }
+      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
+      const idx = SCENES.findIndex((s) => s.name === sceneName);
+      if (idx === -1) {
+        throw new Error(`Scene "${sceneName}" not found — record it first.`);
+      }
+      const settingKey = typeof args.settingKey === 'string' ? args.settingKey : '';
+      const setting = SETTINGS_REGISTRY.find((s) => s.key === settingKey);
+      if (!setting) {
+        throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
+      }
+      if (setting.when.kind === 'start') {
+        throw new Error(
+          `"${settingKey}" needs a relaunch to take effect — pick a setting that applies live.`,
+        );
+      }
+      const values = Array.isArray(args.values) ? (args.values as string[]) : [];
+      if (values.length === 0) {
+        throw new Error('A settings sweep needs at least one value to sweep across.');
+      }
+      for (const value of values) {
+        if (!setting.choices.some((c) => c.text === value)) {
+          throw new Error(`"${value}" isn't one of ${settingKey}'s choices.`);
+        }
+      }
+      demo.suiteQueue = values.map(() => idx);
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = null;
+      demo.suiteIsSweep = true;
+      demo.suiteActive = true;
+      notify(
+        `Settings sweep queued — ${values.length} pass(es) of "${settingKey}". Demo mode can't apply it live; the backend applies each pass's value before it starts.`,
+        'Info',
+      );
       advanceSuite();
       return buildState();
     }
@@ -998,6 +1055,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = false;
       demo.suiteIsCustom = false;
+      demo.suiteIsSweep = false;
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;
@@ -1040,6 +1098,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteTotal = demo.suiteQueue.length;
       demo.abSuiteTestId = test.id;
       demo.suiteIsMatrix = false;
+      demo.suiteIsSweep = false;
       demo.suiteActive = true;
       advanceSuite();
       return buildState();

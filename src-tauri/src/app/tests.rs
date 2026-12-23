@@ -1729,6 +1729,134 @@ fn queue_custom_suite_builds_the_queue_in_order_with_repetitions() {
     assert!(app.checkpoint_confirm_pending);
 }
 
+/// Cancelling a settings sweep clears the sweep marker too, so a later suite
+/// isn't mislabeled as a sweep (and reports the wrong completion line).
+#[test]
+fn cancel_suite_clears_the_sweep_marker() {
+    let mut app = epoch_app();
+    app.suite_active = true;
+    app.suite_total = 2;
+    app.suite_kind = Some(SuiteKind::Sweep("display_mode".to_string()));
+    app.suite_queue = [SuiteEntry::sweep("Scene", "display_mode", "windowed")].into();
+
+    app.cancel_suite();
+
+    assert!(!app.suite_active);
+    assert!(
+        app.suite_kind.is_none(),
+        "the sweep marker is cleared on cancel"
+    );
+    assert!(app.suite_queue.is_empty());
+}
+
+/// A settings sweep whose Start failed is cleared along with its sweep
+/// marker — no sweep completion line is notified for a suite that never ran.
+#[test]
+fn fail_suite_if_start_failed_clears_the_sweep_marker() {
+    let mut app = epoch_app();
+    app.suite_active = true;
+    app.suite_total = 2;
+    app.suite_kind = Some(SuiteKind::Sweep("display_mode".to_string()));
+    app.suite_queue = [SuiteEntry::sweep("Scene", "display_mode", "windowed")].into();
+    // No active_run, no pending_creator_run → the start "failed".
+
+    app.fail_suite_if_start_failed();
+
+    assert!(!app.suite_active);
+    assert!(
+        app.suite_kind.is_none(),
+        "the sweep marker is cleared on a failed start"
+    );
+    assert!(app.suite_queue.is_empty());
+}
+
+/// A settings sweep ends with its own completion line — not the
+/// reference-suite line — naming the setting it swept, and clears the sweep
+/// marker so a later suite isn't mislabeled.
+#[test]
+fn a_sweep_completion_notifies_the_settings_sweep_line() {
+    let mut app = epoch_app();
+    // Drive the completion branch: empty queue + active suite + sweep marker.
+    app.suite_active = true;
+    app.suite_queue = std::collections::VecDeque::new();
+    app.suite_kind = Some(SuiteKind::Sweep("display_mode".to_string()));
+    app.advance_suite_if_active();
+
+    assert!(!app.suite_active);
+    assert_eq!(app.suite_total, 0);
+    assert!(
+        app.suite_kind.is_none(),
+        "the sweep marker is taken on completion"
+    );
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Info);
+    assert!(text.contains("Settings sweep complete"), "{text}");
+    assert!(text.contains("display_mode"), "{text}");
+}
+
+/// Queues one scene across a set of values of one `Now`/`Reset` setting: the
+/// first value is popped, applied live (written to settings.ini — the same
+/// path the Game Settings UI uses), and the scene's starting checkpoint arms
+/// the confirm gate (no teleport happens here, unlike the matrix — the sweep
+/// only varies the setting).
+#[test]
+fn queue_settings_sweep_builds_the_queue_and_applies_the_first_value() {
+    let mut app = epoch_app();
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+    app.config.runner = Some(crate::runner::LayerId::VODKA);
+    app.settings_path = Some(ini_path.clone());
+    app.scenes = vec![(
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: "Sweep Scene".to_string(),
+            starting_checkpoint: "A bookmark".to_string(),
+            ..Default::default()
+        },
+    )];
+
+    app.queue_settings_sweep(
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string(), "borderless".to_string()],
+    );
+
+    assert!(app.suite_active);
+    assert_eq!(
+        app.suite_kind,
+        Some(SuiteKind::Sweep("display_mode".to_string()))
+    );
+    assert_eq!(app.suite_total, 2, "one pass per swept value");
+    // The first value (rep 1) is popped and advanced, applying it live and
+    // arming the checkpoint gate; the remaining queue holds the second value.
+    assert_eq!(app.suite_queue.len(), 1);
+    assert_eq!(
+        app.suite_queue[0].sweep_setting,
+        Some(("display_mode".to_string(), "borderless".to_string()))
+    );
+    assert!(app.checkpoint_confirm_pending);
+    assert_eq!(
+        app.settings_pending.get("display_mode").map(String::as_str),
+        Some("windowed"),
+        "the first value is staged as pending"
+    );
+    let saved = std::fs::read_to_string(&ini_path).unwrap();
+    assert!(saved.contains("display_mode=windowed"), "{saved}");
+}
+
+/// An empty sweep (no values) is a no-op that says why, mirroring the run
+/// matrix's own empty-entries guard.
+#[test]
+fn queue_settings_sweep_with_no_values_is_a_no_op() {
+    let mut app = epoch_app();
+    app.queue_settings_sweep("Scene".to_string(), "display_mode".to_string(), vec![]);
+
+    assert!(!app.suite_active);
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Warn);
+    assert!(text.contains("no values to sweep"), "{text}");
+}
+
 // ── Shared wire-shape vectors ─────────────────────────────────────────
 
 /// Representative hardware for the vectors — every field populated.
