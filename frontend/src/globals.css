@@ -538,6 +538,48 @@ body::before {
   font-family: var(--font-mono);
 }
 
+/* The hero's own Start — the one place on this tab that fills with the
+   accent color instead of just edging it (contrast `.hero`'s thin top
+   border above, and `.btn.primary`'s pink used for every OTHER start/confirm
+   action app-wide — this is deliberately a different, one-off treatment so
+   the primary action on THIS tab reads as unmistakably the thing to press). */
+.btn.hero-start {
+  padding: 13px 28px;
+  font-size: 15px;
+  background: linear-gradient(135deg, var(--accent-hi), var(--accent));
+  color: #06251f;
+  border-color: transparent;
+  box-shadow: 0 8px 28px rgba(79, 232, 211, 0.38);
+}
+
+.btn.hero-start:hover { box-shadow: 0 10px 34px rgba(79, 232, 211, 0.5); }
+
+/* The "Build a run" panel's mode switch — a horizontal sibling of `.tab`
+   (the rail's vertical one): same role=tablist/aria-selected wiring, an
+   accent underline instead of a left border since this bar reads
+   left-to-right. */
+.mode-switch { gap: 4px; }
+
+.mode-tab {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 13px;
+  padding: 7px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.mode-tab:hover { color: var(--text); }
+
+.mode-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
 /* Card headers get a hairline separator from their body so the label reads
    as a title, not a loose line floating above the rows. */
 .card h3,
@@ -2493,6 +2535,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .dd-opt:focus-visible,
 input[type="checkbox"]:focus-visible,
 .tab:focus-visible,
+.mode-tab:focus-visible,
 .hitch:focus-visible,
 .setup-hint .hint-cta:focus-visible,
 .toast:focus-visible,

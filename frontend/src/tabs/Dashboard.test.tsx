@@ -654,77 +654,6 @@ describe('Dashboard hook ordering across the bootstrap transition', () => {
   });
 });
 
-describe('Dashboard run-queue guard', () => {
-  /** Opens the Run Queue disclosure and adds `scene` to the draft once.
-   * Scopes the option lookup to the queue's own "Add scene" popover — the
-   * run-card's "Scene to replay" dropdown renders the same scene list, and
-   * its (always-mounted, CSS-hidden-when-closed) options would otherwise be
-   * ambiguous matches for the same name. */
-  function addToQueue(scene: string) {
-    fireEvent.click(screen.getByRole('button', { name: /Run Queue/ }));
-    const addButton = screen.getByRole('button', { name: 'Add scene to run queue' });
-    fireEvent.click(addButton);
-    const listboxId = addButton.getAttribute('aria-controls');
-    const listbox = document.getElementById(listboxId ?? '');
-    if (listbox === null) throw new Error('queue "Add scene" listbox not found');
-    fireEvent.click(within(listbox).getByRole('option', { name: scene }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Add to Queue' }));
-  }
-
-  it('starts a normal-sized queue immediately, with no confirmation', async () => {
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 0, current_scene: null, suite_kind_label: null },
-      scenes: [makeScene('Downtown Cruise')],
-    });
-    addToQueue('Downtown Cruise');
-    fireEvent.click(screen.getByRole('button', { name: /▶ Start Queue \(1 run\)/ }));
-    await flush();
-    expect(apiMock.queueCustomSuite).toHaveBeenCalledTimes(1);
-    expect(apiMock.queueCustomSuite).toHaveBeenCalledWith(['Downtown Cruise'], [1]);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('confirms before starting a queue above the run-count threshold', async () => {
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 0, current_scene: null, suite_kind_label: null },
-      scenes: [makeScene('Downtown Cruise')],
-    });
-    addToQueue('Downtown Cruise');
-    // 20 reps on one entry clears the 15-run threshold on its own.
-    fireEvent.change(screen.getByLabelText('Repetitions for Downtown Cruise'), { target: { value: '20' } });
-    fireEvent.click(screen.getByRole('button', { name: /▶ Start Queue \(20 runs\)/ }));
-    await flush();
-    expect(apiMock.queueCustomSuite).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('20 runs');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start Queue' }));
-    await flush();
-    expect(apiMock.queueCustomSuite).toHaveBeenCalledTimes(1);
-    expect(apiMock.queueCustomSuite).toHaveBeenCalledWith(['Downtown Cruise'], [20]);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('cancelling the confirmation starts nothing and keeps the draft', async () => {
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 0, current_scene: null, suite_kind_label: null },
-      scenes: [makeScene('Downtown Cruise')],
-    });
-    addToQueue('Downtown Cruise');
-    fireEvent.change(screen.getByLabelText('Repetitions for Downtown Cruise'), { target: { value: '20' } });
-    fireEvent.click(screen.getByRole('button', { name: /▶ Start Queue \(20 runs\)/ }));
-    await flush();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await flush();
-    expect(apiMock.queueCustomSuite).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // The draft is untouched — the entry (and its edited rep count) is still there.
-    expect(screen.getByLabelText('Repetitions for Downtown Cruise')).toHaveValue(20);
-    expect(screen.getByRole('button', { name: /▶ Start Queue \(20 runs\)/ })).toBeInTheDocument();
-  });
-});
-
 function makeSettingRow(overrides: Partial<import('../lib/api').SettingRow>): import('../lib/api').SettingRow {
   return {
     key: 'display_mode',
@@ -741,40 +670,8 @@ function makeSettingRow(overrides: Partial<import('../lib/api').SettingRow>): im
   };
 }
 
-describe('Dashboard settings-sweep builder', () => {
-  /** Opens the Settings Sweep disclosure (if not already open) and picks
-   * `scene` and `settingKey` in their dropdowns. Mirrors `addToQueue`'s
-   * scoped-popover pattern — each Dropdown's own aria-label disambiguates it
-   * from the run-card's "Scene to replay" picker, and resolving the listbox
-   * via the trigger's own `aria-controls` avoids the ambiguity of several
-   * (always-mounted) `role=listbox` popovers on one screen. */
-  function openSweepAndPick(scene: string, settingKey: string) {
-    if (screen.queryByRole('button', { name: 'Scene to sweep' }) === null) {
-      fireEvent.click(screen.getByRole('button', { name: /Settings Sweep/ }));
-    }
-
-    const sceneBtn = screen.getByRole('button', { name: 'Scene to sweep' });
-    fireEvent.click(sceneBtn);
-    const sceneListbox = document.getElementById(sceneBtn.getAttribute('aria-controls') ?? '');
-    if (sceneListbox === null) throw new Error('sweep scene listbox not found');
-    fireEvent.click(within(sceneListbox).getByRole('option', { name: scene }));
-
-    const settingBtn = screen.getByRole('button', { name: 'Setting to sweep' });
-    fireEvent.click(settingBtn);
-    const settingListbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
-    if (settingListbox === null) throw new Error('sweep setting listbox not found');
-    fireEvent.click(within(settingListbox).getByRole('option', { name: settingKey }));
-  }
-
-  /** `openSweepAndPick` plus checking every value in `values`. */
-  function buildSweep(scene: string, settingKey: string, values: string[]) {
-    openSweepAndPick(scene, settingKey);
-    for (const value of values) {
-      fireEvent.click(screen.getByRole('checkbox', { name: value }));
-    }
-  }
-
-  it('offers only Now/Reset settings, never a Start-only one', async () => {
+describe('Dashboard Automation panel', () => {
+  it('renders the Part-A run-builder panel, collapsed by default, with Now/Reset settings only', async () => {
     await renderDashboard({
       scenes: [makeScene('Downtown Cruise')],
       settings: {
@@ -793,152 +690,29 @@ describe('Dashboard settings-sweep builder', () => {
         has_registry: true,
       },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Settings Sweep/ }));
+    // Collapsed by default (CSS-only, like the run card's own "Advanced"
+    // group — see Dashboard duration + labels' build-tag test).
+    const head = screen.getByRole('button', { name: /Automation/ });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Scene for this run' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Setting sweep' }));
     const settingBtn = screen.getByRole('button', { name: 'Setting to sweep' });
     fireEvent.click(settingBtn);
     const listbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
     if (listbox === null) throw new Error('sweep setting listbox not found');
     expect(within(listbox).getByRole('option', { name: 'Window mode' })).toBeInTheDocument();
+    // `state.settings.registry` is filtered to Now/Reset before it reaches
+    // the panel — a Start-only setting (HDR10) never shows up as a sweep or
+    // matrix candidate (the backend command refuses it too).
     expect(within(listbox).queryByRole('option', { name: 'HDR10' })).not.toBeInTheDocument();
   });
 
-  it('queues a sweep across the checked values once a scene, setting and value are picked', async () => {
-    await renderDashboard({
-      scenes: [makeScene('Downtown Cruise')],
-      settings: {
-        path: null,
-        values: {},
-        pending: {},
-        registry: [makeSettingRow({ key: 'display_mode', label: 'Window mode' })],
-        launch_only: [],
-        has_registry: true,
-      },
-    });
-    buildSweep('Downtown Cruise', 'Window mode', ['windowed', 'borderless']);
-    fireEvent.click(screen.getByRole('button', { name: /▶ Start Sweep \(2 runs\)/ }));
-    await flush();
-    expect(apiMock.queueSettingsSweep).toHaveBeenCalledTimes(1);
-    expect(apiMock.queueSettingsSweep).toHaveBeenCalledWith('Downtown Cruise', 'display_mode', [
-      'windowed',
-      'borderless',
-    ]);
-  });
-
-  it('keeps Start Sweep disabled until a scene, setting and at least one value are picked', async () => {
-    await renderDashboard({
-      scenes: [makeScene('Downtown Cruise')],
-      settings: {
-        path: null,
-        values: {},
-        pending: {},
-        registry: [makeSettingRow({ key: 'display_mode', label: 'Window mode' })],
-        launch_only: [],
-        has_registry: true,
-      },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Settings Sweep/ }));
-    expect(screen.getByRole('button', { name: /▶ Start Sweep/ })).toBeDisabled();
-    openSweepAndPick('Downtown Cruise', 'Window mode');
-    expect(screen.getByRole('button', { name: /▶ Start Sweep/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
-    expect(screen.getByRole('button', { name: /▶ Start Sweep \(1 run\)/ })).not.toBeDisabled();
-    expect(apiMock.queueSettingsSweep).not.toHaveBeenCalled();
-  });
-});
-
-describe('Dashboard weather x settings matrix builder', () => {
-  /** Opens the Weather × Settings Matrix disclosure (if not already open)
-   * and picks `scene` and `settingKey` in their dropdowns — mirrors
-   * `openSweepAndPick`'s scoped-popover pattern, using this builder's own
-   * aria-labels ("Scene to matrix" / "Setting to matrix") to disambiguate
-   * from the sweep's and the run-card's own dropdowns. */
-  function openWxAndPick(scene: string, settingKey: string) {
-    if (screen.queryByRole('button', { name: 'Scene to matrix' }) === null) {
-      fireEvent.click(screen.getByRole('button', { name: /Weather.*Settings Matrix/ }));
-    }
-
-    const sceneBtn = screen.getByRole('button', { name: 'Scene to matrix' });
-    fireEvent.click(sceneBtn);
-    const sceneListbox = document.getElementById(sceneBtn.getAttribute('aria-controls') ?? '');
-    if (sceneListbox === null) throw new Error('matrix scene listbox not found');
-    fireEvent.click(within(sceneListbox).getByRole('option', { name: scene }));
-
-    const settingBtn = screen.getByRole('button', { name: 'Setting to matrix' });
-    fireEvent.click(settingBtn);
-    const settingListbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
-    if (settingListbox === null) throw new Error('matrix setting listbox not found');
-    fireEvent.click(within(settingListbox).getByRole('option', { name: settingKey }));
-  }
-
-  function settingsRegistry() {
-    return {
-      path: null,
-      values: {},
-      pending: {},
-      registry: [makeSettingRow({ key: 'display_mode', label: 'Window mode' })],
-      launch_only: [],
-      has_registry: true,
-    };
-  }
-
-  it('shows a live run-count preview as weather/value checkboxes are ticked', async () => {
-    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
-    openWxAndPick('Downtown Cruise', 'Window mode');
-    // Weather defaults to Clear + Rain already checked (mirrors the plain
-    // matrix's default); one value and the default repetitions of 2 gives
-    // 2 weather x 1 value x 2 reps = 4.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
-    expect(screen.getByRole('button', { name: /▶ Start Matrix \(4 runs\)/ })).toBeInTheDocument();
-    // Adding a second value doubles it.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'borderless' }));
-    expect(screen.getByRole('button', { name: /▶ Start Matrix \(8 runs\)/ })).toBeInTheDocument();
-  });
-
-  it('keeps Start Matrix disabled until a scene, setting, value and weather are all picked', async () => {
-    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
-    fireEvent.click(screen.getByRole('button', { name: /Weather.*Settings Matrix/ }));
-    expect(screen.getByRole('button', { name: /▶ Start Matrix/ })).toBeDisabled();
-    openWxAndPick('Downtown Cruise', 'Window mode');
-    expect(screen.getByRole('button', { name: /▶ Start Matrix/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
-    expect(screen.getByRole('button', { name: /▶ Start Matrix \(4 runs\)/ })).not.toBeDisabled();
-    expect(apiMock.queueWeatherSettingsMatrix).not.toHaveBeenCalled();
-  });
-
-  it('queues the scene across weather x value pairs once everything is picked', async () => {
-    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
-    openWxAndPick('Downtown Cruise', 'Window mode');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
-    fireEvent.click(screen.getByRole('button', { name: /▶ Start Matrix \(4 runs\)/ }));
-    await flush();
-    expect(apiMock.queueWeatherSettingsMatrix).toHaveBeenCalledTimes(1);
-    expect(apiMock.queueWeatherSettingsMatrix).toHaveBeenCalledWith(
-      'Downtown Cruise',
-      'display_mode',
-      ['windowed'],
-      ['am_clear', 'am_rain'],
-      2,
-    );
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('confirms before starting a matrix above the run-count threshold', async () => {
-    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
-    openWxAndPick('Downtown Cruise', 'Window mode');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'borderless' }));
-    // Push repetitions up so 2 weather x 2 values x N reps clears 15 runs.
-    fireEvent.change(screen.getByLabelText('Runs each:'), { target: { value: '5' } });
-    fireEvent.click(screen.getByRole('button', { name: /▶ Start Matrix \(20 runs\)/ }));
-    await flush();
-    expect(apiMock.queueWeatherSettingsMatrix).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('20 runs');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start Matrix' }));
-    await flush();
-    expect(apiMock.queueWeatherSettingsMatrix).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  it('hides the Automation panel while a run or suite is active', async () => {
+    await renderDashboard({ run: makeRunStatus({ elapsed_s: 5, target_s: 30 }) });
+    expect(screen.queryByRole('button', { name: /Automation/ })).toBeNull();
   });
 });
 
