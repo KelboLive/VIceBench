@@ -831,7 +831,7 @@ fn suite_status(app: &App) -> SuiteStatus {
                     .map(|(_, m)| m.name.clone())
             })
             .flatten(),
-        is_custom: app.suite_is_custom,
+        is_custom: matches!(app.suite_kind, Some(crate::app::SuiteKind::Custom)),
     }
 }
 

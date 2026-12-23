@@ -1227,7 +1227,7 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
 }
 
 /// `queue_ab_suite` queues the session's repetitions of its pinned scene and
-/// marks the suite as an A/B suite (`ab_suite_test_id`) so the completion
+/// marks the suite as an A/B suite (`SuiteKind::AbTest`) so the completion
 /// line is the verdict. The pinned scene carries a starting checkpoint, so
 /// the first advance arms the gate instead of starting blind (the monitor is
 /// never attached in a test binary) and the suite stays active.
@@ -1252,8 +1252,10 @@ fn queue_ab_suite_queues_the_repetitions_and_marks_the_session() {
     );
     assert_eq!(app.suite_total, 3, "suite_total tracks the repetitions");
     assert_eq!(
-        app.ab_suite_test_id.as_deref(),
-        Some("2026-12-17_140512_build-compare"),
+        app.suite_kind,
+        Some(SuiteKind::AbTest(
+            "2026-12-17_140512_build-compare".to_string()
+        )),
         "the session id marks this as an A/B suite"
     );
     // The first scene was popped and advanced; the remaining queue holds N-1.
@@ -1286,13 +1288,13 @@ fn an_ab_suite_completion_notifies_the_verdict_not_the_reference_line() {
     // Drive the completion branch: empty queue + active suite + A/B id.
     app.suite_active = true;
     app.suite_queue = std::collections::VecDeque::new();
-    app.ab_suite_test_id = Some(test.id.clone());
+    app.suite_kind = Some(SuiteKind::AbTest(test.id.clone()));
     app.advance_suite_if_active();
 
     assert!(!app.suite_active);
     assert_eq!(app.suite_total, 0);
     assert!(
-        app.ab_suite_test_id.is_none(),
+        app.suite_kind.is_none(),
         "the A/B id is taken on completion"
     );
     let (text, kind, _) = app.message.as_ref().unwrap();
@@ -1324,7 +1326,7 @@ fn an_ab_suite_completion_warns_which_arms_are_short_of_runs() {
 
     app.suite_active = true;
     app.suite_queue = std::collections::VecDeque::new();
-    app.ab_suite_test_id = Some(test.id.clone());
+    app.suite_kind = Some(SuiteKind::AbTest(test.id.clone()));
     app.advance_suite_if_active();
 
     let (text, kind, _) = app.message.as_ref().unwrap();
@@ -1358,7 +1360,7 @@ fn an_ab_suite_completion_moves_the_tag_to_the_next_arm_short_of_runs() {
 
     app.suite_active = true;
     app.suite_queue = std::collections::VecDeque::new();
-    app.ab_suite_test_id = Some(test.id.clone());
+    app.suite_kind = Some(SuiteKind::AbTest(test.id.clone()));
     app.advance_suite_if_active();
 
     let ab = app
@@ -1396,7 +1398,7 @@ fn an_ab_suite_completion_leaves_another_sessions_tag_alone() {
 
     app.suite_active = true;
     app.suite_queue = std::collections::VecDeque::new();
-    app.ab_suite_test_id = Some(test.id.clone());
+    app.suite_kind = Some(SuiteKind::AbTest(test.id.clone()));
     app.advance_suite_if_active();
 
     let ab = app.active_ab.as_ref().unwrap();
@@ -1417,13 +1419,13 @@ fn an_ab_suite_completion_warns_when_the_session_is_gone() {
     // No session saved → load_result returns Ok(None).
     app.suite_active = true;
     app.suite_queue = std::collections::VecDeque::new();
-    app.ab_suite_test_id = Some("2026-12-17_140512_gone".to_string());
+    app.suite_kind = Some(SuiteKind::AbTest("2026-12-17_140512_gone".to_string()));
     app.advance_suite_if_active();
 
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
     assert!(text.contains("no longer exists"), "{text}");
-    assert!(app.ab_suite_test_id.is_none());
+    assert!(app.suite_kind.is_none());
 }
 
 // ── Run matrix (Phase 3c) ────────────────────────────────────────────────
@@ -1436,13 +1438,13 @@ fn a_matrix_suite_completion_notifies_the_matrix_line() {
     // Drive the completion branch: empty queue + active suite + matrix marker.
     app.suite_active = true;
     app.suite_queue = std::collections::VecDeque::new();
-    app.suite_is_matrix = true;
+    app.suite_kind = Some(SuiteKind::Matrix);
     app.advance_suite_if_active();
 
     assert!(!app.suite_active);
     assert_eq!(app.suite_total, 0);
     assert!(
-        !app.suite_is_matrix,
+        app.suite_kind.is_none(),
         "the matrix marker is taken on completion"
     );
     let (text, kind, _) = app.message.as_ref().unwrap();
@@ -1544,14 +1546,16 @@ fn cancel_suite_clears_the_ab_suite_bookkeeping() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 3;
-    app.ab_suite_test_id = Some("2026-12-17_140512_build-compare".to_string());
+    app.suite_kind = Some(SuiteKind::AbTest(
+        "2026-12-17_140512_build-compare".to_string(),
+    ));
     app.suite_queue = [SuiteEntry::plain("Scene")].into();
 
     app.cancel_suite();
 
     assert!(!app.suite_active);
     assert_eq!(app.suite_total, 0);
-    assert!(app.ab_suite_test_id.is_none());
+    assert!(app.suite_kind.is_none());
     assert!(app.suite_queue.is_empty());
 }
 
@@ -1562,7 +1566,9 @@ fn fail_suite_if_start_failed_clears_the_ab_suite_bookkeeping() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 3;
-    app.ab_suite_test_id = Some("2026-12-17_140512_build-compare".to_string());
+    app.suite_kind = Some(SuiteKind::AbTest(
+        "2026-12-17_140512_build-compare".to_string(),
+    ));
     app.suite_queue = [SuiteEntry::plain("Scene")].into();
     // No active_run, no pending_creator_run → the start "failed".
 
@@ -1570,7 +1576,7 @@ fn fail_suite_if_start_failed_clears_the_ab_suite_bookkeeping() {
 
     assert!(!app.suite_active);
     assert_eq!(app.suite_total, 0);
-    assert!(app.ab_suite_test_id.is_none());
+    assert!(app.suite_kind.is_none());
     assert!(app.suite_queue.is_empty());
 }
 
@@ -1581,14 +1587,14 @@ fn cancel_suite_clears_the_matrix_marker() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 4;
-    app.suite_is_matrix = true;
+    app.suite_kind = Some(SuiteKind::Matrix);
     app.suite_queue = [SuiteEntry::matrix("Scene", "am_rain")].into();
 
     app.cancel_suite();
 
     assert!(!app.suite_active);
     assert!(
-        !app.suite_is_matrix,
+        app.suite_kind.is_none(),
         "the matrix marker is cleared on cancel"
     );
     assert!(app.suite_queue.is_empty());
@@ -1601,7 +1607,7 @@ fn fail_suite_if_start_failed_clears_the_matrix_marker() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 4;
-    app.suite_is_matrix = true;
+    app.suite_kind = Some(SuiteKind::Matrix);
     app.suite_queue = [SuiteEntry::matrix("Scene", "am_rain")].into();
     // No active_run, no pending_creator_run → the start "failed".
 
@@ -1609,7 +1615,7 @@ fn fail_suite_if_start_failed_clears_the_matrix_marker() {
 
     assert!(!app.suite_active);
     assert!(
-        !app.suite_is_matrix,
+        app.suite_kind.is_none(),
         "the matrix marker is cleared on a failed start"
     );
     assert!(app.suite_queue.is_empty());
@@ -1623,14 +1629,14 @@ fn cancel_suite_clears_the_custom_marker() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 3;
-    app.suite_is_custom = true;
+    app.suite_kind = Some(SuiteKind::Custom);
     app.suite_queue = [SuiteEntry::plain("Scene")].into();
 
     app.cancel_suite();
 
     assert!(!app.suite_active);
     assert!(
-        !app.suite_is_custom,
+        app.suite_kind.is_none(),
         "the custom marker is cleared on cancel"
     );
     assert!(app.suite_queue.is_empty());
@@ -1644,7 +1650,7 @@ fn fail_suite_if_start_failed_clears_the_custom_marker() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 3;
-    app.suite_is_custom = true;
+    app.suite_kind = Some(SuiteKind::Custom);
     app.suite_queue = [SuiteEntry::plain("Scene")].into();
     // No active_run, no pending_creator_run → the start "failed".
 
@@ -1652,7 +1658,7 @@ fn fail_suite_if_start_failed_clears_the_custom_marker() {
 
     assert!(!app.suite_active);
     assert!(
-        !app.suite_is_custom,
+        app.suite_kind.is_none(),
         "the custom marker is cleared on a failed start"
     );
     assert!(app.suite_queue.is_empty());
@@ -1667,13 +1673,13 @@ fn a_custom_suite_completion_notifies_the_run_queue_line() {
     // Drive the completion branch: empty queue + active suite + custom marker.
     app.suite_active = true;
     app.suite_queue = std::collections::VecDeque::new();
-    app.suite_is_custom = true;
+    app.suite_kind = Some(SuiteKind::Custom);
     app.advance_suite_if_active();
 
     assert!(!app.suite_active);
     assert_eq!(app.suite_total, 0);
     assert!(
-        !app.suite_is_custom,
+        app.suite_kind.is_none(),
         "the custom marker is taken on completion"
     );
     let (text, kind, _) = app.message.as_ref().unwrap();
@@ -1713,8 +1719,7 @@ fn queue_custom_suite_builds_the_queue_in_order_with_repetitions() {
     app.queue_custom_suite(vec![("Scene A".to_string(), 2), ("Scene B".to_string(), 1)]);
 
     assert!(app.suite_active);
-    assert!(app.suite_is_custom);
-    assert!(!app.suite_is_matrix);
+    assert_eq!(app.suite_kind, Some(SuiteKind::Custom));
     assert_eq!(app.suite_total, 3, "2 reps of A + 1 rep of B = 3 runs");
     // The first entry (rep 1 of Scene A) is popped and advanced, arming the
     // checkpoint gate; the remaining queue holds rep 2 of A, then B.

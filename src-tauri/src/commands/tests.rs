@@ -1721,7 +1721,10 @@ fn run_ab_session_queues_the_repetitions_as_an_ab_suite() {
             "the suite must be active after queueing"
         );
         assert_eq!(guard.suite_total, 3, "suite_total tracks the repetitions");
-        assert_eq!(guard.ab_suite_test_id.as_deref(), Some(id.as_str()));
+        assert_eq!(
+            guard.suite_kind,
+            Some(crate::app::SuiteKind::AbTest(id.clone()))
+        );
         // The first scene was popped and advanced (gate armed); N-1 remain.
         assert_eq!(guard.suite_queue.len(), 2);
         assert!(guard.checkpoint_confirm_pending);
@@ -3151,8 +3154,9 @@ fn queue_matrix_suite_queues_the_scene_across_conditions() {
     queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), weathers, 2).unwrap();
     let guard = app.lock().unwrap();
     assert!(guard.suite_active, "the matrix must activate a suite");
-    assert!(
-        guard.suite_is_matrix,
+    assert_eq!(
+        guard.suite_kind,
+        Some(crate::app::SuiteKind::Matrix),
         "the suite must be marked as a matrix"
     );
     assert_eq!(
@@ -3318,12 +3322,11 @@ fn queue_custom_suite_queues_scenes_in_order_with_repetitions() {
     .unwrap();
     let guard = app.lock().unwrap();
     assert!(guard.suite_active, "the queue must activate a suite");
-    assert!(
-        guard.suite_is_custom,
+    assert_eq!(
+        guard.suite_kind,
+        Some(crate::app::SuiteKind::Custom),
         "the suite must be marked as a custom run queue"
     );
-    assert!(!guard.suite_is_matrix);
-    assert!(guard.ab_suite_test_id.is_none());
     assert_eq!(guard.suite_total, 3, "2 reps of A + 1 rep of B = 3 runs");
     // The first entry is popped and advanced; the remaining queue holds the
     // other 2 (one more A, then B) in order.
