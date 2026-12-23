@@ -744,6 +744,7 @@ export const api = {
   queueReferenceSuite: () => invoke<AppState>('queue_reference_suite'),
   queueMatrixSuite: (sceneName: string, weathers: string[], repetitions: number) => invoke<AppState>('queue_matrix_suite', { sceneName, weathers, repetitions }),
   queueCustomSuite: (sceneNames: string[], repetitions: number[]) => invoke<AppState>('queue_custom_suite', { sceneNames, repetitions }),
+  queueSettingsSweep: (sceneName: string, settingKey: string, values: string[]) => invoke<AppState>('queue_settings_sweep', { sceneName, settingKey, values }),
   cancelSuite: () => invoke<AppState>('cancel_suite'),
   cancelRelaunch: () => invoke<AppState>('cancel_relaunch'),
   setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),
