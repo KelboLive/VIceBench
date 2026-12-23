@@ -27,20 +27,20 @@ written to the registry or `%APPDATA%`).
 
 ## First run: point it at your layer
 
-First run shows a **getting-started strip** — a bounded startup scan looks for
-the game exe, and the deep-linked checklist confirms the game folder was
-found, then walks you through pointing at your layer, installing the
-companion plugins, recording or installing your first scene, and running your
-first benchmark, with an "N of M done" readout. Every step jumps to the exact
-card or row it needs; the strip never blocks the app, and every plain-text
-"in App settings" reference anywhere in the UI is now a working deep-link too.
+First run shows a **getting-started strip** — a quick startup scan looks for
+the game exe, and a checklist confirms the game folder was found, then walks
+you through pointing at your layer, installing the companion plugins,
+recording or installing your first scene, and running your first benchmark,
+with an "N of M done" readout. Every step jumps straight to the exact card or
+row it needs; the strip never blocks the app, and every "in App settings"
+mention anywhere in the interface is a working link too.
 
 Open the **App settings** tab and set:
 
 - **Runner** — auto-detect picks whichever layer's folder is
   found first (VODKA checked first, so an existing VODKA setup keeps
   working untouched); a manual pick always wins and is remembered. The options
-  are the three built-ins plus any runtime layers loaded from `layers.json`.
+  are the three built-ins plus any layers added from `layers.json`.
 - **VODKA folder** / **larp-more-better folder** / **LARPCity folder** —
   wherever that layer's install lives. From this, VIceBench finds your
   `settings.ini` (VODKA via its `launcher-config.json`'s data folder;
@@ -51,40 +51,41 @@ Open the **App settings** tab and set:
   missing or holds nothing recognizable, from the resolved `settings.ini`
   (its path plus how many settings it holds). If you don't use the
   launcher, leave the folder blank and set **settings.ini override**
-  directly instead. A runtime layer from `layers.json` auto-detects through
+  directly instead. A layer added from `layers.json` auto-detects through
   its entry's `install_folders` / `local_appdata_folders` markers, or you can
   point **settings.ini override** at its file.
 - **Target exe** — defaults to `game_scarlett_master.exe` under
   VODKA (the title runs as its own process) and `larp.exe` under
   larp-more-better and LARPCity (they map the title in-process, so there is
-  no separate title process to watch); a runtime layer uses its entry's
+  no separate title process to watch); an added layer uses its entry's
   `target_exe`. Change it if your build names the executable differently.
 The **Your hardware** card is a snapshot, not a setting: CPU/GPU/RAM tiles
-plus the driver version auto-read from the OS (best-effort, via WMI, matched
-against the probed GPU name — an empty label on failure is logged, never
-fatal), recorded with every run so results stay comparable across machines.
+plus the driver version, read from the OS (best-effort, matched against the
+detected GPU name — a failed read is logged, never fatal), recorded with
+every run so results stay comparable across machines.
 Which adapter VRAM readings come from lives under **Frame timing & hitches**
 (collapsed by default): auto-detect picks the largest-VRAM adapter, and
 choosing one there pins it across restarts.
 
 On an NVIDIA card, every sample also carries **GPU telemetry** — utilization
 %, power draw (W), core/memory clock speeds (MHz), and temperature (°C) —
-read via NVML (bundled with every NVIDIA driver, nothing extra to install).
-Each field degrades independently to "n/a" when the driver doesn't expose it,
-so a card that doesn't report power draw still shows the rest; no plausible-
-looking zero is ever recorded in its place. The Dashboard and the HUD's Gpu
-tile show the live values, and the fields ride through every CSV/JSON export.
-AMD and Intel cards don't have a telemetry backend yet — the wire shape is
-vendor-agnostic, so one can be added later without a format change.
+read straight from the driver (bundled with every NVIDIA driver, nothing
+extra to install). Each field falls back to "n/a" on its own when the driver
+doesn't expose it, so a card that doesn't report power draw still shows the
+rest; no plausible-looking zero is ever recorded in its place. The Dashboard
+and the HUD's Gpu tile show the live values, and the fields ride through
+every CSV/JSON export. AMD and Intel cards don't have a telemetry source yet
+— the format is generic, so one can be added later without a format change.
 
-The **Contract check** card probes the install folder against the pinned
-layer contracts (process name, caption marker, settings.ini location), so a
-layer that has drifted surfaces as visible rows instead of silent
-misbehaviour. Everything else on that tab has its own explanation inline.
+The **Contract check** card checks the install folder against what VIceBench
+expects for your layer (the process name, the on-screen stats marker, and
+where `settings.ini` lives), so a layer that has changed shows up as visible
+warnings instead of silently misbehaving. Everything else on that tab has its
+own explanation inline.
 
 ## Describing another layer in `layers.json`
 
-The three built-ins are compiled in; any other compatibility layer is described
+The three built-ins are built in; any other compatibility layer is described
 by data. Put a `layers.json` next to `vicebench.exe` (or edit the bundled
 `src-tauri/layers.json` when building) as a JSON array of entries:
 
@@ -129,11 +130,11 @@ non-GitHub host) enable the upstream registry check.
 
 The override file replaces the bundled layer list when present and parseable
 (it is not merged); a corrupt or invalid file falls back to the bundled list
-and shows a startup warning. A runtime layer is a first-class runner everywhere
-— picker, auto-detect, game scan, settings, and run records — with no code
-change. Because it has no vendored settings registry, **Game settings** opens
-in the raw `settings.ini` editor described below; applying an upstream registry
-switches it to the typed editor.
+and shows a startup warning. An added layer is a full runner everywhere —
+picker, auto-detect, game scan, settings, and run records — with no code
+change. Because it has no built-in settings list, **Game settings** opens in
+the raw `settings.ini` editor described below; applying an upstream settings
+list switches it to the typed editor.
 
 ## Recording a scene
 
@@ -185,9 +186,9 @@ A few things exist specifically to cut down on recording mistakes:
   Import drops someone else's scene straight into your list, ready to
   replay, no recording needed; **Export** (next to each saved scene) writes
   your own scene's full macro — timed input events, scouted waypoints,
-  camera waypoints, metadata — to that same format, so it round-trips
-  losslessly (export, then import into a fresh folder, reproduces an
-  equivalent scene with a matching content hash).
+  camera waypoints, metadata — to that same format, so exporting and then
+  re-importing into a fresh folder gives back an identical scene with a
+  matching fingerprint.
 
 **⚠️ A scene is only a fair comparison if everyone starts from the same
 place.** A macro that works from checkpoint A will drive off the road,
@@ -210,17 +211,17 @@ than as a real performance difference.
 
 ## Running a benchmark
 
-The Dashboard opens with a detection metabar — settings.ini detected (or
-the missing layer folder), the active Runner, the build tag, the driver
-label and the selected scene — so a failed Start says what's missing all
-at once instead of one warning at a time. The frame source shows up in the
-hardware metabar below it, next to the live CPU/GPU/RAM readings.
+The Dashboard opens with a status bar — settings.ini detected (or the
+missing layer folder), the active Runner, the build tag, the driver label
+and the selected scene — so a failed Start says what's missing all at once
+instead of one warning at a time. The frame source shows up in the hardware
+bar below it, next to the live CPU/GPU/RAM readings.
 
 On the **Dashboard** tab: pick a scene and a duration. The build tag and
 driver version are stamped onto every run's record; the driver version
-auto-detects from the OS (best-effort, via WMI), and both can be overridden
-under the run card's **Advanced** disclosure — the metabar always shows the
-values in effect. The build tag is worth filling in, since it affects
+auto-detects from the OS (best-effort), and both can be overridden under the
+run card's **Advanced** disclosure — the status bar always shows the values
+in effect. The build tag is worth filling in, since it affects
 performance as much as the GPU itself does.
 Click **Start benchmark**. VIceBench brings
 the game window to the foreground, waits out the pre-roll, plays the
@@ -239,23 +240,23 @@ PresentMon exe and command template themselves live under Paths →
   VIceBench reads that. Coarse (a few updates/second) but needs
   nothing extra installed.
 - **PresentMon (optional, higher accuracy)** — point VIceBench at
-  Intel's PresentMon executable and it captures true per-present frame
-  times via ETW. The command template is editable because PresentMon's
-  CLI flags differ between its 1.x and 2.x releases — check the version
-  you've installed against its own `--help` if the default template
-  doesn't produce a CSV. **App settings → Companion plugins** can install
-  it for you: a PresentMon row downloads the pinned v2.6.0 console build,
-  verifies it against a SHA-256 pin before writing anything, and fills in
-  the exe path automatically — no more hand-installing it yourself.
+  Intel's PresentMon executable and it captures true per-frame times
+  straight from the system. The command template is editable because
+  PresentMon's CLI flags differ between its 1.x and 2.x releases — check
+  the version you've installed against its own `--help` if the default
+  template doesn't produce a CSV. **App settings → Companion plugins** can
+  install it for you: a PresentMon row downloads the pinned v2.6.0 console
+  build, verifies it against a pinned checksum before writing anything, and
+  fills in the exe path automatically — no more hand-installing it yourself.
 
 ### Hitch detection
 
 A frame counts as a hitch if it's slower than both a fixed floor (default
-≈33 ms, i.e. a frame at or below 30 fps) *and* a multiple (default 2×)
-of the rolling median frame time — so a scene that's naturally heavier
-throughout doesn't get flagged as one long hitch, only a frame that
-spikes relative to what's immediately around it. Both numbers are
-editable in App settings.
+≈33 ms, i.e. a frame at or below 30 fps) *and* a multiple (default 2×) of
+the typical frame time right around it — so a scene that's naturally heavier
+throughout doesn't get flagged as one long hitch, only a frame that spikes
+relative to what's immediately around it. Both numbers are editable in App
+settings.
 
 ## Reading a run
 
@@ -271,8 +272,8 @@ filter bar above the table narrows the list by free-text search (scene,
 runner, build, driver, or GPU name), a chosen scene, or a date range (all
 time, last 7 or 30 days);
 the strip above the table reads "N of M" while a filter is active. The list
-itself is virtualized, so render cost stays flat as history grows into the
-thousands of runs, and Compare selections survive filtering and scrolling.
+stays fast as history grows into the thousands of runs, and Compare
+selections survive filtering and scrolling.
 Each row's actions are **Graph**, **Watch** and **Delete** — click **Graph**
 for its full frame-time plot and stats, **Watch** to pin it as its scene's
 regression baseline, or check two or more rows to open **Compare**. When
@@ -281,9 +282,9 @@ the table aggregates them (median and spread of Avg FPS, 1% low and hitches)
 so a single noisy run doesn't mislead you — and each row's **Compare** button
 checks that scene's last two runs and jumps straight to the comparison panel,
 no checkbox hunting required. Below that, a **Repeatability** card reads
-run-to-run noise for every scene run two or more times: each scene's
-coefficient of variation (std-dev over mean) per metric, toned good/warn so a
-noisy scene stands out. It's the same noise assessment the A/B verdict uses,
+run-to-run noise for every scene run two or more times: each scene's spread
+(how far its numbers vary from run to run) per metric, toned good/warn so a
+noisy scene stands out. It's the same noise check the A/B verdict uses,
 surfaced per scene so you can see which scenes are stable enough to trust and
 which need more repetitions before their numbers mean anything.
 
@@ -333,10 +334,10 @@ run folder is meant to be portable:
 
 - **Export CSV** / **Export JSON** on a run's detail panel write just that
   run: CSV writes a samples file (one row per sample) and a summary file
-  (run identity, hardware, every stat, RFC 4180-quoted), JSON writes the
-  complete run detail (record, samples, hitches, segments, probes) as one
-  file — for a spreadsheet or script that only wants one run's raw numbers
-  rather than a shared folder or the whole-history CSV below.
+  (run identity, hardware, every stat, standard CSV quoting), JSON writes
+  the complete run detail (record, samples, hitches, segments, probes) as
+  one file — for a spreadsheet or script that only wants one run's raw
+  numbers rather than a shared folder or the whole-history CSV below.
 - **Import run…** at the top of History copies someone else's run folder
   (`run.json` + its CSVs) into your own history — no account, server or
   zip step involved, just files — so it shows up in your run list and can
@@ -372,7 +373,7 @@ is the prospective version: you declare what you're testing before you
 collect anything, and the app enforces fairness while you collect it. The
 **A/B testing** tab is where sessions live.
 
-A session pins one scene — by name, content hash, and starting checkpoint,
+A session pins one scene — by name, fingerprint, and starting checkpoint,
 not just the name — plus the machine's current settings, hardware, and
 driver version. It declares an **axis** (what varies between arms):
 **Build** (two builds, everything else pinned), **Settings** (one target
@@ -396,22 +397,20 @@ Avg FPS, 1% low, 95% frame time, hitches, plus the arm's Avg-FPS spread),
 deltas every arm against the control, and calls a delta beyond run-to-run
 noise when the arms' Avg-FPS spreads don't overlap — a noise-band call,
 not a significance test. The verdict card leads with a **headline banner**
-derived from those per-arm calls: a LikelyReal finding outranks "needs more
-runs", which outranks all-within-noise; a control-only session skips it
+derived from those per-arm calls: a likely-real difference outranks "needs
+more runs", which outranks all-within-noise; a control-only session skips it
 (nothing compared yet). A fairness checklist (scene, settings, hardware,
 driver) sits above the numbers, and **Copy Summary** puts the whole call
 on the clipboard for release notes or a community post. Sessions persist
 in an `ab-tests` folder inside your output directory; deleting a session
 leaves its runs' tags dangling but never touches the runs themselves.
 
-Every arm's delta also carries statistical rigor alongside that noise-band
-call, not replacing it: a Welch's (unequal-variance) two-tailed t-test
-p-value and a 95% confidence interval on the mean Avg-FPS difference,
-computed from the arms' raw samples (mirrored bit-for-bit in Rust and
-TypeScript, gated by the same ≥3-reps floor as the noise-band call). The
-verdict card shows the confidence interval as a shaded band on each delta
-bar, plus a fine-print range — the existing pass/fail noise-band call is
-still what drives the headline.
+Every arm's delta also carries a confidence check alongside that noise-band
+call, not replacing it: a p-value and a 95% confidence interval on the mean
+Avg-FPS difference, computed from the arms' raw samples (gated by the same
+≥3-reps floor as the noise-band call). The verdict card shows the confidence
+interval as a shaded band on each delta bar, plus a fine-print range — the
+existing pass/fail noise-band call is still what drives the headline.
 
 ### Run N×: queue the repetitions as a tracked suite
 
@@ -430,7 +429,7 @@ again; the verdict auto-notifies once every arm has its repetitions.
 
 ## Using a trainer for deterministic checkpoints (e.g. Kerosene)
 
-Open-loop input replay (above) is blind — it has no idea where the car
+Plain input replay (above) is blind — it has no idea where the car
 actually ends up, so a long scene can drift off the recorded route if
 anything lands even slightly differently than it did when you recorded
 it. A trainer that can teleport you to a saved position fixes this,
@@ -439,8 +438,8 @@ without VIceBench needing to touch the game's memory at all.
 **Why this needs no new code in VIceBench.** A trainer like
 [Kerosene](https://github.com/ACDevkit/Kerosene) is entirely keyboard-
 driven — its menu opens on a hotkey (F7 under VIctory/foxhound, F6 under
-darner) and is navigated with ordinary key presses, with no CLI,
-scripting API, or IPC of its own. VIceBench's scene recorder already
+darner) and is navigated with ordinary key presses, with no command line,
+scripting API, or messaging of its own. VIceBench's scene recorder already
 captures and replays *any* keyboard/mouse input identically — it can't
 tell a trainer's menu keystrokes apart from the game's own driving
 controls. So "teleport mid-scene" isn't a new feature to build; it's a
@@ -532,7 +531,7 @@ nobody — you on a repeat run, someone else loading your scene, or the
 suite runner doing ten runs back-to-back — has to redo it by hand:
 
 - **ViceBenchNatives** (`vicehook-plugin/`) calls
-  the game's own script natives directly (no memory offsets, no
+  the game's own built-in functions directly (no memory offsets, no
   dependency on Kerosene) for position, weather, wanted level, the
   currently-equipped weapon, and god mode.
 - **ViceBenchControl** (`kerosene-addon/`) is a
@@ -554,7 +553,7 @@ the game folder, shows whether each plugin is already in place, and its
 **Download & install** button installs either one straight from the latest
 release — filling in the Paths fields below on the way. The same card
 installs **Kerosene** itself in one click: the pinned release is verified
-against its SHA-256 and dropped beside the layer. To build
+against its checksum and dropped beside the layer. To build
 from source instead:
 
 1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
@@ -574,7 +573,7 @@ from source instead:
      (captures only the one currently-equipped weapon, not a full
      loadout or ammo count). Alternatively, type the weapon's name into
      the **weapon picker** — a verified catalog (Kerosene's own list,
-     every row carrying its in-game item-catalog hash) resolves it, so
+     every weapon carrying its in-game ID) resolves it, so
      all 130 weapons arm without a capture fallback. Unique variants
      aren't armable by a single give; the picker names the base weapon
      to arm instead of silently giving the wrong thing.
@@ -616,13 +615,13 @@ working in-game versus an educated guess worth testing once yourself.
 
 Position, weapon, and vehicle capture (above) reproduce *where* the scene
 starts. The creator-settings picture reproduces *how the game was configured*
-when it was recorded — the whole graphical-settings picture, so a different
-runner can reproduce the creator's run 1:1 instead of approximating it.
+when it was recorded — the full graphics settings, so a different runner can
+reproduce the creator's run 1:1 instead of approximating it.
 
-- **At save**, a scene captures the creator's EffectiveSettings — every
-  registry value resolved to the file's literal value or the registry's own
-  default — under the active layer, plus the runner, registry provenance, and
-  capture time. Machine-specific paths are deliberately dropped (they describe
+- **At save**, a scene captures the creator's full settings — every value
+  resolved to the file's literal value or the settings list's own default —
+  under the active layer, plus the runner, where the settings came from, and
+  the capture time. Machine-specific paths are deliberately dropped (they describe
   where the creator's copy lived). Capture is best-effort: a settings.ini
   that can't be read is announced but never blocks the save. The scene also
   records the layer it was created on, shown as a "Creator settings: ⟨layer⟩"
@@ -644,59 +643,57 @@ runner can reproduce the creator's run 1:1 instead of approximating it.
   mid-session would be silently unfair), and a scene recorded on another layer
   warns and proceeds with the runner's own settings rather than handing over
   values that layer's registry doesn't share.
-- **Every run records what it measured under**: the run's effective-settings
-  record reflects the creator's picture on creator runs (`ran_with_creator_settings`),
-  and every run — creator or not — now pins its full effective settings plus
-  registry provenance, so two runs with identical snapshots can still be told
-  apart by which registry resolved them. The CSV export carries the same
-  columns.
+- **Every run records what it measured under**: the run's settings record
+  reflects the creator's picture on creator runs (`ran_with_creator_settings`),
+  and every run — creator or not — now pins its full settings plus where they
+  came from, so two runs with identical snapshots can still be told apart by
+  which settings list resolved them. The CSV export carries the same columns.
 
 ## Keeping the settings registry current
 
-The settings registries ship vendored (see [Vendored code](../README.md#vendored-code)),
+The settings lists ship built in (see [Vendored code](../README.md#vendored-code)),
 but they can also update in-app — **Game settings → Advanced — runtime registry**:
 
 1. **Check** fetches the active runner's upstream `crates/larp-game/src/settings.rs`,
-   parses it strictly (off-shape input fails safe to the vendored registries),
-   and diffs it against what you have: added, removed, and changed settings,
-   plus renamed-key pairs, each with before/after about text. For a runtime layer
-   with no vendored baseline, the baseline is empty, so the first check lists
-   every upstream setting as added.
+   parses it strictly (unexpected input is rejected safely, falling back to the
+   built-in lists), and diffs it against what you have: added, removed, and
+   changed settings, plus renamed-key pairs, each with before/after
+   descriptions. For an added layer with no built-in baseline, the baseline is
+   empty, so the first check lists every upstream setting as added.
 2. **Review** the diff panel — nothing fetched has changed anything yet.
 3. **Apply** persists the override (`registry-overrides.json` next to the exe,
-   with source URL and fetch time as provenance); it fully replaces the vendored
-   registry for that runner. **Discard** throws the fetched copy away.
+   with its source URL and fetch time recorded); it fully replaces the built-in
+   settings list for that runner. **Discard** throws the fetched copy away.
 
-The vendored sync tooling stays as the offline baseline, and every run records
-which registry resolved its settings (vendored vs override), so a run's
-provenance is always visible.
+The built-in copies stay as the offline baseline, and every run records which
+settings list resolved its settings (built-in vs override), so a run's
+source is always visible.
 
 Beyond the manual check, a **background freshness pass** re-checks every
-registered layer's upstream registry every 30 minutes and stores what it finds.
-It reads the public `vicebench-feed` JSON first (one small fetch per layer,
-republished by CI every 6 hours) and falls back to the layer's own upstream file
-when the feed is missing, stale (older than 24h), off-shape, or mismatched — so a
-broken feed degrades to the manual behavior. The pass never writes: it surfaces a
-per-layer badge on the runtime-registry card and a toast when the active runner
-newly reports an update. The one exception is the opt-in **additive-only
-auto-apply** (App settings → Run defaults, `auto_apply_additive`, default off):
-when on, a pass applies a built-in layer's upstream registry without review only
-when the diff is purely additive — new settings only, zero removals, zero changed
-values, zero renames. Anything else stays a manual review-then-apply, runtime
-layers are never auto-applied, and nothing is written while the toggle is off or a
-run is in flight.
+registered layer's upstream settings list every 30 minutes and stores what it
+finds. It reads the public `vicebench-feed` JSON first (one small fetch per
+layer, republished by CI every 6 hours) and falls back to the layer's own
+upstream file when the feed is missing, stale (older than 24h), malformed, or
+mismatched — so a broken feed degrades to the manual behavior. The pass never
+writes: it surfaces a per-layer badge on the settings card and a notification
+when the active layer newly reports an update. The one exception is the opt-in
+**auto-apply new settings** (App settings → Run defaults, `auto_apply_additive`,
+default off): when on, a pass applies a built-in layer's upstream list without
+review only when the change is purely additive — new settings only, zero
+removals, zero changed values, zero renames. Anything else stays a manual
+review-then-apply, added layers are never auto-applied, and nothing is written
+while the toggle is off or a run is in flight.
 
 ### Raw settings.ini editor for layers with no registry
 
-A layer with no settings registry — a runtime layer from `layers.json` that
-ships no vendored copy and has no applied override — has no typed options to
-render. **Game settings** then falls back to a raw editor: the `settings.ini`
-text in a monospace textarea, with the same path shown above it, saved back
-byte-for-byte through an atomic write (BOM and CRLF/LF line endings preserved,
-no key validation). The search box, restart banner, and typed save/reset
-controls are hidden in that mode; **Advanced — runtime registry** stays
-available, so applying an upstream registry switches the tab to the typed
-editor on the next state refresh.
+A layer with no settings list — an added layer from `layers.json` that ships
+no built-in copy and has no applied override — has no typed options to render.
+**Game settings** then falls back to a raw editor: the `settings.ini` text in
+a monospace box, with the same path shown above it, saved back exactly as-is
+(formatting and line endings preserved, no key validation). The search box,
+restart banner, and typed save/reset controls are hidden in that mode;
+**Advanced — runtime registry** stays available, so applying an upstream
+settings list switches the tab to the typed editor on the next refresh.
 
 ## Getting the reference scenes without recording them yourself
 
@@ -745,27 +742,27 @@ discards the run in progress rather than saving it.
 ## Scout mode, route drive, and the run matrix
 
 A scene can carry more than its input stream. While a recording runs, the
-companion plugin's `get_position` is polled and the player's world-space
-position is buffered as **route waypoints** (scout mode). Waypoints are pure
-metadata — replay uses the timed events, never these — so they never change
-the scene's content hash, and a recording without them is still valid (the
-sampler gives up after a few consecutive plugin failures rather than spinning
-on a dead plugin). Scenes show their waypoint count on the Scenes tab, and a
+companion plugin reports the player's position in the game world, and those
+positions are buffered as **route waypoints** (scout mode). Waypoints are
+pure extra info — replay uses the timed events, never these — so they never
+change the scene's fingerprint, and a recording without them is still valid
+(the sampler gives up after a few consecutive plugin failures rather than
+spinning on a dead plugin). Scenes show their waypoint count on the Scenes tab, and a
 scouted scene's waypoints render as a small **top-down path diagram** right on
 the scene row — the same component the freecam waypoint editor uses — so you
 can see the route's shape at a glance instead of just a count. Every point
 carries its heading, so the path reads as a direction, not a scatter of dots.
 
 **Drive route** — a scouted scene (one with waypoints) gets a **Drive route**
-button on the Scenes tab. Instead of replaying the input stream, it runs a
-closed-loop drive: it reads where the player actually is, steers toward the
-next waypoint (a deadbanded left/right/straight decision, throttle released
-through sharp heading errors so the vehicle coasts through the turn), and
-advances once the waypoint is within arrival radius. This needs the companion
-plugin's `get_position` and the game window attached. Feedback corrects drift,
-so the route is *traversed*, not replayed blindly — but it is deliberately
-coarse, a tour rather than a race, and the plugin answers position at its own
-~4 Hz cadence, so steering updates at that rate at best.
+button on the Scenes tab. Instead of replaying the input stream, it drives the
+route by itself: it reads where the player actually is, steers toward the next
+waypoint (turning only when it drifts off course, easing off the throttle
+through sharp turns so the vehicle coasts through), and moves on once the
+waypoint is close enough. This needs the companion plugin's position reports
+and the game window attached. Feedback corrects drift, so the route is
+*traversed*, not replayed blindly — but it is deliberately coarse, a tour
+rather than a race, and the plugin answers position about 4 times a second, so
+steering updates at that rate at best.
 
 **Route sources** — two producers feed the same drive:
 
@@ -777,11 +774,10 @@ coarse, a tour rather than a race, and the plugin answers position at its own
   deriving the starting state from the first waypoint.
 
 **Freecam flythroughs** are a different kind of waypoint — camera stops, not
-route waypoints. **Start Freecam Scene** on the Scenes tab detaches the rendered
-camera into a scripted one (the native side drives `CREATE_CAMERA_WITH_PARAMS` /
-`SET_CAM_COORD` / `SET_CAM_ROT`, signatures verified against the pinned Kerosene
-SDK): fly or walk to a spot, then **Add camera waypoint** (default hotkey
-`Home`) to mark it. No timed input is recorded — just an ordered list of
+route waypoints. **Start Freecam Scene** on the Scenes tab takes over the
+camera with a scripted one (the game-side calls are verified against the
+pinned Kerosene SDK): fly or walk to a spot, then **Add camera waypoint**
+(default hotkey `Home`) to mark it. No timed input is recorded — just an ordered list of
 places, in the order you add them. Added a stop in the wrong spot? The
 **undo-waypoint hotkey** (default `End`) removes the most recently added one
 without alt-tabbing out of the game; to remove or reorder a specific stop
@@ -790,27 +786,26 @@ move-up/move-down/remove controls. Both hotkeys are off only if cleared in
 App settings — they ship on by default, in the same rarely-trainer-bound
 cluster the recording hotkey's `Insert` default sits in. On playback the
 camera glides smoothly between the remaining stops in order while the game
-world keeps simulating; only the player ped is frozen/hidden, AI and traffic
+world keeps simulating; only your character is frozen/hidden, AI and traffic
 are untouched. A saved freecam scene gets a **Fly** button that plays the
 flythrough (Stop ends it). **Generate Orbit Here** computes a geometric orbit
 around your current position (12 stops by default, radius/height/point-count
 overridable) entirely in-app, and a waypoint list can be handed straight to a
 scene from a script or agent (`generate_route_scene`), bypassing the recorder.
-In-game toasts confirm each action — including naming the add-waypoint hotkey
-(or warning that none is set) the moment a flythrough starts — and an F10
-failsafe (plain `GetAsyncKeyState`, independent of the app and not the
+On-screen messages confirm each action — including naming the add-waypoint
+hotkey (or warning that none is set) the moment a flythrough starts — and an
+F10 failsafe (a direct key check, independent of the app and not the
 configurable recording hotkey above) restores the player if the app hangs
 mid-session.
-*In-game behavior — easing smoothness, orbit yaw direction, toast placement — is
+*In-game behavior — easing smoothness, orbit yaw direction, on-screen message placement — is
 not verified in-game; only signature-correctness against the pinned SDK and a CI
 compile are.*
 
 **Run matrix** — **Run Matrix** on the Dashboard (with a scene selected) queues
 that scene across a set of weather presets × repetitions as one tracked suite.
-Each pass applies its weather through the checkpoint path (frozen, applied off
-the lock) before the gate resolves, and the suite machinery runs every pass
-unattended — each pass lands in History, and the completion line reads "Run
-matrix complete". Matrix passes need the companion plugin folder configured
+Each pass sets its weather before the gate resolves, and the suite machinery
+runs every pass unattended — each pass lands in History, and the completion
+line reads "Run matrix complete". Matrix passes need the companion plugin folder configured
 and a scene with a captured starting state (the apply teleports first); a pass
 whose scene was deleted mid-suite is skipped with a warning rather than
 failing the suite. The matrix varies weather and repetitions only — the plugin
@@ -833,17 +828,17 @@ without hand-editing `settings.ini` between runs.
 
 ## CPU/GPU-bound bottleneck verdict
 
-Every tick is classified **CPU-bound** or **GPU-bound** on a rolling window
-(~1 s buckets at the ~20 Hz poll rate), so a single noisy tick can't toggle
-the verdict — it takes a few consecutive majority-matching windows (~3 s) to
-flip. The result rides the Dashboard stat tiles as a live **bottleneck badge**
-and every run's summary (`BottleneckSummary`), so you can see what actually
-limited a run rather than inferring it from a low FPS number. It's only
-meaningful when GPU utilization has real data (NVIDIA + NVML + a correctly
-PCI-reconciled GPU); on AMD/Intel, or if GPU telemetry degrades mid-run, a
-tick classifies as **Unknown** rather than guessing a verdict from the CPU
-percentage alone. The live badge adds its own flip-after-3-windows hysteresis
-on the frontend so the display doesn't flicker tick-to-tick.
+Every tick is classified **CPU-bound** or **GPU-bound** over a rolling window
+(~1 s buckets, with readings taken about 20 times a second), so a single noisy
+tick can't toggle the verdict — it takes a few consecutive matching windows
+(~3 s) to flip. The result rides the Dashboard stat tiles as a live
+**bottleneck badge** and every run's summary (`BottleneckSummary`), so you can
+see what actually limited a run rather than inferring it from a low FPS
+number. It's only meaningful when GPU utilization has real data (an NVIDIA
+card with a correctly matched GPU); on AMD/Intel, or if GPU telemetry
+degrades mid-run, a tick classifies as **Unknown** rather than guessing a
+verdict from the CPU percentage alone. The live badge adds its own short
+settle period (3 windows) so the display doesn't flicker tick-to-tick.
 
 ## Live HUD, trimming pauses, and distribution view
 
@@ -852,7 +847,7 @@ on the frontend so the display doesn't flicker tick-to-tick.
   alt-tab back here mid-run to check progress. Closing its window turns
   it off; re-opening it from the Dashboard is instant. On an NVIDIA card
   a **Gpu** tile adds live utilization, power, clocks and temperature.
-- **Keyboard shortcuts** — a button at the bottom of the nav rail (or the
+- **Keyboard shortcuts** — a button at the bottom of the sidebar (or the
   `?` key, skipped while typing in a field) opens a panel listing every
   global hotkey, grouped by Scene recording, Freecam
   camera path, and HUD overlay. Bindings are read live from App settings,
@@ -911,21 +906,21 @@ table itself is still just clean numbers — the warning is the guard.
 
 ## Verifying a scene is byte-identical across contributors
 
-Every saved scene has a content hash (of its recorded input events only —
-name, category and notes don't affect it), and every run records the hash
-of the scene it actually replayed. Two contributors can confirm they're
+Every saved scene has a fingerprint (of its recorded input events only —
+name, category and notes don't affect it), and every run records the
+fingerprint of the scene it actually replayed. Two contributors can confirm they're
 running the literal same recording — not just a scene with the same name —
 by comparing this hash before treating their results as comparable. The
-hash is computed backend-side, carried in each run's `run.json`, and shown
-on the History tab's run-detail panel (open a run with **Graph**), so you
-can verify one without digging through the run folders.
+fingerprint is carried in each run's `run.json` and shown on the History
+tab's run-detail panel (open a run with **Graph**), so you can verify one
+without digging through the run folders.
 
 ## When something goes wrong: the error log
 
 Every warning and error the app hits is written to `vicebench-error-log.txt`
 next to the exe (the portable convention, like `vicebench-config.json`):
-notification-funnel warnings and errors, panics (via a panic hook), and
-command-level errors the UI reports. The **Error log** card in App settings
+in-app notification warnings and errors, crashes, and command-level errors
+the UI reports. The **Error log** card in App settings
 reads the running file and **Export…** writes a copy with a version/time
 header — attach it to a bug report instead of hunting through console output.
 A log that can't write its own file still leaves a trace on stderr.
@@ -936,20 +931,19 @@ A log that can't write its own file still leaves a trace on stderr.
   this guide — the editable command template exists because of that;
   check your installed PresentMon's own `--help` if it doesn't produce
   output.
-- VRAM reporting is for the system's local memory segment via DXGI, not
-  strictly per-process — on a machine running other GPU-heavy
-  applications at the same time, treat it as an upper bound rather than
-  an exact figure for the benchmarked process alone.
+- VRAM reporting covers the system's local video memory, not strictly
+  per-process — on a machine running other GPU-heavy applications at the
+  same time, treat it as an upper bound rather than an exact figure for the
+  benchmarked process alone.
 - The input macro is a literal input replay, not a deterministic
   simulation replay — see the scene-recording caveats above.
 - The frame-time histogram and distribution view describe the frames
-  that happened, not a statistically rigorous probability-density
-  estimate — bin edges are linear and fixed-count, fine for "does this
-  run have a stutter problem" at a glance, not for publication-grade
-  analysis.
+  that happened, not a rigorous statistical estimate — the bins are simple
+  and fixed-count, fine for "does this run have a stutter problem" at a
+  glance, not for publication-grade analysis.
 - A scene's vehicle is spawned beside the player, not with the player
   seated in it. The respawn creates the car at the captured position, but
   nothing puts the player inside it: there's no confirmed enter-vehicle
-  native to call yet, and the spawned car's entity handle isn't plumbed
-  back to the plugin that would need it. A driving scene therefore starts
-  with you standing next to the car rather than in the driver's seat.
+  function to call yet, and the spawned car's ID isn't passed back to the
+  plugin that would need it. A driving scene therefore starts with you
+  standing next to the car rather than in the driver's seat.
