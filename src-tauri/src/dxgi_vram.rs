@@ -182,10 +182,10 @@ impl VramMonitor {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct VramSample {
     pub used_mb: f64,
-    /// Not shown anywhere yet — reserved for a future per-card VRAM budget
-    /// line in the dashboard; this is exactly the number such a line would
-    /// need.
-    #[allow(dead_code)]
+    /// The driver's current budget for the local memory segment — not a
+    /// hard cap (the driver can and does grant more under pressure, or claw
+    /// it back for another process), but the number the dashboard's VRAM
+    /// tile shows used against (see [`crate::metrics::Snapshot::vram_budget_mb`]).
     pub budget_mb: f64,
 }
 

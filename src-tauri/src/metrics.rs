@@ -79,6 +79,14 @@ pub struct Snapshot {
     pub ram_process_mb: f64,
     pub ram_system_used_mb: f64,
     pub vram_used_mb: f64,
+    /// The driver's current budget for the local memory segment, in
+    /// megabytes — what the dashboard's VRAM tile shows `vram_used_mb`
+    /// against (e.g. "6.2 / 8.0 GB"). Shares `vram_valid`'s degrade
+    /// contract: 0.0 and meaningless whenever that flag is `false`. `#[serde(default)]`
+    /// so older `samples.csv` files (written before this field existed) still
+    /// parse, with the budget simply absent.
+    #[serde(default)]
+    pub vram_budget_mb: f64,
     /// Whether this tick's `vram_used_mb` is a real reading. `false` when the
     /// VRAM monitor isn't open or this tick's poll failed — the value then
     /// degrades to 0.0. [`crate::run_record::Stats::compute`] excludes invalid
@@ -123,6 +131,8 @@ pub(crate) struct SnapshotRow {
     pub ram_process_mb: f64,
     pub ram_system_used_mb: f64,
     pub vram_used_mb: f64,
+    #[serde(default)]
+    pub vram_budget_mb: f64,
     #[serde(default = "vram_valid_default")]
     pub vram_valid: bool,
     #[serde(default)]
@@ -148,6 +158,7 @@ impl From<&Snapshot> for SnapshotRow {
             ram_process_mb: s.ram_process_mb,
             ram_system_used_mb: s.ram_system_used_mb,
             vram_used_mb: s.vram_used_mb,
+            vram_budget_mb: s.vram_budget_mb,
             vram_valid: s.vram_valid,
             gpu_util_percent: s.gpu.util_percent,
             gpu_power_watts: s.gpu.power_watts,
@@ -169,6 +180,7 @@ impl From<SnapshotRow> for Snapshot {
             ram_process_mb: r.ram_process_mb,
             ram_system_used_mb: r.ram_system_used_mb,
             vram_used_mb: r.vram_used_mb,
+            vram_budget_mb: r.vram_budget_mb,
             vram_valid: r.vram_valid,
             gpu: GpuTelemetry {
                 util_percent: r.gpu_util_percent,
@@ -652,10 +664,10 @@ impl Monitor {
         // stats instead of persisting the 0.0 as a measurement. Log the
         // transition into failure only — a persistently failing poll would
         // otherwise log every tick.
-        let (vram_mb, vram_valid) = match self.vram.as_ref().map(|v| v.poll()) {
+        let (vram_mb, vram_budget_mb, vram_valid) = match self.vram.as_ref().map(|v| v.poll()) {
             Some(Ok(v)) => {
                 self.vram_poll_failed = false;
-                (v.used_mb, true)
+                (v.used_mb, v.budget_mb, true)
             }
             Some(Err(e)) => {
                 if !self.vram_poll_failed {
@@ -666,9 +678,9 @@ impl Monitor {
                         format!("VRAM poll failed ({e}) — samples carry 0.0 MB until it recovers"),
                     );
                 }
-                (0.0, false)
+                (0.0, 0.0, false)
             }
-            None => (0.0, false),
+            None => (0.0, 0.0, false),
         };
         // Every field degrades to `None` on its own (no monitor, or this
         // tick's query failed), so there's no analogous `_valid` flag to
@@ -696,6 +708,7 @@ impl Monitor {
                         ram_process_mb: process_sample.ram_mb,
                         ram_system_used_mb: system_sample.ram_used_mb,
                         vram_used_mb: vram_mb,
+                        vram_budget_mb,
                         vram_valid,
                         gpu,
                     });
@@ -723,6 +736,7 @@ impl Monitor {
                         ram_process_mb: process_sample.ram_mb,
                         ram_system_used_mb: system_sample.ram_used_mb,
                         vram_used_mb: vram_mb,
+                        vram_budget_mb,
                         vram_valid,
                         gpu,
                     });

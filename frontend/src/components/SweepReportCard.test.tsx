@@ -79,6 +79,7 @@ function record(id: string, settingValue: string | null, avgFps: number): RunRec
       avg_cpu_system_percent: 10,
       avg_vram_mb: 5800,
       peak_vram_mb: 6100,
+      vram_budget_mb: 8192,
       vram_available: true,
       avg_ram_process_mb: 10000,
       peak_ram_process_mb: 11400,

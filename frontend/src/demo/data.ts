@@ -849,6 +849,7 @@ export const SCENES: SceneRow[] = [
       weather: 'CLOUDY',
       weather_frozen: true,
       clear_wanted_level: true,
+      captured_wanted_level: 2,
       // Name-authored vehicle: the key stays null and the backend resolves the
       // name at apply time, so no 64-bit key crosses the wire here.
       vehicle_model_key: null,
@@ -898,6 +899,7 @@ export const SCENES: SceneRow[] = [
       weather: 'EXTRA_SKY',
       weather_frozen: true,
       clear_wanted_level: false,
+      captured_wanted_level: null,
       vehicle_model_key: null,
       vehicle_name: null,
       weapon_hash: 1953578930,
@@ -1030,6 +1032,7 @@ export function defaultSceneState(): SceneState {
     weather: '',
     weather_frozen: false,
     clear_wanted_level: false,
+    captured_wanted_level: null,
     vehicle_model_key: null,
     vehicle_name: null,
     weapon_hash: null,

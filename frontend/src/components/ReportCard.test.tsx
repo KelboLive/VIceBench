@@ -69,6 +69,7 @@ function record(overrides: Partial<RunRecord> = {}): RunRecord {
       avg_cpu_system_percent: 10,
       avg_vram_mb: 5800,
       peak_vram_mb: 6100,
+      vram_budget_mb: 8192,
       vram_available: true,
       avg_ram_process_mb: 10000,
       peak_ram_process_mb: 11400,
@@ -98,6 +99,7 @@ function samples(n: number): Snapshot[] {
     ram_process_mb: 10000,
     ram_system_used_mb: 16000,
     vram_used_mb: 5800,
+    vram_budget_mb: 8192,
     vram_valid: true,
     gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null },
   }));

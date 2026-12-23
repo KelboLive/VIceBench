@@ -354,11 +354,12 @@ describe('Scenes pending editor surfacing', () => {
     // Default config: both plugin dirs are null, so both prompts render.
     await renderScenes({ pending: pendingScene });
     expect(
-      screen.getByText(/Capture Position and Capture Weapon need the ViceBenchNatives plugin dir/),
+      screen.getByText(/Capture Position, Capture Weapon and Capture Wanted Level need the ViceBenchNatives plugin dir/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Capture Vehicle needs a Kerosene addon dir/)).toBeInTheDocument();
     // The buttons themselves are disabled — the prompts are the way through.
     expect(screen.getByRole('button', { name: 'Capture Position' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Capture Wanted Level' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeDisabled();
 
     const links = screen.getAllByRole('button', { name: 'set it in App settings' });
@@ -383,6 +384,7 @@ describe('Scenes pending editor surfacing', () => {
     expect(screen.queryByText(/need the ViceBenchNatives plugin dir/)).toBeNull();
     expect(screen.queryByText(/needs a Kerosene addon dir/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Capture Position' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Capture Wanted Level' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeEnabled();
   });
 
@@ -509,6 +511,7 @@ describe('Scenes name pickers', () => {
     weather: '',
     weather_frozen: false,
     clear_wanted_level: false,
+    captured_wanted_level: null,
     vehicle_model_key: null,
     vehicle_name: null,
     weapon_hash: null,
@@ -620,6 +623,7 @@ describe('Scenes catalog picker wiring', () => {
     weather: '',
     weather_frozen: false,
     clear_wanted_level: false,
+    captured_wanted_level: null,
     vehicle_model_key: null,
     vehicle_name: null,
     weapon_hash: null,

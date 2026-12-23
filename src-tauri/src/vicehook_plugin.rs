@@ -173,12 +173,10 @@ pub fn clear_wanted_level(plugin_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// No production caller yet — `SceneState` only captures a boolean "clear
-/// wanted level" (see `clear_wanted_level` above), not a specific captured
-/// level. Kept because the plugin already supports it and a future
-/// "capture wanted level" button, mirroring position/weapon/vehicle,
-/// would call exactly this.
-#[allow(dead_code)]
+/// Sets the player's wanted level to a specific captured value, mirroring
+/// position/weapon/vehicle — called by `apply_scene_state` for a scene whose
+/// `SceneState::captured_wanted_level` is `Some`, in place of the older
+/// `clear_wanted_level` on/off toggle.
 pub fn set_wanted_level(plugin_dir: &Path, level: u32) -> Result<()> {
     send_command(
         plugin_dir,
@@ -186,6 +184,23 @@ pub fn set_wanted_level(plugin_dir: &Path, level: u32) -> Result<()> {
         DEFAULT_TIMEOUT,
     )?;
     Ok(())
+}
+
+/// Returns the player's current wanted level (0-5 stars). Used by the
+/// Scenes tab's "Capture Wanted Level" button — mirrors `get_position`/
+/// `get_weapon`'s read-back-from-the-game shape instead of inventing
+/// client-side state the game never actually reported.
+pub fn get_wanted_level(plugin_dir: &Path) -> Result<u8> {
+    let value = send_command(
+        plugin_dir,
+        &json!({"action": "get_wanted_level"}),
+        DEFAULT_TIMEOUT,
+    )?;
+    value
+        .get("wanted_level")
+        .and_then(Value::as_u64)
+        .map(|v| v as u8)
+        .context("result had no numeric \"wanted_level\"")
 }
 
 pub fn set_overlay(plugin_dir: &Path, on: bool) -> Result<()> {
@@ -358,8 +373,17 @@ pub fn apply_scene_state(plugin_dir: &Path, state: &SceneState) -> Result<()> {
     if !state.weather.is_empty() {
         set_weather(plugin_dir, &state.weather, state.weather_frozen).context("set weather")?;
     }
-    if state.clear_wanted_level {
-        clear_wanted_level(plugin_dir).context("clear wanted level")?;
+    // A captured specific level wins when present; a scene saved before
+    // `captured_wanted_level` existed (or that never captured one) falls
+    // back to the older on/off toggle, applying exactly as it always has.
+    match state.captured_wanted_level {
+        Some(level) => {
+            set_wanted_level(plugin_dir, level.into()).context("set wanted level")?;
+        }
+        None if state.clear_wanted_level => {
+            clear_wanted_level(plugin_dir).context("clear wanted level")?;
+        }
+        None => {}
     }
     if let Some(hash) = state.weapon_hash {
         give_weapon(plugin_dir, hash).context("give weapon")?;
@@ -917,6 +941,51 @@ mod tests {
         let err = get_weapon(dir.path()).unwrap_err().to_string();
         assert!(err.contains("weapon_hash"), "unexpected error: {err}");
         plugin2.join().unwrap();
+    }
+
+    #[test]
+    fn get_wanted_level_parses_stars_and_errors_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true,"wanted_level":3}"#);
+        assert_eq!(get_wanted_level(dir.path()).unwrap(), 3);
+        plugin.join().unwrap();
+
+        std::fs::remove_file(dir.path().join(COMMAND_FILE)).unwrap();
+        let plugin2 = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+        let err = get_wanted_level(dir.path()).unwrap_err().to_string();
+        assert!(err.contains("wanted_level"), "unexpected error: {err}");
+        plugin2.join().unwrap();
+    }
+
+    /// A captured specific level (`Some`) wins over the older on/off toggle
+    /// — `apply_scene_state` sends `set_wanted_level`, never `clear_wanted_level`,
+    /// even when the toggle is also set.
+    #[test]
+    fn apply_scene_state_prefers_a_captured_wanted_level_over_the_toggle() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(dir.path().to_path_buf(), 3, r#"{"ok":true}"#);
+        let state = SceneState {
+            weather: "am_clear".into(),
+            clear_wanted_level: true,
+            captured_wanted_level: Some(4),
+            ..Default::default()
+        };
+        apply_scene_state(dir.path(), &state).unwrap();
+        let recorded = plugin.join().unwrap();
+        let commands: Vec<Value> = recorded
+            .iter()
+            .map(|text| serde_json::from_str::<Value>(text).unwrap())
+            .collect();
+        let actions: Vec<Option<&str>> = commands
+            .iter()
+            .map(|v| v.get("action").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            actions,
+            vec![Some("teleport"), Some("set_weather"), Some("set_wanted_level")],
+            "a captured level must send set_wanted_level, never clear_wanted_level"
+        );
+        assert_eq!(commands[2].get("level").and_then(Value::as_u64), Some(4));
     }
 
     #[test]
