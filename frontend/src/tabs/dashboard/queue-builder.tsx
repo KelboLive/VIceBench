@@ -112,6 +112,7 @@ export function QueueBuilder({
                     <span className="meta-fine">×</span>
                     <input
                       type="number"
+                      aria-label={`Repetitions for ${entry.sceneName}`}
                       min={1}
                       max={MAX_REPETITIONS}
                       value={entry.repetitions}

@@ -8,7 +8,7 @@
  * and the error toast when a command fails.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import type { AppState, Hitch, SceneRow, Snapshot } from '../lib/api';
 import { Toasts } from '../components/Toasts';
@@ -32,6 +32,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     cancelRelaunch: vi.fn(),
     queueReferenceSuite: vi.fn(),
     queueMatrixSuite: vi.fn(),
+    queueCustomSuite: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -646,6 +647,77 @@ describe('Dashboard hook ordering across the bootstrap transition', () => {
     // Second paint, same component instance: must not throw, and the
     // now-reachable hooks' output renders normally.
     expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+  });
+});
+
+describe('Dashboard run-queue guard', () => {
+  /** Opens the Run Queue disclosure and adds `scene` to the draft once.
+   * Scopes the option lookup to the queue's own "Add scene" popover — the
+   * run-card's "Scene to replay" dropdown renders the same scene list, and
+   * its (always-mounted, CSS-hidden-when-closed) options would otherwise be
+   * ambiguous matches for the same name. */
+  function addToQueue(scene: string) {
+    fireEvent.click(screen.getByRole('button', { name: /Run Queue/ }));
+    const addButton = screen.getByRole('button', { name: 'Add scene to run queue' });
+    fireEvent.click(addButton);
+    const listboxId = addButton.getAttribute('aria-controls');
+    const listbox = document.getElementById(listboxId ?? '');
+    if (listbox === null) throw new Error('queue "Add scene" listbox not found');
+    fireEvent.click(within(listbox).getByRole('option', { name: scene }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add to Queue' }));
+  }
+
+  it('starts a normal-sized queue immediately, with no confirmation', async () => {
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
+      scenes: [makeScene('Downtown Cruise')],
+    });
+    addToQueue('Downtown Cruise');
+    fireEvent.click(screen.getByRole('button', { name: /▶ Start Queue \(1 run\)/ }));
+    await flush();
+    expect(apiMock.queueCustomSuite).toHaveBeenCalledTimes(1);
+    expect(apiMock.queueCustomSuite).toHaveBeenCalledWith(['Downtown Cruise'], [1]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('confirms before starting a queue above the run-count threshold', async () => {
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
+      scenes: [makeScene('Downtown Cruise')],
+    });
+    addToQueue('Downtown Cruise');
+    // 20 reps on one entry clears the 15-run threshold on its own.
+    fireEvent.change(screen.getByLabelText('Repetitions for Downtown Cruise'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: /▶ Start Queue \(20 runs\)/ }));
+    await flush();
+    expect(apiMock.queueCustomSuite).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('20 runs');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Queue' }));
+    await flush();
+    expect(apiMock.queueCustomSuite).toHaveBeenCalledTimes(1);
+    expect(apiMock.queueCustomSuite).toHaveBeenCalledWith(['Downtown Cruise'], [20]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('cancelling the confirmation starts nothing and keeps the draft', async () => {
+    await renderDashboard({
+      suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
+      scenes: [makeScene('Downtown Cruise')],
+    });
+    addToQueue('Downtown Cruise');
+    fireEvent.change(screen.getByLabelText('Repetitions for Downtown Cruise'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: /▶ Start Queue \(20 runs\)/ }));
+    await flush();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(apiMock.queueCustomSuite).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The draft is untouched — the entry (and its edited rep count) is still there.
+    expect(screen.getByLabelText('Repetitions for Downtown Cruise')).toHaveValue(20);
+    expect(screen.getByRole('button', { name: /▶ Start Queue \(20 runs\)/ })).toBeInTheDocument();
   });
 });
 
