@@ -11,17 +11,26 @@
  * - `appsettings/rows.tsx`         — the `.kv` row primitives (path / number / text)
  * - `appsettings/meta.ts`          — the static label/blurbs tables
  * - `appsettings/icons.tsx`        — the tab's hand-drawn inline svg icons
+ * - `appsettings/tier-group.tsx`   — the collapsible tier wrapper below
  *
- * Cards, daily-use first: a quick-glance strip (GPU / driver / runner), the
- * hardware snapshot, runner pick, configurable paths (layer folders + plugin
- * dirs; the rest collapses under "Advanced paths"), companion plugins
- * (auto-detect + one-click install), run defaults (duration, looping,
- * checkpoint gate, recording hotkey), then the HUD overlay. The
- * frame-timing & hitches panel is collapsed by default — measurement tuning
- * set once — followed by "Diagnostics & support" (the contract-drift
- * diagnostic and the error log), collapsed behind its own dashed affordance
- * for the same reason: checked again only when something seems off, not on
- * every visit. Then a save subbar that only appears once the draft differs
+ * The quick-glance strip (GPU / driver / runner) sits above everything, then
+ * the nine cards are grouped into three collapsible tiers (`TierGroup`, the
+ * App-settings adaptation of GameSettings' `GroupCard` — same shared
+ * `Disclosure` primitive, a quieter dashed chrome since each tier wraps
+ * already-full `.card`s rather than bare rows):
+ *
+ * - "Day to day" (open by default) — Run defaults, HUD overlay, Your hardware.
+ * - "Set up once" (collapsed) — Paths, Companion plugins, Runner.
+ * - "Advanced" (collapsed) — Getting started (while dismissed), Frame timing
+ *   & hitches (itself still collapsed by its own nested disclosure, as
+ *   before this tier existed), Contract check, Error log.
+ *
+ * `CARD_TIER` maps each deep-link target in `lib/focus`'s `FOCUS_CARDS` to
+ * its tier, so a jump from another tab expands the right tier before the
+ * existing scroll/flash effect runs. Paths' own "Advanced paths" disclosure
+ * and the Frame-timing panel's collapse are unrelated to tiering and unchanged.
+ *
+ * Then a save subbar that only appears once the draft differs
  * from the saved config, pinned to the bottom of the scrollport so it stays
  * reachable on the long form. Everything except the runner pick is edited in
  * a LOCAL copy of `AppConfig` (Browse dialogs and inputs mutate the copy);
@@ -40,7 +49,7 @@
  * globals.css classes (`.card`, `.kv`, `.path-wrap`, `.statgrid`, `.tile`,
  * `.btn`, `.subbar`, `.meta-fine`, `.dd` via the themed Dropdown) and the
  * shared `Pill` component, plus a small set of App-settings-scoped additions
- * (`.as-strip`, `.as-diagnostics`, `.as-steps`, icon-headed `h3.with-icon`)
+ * (`.as-strip`, `.as-tier`, `.as-steps`, icon-headed `h3.with-icon`)
  * — no native `<select>`, no jarring motion.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -60,9 +69,31 @@ import { useCommandRunner } from '../lib/useCommandRunner';
 import type { DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
+import { FOCUS_CARDS } from '../lib/focus';
 import { ContractCard, ErrorLogCard, GettingStartedCard, HardwareCard, PathsCard, RunnerCard } from './appsettings/setup-cards';
 import { FrameTimingCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
-import { ChevronRightIcon, CpuIcon, GitBranchIcon, RocketIcon } from './appsettings/icons';
+import { TierGroup } from './appsettings/tier-group';
+import { CpuIcon, GitBranchIcon, RocketIcon } from './appsettings/icons';
+
+/**
+ * The three tiers the tab's cards are grouped into — daily-use controls
+ * stay open by default, the rest starts collapsed. `CARD_TIER` maps each
+ * deep-link target (`lib/focus`'s `FOCUS_CARDS`) to the tier that holds it,
+ * so a jump from another tab (Runner, Paths, Plugins, the error log) expands
+ * the right tier instead of scrolling to a card hidden under a collapsed one.
+ */
+const TIER_DEFAULT_COLLAPSED: Record<string, boolean> = {
+  daily: false,
+  setup: true,
+  advanced: true,
+};
+
+const CARD_TIER: Record<string, string> = {
+  [FOCUS_CARDS.paths]: 'setup',
+  [FOCUS_CARDS.runner]: 'setup',
+  [FOCUS_CARDS.plugins]: 'setup',
+  [FOCUS_CARDS.errorlog]: 'advanced',
+};
 
 export function AppSettings() {
   const { state, pushToast, focus, clearFocus } = useStore();
@@ -109,12 +140,14 @@ export function AppSettings() {
   const [presentMonStatusFailed, setPresentMonStatusFailed] = useState(false);
   const [installingPresentMon, setInstallingPresentMon] = useState(false);
 
-  // Diagnostics disclosure (contract check + error log): collapsed by
-  // default behind a dashed affordance — these are rarely revisited once the
-  // setup is working, so they shouldn't cost permanent scroll space. Purely
-  // presentational: both cards still fetch/refresh their status underneath,
-  // whether or not the section is open.
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  // Tier collapse state ("Day to day" / "Set up once" / "Advanced"):
+  // frontend-only, each tier starts at `TIER_DEFAULT_COLLAPSED`. Purely
+  // presentational — every card underneath keeps fetching/refreshing its own
+  // status whether or not its tier is open.
+  const [tierCollapsed, setTierCollapsed] = useState<Record<string, boolean>>({});
+  const isTierCollapsed = (id: string) => tierCollapsed[id] ?? TIER_DEFAULT_COLLAPSED[id];
+  const toggleTier = (id: string) =>
+    setTierCollapsed(prev => ({ ...prev, [id]: !isTierCollapsed(id) }));
 
   const refreshKeroseneStatus = useCallback(() => {
     api
@@ -219,6 +252,16 @@ export function AppSettings() {
     if (config === null) return;
     setDraft(prev => (prev === null || !dirty.current ? config : prev));
   }, [config]);
+
+  // A deep-linked card can live inside a collapsed tier — expand that tier
+  // first so the scroll/flash effect below lands on a card that's actually
+  // visible, instead of a display:none one.
+  useEffect(() => {
+    if (focus === null) return;
+    const tier = CARD_TIER[focus.card];
+    if (tier === undefined) return;
+    setTierCollapsed(prev => ({ ...prev, [tier]: false }));
+  }, [focus]);
 
   // Deep-link consumption: when a focus target is pending (some "in App
   // settings" reference was clicked, possibly from another tab), scroll to the
@@ -520,89 +563,92 @@ export function AppSettings() {
         </div>
       </div>
 
-      <HardwareCard
-        hw={hw}
-        driverLabel={state.driver_label}
-        busy={busy}
-        onRefresh={() => void run(() => api.refreshHardware())}
-      />
-      <RunnerCard
-        pick={state.runner.pick}
-        options={runnerOptions}
-        layerNames={state.runner.options.map(o => o.display_name)}
-        autoName={autoName}
-        busy={busy}
-        onPick={runner => void run(() => api.setRunnerPick(runner))}
-      />
-      <PathsCard
-        draft={draft}
-        options={state.runner.options}
-        patch={patch}
-        pickFolderInto={pickFolderInto}
-        pickFileInto={pickFileInto}
-      />
-      <PluginsCard
-        pluginStatus={pluginStatus}
-        pluginStatusFailed={pluginStatusFailed}
-        keroseneStatus={keroseneStatus}
-        keroseneStatusFailed={keroseneStatusFailed}
-        presentMonStatus={presentMonStatus}
-        presentMonStatusFailed={presentMonStatusFailed}
-        installing={installing}
-        installingKerosene={installingKerosene}
-        installingPresentMon={installingPresentMon}
-        busy={busy}
-        onInstallPlugin={plugin => void installPlugin(plugin)}
-        onInstallAll={() => void installAllPlugins()}
-        onInstallKerosene={() => void installKerosene()}
-        onInstallPresentMon={() => void installPresentMon()}
-        onRetryPluginStatus={refreshPluginStatus}
-        onRetryKeroseneStatus={refreshKeroseneStatus}
-        onRetryPresentMonStatus={refreshPresentMonStatus}
-      />
-      <RunDefaultsCard draft={draft} patch={patch} />
-      <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
+      {/* ── Day to day: the controls a benchmarking session actually touches ── */}
+      <TierGroup
+        title="Day to day"
+        subtitle="the controls you touch most runs"
+        collapsed={isTierCollapsed('daily')}
+        onToggle={() => toggleTier('daily')}
+      >
+        <RunDefaultsCard draft={draft} patch={patch} />
+        <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
+        <HardwareCard
+          hw={hw}
+          driverLabel={state.driver_label}
+          busy={busy}
+          onRefresh={() => void run(() => api.refreshHardware())}
+        />
+      </TierGroup>
 
-      {/* ── Getting started ───────────────────────────────────────────
-          Only while the banner is dismissed: the ✕ hides it for good, so this
-          is the way back. Renders nowhere else, so it never competes with the
-          banner itself. */}
-      {state.config.onboarding_dismissed && (
-        <GettingStartedCard busy={busy} onReopen={() => void reopenOnboarding()} />
-      )}
+      {/* ── Set up once: point VIceBench at the game, then forget it ───── */}
+      <TierGroup
+        title="Set up once"
+        subtitle="point VIceBench at the game once, then leave it"
+        collapsed={isTierCollapsed('setup')}
+        onToggle={() => toggleTier('setup')}
+      >
+        <PathsCard
+          draft={draft}
+          options={state.runner.options}
+          patch={patch}
+          pickFolderInto={pickFolderInto}
+          pickFileInto={pickFileInto}
+        />
+        <PluginsCard
+          pluginStatus={pluginStatus}
+          pluginStatusFailed={pluginStatusFailed}
+          keroseneStatus={keroseneStatus}
+          keroseneStatusFailed={keroseneStatusFailed}
+          presentMonStatus={presentMonStatus}
+          presentMonStatusFailed={presentMonStatusFailed}
+          installing={installing}
+          installingKerosene={installingKerosene}
+          installingPresentMon={installingPresentMon}
+          busy={busy}
+          onInstallPlugin={plugin => void installPlugin(plugin)}
+          onInstallAll={() => void installAllPlugins()}
+          onInstallKerosene={() => void installKerosene()}
+          onInstallPresentMon={() => void installPresentMon()}
+          onRetryPluginStatus={refreshPluginStatus}
+          onRetryKeroseneStatus={refreshKeroseneStatus}
+          onRetryPresentMonStatus={refreshPresentMonStatus}
+        />
+        <RunnerCard
+          pick={state.runner.pick}
+          options={runnerOptions}
+          layerNames={state.runner.options.map(o => o.display_name)}
+          autoName={autoName}
+          busy={busy}
+          onPick={runner => void run(() => api.setRunnerPick(runner))}
+        />
+      </TierGroup>
 
-      {/* ── Advanced: measurement tuning ─────────────────────────────── */}
-      {/* Collapsed by default — set once, rarely revisited; the Dashboard
-          metabar shows which frame source is in effect. */}
-      <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} adapterOptions={adapterOptions} />
-
-      {/* ── Diagnostics & support ─────────────────────────────────────
-          Collapsed by default behind a dashed affordance, same spirit as
-          Frame timing above: set up once, checked again only when something
-          seems off. Both cards keep fetching/refreshing their status
-          underneath whether or not this is open. */}
-      <div className={diagnosticsOpen ? 'as-diagnostics open' : 'as-diagnostics'}>
-        <button
-          type="button"
-          className="as-diagnostics-toggle"
-          aria-expanded={diagnosticsOpen}
-          onClick={() => setDiagnosticsOpen(v => !v)}
-        >
-          <ChevronRightIcon />
-          Diagnostics & support
-          <span className="meta-fine">— contract check, error log</span>
-        </button>
-        <div className="as-diagnostics-body">
-          <ContractCard
-            report={contractReport}
-            failed={contractFailed}
-            options={state.runner.options}
-            busy={busy}
-            onRecheck={refreshContractReport}
-          />
-          <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
-        </div>
-      </div>
+      {/* ── Advanced: the setup checklist, measurement tuning and diagnostics —
+          set once or checked only when something seems off. Frame timing
+          keeps its own nested disclosure (it was already one card collapsed
+          inside another before this tier existed). */}
+      <TierGroup
+        title="Advanced"
+        subtitle="tuning, diagnostics, and the setup checklist"
+        collapsed={isTierCollapsed('advanced')}
+        onToggle={() => toggleTier('advanced')}
+      >
+        {/* Only while the banner is dismissed: the ✕ hides it for good, so
+            this is the way back. Renders nowhere else, so it never competes
+            with the banner itself. */}
+        {state.config.onboarding_dismissed && (
+          <GettingStartedCard busy={busy} onReopen={() => void reopenOnboarding()} />
+        )}
+        <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} adapterOptions={adapterOptions} />
+        <ContractCard
+          report={contractReport}
+          failed={contractFailed}
+          options={state.runner.options}
+          busy={busy}
+          onRecheck={refreshContractReport}
+        />
+        <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
+      </TierGroup>
 
       {/* ── Save ─────────────────────────────────────────────────────
           Only rendered while the draft differs from the saved config
