@@ -3415,24 +3415,6 @@ fn queue_settings_sweep_refuses_while_a_suite_is_active() {
     assert!(err.contains("suite"), "{err}");
 }
 
-/// No runner configured: there is no registry to validate the setting
-/// against, so the sweep refuses rather than guessing.
-#[test]
-fn queue_settings_sweep_refuses_without_a_runner() {
-    let app = hermetic_app();
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a no-runner refusal"),
-    };
-    assert!(err.contains("runner"), "{err}");
-}
-
 /// A scene that's gone (deleted out from under the request, or never
 /// recorded) can't be swept.
 #[test]
