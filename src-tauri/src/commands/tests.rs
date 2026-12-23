@@ -3573,7 +3573,10 @@ fn queue_settings_sweep_queues_the_scene_across_values() {
         "the first pass arms the checkpoint gate"
     );
     assert_eq!(
-        guard.settings_pending.get("display_mode").map(String::as_str),
+        guard
+            .settings_pending
+            .get("display_mode")
+            .map(String::as_str),
         Some("windowed"),
         "the first value was applied live before the pass started"
     );

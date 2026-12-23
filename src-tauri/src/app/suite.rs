@@ -136,7 +136,12 @@ impl App {
     /// exists in the registry and is `Now`/`Reset` (never `Start`), like the
     /// run matrix's own command-side gates. An empty `values` is a no-op that
     /// says why, mirroring [`Self::queue_matrix_suite`].
-    pub fn queue_settings_sweep(&mut self, scene_name: String, setting_key: String, values: Vec<String>) {
+    pub fn queue_settings_sweep(
+        &mut self,
+        scene_name: String,
+        setting_key: String,
+        values: Vec<String>,
+    ) {
         if values.is_empty() {
             self.notify(
                 "Can't start the settings sweep — no values to sweep across.",
@@ -146,7 +151,11 @@ impl App {
         }
         let mut queue = std::collections::VecDeque::new();
         for value in values {
-            queue.push_back(SuiteEntry::sweep(scene_name.clone(), setting_key.clone(), value));
+            queue.push_back(SuiteEntry::sweep(
+                scene_name.clone(),
+                setting_key.clone(),
+                value,
+            ));
         }
         self.suite_total = queue.len();
         self.suite_queue = queue;
@@ -179,7 +188,10 @@ impl App {
             .iter()
             .find(|s| s.key == key)
             .ok_or_else(|| format!("\"{key}\" isn't a setting this layer ships"))?;
-        if !matches!(setting.when, settings_ini::When::Now | settings_ini::When::Reset) {
+        if !matches!(
+            setting.when,
+            settings_ini::When::Now | settings_ini::When::Reset
+        ) {
             return Err(format!(
                 "\"{key}\" needs a relaunch to apply — not a valid sweep setting"
             ));
@@ -296,7 +308,9 @@ impl App {
             && let Err(e) = self.apply_sweep_setting(&key, &value)
         {
             self.notify(
-                format!("Sweep pass for \"{name}\" skipped — couldn't apply {key}=\"{value}\": {e}"),
+                format!(
+                    "Sweep pass for \"{name}\" skipped — couldn't apply {key}=\"{value}\": {e}"
+                ),
                 MessageKind::Warn,
             );
             self.advance_suite_if_active(); // recurse to try the next pass

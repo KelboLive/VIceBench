@@ -496,11 +496,15 @@ pub(crate) fn queue_settings_sweep_inner(
         return Err("Pick a runner in App settings before sweeping a setting.".to_string());
     };
     if !guard.scenes.iter().any(|(_, m)| m.name == scene_name) {
-        return Err(format!("Scene \"{scene_name}\" not found — record it first."));
+        return Err(format!(
+            "Scene \"{scene_name}\" not found — record it first."
+        ));
     }
     let settings = crate::settings_ini::ini_settings(runner);
     let Some(setting) = settings.iter().find(|s| s.key == setting_key) else {
-        return Err(format!("\"{setting_key}\" isn't a setting this layer ships."));
+        return Err(format!(
+            "\"{setting_key}\" isn't a setting this layer ships."
+        ));
     };
     if !matches!(
         setting.when,
