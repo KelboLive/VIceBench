@@ -386,6 +386,40 @@ body::before {
    room than the fixed single-run/A-B report width above. */
 .card.report-card.report-card-wide { max-width: 760px; }
 
+/* Report cards' collapsible "Settings used" section (native <details>, not
+   the app's JS `Disclosure` — see ReportChrome.tsx for why). Only the
+   disclosure triangle and row layout are new; text reuses `.section-title`/
+   `.meta-fine`/`.mono`. */
+.report-settings { margin-top: 10px; }
+.report-settings summary { cursor: pointer; list-style: none; }
+.report-settings summary::-webkit-details-marker { display: none; }
+.report-settings summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.report-settings[open] summary::before { content: '▾'; }
+.report-settings-list {
+  margin-top: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.report-settings-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11.5px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--glass-border);
+}
+.report-settings-row .meta-fine { overflow-wrap: anywhere; }
+.report-settings-val { color: var(--text); text-align: right; overflow-wrap: anywhere; }
+
 /* Multi-run compare report: per-run avg-FPS bars. Not baseline-relative (no
    "control" concept here) — each bar is just that run's share of the set's
    highest avg FPS, scaled 0-100%. */

@@ -80,6 +80,9 @@ function record(overrides: Partial<RunRecord> = {}): RunRecord {
         avg_core_clock_mhz: null, peak_core_clock_mhz: null, avg_mem_clock_mhz: null, peak_mem_clock_mhz: null,
         avg_temp_c: null, peak_temp_c: null,
       },
+      bottleneck: {
+        gpu_bound_percent: null, cpu_bound_percent: null, balanced_percent: null,
+      },
     },
     ...overrides,
   };
@@ -133,6 +136,31 @@ describe('ReportCard', () => {
       />,
     );
     expect(screen.getByText('3 hitches')).toBeInTheDocument();
+  });
+
+  it('shows a "Settings used" panel with the run\'s effective settings', () => {
+    render(
+      <ReportCard
+        record={record({
+          effective_settings: {
+            values: { TextureQuality: 'High' },
+            settings_ini_path: null,
+            runner_root: null,
+            registry: { kind: 'vendored', source_url: null, fetched_at: null },
+          },
+        })}
+        samples={samples(5)}
+        runnerDisplayName="VODKA"
+      />,
+    );
+    expect(screen.getByText('Settings used')).toBeInTheDocument();
+    expect(screen.getByText('TextureQuality')).toBeInTheDocument();
+    expect(screen.getByText('High')).toBeInTheDocument();
+  });
+
+  it('omits the "Settings used" panel when the run has neither effective settings nor overrides', () => {
+    render(<ReportCard record={record()} samples={samples(5)} runnerDisplayName="VODKA" />);
+    expect(screen.queryByText('Settings used')).not.toBeInTheDocument();
   });
 
   it('omits VRAM from the footer when the VRAM monitor was unavailable', () => {

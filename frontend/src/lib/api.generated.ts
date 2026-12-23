@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 99 #[tauri::command]s in
+ * Scraped from the 101 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -221,6 +221,12 @@ export interface BackgroundStats {
   sample_count: number;
 }
 
+export interface BottleneckSummary {
+  gpu_bound_percent: number | null;
+  cpu_bound_percent: number | null;
+  balanced_percent: number | null;
+}
+
 export interface BuildIdentity {
   git_describe: string | null;
   git_commit: string | null;
@@ -393,6 +399,17 @@ export interface MetricSummary {
   last_ns: number;
 }
 
+export interface MetricVariance {
+  run_count: number;
+  mean: number;
+  median: number;
+  min: number;
+  max: number;
+  spread: number;
+  std_dev: number;
+  cv: number;
+}
+
 export interface OnboardingState {
   steps: OnboardingStep[];
   next_tab: string | null;
@@ -487,6 +504,13 @@ export interface RenamedKeyRow {
   new: string;
 }
 
+export interface RepeatabilityReport {
+  groups: SceneRepeatability[];
+  single_run_scenes: number;
+  contaminated_runs_excluded: number;
+  avg_fps_cv_median: number | null;
+}
+
 export interface RunDetail {
   record: RunRecord;
   samples: Snapshot[];
@@ -551,6 +575,17 @@ export interface RunnerOption {
   id: Runner;
   display_name: string;
   blurb: string;
+}
+
+export interface SceneRepeatability {
+  scene_name: string;
+  scene_macro_hash: string;
+  run_count: number;
+  excluded_contaminated: number;
+  avg_fps: MetricVariance;
+  low_1pct_fps: MetricVariance;
+  hitch_count: MetricVariance;
+  mixed_hardware: boolean;
 }
 
 export interface SceneRow {
@@ -632,6 +667,7 @@ export interface Stats {
   hitch_total_extra_ms: number;
   worst_hitch_ms: number;
   gpu: GpuStatsSummary;
+  bottleneck: BottleneckSummary;
 }
 
 export interface StepFocus {
@@ -731,6 +767,7 @@ export const api = {
   queueReferenceSuite: () => invoke<AppState>('queue_reference_suite'),
   queueMatrixSuite: (sceneName: string, weathers: string[], repetitions: number) => invoke<AppState>('queue_matrix_suite', { sceneName, weathers, repetitions }),
   queueCustomSuite: (sceneNames: string[], repetitions: number[]) => invoke<AppState>('queue_custom_suite', { sceneNames, repetitions }),
+  queueSettingsSweep: (sceneName: string, settingKey: string, values: string[]) => invoke<AppState>('queue_settings_sweep', { sceneName, settingKey, values }),
   cancelSuite: () => invoke<AppState>('cancel_suite'),
   cancelRelaunch: () => invoke<AppState>('cancel_relaunch'),
   setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),
@@ -738,6 +775,7 @@ export const api = {
   setBenchmarkDuration: (seconds: number) => invoke<AppState>('set_benchmark_duration', { seconds }),
   deleteRun: (id: string) => invoke<AppState>('delete_run', { id }),
   getRunDetail: (id: string) => invoke<RunDetail>('get_run_detail', { id }),
+  repeatabilityReport: () => invoke<RepeatabilityReport>('repeatability_report'),
   collectorStagingDir: () => invoke<string | null>('collector_staging_dir'),
   importRunDialog: () => invoke<AppState>('import_run_dialog'),
   importRunsFolderDialog: () => invoke<AppState>('import_runs_folder_dialog'),

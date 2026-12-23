@@ -364,15 +364,21 @@ pub struct PollExtract {
 }
 
 /// One queued suite entry: the scene to run and, for a run-matrix suite, the
-/// weather to apply (frozen) before it starts. The reference and A/B suites
-/// queue entries with `weather: None` (the scene's own captured state applies
-/// as usual); a matrix entry carries `Some(weather)` so the suite sets that
-/// weather through the checkpoint path before the run. Names (not indices)
+/// weather to apply (frozen) before it starts, or for a settings-sweep
+/// suite, the one `(setting key, value token)` pair to apply live before it
+/// starts. The reference and A/B suites queue entries with `weather: None`
+/// and `sweep_setting: None` (the scene's own captured state applies as
+/// usual); a matrix entry carries `Some(weather)` so the suite sets that
+/// weather through the checkpoint path before the run; a sweep entry carries
+/// `Some((key, value))` so the suite applies that one setting value (via the
+/// same live-apply path the Game Settings UI uses) before the run — no
+/// checkpoint/teleport involved, unlike the matrix. Names (not indices)
 /// because `refresh_scenes` re-sorts by `created_at`, which would shift indices.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SuiteEntry {
     pub scene_name: String,
     pub weather: Option<String>,
+    pub sweep_setting: Option<(String, String)>,
 }
 
 /// Which kind of back-to-back suite is driving the Dashboard, carried on
@@ -396,14 +402,20 @@ pub enum SuiteKind {
     Matrix,
     /// A user-built run queue queued by [`App::queue_custom_suite`].
     Custom,
+    /// A settings sweep — one scene replayed across a set of values of one
+    /// `Now`/`Reset` setting — queued by [`App::queue_settings_sweep`].
+    /// Carries the setting key so the completion line can name it.
+    Sweep(String),
 }
 
 impl SuiteEntry {
-    /// A plain scene entry with no weather override (reference / A/B suites).
+    /// A plain scene entry with no weather or setting override (reference /
+    /// A/B suites).
     pub fn plain(scene_name: impl Into<String>) -> Self {
         Self {
             scene_name: scene_name.into(),
             weather: None,
+            sweep_setting: None,
         }
     }
 
@@ -413,6 +425,22 @@ impl SuiteEntry {
         Self {
             scene_name: scene_name.into(),
             weather: Some(weather.into()),
+            sweep_setting: None,
+        }
+    }
+
+    /// A sweep entry: run `scene_name` after applying `value` for
+    /// `setting_key` live (applied before the run starts — no checkpoint
+    /// teleport, unlike [`Self::matrix`]).
+    pub fn sweep(
+        scene_name: impl Into<String>,
+        setting_key: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        Self {
+            scene_name: scene_name.into(),
+            weather: None,
+            sweep_setting: Some((setting_key.into(), value.into())),
         }
     }
 }

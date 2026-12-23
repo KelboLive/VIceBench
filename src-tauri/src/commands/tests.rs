@@ -2117,6 +2117,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
             hitch_total_extra_ms: 0.0,
             worst_hitch_ms: 0.0,
             gpu: crate::run_record::GpuStatsSummary::default(),
+            bottleneck: crate::run_record::BottleneckSummary::default(),
         },
         contaminated: false,
         background_stats: None,
@@ -2131,6 +2132,36 @@ fn write_run_folder(root: &std::path::Path, id: &str, template: &str) {
     let dir = root.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("run.json"), template.replace("__ID__", id)).unwrap();
+}
+
+// ── Repeatability panel ──────────────────────────────────────────────────
+
+/// `repeatability_report_inner` is pure wire-up over `assess_repeatability` —
+/// the math itself is covered by `repeatability.rs`'s own tests, so this only
+/// checks the command surfaces that computation against `App::history`.
+#[test]
+fn repeatability_report_surfaces_assess_repeatability_over_history() {
+    let app = hermetic_app();
+    let mut a = minimal_record("run-1");
+    a.scene_macro_hash = "h1".to_string();
+    a.stats.avg_fps = 60.0;
+    let mut b = minimal_record("run-2");
+    b.scene_macro_hash = "h1".to_string();
+    b.stats.avg_fps = 64.0;
+    let solo = minimal_record("run-3");
+    {
+        let mut guard = app.lock().unwrap();
+        guard.history = Arc::new(vec![a, b, solo]);
+    }
+
+    let report = repeatability_report_inner(&app).unwrap();
+    assert_eq!(report.groups.len(), 1);
+    assert_eq!(report.groups[0].scene_name, "Test Scene");
+    assert_eq!(report.groups[0].run_count, 2);
+    assert!((report.groups[0].avg_fps.mean - 62.0).abs() < 1e-9);
+    // The third, differently-hashed run has no pair -> a single-run scene,
+    // not folded into the group above.
+    assert_eq!(report.single_run_scenes, 1);
 }
 
 /// Regression for the `delete_run_inner` lock split. The delete's
@@ -3337,6 +3368,234 @@ fn queue_custom_suite_queues_scenes_in_order_with_repetitions() {
         guard.checkpoint_confirm_pending,
         "the first entry arms the checkpoint gate"
     );
+}
+
+// ── Settings sweep ────────────────────────────────────────────────────────
+
+/// Points the hermetic app at a runner + a (nonexistent, which `save`
+/// tolerates — it reads "file not found" as an empty file) settings.ini path,
+/// so the sweep's live-apply has something to write to. Every gate test that
+/// gets past the scene/setting checks needs this; the earlier gates (busy,
+/// checkpoint-in-flight, suite-active) don't even reach the apply, so they
+/// don't need it.
+fn set_sweep_runner(app: &Arc<Mutex<App>>, ini_path: &std::path::Path) {
+    let mut guard = app.lock().unwrap();
+    guard.config.runner = Some(crate::runner::LayerId::VODKA);
+    guard.settings_path = Some(ini_path.to_path_buf());
+}
+
+/// The busy gate: a replay in flight means the sweep's first pass would start
+/// on top of whatever is already injecting input.
+#[test]
+fn queue_settings_sweep_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a busy-gate refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+    assert!(
+        !app.lock().unwrap().suite_active,
+        "a refused queue must not activate a suite"
+    );
+}
+
+/// The checkpoint gate: a scene still being set up (the unlocked plugin
+/// round-trip in flight) must finish before a sweep is queued on top of it.
+#[test]
+fn queue_settings_sweep_refuses_while_a_checkpoint_is_in_flight() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    app.lock().unwrap().checkpoint_apply_in_flight = true;
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a checkpoint-gate refusal"),
+    };
+    assert!(err.contains("checkpoint"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// A suite already running: queueing a sweep on top of it would interleave
+/// two queues. The command refuses and says to finish or cancel the first.
+#[test]
+fn queue_settings_sweep_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    app.lock().unwrap().suite_active = true;
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("suite"), "{err}");
+}
+
+/// A scene that's gone (deleted out from under the request, or never
+/// recorded) can't be swept.
+#[test]
+fn queue_settings_sweep_refuses_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "No Such Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a missing-scene refusal"),
+    };
+    assert!(err.contains("not found"), "{err}");
+}
+
+/// A setting key the active registry doesn't know is refused.
+#[test]
+fn queue_settings_sweep_refuses_an_unknown_setting_key() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "no_such_setting".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an unknown-setting refusal"),
+    };
+    assert!(err.contains("isn't a setting"), "{err}");
+}
+
+/// A `Start`-only setting needs a full relaunch to take effect, which this
+/// suite doesn't do — the UI must never be able to queue one, so the command
+/// refuses rather than silently queueing something that won't apply. `hdr` is
+/// VODKA's own `Start`-only setting ("the title queries HDR capability once
+/// at startup").
+#[test]
+fn queue_settings_sweep_refuses_a_start_only_setting() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "hdr".to_string(),
+        vec!["on".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a Start-only refusal"),
+    };
+    assert!(err.contains("relaunch"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// An empty sweep (no values picked in the builder) is refused rather than
+/// starting a suite that runs nothing.
+#[test]
+fn queue_settings_sweep_refuses_empty_values() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec![],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an empty-values refusal"),
+    };
+    assert!(err.contains("at least one value"), "{err}");
+}
+
+/// A value that isn't one of the setting's choices is refused — it would
+/// write something the layer's menu never offers.
+#[test]
+fn queue_settings_sweep_refuses_a_value_outside_the_choices() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string(), "upside-down".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an out-of-choices refusal"),
+    };
+    assert!(err.contains("isn't one of"), "{err}");
+}
+
+/// The happy path: a scene swept across a set of a `Now` setting's values
+/// queues as one tracked suite, marked `Sweep`. The first value is popped,
+/// applied live (written to settings.ini), and the scene's checkpoint gate
+/// arms.
+#[test]
+fn queue_settings_sweep_queues_the_scene_across_values() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+    set_sweep_runner(&app, &ini_path);
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+
+    queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string(), "borderless".to_string()],
+    )
+    .unwrap();
+
+    let guard = app.lock().unwrap();
+    assert!(guard.suite_active, "the sweep must activate a suite");
+    assert_eq!(
+        guard.suite_kind,
+        Some(crate::app::SuiteKind::Sweep("display_mode".to_string())),
+        "the suite must be marked as a settings sweep"
+    );
+    assert_eq!(guard.suite_total, 2, "one pass per swept value");
+    assert_eq!(guard.suite_queue.len(), 1, "the first pass has started");
+    assert_eq!(
+        guard.suite_queue[0].sweep_setting,
+        Some(("display_mode".to_string(), "borderless".to_string()))
+    );
+    assert!(
+        guard.checkpoint_confirm_pending,
+        "the first pass arms the checkpoint gate"
+    );
+    assert_eq!(
+        guard
+            .settings_pending
+            .get("display_mode")
+            .map(String::as_str),
+        Some("windowed"),
+        "the first value was applied live before the pass started"
+    );
+    drop(guard);
+    let saved = std::fs::read_to_string(&ini_path).unwrap();
+    assert!(saved.contains("display_mode=windowed"), "{saved}");
 }
 
 // ── Raw settings editor ─────────────────────────────────────────────────

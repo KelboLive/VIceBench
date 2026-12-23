@@ -16,8 +16,26 @@ import { EmptyNote, CompareIcon } from '../../components/EmptyNote';
 import { WarnBanner } from '../../components/WarnBanner';
 import { ReportModal } from '../../components/ReportModal';
 import { MultiCompareReportCard } from '../../components/MultiCompareReportCard';
+import { SweepReportCard } from '../../components/SweepReportCard';
+import { Dropdown } from '../../components/Dropdown';
 import { buildLabel, settingsDiffer } from './helpers';
 import { OverlayGraph, type OverlaySeries } from './overlay-graph';
+
+/** Every setting key every checked run captured a value for, in label order —
+ *  the candidates offered for "view as settings sweep". A run with no
+ *  `effective_settings` (recorded before that field existed) contributes
+ *  nothing, so the set is the intersection across runs that have it; an
+ *  empty set just means the picker has nothing to offer. */
+function sweepableKeys(checked: RunRecord[]): string[] {
+  const withSettings = checked.filter(r => r.effective_settings !== null);
+  if (withSettings.length < 2) return [];
+  let keys = new Set(Object.keys(withSettings[0].effective_settings?.values ?? {}));
+  for (const r of withSettings.slice(1)) {
+    const theirs = new Set(Object.keys(r.effective_settings?.values ?? {}));
+    keys = new Set([...keys].filter(k => theirs.has(k)));
+  }
+  return [...keys].sort();
+}
 
 /** Distinct, colorblind-reasonable series colors — the four accent/status
  *  colors already in globals.css, so the overlay needs no new CSS. Caps the
@@ -87,6 +105,9 @@ export function CompareCard({
   runnerName: (record: RunRecord) => string;
 }): ReactElement {
   const [sharing, setSharing] = useState(false);
+  const [sweepSharing, setSweepSharing] = useState(false);
+  const [sweepKey, setSweepKey] = useState('');
+  const sweepKeys = sweepableKeys(checked);
   const baseline = checked.length >= 2 ? checked[0] : null;
   const [mode, setMode] = useState<ViewMode>('table');
   /** Per-frame samples for the overlay, keyed by run id — fetched on demand
@@ -181,6 +202,28 @@ export function CompareCard({
         {checked.length >= 2 && (
           <>
             <span className="spacer" />
+            {sweepKeys.length > 0 && (
+              <>
+                <Dropdown
+                  value={sweepKey}
+                  options={[
+                    { value: '', label: 'View as settings sweep…' },
+                    ...sweepKeys.map(k => ({ value: k, label: k })),
+                  ]}
+                  ariaLabel="Setting to view this comparison as a sweep of"
+                  onChange={setSweepKey}
+                />
+                {sweepKey !== '' && (
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    onClick={() => setSweepSharing(true)}
+                  >
+                    Share as sweep
+                  </button>
+                )}
+              </>
+            )}
             <button type="button" className="btn small ghost" onClick={() => setSharing(true)}>
               Share this comparison
             </button>
@@ -327,6 +370,21 @@ export function CompareCard({
           onClose={() => setSharing(false)}
         >
           <MultiCompareReportCard runs={checked} runnerName={runnerName} />
+        </ReportModal>
+      )}
+
+      {sweepSharing && sweepKey !== '' && checked.length >= 2 && (
+        <ReportModal
+          title="Settings sweep — shareable report"
+          baseName={`sweep-${sweepKey}-${checked.length}-runs`}
+          onClose={() => setSweepSharing(false)}
+        >
+          <SweepReportCard
+            runs={checked}
+            settingKey={sweepKey}
+            settingLabel={sweepKey}
+            runnerName={runnerName}
+          />
         </ReportModal>
       )}
     </div>

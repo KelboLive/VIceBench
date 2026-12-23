@@ -143,6 +143,12 @@ export function buildSummaryCsv(record: RunRecord): string {
     'gpu_peak_mem_clock_mhz',
     'gpu_avg_temp_c',
     'gpu_peak_temp_c',
+    // Share of the run spent GPU-bound / CPU-bound / balanced (see
+    // `Stats.bottleneck`, `BottleneckSummary`) — `null` (no GPU telemetry
+    // this run) writes an empty cell, same as the gpu_* columns above.
+    'bottleneck_gpu_bound_percent',
+    'bottleneck_cpu_bound_percent',
+    'bottleneck_balanced_percent',
   ];
   const row = [
     record.id,
@@ -189,6 +195,9 @@ export function buildSummaryCsv(record: RunRecord): string {
     s.gpu.peak_mem_clock_mhz,
     s.gpu.avg_temp_c,
     s.gpu.peak_temp_c,
+    s.bottleneck.gpu_bound_percent,
+    s.bottleneck.cpu_bound_percent,
+    s.bottleneck.balanced_percent,
   ];
   return toCsv(headers, [row]);
 }

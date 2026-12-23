@@ -382,6 +382,11 @@
               "avg_fps": 87.5,
               "avg_ram_process_mb": 2048.5,
               "avg_vram_mb": 4096.5,
+              "bottleneck": {
+                "balanced_percent": null,
+                "cpu_bound_percent": null,
+                "gpu_bound_percent": null
+              },
               "duration_s": 120.0,
               "frame_ms_p50": 11.5,
               "frame_ms_p95": 16.25,
@@ -1547,6 +1552,11 @@
             "avg_fps": 87.5,
             "avg_ram_process_mb": 2048.5,
             "avg_vram_mb": 4096.5,
+            "bottleneck": {
+              "balanced_percent": null,
+              "cpu_bound_percent": null,
+              "gpu_bound_percent": null
+            },
             "duration_s": 120.0,
             "frame_ms_p50": 11.5,
             "frame_ms_p95": 16.25,
@@ -1626,6 +1636,11 @@
               "avg_fps": 80.0,
               "avg_ram_process_mb": 2048.5,
               "avg_vram_mb": 4096.5,
+              "bottleneck": {
+                "balanced_percent": null,
+                "cpu_bound_percent": null,
+                "gpu_bound_percent": null
+              },
               "duration_s": 0.0,
               "frame_ms_p50": 12.5,
               "frame_ms_p95": 12.5,
@@ -1665,6 +1680,11 @@
               "avg_fps": 0.0,
               "avg_ram_process_mb": 0.0,
               "avg_vram_mb": 0.0,
+              "bottleneck": {
+                "balanced_percent": null,
+                "cpu_bound_percent": null,
+                "gpu_bound_percent": null
+              },
               "duration_s": 0.0,
               "frame_ms_p50": 0.0,
               "frame_ms_p95": 0.0,
@@ -1704,6 +1724,11 @@
               "avg_fps": 0.0,
               "avg_ram_process_mb": 0.0,
               "avg_vram_mb": 0.0,
+              "bottleneck": {
+                "balanced_percent": null,
+                "cpu_bound_percent": null,
+                "gpu_bound_percent": null
+              },
               "duration_s": 0.0,
               "frame_ms_p50": 0.0,
               "frame_ms_p95": 0.0,
@@ -1743,6 +1768,11 @@
               "avg_fps": 80.0,
               "avg_ram_process_mb": 2048.5,
               "avg_vram_mb": 4096.5,
+              "bottleneck": {
+                "balanced_percent": null,
+                "cpu_bound_percent": null,
+                "gpu_bound_percent": null
+              },
               "duration_s": 0.0,
               "frame_ms_p50": 12.5,
               "frame_ms_p95": 12.5,
