@@ -14,7 +14,13 @@ export const LOW_01PCT_TIP =
   'The average frame rate of the slowest 0.1% of the most recent frames — a sharper stutter indicator than the 1% low, since it isolates the rarest, worst dips rather than averaging across a wider slice. The whole-run figure lands in History once the run is saved.';
 export const CPU_TIP = 'Left: just the benchmarked process. Right: the whole system, all processes.';
 export const VRAM_TIP =
-  'VRAM is the GPU memory in use, system-wide for the local memory segment (not strictly per-process) — treat it as an upper bound if anything else is using the GPU.';
+  'VRAM in use vs. the driver\'s current budget for the local memory segment, system-wide (not strictly per-process) — treat "used" as an upper bound if anything else is using the GPU. The budget isn\'t a hard cap: the driver can grant more under pressure, or claw it back for another process.';
+/** Shown instead of VRAM_TIP once a snapshot has actually come back without a
+ * real reading — states the reason up front rather than making the user
+ * hover to learn the tile isn't broken, just unavailable. Mirrors
+ * GPU_UNAVAILABLE_TIP's "no data yet" vs. "genuinely unavailable" split. */
+export const VRAM_UNAVAILABLE_TIP =
+  'VRAM monitoring is down — the DXGI adapter failed to open, or the last poll failed.';
 export const RAM_TIP =
   'System RAM is the total memory in use across the whole machine — browser, game, everything — not just ViceBench or the benchmarked process.';
 export const GPU_TIP =

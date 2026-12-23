@@ -849,6 +849,14 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify('Weapon captured.', 'Info');
       return buildState();
     }
+    case 'capture_wanted_level': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        demo.pending.scene_state.captured_wanted_level = 3;
+      }
+      notify('Wanted level captured.', 'Info');
+      return buildState();
+    }
     case 'capture_vehicle': {
       if (demo.pending !== null) {
         if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();

@@ -564,6 +564,59 @@ fn capture_scene_state_warns_per_part_when_the_dirs_are_unset() {
     );
 }
 
+/// `capture_wanted_level` with no plugin dir configured warns the same way
+/// `capture_weapon` does for its own missing dir, and performs no plugin I/O.
+#[test]
+fn capture_wanted_level_warns_with_no_plugin_dir_configured() {
+    let app = hermetic_app();
+    let state = capture_wanted_level_inner(&app).unwrap();
+    let msg = state.message.expect("should warn about the missing dir");
+    assert_eq!(msg.kind, crate::app::MessageKind::Warn);
+    assert!(
+        msg.text
+            .contains("Can't capture wanted level — no ViceHook plugin folder configured"),
+        "unexpected message: {}",
+        msg.text
+    );
+}
+
+/// The happy path: a real plugin round-trip reports the player's current
+/// stars, which land on the pending scene's `captured_wanted_level`.
+#[test]
+fn capture_wanted_level_reads_stars_onto_the_pending_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    });
+
+    let plugin = crate::vicehook_plugin::fake_plugin(
+        dir.path().to_path_buf(),
+        1,
+        r#"{"ok":true,"wanted_level":3}"#,
+    );
+    let state = capture_wanted_level_inner(&app).unwrap();
+    plugin.join().unwrap();
+
+    let msg = state.message.expect("should confirm the capture");
+    assert_eq!(msg.kind, crate::app::MessageKind::Info);
+    assert!(msg.text.contains("Wanted level captured"));
+    let guard = app.lock().unwrap();
+    assert_eq!(
+        guard
+            .pending_macro
+            .as_ref()
+            .unwrap()
+            .scene_state
+            .as_ref()
+            .unwrap()
+            .captured_wanted_level,
+        Some(3)
+    );
+}
+
 /// When the template scenes are missing but a bundled reference pack exists,
 /// the suite command installs the pack first (file I/O off the lock), refreshes
 /// the scene list, and only then queues — so a fresh install can run the suite
@@ -2113,6 +2166,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
             avg_cpu_system_percent: 0.0,
             avg_vram_mb: 0.0,
             peak_vram_mb: 0.0,
+            vram_budget_mb: Some(0.0),
             vram_available: true,
             avg_ram_process_mb: 0.0,
             peak_ram_process_mb: 0.0,
@@ -2309,6 +2363,7 @@ fn stop_benchmark_releases_the_lock_during_the_history_rescan() {
                 ram_process_mb: 2048.5,
                 ram_system_used_mb: 16384.25,
                 vram_used_mb: 4096.5,
+                vram_budget_mb: 4096.5,
                 vram_valid: true,
                 gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             }],

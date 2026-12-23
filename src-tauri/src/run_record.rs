@@ -130,6 +130,16 @@ pub struct Stats {
     pub avg_cpu_system_percent: f32,
     pub avg_vram_mb: f64,
     pub peak_vram_mb: f64,
+    /// The driver's VRAM budget for this run, in megabytes — the latest
+    /// valid reading (see [`Snapshot::vram_budget_mb`]), since the budget is
+    /// effectively constant for one run (same adapter, same segment) rather
+    /// than something to average or peak the way usage is. `None` when the
+    /// run has no real VRAM readings at all (same condition as
+    /// `vram_available` being `false`). `#[serde(default)]` so older
+    /// `run.json` files (saved before this field existed) still load, with
+    /// the budget simply absent.
+    #[serde(default)]
+    pub vram_budget_mb: Option<f64>,
     /// `false` when the run has no real VRAM readings at all — the monitor was
     /// down, or every poll failed — so the two VRAM fields above are meaningless
     /// 0.0, not real readings. Ticks whose poll failed are excluded from those
@@ -378,6 +388,11 @@ impl Stats {
         } else {
             vram_readings.iter().copied().fold(f64::MIN, f64::max)
         };
+        let vram_budget_mb = samples
+            .iter()
+            .rev()
+            .find(|s| s.vram_valid)
+            .map(|s| s.vram_budget_mb);
         if samples.is_empty() {
             return Self {
                 sample_count: 0,
@@ -395,6 +410,7 @@ impl Stats {
                 avg_cpu_system_percent: 0.0,
                 avg_vram_mb: 0.0,
                 peak_vram_mb: 0.0,
+                vram_budget_mb,
                 vram_available,
                 avg_ram_process_mb: 0.0,
                 peak_ram_process_mb: 0.0,
@@ -457,6 +473,7 @@ impl Stats {
             avg_cpu_system_percent: mean32(|s| s.cpu_system_percent) as f32,
             avg_vram_mb,
             peak_vram_mb,
+            vram_budget_mb,
             vram_available,
             avg_ram_process_mb: mean(|s| s.ram_process_mb),
             peak_ram_process_mb: max(|s| s.ram_process_mb),
@@ -906,6 +923,7 @@ impl RunStore {
                 "avg_cpu_system_percent",
                 "avg_vram_mb",
                 "peak_vram_mb",
+                "vram_budget_mb",
                 "avg_ram_process_mb",
                 "peak_ram_process_mb",
                 "hitch_count",
@@ -988,6 +1006,9 @@ impl RunStore {
                     format!("{:.1}", r.stats.avg_cpu_system_percent),
                     format!("{:.0}", r.stats.avg_vram_mb),
                     format!("{:.0}", r.stats.peak_vram_mb),
+                    r.stats
+                        .vram_budget_mb
+                        .map_or_else(String::new, |v| format!("{v:.0}")),
                     format!("{:.0}", r.stats.avg_ram_process_mb),
                     format!("{:.0}", r.stats.peak_ram_process_mb),
                     r.stats.hitch_count.to_string(),
@@ -1206,6 +1227,7 @@ mod tests {
             ram_process_mb: 0.0,
             ram_system_used_mb: 0.0,
             vram_used_mb: 0.0,
+            vram_budget_mb: 0.0,
             vram_valid: true,
             gpu: crate::gpu_telemetry::GpuTelemetry::default(),
         }
@@ -1285,6 +1307,7 @@ mod tests {
                 avg_cpu_system_percent: 10.0,
                 avg_vram_mb: 8000.0,
                 peak_vram_mb: 9000.0,
+                vram_budget_mb: Some(9000.0),
                 vram_available: true,
                 avg_ram_process_mb: 4000.0,
                 peak_ram_process_mb: 5000.0,
@@ -1885,6 +1908,7 @@ mod tests {
         assert_eq!(stats.avg_cpu_system_percent, 0.0);
         assert_eq!(stats.avg_vram_mb, 0.0);
         assert_eq!(stats.peak_vram_mb, 0.0);
+        assert_eq!(stats.vram_budget_mb, None);
         assert_eq!(stats.avg_ram_process_mb, 0.0);
         assert_eq!(stats.peak_ram_process_mb, 0.0);
         assert_eq!(stats.hitch_count, 0);
@@ -1969,10 +1993,12 @@ mod tests {
     fn vram_stats_ignore_failed_polls_but_stay_available() {
         let good = Snapshot {
             vram_used_mb: 8000.0,
+            vram_budget_mb: 8000.0,
             ..snapshot(0, 60.0, 16.6)
         };
         let failed = Snapshot {
             vram_used_mb: 0.0,
+            vram_budget_mb: 0.0,
             vram_valid: false,
             gpu: crate::gpu_telemetry::GpuTelemetry::default(),
             ..snapshot(1000, 60.0, 16.6)
@@ -1984,6 +2010,27 @@ mod tests {
         assert_eq!(stats.peak_vram_mb, 8000.0);
         // The failed tick still counts as a sample (its FPS/frame data is real).
         assert_eq!(stats.sample_count, 2);
+    }
+
+    /// The budget is reported from the latest *valid* reading, not simply the
+    /// last sample in the run — a failed poll at the very end (degraded to
+    /// 0.0) must not overwrite the real budget an earlier tick reported.
+    #[test]
+    fn vram_budget_is_the_latest_valid_reading() {
+        let good = Snapshot {
+            vram_used_mb: 8000.0,
+            vram_budget_mb: 12000.0,
+            ..snapshot(0, 60.0, 16.6)
+        };
+        let failed = Snapshot {
+            vram_used_mb: 0.0,
+            vram_budget_mb: 0.0,
+            vram_valid: false,
+            gpu: crate::gpu_telemetry::GpuTelemetry::default(),
+            ..snapshot(1000, 60.0, 16.6)
+        };
+        let stats = Stats::compute(&[good, failed], &[]);
+        assert_eq!(stats.vram_budget_mb, Some(12000.0));
     }
 
     /// Old `run.json` files predate the flag; they must deserialize as
@@ -2102,6 +2149,7 @@ mod tests {
             ram_process_mb: 0.0,
             ram_system_used_mb: 0.0,
             vram_used_mb: 0.0,
+            vram_budget_mb: 0.0,
             vram_valid: true,
             gpu: crate::gpu_telemetry::GpuTelemetry {
                 util_percent: gpu_util_percent,

@@ -415,6 +415,7 @@
               "peak_vram_mb": 6144.0,
               "sample_count": 7200,
               "vram_available": true,
+              "vram_budget_mb": 6144.0,
               "worst_hitch_ms": 87.25
             },
             "target_exe": "game_scarlett_master.exe"
@@ -503,6 +504,7 @@
               "ram_process_mb": 2048.5,
               "ram_system_used_mb": 16384.25,
               "t_ms": 60000,
+              "vram_budget_mb": 4096.5,
               "vram_used_mb": 4096.5,
               "vram_valid": true
             }
@@ -555,6 +557,7 @@
             "reference": false,
             "requires_mods": [],
             "scene_state": {
+              "captured_wanted_level": 3,
               "clear_wanted_level": true,
               "heading": 90.0,
               "invincible": true,
@@ -957,6 +960,7 @@
               "ram_process_mb": 2048.5,
               "ram_system_used_mb": 16384.25,
               "t_ms": 30000,
+              "vram_budget_mb": 4096.5,
               "vram_used_mb": 4096.5,
               "vram_valid": true
             }
@@ -1009,6 +1013,7 @@
             "reference": false,
             "requires_mods": [],
             "scene_state": {
+              "captured_wanted_level": 3,
               "clear_wanted_level": true,
               "heading": 90.0,
               "invincible": true,
@@ -1186,6 +1191,7 @@
           "ram_process_mb": 2048.5,
           "ram_system_used_mb": 16384.25,
           "t_ms": 60000,
+          "vram_budget_mb": 4096.5,
           "vram_used_mb": 4096.5,
           "vram_valid": true
         },
@@ -1212,6 +1218,7 @@
             "ram_process_mb": 2048.5,
             "ram_system_used_mb": 16384.25,
             "t_ms": 59950,
+            "vram_budget_mb": 4096.5,
             "vram_used_mb": 4096.5,
             "vram_valid": true
           }
@@ -1251,6 +1258,7 @@
           "last_cam_waypoint_leg_ms": null,
           "requires_mods": [],
           "scene_state": {
+            "captured_wanted_level": 3,
             "clear_wanted_level": true,
             "heading": 90.0,
             "invincible": true,
@@ -1590,6 +1598,7 @@
             "peak_vram_mb": 6144.0,
             "sample_count": 7200,
             "vram_available": true,
+            "vram_budget_mb": 6144.0,
             "worst_hitch_ms": 87.25
           },
           "target_exe": "game_scarlett_master.exe"
@@ -1610,6 +1619,7 @@
             "ram_process_mb": 2048.5,
             "ram_system_used_mb": 16384.25,
             "t_ms": 0,
+            "vram_budget_mb": 4096.5,
             "vram_used_mb": 4096.5,
             "vram_valid": true
           },
@@ -1628,6 +1638,7 @@
             "ram_process_mb": 2048.5,
             "ram_system_used_mb": 16384.25,
             "t_ms": 1000,
+            "vram_budget_mb": 4096.5,
             "vram_used_mb": 4096.5,
             "vram_valid": true
           }
@@ -1674,6 +1685,7 @@
               "peak_vram_mb": 4096.5,
               "sample_count": 1,
               "vram_available": true,
+              "vram_budget_mb": 4096.5,
               "worst_hitch_ms": 0.0
             }
           },
@@ -1718,6 +1730,7 @@
               "peak_vram_mb": 0.0,
               "sample_count": 0,
               "vram_available": false,
+              "vram_budget_mb": null,
               "worst_hitch_ms": 0.0
             }
           },
@@ -1762,6 +1775,7 @@
               "peak_vram_mb": 0.0,
               "sample_count": 0,
               "vram_available": false,
+              "vram_budget_mb": null,
               "worst_hitch_ms": 0.0
             }
           },
@@ -1806,6 +1820,7 @@
               "peak_vram_mb": 4096.5,
               "sample_count": 1,
               "vram_available": true,
+              "vram_budget_mb": 4096.5,
               "worst_hitch_ms": 87.5
             }
           }

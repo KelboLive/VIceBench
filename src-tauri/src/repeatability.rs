@@ -332,6 +332,7 @@ mod tests {
                 avg_cpu_system_percent: 0.0,
                 avg_vram_mb: 0.0,
                 peak_vram_mb: 0.0,
+                vram_budget_mb: Some(0.0),
                 vram_available: true,
                 avg_ram_process_mb: 0.0,
                 peak_ram_process_mb: 0.0,

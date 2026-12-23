@@ -1617,6 +1617,45 @@ pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_weapon_inner(&app)
 }
 
+pub(crate) fn capture_wanted_level_inner(app: &SharedApp) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
+    let Some(dir) = dir else {
+        // Notify and return the snapshot in one lock acquisition.
+        return mutate(app, |a| {
+            a.notify(
+                "Can't capture wanted level — no ViceHook plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    let captured = crate::vicehook_plugin::get_wanted_level(&dir);
+    let ok = captured.is_ok();
+    let result = mutate(app, |a| match captured {
+        Ok(level) => {
+            if let Some(pending) = &mut a.pending_macro {
+                pending
+                    .scene_state
+                    .get_or_insert_with(Default::default)
+                    .captured_wanted_level = Some(level);
+            }
+            a.notify("Wanted level captured.", MessageKind::Info);
+        }
+        Err(e) => a.notify(
+            format!("Couldn't capture wanted level: {e:#}"),
+            MessageKind::Error,
+        ),
+    });
+    if ok {
+        let _ = crate::vicehook_plugin::show_toast(&dir, "Wanted level captured");
+    }
+    result
+}
+
+#[tauri::command]
+pub fn capture_wanted_level(app: State<'_, SharedApp>) -> Result<AppState, String> {
+    capture_wanted_level_inner(&app)
+}
+
 pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String> {
     let dir = extract(app, |a| a.config.kerosene_addon_dir.clone())?;
     let Some(dir) = dir else {

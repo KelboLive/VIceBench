@@ -451,6 +451,7 @@ export function Scenes() {
           onCaptureAll={() => void run(() => api.captureSceneState())}
           onCapturePosition={() => void run(() => api.capturePosition())}
           onCaptureWeapon={() => void run(() => api.captureWeapon())}
+          onCaptureWantedLevel={() => void run(() => api.captureWantedLevel())}
           onCaptureVehicle={() => void run(() => api.captureVehicle())}
           onClearState={() => void run(() => api.clearSceneState())}
           onSave={() => {

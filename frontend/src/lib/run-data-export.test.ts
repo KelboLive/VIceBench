@@ -35,6 +35,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     ram_process_mb: 512,
     ram_system_used_mb: 4096,
     vram_used_mb: 1024,
+    vram_budget_mb: 8192,
     vram_valid: true,
     // Neutral: no NVIDIA readings (every field unavailable).
     gpu: {
@@ -108,6 +109,7 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
       avg_cpu_system_percent: 20,
       avg_vram_mb: 1000,
       peak_vram_mb: 1200,
+      vram_budget_mb: 2048,
       vram_available: true,
       avg_ram_process_mb: 500,
       peak_ram_process_mb: 600,
@@ -158,11 +160,11 @@ describe('buildSamplesCsv', () => {
     ]);
     const lines = csv.trim().split('\r\n');
     expect(lines[0]).toBe(
-      't_ms,fps,frame_ms,cpu_process_percent,cpu_system_percent,ram_process_mb,ram_system_used_mb,vram_used_mb,vram_valid,gpu_util_percent,gpu_power_watts,gpu_core_clock_mhz,gpu_mem_clock_mhz,gpu_temp_c',
+      't_ms,fps,frame_ms,cpu_process_percent,cpu_system_percent,ram_process_mb,ram_system_used_mb,vram_used_mb,vram_budget_mb,vram_valid,gpu_util_percent,gpu_power_watts,gpu_core_clock_mhz,gpu_mem_clock_mhz,gpu_temp_c',
     );
     // Neutral fixture: no GPU readings — the gpu_* cells stay empty, never 0.
-    expect(lines[1]).toBe('0,60,16.67,10,20,512,4096,1024,true,,,,,');
-    expect(lines[2]).toBe('16,58,17.2,10,20,512,4096,1024,true,,,,,');
+    expect(lines[1]).toBe('0,60,16.67,10,20,512,4096,1024,8192,true,,,,,');
+    expect(lines[2]).toBe('16,58,17.2,10,20,512,4096,1024,8192,true,,,,,');
     expect(lines).toHaveLength(3);
   });
 
@@ -190,8 +192,8 @@ describe('buildSamplesCsv', () => {
       }),
     ]);
     const lines = csv.trim().split('\r\n');
-    expect(lines[1]).toBe('0,60,16.67,10,20,512,4096,1024,true,42,43.5,2640,10251,44');
-    expect(lines[2]).toBe('16,60,16.67,10,20,512,4096,1024,true,50,,2700,10251,46');
+    expect(lines[1]).toBe('0,60,16.67,10,20,512,4096,1024,8192,true,42,43.5,2640,10251,44');
+    expect(lines[2]).toBe('16,60,16.67,10,20,512,4096,1024,8192,true,50,,2700,10251,46');
   });
 
   it('produces a header-only CSV for a run with no saved samples', () => {
@@ -208,6 +210,7 @@ describe('buildSummaryCsv', () => {
     expect(lines[0]).toContain('avg_fps');
     expect(lines[0]).toContain('hitch_count');
     expect(lines[0]).toContain('gpu_name');
+    expect(lines[0]).toContain('vram_budget_mb');
     // The NVIDIA GPU avg/peak stats are part of "every stat" too.
     expect(lines[0]).toContain('gpu_avg_util_percent');
     expect(lines[0]).toContain('gpu_peak_temp_c');

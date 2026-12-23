@@ -16,10 +16,19 @@ import {
   LOW_01PCT_TIP,
   CPU_TIP,
   VRAM_TIP,
+  VRAM_UNAVAILABLE_TIP,
   RAM_TIP,
   GPU_TIP,
   GPU_UNAVAILABLE_TIP,
 } from './meta';
+
+/** 90% of budget: the point a VRAM tile should start calling out "getting
+ *  close" rather than staying silent until it's already over. */
+const VRAM_WARN_FRACTION = 0.9;
+/** 98%: effectively at budget — the same severity split `HitchTimeline`'s
+ *  warn/bad thresholds use (a lower and a higher multiplier of a baseline),
+ *  applied here to usage-over-budget instead of frame-time-over-median. */
+const VRAM_BAD_FRACTION = 0.98;
 
 export function StatTiles({
   latest,
@@ -85,11 +94,26 @@ export function StatTiles({
       />
       <StatTile
         label="VRAM"
-        value={latest === null ? '—' : mbToGb(latest.vram_used_mb).toFixed(1)}
-        unit="GB"
+        value={
+          latest === null
+            ? '—'
+            : latest.vram_valid
+              ? `${mbToGb(latest.vram_used_mb).toFixed(1)} / ${mbToGb(latest.vram_budget_mb).toFixed(1)}`
+              : 'n/a'
+        }
+        unit={latest !== null && latest.vram_valid ? 'GB' : undefined}
         data={vramSeries}
         mode={sparkMode}
-        title={VRAM_TIP}
+        title={latest !== null && !latest.vram_valid ? VRAM_UNAVAILABLE_TIP : VRAM_TIP}
+        valueTone={
+          latest !== null && latest.vram_valid && latest.vram_budget_mb > 0
+            ? latest.vram_used_mb / latest.vram_budget_mb >= VRAM_BAD_FRACTION
+              ? 'bad'
+              : latest.vram_used_mb / latest.vram_budget_mb >= VRAM_WARN_FRACTION
+                ? 'warn'
+                : 'normal'
+            : 'normal'
+        }
       />
       <StatTile
         label="RAM"

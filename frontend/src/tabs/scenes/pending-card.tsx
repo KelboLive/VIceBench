@@ -21,7 +21,13 @@ import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
 import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { Disclosure } from '../../components/Disclosure';
-import { appendRequires, pendingSceneNeedsKerosene, requiresMentions, vehicleKeyHex } from './helpers';
+import {
+  appendRequires,
+  pendingSceneNeedsKerosene,
+  requiresMentions,
+  vehicleKeyHex,
+  wantedLevelStars,
+} from './helpers';
 import { WaypointPathDiagram } from './waypoint-path-diagram';
 import type { WaypointPoint } from './waypoint-path-diagram';
 import { CatalogBrowseIcon } from './icons';
@@ -198,6 +204,7 @@ export function PendingCard(props: {
   onCaptureAll: () => void;
   onCapturePosition: () => void;
   onCaptureWeapon: () => void;
+  onCaptureWantedLevel: () => void;
   onCaptureVehicle: () => void;
   onClearState: () => void;
   onSave: () => void;
@@ -688,6 +695,15 @@ export function PendingCard(props: {
         <button
           type="button"
           className="btn small ghost"
+          disabled={busy || !hasVicehook}
+          title={hasVicehook ? "Set the wanted level you want this scene to start with in-game, then click this." : undefined}
+          onClick={props.onCaptureWantedLevel}
+        >
+          Capture Wanted Level
+        </button>
+        <button
+          type="button"
+          className="btn small ghost"
           disabled={busy || !hasKerosene}
           title={
             hasKerosene
@@ -714,7 +730,7 @@ export function PendingCard(props: {
           next to the buttons and deep-links to the exact row to fill. */}
       {!hasVicehook && (
         <p className="meta-fine mt-8">
-          Capture Position and Capture Weapon need the ViceBenchNatives plugin dir —{' '}
+          Capture Position, Capture Weapon and Capture Wanted Level need the ViceBenchNatives plugin dir —{' '}
           <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
             set it in App settings
           </SettingsLink>
@@ -734,6 +750,8 @@ export function PendingCard(props: {
       {sceneState !== null && (
         <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
           {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
+          {sceneState.captured_wanted_level !== null &&
+            `  •  wanted ${wantedLevelStars(sceneState.captured_wanted_level)}`}
           {(sceneState.weapon_hash !== null || sceneState.weapon_name !== null) &&
             `  •  weapon ${
               sceneState.weapon_hash !== null

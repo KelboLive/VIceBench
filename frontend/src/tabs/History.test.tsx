@@ -90,6 +90,7 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
       avg_cpu_system_percent: 0,
       avg_vram_mb: 0,
       peak_vram_mb: 0,
+      vram_budget_mb: 8192,
       vram_available: true,
       avg_ram_process_mb: 0,
       peak_ram_process_mb: 0,
@@ -397,7 +398,7 @@ describe('History — per-pass measurement windows', () => {
   // rather than the empty-sample note.
   const oneSample = {
     t_ms: 0, fps: 60, frame_ms: 16.6, cpu_process_percent: 25, cpu_system_percent: 12,
-    ram_process_mb: 2048, ram_system_used_mb: 16384, vram_used_mb: 4096, vram_valid: true,
+    ram_process_mb: 2048, ram_system_used_mb: 16384, vram_used_mb: 4096, vram_budget_mb: 8192, vram_valid: true,
   };
 
   it('the detail panel shows the per-segment breakdown of a run', async () => {
@@ -410,7 +411,7 @@ describe('History — per-pass measurement windows', () => {
         sample_count: 10, duration_s: 30, avg_fps: 50 + i * 10, min_fps: 40, max_fps: 60,
         low_1pct_fps: 45, low_0_1pct_fps: 42, frame_ms_p50: 20, frame_ms_p95: 22, frame_ms_p99: 24,
         avg_cpu_process_percent: 25, peak_cpu_process_percent: 40, avg_cpu_system_percent: 12,
-        avg_vram_mb: 4096, peak_vram_mb: 6144, vram_available: true,
+        avg_vram_mb: 4096, peak_vram_mb: 6144, vram_budget_mb: 8192, vram_available: true,
         avg_ram_process_mb: 2048, peak_ram_process_mb: 3072,
         hitch_count: i, hitch_total_extra_ms: i * 5, worst_hitch_ms: 80,
       },
@@ -459,7 +460,7 @@ describe('History — per-pass measurement windows', () => {
 describe('History — collected metrics (probe side-channel)', () => {
   const oneSample = {
     t_ms: 0, fps: 60, frame_ms: 16.6, cpu_process_percent: 25, cpu_system_percent: 12,
-    ram_process_mb: 2048, ram_system_used_mb: 16384, vram_used_mb: 4096, vram_valid: true,
+    ram_process_mb: 2048, ram_system_used_mb: 16384, vram_used_mb: 4096, vram_budget_mb: 8192, vram_valid: true,
   };
 
   it('the detail panel shows a collected metric a probe wrote', async () => {
@@ -758,7 +759,7 @@ describe('History — detail panel raw-data export', () => {
     apiMock.getRunDetail.mockResolvedValue({
       record,
       samples: [
-        { t_ms: 0, fps: 60, frame_ms: 16.67, cpu_process_percent: 10, cpu_system_percent: 20, ram_process_mb: 500, ram_system_used_mb: 4000, vram_used_mb: 1000, vram_valid: true, gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null } },
+        { t_ms: 0, fps: 60, frame_ms: 16.67, cpu_process_percent: 10, cpu_system_percent: 20, ram_process_mb: 500, ram_system_used_mb: 4000, vram_used_mb: 1000, vram_budget_mb: 8192, vram_valid: true, gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null } },
       ],
       hitches: [],
       segments: [],
