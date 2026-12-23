@@ -13,7 +13,7 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Fourteen actions today:
+Seventeen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
@@ -30,6 +30,9 @@ Fourteen actions today:
 {"action": "freecam_set", "x": 123.4, "y": -987.6, "z": 12.0, "pitch": 0.0, "yaw": 90.0}
 {"action": "freecam_stop"}
 {"action": "show_toast", "text": "Waypoint 3 added"}
+{"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
+{"action": "drive_stop"}
+{"action": "get_drive"}
 ```
 
 `heading` is optional on teleport (radians). Weather `name` is one of
@@ -77,6 +80,19 @@ alt-tab to the app window to check. `text` is plain, pre-formatted status
 text from vicebench itself, never raw player input, and must not contain
 a literal `"` (this plugin's command parser does no escaping).
 
+`drive_to_coord` hands the player's *current* car to the game's own AI
+driver, which follows the roads there and stops. It fails clearly
+(`ok: false`) when the player isn't in the driver's seat of a road
+vehicle. The answer means "on its way": `get_drive` reports
+`active`, `remaining` (metres) and `status` (how it's going, or how the
+last drive ended). It ends on arrival, on `drive_stop`, when the player
+leaves the seat or dies, and as soon as the player touches a driving key,
+the left stick or a trigger. `z` is optional: the destination is moved to
+the nearest road node anyway. `speed` is metres a second (default 15),
+`driving_style` the game's own bitmask (default 786603, which stops at
+lights) and `stop_range` how close counts as there (default 15 m). The
+driving itself is in `auto_drive.h`.
+
 Vehicle spawning isn't here — a bare ViceHook plugin has no way to turn
 a vehicle name (or an already-spawned vehicle's model) into a model key
 spawning needs. That lives in the separate `kerosene-addon/`, which can
@@ -101,7 +117,9 @@ comment next to each call in `vice_bench_natives.cpp`):
 `GET_HASH_KEY`, `VI_RAISE_PLAYER_WANTED_LEVEL`, `GET_PLAYER_WANTED_LEVEL`
 are **inferred-medium**;
 `GET_ENTITY_HEADING`, `SET_ENTITY_CAN_BE_DAMAGED`, `GET_CURRENT_PED_WEAPON`,
-`SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA_WITH_PARAMS`
+`SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA_WITH_PARAMS`,
+`IS_PED_IN_ANY_VEHICLE`, `GET_VEHICLE_PED_IS_USING`,
+`TASK_VEHICLE_DRIVE_TO_COORD`
 are **corroborated**; `_SET_ENTITY_COORDS_AND_HEADING` and
 `_SET_WEATHER_TYPE_FROZEN` are **guide** (an unchecked third-party name).
 The extra bool/float parameters on `SET_ENTITY_COORDS`, the extra untyped
@@ -110,6 +128,11 @@ int, `SET_CAM_COORD`'s trailing bool, `SET_CAM_ROT`'s trailing bool and
 rotation-order int, and `SET_ENTITY_COLLISION`'s second and third bool,
 aren't confirmed either — those are untested guesses, not verified
 behavior, even where the native itself is.
+
+`drive_to_coord` passes `TASK_VEHICLE_DRIVE_TO_COORD` and the natives
+around it the same arguments as Kerosene's Auto Drive (MIT), whose car
+driving its author checked in game. This plugin's copy of it has not been
+run in game yet.
 
 There is no `SET_PLAYER_CONTROL` (or equivalent) in this SDK — freecam
 relies on freezing, hiding and decollision alone to keep the player ped

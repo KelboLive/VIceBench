@@ -1,8 +1,9 @@
 // ViceBench Natives: a minimal standalone ViceHook plugin (NOT a Kerosene
 // addon -- it works with or without Kerosene installed) that drives the game's
 // own script natives directly: teleport, weather, wanted level, god mode,
-// re-equipping a previously captured weapon, a scripted freecam, and
-// short-lived in-game status toasts. This is
+// re-equipping a previously captured weapon, a scripted freecam,
+// short-lived in-game status toasts, and handing the player's current
+// vehicle off to the game's own AI driver. This is
 // the "no memory offsets needed" path: ViceHook calls the game's own native
 // function table by 64-bit hash id, the same mechanism Script Hook V uses
 // for GTA V, and the same one Kerosene itself and every other ViceHook
@@ -26,6 +27,7 @@
 // first), then copy ViceBenchNatives.asi into the game's mods folder.
 #include "main.h"
 #include "natives.h"
+#include "auto_drive.h"
 
 #include <algorithm>
 #include <cctype>
@@ -351,6 +353,17 @@ void writePositionResult(const std::string& path, float x, float y, float z, flo
     rename(tmp.c_str(), path.c_str());
 }
 
+void writeDriveResult(const std::string& path, bool active, float remaining, const std::string& status) {
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "{\"ok\":true,\"active\":%s,\"remaining\":%.1f,\"status\":\"%s\"}\n", active ? "true" : "false", remaining,
+            jsonEscape(status).c_str());
+    fclose(f);
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+
 void runCommand(const std::string& json, const std::string& resultPath) {
     std::string action;
     if (!readField(json, "action", action)) {
@@ -369,7 +382,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // through the command protocol (the F10 failsafe still would, since it
     // doesn't gate on the ped at all).
     const bool pedFree =
-        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast");
+        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast" ||
+         action == "drive_stop" || action == "get_drive");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
     if (!pedFree && !player.valid()) {
         writeResult(resultPath, false, "no player ped yet");
@@ -500,6 +514,32 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         // to the player's inventory and have it ready to use.
         const bool ok = giveWeapon(player, static_cast<uint32_t>(strtoull(hashStr.c_str(), nullptr, 10)));
         writeResult(resultPath, ok, ok ? "weapon given" : "giveWeapon failed");
+    } else if (action == "drive_to_coord") {
+        // The game's own driver AI takes the player's current car to a
+        // point, by road. auto_drive.h has the task itself and what it does
+        // on the way; it keeps running after this returns, so the answer
+        // means "on its way", not "arrived" (get_drive has the progress).
+        std::string xs, ys, zs, speedStr, styleStr, rangeStr;
+        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+            writeResult(resultPath, false, "drive_to_coord needs x, y");
+            return;
+        }
+        Vector3 dest{};
+        dest.x = static_cast<float>(atof(xs.c_str()));
+        dest.y = static_cast<float>(atof(ys.c_str()));
+        dest.z = readField(json, "z", zs) ? static_cast<float>(atof(zs.c_str())) : 0.0f;
+        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : autodrive::kDefaultSpeed;
+        const int style = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : autodrive::kStyleCalm;
+        const float range = readField(json, "stop_range", rangeStr) ? static_cast<float>(atof(rangeStr.c_str())) : autodrive::kDefaultStopRange;
+        std::string why;
+        const bool ok = autodrive::start(player, dest, speed, style, range, why);
+        writeResult(resultPath, ok, ok ? "driving there" : why);
+    } else if (action == "drive_stop") {
+        const bool was = autodrive::active();
+        autodrive::end("stopped");
+        writeResult(resultPath, true, was ? "stopped driving" : "wasn't driving");
+    } else if (action == "get_drive") {
+        writeDriveResult(resultPath, autodrive::active(), autodrive::remaining(), autodrive::g.last);
     } else if (action == "freecam_start") {
         if (g_freecamActive) {
             writeResult(resultPath, false, "freecam already active -- freecam_stop first");
@@ -650,6 +690,7 @@ void uiMain() {
         drawOverlay();
         drawToasts();   // every frame too -- a toast drawn only on the 4 Hz command-check cadence would flicker
         tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
+        autodrive::tick(g_freecamActive);
         if (++framesSinceCheck >= kCommandCheckFrames) {
             framesSinceCheck = 0;
             std::string json;
@@ -682,6 +723,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (reserved == nullptr && g_freecamActive) {
             stopFreecam(PLAYER::PLAYER_PED_ID());
         }
+        // The game's drive task outlives this plugin: hand the wheel back.
+        if (reserved == nullptr) autodrive::end("plugin unloaded");
         scriptUnregister(module);
     }
     return TRUE;
