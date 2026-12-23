@@ -22,7 +22,7 @@ export const VRAM_TIP =
 export const VRAM_UNAVAILABLE_TIP =
   'VRAM monitoring is down — the DXGI adapter failed to open, or the last poll failed.';
 export const RAM_TIP =
-  'System RAM is the total memory in use across the whole machine — browser, game, everything — not just ViceBench or the benchmarked process.';
+  'System RAM is the total memory in use across the whole machine — browser, game, everything — not just VIceBench or the benchmarked process.';
 export const GPU_TIP =
   'NVIDIA-only GPU telemetry read through NVML — utilization, power draw, core/memory clock and temperature. Shows "n/a" without an NVIDIA GPU or driver, or if a reading failed.';
 /** Shown instead of GPU_TIP once a snapshot has actually come back "n/a" —

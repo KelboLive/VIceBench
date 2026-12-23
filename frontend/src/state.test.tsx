@@ -501,11 +501,11 @@ describe('StoreProvider error-log toast', () => {
 });
 
 describe('StoreProvider navigation', () => {
-  it('defaults to the dashboard tab and bars mode, then updates on demand', async () => {
+  it('defaults to the dashboard tab and flow mode, then updates on demand', async () => {
     renderProvider();
     await flushBootstrap();
     expect(screen.getByTestId('tab')).toHaveTextContent('dashboard');
-    expect(screen.getByTestId('mode')).toHaveTextContent('bars');
+    expect(screen.getByTestId('mode')).toHaveTextContent('flow');
     fireEvent.click(screen.getByText('go-history'));
     expect(screen.getByTestId('tab')).toHaveTextContent('history');
     fireEvent.click(screen.getByText('go-flow'));

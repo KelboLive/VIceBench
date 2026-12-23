@@ -136,12 +136,11 @@ describe('Sparkline', () => {
     expect(document.querySelector('linearGradient')).toBeNull();
   });
 
-  it('flow mode draws the area, the traveling dash and the pulsing head', () => {
+  it('flow mode draws the area, the line and the pulsing head', () => {
     render(<Sparkline data={DATA} mode="flow" />);
-    expect(document.querySelector('.sp-travel')).not.toBeNull();
+    // Area path + the line itself.
+    expect(document.querySelectorAll('path')).toHaveLength(2);
     expect(document.querySelector('.sp-head')).not.toBeNull();
-    // Area path + two polyline paths (faint base + traveling dash).
-    expect(document.querySelectorAll('path')).toHaveLength(3);
     expect(document.querySelector('linearGradient')).not.toBeNull();
   });
 

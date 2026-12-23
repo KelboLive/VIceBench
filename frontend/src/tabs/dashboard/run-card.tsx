@@ -171,7 +171,7 @@ export function RunCard({
         </label>
         <span className="spacer" />
         {runStatus !== null && (
-          <span className="mono muted">
+          <span className="muted">
             {fmtMmSs(runStatus.elapsed_s)} / {fmtMmSs(runStatus.target_s)}
           </span>
         )}
@@ -292,7 +292,7 @@ export function RunCard({
         <div className="banner warn mt-12">
           <div style={{ flex: 1, minWidth: 0 }}>
             {creatorRelaunch === 'WaitGameClose'
-              ? `Close ${runnerValue} — ViceBench will relaunch ${relaunchLayerName} for "${sceneName ?? 'the scene'}" as soon as it exits.`
+              ? `Close ${runnerValue} — VIceBench will relaunch ${relaunchLayerName} for "${sceneName ?? 'the scene'}" as soon as it exits.`
               : creatorRelaunchColdLaunch
                 ? `Launching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts a little after the game is detected, giving it time to finish loading.`
                 : `Relaunching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}

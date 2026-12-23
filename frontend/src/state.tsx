@@ -237,7 +237,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [hitches, setHitches] = useState<Hitch[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [tab, setTab] = useState<TabId>('dashboard');
-  const [sparkMode, setSparkMode] = useState<SparkMode>('bars');
+  const [sparkMode, setSparkMode] = useState<SparkMode>('flow');
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   /** Bumped by retryBootstrap so the bootstrap effect re-runs on demand. */
   const [bootstrapNonce, setBootstrapNonce] = useState(0);

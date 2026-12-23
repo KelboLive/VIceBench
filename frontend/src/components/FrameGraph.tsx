@@ -35,8 +35,13 @@ const MAX_POINTS = 1000;
 /** Round-ms gridline values between the snapped y-range bounds. */
 function gridValues(lo: number, hi: number, step: number): number[] {
   const out: number[] = [];
-  for (let v = lo + step; v < hi; v += step) out.push(v);
+  for (let v = (Math.floor(lo / step) + 1) * step; v < hi; v += step) out.push(v);
   return out;
+}
+
+/** Gridline spacing that keeps the axis to about six labels at any range. */
+function gridStep(range: number): number {
+  return [2, 5, 10, 20, 50, 100, 200, 500].find(s => range / s <= 6) ?? 1000;
 }
 
 /** Rounded-top bar path (mockup `barPath`), in viewBox units. */
@@ -75,7 +80,7 @@ const SeriesLayer = memo(function SeriesLayer(props: {
   const sy = (H - 2 * PAD) / (hi - lo || 1);
   const yOf = (v: number) => H - PAD - (v - lo) * sy;
   const xOf = (idx: number) => PAD_L + idx * slot + slot / 2;
-  const step = hi - lo > 12 ? 4 : 2;
+  const step = gridStep(hi - lo);
   const gridV = gridValues(lo, hi, step);
 
   // The frame-time series in the chosen style.
@@ -213,7 +218,7 @@ export const FrameGraph = memo(function FrameGraph(props: {
   const sy = (H - 2 * PAD) / (hi - lo || 1);
   const yOf = (v: number) => H - PAD - (v - lo) * sy;
   const xOf = (idx: number) => PAD_L + idx * slot + slot / 2;
-  const step = hi - lo > 12 ? 4 : 2;
+  const step = gridStep(hi - lo);
 
   // Y tick labels (HTML overlay, positioned by %) — the SVG gridlines render
   // inside the memoized SeriesLayer from the same snapped bounds.

@@ -403,7 +403,7 @@ export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): Re
         </button>
       </div>
       <p className="desc" style={{ marginTop: 6 }}>
-        Every error and warning ViceBench hits is logged to a file next to the tool
+        Every error and warning VIceBench hits is logged to a file next to the tool
         (<span className="mono">vicebench-error-log.txt</span>), so nothing vanishes with its
         toast. Export a copy to share when something goes wrong — the log survives restarts, so
         a crash before a relaunch is still in there.
@@ -434,7 +434,7 @@ export function ThirdPartyCreditsCard(): ReactElement {
         <span className="mono">GTADB / Map GTA</span>, via the community{' '}
         <span className="mono">navanem/gta6-leonida-atlas</span> project — CC BY 4.0, credited to{' '}
         <span className="mono">gtadb.org and contributors</span>. Every imported location starts at
-        ViceBench&rsquo;s own <strong>Approximate</strong> status regardless of the source&rsquo;s own
+        VIceBench&rsquo;s own <strong>Approximate</strong> status regardless of the source&rsquo;s own
         labels; a location only becomes <strong>Confirmed</strong> once a real checkpointed run lands
         there and is manually confirmed (see the picker&rsquo;s own status badges). See{' '}
         <span className="mono">THIRD_PARTY_LICENSES.md</span> in the repo for the full attribution text
