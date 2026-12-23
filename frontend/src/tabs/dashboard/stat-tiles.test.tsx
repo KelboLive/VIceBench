@@ -73,3 +73,23 @@ describe('StatTiles GPU tile — telemetry available', () => {
     expect(tile.querySelector('.value')!.textContent).toBe('43%');
   });
 });
+
+describe('StatTiles — bottleneck badge', () => {
+  it('defaults to the dimmed "—" placeholder when no verdict is passed', () => {
+    render(<StatTiles {...baseProps} latest={snapshot()} />);
+    const tile = screen.getByText('GPU').closest('.tile')!;
+    expect(tile.querySelector('.pill')!.textContent).toBe('—');
+  });
+
+  it('renders the GPU-bound badge next to the GPU tile', () => {
+    render(<StatTiles {...baseProps} latest={snapshot()} bottleneckVerdict="GpuBound" />);
+    const tile = screen.getByText('GPU').closest('.tile')!;
+    expect(tile.querySelector('.pill')!.textContent).toBe('GPU-bound');
+  });
+
+  it('renders the CPU-bound badge next to the GPU tile', () => {
+    render(<StatTiles {...baseProps} latest={snapshot()} bottleneckVerdict="CpuBound" />);
+    const tile = screen.getByText('GPU').closest('.tile')!;
+    expect(tile.querySelector('.pill')!.textContent).toBe('CPU-bound');
+  });
+});

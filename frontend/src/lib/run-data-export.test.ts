@@ -126,6 +126,12 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
         avg_temp_c: null,
         peak_temp_c: null,
       },
+      // Neutral: no NVIDIA GPU data, so no bottleneck verdict either.
+      bottleneck: {
+        gpu_bound_percent: null,
+        cpu_bound_percent: null,
+        balanced_percent: null,
+      },
     },
     ...overrides,
   };
@@ -233,6 +239,23 @@ describe('buildSummaryCsv', () => {
     );
     const lines = csv.trim().split('\r\n');
     expect(lines[1]).toContain('38.5,99,41.2,55.75,2580.5,2700,10251,10251,43.5,51');
+  });
+
+  it('writes the bottleneck breakdown into its own columns, unavailable as empty cells', () => {
+    const neutral = buildSummaryCsv(runRecord());
+    expect(neutral.split('\r\n')[0]).toContain('bottleneck_gpu_bound_percent');
+    // Neutral fixture has no GPU data, so the bottleneck cells are empty.
+    expect(neutral.trim().split('\r\n')[1].endsWith(',,,')).toBe(true);
+
+    const withVerdict = buildSummaryCsv(
+      runRecord({
+        stats: {
+          ...runRecord().stats,
+          bottleneck: { gpu_bound_percent: 72, cpu_bound_percent: 4, balanced_percent: 24 },
+        },
+      }),
+    );
+    expect(withVerdict.trim().split('\r\n')[1].endsWith('72,4,24')).toBe(true);
   });
 
   it('quotes a scene name containing a comma and an embedded quote', () => {

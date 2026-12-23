@@ -139,6 +139,26 @@ export function DetailPanel({
         </div>
       )}
 
+      {detailRecord !== null &&
+        (detailRecord.stats.bottleneck.gpu_bound_percent !== null ||
+          detailRecord.stats.bottleneck.cpu_bound_percent !== null ||
+          detailRecord.stats.bottleneck.balanced_percent !== null) && (
+          <div className="meta-fine mb-8">
+            GPU-bound{' '}
+            <span className="mono">
+              {(detailRecord.stats.bottleneck.gpu_bound_percent ?? 0).toFixed(0)}%
+            </span>{' '}
+            of this run · CPU-bound{' '}
+            <span className="mono">
+              {(detailRecord.stats.bottleneck.cpu_bound_percent ?? 0).toFixed(0)}%
+            </span>{' '}
+            · balanced{' '}
+            <span className="mono">
+              {(detailRecord.stats.bottleneck.balanced_percent ?? 0).toFixed(0)}%
+            </span>
+          </div>
+        )}
+
       {detailRecord !== null && detailRecord.background_stats !== null && (
         <div className="meta-fine mb-8">
           Background load — avg CPU{' '}
