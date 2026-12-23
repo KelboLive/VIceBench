@@ -396,6 +396,7 @@ export interface LayerFreshnessRow {
 
 export interface LocationCatalogEntry {
   region: string | null;
+  raw_address: string | null;
   category: string;
   name: string;
   x: number | null;

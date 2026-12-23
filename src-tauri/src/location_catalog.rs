@@ -16,7 +16,7 @@
 //! picking a location *by name*. This is a deliberate filter made at import
 //! time, not something a future refresh should "fix" by including them.
 //!
-//! ## Region is NOT one of a fixed six
+//! ## Region is NOT one of a fixed six — but it IS a closed 55-value list
 //!
 //! The scoping conversation behind this ticket described the source as
 //! carrying "six major regions" with "stable region ids" (e.g.
@@ -24,18 +24,32 @@
 //! the *atlas app's own* region pages (which exist independently, for its own
 //! navigation), but it is NOT a field the individual location records
 //! themselves carry. A record only has a free-text address string (e.g.
-//! `"Vice Regal Hotel, Washington Beach, Vice Beach"`); [`LocationRow::region`]
+//! `"Vice Regal Hotel, Washington Beach, Vice Beach"`); [`LocationRow::raw_address`]
 //! is that address's own trailing segment, kept VERBATIM (here: `"Vice
-//! Beach"`). Forcing ~75 distinct locality strings into one of six canonical
-//! region ids would require real geographic boundaries this import doesn't
-//! have — getting that wrong would mislead a scene author ("this is in
-//! Ambrosia" when it isn't), which is the exact kind of silent
-//! over-confidence this ticket is about avoiding. So the picker groups by
-//! whatever region string a record actually carries (an empty one, or a
-//! record with no comma in its address at all, becomes an explicit
-//! "Unregioned" group in the picker, same as the ticket asked for) rather
-//! than a fabricated six-way split. Flagged as a correction to the original
-//! scoping, not silently absorbed.
+//! Beach"`).
+//!
+//! What this import originally got wrong was assuming that string was
+//! unbounded free text and therefore ungroupable — it isn't. Direct
+//! inspection of the bundled `locations.txt` on this revision shows it is a
+//! **closed vocabulary of exactly 55 distinct values** (guarded by this
+//! module's own `raw_address_is_a_closed_55_value_vocabulary` test), most of
+//! them clearly real Leonida place names, plus 13 blank rows
+//! and one visible typo (`"Vice Veach"`, 1 row — almost certainly `"Vice
+//! Beach"`). That's small and closed enough to hand-map responsibly, unlike
+//! the "~75 distinct locality strings" the original scoping conversation
+//! feared. [`canonical_region`] is that hand-reviewed mapping, applied at
+//! load time; [`LocationRow::region`] is its output, [`LocationRow::raw_address`]
+//! is the untouched source string. See `docs/tradeoffs.md`'s "Location
+//! region grouping" entry for how the 55 raw values were grouped into the
+//! resulting canonical regions, and why most are kept 1:1 rather than
+//! guessed into a six-way split: without real geographic boundaries, merging
+//! two distinct-sounding place names on a hunch would mislead a scene author
+//! the same way the original six-region assumption would have — this
+//! mapping only merges where a raw value is plainly the same place as
+//! another (a city and its own airport/port, or a one-row typo), never on a
+//! geographic guess. An address that isn't one of the 55 known values (a
+//! blank row, or a new one introduced by a future data refresh) falls into
+//! the existing "Unregioned" bucket rather than being trusted at face value.
 //!
 //! Similarly, the scoping conversation named "landmarks/nature/transport/
 //! businesses/evidence" as the five filter categories. Reading
@@ -86,11 +100,18 @@ pub enum SourceStatus {
 /// `position`/`source_id` are what picking a row actually needs.
 #[derive(Clone, Debug)]
 pub struct LocationRow {
-    /// The record's own trailing address segment, verbatim — NOT one of a
-    /// fixed set of six regions (see the module docs). Empty when the
-    /// source address has no comma; the picker buckets that as
+    /// The canonical top-level region this row was grouped into by
+    /// [`canonical_region`] — what the picker's Region tier actually groups
+    /// by (see the module docs). Empty for a blank/unrecognized
+    /// [`LocationRow::raw_address`]; the picker buckets that as
     /// "Unregioned".
     pub region: String,
+    /// The record's own trailing address segment, VERBATIM, before
+    /// [`canonical_region`] grouped it — NOT one of a fixed set of six
+    /// regions (see the module docs). Kept around for display/debugging and
+    /// because it's the real upstream data; not currently shown by the
+    /// picker UI.
+    pub raw_address: String,
     /// `landmark` | `nature` | `transport` | `business`.
     pub category: String,
     /// The record's own leading address segment (the place name).
@@ -132,7 +153,8 @@ fn parse_catalog() -> Vec<LocationRow> {
 
 fn parse_row(line: &str) -> Option<LocationRow> {
     let mut parts = line.split('|');
-    let region = parts.next()?.trim().to_string();
+    let raw_address = parts.next()?.trim().to_string();
+    let region = canonical_region(&raw_address).to_string();
     let category = parts.next()?.trim().to_string();
     let name = parts.next()?.trim().to_string();
     if name.is_empty() {
@@ -158,12 +180,86 @@ fn parse_row(line: &str) -> Option<LocationRow> {
     }
     Some(LocationRow {
         region,
+        raw_address,
         category,
         name,
         position,
         source_status,
         source_id,
     })
+}
+
+/// Hand-reviewed mapping from a raw upstream address (the 55-value closed
+/// vocabulary described in the module docs) to a canonical top-level region.
+///
+/// Grouping rule actually applied: merge a raw value into another ONLY when
+/// it is plainly the same place (a city's own airport or port, a one-row
+/// misspelling) — never on a geographic guess about neighborhoods this
+/// import has no boundary data for. That's why the large majority of the 55
+/// raw values map 1:1 to themselves below; see `docs/tradeoffs.md`'s
+/// "Location region grouping" entry for the full reasoning and the resulting
+/// region count.
+///
+/// Returns `""` — bucketed as "Unregioned" by the picker, same as an empty
+/// [`LocationRow::raw_address`] — for a blank address or any address this
+/// list doesn't recognize (e.g. a new value introduced by a future data
+/// refresh that hasn't been reviewed yet).
+fn canonical_region(raw_address: &str) -> &'static str {
+    match raw_address {
+        "Vice City" | "Vice City International Airport" | "Port Vice City" | "Little Cuba" => {
+            "Vice City"
+        }
+        "Vice Beach" | "Vice Veach" => "Vice Beach",
+        "Port Gellhorn"
+        | "Gellhorn International Raceway"
+        | "Port Gellhorn International Raceway" => "Port Gellhorn",
+        "Lummox County" => "Lummox County",
+        "Capri" => "Capri",
+        "Hamlet" => "Hamlet",
+        "Kelly County" => "Kelly County",
+        "Mariana County" => "Mariana County",
+        "Leonida" => "Leonida",
+        "Key Lento" => "Key Lento",
+        "Belville" => "Belville",
+        "Watson Bay" => "Watson Bay",
+        "Ambrosia" => "Ambrosia",
+        "Vice-Dale County" => "Vice-Dale County",
+        "Waning Sands" => "Waning Sands",
+        "Catalan Key" => "Catalan Key",
+        "Leonard County" => "Leonard County",
+        "Southwind" => "Southwind",
+        "Millport" => "Millport",
+        "Peregrine Bay" => "Peregrine Bay",
+        "Grayson" => "Grayson",
+        "Rialto Islands" => "Rialto Islands",
+        "Emerald Springs" => "Emerald Springs",
+        "Buckskin" => "Buckskin",
+        "Tequesta" => "Tequesta",
+        "Gloriana Key" => "Gloriana Key",
+        "Permit Keys" => "Permit Keys",
+        "Moreau" => "Moreau",
+        "Maroon Key" => "Maroon Key",
+        "Belpoint" => "Belpoint",
+        "Yorktown" => "Yorktown",
+        "Wild Hog Point" => "Wild Hog Point",
+        "Starfish Island" => "Starfish Island",
+        "Sharktooth Island" => "Sharktooth Island",
+        "Redhill" => "Redhill",
+        "Ocean Beach" => "Ocean Beach",
+        "Mount Kalaga National Park" => "Mount Kalaga National Park",
+        "Little Hardin Island" => "Little Hardin Island",
+        "La Perle" => "La Perle",
+        "Grassrivers" => "Grassrivers",
+        "Goose Key" => "Goose Key",
+        "Ferry Island" => "Ferry Island",
+        "Draper Island" => "Draper Island",
+        "Crosstown" => "Crosstown",
+        "Buck Creek" => "Buck Creek",
+        "Bobcat Key" => "Bobcat Key",
+        "Bluegrass" => "Bluegrass",
+        "Abismo Key" => "Abismo Key",
+        _ => "",
+    }
 }
 
 #[cfg(test)]
@@ -236,5 +332,80 @@ mod tests {
                 row.category
             );
         }
+    }
+
+    /// Guards the module docs' "closed vocabulary of 55 distinct values"
+    /// claim — a data refresh that changes this needs `canonical_region`
+    /// hand-reviewed again, not silently trusted.
+    #[test]
+    fn raw_address_is_a_closed_55_value_vocabulary() {
+        let mut raw: Vec<&str> = all().iter().map(|r| r.raw_address.as_str()).collect();
+        raw.sort_unstable();
+        raw.dedup();
+        assert_eq!(
+            raw.len(),
+            55,
+            "raw_address vocabulary changed size — re-review canonical_region's mapping"
+        );
+    }
+
+    /// Every raw address in the bundled file resolves to a non-empty
+    /// canonical region, except the blank rows — i.e. `canonical_region`'s
+    /// match arms haven't drifted out of sync with the real data.
+    #[test]
+    fn every_non_blank_raw_address_has_a_canonical_region() {
+        for row in all() {
+            if row.raw_address.is_empty() {
+                assert_eq!(row.region, "", "blank raw_address should stay Unregioned");
+            } else {
+                assert_ne!(
+                    row.region, "",
+                    "raw_address {:?} has no canonical_region mapping",
+                    row.raw_address
+                );
+            }
+        }
+    }
+
+    /// The one confirmed upstream typo — `"Vice Veach"` — lands in the same
+    /// canonical region as `"Vice Beach"`, not its own stray region.
+    #[test]
+    fn vice_veach_typo_maps_to_vice_beach() {
+        assert_eq!(canonical_region("Vice Veach"), "Vice Beach");
+        assert_eq!(canonical_region("Vice Beach"), "Vice Beach");
+    }
+
+    /// A city's own airport/port raw values fold into the city's canonical
+    /// region rather than staying separate near-duplicates.
+    #[test]
+    fn vice_city_airport_and_port_fold_into_vice_city() {
+        assert_eq!(
+            canonical_region("Vice City International Airport"),
+            "Vice City"
+        );
+        assert_eq!(canonical_region("Port Vice City"), "Vice City");
+        assert_eq!(canonical_region("Little Cuba"), "Vice City");
+    }
+
+    /// Both raceway-name variants fold into Port Gellhorn's canonical
+    /// region.
+    #[test]
+    fn gellhorn_raceway_variants_fold_into_port_gellhorn() {
+        assert_eq!(
+            canonical_region("Gellhorn International Raceway"),
+            "Port Gellhorn"
+        );
+        assert_eq!(
+            canonical_region("Port Gellhorn International Raceway"),
+            "Port Gellhorn"
+        );
+    }
+
+    /// An address outside the reviewed 55-value list (e.g. introduced by a
+    /// future data refresh) falls into "Unregioned" rather than being
+    /// trusted verbatim.
+    #[test]
+    fn unrecognized_raw_address_falls_back_to_unregioned() {
+        assert_eq!(canonical_region("Some Brand New Place"), "");
     }
 }

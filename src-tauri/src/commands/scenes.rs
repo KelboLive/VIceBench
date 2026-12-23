@@ -2035,6 +2035,7 @@ pub fn list_location_catalog(
         .iter()
         .map(|r| LocationCatalogEntry {
             region: (!r.region.is_empty()).then(|| r.region.clone()),
+            raw_address: (!r.raw_address.is_empty()).then(|| r.raw_address.clone()),
             category: r.category.clone(),
             name: r.name.clone(),
             x: r.position.map(|(x, _)| x),

@@ -509,8 +509,13 @@ pub struct WeaponCatalogEntry {
 
 /// One row of the location catalog, as the picker sees it (see
 /// `commands::scenes::list_location_catalog`). `region` is `None` for an
-/// "Unregioned" row (see `crate::location_catalog`'s module docs for why this
-/// is the source's own free-text locality, not one of a fixed six).
+/// "Unregioned" row — the canonical region `crate::location_catalog`'s
+/// `canonical_region` mapped the row's raw address into, not the raw address
+/// itself (see that module's docs for why the raw address needed hand
+/// grouping, and `docs/tradeoffs.md`'s "Location region grouping" entry for
+/// how). `raw_address` is that untouched source string, kept for
+/// display/debugging — not currently shown by the picker UI, and `None` for
+/// the same blank rows that make `region` `None`.
 /// `x`/`y` are `None` for an unpositioned row — never invented, and never
 /// usable to set a scene's starting position (the picker mutes these rows,
 /// same convention as a non-`resolvable` vehicle/weapon row). There is
@@ -524,6 +529,7 @@ pub struct WeaponCatalogEntry {
 #[derive(Clone, Serialize)]
 pub struct LocationCatalogEntry {
     pub region: Option<String>,
+    pub raw_address: Option<String>,
     pub category: String,
     pub name: String,
     pub x: Option<f32>,

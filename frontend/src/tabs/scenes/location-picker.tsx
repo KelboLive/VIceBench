@@ -282,7 +282,7 @@ export function LocationPickerModal(props: {
                           </Tooltip>
                         )}
                       </div>
-                      <div className="meta">
+                      <div className="meta" title={row.raw_address ?? undefined}>
                         {row.region ?? UNREGIONED} · {categoryLabel(row.category)}
                       </div>
                       {!pickable && (
