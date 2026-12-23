@@ -5,6 +5,80 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.14.0] - 2026-12-22
+
+The measure-and-share release. The app now watches the GPU itself — utilization, power draw,
+clocks, and temperature ride along with every sample on NVIDIA cards — and every run's raw
+numbers leave the app as CSV or JSON for a spreadsheet or script. Scenes you record export as
+shareable files, a run queue sweeps an ordered list of scenes unattended, and the A/B verdict
+grows statistical teeth: a Welch's t-test p-value and 95% confidence interval on every delta.
+History gains a filter bar, a virtualized list, an overlay graph that plots several runs'
+frame-time curves together, and a shareable branded report for hand-picked comparisons.
+
+### Added
+
+- **NVIDIA GPU telemetry** — utilization %, power draw (W), core/memory clock speeds (MHz), and
+  temperature (°C) are captured alongside VRAM on every sample, via NVML (shipped with every
+  NVIDIA driver — no extra download). Dashboard tiles and a HUD Gpu tile show them live; each
+  field degrades independently to "—" when unavailable, so a card that doesn't expose power draw
+  still reports the rest, and no plausible-looking zero is ever saved. The wire shape is
+  vendor-agnostic, so AMD/Intel backends can fill the same slots later.
+- **Raw CSV/JSON export per run** — the History detail panel grows Export CSV and Export JSON:
+  CSV writes a samples file (one row per sample) and a summary file (run identity, hardware,
+  every stat); JSON writes the complete run detail (record, samples, hitches, segments, probes).
+  Fields are RFC 4180-quoted, and GPU stats ride through every CSV export.
+- **Run queue** — queue an ordered list of (scene, repetitions) pairs and they run back-to-back
+  unattended, auto-advancing after each save until the queue empties or you cancel. The
+  Dashboard's QueueBuilder picks scenes, orders them, and sets per-scene counts; the suite strip
+  shows position and elapsed. Cancelling discards the in-progress run instead of saving it.
+- **Scene export** — the mirror of scene import: an Export button beside each saved scene writes
+  its full Macro (timed events, scouted waypoints, camera waypoints, metadata) to exactly the
+  format import reads, so a recorded scene can be shared as a file. Round-trip tested: export →
+  import into a fresh folder yields an equivalent scene, matching content hash.
+- **A/B verdict significance** — every arm's avg-FPS delta now carries a Welch's t-test
+  (unequal-variance) two-tailed p-value and a 95% confidence interval, computed from the arms'
+  raw samples and mirrored bit-for-bit in Rust and TypeScript. The verdict card shows the CI as
+  a shaded band on each delta bar plus a fine-print range; the existing noise-band pass/fail and
+  the ≥3-reps floor are untouched.
+- **Keyboard shortcuts reference panel** — a "Keyboard shortcuts" button at the bottom of the nav
+  rail opens one panel listing all seven global hotkeys, grouped into Scene recording, Freecam
+  camera path, and HUD overlay. Bindings are read live from app state, so a remap in App settings
+  shows up immediately; an unset hotkey reads "Not set" rather than vanishing.
+- **Frame-time overlay graph** — History's Compare view grows a Table/Overlay toggle: checking
+  runs and switching to Overlay plots their frame-time curves together (up to 4, distinct colors,
+  legend by scene and date) on a shared elapsed-time axis, so equal-length runs line up
+  tick-for-tick and a run that ended early just stops — itself useful signal.
+- **Shareable multi-run comparison report** — "Share this comparison" beside the Compare table
+  exports a branded PNG/standalone HTML report for the checked runs: scene, runner, build, avg
+  FPS, 1%/0.1% low, hitches, duration, and date side by side, plus an avg-FPS bar list scaled to
+  the set. Handles any number of runs.
+- **History filter bar + virtualized list** — free-text search (scene or runner), a scene
+  dropdown, and date-range presets (All time / Last 7 days / Last 30 days) filter the runs list
+  client-side; the list is virtualized so render cost stays flat as history grows into the
+  thousands. Stats keep reading the full history — the strip shows "N of M" while a filter is
+  active, and Compare selections survive filtering and scrolling.
+- **One-click PresentMon install** — the Companion plugins card grows a PresentMon row: download
+  the pinned PresentMon v2.6.0 console build, verify it against a SHA-256 pin before writing
+  anything, install it portable beside the app, and fill in the exe path automatically — no more
+  hand-installing the most fragile startup dependency.
+
+### Changed
+
+- The command surface grew from 90 to 95; the generated API, demo IPC mirrors, and wire/demo-parity
+  tests were regenerated for every new command and field.
+- CI: the frontend coverage gate now enforces a real threshold floor, and the informational Rust
+  coverage moved to a scheduled nightly run; main-push builds dropped from ~19 minutes to ~9
+  (prebuilt tauri-cli, one vitest run instead of two).
+- Docs and screenshots refreshed for the redesigned History/Compare UI.
+
+### Fixed
+
+- `samples.csv` serialization of the nested GPU telemetry field (fixtures and wire vectors
+  updated to match).
+- The `driver_version` doc comment claimed manual entry — driver version was already auto-detected
+  via WMI against the picked GPU; the comment now says so.
+- Capture scripts fixed against the Vite dev server.
+
 ## [0.13.0] - 2026-12-22
 
 The freecam-authoring and redesign release. The free camera grows a full waypoint editor —
