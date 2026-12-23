@@ -6,8 +6,8 @@ any additional layer described in `layers.json`. It never touches the engine or
 the title — it attaches to an already-running game process from the outside, the
 same way a screen-recorder or overlay would, drives a scripted input macro so
 every run repeats the same drive/walk, and records CPU, GPU VRAM, system memory,
-frame time and hitches to a folder you can open, compare, or hand to someone
-else.
+GPU telemetry (NVIDIA only), frame time and hitches to a folder you can open,
+compare, or hand to someone else.
 
 Binary: `vicebench`, built from this repo. It is additive — building or
 running it never changes anything about how any layer itself launches
@@ -66,6 +66,16 @@ fatal), recorded with every run so results stay comparable across machines.
 Which adapter VRAM readings come from lives under **Frame timing & hitches**
 (collapsed by default): auto-detect picks the largest-VRAM adapter, and
 choosing one there pins it across restarts.
+
+On an NVIDIA card, every sample also carries **GPU telemetry** — utilization
+%, power draw (W), core/memory clock speeds (MHz), and temperature (°C) —
+read via NVML (bundled with every NVIDIA driver, nothing extra to install).
+Each field degrades independently to "—" when the driver doesn't expose it,
+so a card that doesn't report power draw still shows the rest; no plausible-
+looking zero is ever recorded in its place. The Dashboard and the HUD's Gpu
+tile show the live values, and the fields ride through every CSV/JSON export.
+AMD and Intel cards don't have a telemetry backend yet — the wire shape is
+vendor-agnostic, so one can be added later without a format change.
 
 The **Contract check** card probes the install folder against the pinned
 layer contracts (process name, caption marker, settings.ini location), so a
@@ -171,6 +181,13 @@ A few things exist specifically to cut down on recording mistakes:
   (missed a teleport, drove off the road) right away instead of only
   discovering it was broken the first time someone tries to benchmark
   with it.
+- **Import Scene…** / **Export** share a scene as a `.vmacro.json` file:
+  Import drops someone else's scene straight into your list, ready to
+  replay, no recording needed; **Export** (next to each saved scene) writes
+  your own scene's full macro — timed input events, scouted waypoints,
+  camera waypoints, metadata — to that same format, so it round-trips
+  losslessly (export, then import into a fresh folder, reproduces an
+  equivalent scene with a matching content hash).
 
 **⚠️ A scene is only a fair comparison if everyone starts from the same
 place.** A macro that works from checkpoint A will drive off the road,
@@ -226,7 +243,10 @@ PresentMon exe and command template themselves live under Paths →
   times via ETW. The command template is editable because PresentMon's
   CLI flags differ between its 1.x and 2.x releases — check the version
   you've installed against its own `--help` if the default template
-  doesn't produce a CSV.
+  doesn't produce a CSV. **App settings → Companion plugins** can install
+  it for you: a PresentMon row downloads the pinned v2.6.0 console build,
+  verifies it against a SHA-256 pin before writing anything, and fills in
+  the exe path automatically — no more hand-installing it yourself.
 
 ### Hitch detection
 
@@ -248,7 +268,10 @@ Compare; the CSVs load only when you open a run's graph.
 The **History** tab lists every run newest-first with its scene, build,
 runner layer, date, driver and key stats (Avg FPS, 1% low, hitch count). A
 filter bar above the table narrows the list by free-text search (scene or
-runner name), a chosen scene, or a date range (all time, last 7 or 30 days).
+runner name), a chosen scene, or a date range (all time, last 7 or 30 days);
+the strip above the table reads "N of M" while a filter is active. The list
+itself is virtualized, so render cost stays flat as history grows into the
+thousands of runs, and Compare selections survive filtering and scrolling.
 Each row's actions are **Graph**, **Watch** and **Delete** — click **Graph**
 for its full frame-time plot and stats, **Watch** to pin it as its scene's
 regression baseline, or check two or more rows to open **Compare**. When
@@ -302,6 +325,12 @@ on the card rather than silently dropped.
 Since builds and hardware vary across everyone running any layer, a
 run folder is meant to be portable:
 
+- **Export CSV** / **Export JSON** on a run's detail panel write just that
+  run: CSV writes a samples file (one row per sample) and a summary file
+  (run identity, hardware, every stat, RFC 4180-quoted), JSON writes the
+  complete run detail (record, samples, hitches, segments, probes) as one
+  file — for a spreadsheet or script that only wants one run's raw numbers
+  rather than a shared folder or the whole-history CSV below.
 - **Import run…** at the top of History copies someone else's run folder
   (`run.json` + its CSVs) into your own history — no account, server or
   zip step involved, just files — so it shows up in your run list and can
@@ -363,6 +392,15 @@ driver) sits above the numbers, and **Copy Summary** puts the whole call
 on the clipboard for release notes or a community post. Sessions persist
 in an `ab-tests` folder inside your output directory; deleting a session
 leaves its runs' tags dangling but never touches the runs themselves.
+
+Every arm's delta also carries statistical rigor alongside that noise-band
+call, not replacing it: a Welch's (unequal-variance) two-tailed t-test
+p-value and a 95% confidence interval on the mean Avg-FPS difference,
+computed from the arms' raw samples (mirrored bit-for-bit in Rust and
+TypeScript, gated by the same ≥3-reps floor as the noise-band call). The
+verdict card shows the confidence interval as a shaded band on each delta
+bar, plus a fine-print range — the existing pass/fail noise-band call is
+still what drives the headline.
 
 ### Run N×: queue the repetitions as a tracked suite
 
@@ -676,6 +714,19 @@ state was captured skip the pause entirely — the captured state is applied,
 settles, and the run begins on its own, so a suite of captured scenes runs
 unattended.
 
+## Run queue: an ordered sweep across scenes
+
+The reference suite above always runs the same three scenes; the **run
+queue** (Dashboard, behind a collapsed disclosure next to the everyday
+Start/Stop row) runs whichever scenes and repetition counts you pick, in
+whatever order you set — an overnight sweep across a driver update, say.
+Add scenes from a dropdown, reorder them, set a repetition count per scene
+(up to 50), then **Start queue**: each (scene, repetitions) pair runs back
+to back unattended, auto-advancing after every save, until the queue empties
+or you cancel. The suite-status strip shows which scene is up and how many
+are left, the same way the reference suite and A/B's Run N× do; cancelling
+discards the run in progress rather than saving it.
+
 ## Scout mode, route drive, and the run matrix
 
 A scene can carry more than its input stream. While a recording runs, the
@@ -751,7 +802,13 @@ has no time-of-day or traffic-density commands, so those axes aren't offered.
 - **HUD** toggle on the Dashboard opens a small always-on-top window
   with live FPS/frame-time/CPU/VRAM/hitch count, so you don't have to
   alt-tab back here mid-run to check progress. Closing its window turns
-  it off; re-opening it from the Dashboard is instant.
+  it off; re-opening it from the Dashboard is instant. On an NVIDIA card
+  a **Gpu** tile adds live utilization, power, clocks and temperature.
+- **Keyboard shortcuts** — a button at the bottom of the nav rail opens a
+  panel listing every global hotkey, grouped by Scene recording, Freecam
+  camera path, and HUD overlay. Bindings are read live from App settings,
+  so a remap shows up immediately; an unset hotkey reads "Not set" rather
+  than being left off the list.
 - **Graphics pills** on the HUD show the configured graphics the game
   launches with — the upscaler + its mode (DLSS/FSR/XeSS + quality tier;
   DLSS at native reads DLAA) and frame generation + its generator — read
