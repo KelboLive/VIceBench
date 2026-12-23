@@ -629,6 +629,23 @@ pub fn get_run_detail(app: State<'_, SharedApp>, id: String) -> Result<RunDetail
     get_run_detail_inner(&app, id)
 }
 
+/// The Repeatability panel's data: run-to-run variance for every scene run
+/// two or more times, computed from the in-memory history (same source
+/// `ab_verdict` reads) — no disk I/O needed.
+pub(crate) fn repeatability_report_inner(
+    app: &SharedApp,
+) -> Result<crate::repeatability::RepeatabilityReport, String> {
+    let guard = crate::commands::lock_app(app);
+    Ok(crate::repeatability::assess_repeatability(&guard.history))
+}
+
+#[tauri::command]
+pub fn repeatability_report(
+    app: State<'_, SharedApp>,
+) -> Result<crate::repeatability::RepeatabilityReport, String> {
+    repeatability_report_inner(&app)
+}
+
 /// The collector staging metrics directory for the active run (Phase 5): the
 /// path a third-party probe writes `metrics/*.jsonl` into while the run is in
 /// flight, because the final run folder doesn't exist until save. `None` when

@@ -22,6 +22,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     deleteRun: vi.fn(),
     getRunDetail: vi.fn(),
     exportTextFileDialog: vi.fn(),
+    repeatabilityReport: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -163,6 +164,14 @@ beforeEach(() => {
   for (const fn of Object.values(apiMock)) fn.mockReset();
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
+  // The Repeatability card fetches on mount; an empty report keeps it a
+  // no-op for every test below that doesn't care about it.
+  apiMock.repeatabilityReport.mockResolvedValue({
+    groups: [],
+    single_run_scenes: 0,
+    contaminated_runs_excluded: 0,
+    avg_fps_cv_median: null,
+  });
 });
 
 describe('History — regression watch', () => {

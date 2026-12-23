@@ -103,6 +103,7 @@ fn main() {
             commands::set_active_ab,
             commands::clear_active_ab,
             commands::ab_verdict,
+            commands::repeatability_report,
             commands::run_ab_session,
             commands::set_baseline,
             commands::delete_baseline,
