@@ -280,7 +280,12 @@ you've run the same scene more than once, a **Repeated runs** panel below
 the table aggregates them (median and spread of Avg FPS, 1% low and hitches)
 so a single noisy run doesn't mislead you — and each row's **Compare** button
 checks that scene's last two runs and jumps straight to the comparison panel,
-no checkbox hunting required.
+no checkbox hunting required. Below that, a **Repeatability** card reads
+run-to-run noise for every scene run two or more times: each scene's
+coefficient of variation (std-dev over mean) per metric, toned good/warn so a
+noisy scene stands out. It's the same noise assessment the A/B verdict uses,
+surfaced per scene so you can see which scenes are stable enough to trust and
+which need more repetitions before their numbers mean anything.
 
 ### Comparing builds
 
@@ -340,6 +345,11 @@ run folder is meant to be portable:
   verdict card) opens a shareable report laid out like the app itself —
   **Save as image** writes a PNG, **Save as HTML** writes a standalone HTML
   file — ready to paste into Discord or a forum post without a screenshot.
+  Every report card carries a collapsible **"Settings used"** section: the
+  effective settings the run actually measured under (the full resolved
+  picture — every registry value — or the editor's non-default overrides when
+  the full picture isn't available), so a shared result says exactly what it
+  was run with, not just the headline numbers.
 - **Share this comparison** in the Compare card's header (once two or more
   runs are checked) shares that hand-picked set as one report — a table with
   a column per run, each run's Avg FPS bar scaled against the set's best —
@@ -580,6 +590,10 @@ from source instead:
      yourself if the scene needs it.
    - Optionally set a weather id and whether to clear your wanted
      level too.
+   - If the scene's vehicle needs Kerosene to spawn and the **Requires**
+     field doesn't already mention it, the card offers a one-click
+     **"Add Kerosene"** suggestion — so the scene declares its dependency
+     instead of silently failing on a machine without the addon folder.
 4. Save the scene as usual. From then on, that scene's "in position?"
    gate auto-applies all of the captured state — teleport, weather,
    wanted level, weapon, god mode, then the vehicle (spawned at the
@@ -736,7 +750,11 @@ position is buffered as **route waypoints** (scout mode). Waypoints are pure
 metadata — replay uses the timed events, never these — so they never change
 the scene's content hash, and a recording without them is still valid (the
 sampler gives up after a few consecutive plugin failures rather than spinning
-on a dead plugin). Scenes show their waypoint count on the Scenes tab.
+on a dead plugin). Scenes show their waypoint count on the Scenes tab, and a
+scouted scene's waypoints render as a small **top-down path diagram** right on
+the scene row — the same component the freecam waypoint editor uses — so you
+can see the route's shape at a glance instead of just a count. Every point
+carries its heading, so the path reads as a direction, not a scatter of dots.
 
 **Drive route** — a scouted scene (one with waypoints) gets a **Drive route**
 button on the Scenes tab. Instead of replaying the input stream, it runs a
@@ -797,6 +815,35 @@ and a scene with a captured starting state (the apply teleports first); a pass
 whose scene was deleted mid-suite is skipped with a warning rather than
 failing the suite. The matrix varies weather and repetitions only — the plugin
 has no time-of-day or traffic-density commands, so those axes aren't offered.
+
+## Settings sweep: what does one setting actually cost?
+
+The run matrix varies weather and repetitions; a **settings sweep** varies a
+single `settings.ini` value across a range. On the Dashboard, behind a
+disclosure next to the run queue, the **sweep builder** lets you pick one
+scene and one setting that applies live (only `Now`/`Reset` settings are
+offered — a `Start`-only setting that needs a restart is never a sweep
+candidate), choose a set of that setting's values, and **Start sweep**.
+VIceBench applies each value before it starts — the same way the Settings UI
+does for an immediate change — and runs the scene under each one back-to-back
+as a tracked suite. The checked runs land in History and roll up into a
+shareable **sweep report** sorted by the setting's value (numeric when every
+value is numeric), so you get a clean "what does this setting cost" curve
+without hand-editing `settings.ini` between runs.
+
+## CPU/GPU-bound bottleneck verdict
+
+Every tick is classified **CPU-bound** or **GPU-bound** on a rolling window
+(~1 s buckets at the ~20 Hz poll rate), so a single noisy tick can't toggle
+the verdict — it takes a few consecutive majority-matching windows (~3 s) to
+flip. The result rides the Dashboard stat tiles as a live **bottleneck badge**
+and every run's summary (`BottleneckSummary`), so you can see what actually
+limited a run rather than inferring it from a low FPS number. It's only
+meaningful when GPU utilization has real data (NVIDIA + NVML + a correctly
+PCI-reconciled GPU); on AMD/Intel, or if GPU telemetry degrades mid-run, a
+tick classifies as **Unknown** rather than guessing a verdict from the CPU
+percentage alone. The live badge adds its own flip-after-3-windows hysteresis
+on the frontend so the display doesn't flicker tick-to-tick.
 
 ## Live HUD, trimming pauses, and distribution view
 

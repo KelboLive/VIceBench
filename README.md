@@ -143,6 +143,10 @@ GPU, driver, settings) varies.
 - A scene that carries a vehicle but has no Kerosene addon folder configured is
   flagged on the Scenes tab before a run — the gap is visible upfront instead of
   failing at checkpoint-apply time; only the vehicle step is affected.
+- When a pending scene's vehicle needs Kerosene to spawn and the Requires field
+  doesn't already mention it, the card offers a one-click **"Add Kerosene"** suggestion
+  so the scene declares its dependency instead of silently failing on a machine without
+  the addon.
 - A **weapon catalog + picker** on the Scenes tab: type any weapon's name and it's
   resolved against a verified catalog (Kerosene's own list, every row carrying its
   in-game item-catalog hash), so the checkpoint arms the exact weapon you named —
@@ -170,6 +174,18 @@ GPU, driver, settings) varies.
 - **Run queue** — queue an ordered list of (scene, repetitions) pairs on the Dashboard
   and they run back-to-back unattended, auto-advancing after each save until the
   queue empties or you cancel — an overnight sweep across a driver update, say.
+- **Settings sweep** — pick one scene and one setting that applies live, choose a set of
+  that setting's values, and VIceBench auto-runs the scene under each one back-to-back
+  (applying each value before it starts, the same way the Settings UI does for an
+  immediate change). The checked runs land in History and roll up into a shareable
+  sweep report sorted by the setting's value — a clean "what does this setting actually
+  cost" comparison without hand-editing `settings.ini` between runs.
+- **CPU/GPU-bound bottleneck verdict** — each tick is classified CPU-bound or GPU-bound
+  on a rolling window (so a single noisy tick can't flip it), giving a spike-resistant
+  verdict on what limited the run. It rides the Dashboard stat tiles as a live badge and
+  every run's summary; only meaningful when GPU utilization has real data (NVIDIA + NVML
+  + a correctly reconciled GPU), and it honestly reports "Unknown" rather than guessing
+  from CPU percentage alone on AMD/Intel or when telemetry degrades mid-run.
 - **Auto-confirm checkpoints** (App settings toggle) skips the manual "in position?"
   gate once a scene's starting state is captured — the run begins on its own after the
   captured state settles, so a suite of captured scenes runs unattended.
@@ -212,9 +228,18 @@ GPU, driver, settings) varies.
   row); later runs of that scene get a drift verdict against the pinned baseline in
   the History tab's watch card, so regressions read against a pinned reference
   instead of being judged by feel.
+- **Repeatability panel** — a History card that reads run-to-run noise for every scene
+  run two or more times: each scene's coefficient of variation (std-dev over mean) per
+  metric, toned good/warn so a noisy scene stands out. It's the same noise assessment
+  the A/B verdict uses, surfaced per scene so you can see which scenes are stable enough
+  to trust and which need more repetitions.
 - **Shareable reports** — any run, A/B session, or hand-picked run comparison
   exports as a shareable PNG or a standalone HTML report, laid out like the app
-  itself, ready to paste into Discord or a forum post.
+  itself, ready to paste into Discord or a forum post. Each report card carries a
+  collapsible **"Settings used"** section — the effective settings the run actually
+  measured under (every registry value resolved, or the editor's non-default overrides
+  when the full picture isn't available) — so a shared result says exactly what it was
+  run with, not just the headline numbers.
 
 **A/B testing**
 - Pit two builds against each other head-to-head: persisted sessions, capture-time fairness
@@ -288,6 +313,11 @@ GPU, driver, settings) varies.
   metadata (they never change the scene's content hash, and a recording without them is
   still valid), so a scene carries the shape of its route; the Scenes tab shows each scene's
   waypoint count.
+- **Route path diagram** — a scouted scene's waypoints render as a small top-down path
+  diagram right on the scene row (the same component the freecam waypoint editor uses),
+  so you can see the route's shape at a glance instead of just a waypoint count. The
+  diagram is shared between route waypoints and camera waypoints, and every point carries
+  its heading so the path reads as a direction, not just a scatter of dots.
 - **Drive route** — a scouted scene gets a **Drive route** button that runs a closed-loop
   drive instead of replaying the input stream: it reads where the player actually is, steers
   toward the next waypoint (deadbanded left/right/straight, throttle released through sharp
