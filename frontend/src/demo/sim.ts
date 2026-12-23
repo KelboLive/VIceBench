@@ -208,6 +208,11 @@ export function advanceSamples(s: Sim, nowMs: number): Snapshot[] {
 
 export function runStatusOf(s: Sim | null): RunStatus | null {
   if (!s || s.idleUntil !== 0) return null;
+  // The scene backing this run can vanish mid-run (`delete_scene` has no
+  // busy guard, so the Scenes tab can delete the very scene a benchmark or
+  // suite is currently running) — fall back rather than crash, the same way
+  // `suiteStatus()`'s `SCENES[demo.selectedScene]?.name ?? null` already does
+  // for the analogous suite-side lookup.
   const scene = SCENES[s.sceneIndex];
   const elapsedS = (Date.now() - s.runStartedAt) / 1000;
   // Live percentile lows over the run's samples so far — the same formula the
@@ -216,9 +221,9 @@ export function runStatusOf(s: Sim | null): RunStatus | null {
   // saved report's final reading agree. (0.0, 0.0) with no samples yet.
   const fpsSorted = s.samples.map((sample) => sample.fps).sort((a, b) => a - b);
   return {
-    scene_name: scene.name,
-    scene_starting_checkpoint: scene.starting_checkpoint,
-    scene_requires_mods: scene.requires_mods,
+    scene_name: scene?.name ?? '',
+    scene_starting_checkpoint: scene?.starting_checkpoint ?? '',
+    scene_requires_mods: scene?.requires_mods ?? [],
     low_1pct_fps: fpsSorted.length === 0 ? 0 : round1(percentileLow(fpsSorted, 0.01)),
     low_0_1pct_fps: fpsSorted.length === 0 ? 0 : round1(percentileLow(fpsSorted, 0.001)),
     elapsed_s: round2(elapsedS),

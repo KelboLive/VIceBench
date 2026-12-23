@@ -681,11 +681,25 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         return buildState();
       }
       const category = typeof args.category === 'string' ? args.category : '';
-      const waypoints = Array.isArray(args.waypoints) ? args.waypoints : [];
-      if (waypoints.length === 0) {
+      const rawWaypoints = Array.isArray(args.waypoints) ? (args.waypoints as unknown[]) : [];
+      if (rawWaypoints.length === 0) {
         notify("Can't generate a route with no waypoints.", 'Warn');
         return buildState();
       }
+      // The wire shape (`Waypoint`: x/y/z/heading in radians, plus the t_ms
+      // the generator used to space them) differs from the scene-side
+      // `RouteWaypointRow` (x/y/z/heading_deg) a saved scene carries — convert
+      // here so `demo.pending.waypoints` actually matches its own
+      // `waypoint_count` once `save_scene` copies both across.
+      const waypoints = rawWaypoints.map((w) => {
+        const row = w as Record<string, unknown>;
+        return {
+          x: typeof row.x === 'number' ? row.x : 0,
+          y: typeof row.y === 'number' ? row.y : 0,
+          z: typeof row.z === 'number' ? row.z : 0,
+          heading_deg: typeof row.heading === 'number' ? (row.heading * 180) / Math.PI : 0,
+        };
+      });
       demo.pending = {
         duration_s: 0,
         event_count: 0,
@@ -697,7 +711,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         cam_waypoint_count: 0,
         last_cam_waypoint_leg_ms: null,
         cam_waypoints: [],
-        waypoints: [],
+        waypoints,
       };
       notify(`Route generated — ${waypoints.length} waypoints. Name and save it here.`, 'Info');
       return buildState();

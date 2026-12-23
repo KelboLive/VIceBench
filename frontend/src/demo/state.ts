@@ -45,8 +45,12 @@ export function takePendingFinishedRunId(): string | null {
  * record lands in History and `pendingFinishedRunId` fires once (History refresh).
  */
 export function finishRun(s: Sim, save: boolean): void {
-  if (save && s.samples.length > 0) {
-    const scene = SCENES[s.sceneIndex];
+  // The scene a run is on can be deleted mid-run (`delete_scene` has no busy
+  // guard) — with no scene left to stamp the record's identity from, there's
+  // nothing sane to save; fall through to the "not saved" path below instead
+  // of crashing on a lookup into a scene that's gone.
+  const scene = save && s.samples.length > 0 ? SCENES[s.sceneIndex] : undefined;
+  if (save && s.samples.length > 0 && scene !== undefined) {
     const record = makeRecord(
       scene,
       new Date(),
