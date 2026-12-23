@@ -28,6 +28,7 @@ import {
   CONFIG,
   CONTRACT_CHECK,
   HARDWARE,
+  LOCATION_CATALOG,
   RUNNER_INFO,
   SCENES,
   SETTINGS_REGISTRY,
@@ -852,6 +853,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         state.y = -2345.6;
         state.z = 12.3;
         state.heading = 1.57;
+        // A fresh manual capture supersedes any catalog pick, same as the
+        // real `capture_position_inner`.
+        state.location_catalog_id = null;
       }
       notify('Position captured.', 'Info');
       return buildState();
@@ -896,6 +900,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // A captured vehicle carries the key only — the name stays null.
         state.vehicle_model_key = '10887769197653048297';
         state.vehicle_name = null;
+        state.location_catalog_id = null;
       }
       notify('Scene state captured.', 'Info');
       return buildState();
@@ -908,6 +913,16 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.pending.scene_state = args.state as SceneState;
       }
       return buildState();
+    case 'use_catalog_location': {
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        const state = demo.pending.scene_state;
+        state.x = typeof args.x === 'number' ? args.x : state.x;
+        state.y = typeof args.y === 'number' ? args.y : state.y;
+        state.location_catalog_id = typeof args.sourceId === 'string' ? args.sourceId : null;
+      }
+      return buildState();
+    }
 
     // ── Preview playback ───────────────────────────────────────────────
     case 'preview_pending': {
@@ -1759,6 +1774,10 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       return VEHICLE_CATALOG;
     case 'list_weapon_catalog':
       return WEAPON_CATALOG;
+    case 'list_location_catalog':
+      // A representative slice, not the full 1,899-row catalog — see
+      // `demo/data.ts`'s doc comment on `LOCATION_CATALOG`.
+      return LOCATION_CATALOG;
     case 'give_weapon_by_name': {
       // Demo: like `resolve_weapon_name`, every name "succeeds" — there's no
       // real plugin to fail against. Doesn't touch `demo.pending` at all

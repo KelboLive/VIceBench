@@ -413,6 +413,38 @@ export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): Re
 }
 
 /**
+ * Third-party data credits — a real CC BY 4.0 license condition, not optional
+ * polish: the bundled location catalog (`location_catalog.rs`) is imported
+ * from GTADB / Map GTA via `navanem/gta6-leonida-atlas`, which requires
+ * crediting "gtadb.org and contributors". This is the first attribution
+ * surface anywhere in the app (there wasn't one before — Kerosene's own
+ * bundled vehicle/weapon lists have no license condition requiring one), so
+ * it's deliberately plain: a static card, not a full About screen, since
+ * nothing else needs one yet.
+ */
+export function ThirdPartyCreditsCard(): ReactElement {
+  return (
+    <div className="card">
+      <h3 className="m-0 with-icon">
+        <FileTextIcon />
+        Third-party data credits
+      </h3>
+      <p className="desc" style={{ marginTop: 6 }}>
+        The bundled location catalog (the "Browse locations…" picker in Scenes) is imported from{' '}
+        <span className="mono">GTADB / Map GTA</span>, via the community{' '}
+        <span className="mono">navanem/gta6-leonida-atlas</span> project — CC BY 4.0, credited to{' '}
+        <span className="mono">gtadb.org and contributors</span>. Every imported location starts at
+        ViceBench&rsquo;s own <strong>Approximate</strong> status regardless of the source&rsquo;s own
+        labels; a location only becomes <strong>Confirmed</strong> once a real checkpointed run lands
+        there and is manually confirmed (see the picker&rsquo;s own status badges). See{' '}
+        <span className="mono">THIRD_PARTY_LICENSES.md</span> in the repo for the full attribution text
+        and pinned source revision.
+      </p>
+    </div>
+  );
+}
+
+/**
  * The getting-started re-open card: the banner's ✕ hides it for good, so this
  * is the way back — a small card offering to bring the checklist back. Only
  * rendered while the banner is dismissed, so it never competes with the banner

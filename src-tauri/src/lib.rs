@@ -33,6 +33,8 @@ pub mod kerosene_addon_plugin;
 pub mod kerosene_install;
 pub mod launch;
 pub mod layer_freshness;
+pub mod location_catalog;
+pub mod location_confirmations;
 pub mod metrics;
 pub mod plugin_install;
 pub mod presentmon;

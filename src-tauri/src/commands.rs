@@ -507,6 +507,48 @@ pub struct WeaponCatalogEntry {
     pub resolvable: bool,
 }
 
+/// One row of the location catalog, as the picker sees it (see
+/// `commands::scenes::list_location_catalog`). `region` is `None` for an
+/// "Unregioned" row — the canonical region `crate::location_catalog`'s
+/// `canonical_region` mapped the row's raw address into, not the raw address
+/// itself (see that module's docs for why the raw address needed hand
+/// grouping, and `docs/tradeoffs.md`'s "Location region grouping" entry for
+/// how). `raw_address` is that untouched source string, kept for
+/// display/debugging — not currently shown by the picker UI, and `None` for
+/// the same blank rows that make `region` `None`.
+/// `x`/`y` are `None` for an unpositioned row — never invented, and never
+/// usable to set a scene's starting position (the picker mutes these rows,
+/// same convention as a non-`resolvable` vehicle/weapon row). There is
+/// deliberately no `z`/`heading`: the source doesn't have them (see the
+/// module docs). `status` is ViceBench's OWN Approximate/Confirmed label
+/// (`crate::location_confirmations`), independent of the source's own
+/// `source_status` provenance label, which this entry does not need to
+/// surface separately — "Approximate" already means "unverified", the same
+/// thing the source's own APPROXIMATE/UNPOSITIONED distinction would add
+/// nothing to from the picker's point of view.
+#[derive(Clone, Serialize)]
+pub struct LocationCatalogEntry {
+    pub region: Option<String>,
+    pub raw_address: Option<String>,
+    pub category: String,
+    pub name: String,
+    pub x: Option<f32>,
+    pub y: Option<f32>,
+    pub status: LocationStatus,
+    pub source_id: String,
+}
+
+/// ViceBench's own promotion status for a catalog location — see
+/// `crate::location_confirmations`'s module docs for the exact promotion
+/// rule. Every bundled row starts at `Approximate`; only a real checkpointed
+/// run that both landed-verified and went through the manual confirm gate
+/// promotes one to `Confirmed`.
+#[derive(Clone, Copy, Serialize)]
+pub enum LocationStatus {
+    Approximate,
+    Confirmed,
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 /// Runs a mutation against the shared state and returns a fresh snapshot.

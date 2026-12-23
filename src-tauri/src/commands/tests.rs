@@ -26,9 +26,10 @@ fn hermetic_app() -> Arc<Mutex<App>> {
     Arc::new(Mutex::new(crate::app::epoch_app()))
 }
 
-/// Point the config at an isolated temp file for commands that persist, so the
-/// write lands outside the test binary's directory. Set once per test binary
-/// (the first caller's path wins); every persisting test shares that file.
+/// Point the config (and the location-confirmations store) at isolated temp
+/// files for commands that persist, so the write lands outside the test
+/// binary's directory. Set once per test binary (the first caller's path
+/// wins); every persisting test shares those files.
 fn isolated_config() {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
@@ -36,6 +37,9 @@ fn isolated_config() {
     let dir = std::env::temp_dir().join(format!("vicebench-cmd-tests-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     crate::app_config::set_test_config_path(dir.join("vicebench-config.json"));
+    crate::location_confirmations::set_test_store_path(
+        dir.join("vicebench-confirmed-locations.json"),
+    );
 }
 
 // ── Selection ────────────────────────────────────────────────────────────
@@ -2018,6 +2022,103 @@ fn confirm_checkpoint_refuses_while_a_plugin_install_is_in_flight() {
     assert!(
         guard.checkpoint_confirm_pending,
         "the confirm gate must stay armed so it can be retried once the install ends"
+    );
+}
+
+// ── Location promotion (the manual-confirm half of the two-condition rule —
+// see `crate::location_confirmations`'s module docs) ────────────────────────
+
+/// Builds a scene with a catalog-picked location and selects it, mirroring
+/// `app::checkpointed_epoch_app` but for this file's `hermetic_app` builder
+/// (that one lives in `app.rs` behind `#[cfg(test)]` and isn't reachable
+/// from here as an integration point — `App`'s fields are, so this just sets
+/// them directly, compile-checked against `App` like every other literal
+/// here).
+fn select_scene_with_catalog_location(app: &Arc<Mutex<App>>, source_id: &str) {
+    use crate::input_macro::{Macro, SceneState};
+    let mut guard = app.lock().unwrap();
+    guard.scenes = vec![(
+        std::path::PathBuf::from("scene.vmacro.json"),
+        Macro {
+            scene_state: Some(SceneState {
+                location_catalog_id: Some(source_id.to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )];
+    guard.selected_scene = Some(0);
+}
+
+/// The full promotion rule's manual-confirm half: a landed-verified apply
+/// (`scene_state_auto_apply_result == Some(Ok(()))`) whose confirm goes
+/// through `confirm_checkpoint` (never the auto-confirm settle path) promotes
+/// the scene's catalog location.
+#[test]
+fn confirm_checkpoint_promotes_a_landed_catalog_location() {
+    let app = hermetic_app();
+    select_scene_with_catalog_location(&app, "gtadb:L1");
+    {
+        let mut guard = app.lock().unwrap();
+        guard.checkpoint_confirm_pending = true;
+        guard.scene_state_auto_apply_result = Some(Ok(()));
+    }
+    isolated_config();
+
+    confirm_checkpoint_inner(&app).unwrap();
+
+    let guard = app.lock().unwrap();
+    assert!(
+        guard.location_confirmations.is_confirmed("gtadb:L1"),
+        "a landed, manually-confirmed run must promote the scene's catalog location"
+    );
+}
+
+/// The other half of the same rule: a FAILED landing verification
+/// (`scene_state_auto_apply_result == Some(Err(_))`) must not promote the
+/// location, even though the confirm still goes through the manual gate.
+#[test]
+fn confirm_checkpoint_does_not_promote_a_failed_landing() {
+    let app = hermetic_app();
+    select_scene_with_catalog_location(&app, "gtadb:L1");
+    {
+        let mut guard = app.lock().unwrap();
+        guard.checkpoint_confirm_pending = true;
+        guard.scene_state_auto_apply_result = Some(Err("didn't land".to_string()));
+    }
+    isolated_config();
+
+    confirm_checkpoint_inner(&app).unwrap();
+
+    let guard = app.lock().unwrap();
+    assert!(
+        !guard.location_confirmations.is_confirmed("gtadb:L1"),
+        "a failed landing must never promote the location, manual confirm or not"
+    );
+}
+
+/// A scene with no `location_catalog_id` (a captured, not catalog-picked,
+/// position) has nothing to promote — landed-and-confirmed is a no-op, not
+/// an error.
+#[test]
+fn confirm_checkpoint_is_a_no_op_promotion_without_a_catalog_id() {
+    let app = hermetic_app();
+    select_scene_with_catalog_location(&app, "gtadb:L1");
+    {
+        let mut guard = app.lock().unwrap();
+        // Overwrite with no catalog id — a captured (not picked) position.
+        guard.scenes[0].1.scene_state = Some(crate::input_macro::SceneState::default());
+        guard.checkpoint_confirm_pending = true;
+        guard.scene_state_auto_apply_result = Some(Ok(()));
+    }
+    isolated_config();
+
+    confirm_checkpoint_inner(&app).unwrap();
+
+    let guard = app.lock().unwrap();
+    assert!(
+        !guard.location_confirmations.is_confirmed("gtadb:L1"),
+        "a scene with no location_catalog_id has nothing to promote"
     );
 }
 

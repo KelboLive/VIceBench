@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   api,
   type AppConfig,
+  type LocationCatalogEntry,
   type Runner,
   type SceneRow,
   type SceneState,
@@ -41,6 +42,7 @@ import { PendingCard } from './scenes/pending-card';
 import { CreatePicker } from './scenes/create-picker';
 import { ScenesList, type ScenesListRow } from './scenes/scenes-list';
 import { CatalogPickerModal, type CatalogPickerItem } from './scenes/catalog-picker';
+import { LocationPickerModal } from './scenes/location-picker';
 
 export { densBars, vehicleKeyHex } from './scenes/helpers';
 
@@ -118,6 +120,16 @@ export function Scenes() {
   const [weaponCatalog, setWeaponCatalog] = useState<WeaponCatalogEntry[] | null>(null);
   const [vehiclePickerOpen, setVehiclePickerOpen] = useState(false);
   const [weaponPickerOpen, setWeaponPickerOpen] = useState(false);
+
+  // The location catalog picker. Unlike the vehicle/weapon catalogs above,
+  // this one is NOT fetched-once-and-cached: a row's `status` can flip from
+  // Approximate to Confirmed between scenes (a checkpointed run landing and
+  // being manually confirmed — see `location_confirmations.rs`), so caching
+  // it for the tab's whole lifetime risks showing a stale badge. Refetched on
+  // every open instead; `null` means "loading", same convention as the other
+  // two pickers.
+  const [locationCatalog, setLocationCatalog] = useState<LocationCatalogEntry[] | null>(null);
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
 
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -356,6 +368,41 @@ export function Scenes() {
     }
   };
 
+  const openLocationPicker = () => {
+    setLocationPickerOpen(true);
+    // Always refetch — see `locationCatalog`'s own comment on why this one
+    // isn't fetched-once-and-cached like the vehicle/weapon catalogs.
+    void api
+      .listLocationCatalog()
+      .then(setLocationCatalog)
+      .catch(err => {
+        pushToast(err instanceof Error ? err.message : String(err), 'Error');
+        setLocationPickerOpen(false);
+      });
+  };
+
+  /**
+   * Picking a catalog location stamps its (x, y) onto the scene's captured
+   * state through `use_catalog_location` — the same `get_or_insert_with`
+   * pattern Capture Position uses, so this works even on a scene that hasn't
+   * captured anything yet (unlike `commitSceneState`, which no-ops without an
+   * existing scene state). Deliberately no z/heading: the source doesn't have
+   * them (see `location_catalog.rs`'s module docs), so whatever the scene
+   * already had stays untouched (0/0 for a brand-new scene).
+   */
+  const useLocationForScene = (row: LocationCatalogEntry) => {
+    const { x, y } = row;
+    if (x === null || y === null) return;
+    void run(() => api.useCatalogLocation(x, y, row.source_id));
+  };
+
+  const pickedLocationLabel = (() => {
+    const id = pending?.scene_state?.location_catalog_id ?? null;
+    if (id === null) return null;
+    const row = locationCatalog?.find(r => r.source_id === id);
+    return row !== undefined ? `${row.region ?? 'Unregioned'} · ${row.name}` : id;
+  })();
+
   const vehiclePickerRows: CatalogPickerItem[] | null =
     vehicleCatalog?.map((r, i) => ({
       key: `${i}:${r.name}`,
@@ -515,6 +562,8 @@ export function Scenes() {
           appDefaultEase={state.config.freecam_ease}
           onBrowseVehicles={openVehiclePicker}
           onBrowseWeapons={openWeaponPicker}
+          onBrowseLocations={openLocationPicker}
+          pickedLocationLabel={pickedLocationLabel}
         />
       )}
 
@@ -549,6 +598,14 @@ export function Scenes() {
           giveNowDisabledReason={
             !hasVicehook ? 'Needs the ViceBenchNatives plugin dir — set it in App settings.' : null
           }
+        />
+      )}
+
+      {locationPickerOpen && (
+        <LocationPickerModal
+          rows={locationCatalog}
+          onClose={() => setLocationPickerOpen(false)}
+          onUseForScene={useLocationForScene}
         />
       )}
 

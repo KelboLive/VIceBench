@@ -110,6 +110,55 @@ impl App {
         })
     }
 
+    /// The honest half of the location-promotion rule: true exactly when the
+    /// MOST RECENT checkpoint apply's outcome was a verified landing (see
+    /// [`crate::checkpoint::apply_checkpoint`]'s `verify_scene_landed`).
+    /// Checked alongside "did this confirm go through the manual gate" (the
+    /// other half, true by construction at every call site that isn't the
+    /// auto-confirm settle path) by [`Self::promote_selected_scene_location`].
+    fn last_checkpoint_landed(&self) -> bool {
+        matches!(self.scene_state_auto_apply_result, Some(Ok(())))
+    }
+
+    /// The manual-confirm half of the promotion rule (see
+    /// `crate::location_confirmations`'s module docs for the full two-condition
+    /// rule): promotes the selected scene's catalog location to Confirmed when
+    /// BOTH (1) its most recent checkpoint apply landed-verified (checked here)
+    /// and (2) this call is reached from the manual "in position?" gate, not
+    /// the auto-confirm settle path (true for every caller of this method —
+    /// [`Self::settle_complete_start`], the auto-confirm path, never calls it).
+    /// A no-op when the scene has no captured state, no `location_catalog_id`,
+    /// or the apply didn't land; a persistence failure is swallowed into a
+    /// toast rather than failing the start it rides along with — a benchmark
+    /// that already started successfully shouldn't be reported as failed over
+    /// a promotion-store write.
+    pub(crate) fn promote_selected_scene_location(&mut self) {
+        if !self.last_checkpoint_landed() {
+            return;
+        }
+        let Some(source_id) = self
+            .selected_scene
+            .and_then(|i| self.scenes.get(i))
+            .and_then(|(_, m)| m.scene_state.as_ref())
+            .and_then(|s| s.location_catalog_id.clone())
+        else {
+            return;
+        };
+        if self.location_confirmations.is_confirmed(&source_id) {
+            return;
+        }
+        let confirmed_at = chrono::Local::now().to_rfc3339();
+        if let Err(e) = self
+            .location_confirmations
+            .confirm(&source_id, confirmed_at)
+        {
+            self.notify(
+                format!("Landed, but couldn't save the location's Confirmed status: {e}"),
+                MessageKind::Warn,
+            );
+        }
+    }
+
     /// Marks the unlocked round-trip for `epoch` as in flight. The epoch is
     /// remembered so a superseded older attempt finishing later cannot clear
     /// the newer attempt's in-flight marker (which would let Confirm start a

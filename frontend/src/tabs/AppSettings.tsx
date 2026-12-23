@@ -70,7 +70,15 @@ import type { DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
 import { FOCUS_CARDS } from '../lib/focus';
-import { ContractCard, ErrorLogCard, GettingStartedCard, HardwareCard, PathsCard, RunnerCard } from './appsettings/setup-cards';
+import {
+  ContractCard,
+  ErrorLogCard,
+  GettingStartedCard,
+  HardwareCard,
+  PathsCard,
+  RunnerCard,
+  ThirdPartyCreditsCard,
+} from './appsettings/setup-cards';
 import { FrameTimingCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
 import { TierGroup } from './appsettings/tier-group';
 import { CpuIcon, GitBranchIcon, RocketIcon } from './appsettings/icons';
@@ -648,6 +656,7 @@ export function AppSettings() {
           onRecheck={refreshContractReport}
         />
         <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
+        <ThirdPartyCreditsCard />
       </TierGroup>
 
       {/* ── Save ─────────────────────────────────────────────────────

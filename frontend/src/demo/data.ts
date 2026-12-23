@@ -25,6 +25,7 @@ import type {
   SceneState,
   SettingRow,
   SettingsState,
+  LocationCatalogEntry,
   TemplateRow,
   VehicleCatalogEntry,
   WeaponCatalogEntry,
@@ -822,6 +823,69 @@ export const WEAPON_CATALOG: WeaponCatalogEntry[] = [
   { name: "Candy Suxxx Bat", category: "Unique variants", maker: null, class: null, caliber: null, resolvable: false },
 ];
 
+/**
+ * Demo stand-in for the location picker — a representative 50-row slice of
+ * the real bundled catalog (src-tauri/data/locations.txt, 1,899 rows after
+ * the known-name filter — see `location_catalog.rs`'s module docs), covering
+ * every category, an unregioned row, a few unpositioned rows, and one
+ * `confirmed` row so the status badge and the muted "no position" row both
+ * have something to show in demo mode. Not the full catalog: demo mode
+ * doesn't need the real scale to exercise the picker's region/category
+ * grouping, search, and status badge.
+ */
+export const LOCATION_CATALOG: LocationCatalogEntry[] = [
+  { region: 'Leonida', raw_address: null, category: 'landmark', name: 'Fairyland Forest', x: null, y: null, status: 'Confirmed', source_id: 'gtadb:L534' },
+  { region: 'Leonida', raw_address: null, category: 'landmark', name: 'Fountain of Youth', x: null, y: null, status: 'Approximate', source_id: 'gtadb:L834' },
+  { region: 'Leonida', raw_address: null, category: 'landmark', name: 'Ancient Labyrinth', x: null, y: null, status: 'Approximate', source_id: 'gtadb:L889' },
+  { region: 'Leonida', raw_address: null, category: 'landmark', name: 'Shooting Death Memorial', x: null, y: null, status: 'Approximate', source_id: 'gtadb:L891' },
+  { region: null, raw_address: null, category: 'nature', name: 'Gulf of Leonida', x: -9832.097, y: 1219.093, status: 'Approximate', source_id: 'gtadb:L1556' },
+  { region: null, raw_address: null, category: 'nature', name: 'Atlantic Ocean', x: 3147.430, y: 1206.829, status: 'Approximate', source_id: 'gtadb:L1557' },
+  { region: null, raw_address: null, category: 'nature', name: 'Leonida Straits', x: -2609.004, y: -8000.000, status: 'Approximate', source_id: 'gtadb:L1558' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Vice Regal Hotel', x: 1409.401, y: 2803.214, status: 'Approximate', source_id: 'gtadb:L1' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Brandy Carmine', x: 1541.925, y: 2562.866, status: 'Approximate', source_id: 'gtadb:L3' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'The Wash Haus', x: 1721.990, y: 2185.971, status: 'Approximate', source_id: 'gtadb:L6' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Albany Hotel', x: 1964.562, y: 1815.010, status: 'Approximate', source_id: 'gtadb:L13' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Y Vice City', x: 1958.130, y: 1590.778, status: 'Approximate', source_id: 'gtadb:L16' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Crystal Beach Club', x: 1985.050, y: 1361.326, status: 'Approximate', source_id: 'gtadb:L17' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Sachem', x: 1953.452, y: 1283.345, status: 'Approximate', source_id: 'gtadb:L18' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'The Atoll', x: 1957.379, y: 1136.629, status: 'Approximate', source_id: 'gtadb:L20' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Eden Grove', x: 1983.500, y: 1091.500, status: 'Approximate', source_id: 'gtadb:L21' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Bayfront Heights', x: 2053.026, y: 1042.877, status: 'Approximate', source_id: 'gtadb:L22' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Ocean Bay Apartments', x: 2038.199, y: 973.477, status: 'Approximate', source_id: 'gtadb:L24' },
+  { region: 'Vice Beach', raw_address: null, category: 'business', name: 'Dominion Hotel', x: 2001.064, y: 908.153, status: 'Approximate', source_id: 'gtadb:L25' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'Aichi', x: 1491.645, y: 2633.302, status: 'Approximate', source_id: 'gtadb:L2' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'Crimson Palms Condominiums', x: 1621.892, y: 2511.364, status: 'Approximate', source_id: 'gtadb:L4' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'Maison Estaque', x: 1673.935, y: 2402.762, status: 'Approximate', source_id: 'gtadb:L5' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'Jiā', x: 1763.611, y: 2161.094, status: 'Approximate', source_id: 'gtadb:L7' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'The Azure', x: 1801.152, y: 2120.779, status: 'Approximate', source_id: 'gtadb:L8' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'The Zaffre', x: 1850.584, y: 2053.782, status: 'Approximate', source_id: 'gtadb:L9' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'La Vilette', x: 1878.993, y: 1935.639, status: 'Approximate', source_id: 'gtadb:L10' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'Lampedusa', x: 1979.455, y: 1926.542, status: 'Approximate', source_id: 'gtadb:L11' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'The Egret Hotel', x: 1871.224, y: 1804.372, status: 'Approximate', source_id: 'gtadb:L12' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'Amphitrite Apartments', x: 1881.531, y: 1752.911, status: 'Approximate', source_id: 'gtadb:L14' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'Elliott Design Museum', x: 2009.990, y: 605.279, status: 'Approximate', source_id: 'gtadb:L38' },
+  { region: 'Vice Beach', raw_address: null, category: 'landmark', name: 'The Banana Hole', x: 1924.173, y: 492.477, status: 'Approximate', source_id: 'gtadb:L43' },
+  { region: 'Vice Beach', raw_address: null, category: 'transport', name: 'Vice Beach Marina', x: 1356.691, y: -111.860, status: 'Approximate', source_id: 'gtadb:L120' },
+  { region: 'Belville', raw_address: null, category: 'transport', name: 'Parking Lot', x: -787.453, y: 2824.786, status: 'Approximate', source_id: 'gtadb:L166' },
+  { region: 'Vice City', raw_address: null, category: 'transport', name: 'Fleeca Field Metro Station', x: -1531.508, y: 1178.140, status: 'Approximate', source_id: 'gtadb:L197' },
+  { region: 'Vice City International Airport', raw_address: null, category: 'transport', name: 'Autograph Hangar 2', x: -2508.094, y: -92.242, status: 'Approximate', source_id: 'gtadb:L216' },
+  { region: 'Vice City', raw_address: null, category: 'transport', name: 'VCIA Metro Mover Station', x: -1555.352, y: -291.018, status: 'Approximate', source_id: 'gtadb:L218' },
+  { region: 'Mariana County', raw_address: null, category: 'transport', name: '"Stiltsville Bridge"', x: -645.932, y: -3249.656, status: 'Approximate', source_id: 'gtadb:L255' },
+  { region: 'Port Gellhorn', raw_address: null, category: 'transport', name: 'Bridge', x: -5887.650, y: 4875.358, status: 'Approximate', source_id: 'gtadb:L312' },
+  { region: 'Port Gellhorn', raw_address: null, category: 'transport', name: 'Bocamar Bridge', x: -6729.364, y: 4563.281, status: 'Approximate', source_id: 'gtadb:L317' },
+  { region: 'Key Lento', raw_address: null, category: 'transport', name: 'Brian\'s Boat Works & Marina', x: -2538.588, y: -5858.323, status: 'Approximate', source_id: 'gtadb:L326' },
+  { region: 'Vice City International Airport', raw_address: null, category: 'transport', name: 'VCIA Control Tower', x: -2382.898, y: -775.312, status: 'Approximate', source_id: 'gtadb:L345' },
+  { region: 'Rialto Islands', raw_address: null, category: 'transport', name: 'Rivo Bridge', x: -106.518, y: 1067.134, status: 'Approximate', source_id: 'gtadb:L422' },
+  { region: 'Vice City', raw_address: null, category: 'transport', name: 'Port Vice City Tunnel', x: 284.685, y: 246.495, status: 'Approximate', source_id: 'gtadb:L432' },
+  { region: 'Mariana County', raw_address: null, category: 'nature', name: 'Sunrise RV Park', x: -3476.746, y: -4496.519, status: 'Approximate', source_id: 'gtadb:L265' },
+  { region: 'Vice City', raw_address: null, category: 'nature', name: 'Three Toe Lake', x: -3935.822, y: -360.464, status: 'Approximate', source_id: 'gtadb:L346' },
+  { region: 'Kelly County', raw_address: null, category: 'nature', name: '"Mount Waffles"', x: -5263.354, y: 5578.976, status: 'Approximate', source_id: 'gtadb:L528' },
+  { region: 'Kelly County', raw_address: null, category: 'nature', name: '"Mount Mountain"', x: -4476.206, y: 5312.783, status: 'Approximate', source_id: 'gtadb:L529' },
+  { region: 'Lummox County', raw_address: null, category: 'nature', name: 'Mount Kalaga', x: -3430.483, y: 6370.646, status: 'Approximate', source_id: 'gtadb:L530' },
+  { region: 'Kelly County', raw_address: null, category: 'nature', name: '"Easy Hill"', x: -5691.913, y: 3966.924, status: 'Approximate', source_id: 'gtadb:L532' },
+  { region: 'Vice City', raw_address: null, category: 'nature', name: 'Vice City River', x: -1265.606, y: -224.026, status: 'Approximate', source_id: 'gtadb:L634' },
+];
+
 export const ADAPTERS: AdapterRow[] = [
   { index: 0, name: 'NVIDIA GeForce RTX 4080', dedicated_vram_mb: 16384 },
   { index: 1, name: 'AMD Radeon(TM) Graphics', dedicated_vram_mb: 0 },
@@ -879,6 +943,7 @@ export const SCENES: SceneRow[] = [
       y: -2345.6,
       z: 12.3,
       heading: 1.57,
+      location_catalog_id: null,
       weather: 'CLOUDY',
       weather_frozen: true,
       clear_wanted_level: true,
@@ -931,6 +996,7 @@ export const SCENES: SceneRow[] = [
       y: 3456.7,
       z: 8.9,
       heading: 4.71,
+      location_catalog_id: null,
       weather: 'EXTRA_SKY',
       weather_frozen: true,
       clear_wanted_level: false,
@@ -1065,6 +1131,7 @@ export function defaultSceneState(): SceneState {
     y: 0,
     z: 0,
     heading: 0,
+    location_catalog_id: null,
     weather: '',
     weather_frozen: false,
     clear_wanted_level: false,

@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 107 #[tauri::command]s in
+ * Scraped from the 109 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -393,6 +393,19 @@ export interface LayerFreshnessRow {
   change_count: number;
   error: string | null;
 }
+
+export interface LocationCatalogEntry {
+  region: string | null;
+  raw_address: string | null;
+  category: string;
+  name: string;
+  x: number | null;
+  y: number | null;
+  status: LocationStatus;
+  source_id: string;
+}
+
+export type LocationStatus = 'Approximate' | 'Confirmed';
 
 export interface LowPctPoint {
   t_ms: number;
@@ -832,6 +845,7 @@ export const api = {
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),
   flyScene: (sceneName: string) => invoke<AppState>('fly_scene', { sceneName }),
   capturePosition: () => invoke<AppState>('capture_position'),
+  useCatalogLocation: (x: number, y: number, sourceId: string) => invoke<AppState>('use_catalog_location', { x, y, sourceId }),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
   captureWantedLevel: () => invoke<AppState>('capture_wanted_level'),
   captureVehicle: () => invoke<AppState>('capture_vehicle'),
@@ -842,6 +856,7 @@ export const api = {
   resolveWeaponName: (name: string) => invoke<string>('resolve_weapon_name', { name }),
   listVehicleCatalog: () => invoke<VehicleCatalogEntry[]>('list_vehicle_catalog'),
   listWeaponCatalog: () => invoke<WeaponCatalogEntry[]>('list_weapon_catalog'),
+  listLocationCatalog: () => invoke<LocationCatalogEntry[]>('list_location_catalog'),
   giveWeaponByName: (name: string) => invoke<AppState>('give_weapon_by_name', { name }),
   spawnVehicleByName: (name: string) => invoke<AppState>('spawn_vehicle_by_name', { name }),
   importSceneDialog: () => invoke<AppState>('import_scene_dialog'),

@@ -32,6 +32,7 @@ use vicebench::app::App;
 use vicebench::app_config::AppConfig;
 use vicebench::hardware::HardwareInfo;
 use vicebench::input_macro::{Engine, Macro, SceneState};
+use vicebench::location_confirmations::ConfirmedLocations;
 use vicebench::metrics::Monitor;
 use vicebench::run_record::{RunStore, Stats};
 use vicebench::runner::LayerId;
@@ -133,6 +134,7 @@ fn rehearsal_app(
     settings_path: Option<PathBuf>,
 ) -> App {
     App {
+        location_confirmations: ConfirmedLocations::default(),
         monitor: Monitor::new(
             config.target_exe.clone(),
             config

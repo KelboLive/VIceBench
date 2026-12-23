@@ -88,6 +88,22 @@ pub struct SceneState {
     pub y: f32,
     pub z: f32,
     pub heading: f32,
+    /// The stable `source_id` of the [`crate::location_catalog::LocationRow`]
+    /// this scene's (x, y) was stamped from, when it was authored by picking
+    /// a catalog location rather than a live Capture Position. `None` for a
+    /// position that was captured in-game (or never set) — the authoring
+    /// alternative mirrors [`Self::vehicle_name`]/[`Self::weapon_name`], but
+    /// this one tags the already-present x/y instead of resolving a separate
+    /// field at apply time, since the catalog's own (x, y) IS what gets
+    /// written here (no backend resolution step is needed to use it).
+    /// Carried through so a run's outcome can promote the catalog location's
+    /// own `vicebench_status` (see `crate::location_confirmations`) — never
+    /// read by the apply path itself. Cleared whenever the position is
+    /// re-captured by hand (`capture_position`/`capture_all`), since a fresh
+    /// manual capture supersedes whatever catalog pick it may have started
+    /// from.
+    #[serde(default)]
+    pub location_catalog_id: Option<String>,
     /// A weather type id from the game's own weather list (e.g. `"am_clear"`,
     /// `"am_rain"`) -- empty leaves the current weather alone.
     pub weather: String,

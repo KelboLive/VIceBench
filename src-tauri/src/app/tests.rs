@@ -239,6 +239,32 @@ fn settle_complete_start_clears_the_gate_and_the_settle_window() {
     assert!(!app.checkpoint_settle_due());
 }
 
+/// The OTHER half of the location-promotion rule (see
+/// `crate::location_confirmations`'s module docs): a landed-verified apply
+/// that goes through the auto-confirm settle path — never the manual
+/// `commands::confirm_checkpoint` gate — must NOT promote the scene's
+/// catalog location, however many times it succeeds. Only
+/// `commands::confirm_checkpoint_inner` calls `promote_selected_scene_location`
+/// (see its own tests in `commands::tests`); this pins that
+/// `settle_complete_start` genuinely never does.
+#[test]
+fn settle_complete_start_never_promotes_a_catalog_location() {
+    let mut app = checkpointed_epoch_app();
+    app.scenes[0].1.scene_state = Some(crate::input_macro::SceneState {
+        location_catalog_id: Some("gtadb:L1".to_string()),
+        ..Default::default()
+    });
+    let apply = app.checkpoint_prepare().unwrap();
+    app.checkpoint_finish(apply.epoch, Ok(()));
+
+    app.settle_complete_start();
+
+    assert!(
+        !app.location_confirmations.is_confirmed("gtadb:L1"),
+        "auto-confirm must never promote a catalog location on its own"
+    );
+}
+
 /// A stale tick (gate already confirmed/cancelled) must not start anything:
 /// `settle_complete_start` is a no-op and leaves the settle deadline alone.
 #[test]
@@ -2059,6 +2085,7 @@ fn wire_scene_state() -> crate::input_macro::SceneState {
         y: -240.25,
         z: 15.75,
         heading: 90.0,
+        location_catalog_id: None,
         weather: "am_clear".to_string(),
         weather_frozen: true,
         clear_wanted_level: true,

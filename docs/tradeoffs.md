@@ -281,3 +281,95 @@ that can execute the compiled test binary) is available, run
 `cargo test wire_vectors_match_rust_serialization` once against current
 `main` to confirm the accumulated hand-edits, rather than re-flagging this
 same gap in every future PR's description.
+## Location region grouping: a hand-reviewed 55→48 mapping, not raw text or a fixed six
+
+**What it is.** `location_catalog.rs`'s `LocationRow::region` is no longer
+the imported GTADB record's own trailing address segment verbatim. An
+earlier version of this entry assumed that address segment was unbounded
+free text — "~70 distinct strings" — and left it ungrouped for exactly that
+reason. That assumption was wrong: direct inspection of the bundled
+`data/locations.txt` shows the address field is actually a **closed
+vocabulary of exactly 55 distinct values** (54 named strings, plus 13 blank
+rows), not an open-ended one. `region` is now the output of
+`canonical_region`, a hand-reviewed `match` over those exact 55 values,
+mapping them to **48 canonical top-level regions**. `LocationRow::raw_address`
+keeps the untouched original string (not currently surfaced by the picker UI,
+but preserved — it's the real upstream data and useful for debugging).
+
+**How the 55→48 mapping was made.** Of the 55 raw values, 45 map 1:1 to
+themselves (kept as their own canonical region, unchanged), and three raw
+values absorb near-duplicates that are plainly the *same place*, not a
+geographic guess:
+
+- `"Vice City"`, `"Vice City International Airport"`, `"Port Vice City"`,
+  and `"Little Cuba"` → canonical **Vice City** (the city's own airport, its
+  own port district, and a named neighborhood inside it).
+- `"Vice Beach"` and `"Vice Veach"` → canonical **Vice Beach** (`"Vice
+  Veach"` is a one-row upstream typo, not a distinct place).
+- `"Port Gellhorn"`, `"Gellhorn International Raceway"`, and `"Port Gellhorn
+  International Raceway"` → canonical **Port Gellhorn** (the same raceway,
+  named with and without the city prefix, in the same place as the city
+  itself).
+
+A blank address (13 rows) stays in the existing "Unregioned" bucket, as
+before. 55 raw values − 9 absorbed into 3 merged canonicals + 3 (the merged
+canonicals themselves) − 1 blank = 48 named canonical regions.
+
+**Why it is deliberate, and why NOT a fixed six.** The location picker's
+grouping UX was originally scoped expecting Leonida's six commonly-cited
+top-level regions (Vice City, Leonida Keys, Grassrivers, Port Gellhorn,
+Ambrosia, Mount Kalaga National Park). That six-way split is still not used:
+collapsing 48 real, distinctly-named places (e.g. `"Capri"`, `"Hamlet"`,
+`"Rialto Islands"`, `"Tequesta"`) into six buckets would mean guessing real
+geographic boundaries this import has no authoritative source for — the
+exact silent over-confidence this whole feature (Approximate vs Confirmed,
+never-invented coordinates) is built to avoid. The 55→48 mapping only merges
+where the raw values are obviously naming the *same* place (a city with its
+own airport/port, or a one-row typo); every other raw value is kept as its
+own distinct canonical region rather than guessed into a larger one it might
+not actually belong to.
+
+**What it costs.** The picker's region chip row still has 48 entries instead
+of six — more to scroll through than the originally-scoped UX, though a flat,
+alphabetical, search-filterable list at that count is still perfectly
+usable, and search works across the whole catalog regardless of region
+selection. The mapping is a judgment call on 51 of those 55 raw values (which
+ones genuinely name the same place), not a verified fact from upstream, and
+isn't expected to be revisited lightly — see below.
+
+**When to revisit.** If upstream GTADB ever starts tagging records with its
+own canonical region id, switch to that id instead of this local mapping. If
+a future data refresh adds raw address values not in the current 55 (the
+`raw_address_is_a_closed_55_value_vocabulary` test in `location_catalog.rs`
+will fail and flag this), hand-review the new values into `canonical_region`
+rather than letting them silently fall into "Unregioned" indefinitely.
+
+## The location catalog has no z or heading, by source, not by omission
+
+**What it is.** `LocationCatalogEntry`/`LocationRow` carry only `(x, y)`,
+never a `z` (height) or heading. Picking a catalog location
+(`use_catalog_location`) stamps only x/y onto a scene's captured state;
+whatever z/heading the scene already had (0.0/0.0 for a brand-new one) is
+left untouched.
+
+**Why it is deliberate.** The upstream GTADB data is strictly 2D — every
+coordinate is a `(x, y)` pair, with no third dimension and no facing anywhere
+in the source. Inventing a plausible-looking z (e.g. sea level, or "snap to
+ground") would be exactly the kind of fabricated coordinate this feature's
+whole design (never invent what the source doesn't have) exists to prevent —
+a wrong invented z is worse than an honest gap, since it looks confident
+right up until someone teleports underground.
+
+**What it costs.** A scene built purely from a catalog pick, with no prior
+manual capture, starts at the catalog's x/y but an arbitrary height (0.0) —
+likely wrong for most of the map. The picker's own help text says so
+("stand there and Capture Position once to fine-tune"), and the existing
+landing-verification + manual-confirm promotion gate is the same honest,
+already-documented-as-imperfect proxy the ticket itself specifies for "is
+this actually a good spot" (it would not catch a technically-landed-but-
+underground teleport either — see `location_confirmations.rs`'s module
+docs).
+
+**When to revisit.** If GTADB (or a successor source) ever publishes a
+genuine 3D coordinate, add it as a real `Option<f32>` field fed from the
+source — never backfilled locally.

@@ -263,6 +263,15 @@ export function PendingCard(props: {
    * replaces: the field still accepts a hand-typed name + Resolve). */
   onBrowseVehicles: () => void;
   onBrowseWeapons: () => void;
+  /** Opens the location catalog picker (see `location-picker.tsx`) — picking
+   * a row stamps its (x, y) onto the captured scene state, same as Capture
+   * Position but without needing to stand there first. */
+  onBrowseLocations: () => void;
+  /** The picked catalog location's own display label ("Region · Name"),
+   * resolved from `sceneState.location_catalog_id` by the tab (which holds
+   * the fetched catalog) — `null` when the position wasn't picked from the
+   * catalog (captured in-game, or never set). */
+  pickedLocationLabel: string | null;
 }): ReactElement {
   const { pending, busy, hasVicehook, hasKerosene, playing, sceneState } = props;
   const { saveDrafts: sd, stateDrafts: st } = props;
@@ -711,6 +720,17 @@ export function PendingCard(props: {
               Capture Position
             </button>,
           )}
+          <Tooltip content="Pick a named location from the bundled catalog instead of standing there — sets x/y only (see the picker's own note on height/heading).">
+            <button
+              type="button"
+              className="btn small ghost icon-btn"
+              disabled={busy}
+              onClick={props.onBrowseLocations}
+            >
+              <CatalogBrowseIcon />
+              Browse locations…
+            </button>
+          </Tooltip>
           {withTooltip(
             hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined,
             <button
@@ -786,6 +806,7 @@ export function PendingCard(props: {
       {sceneState !== null && (
         <div className="meta-fine" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>
           {`x ${sceneState.x.toFixed(1)}  y ${sceneState.y.toFixed(1)}  z ${sceneState.z.toFixed(1)}  heading ${sceneState.heading.toFixed(3)}`}
+          {props.pickedLocationLabel !== null && `  •  location ${props.pickedLocationLabel}`}
           {sceneState.captured_wanted_level !== null &&
             `  •  wanted ${wantedLevelStars(sceneState.captured_wanted_level)}`}
           {(sceneState.weapon_hash !== null || sceneState.weapon_name !== null) &&

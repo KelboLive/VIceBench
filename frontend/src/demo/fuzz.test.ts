@@ -268,6 +268,7 @@ function buildActions(rng: () => number): Action[] {
           y: rng() * 4000,
           z: rng() * 50,
           heading: rng() * 6.283,
+          location_catalog_id: null,
           weather: pick(rng, WEATHER_POOL),
           weather_frozen: rng() < 0.5,
           clear_wanted_level: rng() < 0.5,
