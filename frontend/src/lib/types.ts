@@ -13,6 +13,15 @@ export interface SceneState {
   y: number;
   z: number;
   heading: number;
+  /**
+   * The `source_id` of the location-catalog row this scene's (x, y) was
+   * stamped from, when authored by picking a catalog location rather than a
+   * live Capture Position; `null` for a captured (or never-set) position.
+   * Never read by the apply path — carried only so a run's outcome can
+   * promote the catalog location's own status (see `location_confirmations`).
+   * Cleared whenever the position is re-captured by hand.
+   */
+  location_catalog_id: string | null;
   /** A weather type id from the game's own weather list; empty leaves it alone. */
   weather: string;
   weather_frozen: boolean;

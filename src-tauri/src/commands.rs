@@ -507,6 +507,42 @@ pub struct WeaponCatalogEntry {
     pub resolvable: bool,
 }
 
+/// One row of the location catalog, as the picker sees it (see
+/// `commands::scenes::list_location_catalog`). `region` is `None` for an
+/// "Unregioned" row (see `crate::location_catalog`'s module docs for why this
+/// is the source's own free-text locality, not one of a fixed six).
+/// `x`/`y` are `None` for an unpositioned row — never invented, and never
+/// usable to set a scene's starting position (the picker mutes these rows,
+/// same convention as a non-`resolvable` vehicle/weapon row). There is
+/// deliberately no `z`/`heading`: the source doesn't have them (see the
+/// module docs). `status` is ViceBench's OWN Approximate/Confirmed label
+/// (`crate::location_confirmations`), independent of the source's own
+/// `source_status` provenance label, which this entry does not need to
+/// surface separately — "Approximate" already means "unverified", the same
+/// thing the source's own APPROXIMATE/UNPOSITIONED distinction would add
+/// nothing to from the picker's point of view.
+#[derive(Clone, Serialize)]
+pub struct LocationCatalogEntry {
+    pub region: Option<String>,
+    pub category: String,
+    pub name: String,
+    pub x: Option<f32>,
+    pub y: Option<f32>,
+    pub status: LocationStatus,
+    pub source_id: String,
+}
+
+/// ViceBench's own promotion status for a catalog location — see
+/// `crate::location_confirmations`'s module docs for the exact promotion
+/// rule. Every bundled row starts at `Approximate`; only a real checkpointed
+/// run that both landed-verified and went through the manual confirm gate
+/// promotes one to `Confirmed`.
+#[derive(Clone, Copy, Serialize)]
+pub enum LocationStatus {
+    Approximate,
+    Confirmed,
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 /// Runs a mutation against the shared state and returns a fresh snapshot.

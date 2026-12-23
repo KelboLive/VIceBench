@@ -1,0 +1,40 @@
+# Third-party licenses
+
+Data vendored into VIceBench that isn't under this project's own license
+(see `LICENSE`). VIceBench's *code* only ever uses the data file linked below
+— never the originating project's own code — so this file tracks data
+licenses, not code dependencies (those are tracked by `Cargo.lock`/
+`package-lock.json` and their own license metadata, not here).
+
+## Location catalog — GTADB / Map GTA (CC BY 4.0)
+
+- **What**: `src-tauri/data/locations.txt`, the bundled catalog behind the
+  Scenes tab's "Browse locations…" picker
+  (`src-tauri/src/location_catalog.rs`).
+- **Source**: GTADB / Map GTA, via the community project
+  [`navanem/gta6-leonida-atlas`](https://github.com/navanem/gta6-leonida-atlas)
+  (the atlas project's own code is AGPL-3.0 and is NOT used here — only its
+  bundled copy of the GTADB data file, which GTADB licenses separately).
+- **License**: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Required attribution**: "GTADB / Map GTA community reconstruction ·
+  preferred source https://map.gtadb.org · CC BY 4.0
+  https://creativecommons.org/licenses/by/4.0/ · pinned revision
+  7c64dae0f7ca1a7487b4ef0655b0efafbc2b98c1 · transformed presentation ·
+  deterministic, pixel-aligned transform · community placement APPROXIMATE ·
+  approximate visualization scale · not an official Rockstar map" — also
+  shown in-app (App Settings → Advanced → Third-party data credits).
+- **Pinned revisions** (so a later upstream refresh can't silently change
+  what's bundled without a deliberate re-import):
+  - `navanem/gta6-leonida-atlas` commit `6e6245bf4eed50425f31cc84706fcf517f3cf5cf`.
+  - The underlying GTADB data file it carries: `rolux/gtadb.org`, revision
+    `7c64dae0f7ca1a7487b4ef0655b0efafbc2b98c1`,
+    `map/data/6/landmarks.json`, sha256
+    `7c43597876c36ff6a64d40ccbbd0d61bcf567e2ad616295568ec50be79e5fb53`.
+- **What was imported, and what wasn't**: only the 1,899 of 5,742 upstream
+  records that carry a known, human-readable name (the rest have no name at
+  all — an empty or `"?"` address — and would be useless rows in a catalog
+  whose whole point is picking a location *by name*). See
+  `location_catalog.rs`'s module docs for the full reasoning, including why
+  this file's own `region` field is the source's own free-text locality
+  rather than a fixed set of regions, and why there is no `z`/heading.
+- **Full text**: <https://creativecommons.org/licenses/by/4.0/legalcode>.

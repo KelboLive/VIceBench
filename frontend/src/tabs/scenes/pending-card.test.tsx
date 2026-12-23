@@ -102,6 +102,8 @@ function baseProps(pendingOverrides: Partial<PendingSummary> = {}) {
     appDefaultEase: 0.1,
     onBrowseVehicles: vi.fn(),
     onBrowseWeapons: vi.fn(),
+    onBrowseLocations: vi.fn(),
+    pickedLocationLabel: null,
   };
 }
 
@@ -162,6 +164,7 @@ describe('PendingCard "Starting state" capture row', () => {
         y: 2,
         z: 3,
         heading: 0,
+        location_catalog_id: null,
         weather: '',
         weather_frozen: false,
         clear_wanted_level: false,
@@ -200,12 +203,12 @@ describe('PendingCard "Starting state" capture row', () => {
     expect(screen.getByRole('button', { name: 'Capture All' })).toHaveClass('primary');
   });
 
-  it('groups the four individual captures in one visual cluster, apart from Capture All and Clear', () => {
+  it('groups the four individual captures plus Browse locations in one visual cluster, apart from Capture All and Clear', () => {
     const props = baseProps();
     const { container } = render(<PendingCard {...props} />);
     const cluster = container.querySelector('.capture-cluster');
     expect(cluster).not.toBeNull();
-    expect(cluster?.querySelectorAll('button')).toHaveLength(4);
+    expect(cluster?.querySelectorAll('button')).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Capture All' })).not.toBe(
       cluster?.querySelector('button'),
     );

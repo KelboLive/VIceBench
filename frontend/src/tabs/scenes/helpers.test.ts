@@ -19,6 +19,7 @@ const baseState: SceneState = {
   y: 0,
   z: 0,
   heading: 0,
+  location_catalog_id: null,
   weather: '',
   weather_frozen: false,
   clear_wanted_level: false,

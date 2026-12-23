@@ -544,6 +544,12 @@ impl SuiteEntry {
 
 pub struct App {
     pub config: AppConfig,
+    /// Per-install promotion state for the bundled [`crate::location_catalog`]
+    /// — which rows have earned ViceBench's own Confirmed status. Loaded
+    /// once at startup like `config`, but kept in its own file/struct since
+    /// it's unrelated app state, not configuration (see
+    /// `crate::location_confirmations`'s module docs).
+    pub location_confirmations: crate::location_confirmations::ConfirmedLocations,
     pub monitor: metrics::Monitor,
     pub input: input_macro::Engine,
     pub hardware: hardware::HardwareInfo,
@@ -777,6 +783,7 @@ impl App {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         let (mut config, config_warning) = AppConfig::load();
+        let location_confirmations = crate::location_confirmations::ConfirmedLocations::load();
         // Auto-pick the GPU to probe (Wave 3): with the toggle on and no
         // explicit choice yet (index 0 is the default), probe the largest-VRAM
         // adapter so multi-GPU laptops measure the discrete card instead of
@@ -942,6 +949,7 @@ impl App {
         let game_scan = game_scan::startup_scan(&mut config);
         let mut app = Self {
             config,
+            location_confirmations,
             monitor,
             input,
             hardware,
@@ -1025,6 +1033,7 @@ impl App {
 pub(crate) fn epoch_app() -> App {
     App {
         config: AppConfig::default(),
+        location_confirmations: crate::location_confirmations::ConfirmedLocations::default(),
         monitor: crate::metrics::Monitor::new("vicebench-test.exe", "test"),
         input: crate::input_macro::Engine::new(),
         hardware: crate::hardware::HardwareInfo {

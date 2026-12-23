@@ -1,0 +1,1931 @@
+# Leonida location catalog, imported from GTADB / Map GTA (via navanem/gta6-leonida-atlas,
+# https://github.com/navanem/gta6-leonida-atlas), CC BY 4.0 -- https://creativecommons.org/licenses/by/4.0/.
+# Pinned at vicebench-location-catalog import time:
+#   atlas commit  : 6e6245bf4eed50425f31cc84706fcf517f3cf5cf
+#   upstream data : https://github.com/rolux/gtadb.org , revision 7c64dae0f7ca1a7487b4ef0655b0efafbc2b98c1
+#                   map/data/6/landmarks.json (raw: https://raw.githubusercontent.com/rolux/gtadb.org/7c64dae0f7ca1a7487b4ef0655b0efafbc2b98c1/map/data/6/landmarks.json)
+#   upstream sha256 of that file: 7c43597876c36ff6a64d40ccbbd0d61bcf567e2ad616295568ec50be79e5fb53
+# Required attribution (CC BY 4.0): "GTADB / Map GTA community reconstruction · preferred source https://map.gtadb.org · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · pinned revision 7c64dae0f7ca1a7487b4ef0655b0efafbc2b98c1 · transformed presentation · deterministic, pixel-aligned transform · community placement APPROXIMATE · approximate visualization scale · not an official Rockstar map"
+#
+# Only the 1899 of 5742 records with a known, human-readable name are imported
+# (3843 records carry no name at all upstream -- an empty or "?" inGameAddress -- and are
+# excluded as useless rows in a *named* location picker; this is a deliberate filter, not a bug).
+# Of those 1899, 1860 carry an (x, y) position and 39 do not.
+#
+# IMPORTANT -- this source gives only a 2D (x, y) position, never z (height) or heading. Every scene
+# built from a picked location therefore starts with whatever z/heading the scene already had (0 for a
+# brand-new one); see `location_catalog.rs`'s module docs for how that's handled honestly.
+#
+# Line format: region|category|name|x|y|source_status|source_id
+#   region        the record's own trailing address segment, VERBATIM from the source (NOT one of a
+#                 fixed set of six regions -- see module docs for why), empty when the source address
+#                 has no comma (-> "Unregioned" in the picker)
+#   category      landmark|nature|transport|business (derived from the source's own tags, same mapping
+#                 gta6-leonida-atlas itself uses in src/data/catalogue.ts's categoryFor)
+#   name          the record's own leading address segment (the place name)
+#   x, y          empty when the source has no coordinates for this record (never invented)
+#   source_status APPROXIMATE (has a community-mapped position) or UNPOSITIONED (doesn't) -- the
+#                 source's own evidence.placement label, kept as provenance; distinct from vicebench's
+#                 own Approximate/Confirmed status, which starts independently at Approximate for every
+#                 row regardless of this label (see the promotion rule in location_catalog.rs)
+#   source_id     stable per-revision id from the pinned upstream file, e.g. gtadb:L1
+
+Vice Beach|business|Vice Regal Hotel|1409.401|2803.214|APPROXIMATE|gtadb:L1
+Vice Beach|landmark|Aichi|1491.645|2633.302|APPROXIMATE|gtadb:L2
+Vice Beach|business|Brandy Carmine|1541.925|2562.866|APPROXIMATE|gtadb:L3
+Vice Beach|landmark|Crimson Palms Condominiums|1621.892|2511.364|APPROXIMATE|gtadb:L4
+Vice Beach|landmark|Maison Estaque|1673.935|2402.762|APPROXIMATE|gtadb:L5
+Vice Beach|business|The Wash Haus|1721.990|2185.971|APPROXIMATE|gtadb:L6
+Vice Beach|landmark|Jiā|1763.611|2161.094|APPROXIMATE|gtadb:L7
+Vice Beach|landmark|The Azure|1801.152|2120.779|APPROXIMATE|gtadb:L8
+Vice Beach|landmark|The Zaffre|1850.584|2053.782|APPROXIMATE|gtadb:L9
+Vice Beach|landmark|La Vilette|1878.993|1935.639|APPROXIMATE|gtadb:L10
+Vice Beach|landmark|Lampedusa|1979.455|1926.542|APPROXIMATE|gtadb:L11
+Vice Beach|landmark|The Egret Hotel|1871.224|1804.372|APPROXIMATE|gtadb:L12
+Vice Beach|business|Albany Hotel|1964.562|1815.010|APPROXIMATE|gtadb:L13
+Vice Beach|landmark|Amphitrite Apartments|1881.531|1752.911|APPROXIMATE|gtadb:L14
+Vice Beach|business|Y Vice City|1958.130|1590.778|APPROXIMATE|gtadb:L16
+Vice Beach|business|Crystal Beach Club|1985.050|1361.326|APPROXIMATE|gtadb:L17
+Vice Beach|business|Sachem|1953.452|1283.345|APPROXIMATE|gtadb:L18
+Vice Beach|business|The Atoll|1957.379|1136.629|APPROXIMATE|gtadb:L20
+Vice Beach|business|Eden Grove|1983.500|1091.500|APPROXIMATE|gtadb:L21
+Vice Beach|business|Bayfront Heights|2053.026|1042.877|APPROXIMATE|gtadb:L22
+Vice Beach|business|Ocean Bay Apartments|2038.199|973.477|APPROXIMATE|gtadb:L24
+Vice Beach|business|Dominion Hotel|2001.064|908.153|APPROXIMATE|gtadb:L25
+Vice Beach|business|The Shores|1991.251|878.750|APPROXIMATE|gtadb:L26
+Vice Beach|business|The Alvaro|1985.001|856.250|APPROXIMATE|gtadb:L27
+Vice Beach|business|The Snowbird|1982.251|838.500|APPROXIMATE|gtadb:L28
+Vice Beach|business|Cirque de Cuisine|1976.501|806.250|APPROXIMATE|gtadb:L29
+Vice Beach|business|Hotel Dixon|1960.161|742.407|APPROXIMATE|gtadb:L32
+Vice Beach|business|Glamis|1957.882|715.803|APPROXIMATE|gtadb:L33
+Vice Beach|business|Harlequin|1951.581|697.023|APPROXIMATE|gtadb:L34
+Vice Beach|business|Paramour Hotel|1947.861|680.384|APPROXIMATE|gtadb:L35
+Vice Beach|business|Ocean View Hotel|1945.803|649.093|APPROXIMATE|gtadb:L36
+Vice Beach|landmark|Elliott Design Museum|2009.990|605.279|APPROXIMATE|gtadb:L38
+Vice Beach|business|Sherman|1932.349|594.047|APPROXIMATE|gtadb:L39
+Vice Beach|business|Boardwalk|1935.034|564.860|APPROXIMATE|gtadb:L40
+Vice Beach|business|The Neptune|1929.454|539.419|APPROXIMATE|gtadb:L41
+Vice Beach|business|Rice City|1923.849|525.779|APPROXIMATE|gtadb:L42
+Vice Beach|landmark|The Banana Hole|1924.173|492.477|APPROXIMATE|gtadb:L43
+Vice Beach|business|Seashell Hotel|1916.889|452.547|APPROXIMATE|gtadb:L45
+Vice Beach|landmark|Sunlite Motel|1926.141|413.544|APPROXIMATE|gtadb:L46
+Vice Beach|business|Cortez Hotel|1914.982|435.272|APPROXIMATE|gtadb:L47
+Vice Beach|business|Bobby Hurricane's|1926.947|421.024|APPROXIMATE|gtadb:L48
+Vice Beach|business|Atlantis Hotel|1910.491|395.624|APPROXIMATE|gtadb:L49
+Vice Beach|landmark|Seahorse|1910.421|372.652|APPROXIMATE|gtadb:L50
+Vice Beach|business|Cordelia|1914.833|352.772|APPROXIMATE|gtadb:L51
+Vice Beach|business|Diamond Sands Hotel|1896.422|277.937|APPROXIMATE|gtadb:L52
+Vice Beach|business|Imperial|1876.101|218.233|APPROXIMATE|gtadb:L53
+Vice Beach|landmark|Hathaway Apartments|1970.833|110.530|APPROXIMATE|gtadb:L54
+Vice Beach|landmark|The Fitz-Gerald|1945.356|66.984|APPROXIMATE|gtadb:L56
+Vice Beach|business|The Fitz-Gerald|1956.810|35.365|APPROXIMATE|gtadb:L58
+Vice Beach|landmark|The Sumerian Hotel|1970.246|8.113|APPROXIMATE|gtadb:L59
+Vice Beach|landmark|High Life Hotel|1982.326|-328.731|APPROXIMATE|gtadb:L61
+Vice Beach|landmark|Colette French Bakery|1734.751|412.500|APPROXIMATE|gtadb:L62
+Vice Beach|landmark|DIV Hicksonian|1734.250|384.750|APPROXIMATE|gtadb:L64
+Vice Beach|landmark|City Hall|1684.592|603.481|APPROXIMATE|gtadb:L70
+Vice Beach|landmark|Yoyo|1794.750|1099.250|APPROXIMATE|gtadb:L83
+Vice Beach|landmark|Leonida National Bank|1706.718|1360.823|APPROXIMATE|gtadb:L84
+Vice Beach|landmark|Vice Museum of Art|1792.000|1474.000|APPROXIMATE|gtadb:L85
+Vice Beach|business|Fence|1788.309|1571.425|APPROXIMATE|gtadb:L86
+Vice Beach|landmark|Firefly Plaza|1698.798|1672.923|APPROXIMATE|gtadb:L87
+Vice Beach|landmark|Seville Tower|1866.553|1679.426|APPROXIMATE|gtadb:L88
+Vice Beach|landmark|Hotel Sapphire|1659.724|1832.628|APPROXIMATE|gtadb:L89
+Port Gellhorn|business|Eager Beaver Express|-6350.934|2735.628|APPROXIMATE|gtadb:L91
+Vice Beach|landmark|St. Vitus Medical Center|1036.645|2105.551|APPROXIMATE|gtadb:L96
+Vice Beach|landmark|Washington Beach Welcome Mural|1408.327|1764.865|APPROXIMATE|gtadb:L101
+Vice Beach|landmark|Grand View|1439.088|1662.263|APPROXIMATE|gtadb:L102
+Vice Beach|landmark|Glasshouse|1612.002|1453.510|APPROXIMATE|gtadb:L103
+Vice Beach|landmark|Effluvia|1480.499|1337.250|APPROXIMATE|gtadb:L104
+Vice-Dale County|landmark|Blanco Memorial|791.773|928.903|APPROXIMATE|gtadb:L113
+Vice Beach|transport|Vice Beach Marina|1356.691|-111.860|APPROXIMATE|gtadb:L120
+Vice Beach|landmark|Condatis|1613.696|-180.582|APPROXIMATE|gtadb:L121
+Vice Beach|landmark|Annabelle Tower|1752.023|-199.877|APPROXIMATE|gtadb:L122
+Vice Beach|landmark|Annabelle Hotel|1845.303|-245.419|APPROXIMATE|gtadb:L123
+Catalan Key|landmark|Courtland Park Tennis Complex|-309.200|-1865.834|APPROXIMATE|gtadb:L127
+Vice City|landmark|Pegassi Residences South Tower|48.473|-1081.432|APPROXIMATE|gtadb:L130
+Vice City|landmark|Pegassi Residences North Tower|-4.976|-958.337|APPROXIMATE|gtadb:L131
+Vice Beach|landmark|Redwood Suites|22.768|1198.501|APPROXIMATE|gtadb:L151
+Waning Sands|landmark|Leonard County Sheriff's Office|-26.318|4260.835|APPROXIMATE|gtadb:L157
+Waning Sands|landmark|Thundergolf (under construction)|-129.065|4242.082|APPROXIMATE|gtadb:L158
+Waning Sands|landmark|Construction Site|-83.670|4233.266|APPROXIMATE|gtadb:L160
+Waning Sands|business|Arrow Gas Station|-303.889|4201.514|APPROXIMATE|gtadb:L161
+Waning Sands|business|Evergreen Mall|-333.455|4052.051|APPROXIMATE|gtadb:L163
+Belville|landmark|Water Tower|-1033.251|2771.352|APPROXIMATE|gtadb:L164
+Belville|business|Arrow Gas Station|-772.350|2840.745|APPROXIMATE|gtadb:L165
+Belville|transport|Parking Lot|-787.453|2824.786|APPROXIMATE|gtadb:L166
+Vice City|landmark|Opulence|32.147|2224.029|APPROXIMATE|gtadb:L168
+Vice City|landmark|Jack of Hearts|-685.939|1194.937|APPROXIMATE|gtadb:L172
+Vice City|landmark|Park|-491.036|1376.771|APPROXIMATE|gtadb:L174
+Vice City|business|Archez|-480.206|1716.814|APPROXIMATE|gtadb:L175
+Vice City|landmark|Crescent Apartments|-396.885|1266.765|APPROXIMATE|gtadb:L178
+Vice City|landmark|Archipelago Apartments (N)|-467.101|1145.255|APPROXIMATE|gtadb:L179
+Vice City|landmark|The Shore Club|-389.996|1066.767|APPROXIMATE|gtadb:L181
+Vice City|landmark|Gemini Tower|-307.472|950.696|APPROXIMATE|gtadb:L182
+Vice City|landmark|Aida Towers|-448.647|868.905|APPROXIMATE|gtadb:L184
+Vice City|business|The Sumerian|-290.101|833.798|APPROXIMATE|gtadb:L185
+Vice City|landmark|Galina Ballet Opera House|-513.855|724.368|APPROXIMATE|gtadb:L186
+Vice City|landmark|Sahara Arena|-306.926|451.039|APPROXIMATE|gtadb:L187
+Vice City|landmark|NINE1NINE|-679.475|482.663|APPROXIMATE|gtadb:L190
+Vice City|landmark|Parlor Apartments Rockridge|-1325.393|712.760|APPROXIMATE|gtadb:L192
+Vice City|landmark|Venture Apartments|-1323.033|636.902|APPROXIMATE|gtadb:L193
+Vice City|landmark|7071 Warren Thacker Manor|-1292.128|818.933|APPROXIMATE|gtadb:L194
+Vice City|business|Lou's Restaurant|-1312.014|918.892|APPROXIMATE|gtadb:L195
+Vice City|landmark|Fleeca Field|-1605.589|1038.252|APPROXIMATE|gtadb:L196
+Vice City|transport|Fleeca Field Metro Station|-1531.508|1178.140|APPROXIMATE|gtadb:L197
+Vice City|landmark|Rockridge Blood Center|-1385.814|740.247|APPROXIMATE|gtadb:L199
+Vice City|business|Vanaro Shipping Terminal|-1420.430|589.743|APPROXIMATE|gtadb:L200
+Vice City|landmark|Harrelson Building|-886.330|313.344|APPROXIMATE|gtadb:L202
+Vice City|landmark|Kensinger Tower|-744.033|264.349|APPROXIMATE|gtadb:L204
+Vice City|landmark|Arcadia Towers (N)|-561.374|123.024|APPROXIMATE|gtadb:L205
+Vice City|landmark|Megamundo|-470.300|-303.335|APPROXIMATE|gtadb:L208
+Vice City|landmark|Charles J. Trowell Center|-895.506|57.127|APPROXIMATE|gtadb:L211
+Vice City|landmark|El Gabeto Center|-1131.887|-39.185|APPROXIMATE|gtadb:L212
+Vice City International Airport|transport|Autograph Hangar 2|-2508.094|-92.242|APPROXIMATE|gtadb:L216
+Vice City|transport|VCIA Metro Mover Station|-1555.352|-291.018|APPROXIMATE|gtadb:L218
+Vice City|business|Heath Tower|-801.129|-433.722|APPROXIMATE|gtadb:L221
+Vice City|business|Piker Financial Center|-491.237|-475.258|APPROXIMATE|gtadb:L222
+Vice City|landmark|Rico Huxley Hotels|-572.636|-560.325|APPROXIMATE|gtadb:L223
+Vice City|business|ShoreFront|-398.906|-513.493|APPROXIMATE|gtadb:L224
+Vice City|business|PJ Putlin Baron|-640.271|-458.493|APPROXIMATE|gtadb:L225
+Vice City|landmark|bam1 Condominiums|-660.158|-601.934|APPROXIMATE|gtadb:L226
+Vice City|landmark|Tequesta on the Water|-732.662|-779.121|APPROXIMATE|gtadb:L227
+Vice City|landmark|Aurum Condominiums|-650.245|-804.079|APPROXIMATE|gtadb:L228
+Vice City|landmark|Vice Seven Condominiums|-1039.874|-1008.957|APPROXIMATE|gtadb:L231
+Vice City|landmark|Sahara|-797.555|-1125.862|APPROXIMATE|gtadb:L232
+Vice City|business|Penny Haus|-757.937|-1257.918|APPROXIMATE|gtadb:L233
+Vice City|business|One Stracathro Tower|-837.901|-1298.062|APPROXIMATE|gtadb:L236
+Vice City|landmark|Grand Majestic Aparthotel|-1060.453|-1312.523|APPROXIMATE|gtadb:L240
+Vice City|landmark|International Online Unlimited|-1000.943|-1383.614|APPROXIMATE|gtadb:L241
+Vice City|landmark|Eternity Apartments|-1194.153|-1410.385|APPROXIMATE|gtadb:L242
+Vice City|landmark|The Borough Condominiums|-841.595|-1545.731|APPROXIMATE|gtadb:L245
+Vice City|landmark|Peacock Bay Luxury Condominiums|-1360.122|-2172.695|APPROXIMATE|gtadb:L253
+Mariana County|transport|"Stiltsville Bridge"|-645.932|-3249.656|APPROXIMATE|gtadb:L255
+Peregrine Bay|landmark|Tortoise Head Power Plant (N)|-1589.226|-3512.258|APPROXIMATE|gtadb:L256
+Hamlet|landmark|Beacon|-2613.002|-3460.000|APPROXIMATE|gtadb:L257
+Hamlet|business|Rattlers|-2546.002|-3326.000|APPROXIMATE|gtadb:L258
+Hamlet|business|Te Invito|-2569.500|-3532.500|APPROXIMATE|gtadb:L259
+Hamlet|business|LTD Gas Station|-2568.199|-3616.875|APPROXIMATE|gtadb:L260
+Hamlet|landmark|Hamlet Water Tower|-2981.556|-3083.658|APPROXIMATE|gtadb:L262
+Hamlet|landmark|Sewage Treatment Plant|-3154.183|-2772.853|APPROXIMATE|gtadb:L263
+Bluegrass|landmark|Radio Mast|-2549.763|-2334.787|APPROXIMATE|gtadb:L264
+Mariana County|nature|Sunrise RV Park|-3476.746|-4496.519|APPROXIMATE|gtadb:L265
+Key Lento|landmark|Jason's House|-2351.531|-5530.005|APPROXIMATE|gtadb:L266
+Key Lento|landmark|Cell Tower|-3363.010|-6769.523|APPROXIMATE|gtadb:L269
+Maroon Key|landmark|Air Force Radar Station|-4276.869|-6805.302|APPROXIMATE|gtadb:L273
+Maroon Key|landmark|Thicc Herbie|-4427.033|-6810.321|APPROXIMATE|gtadb:L274
+Mariana County|landmark|Radio Tower|-6284.187|-6798.586|APPROXIMATE|gtadb:L276
+Mariana County|landmark|Guard Booth|-6403.237|-6962.609|APPROXIMATE|gtadb:L277
+Kelly County|landmark|Warehouse|-4691.679|1858.293|APPROXIMATE|gtadb:L278
+Kelly County|landmark|Cell Tower|-4721.983|1978.260|APPROXIMATE|gtadb:L279
+Kelly County|landmark|Water Tower|-5032.495|1638.084|APPROXIMATE|gtadb:L280
+Port Gellhorn|landmark|Gellhorn International Raceway|-6733.309|2325.446|APPROXIMATE|gtadb:L281
+Port Gellhorn|business|Eager Beaver Gas|-6333.283|2773.475|APPROXIMATE|gtadb:L283
+Port Gellhorn|business|Bingo Hall|-6368.000|2848.500|APPROXIMATE|gtadb:L284
+Port Gellhorn|landmark|The Copperhead|-6331.270|3059.433|APPROXIMATE|gtadb:L287
+Port Gellhorn|business|Mason's Seafood Restaurant|-6560.176|3160.176|APPROXIMATE|gtadb:L294
+Port Gellhorn|business|Red Raccoon Diner|-6477.000|3139.000|APPROXIMATE|gtadb:L295
+Port Gellhorn|business|Pawn & Gun|-6345.042|3366.504|APPROXIMATE|gtadb:L298
+Port Gellhorn|business|Lucky Plucker|-6362.000|3439.000|APPROXIMATE|gtadb:L300
+Port Gellhorn|landmark|Radio Tower|-6498.611|3466.488|APPROXIMATE|gtadb:L301
+Port Gellhorn|business|Port Gellhorn Smokestack|-6351.260|3405.740|APPROXIMATE|gtadb:L302
+Port Gellhorn|landmark|Port Gellhorn Center of Praise & Purpose|-6293.293|4061.405|APPROXIMATE|gtadb:L303
+Kelly County|business|Starlet Motel|-5366.415|3479.667|APPROXIMATE|gtadb:L304
+Kelly County|landmark|Radio Mast|-5089.626|3356.641|APPROXIMATE|gtadb:L305
+Kelly County|business|Taco Bomb|-5250.661|3522.156|APPROXIMATE|gtadb:L306
+Kelly County|landmark|Starlet Motel Sign|-5313.168|3513.000|APPROXIMATE|gtadb:L307
+Kelly County|business|Alpha Gas Station|-5281.137|3587.509|APPROXIMATE|gtadb:L308
+Port Gellhorn|business|Easy Inn Motel|-6113.616|4345.761|APPROXIMATE|gtadb:L309
+Port Gellhorn|business|Hank's Waffles|-6187.592|4527.265|APPROXIMATE|gtadb:L310
+Port Gellhorn|landmark|Tank|-6246.168|4549.859|APPROXIMATE|gtadb:L311
+Port Gellhorn|transport|Bridge|-5887.650|4875.358|APPROXIMATE|gtadb:L312
+Port Gellhorn|business|Uncle Jack's Liquor|-6366.998|3860.694|APPROXIMATE|gtadb:L313
+Port Gellhorn|landmark|Water Tower|-6337.525|4536.819|APPROXIMATE|gtadb:L314
+Port Gellhorn|business|Schlott Construction|-6202.569|4451.639|APPROXIMATE|gtadb:L315
+Port Gellhorn|business|Car Wash|-6213.674|4372.831|APPROXIMATE|gtadb:L316
+Port Gellhorn|transport|Bocamar Bridge|-6729.364|4563.281|APPROXIMATE|gtadb:L317
+Port Gellhorn|landmark|Dry Dock|-7751.008|4659.086|APPROXIMATE|gtadb:L322
+Port Gellhorn|business|Container Crane (1)|-7941.565|4721.450|APPROXIMATE|gtadb:L323
+Vice Beach|business|Hotel Valetta|1795.934|1613.358|APPROXIMATE|gtadb:L324
+Key Lento|landmark|The Rusty Anchor|-2271.570|-5256.913|APPROXIMATE|gtadb:L325
+Key Lento|transport|Brian's Boat Works & Marina|-2538.588|-5858.323|APPROXIMATE|gtadb:L326
+Key Lento|landmark|Key Lento Marina Club|-2582.197|-5782.183|APPROXIMATE|gtadb:L328
+Key Lento|business|Wonder Whale|-2935.573|-6420.454|APPROXIMATE|gtadb:L332
+Key Lento|landmark|Cell Tower|-2082.992|-5646.658|APPROXIMATE|gtadb:L336
+Key Lento|business|24/7 Supermarket|-1992.747|-5344.911|APPROXIMATE|gtadb:L341
+Vice City International Airport|transport|VCIA Control Tower|-2382.898|-775.312|APPROXIMATE|gtadb:L345
+Vice City|nature|Three Toe Lake|-3935.822|-360.464|APPROXIMATE|gtadb:L346
+Port Gellhorn|business|Burnout Scooters|-6454.500|3327.500|APPROXIMATE|gtadb:L347
+Port Gellhorn|business|Watkins Auto Parts|-6442.386|3272.020|APPROXIMATE|gtadb:L348
+Goose Key|landmark|Mile Zero Air Station|-6956.500|-6402.866|APPROXIMATE|gtadb:L354
+Hamlet|business|Mexican Restaurant|-2558.500|-3460.000|APPROXIMATE|gtadb:L357
+Hamlet|business|Sara's Unisex Salon|-2554.002|-3414.500|APPROXIMATE|gtadb:L360
+Hamlet|business|Burger Shot|-2551.002|-3380.000|APPROXIMATE|gtadb:L363
+Hamlet|business|Vinylism|-2549.677|-3365.401|APPROXIMATE|gtadb:L364
+Hamlet|business|Kurt's Barber Shop|-2573.000|-3556.500|APPROXIMATE|gtadb:L370
+Hamlet|business|Treasured Trash|-2615.392|-3596.870|APPROXIMATE|gtadb:L371
+Vice Beach|landmark|Lifeguard Tower|2161.503|-182.300|APPROXIMATE|gtadb:L373
+Vice Beach|landmark|Lifeguard Tower|2147.049|-10.735|APPROXIMATE|gtadb:L374
+Vice Beach|landmark|Lifeguard Tower|2136.828|202.067|APPROXIMATE|gtadb:L375
+Vice Beach|landmark|Lifeguard Tower|2158.614|345.861|APPROXIMATE|gtadb:L376
+Vice Beach|landmark|Lifeguard Tower|2173.538|536.620|APPROXIMATE|gtadb:L377
+Vice Beach|landmark|Lifeguard Tower|2183.516|684.393|APPROXIMATE|gtadb:L378
+Vice Beach|landmark|Lifeguard Tower|2202.531|833.037|APPROXIMATE|gtadb:L379
+Vice Beach|landmark|Lifeguard Tower|2218.046|1021.297|APPROXIMATE|gtadb:L380
+Vice Beach|landmark|Lifeguard Tower|2206.934|1222.522|APPROXIMATE|gtadb:L381
+Vice City|landmark|Pegassi Residences West Tower|-143.992|-906.125|APPROXIMATE|gtadb:L383
+Vice City|business|Akio Hotel|-372.108|-1208.886|APPROXIMATE|gtadb:L387
+Watson Bay|business|Bitehouse|-5255.078|-3389.639|APPROXIMATE|gtadb:L393
+Watson Bay|business|Pearl Hotel & Restaurant|-5025.466|-3255.270|APPROXIMATE|gtadb:L397
+Watson Bay|landmark|Watson Bay Volunteer Fire Rescue|-5019.506|-3398.876|APPROXIMATE|gtadb:L398
+Ambrosia|business|Sugar Mill|-3016.511|3346.662|APPROXIMATE|gtadb:L399
+Ambrosia|business|Silo|-2693.830|3880.522|APPROXIMATE|gtadb:L400
+Ambrosia|business|Tank|-2947.994|3723.783|APPROXIMATE|gtadb:L401
+Kelly County|landmark|Tucker's Tower|-3912.895|2964.208|APPROXIMATE|gtadb:L402
+Ambrosia|landmark|W. Blanco's Cuban Foods|-2740.701|4271.940|APPROXIMATE|gtadb:L403
+Ambrosia|business|Xero Gas Station|-2698.404|4179.424|APPROXIMATE|gtadb:L406
+Vice City|business|Jeudy's Food Depot|-941.750|1545.000|APPROXIMATE|gtadb:L408
+Vice City|business|Conch King|-952.250|1554.250|APPROXIMATE|gtadb:L409
+Port Gellhorn|landmark|Qwick-Fix Autocare|-6279.722|4255.838|APPROXIMATE|gtadb:L413
+Vice City|business|Marie Jewelry Shop|-1212.628|1177.466|APPROXIMATE|gtadb:L417
+Vice City|business|Jenniflore Bags-La Perle Coin Laundry|-1171.351|1176.207|APPROXIMATE|gtadb:L418
+Vice City|business|Simon's Tires|-1054.255|1165.736|APPROXIMATE|gtadb:L419
+Rialto Islands|transport|Rivo Bridge|-106.518|1067.134|APPROXIMATE|gtadb:L422
+Vice Beach|landmark|Crayshaw Park|1828.406|1476.960|APPROXIMATE|gtadb:L428
+Mariana County|landmark|Experimental Dome Houses|-6544.271|-2392.209|APPROXIMATE|gtadb:L430
+Vice City|transport|Port Vice City Tunnel|284.685|246.495|APPROXIMATE|gtadb:L432
+Vice City|landmark|Genesis Harlan Concert Hall|-381.814|717.315|APPROXIMATE|gtadb:L436
+Vice City|landmark|Palaestra Tower|-464.927|687.442|APPROXIMATE|gtadb:L437
+Vice City|landmark|Dock Ring|23.655|128.023|APPROXIMATE|gtadb:L438
+Vice City|landmark|V-Rock Café|-106.142|-9.624|APPROXIMATE|gtadb:L440
+Vice City|transport|Vice City Arts Center Metro Station|-557.229|768.618|APPROXIMATE|gtadb:L441
+Vice City|landmark|Peacock Bay Luxury Condominiums|-1353.894|-2093.884|APPROXIMATE|gtadb:L442
+Vice City|landmark|Peacock Bay Luxury Condominiums|-1353.769|-2027.785|APPROXIMATE|gtadb:L443
+Sharktooth Island|landmark|Presidential Bunker|131.800|5297.046|APPROXIMATE|gtadb:L445
+Mariana County|landmark|Underwater Research Station|-1999.000|-6666.000|APPROXIMATE|gtadb:L447
+Vice City|transport|Fleeca Field Parking Garage|-1392.961|1082.158|APPROXIMATE|gtadb:L448
+Vice City|landmark|What's Cooking|-659.839|1273.529|APPROXIMATE|gtadb:L449
+Vice City|landmark|Cappo Appliances|-634.391|1294.912|APPROXIMATE|gtadb:L451
+Vice City International Airport|landmark|Vice City Sign|-3767.180|-461.964|APPROXIMATE|gtadb:L456
+Vice City|business|Hamlet Renaissance|-822.981|-664.714|APPROXIMATE|gtadb:L457
+Vice City|landmark|Tequesta Tides Hotel & Spa|-466.282|-824.106|APPROXIMATE|gtadb:L458
+Vice City|landmark|Shaw Community Hall|-558.723|-865.489|APPROXIMATE|gtadb:L459
+Vice City|business|Congress Inn|-2108.232|4.011|APPROXIMATE|gtadb:L460
+Vice City|landmark|Neo Paloma Apartments|-867.341|-812.266|APPROXIMATE|gtadb:L461
+Vice Beach|landmark|Sixth & Harper|1623.767|258.354|APPROXIMATE|gtadb:L464
+Vice-Dale County|landmark|Lake|-242.657|2652.485|APPROXIMATE|gtadb:L465
+Vice Beach|landmark|Lombank|1751.046|1308.760|APPROXIMATE|gtadb:L470
+Ambrosia|business|Waste Transfer Services|-2351.483|2633.553|APPROXIMATE|gtadb:L472
+Vice City|landmark|Vice City Heights Apartments|-477.506|1220.855|APPROXIMATE|gtadb:L475
+Vice City International Airport|landmark|Allied Air Hangar|-2146.967|-475.720|APPROXIMATE|gtadb:L477
+Vice City|landmark|Glamour Clothing|-436.582|1695.692|APPROXIMATE|gtadb:L478
+Vice City|business|Bao Hound|-349.761|1776.879|APPROXIMATE|gtadb:L482
+Vice City|landmark|Panos Plaza|-242.493|686.976|APPROXIMATE|gtadb:L486
+Vice City|landmark|Going Spare|-639.354|1489.953|APPROXIMATE|gtadb:L490
+Vice City|landmark|Shunters|-661.577|1431.082|APPROXIMATE|gtadb:L491
+Vice City|landmark|Kirkwood Distribution|-671.101|1372.081|APPROXIMATE|gtadb:L493
+Vice City|landmark|Kirkwood Distribution|-670.290|1347.056|APPROXIMATE|gtadb:L495
+Vice City|business|Fircroft Capital|-840.650|-1214.494|APPROXIMATE|gtadb:L499
+Vice City|business|Lombank|-1111.785|-1461.732|APPROXIMATE|gtadb:L501
+Key Lento|landmark|Heder's Residence|-1905.958|-5389.563|APPROXIMATE|gtadb:L503
+Key Lento|landmark|"House B"|-2321.095|-5528.783|APPROXIMATE|gtadb:L504
+Key Lento|landmark|Peggy's House|-2318.439|-5488.816|APPROXIMATE|gtadb:L505
+Key Lento|landmark|"House D"|-2302.682|-5468.005|APPROXIMATE|gtadb:L506
+Kelly County|landmark|Hog House|-5403.478|1158.011|APPROXIMATE|gtadb:L510
+Vice City|landmark|Hoodwinks Bar|-644.996|1173.415|APPROXIMATE|gtadb:L511
+Kelly County|landmark|Thrillbilly Mud Club|-4006.580|4756.297|APPROXIMATE|gtadb:L512
+Kelly County|landmark|Radio Mast|-5256.030|3079.375|APPROXIMATE|gtadb:L513
+Vice Beach|landmark|Fifty Fifty|1572.339|2226.502|APPROXIMATE|gtadb:L514
+Vice Beach|landmark|Expanse Building|1477.141|2099.766|APPROXIMATE|gtadb:L518
+Vice City|landmark|Suburban|-547.000|-25.118|APPROXIMATE|gtadb:L522
+Vice City|landmark|Leonida Point|-469.350|-242.261|APPROXIMATE|gtadb:L523
+Vice City|landmark|New Quay Plaza|-474.702|-167.691|APPROXIMATE|gtadb:L524
+Vice City|landmark|Leonida National Bank|-525.841|-292.944|APPROXIMATE|gtadb:L525
+Kelly County|landmark|Leonida State Prison|-5045.402|1822.237|APPROXIMATE|gtadb:L527
+Kelly County|nature|"Mount Waffles"|-5263.354|5578.976|APPROXIMATE|gtadb:L528
+Kelly County|nature|"Mount Mountain"|-4476.206|5312.783|APPROXIMATE|gtadb:L529
+Lummox County|nature|Mount Kalaga|-3430.483|6370.646|APPROXIMATE|gtadb:L530
+Kelly County|nature|"Easy Hill"|-5691.913|3966.924|APPROXIMATE|gtadb:L532
+Vice-Dale County|landmark|Leaf Links Golf Club|577.824|2486.733|APPROXIMATE|gtadb:L533
+Leonida|landmark|Fairyland Forest|||UNPOSITIONED|gtadb:L534
+Port Gellhorn|landmark|Church|-6653.709|3884.226|APPROXIMATE|gtadb:L537
+Port Gellhorn|transport|Port Gellhorn Train Station|-6604.793|3593.293|APPROXIMATE|gtadb:L538
+Vice City|landmark|Vice City Pawn|-660.000|1162.500|APPROXIMATE|gtadb:L539
+Vice City|transport|Tequesta Retreat Bridge|-459.847|-1097.360|APPROXIMATE|gtadb:L540
+Watson Bay|landmark|Watson Bay Water Tower|-4914.732|-3241.373|APPROXIMATE|gtadb:L544
+Waning Sands|landmark|Evergreen Mall Sign|-556.101|4068.907|APPROXIMATE|gtadb:L549
+Vice City|landmark|J.C. Anglin United States Courthouse|-705.125|778.152|APPROXIMATE|gtadb:L551
+Vice City|business|Xero Gas Station|-699.001|1143.000|APPROXIMATE|gtadb:L553
+Vice City|landmark|The Vault|-774.272|467.298|APPROXIMATE|gtadb:L556
+Rialto Islands|transport|Bridge|1225.782|1439.587|APPROXIMATE|gtadb:L564
+Vice City|business|X Hotel|-1753.829|-506.527|APPROXIMATE|gtadb:L565
+Vice City|landmark|Vice City Marina|-132.485|153.531|APPROXIMATE|gtadb:L567
+Vice City|business|Clarissa Hotel|-271.816|-500.664|APPROXIMATE|gtadb:L569
+Vice City|landmark|Harper Simmons Legal Services|-1504.701|890.822|APPROXIMATE|gtadb:L577
+Vice City|landmark|Parking Garage|-724.065|111.172|APPROXIMATE|gtadb:L582
+Ambrosia|landmark|Ambrosia Raceway Park|-2978.067|4644.705|APPROXIMATE|gtadb:L590
+Ambrosia|transport|Ambrosia Station|-2268.992|3749.685|APPROXIMATE|gtadb:L591
+Port Gellhorn|landmark|Repair & Salvage|-6713.589|3706.916|APPROXIMATE|gtadb:L596
+Port Gellhorn|transport|Train Bridge|-7126.738|4356.171|APPROXIMATE|gtadb:L597
+Rialto Islands|transport|Vice Pass|116.005|1140.266|APPROXIMATE|gtadb:L602
+Vice City|business|Xero Gas Station|-1305.147|993.935|APPROXIMATE|gtadb:L608
+Vice Beach|business|Kington Hotel|1899.535|655.708|APPROXIMATE|gtadb:L611
+Vice City|transport|Metro Station|-699.214|991.522|APPROXIMATE|gtadb:L613
+Port Gellhorn|business|Crossroad Park Minimall|-6341.572|3922.956|APPROXIMATE|gtadb:L615
+Watson Bay|landmark|Hardware Store|-5070.193|-3343.742|APPROXIMATE|gtadb:L617
+Watson Bay|transport|Marina|-5152.120|-3397.062|APPROXIMATE|gtadb:L619
+Watson Bay|landmark|Watson Bay Emporium|-5006.461|-3284.890|APPROXIMATE|gtadb:L621
+Watson Bay|landmark|The Parker's Law Firm of Watson Bay|-4890.966|-3406.566|APPROXIMATE|gtadb:L622
+Mariana County|landmark|Grassrivers Visitor Center|-2670.716|-4756.116|APPROXIMATE|gtadb:L625
+Port Gellhorn|landmark|Delights|-6373.041|3576.793|APPROXIMATE|gtadb:L629
+Vice City|landmark|Tequesta Retreat Park|-352.298|-1302.543|APPROXIMATE|gtadb:L630
+Leonida|landmark|Spaceship House|-5680.613|6857.644|APPROXIMATE|gtadb:L631
+Vice City|nature|Vice City River|-1265.606|-224.026|APPROXIMATE|gtadb:L634
+Port Gellhorn|landmark|Transformer Station|-6484.952|3509.093|APPROXIMATE|gtadb:L635
+Vice Beach|business|The Amalfi|1997.737|1016.833|APPROXIMATE|gtadb:L644
+Mariana County|transport|Bridge|-881.104|-3823.882|APPROXIMATE|gtadb:L651
+Vice City|transport|Bridge|-675.084|-1691.066|APPROXIMATE|gtadb:L652
+Vice-Dale County|transport|Bridge|177.710|-2046.774|APPROXIMATE|gtadb:L653
+Vice-Dale County|transport|Bridge|828.453|-978.091|APPROXIMATE|gtadb:L654
+Kelly County|transport|Train Bridge|-5079.601|5110.791|APPROXIMATE|gtadb:L655
+Ambrosia|landmark|Water Tower|-2990.188|4244.030|APPROXIMATE|gtadb:L657
+Vice City|landmark|Shoreline Market|-284.097|158.677|APPROXIMATE|gtadb:L671
+Capri|landmark|Train Bridge|-6837.814|769.420|APPROXIMATE|gtadb:L672
+Vice Beach|landmark|Trinity Theater|1602.703|1288.372|APPROXIMATE|gtadb:L675
+Vice Beach|landmark|Mart Nouveau|1790.000|1074.500|APPROXIMATE|gtadb:L676
+Vice City|business|Cipher Mall|-1356.783|784.544|APPROXIMATE|gtadb:L677
+Vice City|business|Gas Station|-79.500|1929.500|APPROXIMATE|gtadb:L679
+Vice City|business|Vice Business Solutions|-1245.784|1116.922|APPROXIMATE|gtadb:L683
+Vice City|landmark|Construction Site|-914.859|202.506|APPROXIMATE|gtadb:L685
+Vice City|business|Chariot Empire Suites|-488.580|-84.445|APPROXIMATE|gtadb:L687
+Hamlet|landmark|Main Prison Building|-2976.007|-2860.489|APPROXIMATE|gtadb:L688
+Port Vice City|business|Container Crane #9|1049.128|-240.197|APPROXIMATE|gtadb:L689
+Port Vice City|business|Container Crane #8|1143.353|-318.611|APPROXIMATE|gtadb:L690
+Port Vice City|business|Container Crane #7|1242.121|-405.516|APPROXIMATE|gtadb:L691
+Port Vice City|business|Container Crane #6|1350.155|-494.268|APPROXIMATE|gtadb:L692
+Port Vice City|business|Container Crane #5|1486.175|-601.686|APPROXIMATE|gtadb:L693
+Port Vice City|business|Container Crane #4|1363.922|-743.143|APPROXIMATE|gtadb:L694
+Port Vice City|business|Container Crane #3|1259.872|-767.468|APPROXIMATE|gtadb:L695
+Port Vice City|business|Container Crane #2|1108.610|-797.915|APPROXIMATE|gtadb:L696
+Port Vice City|business|Container Crane #1|947.834|-827.890|APPROXIMATE|gtadb:L697
+Vice City|landmark|Avis|-324.918|1657.431|APPROXIMATE|gtadb:L701
+Vice City|landmark|Status Auto Imports|-561.916|1467.306|APPROXIMATE|gtadb:L702
+Vice City|business|Aline's Thrift Store|-1012.531|1421.740|APPROXIMATE|gtadb:L703
+Vice Beach|landmark|Dimension on Ocean Beach|1963.900|-193.542|APPROXIMATE|gtadb:L705
+Vice City|landmark|Arcadia Towers (S)|-620.661|78.621|APPROXIMATE|gtadb:L706
+Port Gellhorn|transport|Bridge|-6462.068|5353.466|APPROXIMATE|gtadb:L707
+Vice City International Airport|transport|Autograph Hangar 1|-2604.308|-74.798|APPROXIMATE|gtadb:L708
+Vice City|landmark|Break Inn|-475.776|315.968|APPROXIMATE|gtadb:L710
+Rialto Islands|landmark|Tennis Court|122.271|1176.052|APPROXIMATE|gtadb:L714
+Vice City|transport|Metro Station|-519.333|-4.425|APPROXIMATE|gtadb:L720
+Watson Bay|landmark|Captain's Pier|-5236.705|-3447.406|APPROXIMATE|gtadb:L724
+Watson Bay|landmark|The Good Place|-4973.301|-3322.562|APPROXIMATE|gtadb:L726
+Watson Bay|landmark|Beachie's Bar|-4999.432|-3295.064|APPROXIMATE|gtadb:L727
+Mariana County|business|Goliath|-3733.294|-968.585|APPROXIMATE|gtadb:L733
+Vice-Dale County|landmark|Submerged Tank|2558.784|2094.811|APPROXIMATE|gtadb:L734
+Vice City|landmark|Archipelago Apartments (S)|-435.928|1118.313|APPROXIMATE|gtadb:L744
+Vice City|landmark|Calle Creativa|-1163.491|110.729|APPROXIMATE|gtadb:L745
+Vice City|transport|Metro Station|-410.817|-239.893|APPROXIMATE|gtadb:L746
+Vice City|landmark|Temple Parks Offices|-962.056|-840.963|APPROXIMATE|gtadb:L747
+Vice City|nature|Lake|-1011.073|623.274|APPROXIMATE|gtadb:L748
+Vice Beach|landmark|Waves|1838.866|1390.788|APPROXIMATE|gtadb:L752
+Vice Beach|landmark|The Edwardian|1956.422|1223.480|APPROXIMATE|gtadb:L753
+Vice Beach|business|Fairbanks Pharmacy|1878.827|958.556|APPROXIMATE|gtadb:L754
+Key Lento|landmark|Donovan Roeder Jr. Community Center|-2123.941|-5359.861|APPROXIMATE|gtadb:L761
+Watson Bay|landmark|Watson Bay Antiques|-4996.278|-3361.303|APPROXIMATE|gtadb:L769
+Watson Bay|landmark|City Hall & Police Dept|-4988.962|-3375.925|APPROXIMATE|gtadb:L770
+Watson Bay|landmark|Watson Bay Visitor Center|-5009.260|-3344.696|APPROXIMATE|gtadb:L771
+Watson Bay|business|Watson Bay Motel|-5033.318|-3320.862|APPROXIMATE|gtadb:L772
+Watson Bay|landmark|Ol' Smokey's Seafood Market|-4989.945|-3435.757|APPROXIMATE|gtadb:L774
+Watson Bay|landmark|Go Postal|-4950.552|-3417.365|APPROXIMATE|gtadb:L775
+Watson Bay|landmark|Donnie's Auto Repair|-4953.522|-3459.785|APPROXIMATE|gtadb:L776
+Watson Bay|landmark|The Beat|-5049.693|-3363.890|APPROXIMATE|gtadb:L779
+Watson Bay|landmark|Bayside Fashion|-4920.730|-3381.787|APPROXIMATE|gtadb:L797
+Watson Bay|landmark|Angel Wings Emporium-Deshay's Classic Cutz|-4913.336|-3388.972|APPROXIMATE|gtadb:L798
+Vice City|business|The All American Thrift Store|-1292.894|911.877|APPROXIMATE|gtadb:L801
+Kelly County|transport|Train Tunnel|-5375.085|5268.831|APPROXIMATE|gtadb:L802
+Port Gellhorn|landmark|Water Tower|-6661.492|3626.875|APPROXIMATE|gtadb:L803
+Port Gellhorn|business|Water Tank|-6693.525|3812.191|APPROXIMATE|gtadb:L804
+Port Gellhorn|landmark|Soccer Field|-6851.181|3651.466|APPROXIMATE|gtadb:L805
+Port Gellhorn|business|La Cascara Motel|-6866.494|3958.515|APPROXIMATE|gtadb:L806
+Port Gellhorn|transport|Bridge|-6580.281|2500.829|APPROXIMATE|gtadb:L810
+Port Gellhorn|landmark|Repair & Salvage|-6674.934|3718.730|APPROXIMATE|gtadb:L811
+Capri|landmark|Still Waters|-6616.573|245.221|APPROXIMATE|gtadb:L818
+Port Gellhorn|landmark|Guardhouse|-6381.049|2587.784|APPROXIMATE|gtadb:L820
+Key Lento|transport|Bridge|-2292.533|-4768.649|APPROXIMATE|gtadb:L825
+Key Lento|transport|Bridge|-1791.072|-5146.971|APPROXIMATE|gtadb:L826
+Mariana County|landmark|Control Tower|-6981.765|-6593.861|APPROXIMATE|gtadb:L827
+Mariana County|landmark|Radar Tower|-6630.083|-6611.938|APPROXIMATE|gtadb:L828
+Mariana County|landmark|Hangar|-7145.449|-6245.027|APPROXIMATE|gtadb:L829
+Mariana County|landmark|Weather Radar|-6710.960|-6292.179|APPROXIMATE|gtadb:L830
+Ambrosia|landmark|Ambrosia Police Department|-2838.831|4266.166|APPROXIMATE|gtadb:L832
+Kelly County|landmark|Abandoned Observatory|-4425.875|5356.998|APPROXIMATE|gtadb:L833
+Leonida|landmark|Fountain of Youth|||UNPOSITIONED|gtadb:L834
+Lummox County|landmark|Finns Diner|-1236.791|7073.114|APPROXIMATE|gtadb:L835
+Vice-Dale County|landmark|Watson Island Sea Port|193.624|155.377|APPROXIMATE|gtadb:L836
+Vice-Dale County|transport|Bridge|362.789|2985.102|APPROXIMATE|gtadb:L843
+Lummox County|nature|Domed Hills|-4515.158|6258.338|APPROXIMATE|gtadb:L844
+Key Lento|landmark|Cal's House|-2974.753|-6654.595|APPROXIMATE|gtadb:L848
+Key Lento|landmark|Hamilton Private Health Clinic|-2004.097|-5189.834|APPROXIMATE|gtadb:L875
+Key Lento|landmark|Key Lento Fire Dept|-1968.449|-5220.656|APPROXIMATE|gtadb:L876
+Peregrine Bay|landmark|Tortoise Head Power Plant (S)|-1589.226|-3577.002|APPROXIMATE|gtadb:L879
+Peregrine Bay|landmark|Tortoise Head Power Plant (1)|-1513.725|-3731.603|APPROXIMATE|gtadb:L880
+Peregrine Bay|landmark|Tortoise Head Power Plant (2)|-1513.957|-3772.314|APPROXIMATE|gtadb:L881
+Peregrine Bay|landmark|Tortoise Head Power Plant (3)|-1513.867|-3814.614|APPROXIMATE|gtadb:L882
+Vice City|landmark|Sculpture|-332.719|-328.414|APPROXIMATE|gtadb:L883
+Leonard County|landmark|Water Tower|-2683.350|1418.430|APPROXIMATE|gtadb:L884
+Vice City|landmark|Water Tower|-2249.548|501.755|APPROXIMATE|gtadb:L885
+Ambrosia|transport|Bridge|-2760.987|4864.878|APPROXIMATE|gtadb:L886
+Ambrosia|landmark|Parking Lot|-2567.044|5018.416|APPROXIMATE|gtadb:L887
+Ambrosia|landmark|Radio Tower|-2056.673|3296.668|APPROXIMATE|gtadb:L888
+Leonida|landmark|Ancient Labyrinth|||UNPOSITIONED|gtadb:L889
+Leonida|landmark|Motorcycle Memorial|-4832.625|7048.891|APPROXIMATE|gtadb:L890
+Leonida|landmark|Shooting Death Memorial|||UNPOSITIONED|gtadb:L891
+Vice Beach|landmark|Parking Lot|1942.744|1474.678|APPROXIMATE|gtadb:L893
+Southwind|business|Ammu Nation|-6410.622|-6345.474|APPROXIMATE|gtadb:L903
+Leonida|transport|Train Bridge|-4441.938|7420.045|APPROXIMATE|gtadb:L905
+Leonida|nature|Adler Creek|-4336.747|7392.105|APPROXIMATE|gtadb:L906
+Vice City|landmark|Vice City Hall|-958.473|-2187.671|APPROXIMATE|gtadb:L907
+Vice City|landmark|Empty Lot|-627.886|957.805|APPROXIMATE|gtadb:L909
+Vice City|landmark|Limit HQ|-887.284|-138.078|APPROXIMATE|gtadb:L913
+Hamlet|landmark|Prison Tower (1)|-2920.669|-2739.807|APPROXIMATE|gtadb:L914
+Hamlet|landmark|Prison Tower (2)|-2759.752|-2764.769|APPROXIMATE|gtadb:L915
+Hamlet|landmark|Prison Tower (3)|-2622.625|-2847.509|APPROXIMATE|gtadb:L916
+Hamlet|landmark|Prison Tower (4)|-2665.942|-2919.512|APPROXIMATE|gtadb:L917
+Hamlet|landmark|Prison Tower (5)|-2918.680|-2941.746|APPROXIMATE|gtadb:L918
+Hamlet|landmark|Prison Tower (6)|-3018.401|-2834.406|APPROXIMATE|gtadb:L919
+Ambrosia|business|Office Building|-2778.162|3972.859|APPROXIMATE|gtadb:L921
+Ambrosia|business|Warehouse|-2753.824|3796.523|APPROXIMATE|gtadb:L922
+Ambrosia|landmark|Ambrosia Rodeo|-3156.090|4367.630|APPROXIMATE|gtadb:L926
+Ambrosia|landmark|Allied Crystal Stadium|-2735.288|4693.572|APPROXIMATE|gtadb:L932
+Port Gellhorn|business|Mason's Shrimp Shack|-6558.114|4331.366|APPROXIMATE|gtadb:L943
+Port Gellhorn|landmark|Pier|-6603.006|3450.619|APPROXIMATE|gtadb:L945
+Port Gellhorn|landmark|Pier|-6640.256|3411.369|APPROXIMATE|gtadb:L946
+Port Gellhorn|landmark|Juice Fruit Sign|-6562.062|3613.247|APPROXIMATE|gtadb:L947
+Port Gellhorn|landmark|Park|-6360.118|3142.547|APPROXIMATE|gtadb:L955
+Port Gellhorn|landmark|Welcome to Port Gellhorn Sign|-6293.004|2851.479|APPROXIMATE|gtadb:L959
+Port Gellhorn|landmark|Gellhorn Taxi|-6292.539|4224.955|APPROXIMATE|gtadb:L960
+Port Gellhorn|landmark|C. Vargo Commercial Glass Services|-6326.401|4159.002|APPROXIMATE|gtadb:L961
+Port Gellhorn|landmark|Freedom Tattoo|-6390.028|3632.793|APPROXIMATE|gtadb:L964
+Port Gellhorn|landmark|Traders Union|-6312.879|4520.822|APPROXIMATE|gtadb:L968
+Vice City|landmark|Lake|-1059.811|442.505|APPROXIMATE|gtadb:L977
+Port Gellhorn|business|La Cascara Motel|||UNPOSITIONED|gtadb:L981
+Vice City|business|Cafe Carraway|-902.292|-1059.951|APPROXIMATE|gtadb:L982
+Leonida|business|Akery Inn|-6269.296|3634.324|APPROXIMATE|gtadb:L983
+Leonida|landmark|Abandoned Research Outpost|||UNPOSITIONED|gtadb:L985
+Leonida|landmark|Pet Cemetery|||UNPOSITIONED|gtadb:L986
+Leonida|landmark|Monument of Leonida|||UNPOSITIONED|gtadb:L987
+Leonida|landmark|Kraken Sculpture|||UNPOSITIONED|gtadb:L988
+Leonida|landmark|Singing Road|||UNPOSITIONED|gtadb:L989
+Port Gellhorn|nature|Fotheringham Inlet|-6856.064|3823.322|APPROXIMATE|gtadb:L990
+Port Gellhorn|landmark|Clinic|||UNPOSITIONED|gtadb:L991
+Leonida|landmark|St. Joseph Marina|||UNPOSITIONED|gtadb:L993
+Leonida|landmark|Sundown Beach|||UNPOSITIONED|gtadb:L994
+Redhill|landmark|Construction Site|||UNPOSITIONED|gtadb:L995
+Lummox County|landmark|Stone Hills Sawmill|-4052.942|6911.535|APPROXIMATE|gtadb:L996
+Leonida|landmark|Survival Compound|||UNPOSITIONED|gtadb:L997
+Leonida|landmark|Trolley Car Reefs|||UNPOSITIONED|gtadb:L998
+Leonida|landmark|Underwater Ruins|||UNPOSITIONED|gtadb:L999
+Leonard County|nature|Lake Leonida|-1975.159|4731.927|APPROXIMATE|gtadb:L1000
+Leonida|landmark|Whale Graveyard|||UNPOSITIONED|gtadb:L1001
+Vice City|business|Tisha-Wocka Flea Market|-2786.186|716.403|APPROXIMATE|gtadb:L1006
+Mariana County|nature|"Mariana Island"|-7281.958|-3915.020|APPROXIMATE|gtadb:L1007
+Key Lento|landmark|Animal Hospital of Key Lento|||UNPOSITIONED|gtadb:L1008
+Vice City|landmark|Pawn Shop|-1448.087|-606.162|APPROXIMATE|gtadb:L1009
+Vice Beach|landmark|Muscle Sands|2021.680|388.105|APPROXIMATE|gtadb:L1015
+Key Lento|landmark|Bert's House|-2214.824|-5467.323|APPROXIMATE|gtadb:L1017
+Key Lento|landmark|Mandy's House|-2207.387|-5453.913|APPROXIMATE|gtadb:L1018
+Key Lento|landmark|"White House"|-2200.674|-5443.081|APPROXIMATE|gtadb:L1019
+Vice Beach|landmark|Parking Garage|1452.960|1223.893|APPROXIMATE|gtadb:L1025
+Mariana County|landmark|Cabin|||UNPOSITIONED|gtadb:L1026
+Lummox County|landmark|Grayson Motel|-4256.895|7351.631|APPROXIMATE|gtadb:L1027
+Vice City|landmark|Parking Lot|-615.905|-7.722|APPROXIMATE|gtadb:L1030
+Key Lento|landmark|Cell Tower|-1930.571|-5220.136|APPROXIMATE|gtadb:L1042
+Vice City|landmark|Wholesale Furniture Outlet|-1558.503|-1630.921|APPROXIMATE|gtadb:L1043
+Ambrosia|business|Warehouse|-2737.093|3495.926|APPROXIMATE|gtadb:L1049
+Ambrosia|business|Warehouse|-2799.820|3498.097|APPROXIMATE|gtadb:L1050
+Ambrosia|business|Warehouse|-2887.567|3442.526|APPROXIMATE|gtadb:L1051
+Ambrosia|business|Tank|-2693.237|3840.825|APPROXIMATE|gtadb:L1052
+Ambrosia|business|Tank|-2661.841|3782.184|APPROXIMATE|gtadb:L1053
+Ambrosia|business|Warehouse|-3027.541|3521.434|APPROXIMATE|gtadb:L1054
+Vice City|landmark|Cospace|-517.091|812.316|APPROXIMATE|gtadb:L1060
+Vice City|transport|Catalan Boulevard Bridge|-505.656|-675.117|APPROXIMATE|gtadb:L1061
+Port Gellhorn|landmark|Trailer Park|-6799.488|3947.200|APPROXIMATE|gtadb:L1062
+Vice-Dale County|landmark|Underwater Ruins|529.687|-2650.070|APPROXIMATE|gtadb:L1063
+Capri|landmark|Capri City Jackals Stadium|-6409.180|-210.650|APPROXIMATE|gtadb:L1064
+Ambrosia|nature|Sugar Fields|-1988.130|3437.775|APPROXIMATE|gtadb:L1065
+Belpoint|landmark|Belpoint Lighthouse|-7977.229|-500.741|APPROXIMATE|gtadb:L1067
+Port Gellhorn|nature|"Corkscrew Hill"|-5986.921|2207.386|APPROXIMATE|gtadb:L1069
+Vice Beach|business|Lombank|||UNPOSITIONED|gtadb:L1072
+Leonida|business|Phil's Ammu-Nation|-1812.013|-2462.556|APPROXIMATE|gtadb:L1074
+Leonida|landmark|SERA|||UNPOSITIONED|gtadb:L1080
+Port Gellhorn|landmark|Container Crane (2)|-7869.103|4668.061|APPROXIMATE|gtadb:L1086
+Port Gellhorn|landmark|Container Crane (3)|-7658.955|4592.520|APPROXIMATE|gtadb:L1087
+Mariana County|business|Blue Crab Bar & Grill|||UNPOSITIONED|gtadb:L1088
+Vice City|transport|Bus Parking Lot|-1575.539|-653.032|APPROXIMATE|gtadb:L1092
+Vice City|business|Fabiola's|-1219.533|1117.793|APPROXIMATE|gtadb:L1096
+Vice City|landmark|Wellbeing Medical Center|-1176.540|1070.515|APPROXIMATE|gtadb:L1097
+Vice City|business|Bite|-1376.923|782.377|APPROXIMATE|gtadb:L1098
+Vice City|business|Bump & Grind|-1378.673|795.625|APPROXIMATE|gtadb:L1099
+Vice City|business|Harmon & Fenix|-1370.923|802.375|APPROXIMATE|gtadb:L1100
+Vice City|business|Core Software|-1359.673|801.625|APPROXIMATE|gtadb:L1101
+Vice City|business|ShoreFront|-1347.423|801.375|APPROXIMATE|gtadb:L1102
+Port Gellhorn|business|Happy Nails|-6367.548|3852.412|APPROXIMATE|gtadb:L1105
+Port Gellhorn|business|Wet & Wild Pet Store|-6367.435|3868.070|APPROXIMATE|gtadb:L1106
+Port Gellhorn|business|Game Horde|-6367.456|3876.349|APPROXIMATE|gtadb:L1107
+Vice City|business|Marco Wholesale Footwear|-468.859|1709.590|APPROXIMATE|gtadb:L1108
+Vice City|landmark|Ca Ca|-275.810|2303.403|APPROXIMATE|gtadb:L1110
+Emerald Springs|landmark|Kudzu House|-4080.887|2034.216|APPROXIMATE|gtadb:L1111
+Ambrosia|landmark|Guard Booth|-2762.116|3902.652|APPROXIMATE|gtadb:L1112
+Vice City International Airport|transport|Autograph Flight Support Building|-2426.107|-111.447|APPROXIMATE|gtadb:L1113
+Port Gellhorn|landmark|Radio Tower|-6406.692|3401.206|APPROXIMATE|gtadb:L1119
+Vice City|landmark|The Place|-567.843|-728.656|APPROXIMATE|gtadb:L1123
+Port Gellhorn|transport|Train Bridge|-6522.315|4963.609|APPROXIMATE|gtadb:L1127
+Hamlet|landmark|Main Gate|-2680.910|-2938.875|APPROXIMATE|gtadb:L1129
+Vice City|landmark|Diaz Dollar Store-J&M Multi Services-Liquor|-1390.427|835.823|APPROXIMATE|gtadb:L1130
+Vice Beach|business|Acai Dreams|1965.897|-292.252|APPROXIMATE|gtadb:L1133
+Vice Beach|landmark|Sandeep Plaza|1770.975|1370.227|APPROXIMATE|gtadb:L1139
+Vice Beach|landmark|Cafe Orquídea Cuban Restaurant|1703.880|1128.900|APPROXIMATE|gtadb:L1141
+Vice Beach|landmark|The Wash Haus|1705.568|2280.887|APPROXIMATE|gtadb:L1153
+Kelly County|landmark|Pool|-5316.823|3471.640|APPROXIMATE|gtadb:L1159
+Key Lento|landmark|Pawn|-2639.581|-6252.004|APPROXIMATE|gtadb:L1161
+Key Lento|landmark|Sunshine Sports Bait & Tackle|-2853.726|-6448.171|APPROXIMATE|gtadb:L1174
+Key Lento|landmark|Billie's Key Lento Gift Shop|-2378.706|-5861.873|APPROXIMATE|gtadb:L1186
+Mariana County|business|Gas Station|-4080.379|-2388.015|APPROXIMATE|gtadb:L1188
+Ambrosia|landmark|Big Day Motel|-2782.066|4526.462|APPROXIMATE|gtadb:L1199
+Mount Kalaga National Park|landmark|Fire Danger Sign|||UNPOSITIONED|gtadb:L1207
+Vice Beach|landmark|Ocean Beach Offices|1649.815|1280.061|APPROXIMATE|gtadb:L1221
+Vice Beach|landmark|Milk King|1822.521|1353.305|APPROXIMATE|gtadb:L1224
+Vice Beach|landmark|Waves|1838.259|1354.189|APPROXIMATE|gtadb:L1225
+Vice Beach|landmark|Beta Audio and Electronics|1788.600|1306.409|APPROXIMATE|gtadb:L1226
+Vice Beach|landmark|Alpha Sports|1813.765|1305.519|APPROXIMATE|gtadb:L1227
+Vice Beach|landmark|Larry's Lagoon|1840.797|1303.620|APPROXIMATE|gtadb:L1229
+Waning Sands|landmark|Lake Bonner|47.648|3511.870|APPROXIMATE|gtadb:L1235
+Hamlet|landmark|Whiz|-2223.986|-3286.294|APPROXIMATE|gtadb:L1240
+Vice City|transport|Tequesta Station|-898.545|-1213.658|APPROXIMATE|gtadb:L1257
+Vice City International Airport|landmark|Autograph|-2682.064|-83.931|APPROXIMATE|gtadb:L1275
+Vice City International Airport|landmark|Runway|-2860.255|-273.312|APPROXIMATE|gtadb:L1289
+Vice City International Airport|landmark|Runway|-2851.899|-1040.878|APPROXIMATE|gtadb:L1290
+Vice Beach|landmark|Vice Beach Police Department|1494.949|400.156|APPROXIMATE|gtadb:L1293
+Hamlet|landmark|Parking Lot|-2554.967|-3290.508|APPROXIMATE|gtadb:L1303
+Port Gellhorn|landmark|Golf Carts|-6683.210|2465.275|APPROXIMATE|gtadb:L1309
+Leonard County|nature|Tybee Canal|-557.329|3883.756|APPROXIMATE|gtadb:L1310
+Vice Beach|nature|Canal|1635.033|1552.791|APPROXIMATE|gtadb:L1311
+Vice Beach|transport|Bridge|1213.568|2824.016|APPROXIMATE|gtadb:L1312
+Vice Beach|transport|Bridge|1055.754|2442.885|APPROXIMATE|gtadb:L1313
+Leonida|landmark|Leonida Marine Center|||UNPOSITIONED|gtadb:L1314
+Key Lento|landmark|Marbles|-2015.590|-5348.681|APPROXIMATE|gtadb:L1315
+Mariana County|transport|Bridge|-1483.354|-4528.225|APPROXIMATE|gtadb:L1316
+Vice City|landmark|Haitian-American Cultural Center|||UNPOSITIONED|gtadb:L1317
+Vice City|landmark|La Perle Caribbean Market|||UNPOSITIONED|gtadb:L1318
+Vice City|landmark|Liquor Store|-658.871|1209.716|APPROXIMATE|gtadb:L1320
+Vice Beach|landmark|Paradiso|1816.590|1562.478|APPROXIMATE|gtadb:L1321
+Vice Beach|nature|Lake|708.946|2554.764|APPROXIMATE|gtadb:L1322
+Ambrosia|transport|Boat Ramp|-2554.736|5068.832|APPROXIMATE|gtadb:L1328
+Ambrosia|transport|Bridge|-2464.833|3855.042|APPROXIMATE|gtadb:L1336
+Key Lento|landmark|Intersection|-2295.601|-5552.578|APPROXIMATE|gtadb:L1337
+Vice-Dale County|transport|Star Island Bridge|677.157|186.116|APPROXIMATE|gtadb:L1339
+Lummox County|nature|"Maple Syrup Hill"|-5297.954|6315.894|APPROXIMATE|gtadb:L1340
+Kelly County|nature|Manifest Canyon|-4990.304|5126.742|APPROXIMATE|gtadb:L1341
+Hamlet|landmark|Prison Building|-2958.887|-2804.361|APPROXIMATE|gtadb:L1344
+Hamlet|landmark|Prison Building|-2930.979|-2820.302|APPROXIMATE|gtadb:L1345
+Hamlet|landmark|Prison Building|-2838.489|-2751.768|APPROXIMATE|gtadb:L1346
+Hamlet|landmark|Prison Building|-2884.214|-2831.588|APPROXIMATE|gtadb:L1347
+Kelly County|nature|Saputka River|-4055.830|4964.756|APPROXIMATE|gtadb:L1350
+Vice City|business|Banner Hotel & Spa|-1705.400|-816.812|APPROXIMATE|gtadb:L1353
+Vice City|landmark|Parking Garage|-843.329|793.636|APPROXIMATE|gtadb:L1354
+Leonida|nature|River|-2685.671|5488.078|APPROXIMATE|gtadb:L1356
+Vice-Dale County|landmark|Fuzzard Drain Canal|-2053.264|-2650.338|APPROXIMATE|gtadb:L1357
+Vice Beach|landmark|Parking Lot|2059.906|1482.875|APPROXIMATE|gtadb:L1366
+Vice City|landmark|Euroform Automotive|-1163.998|-118.980|APPROXIMATE|gtadb:L1369
+Leonida|landmark|Abandoned Hovercraft|-9113.770|1791.489|APPROXIMATE|gtadb:L1376
+Vice-Dale County|landmark|Piano|110.912|1561.739|APPROXIMATE|gtadb:L1377
+Vice City|landmark|162°S|-275.435|1897.101|APPROXIMATE|gtadb:L1378
+Vice City|landmark|Bohemia|-369.875|1742.922|APPROXIMATE|gtadb:L1379
+Key Lento|landmark|Chip's Body Shop|-2975.622|-6461.464|APPROXIMATE|gtadb:L1381
+Vice City|business|Peewees|-1652.152|-2373.110|APPROXIMATE|gtadb:L1382
+Port Gellhorn|landmark|Gellhorn Roadhouse|-6263.403|3892.476|APPROXIMATE|gtadb:L1383
+Hamlet|landmark|Prison Building|-2883.356|-2889.455|APPROXIMATE|gtadb:L1385
+Ambrosia|transport|Airfield|-4237.628|4070.884|APPROXIMATE|gtadb:L1391
+Vice Beach|landmark|Malibu Club|||UNPOSITIONED|gtadb:L1392
+Leonida|landmark|Devil's Tramping Ground|||UNPOSITIONED|gtadb:L1394
+Leonida|landmark|Island Camp|||UNPOSITIONED|gtadb:L1395
+Leonida|landmark|Memorial in Woods|||UNPOSITIONED|gtadb:L1396
+Leonida|landmark|Driving Death Memorial|||UNPOSITIONED|gtadb:L1397
+Leonida|landmark|Water Tower|||UNPOSITIONED|gtadb:L1399
+Vice City|landmark|Discount Pharmacy|-1217.015|1053.120|APPROXIMATE|gtadb:L1405
+Leonida|transport|Bridge|-2842.071|5687.242|APPROXIMATE|gtadb:L1406
+Leonida|transport|"Escher Bridge"|-2730.367|5624.280|APPROXIMATE|gtadb:L1407
+Mariana County|transport|Bridge|-4185.227|-3284.978|APPROXIMATE|gtadb:L1408
+Watson Bay|transport|Bridge|-4540.157|-3186.437|APPROXIMATE|gtadb:L1409
+Vice Beach|transport|Bus Stop|1866.205|1626.453|APPROXIMATE|gtadb:L1412
+Vice Beach|transport|Bus Stop|1853.472|1433.820|APPROXIMATE|gtadb:L1413
+Vice Beach|transport|Bus Stop|1869.155|1551.543|APPROXIMATE|gtadb:L1414
+Vice Beach|transport|Bus Stop|1724.506|386.354|APPROXIMATE|gtadb:L1415
+Vice City|transport|Bus Stop|-406.628|522.466|APPROXIMATE|gtadb:L1416
+Vice City|transport|Bus Stop|-1325.874|748.155|APPROXIMATE|gtadb:L1417
+Vice City|transport|Bus Stop|-1361.125|703.155|APPROXIMATE|gtadb:L1418
+Vice City|transport|Bus Stop|-357.876|1784.578|APPROXIMATE|gtadb:L1419
+Key Lento|landmark|Brian's Marina Workshop|-2555.900|-5921.971|APPROXIMATE|gtadb:L1421
+Abismo Key|landmark|Boat Ramp|-4904.519|-7184.393|APPROXIMATE|gtadb:L1427
+Port Gellhorn|landmark|Gellhorn Roadhouse Sign|-6288.013|3921.892|APPROXIMATE|gtadb:L1429
+Port Gellhorn|transport|Parking Lot|-6383.517|2955.405|APPROXIMATE|gtadb:L1432
+Leonida|business|Dale's Shopwell|||UNPOSITIONED|gtadb:L1437
+Ambrosia|business|Tank|-2839.160|3671.557|APPROXIMATE|gtadb:L1442
+Vice Beach|landmark|VYB|||UNPOSITIONED|gtadb:L1453
+Mariana County|landmark|Fracking Site|-4454.688|-3747.665|APPROXIMATE|gtadb:L1457
+Mariana County|transport|Bridge|-3125.146|-3696.069|APPROXIMATE|gtadb:L1458
+Mariana County|nature|"Vake Island"|-3605.859|-7928.160|APPROXIMATE|gtadb:L1461
+Vice Beach|landmark|Tennis Court|1491.756|-98.409|APPROXIMATE|gtadb:L1469
+Vice Beach|landmark|Pool|1505.728|-185.571|APPROXIMATE|gtadb:L1470
+Vice-Dale County|landmark|National Coast Guard|1094.927|-23.843|APPROXIMATE|gtadb:L1472
+Vice-Dale County|landmark|The Savannah|445.153|197.636|APPROXIMATE|gtadb:L1476
+Port Vice City|landmark|Tunnel Entrance|511.329|-649.394|APPROXIMATE|gtadb:L1480
+Vice City|business|Electric Fang Tattoo|-378.640|1839.555|APPROXIMATE|gtadb:L1482
+Port Gellhorn|landmark|Patty's Oysters|-6695.734|3772.561|APPROXIMATE|gtadb:L1484
+Vice City|business|Stock 305|-343.324|1770.626|APPROXIMATE|gtadb:L1488
+Vice City|landmark|PTT YOUNGIN$ Illegal Goods Store|-1714.126|-1826.006|APPROXIMATE|gtadb:L1491
+Leonida|business|One-Eyed Willie's|||UNPOSITIONED|gtadb:L1493
+Ambrosia|business|Wyman's World Auto Salvage Co.|||UNPOSITIONED|gtadb:L1494
+Watson Bay|landmark|Paradise Garage|-4087.996|-2424.239|APPROXIMATE|gtadb:L1495
+Vice-Dale County|nature|Catalan Bay|555.976|-139.589|APPROXIMATE|gtadb:L1500
+Vice City|business|Ferruccio Tucci|-244.938|2211.517|APPROXIMATE|gtadb:L1504
+Vice City|transport|Bus Stop|-307.837|993.833|APPROXIMATE|gtadb:L1506
+Vice City|landmark|Mural|-202.922|2158.076|APPROXIMATE|gtadb:L1507
+Ambrosia|business|Tank|-2932.304|3763.856|APPROXIMATE|gtadb:L1522
+Ambrosia|business|Tank|-2892.632|3771.576|APPROXIMATE|gtadb:L1523
+Ambrosia|landmark|Warehouse|-2992.889|3575.375|APPROXIMATE|gtadb:L1526
+Lummox County|landmark|Train Tunnel|-3209.891|7177.552|APPROXIMATE|gtadb:L1531
+Vice Beach|landmark|Palus Apartments|1529.321|2361.160|APPROXIMATE|gtadb:L1534
+Key Lento|landmark|Arrow Gas Station|-2151.479|-5218.962|APPROXIMATE|gtadb:L1536
+Vice City|landmark|Moon|-850.759|-538.176|APPROXIMATE|gtadb:L1539
+Vice City|landmark|Big House|-624.154|718.104|APPROXIMATE|gtadb:L1540
+Port Gellhorn|landmark|Gas Station|-6342.608|3515.347|APPROXIMATE|gtadb:L1541
+Kelly County|landmark|Airfield|-4256.966|5549.871|APPROXIMATE|gtadb:L1542
+Gellhorn International Raceway|landmark|Turn 16|-5851.290|2183.200|APPROXIMATE|gtadb:L1544
+Gellhorn International Raceway|landmark|Turn 18|-5674.153|2608.875|APPROXIMATE|gtadb:L1545
+Gellhorn International Raceway|landmark|Turn 20|-6119.210|2218.617|APPROXIMATE|gtadb:L1546
+Gellhorn International Raceway|landmark|Turn 32|-6743.293|1098.357|APPROXIMATE|gtadb:L1547
+Capri|transport|Bridge|-6114.994|384.111|APPROXIMATE|gtadb:L1548
+Lummox County|nature|"Mount Leonida"|-2560.756|6297.274|APPROXIMATE|gtadb:L1550
+Capri|nature|Tortoise Lake|-6508.263|341.020|APPROXIMATE|gtadb:L1551
+Kelly County|nature|Emerald River|-4435.116|1967.146|APPROXIMATE|gtadb:L1553
+Port Gellhorn|landmark|Wild Hog Airfield|-7335.090|3252.486|APPROXIMATE|gtadb:L1554
+Vice Beach|business|Hobbs Milford|1462.967|1764.383|APPROXIMATE|gtadb:L1555
+|nature|Gulf of Leonida|-9832.097|1219.093|APPROXIMATE|gtadb:L1556
+|nature|Atlantic Ocean|3147.430|1206.829|APPROXIMATE|gtadb:L1557
+|nature|Leonida Straits|-2609.004|-8000.000|APPROXIMATE|gtadb:L1558
+Mariana County|landmark|Lighthouse|-6054.274|-4910.150|APPROXIMATE|gtadb:L1559
+Lummox County|transport|Airfield|-3606.711|7822.941|APPROXIMATE|gtadb:L1560
+Watson Bay|landmark|Henry J Edwards Airport|-5905.510|-2468.121|APPROXIMATE|gtadb:L1561
+Mariana County|transport|Southpoint Airfield|-2776.206|-4421.328|APPROXIMATE|gtadb:L1562
+Lummox County|landmark|Dawson Dam|-2877.672|6824.344|APPROXIMATE|gtadb:L1563
+Leonard County|landmark|Private Airfield|-1572.893|3338.737|APPROXIMATE|gtadb:L1565
+Waning Sands|transport|Sundown Private Airfield|-817.307|4359.663|APPROXIMATE|gtadb:L1566
+Mariana County|transport|Airfield|-4106.477|-2917.076|APPROXIMATE|gtadb:L1568
+Hamlet|landmark|Boone Speedway|-3097.138|-3362.112|APPROXIMATE|gtadb:L1570
+Hamlet|landmark|Church|-2855.991|-3208.156|APPROXIMATE|gtadb:L1571
+Hamlet|landmark|Car Wash|-3006.378|-3245.885|APPROXIMATE|gtadb:L1572
+Vice City|landmark|Brooks Health Care|-1716.543|-2289.381|APPROXIMATE|gtadb:L1587
+Vice City|business|Gas Station|-1673.326|-2188.083|APPROXIMATE|gtadb:L1589
+Vice City|landmark|Strip Mall|-1662.532|-2085.595|APPROXIMATE|gtadb:L1590
+Vice City|landmark|Sunrise Premium Autos|-1618.055|-1810.370|APPROXIMATE|gtadb:L1593
+Vice City|landmark|Baller Dealership|-1582.504|-2328.484|APPROXIMATE|gtadb:L1594
+Vice City|landmark|Juicy Joes|-1963.560|-2256.144|APPROXIMATE|gtadb:L1596
+Vice City|business|Gator Plaza|-1828.716|-2443.207|APPROXIMATE|gtadb:L1598
+Vice City|landmark|Marlin Motors|-1631.681|-1750.597|APPROXIMATE|gtadb:L1599
+Vice City|landmark|WLC Community Centre|-2099.141|-2004.001|APPROXIMATE|gtadb:L1601
+Vice City|transport|Railyard|-2206.408|668.074|APPROXIMATE|gtadb:L1603
+Vice-Dale County|landmark|Vice City Casino Racetrack|-162.150|2987.960|APPROXIMATE|gtadb:L1604
+Vice City|landmark|Schlott Construction|-2021.836|-2054.957|APPROXIMATE|gtadb:L1605
+Capri|landmark|Beacon Circle Park|-6912.508|224.187|APPROXIMATE|gtadb:L1606
+Vice City|landmark|Mattress Madness|-2037.143|-2207.687|APPROXIMATE|gtadb:L1609
+Vice City|landmark|Vapid Dealership|-1987.452|-2339.120|APPROXIMATE|gtadb:L1610
+Capri|business|Xero Gas Station|-6234.496|-762.962|APPROXIMATE|gtadb:L1612
+Capri|landmark|Welcome Sign|-6466.463|-341.212|APPROXIMATE|gtadb:L1615
+Capri|landmark|Capri Classic|-6633.463|-136.494|APPROXIMATE|gtadb:L1616
+Capri|landmark|Old Liberty Pizzeria|-6659.213|-125.406|APPROXIMATE|gtadb:L1617
+Capri|landmark|Top Score Sports Bar & Grill|-6675.713|-125.212|APPROXIMATE|gtadb:L1618
+Capri|business|Xero Gas Station|-6531.757|-211.411|APPROXIMATE|gtadb:L1619
+Vice City|landmark|Spender's|-1943.598|-2482.593|APPROXIMATE|gtadb:L1622
+Vice City|transport|Bridge|-1242.080|-295.394|APPROXIMATE|gtadb:L1625
+Vice City|landmark|Vice City Shopping Plaza|-423.977|1593.290|APPROXIMATE|gtadb:L1646
+Vice City|landmark|The Little Downtown Bakery|-779.280|91.157|APPROXIMATE|gtadb:L1648
+Vice City|landmark|Lucretia Law Group|-537.455|198.214|APPROXIMATE|gtadb:L1652
+Vice City|transport|Parking Garage|-963.172|-543.579|APPROXIMATE|gtadb:L1654
+Vice City|landmark|Redford Gallery|-367.618|1839.666|APPROXIMATE|gtadb:L1655
+Vice City|landmark|Avis|-403.060|1870.214|APPROXIMATE|gtadb:L1656
+Vice City|landmark|Block Books|-356.408|1839.001|APPROXIMATE|gtadb:L1659
+Vice City|landmark|Lârss & Elbö|-356.399|1881.613|APPROXIMATE|gtadb:L1660
+Vice City|landmark|Iron & Oak|-270.146|1831.631|APPROXIMATE|gtadb:L1661
+Vice City|landmark|84|-400.568|1756.298|APPROXIMATE|gtadb:L1668
+Vice City|landmark|Bean Machine|-411.082|1639.707|APPROXIMATE|gtadb:L1669
+Vice City|landmark|247 Supermarket|-428.362|1636.068|APPROXIMATE|gtadb:L1670
+Vice City|landmark|Al Dentes|-391.354|1622.068|APPROXIMATE|gtadb:L1671
+Vice City|landmark|Allure Resort Services|-446.739|1603.984|APPROXIMATE|gtadb:L1672
+Vice City|landmark|Ozius Hotel|-498.183|1520.075|APPROXIMATE|gtadb:L1675
+Lummox County|landmark|Redshaw's Gas & General Store|-3162.426|6973.073|APPROXIMATE|gtadb:L1676
+Vice City|landmark|Neveah's Bakery & Cafe|-612.451|1033.588|APPROXIMATE|gtadb:L1680
+Vice City|landmark|Melody Theater|-699.848|717.479|APPROXIMATE|gtadb:L1689
+Vice City|landmark|Marbelle Hotel|-648.252|664.550|APPROXIMATE|gtadb:L1690
+Vice City|landmark|Shoreline Market|-200.203|-111.749|APPROXIMATE|gtadb:L1696
+Vice City|landmark|Downtown Metro Station|-625.980|353.264|APPROXIMATE|gtadb:L1698
+Vice City|landmark|Wiener Club|-584.545|196.061|APPROXIMATE|gtadb:L1701
+Vice City|landmark|SR International Warehouse|-1214.289|-482.802|APPROXIMATE|gtadb:L1708
+Vice City|landmark|The Hub Gallery|-386.254|1840.032|APPROXIMATE|gtadb:L1709
+Vice City|landmark|Paraiso de los Jugos|-1165.632|1123.876|APPROXIMATE|gtadb:L1710
+Vice City|landmark|Harrison B. Copeland Community Center|-955.099|-1510.510|APPROXIMATE|gtadb:L1714
+Port Gellhorn|business|We Have Shoes|-6367.865|3885.680|APPROXIMATE|gtadb:L1716
+Port Gellhorn|business|Tobacco|-6368.125|3894.490|APPROXIMATE|gtadb:L1717
+Vice City|landmark|Pompano Bistro|-1317.555|-1910.476|APPROXIMATE|gtadb:L1718
+Vice City|landmark|Deadzombie|-419.095|1722.977|APPROXIMATE|gtadb:L1724
+Vice City|landmark|Evoke|-425.597|1709.477|APPROXIMATE|gtadb:L1725
+Capri|landmark|Footbridge|-6501.487|-150.521|APPROXIMATE|gtadb:L1726
+Capri|landmark|Pier|-7184.084|-157.085|APPROXIMATE|gtadb:L1728
+Capri|landmark|King's Crown Hotel|-6655.436|280.760|APPROXIMATE|gtadb:L1729
+Capri|business|Water Tank|-6442.044|-55.917|APPROXIMATE|gtadb:L1734
+Capri|landmark|Water Tower|-6350.531|-26.711|APPROXIMATE|gtadb:L1735
+Vice City|nature|Park|-1591.379|-1991.741|APPROXIMATE|gtadb:L1742
+Vice City|landmark|Church|-1382.754|-990.017|APPROXIMATE|gtadb:L1743
+Vice City|business|Chacey's|-1762.857|-2514.394|APPROXIMATE|gtadb:L1745
+Vice City|landmark|Cell Tower Lot|-1896.227|-2280.619|APPROXIMATE|gtadb:L1746
+Vice City|landmark|Church|-1921.898|-1982.890|APPROXIMATE|gtadb:L1750
+Peregrine Bay|transport|Lock|-2217.932|-3788.683|APPROXIMATE|gtadb:L1751
+Vice-Dale County|transport|Lock|-2015.163|-2573.807|APPROXIMATE|gtadb:L1752
+Vice City|transport|Lock|-1755.423|-1720.169|APPROXIMATE|gtadb:L1753
+Mariana County|transport|Bridge|-6425.603|-855.525|APPROXIMATE|gtadb:L1756
+Vice City|business|Rosita's Cuban Cafe|-1283.860|394.334|APPROXIMATE|gtadb:L1773
+Vice City|business|Vice Vinyl|-381.036|1669.087|APPROXIMATE|gtadb:L1781
+Vice Beach|business|Fleeca|1505.992|1812.000|APPROXIMATE|gtadb:L1786
+Vice Beach|business|Eye & Dry|1494.652|1761.718|APPROXIMATE|gtadb:L1789
+Vice Beach|business|Diamond Dawgs|1511.295|1759.255|APPROXIMATE|gtadb:L1790
+Vice Beach|landmark|Glazin' Glory|1472.983|1807.490|APPROXIMATE|gtadb:L1797
+Vice Beach|landmark|The Tempest|1477.536|2186.401|APPROXIMATE|gtadb:L1807
+Kelly County|nature|Sandbars|-9256.002|3212.886|APPROXIMATE|gtadb:L1817
+Mariana County|landmark|Corsair Key|-1254.031|-4532.542|APPROXIMATE|gtadb:L1825
+Kelly County|landmark|Train Tunnel|-4976.633|4990.099|APPROXIMATE|gtadb:L1826
+Buckskin|landmark|Kowaachobee Hotel & Casino|-4061.621|683.180|APPROXIMATE|gtadb:L1829
+Vice Beach|landmark|Vice Beach Police|1383.053|2578.972|APPROXIMATE|gtadb:L1838
+Gellhorn International Raceway|landmark|Turn 34|-6970.818|1522.100|APPROXIMATE|gtadb:L1846
+Gellhorn International Raceway|landmark|Turn 2|-7100.688|2090.012|APPROXIMATE|gtadb:L1847
+Kelly County|landmark|"Ambrosia Hill"|-3450.319|5626.186|APPROXIMATE|gtadb:L1848
+Lummox County|transport|Train Tunnel|-5575.955|6124.087|APPROXIMATE|gtadb:L1849
+Kelly County|landmark|"Bridge Ridge"|-4182.425|3961.510|APPROXIMATE|gtadb:L1850
+Kelly County|nature|"Lollipop Ridge"|-4315.801|3220.532|APPROXIMATE|gtadb:L1851
+Kelly County|nature|"Thrillbilly Hill"|-3644.001|4661.241|APPROXIMATE|gtadb:L1852
+Gellhorn International Raceway|landmark|Turn 27|-6438.101|1106.002|APPROXIMATE|gtadb:L1859
+Leonida|transport|Train Bridge|-3226.676|-2131.488|APPROXIMATE|gtadb:L1860
+Vice-Dale County|transport|Train Bridge|-2226.350|-1883.209|APPROXIMATE|gtadb:L1861
+Vice Beach|landmark|Public Restrooms|2033.895|1436.249|APPROXIMATE|gtadb:L1862
+Capri|transport|Drawbridge|-7131.024|571.456|APPROXIMATE|gtadb:L1863
+Vice Beach|landmark|Vice Museum of Art|1833.304|1508.489|APPROXIMATE|gtadb:L1864
+Vice Beach|landmark|Vice Museum of Art Sculpture|1830.541|1446.224|APPROXIMATE|gtadb:L1865
+Vice Beach|landmark|Catalyst Realty|1446.182|1765.866|APPROXIMATE|gtadb:L1867
+Vice Beach|landmark|Lulu|1432.182|1766.366|APPROXIMATE|gtadb:L1868
+Vice Beach|landmark|Ajax Gym|1420.182|1766.116|APPROXIMATE|gtadb:L1869
+Vice Beach|business|Papasco's|1495.182|1743.616|APPROXIMATE|gtadb:L1870
+Vice-Dale County|landmark|Bridge|905.747|3234.765|APPROXIMATE|gtadb:L1871
+Vice City|transport|Bus Stop|-418.747|1020.504|APPROXIMATE|gtadb:L1872
+Gloriana Key|landmark|Public Restrooms|629.623|-2078.800|APPROXIMATE|gtadb:L1874
+Rialto Islands|landmark|Bridge|431.096|1219.279|APPROXIMATE|gtadb:L1875
+Rialto Islands|landmark|Bridge|663.096|1284.029|APPROXIMATE|gtadb:L1876
+Capri|transport|Train Station|-6524.333|507.691|APPROXIMATE|gtadb:L1878
+Capri|landmark|Flying Whale Seaplane Adventures|-6573.166|-460.095|APPROXIMATE|gtadb:L1879
+Capri|landmark|Capri Fire Rescue Station 20|-6476.040|112.426|APPROXIMATE|gtadb:L1881
+Capri|landmark|Wilma White Center|-6454.296|214.883|APPROXIMATE|gtadb:L1882
+Capri|landmark|La Costa|-7142.881|55.730|APPROXIMATE|gtadb:L1883
+Capri|landmark|Chariot Capri|-7010.245|-86.053|APPROXIMATE|gtadb:L1884
+Capri|landmark|Fontana Motorsports|-6320.041|275.793|APPROXIMATE|gtadb:L1885
+Gloriana Key|landmark|Parking Lot|570.580|-2055.716|APPROXIMATE|gtadb:L1886
+Gloriana Key|landmark|Mojito Mae's|409.071|-1962.319|APPROXIMATE|gtadb:L1887
+Capri|landmark|Breakwater|-6933.338|-297.560|APPROXIMATE|gtadb:L1892
+Capri|landmark|Cosmetic Surgeon of Capri|-6738.770|403.996|APPROXIMATE|gtadb:L1893
+Capri|landmark|Capri Regional Medical Center|-6876.550|-123.399|APPROXIMATE|gtadb:L1895
+Capri|landmark|La Grenouille|-6416.950|278.062|APPROXIMATE|gtadb:L1900
+Capri|landmark|Capri Insurance Agency|-6694.609|348.865|APPROXIMATE|gtadb:L1901
+Capri|landmark|Madewell Lumber|-6776.958|484.865|APPROXIMATE|gtadb:L1902
+Vice City|landmark|Dark & Stormy|-1199.057|-1692.367|APPROXIMATE|gtadb:L1908
+Vice City|landmark|Donovan Banks & Co.|-1204.220|-1723.477|APPROXIMATE|gtadb:L1909
+Vice City|landmark|Convincing Korean BBQ|-1187.579|-1752.606|APPROXIMATE|gtadb:L1910
+Waning Sands|transport|Train Station|-26.531|3923.600|APPROXIMATE|gtadb:L1915
+Millport|transport|Train Station|-756.401|6196.172|APPROXIMATE|gtadb:L1916
+Port Gellhorn|landmark|Car Wash|-6246.358|4358.872|APPROXIMATE|gtadb:L1918
+Gellhorn International Raceway|landmark|Turn 31|-6811.445|1787.932|APPROXIMATE|gtadb:L1919
+Lummox County|nature|Kalaga River|-2436.377|7531.191|APPROXIMATE|gtadb:L1920
+Kelly County|nature|"Carousell Hill"|-5650.890|2617.267|APPROXIMATE|gtadb:L1922
+Vice Beach|landmark|201 Atlantic Ave|1842.261|1763.773|APPROXIMATE|gtadb:L1923
+Vice Beach|landmark|Canale Apts|1835.381|1826.340|APPROXIMATE|gtadb:L1924
+Kelly County|landmark|"Kelly Hill"|-5549.399|2985.564|APPROXIMATE|gtadb:L1926
+Kelly County|nature|"Starlet Hill"|-5709.813|3553.389|APPROXIMATE|gtadb:L1927
+Kelly County|landmark|Kelly River|-4152.619|3566.601|APPROXIMATE|gtadb:L1928
+Hamlet|landmark|Stage|-2620.002|-3400.500|APPROXIMATE|gtadb:L1930
+Vice City|business|Perkins Deli|-370.258|1549.382|APPROXIMATE|gtadb:L1932
+Vice City|business|Josefina|-363.593|1560.611|APPROXIMATE|gtadb:L1933
+Vice City|landmark|Pfister Design|-440.112|1521.218|APPROXIMATE|gtadb:L1937
+Vice City|landmark|Vice City Police Department|-1252.600|-1412.398|APPROXIMATE|gtadb:L1954
+Vice City|landmark|Bayview Apartments|-1102.023|-1600.038|APPROXIMATE|gtadb:L1962
+Millport|business|Port|-787.502|6949.409|APPROXIMATE|gtadb:L1984
+Vice City|landmark|CBA Independent|-851.024|-115.505|APPROXIMATE|gtadb:L1997
+Lummox County|landmark|Carter Mining Co.|-3892.750|8590.469|APPROXIMATE|gtadb:L1999
+Moreau|landmark|"Mount Lummox"|-3844.559|7754.323|APPROXIMATE|gtadb:L2000
+Hamlet|landmark|Xero Gas Station|-3280.073|-2993.521|APPROXIMATE|gtadb:L2015
+Hamlet|landmark|Abandoned Gas Station|-3274.643|-2936.506|APPROXIMATE|gtadb:L2016
+Vice City|landmark|Gil Reynold's Residence|-1026.435|-2676.244|APPROXIMATE|gtadb:L2018
+Port Gellhorn|business|Whiz|-6367.635|3902.425|APPROXIMATE|gtadb:L2019
+Catalan Key|landmark|Vice City Oceanarium|0.262|-1754.026|APPROXIMATE|gtadb:L2026
+Catalan Key|landmark|Vice City Oceanarium|73.217|-1744.470|APPROXIMATE|gtadb:L2027
+Vice-Dale County|landmark|Vice City Casino|-173.094|3108.799|APPROXIMATE|gtadb:L2030
+Leonard County|landmark|Broadcast Tower|-1265.827|3898.098|APPROXIMATE|gtadb:L2031
+Leonard County|landmark|Crys|-424.719|3054.882|APPROXIMATE|gtadb:L2032
+Mariana County|nature|Riquezas Keys|-8082.513|-5418.843|APPROXIMATE|gtadb:L2033
+Vice Beach|landmark|The Anderson|1706.990|12.883|APPROXIMATE|gtadb:L2035
+Vice Beach|landmark|Palometa Seafood Restaurant|1626.702|62.896|APPROXIMATE|gtadb:L2036
+Hamlet|landmark|Hamlet City Fire Rescue Department|-3224.716|-3080.887|APPROXIMATE|gtadb:L2098
+Hamlet|business|Bite|-2223.733|-3243.892|APPROXIMATE|gtadb:L2100
+Lummox County|transport|Grayson Train Station|-5493.469|6774.054|APPROXIMATE|gtadb:L2104
+Vice Beach|landmark|U.S. National Mail Service|1665.724|542.258|APPROXIMATE|gtadb:L2149
+Vice Beach|business|Fleeca|1704.192|57.978|APPROXIMATE|gtadb:L2150
+Vice Beach|business|Frills & Fancy Costume Shop|1593.255|547.967|APPROXIMATE|gtadb:L2151
+Vice Beach|landmark|Lombank|1629.811|36.810|APPROXIMATE|gtadb:L2155
+Vice Beach|landmark|Malibu|1808.491|-105.256|APPROXIMATE|gtadb:L2159
+Vice Beach|landmark|Pharmacy|1450.055|488.760|APPROXIMATE|gtadb:L2161
+Vice Beach|landmark|Bean Machine|1632.579|469.877|APPROXIMATE|gtadb:L2165
+Vice Beach|landmark|Electrical|1678.810|732.947|APPROXIMATE|gtadb:L2173
+Vice Beach|business|Hobbs Milford|1643.572|810.414|APPROXIMATE|gtadb:L2178
+Vice Beach|landmark|Void|1567.224|1231.884|APPROXIMATE|gtadb:L2181
+Vice Beach|landmark|Ocean Beach Pharmacy|1749.814|1291.967|APPROXIMATE|gtadb:L2183
+Kelly County|landmark|Train Tunnel|-4025.913|4339.359|APPROXIMATE|gtadb:L2187
+Vice Beach|landmark|Juxta Gallery|1556.261|1279.841|APPROXIMATE|gtadb:L2188
+Vice Beach|landmark|Lickety Split|1558.261|1265.591|APPROXIMATE|gtadb:L2189
+Vice Beach|landmark|Pharaoh|1765.374|1354.623|APPROXIMATE|gtadb:L2193
+Vice Beach|landmark|Electrotoke|1754.763|1248.522|APPROXIMATE|gtadb:L2195
+Vice Beach|landmark|101 Atlantic Ave|1820.970|1746.341|APPROXIMATE|gtadb:L2196
+Leonida|transport|Train Bridge|-2773.586|1693.985|APPROXIMATE|gtadb:L2198
+Vice Beach|landmark|High Tide Hotel|1964.589|1865.079|APPROXIMATE|gtadb:L2200
+Catalan Key|landmark|Vice City Oceanarium|-9.253|-1605.197|APPROXIMATE|gtadb:L2210
+Catalan Key|landmark|Vice City Oceanarium|74.893|-1621.237|APPROXIMATE|gtadb:L2211
+Catalan Key|landmark|Vice City Oceanarium|181.143|-1645.901|APPROXIMATE|gtadb:L2212
+Catalan Key|landmark|Vice City Oceanarium|161.254|-1620.851|APPROXIMATE|gtadb:L2213
+Catalan Key|landmark|Vice City Oceanarium|138.778|-1693.471|APPROXIMATE|gtadb:L2215
+Catalan Key|landmark|Vice City Oceanarium|-41.896|-1688.984|APPROXIMATE|gtadb:L2216
+Catalan Key|landmark|Vice City Oceanarium|164.843|-1808.003|APPROXIMATE|gtadb:L2217
+Catalan Key|landmark|Vice City Oceanarium|16.115|-1791.978|APPROXIMATE|gtadb:L2219
+Catalan Key|landmark|Vice City Oceanarium|165.159|-1662.117|APPROXIMATE|gtadb:L2220
+Catalan Key|landmark|Vice City Oceanarium|161.272|-1771.937|APPROXIMATE|gtadb:L2224
+Vice Beach|landmark|Crikey Steakhouse|1634.793|1352.035|APPROXIMATE|gtadb:L2226
+Vice Beach|landmark|Oceanside Style|1755.653|1355.188|APPROXIMATE|gtadb:L2229
+Vice Beach|landmark|Luna|1566.102|1245.322|APPROXIMATE|gtadb:L2230
+Vice Beach|landmark|Tootsie Katz Gift Shop|1602.229|1234.265|APPROXIMATE|gtadb:L2231
+Vice Beach|landmark|Electrotoke|||UNPOSITIONED|gtadb:L2232
+Vice Beach|landmark|City Picnic Market|1761.296|1216.751|APPROXIMATE|gtadb:L2233
+Lummox County|landmark|Train Tunnel|-435.891|5628.319|APPROXIMATE|gtadb:L2244
+Kelly County|business|Gas Station|-5311.168|1093.041|APPROXIMATE|gtadb:L2245
+Vice Beach|landmark|Lifeguard Tower|1666.336|2632.944|APPROXIMATE|gtadb:L2262
+Vice Beach|landmark|Lifeguard Tower|1525.426|2799.437|APPROXIMATE|gtadb:L2263
+Vice City|landmark|Bus Stop|-427.238|1859.409|APPROXIMATE|gtadb:L2264
+Vice City|business|Fufu|-336.244|2224.147|APPROXIMATE|gtadb:L2265
+Vice City|landmark|Eclipse House|-418.826|-619.340|APPROXIMATE|gtadb:L2266
+Vice City|landmark|Car Park|-1400.246|-1107.480|APPROXIMATE|gtadb:L2276
+Vice City|landmark|Driscoll Tower|-696.080|-164.220|APPROXIMATE|gtadb:L2281
+Vice City|landmark|Parking Lot|-808.211|-142.294|APPROXIMATE|gtadb:L2291
+Vice City|landmark|Excavator Parking Lot|-912.944|-247.610|APPROXIMATE|gtadb:L2292
+Vice City|landmark|Café Coyote|-1220.252|-4.422|APPROXIMATE|gtadb:L2301
+Vice City|landmark|Spire Theatre|-1225.558|65.529|APPROXIMATE|gtadb:L2302
+Vice City|landmark|DJB Shipyard|-1510.818|154.596|APPROXIMATE|gtadb:L2311
+Vice City|landmark|City of Vice Fire Rescue Station|-1550.454|98.779|APPROXIMATE|gtadb:L2313
+Vice City|landmark|Parking Lot|-766.735|-109.653|APPROXIMATE|gtadb:L2324
+Vice City|landmark|El Lado Soleado Condominiums|-1144.290|214.228|APPROXIMATE|gtadb:L2325
+Vice City|landmark|Parking Lot|-858.682|-260.890|APPROXIMATE|gtadb:L2326
+Vice City|landmark|Parking Lot|-805.223|8.342|APPROXIMATE|gtadb:L2337
+Vice City|landmark|Betsy's Laundry Service|-1260.549|-747.144|APPROXIMATE|gtadb:L2343
+Vice City|landmark|Vice City Megamart|-1275.338|-712.802|APPROXIMATE|gtadb:L2344
+Vice City|landmark|Partytown USA|-1357.565|-685.731|APPROXIMATE|gtadb:L2351
+Vice City|landmark|Perfecto Boatyard & Marina|-1411.733|226.332|APPROXIMATE|gtadb:L2352
+Vice City|landmark|Parking Lot|-629.193|398.744|APPROXIMATE|gtadb:L2355
+Vice City|landmark|Parking Lot|-630.424|550.176|APPROXIMATE|gtadb:L2356
+Vice City|business|Mami's Grocery Market|-1685.158|-2099.943|APPROXIMATE|gtadb:L2360
+Vice City|business|A1 Fashions|-1679.658|-2092.443|APPROXIMATE|gtadb:L2361
+Vice City|landmark|Ajeja's Cafe|-1233.533|216.517|APPROXIMATE|gtadb:L2368
+Vice City|business|Rideout Customs|-869.982|972.529|APPROXIMATE|gtadb:L2375
+Vice City|landmark|The Flamingrill|-829.564|963.341|APPROXIMATE|gtadb:L2376
+Vice City|landmark|Carnicero|-827.592|932.614|APPROXIMATE|gtadb:L2377
+Capri|business|NOLA|-6888.903|280.705|APPROXIMATE|gtadb:L2381
+Vice City|business|Lowballers Customs|-2243.945|287.802|APPROXIMATE|gtadb:L2396
+Vice City|business|Zenon's Pawn Shop|-1119.054|1320.294|APPROXIMATE|gtadb:L2397
+Vice City|business|Oma Ponya Tattoo-Matheo's Jewelry-Variety Store|-1058.690|1401.905|APPROXIMATE|gtadb:L2398
+Vice City|business|Vetiver Minimarket|-1007.092|1496.904|APPROXIMATE|gtadb:L2400
+Vice City|business|Stockyard Speedshop|-241.450|1953.844|APPROXIMATE|gtadb:L2402
+Belville|business|A Better You|-1236.322|2894.785|APPROXIMATE|gtadb:L2403
+Belville|business|Empowered|-1307.522|2893.469|APPROXIMATE|gtadb:L2404
+Watson Bay|business|Randy's Big Gas Mart|-4835.888|-3388.829|APPROXIMATE|gtadb:L2406
+Port Gellhorn|business|Gellhorn Outfitters|-6747.513|4031.253|APPROXIMATE|gtadb:L2413
+Vice Beach|landmark|Construction Site|1470.293|308.125|APPROXIMATE|gtadb:L2420
+Vice City|landmark|Banner Parking Garage|-1680.146|-695.517|APPROXIMATE|gtadb:L2423
+Vice City|landmark|Gas Station|-1578.665|-668.730|APPROXIMATE|gtadb:L2424
+Vice City International Airport|landmark|Parking Lot|-1770.356|-730.118|APPROXIMATE|gtadb:L2425
+Vice City|landmark|G. Hanson|-1609.888|-994.342|APPROXIMATE|gtadb:L2428
+Vice City International Airport|landmark|Hangars|-2896.333|-1325.893|APPROXIMATE|gtadb:L2431
+Vice City International Airport|landmark|Service Gate|-1895.845|-1555.332|APPROXIMATE|gtadb:L2433
+Vice City International Airport|landmark|Electric Substation|-1884.297|-1524.066|APPROXIMATE|gtadb:L2436
+Vice City|landmark|X Hotel Parking Lot|-1737.000|-461.007|APPROXIMATE|gtadb:L2445
+Vice City|transport|Covered Parking Lot|-1664.408|-418.002|APPROXIMATE|gtadb:L2446
+Vice City|landmark|Cash For Scrap Scrapyard|-1968.474|-1929.348|APPROXIMATE|gtadb:L2451
+Vice City|landmark|Gator Plaza Sign|-1953.132|-2581.533|APPROXIMATE|gtadb:L2452
+Peregrine Bay|landmark|Apollo Aggregates|-1837.434|-2876.111|APPROXIMATE|gtadb:L2453
+Vice City|landmark|Lake|-1903.486|687.288|APPROXIMATE|gtadb:L2454
+Vice City International Airport|landmark|VCAR|-2881.727|-18.677|APPROXIMATE|gtadb:L2460
+Kelly County|landmark|Train Bridge|-5336.644|4547.807|APPROXIMATE|gtadb:L2467
+Vice City|business|Break Inn|-1922.499|29.702|APPROXIMATE|gtadb:L2471
+Vice City|transport|Bridge|-1411.356|59.109|APPROXIMATE|gtadb:L2473
+Port Gellhorn|business|Money Shift|-6406.567|3911.425|APPROXIMATE|gtadb:L2475
+Port Gellhorn|landmark|Complete Tools|-6347.556|3784.832|APPROXIMATE|gtadb:L2478
+Leonida|transport|Train Bridge|-2614.303|5341.001|APPROXIMATE|gtadb:L2483
+Lummox County|landmark|Lake|-578.367|6414.902|APPROXIMATE|gtadb:L2485
+Mariana County|nature|Lake|-2951.138|-4548.943|APPROXIMATE|gtadb:L2487
+Lummox County|landmark|Lake|-1932.404|6080.918|APPROXIMATE|gtadb:L2488
+Lummox County|landmark|Kalaga Reservoir|-2901.976|6720.912|APPROXIMATE|gtadb:L2489
+Lummox County|nature|Lake Tallaloko|-1718.315|7122.391|APPROXIMATE|gtadb:L2490
+Vice City|transport|Metro Station|-825.828|-811.222|APPROXIMATE|gtadb:L2492
+Lummox County|nature|Lake|-3338.172|7263.732|APPROXIMATE|gtadb:L2494
+Lummox County|nature|Lake|-2818.657|6282.780|APPROXIMATE|gtadb:L2497
+Lummox County|landmark|Bridge|-3933.217|7489.817|APPROXIMATE|gtadb:L2498
+Lummox County|nature|Richard Barebone State Park|-99.817|5941.301|APPROXIMATE|gtadb:L2499
+Vice City|landmark|Park|-493.480|-9.999|APPROXIMATE|gtadb:L2501
+Mariana County|nature|Lake|-3253.509|-1632.173|APPROXIMATE|gtadb:L2503
+Vice City|landmark|Vicycle|-1312.764|583.900|APPROXIMATE|gtadb:L2505
+Vice City|landmark|Go Postal|-1290.575|603.041|APPROXIMATE|gtadb:L2506
+Hamlet|landmark|"Welcome to Hamlet" Sign|-2221.102|-3214.881|APPROXIMATE|gtadb:L2507
+Vice City|business|Roval|-342.149|2251.597|APPROXIMATE|gtadb:L2517
+Vice City|landmark|Infinity Tower|-388.003|2201.740|APPROXIMATE|gtadb:L2518
+Vice City|landmark|Etna Gallery|-424.892|2174.707|APPROXIMATE|gtadb:L2519
+Vice City|landmark|Marina|-923.463|-2356.969|APPROXIMATE|gtadb:L2525
+Vice Beach|landmark|Alpha|1713.752|-148.574|APPROXIMATE|gtadb:L2537
+Vice Beach|landmark|Ocala Court Apartments|1867.232|-113.701|APPROXIMATE|gtadb:L2540
+Vice City|landmark|Ride & Glide|-1762.328|101.352|APPROXIMATE|gtadb:L2541
+Vice City International Airport|landmark|Electric Substation|-1952.283|-197.342|APPROXIMATE|gtadb:L2552
+Vice City|landmark|Parking Lot|-1862.796|-101.025|APPROXIMATE|gtadb:L2553
+Vice City|landmark|Superior Rent-A-Car|-1713.207|-104.860|APPROXIMATE|gtadb:L2557
+Vice City|landmark|Parking Lot|-1611.857|-110.048|APPROXIMATE|gtadb:L2558
+Vice City|landmark|Xero Gas Station|-1558.402|-65.260|APPROXIMATE|gtadb:L2559
+Vice City|landmark|Park|-1046.616|54.498|APPROXIMATE|gtadb:L2565
+Vice City|landmark|Parking Lot|-437.561|8.830|APPROXIMATE|gtadb:L2573
+Vice City|landmark|Parking Lot|-445.561|121.330|APPROXIMATE|gtadb:L2574
+Vice City|landmark|Parking Lot|-505.304|111.353|APPROXIMATE|gtadb:L2575
+Vice Beach|landmark|Go Postal Office|1431.461|1208.302|APPROXIMATE|gtadb:L2584
+Vice City|landmark|Fircroft Capital Garage|-803.369|-1218.051|APPROXIMATE|gtadb:L2585
+Vice Beach|landmark|Savoy Faire|1710.776|-31.451|APPROXIMATE|gtadb:L2587
+Vice City|transport|Bus Station|-1472.473|-153.324|APPROXIMATE|gtadb:L2591
+Vice City|landmark|Drift Auto Parts|-1257.430|627.093|APPROXIMATE|gtadb:L2595
+Lummox County|landmark|Overkeel Boatyard & Marina|-1174.545|7619.480|APPROXIMATE|gtadb:L2598
+Key Lento|landmark|Key Lento Sign|-2055.209|-5411.039|APPROXIMATE|gtadb:L2600
+Capri|landmark|Cell Tower|-6887.543|427.093|APPROXIMATE|gtadb:L2603
+Vice City|landmark|Cell Tower|-1623.062|-1635.278|APPROXIMATE|gtadb:L2604
+Hamlet|landmark|"Welcome to Hamlet" Sign|-2279.602|-3210.132|APPROXIMATE|gtadb:L2606
+Hamlet|landmark|Hamlet Shopping Plaza|-2247.741|-3241.430|APPROXIMATE|gtadb:L2607
+Vice Beach|landmark|Park|1565.009|456.924|APPROXIMATE|gtadb:L2608
+Hamlet|landmark|Binco|-2224.863|-3298.517|APPROXIMATE|gtadb:L2609
+Hamlet|landmark|Mio|-2224.002|-3254.326|APPROXIMATE|gtadb:L2611
+Hamlet|landmark|Fleeca|-2224.233|-3274.392|APPROXIMATE|gtadb:L2612
+Hamlet|landmark|Cash...|-2235.231|-3305.392|APPROXIMATE|gtadb:L2613
+Hamlet|business|Paperclips|-2224.122|-3264.412|APPROXIMATE|gtadb:L2615
+Peregrine Bay|landmark|Construction Site|-1629.132|-2686.124|APPROXIMATE|gtadb:L2616
+Port Gellhorn|nature|Bocamar Bay|-6938.197|4476.409|APPROXIMATE|gtadb:L2620
+Vice Beach|landmark|Third Eye|1428.461|1233.302|APPROXIMATE|gtadb:L2624
+Vice Beach|landmark|Y Vice City|2024.626|1627.290|APPROXIMATE|gtadb:L2628
+Vice City|landmark|Meltdown Grilled Cheese|-359.216|1657.627|APPROXIMATE|gtadb:L2629
+Vice City|landmark|Stockyard Walls|-294.628|1757.824|APPROXIMATE|gtadb:L2630
+Vice City|landmark|The Stockyard Collective|-283.510|1743.063|APPROXIMATE|gtadb:L2631
+Vice City|landmark|Creps Inc.|-288.389|1966.887|APPROXIMATE|gtadb:L2634
+Vice Beach|landmark|Paño Rojo Tapas|1642.696|883.352|APPROXIMATE|gtadb:L2640
+Ambrosia|transport|Train Bridge|-2175.670|3729.653|APPROXIMATE|gtadb:L2643
+Leonard County|transport|Train Bridge|-1228.632|4643.231|APPROXIMATE|gtadb:L2644
+Port Gellhorn|transport|Bridge|-6100.490|4878.333|APPROXIMATE|gtadb:L2645
+Lummox County|transport|Tunnel|-2591.508|6314.606|APPROXIMATE|gtadb:L2646
+Lummox County|nature|Pike River|-3746.651|6955.674|APPROXIMATE|gtadb:L2647
+Lummox County|transport|Train Tunnel|-5657.243|6592.423|APPROXIMATE|gtadb:L2649
+Lummox County|transport|Train Tunnel|-5166.307|7001.055|APPROXIMATE|gtadb:L2650
+Lummox County|transport|Train Tunnel|-4734.572|7197.429|APPROXIMATE|gtadb:L2651
+Lummox County|transport|Train Tunnel|-4149.780|7470.331|APPROXIMATE|gtadb:L2652
+Lummox County|nature|Saint Attaway Islands|-3156.970|8508.371|APPROXIMATE|gtadb:L2653
+Lummox County|transport|Train Bridge|-2614.434|7355.634|APPROXIMATE|gtadb:L2654
+Leonida|transport|Bridge|-2531.055|5281.961|APPROXIMATE|gtadb:L2655
+Lummox County|nature|Lonely Creek|-2282.573|6255.924|APPROXIMATE|gtadb:L2656
+Port Gellhorn|transport|Train Bridge|-6319.245|4998.992|APPROXIMATE|gtadb:L2657
+Port Gellhorn|transport|Train Bridge|-6768.307|5040.866|APPROXIMATE|gtadb:L2658
+Port Gellhorn|transport|Train Bridge|-6229.722|4857.487|APPROXIMATE|gtadb:L2659
+Lummox County|nature|Tallaloko River|-1180.107|6827.295|APPROXIMATE|gtadb:L2660
+Kelly County|transport|Bridge|-5035.609|4540.266|APPROXIMATE|gtadb:L2661
+Kelly County|transport|Bridge|-5252.294|4288.444|APPROXIMATE|gtadb:L2662
+Kelly County|transport|Bridge|-4517.323|3673.527|APPROXIMATE|gtadb:L2663
+Gellhorn International Raceway|landmark|Turn 6B|-6677.061|1876.804|APPROXIMATE|gtadb:L2664
+Gellhorn International Raceway|landmark|Turn 5|-6147.900|2724.741|APPROXIMATE|gtadb:L2668
+Gellhorn International Raceway|landmark|Turn 6|-6018.238|2758.966|APPROXIMATE|gtadb:L2670
+Gellhorn International Raceway|landmark|Turn 10|-5581.149|2441.835|APPROXIMATE|gtadb:L2671
+Gellhorn International Raceway|landmark|Turn 11|-5567.665|2312.675|APPROXIMATE|gtadb:L2672
+Gellhorn International Raceway|landmark|Turn 12|-5639.282|2213.678|APPROXIMATE|gtadb:L2673
+Gellhorn International Raceway|landmark|Turn 13|-5599.270|2122.030|APPROXIMATE|gtadb:L2674
+Gellhorn International Raceway|landmark|Turn 14|-5782.837|2095.050|APPROXIMATE|gtadb:L2675
+Gellhorn International Raceway|landmark|Turn 15|-5880.516|2058.422|APPROXIMATE|gtadb:L2676
+Gellhorn International Raceway|landmark|Turn 7|-5853.999|2732.665|APPROXIMATE|gtadb:L2678
+Gellhorn International Raceway|landmark|Turn 3|-6606.106|2014.035|APPROXIMATE|gtadb:L2679
+Gellhorn International Raceway|landmark|Turn 4|-6360.212|2459.800|APPROXIMATE|gtadb:L2680
+Gellhorn International Raceway|landmark|Turn 41|-6630.945|2548.963|APPROXIMATE|gtadb:L2681
+Gellhorn International Raceway|landmark|Turn 42|-6568.185|2415.699|APPROXIMATE|gtadb:L2682
+Gellhorn International Raceway|landmark|Turn 1|-6866.502|2055.844|APPROXIMATE|gtadb:L2683
+Gellhorn International Raceway|landmark|Turn 22|-6219.067|2002.425|APPROXIMATE|gtadb:L2684
+Gellhorn International Raceway|landmark|Turn 37|-7208.506|1994.187|APPROXIMATE|gtadb:L2685
+Gellhorn International Raceway|landmark|Turn 38|-7173.548|2116.967|APPROXIMATE|gtadb:L2686
+Gellhorn International Raceway|landmark|Turn 39|-7064.410|2209.051|APPROXIMATE|gtadb:L2687
+Gellhorn International Raceway|landmark|Turn 40|-6963.471|2196.671|APPROXIMATE|gtadb:L2688
+Gellhorn International Raceway|landmark|Turn 4B|-6422.609|2206.067|APPROXIMATE|gtadb:L2689
+Gellhorn International Raceway|landmark|Turn 4C|-6379.519|2367.963|APPROXIMATE|gtadb:L2690
+Gellhorn International Raceway|landmark|Turn 25|-6293.984|1274.860|APPROXIMATE|gtadb:L2691
+Gellhorn International Raceway|landmark|Turn 26|-6357.406|1225.708|APPROXIMATE|gtadb:L2692
+Gellhorn International Raceway|landmark|Turn 28|-6563.530|1137.709|APPROXIMATE|gtadb:L2693
+Gellhorn International Raceway|landmark|Turn 29|-6611.098|1226.501|APPROXIMATE|gtadb:L2694
+Gellhorn International Raceway|landmark|Turn 30|-6653.419|1256.575|APPROXIMATE|gtadb:L2695
+Gellhorn International Raceway|landmark|Turn 33|-7002.050|1340.146|APPROXIMATE|gtadb:L2696
+Gellhorn International Raceway|landmark|Turn 35|-7087.722|1697.459|APPROXIMATE|gtadb:L2697
+Gellhorn International Raceway|landmark|Turn 36|-7259.156|1795.215|APPROXIMATE|gtadb:L2698
+Gellhorn International Raceway|landmark|Turn 5B|-6394.774|1827.397|APPROXIMATE|gtadb:L2701
+Gellhorn International Raceway|landmark|Turn 8C|-6427.732|1414.743|APPROXIMATE|gtadb:L2702
+Gellhorn International Raceway|landmark|Turn 9C|-6581.412|1365.137|APPROXIMATE|gtadb:L2703
+Gellhorn International Raceway|landmark|Turn 10C|-6618.374|1420.092|APPROXIMATE|gtadb:L2704
+Gellhorn International Raceway|landmark|Turn 11C|-6667.979|1476.992|APPROXIMATE|gtadb:L2705
+Gellhorn International Raceway|landmark|Turn 23|-6255.612|1724.346|APPROXIMATE|gtadb:L2706
+Gellhorn International Raceway|landmark|Turn 24|-6240.220|1519.736|APPROXIMATE|gtadb:L2707
+Hamlet|landmark|Prison Building|-2775.081|-2921.440|APPROXIMATE|gtadb:L2708
+Hamlet|landmark|Prison Building|-2832.250|-2921.382|APPROXIMATE|gtadb:L2709
+Hamlet|landmark|Prison Building|-2832.376|-2803.226|APPROXIMATE|gtadb:L2710
+Hamlet|landmark|Prison Building|-2775.367|-2803.560|APPROXIMATE|gtadb:L2711
+Hamlet|landmark|Prison Building|-2732.848|-2865.592|APPROXIMATE|gtadb:L2712
+Hamlet|landmark|Prison Building|-2746.000|-2825.334|APPROXIMATE|gtadb:L2713
+Hamlet|landmark|Prison Building|-2693.980|-2836.934|APPROXIMATE|gtadb:L2714
+Hamlet|landmark|Prison Building|-2667.723|-2865.960|APPROXIMATE|gtadb:L2715
+Hamlet|landmark|Prison Building|-2832.018|-2867.873|APPROXIMATE|gtadb:L2716
+Hamlet|landmark|Prison Building|-2779.570|-2866.887|APPROXIMATE|gtadb:L2717
+Hamlet|landmark|Prison Building|-2818.167|-2877.415|APPROXIMATE|gtadb:L2718
+Hamlet|landmark|Prison Building|-2804.121|-2874.162|APPROXIMATE|gtadb:L2719
+Hamlet|landmark|Prison Building|-2790.237|-2877.088|APPROXIMATE|gtadb:L2720
+Hamlet|landmark|Prison Building|-2886.893|-2786.475|APPROXIMATE|gtadb:L2721
+Hamlet|landmark|Prison Building|-2930.082|-2917.767|APPROXIMATE|gtadb:L2723
+Hamlet|landmark|Prison Building|-2836.962|-2840.398|APPROXIMATE|gtadb:L2724
+Starfish Island|landmark|Vercetti Estate|906.328|661.051|APPROXIMATE|gtadb:L2731
+Waning Sands|transport|Bridge|296.468|4049.519|APPROXIMATE|gtadb:L2732
+Waning Sands|transport|Bridge|215.522|4233.896|APPROXIMATE|gtadb:L2733
+Gellhorn International Raceway|landmark|Turn 8|-5619.300|2735.695|APPROXIMATE|gtadb:L2734
+Gellhorn International Raceway|landmark|Turn 9|-5544.434|2652.273|APPROXIMATE|gtadb:L2735
+Ambrosia|transport|Train Bridge|-2468.206|3708.746|APPROXIMATE|gtadb:L2737
+Ambrosia|landmark|Guard Booth|-2658.077|3646.985|APPROXIMATE|gtadb:L2738
+Vice-Dale County|landmark|Lake|-2828.626|1123.214|APPROXIMATE|gtadb:L2739
+Leonard County|landmark|Lake|-1289.509|1769.487|APPROXIMATE|gtadb:L2740
+Key Lento|landmark|"Welcome to The Keys" Sign|-2131.052|-5163.402|APPROXIMATE|gtadb:L2742
+Vice Beach|landmark|Fruitshots|1932.537|454.758|APPROXIMATE|gtadb:L2743
+Vice City|landmark|The Grain of Truth|-468.839|-339.403|APPROXIMATE|gtadb:L2744
+Vice City|landmark|Diangelo|-524.839|-339.153|APPROXIMATE|gtadb:L2745
+Vice City|landmark|Vice City Gun & Pawn|-1252.074|641.908|APPROXIMATE|gtadb:L2747
+Vice City|landmark|Fuentes Travel|-1242.073|630.908|APPROXIMATE|gtadb:L2748
+Vice City|landmark|Merlin's Palace Casino|-2447.182|385.454|APPROXIMATE|gtadb:L2754
+Kelly County|landmark|Berth|-7609.989|1943.253|APPROXIMATE|gtadb:L2755
+Vice City|business|Zeke's Gadgets|-1153.760|1010.143|APPROXIMATE|gtadb:L2757
+Vice City|landmark|Video Forever|-1151.940|1003.940|APPROXIMATE|gtadb:L2758
+Vice City|landmark|Joyeria Empenos|-1154.938|1015.440|APPROXIMATE|gtadb:L2759
+Vice City|landmark|Vice City Hospital|-1052.873|912.128|APPROXIMATE|gtadb:L2760
+Vice-Dale County|transport|Bridge|257.697|-1525.675|APPROXIMATE|gtadb:L2761
+Catalan Key|landmark|Tennis Court|-255.322|-2038.886|APPROXIMATE|gtadb:L2762
+Catalan Key|landmark|Tennis Court|-408.407|-1962.699|APPROXIMATE|gtadb:L2763
+Catalan Key|landmark|Tennis Court|-380.638|-2023.221|APPROXIMATE|gtadb:L2764
+Buckskin|landmark|Bridge|-4132.872|930.226|APPROXIMATE|gtadb:L2781
+Kelly County|landmark|Interchange|-5916.319|596.029|APPROXIMATE|gtadb:L2784
+La Perle|landmark|Fire Station|-782.662|1739.719|APPROXIMATE|gtadb:L2785
+Vice City|landmark|Vice City Community Arts Project|-1278.496|913.603|APPROXIMATE|gtadb:L2787
+Vice City|landmark|Janjak's Garage|-1262.461|1197.941|APPROXIMATE|gtadb:L2796
+Kelly County|landmark|Train Bridge|-3676.352|5116.050|APPROXIMATE|gtadb:L2805
+Vice City|landmark|Junior's Storage & Shipping|-879.176|1678.694|APPROXIMATE|gtadb:L2808
+Vice City|landmark|Parking Lot|-536.255|-241.031|APPROXIMATE|gtadb:L2814
+Lummox County|landmark|Bridge|-2895.934|6795.601|APPROXIMATE|gtadb:L2816
+Vice City|landmark|Defeeted-Fashion Boutik|-1303.552|1183.703|APPROXIMATE|gtadb:L2823
+Vice City|landmark|El Rincón Notorio|-1166.867|16.913|APPROXIMATE|gtadb:L2824
+Vice City|landmark|Kerven's Building & Home Supply|-1249.193|1228.736|APPROXIMATE|gtadb:L2827
+Vice City|landmark|Dannel Bakery & Cafe-Lisette's Food Store|-1275.193|1051.986|APPROXIMATE|gtadb:L2828
+Vice City|landmark|The Juice Jam-El Chavalo|-1260.693|1057.736|APPROXIMATE|gtadb:L2829
+Vice City|landmark|Andre's Auto Repairs|-1202.943|1120.236|APPROXIMATE|gtadb:L2831
+Vice City|landmark|Hookah Lounge-Cell Center-Tattoo-Money Shift|-1182.443|1121.486|APPROXIMATE|gtadb:L2832
+Vice City|landmark|Aniela Fashions|-1260.443|1117.986|APPROXIMATE|gtadb:L2833
+Capri|landmark|Gibson Brothers Bank|-6935.200|281.483|APPROXIMATE|gtadb:L2842
+Capri|landmark|Charlie's Kitchen|-6847.063|220.490|APPROXIMATE|gtadb:L2843
+Capri|landmark|Vivi's Vegan Deli & Bakery-Bobbie's Hobbies|-6886.975|171.648|APPROXIMATE|gtadb:L2844
+Capri|landmark|Montoya Jewelers|-6976.868|215.043|APPROXIMATE|gtadb:L2845
+Vice City|landmark|Smoke Records|-1115.403|1081.026|APPROXIMATE|gtadb:L2847
+Vice City|landmark|Shoot-Out Recording Studio|-1109.632|1121.799|APPROXIMATE|gtadb:L2848
+Vice City|landmark|Duke's Iron Boxing Gym|-1126.403|1116.526|APPROXIMATE|gtadb:L2849
+Vice City|landmark|quokka|-1197.507|1065.299|APPROXIMATE|gtadb:L2850
+Kelly County|landmark|Crude Islands|-8389.863|2292.492|APPROXIMATE|gtadb:L2852
+Vice City|landmark|Vice Seven Condominiums Gym|-1015.744|-999.670|APPROXIMATE|gtadb:L2859
+Vice City|landmark|Tech Point|-681.924|-839.760|APPROXIMATE|gtadb:L2861
+Vice Beach|landmark|This / That|1748.948|577.555|APPROXIMATE|gtadb:L2869
+Vice Beach|landmark|Alpha Sports|1720.676|1181.077|APPROXIMATE|gtadb:L2872
+Capri|landmark|Woodhatch Gunsmith|-6759.679|-94.392|APPROXIMATE|gtadb:L2874
+Vice City|landmark|Tequesta East|-833.089|-1464.983|APPROXIMATE|gtadb:L2879
+Kelly County|landmark|Train Bridge|-3112.716|2961.426|APPROXIMATE|gtadb:L2881
+Kelly County|landmark|Train Bridge|-3023.027|2937.011|APPROXIMATE|gtadb:L2882
+Kelly County|landmark|Tunnel|-4882.772|5263.027|APPROXIMATE|gtadb:L2883
+Southwind|landmark|Shoreman's Ship Co.|-6363.677|-6313.607|APPROXIMATE|gtadb:L2885
+Port Gellhorn International Raceway|landmark|Tunnel|-5546.016|2587.303|APPROXIMATE|gtadb:L2888
+Bobcat Key|nature|Cove|-6408.258|-2478.467|APPROXIMATE|gtadb:L2890
+Mariana County|transport|Marina|-2568.305|-4665.553|APPROXIMATE|gtadb:L2891
+Vice Beach|landmark|Tamarro|2162.076|-30.273|APPROXIMATE|gtadb:L2894
+Gellhorn International Raceway|landmark|Turn 17|-5831.270|2280.530|APPROXIMATE|gtadb:L2895
+Gellhorn International Raceway|landmark|Turn 21|-6088.270|2158.530|APPROXIMATE|gtadb:L2896
+Gellhorn International Raceway|landmark|Turn 19|-5761.006|2472.090|APPROXIMATE|gtadb:L2897
+Gellhorn International Raceway|landmark|Turn 33B|-7124.739|1556.658|APPROXIMATE|gtadb:L2898
+Emerald Springs|landmark|Cave|-4529.169|2691.188|APPROXIMATE|gtadb:L2899
+Vice City|landmark|Copyshop|-458.467|-340.189|APPROXIMATE|gtadb:L2904
+Key Lento|landmark|The Captain's Cabins|-2154.328|-5267.137|APPROXIMATE|gtadb:L2905
+Vice City|landmark|Metro Station|-849.668|-411.294|APPROXIMATE|gtadb:L2911
+Key Lento|landmark|Parking Lot|-2432.616|-5708.489|APPROXIMATE|gtadb:L2936
+Lummox County|landmark|Footbridge|-2828.622|5963.706|APPROXIMATE|gtadb:L2937
+Ambrosia|landmark|The Thirsty Wolf|-2024.617|3904.384|APPROXIMATE|gtadb:L2938
+Lummox County|landmark|Footbridge|-2860.037|6027.899|APPROXIMATE|gtadb:L2939
+Lummox County|nature|Waterfall|-2838.289|5997.675|APPROXIMATE|gtadb:L2941
+Lummox County|landmark|Lighthouse|-3988.285|8616.236|APPROXIMATE|gtadb:L2942
+Vice City|landmark|Peterson's Autoshop|-1077.538|1136.828|APPROXIMATE|gtadb:L2945
+Vice City|landmark|Victor's Autocare|-1042.182|1190.215|APPROXIMATE|gtadb:L2947
+Vice City|landmark|Ticket Time|-1246.861|971.035|APPROXIMATE|gtadb:L2949
+Vice City|landmark|Cornerback Sports Bar & Grill|-1248.611|1003.785|APPROXIMATE|gtadb:L2950
+Vice City|landmark|Emmanuel's Auto Body Shop|-1125.523|1266.389|APPROXIMATE|gtadb:L2951
+Vice City|landmark|Ronald's Auto Repair & Body Shop|-1126.523|1220.889|APPROXIMATE|gtadb:L2952
+Vice City|landmark|3 Alta Street Apartments|-1077.153|1086.359|APPROXIMATE|gtadb:L2953
+Vice City|landmark|Synergy Plaza|-1190.181|989.484|APPROXIMATE|gtadb:L2961
+Vice City|landmark|Nirvana Spa|-494.657|1541.455|APPROXIMATE|gtadb:L2972
+Vice Beach|landmark|Royals|1556.638|1297.442|APPROXIMATE|gtadb:L2973
+Leonida|nature|S-17 Canal|-1137.137|1650.853|APPROXIMATE|gtadb:L2975
+Leonida|landmark|Muspachee River|-4933.766|201.339|APPROXIMATE|gtadb:L2976
+Leonida|landmark|Caprice City Canal|-4330.910|-482.602|APPROXIMATE|gtadb:L2977
+Vice Beach|landmark|Shore Court Garage|||UNPOSITIONED|gtadb:L2980
+Mariana County|landmark|Bridge|-4970.462|-2762.529|APPROXIMATE|gtadb:L2996
+Mariana County|landmark|Bridge|-4496.061|-2451.203|APPROXIMATE|gtadb:L2997
+Mariana County|landmark|Bridge|-3956.183|-3187.513|APPROXIMATE|gtadb:L2998
+Leonida|landmark|Bridge|-3439.777|-3112.152|APPROXIMATE|gtadb:L2999
+Vice-Dale County|landmark|Port VC Tunnel|336.076|-89.964|APPROXIMATE|gtadb:L3000
+Leonida|landmark|Bridge|-3170.456|-2391.903|APPROXIMATE|gtadb:L3001
+Vice City|landmark|Peewees|-1339.039|521.703|APPROXIMATE|gtadb:L3002
+Vice Beach|landmark|William's Sportswear|1666.327|369.115|APPROXIMATE|gtadb:L3017
+Vice City|landmark|Park|-859.828|400.165|APPROXIMATE|gtadb:L3018
+Vice City|landmark|Park|-806.146|-58.788|APPROXIMATE|gtadb:L3019
+Gellhorn International Raceway|landmark|Grandstands|-6972.529|1960.665|APPROXIMATE|gtadb:L3020
+Gellhorn International Raceway|landmark|Grandstands|-6771.740|1883.408|APPROXIMATE|gtadb:L3021
+Gellhorn International Raceway|landmark|Covered Grandstands|-6769.396|2104.672|APPROXIMATE|gtadb:L3023
+Leonard County|transport|Bridge|15.536|5075.757|APPROXIMATE|gtadb:L3042
+Key Lento|landmark|Shirley's House|-2298.678|-5527.000|APPROXIMATE|gtadb:L3044
+Vice City|landmark|Parking Lot|-1831.672|-2539.856|APPROXIMATE|gtadb:L3046
+Vice City|landmark|Velvet Palm Executive Motel|-1152.904|-928.476|APPROXIMATE|gtadb:L3057
+Vice City|landmark|Coconut Thrift Store|-1490.004|-1325.252|APPROXIMATE|gtadb:L3060
+Vice Beach|landmark|Wipeout Surf Store|1687.200|481.527|APPROXIMATE|gtadb:L3061
+Vice Beach|landmark|Timber Key|1566.364|134.217|APPROXIMATE|gtadb:L3063
+Vice Beach|landmark|LTD Gas Station|1627.987|130.202|APPROXIMATE|gtadb:L3064
+Vice Beach|landmark|Food Mart|1612.052|113.514|APPROXIMATE|gtadb:L3068
+Vice Beach|landmark|The Calique|1930.223|813.914|APPROXIMATE|gtadb:L3075
+Vice City|landmark|Farmacia|-1207.777|-41.732|APPROXIMATE|gtadb:L3078
+Vice City|landmark|Little Cuba Souvenir Shop|-1219.325|14.886|APPROXIMATE|gtadb:L3079
+Vice City|landmark|Riverbank|-1210.182|-128.482|APPROXIMATE|gtadb:L3081
+Waning Sands|landmark|Xero Gas Station|171.180|4020.877|APPROXIMATE|gtadb:L3093
+Waning Sands|business|Billie Bob's|130.875|4160.531|APPROXIMATE|gtadb:L3094
+Vice-Dale County|landmark|Flash FM|-184.012|2450.881|APPROXIMATE|gtadb:L3098
+Vice City|landmark|Gas Station|-24.206|2199.858|APPROXIMATE|gtadb:L3099
+Vice City|landmark|In House|-235.400|2033.760|APPROXIMATE|gtadb:L3100
+Vice City|landmark|Construction Site|-1106.142|-501.516|APPROXIMATE|gtadb:L3102
+Belville|landmark|Lake|-1547.745|2578.690|APPROXIMATE|gtadb:L3103
+Belville|landmark|Leonard County Sheriff's Office|-1568.024|2538.131|APPROXIMATE|gtadb:L3104
+Little Cuba|landmark|Bus Stop|-1173.717|-39.940|APPROXIMATE|gtadb:L3106
+Vice City|landmark|Bus Stop|-1559.923|196.938|APPROXIMATE|gtadb:L3107
+Vice City|landmark|Bus Stop|-58.973|2145.690|APPROXIMATE|gtadb:L3108
+Vice City|landmark|Bus Stop|-109.770|2000.840|APPROXIMATE|gtadb:L3109
+Crosstown|landmark|Bus Stop|-546.929|974.841|APPROXIMATE|gtadb:L3110
+Ferry Island|landmark|Bus Stop|700.377|51.357|APPROXIMATE|gtadb:L3111
+Vice Beach|landmark|Bus Stop|1749.269|1502.290|APPROXIMATE|gtadb:L3112
+Vice City|landmark|Bus Stop|-1816.966|-2305.727|APPROXIMATE|gtadb:L3113
+Vice City|landmark|Bus Stop|-1758.931|-2315.964|APPROXIMATE|gtadb:L3114
+Vice City|landmark|Gimme All Your Oil|-115.096|2025.792|APPROXIMATE|gtadb:L3115
+Vice City|landmark|Bus Stop|-1780.465|-1788.567|APPROXIMATE|gtadb:L3116
+Vice City|landmark|Bus Stop|-1833.763|-1858.116|APPROXIMATE|gtadb:L3117
+Waning Sands|landmark|Waning Sands Police Department|144.197|4108.999|APPROXIMATE|gtadb:L3118
+Vice City|landmark|Bus Stop|-644.742|1236.986|APPROXIMATE|gtadb:L3119
+Vice City|landmark|Bus Stop|-572.109|1175.952|APPROXIMATE|gtadb:L3120
+Vice City|landmark|Bus Stop|-558.859|704.702|APPROXIMATE|gtadb:L3121
+Vice City|landmark|Bus Stop|-458.819|1635.716|APPROXIMATE|gtadb:L3122
+Vice City|landmark|Bus Stop|-478.569|1575.966|APPROXIMATE|gtadb:L3123
+Vice City|landmark|Bus Stop|-624.819|1200.216|APPROXIMATE|gtadb:L3124
+Vice City|landmark|Bus Stop|-527.069|929.466|APPROXIMATE|gtadb:L3125
+Vice-Dale County|landmark|Interchange|24.160|2673.772|APPROXIMATE|gtadb:L3128
+Vice City|landmark|Matador Park|-1214.631|36.098|APPROXIMATE|gtadb:L3129
+Vice City|landmark|Vape & Smoke Shop|-1216.501|82.356|APPROXIMATE|gtadb:L3131
+Vice City|landmark|Bus Stop|-1868.847|-1911.577|APPROXIMATE|gtadb:L3133
+Vice-Dale County|landmark|Bridge|1128.003|2660.756|APPROXIMATE|gtadb:L3135
+Vice City|landmark|VCA Motorsports|-1237.935|601.857|APPROXIMATE|gtadb:L3136
+Vice City|landmark|Bailey's Bail Bonds|-1083.744|796.558|APPROXIMATE|gtadb:L3138
+Vice City|landmark|Emilio's Auto Center|-1100.754|723.998|APPROXIMATE|gtadb:L3139
+Vice City|landmark|Superior Auto Parts|-1133.673|736.555|APPROXIMATE|gtadb:L3141
+Vice City|landmark|Metro Station|-1253.380|-1506.043|APPROXIMATE|gtadb:L3145
+Vice City|landmark|VCIA Train Station|-1506.548|-222.643|APPROXIMATE|gtadb:L3146
+Vice City|landmark|VCIA Metro Station|-1531.298|-238.893|APPROXIMATE|gtadb:L3147
+Vice City|landmark|Metro Mover Station|-2211.965|140.975|APPROXIMATE|gtadb:L3148
+Draper Island|transport|Train Station|-7318.589|4847.079|APPROXIMATE|gtadb:L3149
+Vice City|landmark|Gas Station|-1699.186|-2171.107|APPROXIMATE|gtadb:L3166
+Key Lento|landmark|Flip Flop House|-2414.754|-5896.637|APPROXIMATE|gtadb:L3177
+Vice Beach|landmark|Tennis Court|1934.225|1604.351|APPROXIMATE|gtadb:L3189
+Vice Beach|landmark|Bus Stop|-405.512|288.036|APPROXIMATE|gtadb:L3196
+Vice City|business|Gas Station|-99.655|1922.032|APPROXIMATE|gtadb:L3197
+Vice City|transport|Metro Station|-643.514|996.498|APPROXIMATE|gtadb:L3205
+Vice City|landmark|Construction Site|-638.760|-717.382|APPROXIMATE|gtadb:L3208
+Vice City|landmark|Extremadura|-981.750|-1321.790|APPROXIMATE|gtadb:L3210
+Vice City|landmark|Sinfrontera National Bank|-963.433|-1244.661|APPROXIMATE|gtadb:L3211
+Vice City|landmark|Cafe Sorrento|-934.447|-1169.390|APPROXIMATE|gtadb:L3213
+Port Gellhorn|landmark|Construction Site|-5675.421|3863.848|APPROXIMATE|gtadb:L3214
+Vice City|landmark|Roasters Coffee Cafe|-506.807|-489.287|APPROXIMATE|gtadb:L3215
+Vice City|landmark|Fenestra Plaza|-613.372|-878.873|APPROXIMATE|gtadb:L3217
+Hamlet|landmark|Gate Building|-2668.636|-2816.766|APPROXIMATE|gtadb:L3219
+Vice City|landmark|Bull|-325.324|2225.442|APPROXIMATE|gtadb:L3226
+Vice City|business|Enema|-346.302|2223.674|APPROXIMATE|gtadb:L3227
+Vice City|landmark|Mammacita's|-515.317|-470.164|APPROXIMATE|gtadb:L3228
+Vice City|landmark|Creative Market|-320.048|2168.968|APPROXIMATE|gtadb:L3237
+Vice-Dale County|landmark|Billie Bob's|-279.038|2809.283|APPROXIMATE|gtadb:L3239
+Leonard County|landmark|August Hill Farm|-347.319|2584.204|APPROXIMATE|gtadb:L3240
+Vice City|transport|Docks|-1922.958|730.291|APPROXIMATE|gtadb:L3245
+Tequesta|landmark|Bus Stop|-628.791|-860.689|APPROXIMATE|gtadb:L3246
+Hamlet|landmark|Hamlet Police Department|-2645.936|-3531.272|APPROXIMATE|gtadb:L3252
+Vice City|landmark|Auto Shop|-1129.578|1199.297|APPROXIMATE|gtadb:L3262
+Vice City|landmark|Sunrise|-1276.828|1119.797|APPROXIMATE|gtadb:L3263
+Yorktown|nature|Peninsula|-5668.092|6871.365|APPROXIMATE|gtadb:L3264
+Vice City|landmark|Blessed Food Market|-1097.578|1202.797|APPROXIMATE|gtadb:L3265
+Key Lento|landmark|Fleeca Bank|-2694.144|-6147.880|APPROXIMATE|gtadb:L3267
+Key Lento|landmark|Brian's Marina Boat Racks|-2484.215|-5856.440|APPROXIMATE|gtadb:L3269
+Vice Beach|landmark|Iguana|1887.227|242.270|APPROXIMATE|gtadb:L3276
+Vice Beach|landmark|The Buckingham|1866.459|180.438|APPROXIMATE|gtadb:L3278
+Vice City|business|Conch King|-965.388|1567.444|APPROXIMATE|gtadb:L3281
+Key Lento|landmark|Arrow Gas Station|-2120.017|-5215.692|APPROXIMATE|gtadb:L3283
+Waning Sands|landmark|Gas Station|-302.703|4238.937|APPROXIMATE|gtadb:L3287
+Belville|landmark|Arrow Gas Station|-812.432|2830.579|APPROXIMATE|gtadb:L3288
+Capri|landmark|Xero Gas Station|-6547.326|-191.524|APPROXIMATE|gtadb:L3289
+Tequesta|landmark|Bus Stop|-1040.143|-1073.504|APPROXIMATE|gtadb:L3298
+Vice City|landmark|Bus Stop|-1751.677|-1794.464|APPROXIMATE|gtadb:L3299
+Vice City|business|Callus Footwear|-210.229|2234.802|APPROXIMATE|gtadb:L3302
+Vice City|business|This / That|-236.142|2320.075|APPROXIMATE|gtadb:L3303
+Ambrosia|landmark|Xero Gas Station|-2685.994|4196.533|APPROXIMATE|gtadb:L3304
+Lummox County|nature|"Mount Redhill"|-3020.556|7061.059|APPROXIMATE|gtadb:L3305
+Vice Beach|landmark|The Fitz-Gerald|1905.337|1360.689|APPROXIMATE|gtadb:L3311
+Vice City|landmark|Bus Stop|1732.188|1369.764|APPROXIMATE|gtadb:L3312
+Vice City|landmark|Slinger|-886.581|-1033.761|APPROXIMATE|gtadb:L3324
+Vice City|landmark|Podium Sports|-912.048|-1016.963|APPROXIMATE|gtadb:L3325
+Lummox County|landmark|Bridge|-3446.710|7427.825|APPROXIMATE|gtadb:L3331
+Leonard County|landmark|Train Bridge|-906.925|2151.309|APPROXIMATE|gtadb:L3332
+Vice Beach|landmark|Lifeguard Tower|2196.031|1359.334|APPROXIMATE|gtadb:L3344
+Vice Beach|landmark|Lifeguard Tower|2199.735|1507.226|APPROXIMATE|gtadb:L3345
+Vice Beach|landmark|Beach Volleyball|2023.879|337.820|APPROXIMATE|gtadb:L3352
+Gellhorn International Raceway|landmark|Turn 7B|-6899.771|1835.732|APPROXIMATE|gtadb:L3355
+Gellhorn International Raceway|landmark|Turn 8B|-7146.085|1996.077|APPROXIMATE|gtadb:L3356
+Gellhorn International Raceway|landmark|Turn 6C|-6413.196|1772.530|APPROXIMATE|gtadb:L3357
+Gellhorn International Raceway|landmark|Turn 7C|-6399.268|1722.234|APPROXIMATE|gtadb:L3358
+Vice City|landmark|Porcelain Boutique Bathrooms|-115.199|2103.623|APPROXIMATE|gtadb:L3359
+Vice City|landmark|State Gallery|-39.969|2019.946|APPROXIMATE|gtadb:L3360
+Vice City|landmark|Hivemind Behavioral Center|-264.146|2032.479|APPROXIMATE|gtadb:L3365
+Grassrivers|landmark|Bridge|-3056.882|-5088.645|APPROXIMATE|gtadb:L3389
+Peregrine Bay|landmark|Bridge|-1427.441|-4010.602|APPROXIMATE|gtadb:L3390
+Millport|business|The Old Mill Barber Shop|-1132.807|6471.909|APPROXIMATE|gtadb:L3396
+Millport|business|Trotman's Super Market|-1124.462|6474.885|APPROXIMATE|gtadb:L3397
+Millport|landmark|Jacob's Tavern Bar|-1103.434|6481.370|APPROXIMATE|gtadb:L3398
+Millport|business|Reynold's Pharmacy|-1093.652|6483.633|APPROXIMATE|gtadb:L3399
+Vice City|landmark|Gator Plaza Sign|-1905.513|-2311.741|APPROXIMATE|gtadb:L3400
+Leonida|landmark|Bridge|-426.184|-2890.856|APPROXIMATE|gtadb:L3401
+Port Vice City|landmark|Tennis Courts|484.461|-512.045|APPROXIMATE|gtadb:L3402
+Vice City|landmark|Ricardo's Tires|-999.439|1311.595|APPROXIMATE|gtadb:L3408
+Vice City|landmark|Ziggy's Auto Body Shop|-1021.104|1272.724|APPROXIMATE|gtadb:L3409
+Vice City|landmark|RES TRADE PAINT|-959.201|1216.892|APPROXIMATE|gtadb:L3411
+Vice Beach|landmark|The Atoll Bar & Grill|2093.172|1153.541|APPROXIMATE|gtadb:L3416
+Vice City|business|Bull & Buck Steakhouse|-844.055|-2069.666|APPROXIMATE|gtadb:L3417
+Little Hardin Island|landmark|St. Lucia Lighthouse|663.915|6330.800|APPROXIMATE|gtadb:L3422
+Kelly County|landmark|Wild Hog Point|-7562.853|3276.564|APPROXIMATE|gtadb:L3434
+Lummox County|landmark|Partridge Bay|-2161.353|8929.351|APPROXIMATE|gtadb:L3435
+Lummox County|landmark|Okchiloha Bay|-4520.836|8752.922|APPROXIMATE|gtadb:L3436
+Lummox County|landmark|Millport Basin|-199.391|6840.466|APPROXIMATE|gtadb:L3437
+Lummox County|landmark|San Malo Bay|-5782.693|7101.771|APPROXIMATE|gtadb:L3438
+Mariana County|landmark|Permit Keys|-5773.580|-6359.878|APPROXIMATE|gtadb:L3439
+Mariana County|landmark|Tola Bay|-5841.241|-2023.079|APPROXIMATE|gtadb:L3440
+Mariana County|landmark|Big Pine|-5332.839|-1699.795|APPROXIMATE|gtadb:L3441
+Mariana County|landmark|Nehrling River|-6193.749|-442.220|APPROXIMATE|gtadb:L3442
+Mariana County|landmark|Bobcat Bight|-7239.604|-1321.592|APPROXIMATE|gtadb:L3443
+Leonida|landmark|Capri Sound|-8048.455|890.459|APPROXIMATE|gtadb:L3444
+Kelly County|landmark|Borrachero Sound|-8061.872|2734.601|APPROXIMATE|gtadb:L3445
+Mariana County|landmark|Wetman Bay|-4381.243|-4770.440|APPROXIMATE|gtadb:L3446
+Mariana County|landmark|Gullet Marsh|-3679.057|-3600.723|APPROXIMATE|gtadb:L3447
+Mariana County|landmark|Pelican River|-3716.388|-3085.195|APPROXIMATE|gtadb:L3448
+Mariana County|landmark|Gambit Bay|-2779.294|-5237.083|APPROXIMATE|gtadb:L3450
+Mariana County|landmark|Shoeless Keys|-2413.760|-4859.254|APPROXIMATE|gtadb:L3451
+Moreau|landmark|Moreau Watch Tower|-3792.164|7781.660|APPROXIMATE|gtadb:L3579
+Belville|landmark|Cellerica Empowerment Center|-1273.835|2681.617|APPROXIMATE|gtadb:L3583
+Watson Bay|landmark|Plaza Island Motel|-5133.610|-3145.175|APPROXIMATE|gtadb:L3587
+Watson Bay|landmark|Back Paddlers Raw Bar|-5186.356|-3223.417|APPROXIMATE|gtadb:L3595
+Watson Bay|landmark|Mini Mart|-5154.167|-3197.463|APPROXIMATE|gtadb:L3596
+Watson Bay|landmark|Paul Fisher & Sons Seafood|-5168.578|-3168.627|APPROXIMATE|gtadb:L3597
+Capri|landmark|Capri Country Club|-7226.081|151.112|APPROXIMATE|gtadb:L3600
+Capri|landmark|Leonida Credit Union|-6882.743|461.406|APPROXIMATE|gtadb:L3615
+Capri|transport|Leonida Credit Union Car Park|-6840.768|450.932|APPROXIMATE|gtadb:L3616
+Capri|landmark|Splattered House|-7191.922|608.752|APPROXIMATE|gtadb:L3628
+Capri|landmark|Temner Technologies|-6619.340|502.077|APPROXIMATE|gtadb:L3636
+Capri|landmark|Leonida Brewing Company|-6405.362|484.314|APPROXIMATE|gtadb:L3637
+Port Gellhorn|landmark|Seal Solutions Co.|-6523.869|4210.193|APPROXIMATE|gtadb:L3648
+Port Gellhorn|landmark|Gellhorn Drive-In Theatre|-6562.475|3976.639|APPROXIMATE|gtadb:L3658
+Capri|landmark|Daydream Designs|-6878.513|272.310|APPROXIMATE|gtadb:L3659
+Capri|landmark|Whitehart|-6855.653|248.318|APPROXIMATE|gtadb:L3660
+Capri|landmark|Dean Taylor & Associates Attorneys|-6971.553|230.359|APPROXIMATE|gtadb:L3662
+Capri|landmark|Capri Concert Hall|-6953.400|275.545|APPROXIMATE|gtadb:L3663
+Capri|landmark|Broken Spines-Hobart Gallery-Eve Tanner|-6927.702|105.503|APPROXIMATE|gtadb:L3671
+Capri|landmark|Amalgam Thermoplastic|-6994.820|123.956|APPROXIMATE|gtadb:L3673
+Capri|landmark|Wild Goat Tavern|-6869.735|39.609|APPROXIMATE|gtadb:L3676
+Capri|landmark|Aurelie Harden Chocolatier|-6868.711|28.303|APPROXIMATE|gtadb:L3677
+Capri|landmark|Capri Brasserie|-6865.265|13.904|APPROXIMATE|gtadb:L3678
+Capri|landmark|Groovy Nautical Sports|-6862.913|-11.573|APPROXIMATE|gtadb:L3679
+Capri|landmark|Capri Police Station|-7041.881|192.581|APPROXIMATE|gtadb:L3685
+Capri|landmark|Capri Lodge|-6991.485|289.859|APPROXIMATE|gtadb:L3686
+Capri|landmark|Church|-7142.316|304.008|APPROXIMATE|gtadb:L3691
+Capri|landmark|Rusty Town|-6890.735|602.359|APPROXIMATE|gtadb:L3725
+Capri|landmark|Gazebo|-6839.068|-64.180|APPROXIMATE|gtadb:L3734
+Vice City|landmark|Effete|-385.558|2175.044|APPROXIMATE|gtadb:L3744
+Vice City|landmark|Sipster|-331.794|2308.935|APPROXIMATE|gtadb:L3745
+Vice City|landmark|Vice Fine Art|-284.808|2307.030|APPROXIMATE|gtadb:L3746
+Vice City|landmark|Nola|-240.239|2172.348|APPROXIMATE|gtadb:L3747
+Mariana County|nature|Cottonmouth Lake|-3480.217|-4787.992|APPROXIMATE|gtadb:L3748
+Leonard County|landmark|Sharktooth Island|155.872|5289.759|APPROXIMATE|gtadb:L3749
+Leonida|landmark|Peregrine Bay|-1199.775|-4093.893|APPROXIMATE|gtadb:L3750
+Leonard County|landmark|Leith River|257.237|4140.473|APPROXIMATE|gtadb:L3751
+Lummox County|landmark|Moreau River|-2619.223|8236.356|APPROXIMATE|gtadb:L3752
+Kelly County|landmark|The Monument of Leonidan Supremacy|-5869.427|5538.963|APPROXIMATE|gtadb:L3754
+Key Lento|landmark|Fatal Incursion Plaque|-3399.962|-6839.431|APPROXIMATE|gtadb:L3757
+Vice City|landmark|Grasshook Tattoo|-1216.453|678.038|APPROXIMATE|gtadb:L3758
+Vice City|landmark|La Madre Cafeteria|-1208.203|685.913|APPROXIMATE|gtadb:L3759
+Vice City|landmark|Rewind Video|-1408.971|833.828|APPROXIMATE|gtadb:L3762
+Wild Hog Point|landmark|Wild Hog Airfield ATC Tower|-7238.249|3412.464|APPROXIMATE|gtadb:L3764
+Vice City|landmark|Palmis Liquor|-1079.060|1264.160|APPROXIMATE|gtadb:L3765
+Vice City|landmark|Woz Kayen Botanica|-1079.435|1226.410|APPROXIMATE|gtadb:L3766
+Vice City|landmark|Meli Melo Mini Market|-1077.310|1239.660|APPROXIMATE|gtadb:L3767
+Vice City|landmark|Double Cross Rehabilitation Center|-1084.728|1027.219|APPROXIMATE|gtadb:L3769
+Vice City|landmark|Vice City 99c Store|-1112.156|1176.919|APPROXIMATE|gtadb:L3770
+Vice City|landmark|Pawn Shop White Sand Jewelry|-1165.366|1107.978|APPROXIMATE|gtadb:L3771
+Vice City|landmark|Saul's Transmission Specialist|-1031.753|1225.217|APPROXIMATE|gtadb:L3772
+Vice City|landmark|Ti Bibliyotek Bookstore|-1067.059|1336.891|APPROXIMATE|gtadb:L3774
+Vice City|landmark|Restaurant Anel & Farah Market|-1066.434|1354.141|APPROXIMATE|gtadb:L3775
+Vice City|landmark|Keekah's Furniture Store|-1060.434|1382.641|APPROXIMATE|gtadb:L3776
+Vice City|landmark|Lokal Market|-1060.809|1420.891|APPROXIMATE|gtadb:L3777
+Vice City|landmark|Tropical Thrift|-1009.141|1347.934|APPROXIMATE|gtadb:L3779
+Vice City|landmark|Prince Mini Market|-1010.766|1355.684|APPROXIMATE|gtadb:L3780
+Vice City|landmark|Barbers Cut & Shave|-1010.891|1363.434|APPROXIMATE|gtadb:L3781
+Vice City|landmark|Patrice Legal Service|-1011.016|1373.684|APPROXIMATE|gtadb:L3782
+Grayson|landmark|Williams Guest House|-5603.935|6865.050|APPROXIMATE|gtadb:L3783
+Ambrosia|landmark|Adams-Olsen Medical Center|-2958.113|4498.369|APPROXIMATE|gtadb:L3784
+Buckskin|landmark|King Gator Adventure Golf|-3830.163|722.273|APPROXIMATE|gtadb:L3785
+Vice City|landmark|Au Courant Unisex Hair Salon|-1193.911|-1742.063|APPROXIMATE|gtadb:L3786
+Ambrosia|landmark|Ambrosia Fire District Mason Porter Station|-2272.568|3862.567|APPROXIMATE|gtadb:L3788
+Port Gellhorn|landmark|Wild Hog Point Radar Base|-7514.512|3241.296|APPROXIMATE|gtadb:L3789
+Millport|landmark|Church|-1064.917|6440.429|APPROXIMATE|gtadb:L3791
+Millport|landmark|Groceries Lotto Beer|-1122.042|6446.054|APPROXIMATE|gtadb:L3792
+Millport|landmark|Ranchers|-1465.066|6521.466|APPROXIMATE|gtadb:L3800
+Buck Creek|landmark|Derelict Gas Station|-3315.249|7999.719|APPROXIMATE|gtadb:L3801
+Capri|landmark|Capri's Corked Wines|-6864.279|2.628|APPROXIMATE|gtadb:L3804
+Capri|landmark|Mary's Books|-6870.779|49.753|APPROXIMATE|gtadb:L3805
+Capri|landmark|Dr Etna Stewart Optician-Capricorn Cafe-Tarot Gallery-Picturesque|-6880.279|122.378|APPROXIMATE|gtadb:L3806
+Belville|landmark|Cellerica Conference Hall|-1272.500|2775.629|APPROXIMATE|gtadb:L3807
+Grayson|landmark|Abandoned Church|-5508.722|6866.837|APPROXIMATE|gtadb:L3808
+Grayson|landmark|Stone Hill Cafe Shop (abandoned)|-5706.181|6789.203|APPROXIMATE|gtadb:L3809
+Grayson|landmark|Stick's Bar|-5671.313|6823.686|APPROXIMATE|gtadb:L3810
+Grayson|landmark|Huck's Pump & Go|-5755.883|6618.136|APPROXIMATE|gtadb:L3811
+Emerald Springs|landmark|Emerald Springs Country Store|-3997.484|2123.671|APPROXIMATE|gtadb:L3812
+Kelly County|landmark|Tucker's Farmshop|-3760.046|2952.375|APPROXIMATE|gtadb:L3813
+Kelly County|landmark|Red Apple Orchard|-5831.060|5268.973|APPROXIMATE|gtadb:L3815
+Kelly County|landmark|Farmer Scrumpy's Petting Zoo|-5800.185|5290.598|APPROXIMATE|gtadb:L3816
+Lummox County|landmark|Mount Kalaga National Park Visitor Center|-3233.566|6844.576|APPROXIMATE|gtadb:L3817
+Lummox County|landmark|Rusty Willis Jr. Hunting Supplies|-3162.137|6954.289|APPROXIMATE|gtadb:L3818
+Lummox County|landmark|Kalaga Watch Tower|-3054.105|7101.220|APPROXIMATE|gtadb:L3819
+Lummox County|landmark|Stone Hills Watch Tower|-4251.405|6544.297|APPROXIMATE|gtadb:L3820
+Lummox County|landmark|Switchback Watch Tower|-2555.108|6287.400|APPROXIMATE|gtadb:L3821
+Lummox County|landmark|Land of Plenty Farms|-2438.833|6484.292|APPROXIMATE|gtadb:L3825
+Belville|landmark|Paper Boys Paper Company Warehouse|-1014.409|2946.394|APPROXIMATE|gtadb:L3826
+Belville|landmark|Cecilia Richardson's Mansion|-1421.946|3365.553|APPROXIMATE|gtadb:L3829
+Belville|landmark|CORA Technology|-1153.111|2804.199|APPROXIMATE|gtadb:L3858
+Belville|landmark|Genesis Motel|-1571.361|2835.720|APPROXIMATE|gtadb:L3859
+Belville|landmark|Druthers State Bank|-1392.876|2791.943|APPROXIMATE|gtadb:L3860
+Belville|landmark|Richard Reynolds DDS|-916.640|2840.183|APPROXIMATE|gtadb:L3861
+Belville|landmark|The Grain of Truth|-1468.640|2788.308|APPROXIMATE|gtadb:L3864
+Belville|landmark|Chariot Grand Forum Hotel|-1280.938|2588.495|APPROXIMATE|gtadb:L3865
+Belville|landmark|The Outen Inn|-1390.186|2616.248|APPROXIMATE|gtadb:L3866
+Belville|landmark|Belville Community Recreation Center|-1139.259|2872.342|APPROXIMATE|gtadb:L3867
+Belville|landmark|Palm Deluxe Motel|-1104.509|2888.467|APPROXIMATE|gtadb:L3868
+Belville|landmark|Paper Boys Paper Company|-1066.509|2892.092|APPROXIMATE|gtadb:L3869
+Belville|landmark|Belville Police|-1451.759|2860.467|APPROXIMATE|gtadb:L3870
+Belville|landmark|Belville Police|-1477.259|2854.842|APPROXIMATE|gtadb:L3871
+Belville|landmark|Donald West Medical Center|-1418.009|2873.217|APPROXIMATE|gtadb:L3872
+Belville|landmark|Peewees|-1385.259|2879.842|APPROXIMATE|gtadb:L3873
+Belville|landmark|U.S. National Mail Service|-1532.966|2842.717|APPROXIMATE|gtadb:L3874
+Belville|landmark|Cecilia Richardson Public Library|-1378.845|2696.546|APPROXIMATE|gtadb:L3875
+Belville|landmark|Goode & Wilde Wine Warehouse|-1391.345|2726.921|APPROXIMATE|gtadb:L3876
+Belville|landmark|Anise Kohl Nutritionist|-1376.595|2753.546|APPROXIMATE|gtadb:L3877
+Belville|landmark|Melinda Goode Divorce Lawyer|-1541.919|2774.261|APPROXIMATE|gtadb:L3878
+Belville|landmark|Between the Lines Bookstore|-1531.169|2777.136|APPROXIMATE|gtadb:L3879
+Belville|landmark|Cool Beans-Sweet Thrills|-1520.384|2778.864|APPROXIMATE|gtadb:L3880
+Grayson|landmark|U.S. National Mail Service|-5649.440|6788.138|APPROXIMATE|gtadb:L3901
+Lummox County|landmark|Flathead Cabin|-2772.827|6163.358|APPROXIMATE|gtadb:L3902
+Lummox County|landmark|High Point Cabin|-2776.133|6130.128|APPROXIMATE|gtadb:L3903
+Lummox County|landmark|Trailhead Cabin|-2826.414|6102.813|APPROXIMATE|gtadb:L3904
+Lummox County|landmark|Boulder Cabin|-2817.367|6156.400|APPROXIMATE|gtadb:L3905
+Lummox County|landmark|Side Hill Cabin|-2806.232|6181.104|APPROXIMATE|gtadb:L3906
+Lummox County|landmark|Public Restrooms|-2800.143|6233.124|APPROXIMATE|gtadb:L3907
+Leonida|landmark|Containers|-1937.029|5604.721|APPROXIMATE|gtadb:L3911
+Leonida|landmark|One Eyed Willie|-1842.703|5649.868|APPROXIMATE|gtadb:L3912
+Leonard County|landmark|The Free State of Henry Perculay|-2410.562|5962.184|APPROXIMATE|gtadb:L3914
+Port Gellhorn|landmark|Dunk's Trailer|-6442.783|3712.384|APPROXIMATE|gtadb:L3957
+Vice City|landmark|Tequesta Community Outreach Project|-913.845|-1517.264|APPROXIMATE|gtadb:L4030
+Kelly County|landmark|Fort Acid|-6761.822|835.381|APPROXIMATE|gtadb:L4049
+Kelly County|landmark|Transformer Station|-6499.287|778.516|APPROXIMATE|gtadb:L4052
+Lummox County|landmark|The Steel Drop|-1875.704|7993.700|APPROXIMATE|gtadb:L4084
+|landmark|Buckskin Swamp|-3845.356|1432.124|APPROXIMATE|gtadb:L4094
+Capri|landmark|Florist-Chang Thai & Sushi|-6702.138|-115.495|APPROXIMATE|gtadb:L4363
+|landmark|Jackson's Barber Shop|-6714.888|-111.620|APPROXIMATE|gtadb:L4364
+Capri|landmark|Hardin Building|-6905.146|284.289|APPROXIMATE|gtadb:L4366
+Capri|landmark|Anna Eckles|-6909.638|7.474|APPROXIMATE|gtadb:L4374
+Capri|landmark|Elegance|-6887.388|145.849|APPROXIMATE|gtadb:L4376
+Capri|landmark|Sacred Cow Ice Cream|-6918.638|141.724|APPROXIMATE|gtadb:L4377
+Capri|landmark|Miller & Sons Tailor-Victoria Lee Jeweler|-6851.937|233.971|APPROXIMATE|gtadb:L4383
+Key Lento|landmark|Island Dreams Boat Charters|-2005.806|-5709.926|APPROXIMATE|gtadb:L4394
+Key Lento|landmark|Brian's Lockup|-3256.788|-6557.068|APPROXIMATE|gtadb:L4395
+Key Lento|landmark|Nudist Bar|-2476.526|-5652.982|APPROXIMATE|gtadb:L4396
+Kelly County|landmark|McKittrick Farm|-3984.827|4023.772|APPROXIMATE|gtadb:L4397
+Vice City|landmark|Las Palomas Restaurant|-1016.996|148.743|APPROXIMATE|gtadb:L4451
+Lummox County|landmark|Wreck of the Meerwunder|-5282.873|8117.817|APPROXIMATE|gtadb:L4452
+Capri|landmark|Nellie's Diner-Mulberry Antiques-Chassé|-7016.273|288.632|APPROXIMATE|gtadb:L4453
+Port Gellhorn|landmark|Rodgers & Evans|-6319.369|4170.399|APPROXIMATE|gtadb:L4454
+Port Gellhorn|landmark|Gellhorn Taxi|-6274.869|4229.524|APPROXIMATE|gtadb:L4455
+Grayson|landmark|Seance|-5758.087|6728.017|APPROXIMATE|gtadb:L4456
+Grayson|landmark|Jojo's Bait Shop|-5773.256|6704.821|APPROXIMATE|gtadb:L4457
+Lummox County|landmark|Purkiss Pool|-4023.124|5939.496|APPROXIMATE|gtadb:L4459
+Lummox County|landmark|Manifest Reservoir|-4577.472|5826.178|APPROXIMATE|gtadb:L4460
+Kelly County|landmark|Manifest Creek|-5478.700|4875.858|APPROXIMATE|gtadb:L4461
+Vice City|landmark|Elysian Creek|-1725.719|-1687.433|APPROXIMATE|gtadb:L4462
+Vice City|landmark|Payo Canal|-1363.129|-2404.870|APPROXIMATE|gtadb:L4463
+Vice-Dale County|landmark|Peregrine Pass|-1250.508|-3516.104|APPROXIMATE|gtadb:L4464
+Vice-Dale County|landmark|Bright Maw Pass|-2320.687|-3956.048|APPROXIMATE|gtadb:L4465
+Mariana County|landmark|Cannon Sound|-2714.029|-4534.689|APPROXIMATE|gtadb:L4466
+Mariana County|landmark|Pelican River|-4125.223|-3347.183|APPROXIMATE|gtadb:L4467
+Mariana County|landmark|Turkey Creek|-2971.561|-3747.961|APPROXIMATE|gtadb:L4468
+Mariana County|landmark|Atlee River|-3283.310|-3865.679|APPROXIMATE|gtadb:L4469
+Mariana County|landmark|Gavin's Creek|-4771.762|-3263.773|APPROXIMATE|gtadb:L4470
+Mariana County|landmark|North Heron River|-4803.264|-2795.749|APPROXIMATE|gtadb:L4471
+Mariana County|landmark|Big Pine Creek|-4573.702|-2161.822|APPROXIMATE|gtadb:L4472
+Mariana County|landmark|Bobcat Creek|-5877.390|-2667.543|APPROXIMATE|gtadb:L4473
+Leonida|landmark|Leonisa Canal|-2769.857|2347.379|APPROXIMATE|gtadb:L4474
+Leonard County|landmark|Belville Canal|-1972.191|2611.768|APPROXIMATE|gtadb:L4475
+Kelly County|landmark|Edge Canal|-2638.999|4276.587|APPROXIMATE|gtadb:L4476
+Mariana County|landmark|Shell Bayou|-4695.236|-3505.333|APPROXIMATE|gtadb:L4477
+Waning Sands|landmark|Galaxy Mall|-462.424|4790.125|APPROXIMATE|gtadb:L4478
+Waning Sands|landmark|Chariot Hotel and Resort|-502.367|4867.754|APPROXIMATE|gtadb:L4479
+Mariana County|landmark|Paradise Motel|-3983.404|-3061.809|APPROXIMATE|gtadb:L4482
+Mariana County|landmark|Paradise Garage|-3989.943|-2999.156|APPROXIMATE|gtadb:L4483
+Mariana County|landmark|Cone Castle|-4116.304|-2472.404|APPROXIMATE|gtadb:L4484
+Mariana County|landmark|The Cherry Popper|-4078.543|-2516.493|APPROXIMATE|gtadb:L4485
+Mariana County|landmark|Grassrivers Information & Chamber of Commerce|-4040.782|-2461.434|APPROXIMATE|gtadb:L4486
+Watson Bay|landmark|Shorefront|-5057.897|-3281.258|APPROXIMATE|gtadb:L4490
+Watson Bay|landmark|Tiptop Seafood|-4753.522|-3401.633|APPROXIMATE|gtadb:L4497
+Watson Bay|landmark|The Flying Fish Cafe|-4717.339|-3380.204|APPROXIMATE|gtadb:L4510
+Watson Bay|landmark|Stiff Tips Pizzeria|-4518.316|-3303.100|APPROXIMATE|gtadb:L4518
+Watson Bay|landmark|Bassrivers Seafood Market|-5213.035|-3124.858|APPROXIMATE|gtadb:L4577
+Watson Bay|landmark|Sloppy Molly's|-5270.588|-2959.206|APPROXIMATE|gtadb:L4585
+Watson Bay|landmark|Eberstark Inn & Eatery|-5253.922|-2951.290|APPROXIMATE|gtadb:L4586
+Mariana County|landmark|Marshland Animal Park|-3584.214|-2789.896|APPROXIMATE|gtadb:L4596
+Watson Bay|landmark|Poppers Convenience Store|-4929.994|-3429.949|APPROXIMATE|gtadb:L4598
+Watson Bay|landmark|Antiques|-4960.119|-3396.324|APPROXIMATE|gtadb:L4599
+Permit Keys|landmark|Fingerpost|-5965.064|-6243.654|APPROXIMATE|gtadb:L4602
+Belville|landmark|Brilliant Cuts|-1225.903|2895.314|APPROXIMATE|gtadb:L4620
+Belville|landmark|Business or Pleasure|-1214.143|2894.530|APPROXIMATE|gtadb:L4621
+Belville|landmark|Breathing Room|-1247.855|2895.314|APPROXIMATE|gtadb:L4622
+Belville|landmark|First Flush|-1258.570|2894.007|APPROXIMATE|gtadb:L4623
+Belville|landmark|Long Stretch|-1263.013|2880.679|APPROXIMATE|gtadb:L4624
+Belville|landmark|Executive Threads|-1273.728|2881.463|APPROXIMATE|gtadb:L4625
+Belville|landmark|Sit Tight|-1287.606|2893.714|APPROXIMATE|gtadb:L4626
+Belville|landmark|Trash & Burn|-1297.275|2893.867|APPROXIMATE|gtadb:L4627
+Belville|landmark|Health|-1318.914|2894.327|APPROXIMATE|gtadb:L4628
+Belville|landmark|Gilded Lilies|-1330.731|2894.174|APPROXIMATE|gtadb:L4629
+Vice City|landmark|The Edgy Veggie|-911.214|137.872|APPROXIMATE|gtadb:L4648
+Vice City|landmark|Fwo A Botanica|-843.423|1712.641|APPROXIMATE|gtadb:L4657
+Vice City|landmark|Ruth & Tamar's Market-Ewo A Botanica|-616.723|1916.342|APPROXIMATE|gtadb:L4659
+Vice City|landmark|Backyard Barbers|-1216.486|89.020|APPROXIMATE|gtadb:L4663
+Vice City|landmark|Sliders & Sneakers|-1216.611|97.395|APPROXIMATE|gtadb:L4664
+Vice City|landmark|Yuma's Restaurant|-1216.486|105.520|APPROXIMATE|gtadb:L4665
+Vice City|landmark|Little Cuba Visitors Center|-1216.111|148.145|APPROXIMATE|gtadb:L4666
+Vice City|landmark|El Gato|-1182.236|118.270|APPROXIMATE|gtadb:L4667
+Vice City|landmark|Solana Beauty Salon|-1182.486|107.270|APPROXIMATE|gtadb:L4668
+Vice City|landmark|El Lienzo Art Supplies|-1182.736|102.770|APPROXIMATE|gtadb:L4669
+Vice City|landmark|The Bandana|-1182.486|63.770|APPROXIMATE|gtadb:L4670
+Vice City|landmark|Bed Head|-812.744|-899.758|APPROXIMATE|gtadb:L4672
+Vice City|landmark|Vice Framers|-858.553|-934.953|APPROXIMATE|gtadb:L4674
+Vice City|landmark|Neptune Garden Restaurant|-841.514|-983.834|APPROXIMATE|gtadb:L4675
+Vice City|landmark|Hobbs Milford|-1013.017|-887.189|APPROXIMATE|gtadb:L4679
+Vice City|landmark|Lexicon Center|-870.843|-630.493|APPROXIMATE|gtadb:L4682
+Vice City|landmark|Williams + Whittaker|-380.876|2091.996|APPROXIMATE|gtadb:L4686
+Vice City|landmark|Immaginazione Customized Italian Interiors|-384.544|2127.251|APPROXIMATE|gtadb:L4687
+Vice City|landmark|Vice Decor District Optometrist|-427.840|2121.385|APPROXIMATE|gtadb:L4688
+Vice City|landmark|U.S. National Mail Service|-236.505|2117.754|APPROXIMATE|gtadb:L4689
+Vice City|landmark|Blaguers|-194.109|2121.413|APPROXIMATE|gtadb:L4690
+Vice City|landmark|Irradiate|-125.587|2181.579|APPROXIMATE|gtadb:L4691
+Vice City|landmark|Palazzo|-118.912|2075.631|APPROXIMATE|gtadb:L4693
+Vice City|landmark|For Rent|-336.573|2076.827|APPROXIMATE|gtadb:L4694
+Vice City|landmark|Floozi|-328.928|2116.427|APPROXIMATE|gtadb:L4695
+Vice City|landmark|Vangelico|-276.057|2260.346|APPROXIMATE|gtadb:L4696
+Hamlet|landmark|Skeeter's|-2591.715|-3879.938|APPROXIMATE|gtadb:L4719
+Vice Beach|landmark|Hotel Lewinsky|1754.681|560.123|APPROXIMATE|gtadb:L4732
+Vice Beach|landmark|X|1750.106|594.924|APPROXIMATE|gtadb:L4733
+Vice Beach|landmark|Wendy Hart Liberty City|1748.413|619.855|APPROXIMATE|gtadb:L4734
+Lummox County|landmark|Killtelligence Provisions|-2788.506|7370.507|APPROXIMATE|gtadb:L4780
+Vice City|landmark|Ubermacht Dealership|-1606.361|-1873.520|APPROXIMATE|gtadb:L4781
+Kelly County|landmark|Hillside Winery|-3869.234|5316.945|APPROXIMATE|gtadb:L4782
+Kelly County|landmark|Paradise Wines Vineyards|-3377.999|5357.327|APPROXIMATE|gtadb:L4783
+Belville|landmark|Water Tower|-1758.891|2802.780|APPROXIMATE|gtadb:L4784
+Vice City|landmark|Wonderland|-348.743|1654.927|APPROXIMATE|gtadb:L4785
+Vice City|landmark|Auntie's Place|-989.315|1405.147|APPROXIMATE|gtadb:L4787
+Vice City|landmark|Uncle Jack's Liquor|-399.864|1254.793|APPROXIMATE|gtadb:L4788
+Vice City|landmark|Filo Kitchen|-398.601|1304.021|APPROXIMATE|gtadb:L4789
+Vice City|landmark|Ortega Architects|-416.746|1334.315|APPROXIMATE|gtadb:L4790
+Millport|landmark|Rushwood Logging|-763.823|6511.673|APPROXIMATE|gtadb:L4792
+Lummox County|landmark|Stone Hills Sawmill|-3998.928|6854.377|APPROXIMATE|gtadb:L4793
+Lummox County|landmark|Redshaw's Gas Station|-3143.951|6979.864|APPROXIMATE|gtadb:L4794
+Vice Beach|landmark|Romeo Cole|1998.676|-64.530|APPROXIMATE|gtadb:L4795
+Kelly County|landmark|Paradise Wines Vineyards|-3330.678|5334.123|APPROXIMATE|gtadb:L4797
+Kelly County|landmark|Avery Allen & Co. Aviation Services|-4398.388|5579.571|APPROXIMATE|gtadb:L4798
+Kelly County|landmark|Three Needles Recreational Area|-4753.054|5471.935|APPROXIMATE|gtadb:L4800
+Vice Beach|landmark|Lou's Diner|1744.755|477.843|APPROXIMATE|gtadb:L4802
+Southwind|landmark|Shoreman Shipbuilding & Boatyard|-6380.653|-6268.350|APPROXIMATE|gtadb:L4803
+Southwind|landmark|Shoreman Ships|-6390.003|-6237.102|APPROXIMATE|gtadb:L4804
+Southwind|landmark|Strip Mall|-6425.862|-6308.535|APPROXIMATE|gtadb:L4805
+Southwind|landmark|The Chow Mart|-6454.960|-6396.786|APPROXIMATE|gtadb:L4807
+Southwind|landmark|Fanny's Liquor Barn|-6360.478|-6458.544|APPROXIMATE|gtadb:L4810
+Southwind|landmark|Xero Gas Station|-6378.193|-6399.739|APPROXIMATE|gtadb:L4811
+Southwind|landmark|Bushy-Tails-Linda's Coffee Shop|-6353.096|-6474.783|APPROXIMATE|gtadb:L4812
+Southwind|landmark|Tiki Bar|-6322.586|-6543.922|APPROXIMATE|gtadb:L4813
+Vice Beach|landmark|Laurie's Cocktail Lounge|1626.838|1367.844|APPROXIMATE|gtadb:L4814
+Southwind|landmark|Marque Hopper Hobby Store|-6296.997|-6582.551|APPROXIMATE|gtadb:L4815
+Vice Beach|landmark|Josefina|1775.189|997.734|APPROXIMATE|gtadb:L4816
+Vice Beach|landmark|Culture Skateboarding|1775.797|990.694|APPROXIMATE|gtadb:L4817
+Vice Beach|landmark|Lantau Chinese Restaurant|1775.511|983.123|APPROXIMATE|gtadb:L4818
+Vice Beach|landmark|Knockout|1775.692|975.127|APPROXIMATE|gtadb:L4819
+Lummox County|landmark|Grady's Store|-3610.975|8026.792|APPROXIMATE|gtadb:L4822
+Vice City|landmark|La Vaca Sabrush|-1216.137|24.218|APPROXIMATE|gtadb:L4833
+Vice Beach|landmark|Üder Milkén|1688.954|-148.689|APPROXIMATE|gtadb:L4834
+Vice Beach|landmark|This / That|1700.338|-148.926|APPROXIMATE|gtadb:L4835
+Vice Beach|landmark|Fate's Brew Coffee House|1723.581|-148.689|APPROXIMATE|gtadb:L4836
+Vice Beach|landmark|Grubbies|1744.821|-147.862|APPROXIMATE|gtadb:L4837
+Vice Beach|landmark|Nola|1754.571|-147.737|APPROXIMATE|gtadb:L4838
+Vice Beach|landmark|Master Jeweler|1763.571|-147.362|APPROXIMATE|gtadb:L4839
+Vice Veach|landmark|Vineology Wine Merchants|1776.071|-147.487|APPROXIMATE|gtadb:L4840
+Vice Beach|landmark|Janus|1929.608|-269.696|APPROXIMATE|gtadb:L4841
+Vice Beach|landmark|Rosa Luna|1942.890|-8.512|APPROXIMATE|gtadb:L4843
+Vice Beach|landmark|Zun Zún|1878.228|163.032|APPROXIMATE|gtadb:L4844
+Vice Beach|landmark|Seven Seas Seafood|1946.940|597.924|APPROXIMATE|gtadb:L4845
+Vice Beach|landmark|Kimberley|1954.428|972.429|APPROXIMATE|gtadb:L4846
+Vice Beach|landmark|Bull & Buck|1936.602|958.590|APPROXIMATE|gtadb:L4847
+Vice Beach|landmark|Fuji Kitchen|1840.904|1137.321|APPROXIMATE|gtadb:L4848
+Vice Beach|landmark|Diangelo Italian Bakery|1895.321|1159.604|APPROXIMATE|gtadb:L4849
+Vice Beach|landmark|JiffiRent|1836.682|1169.689|APPROXIMATE|gtadb:L4850
+Vice Beach|landmark|Borrachas|1836.213|1179.306|APPROXIMATE|gtadb:L4851
+Vice Beach|landmark|ShadeShack|1836.213|1188.923|APPROXIMATE|gtadb:L4852
+Vice Beach|landmark|Easy Electronics|1836.682|1199.478|APPROXIMATE|gtadb:L4853
+Vice Beach|landmark|Sneaker Vault|1837.151|1209.095|APPROXIMATE|gtadb:L4854
+Vice Beach|landmark|Steal the Style|1833.938|1223.487|APPROXIMATE|gtadb:L4855
+Vice Beach|landmark|Shoreside Chic|1887.780|1265.693|APPROXIMATE|gtadb:L4856
+Vice Beach|landmark|In Bread|1888.235|1281.892|APPROXIMATE|gtadb:L4857
+Vice Beach|landmark|Dollar Pills|1888.235|1299.915|APPROXIMATE|gtadb:L4858
+Vice Beach|landmark|Bean Machine|1884.585|1351.475|APPROXIMATE|gtadb:L4859
+Vice Beach|landmark|Endzone|1883.217|1372.236|APPROXIMATE|gtadb:L4860
+Vice Beach|landmark|Neptune Rises|1292.048|2739.413|APPROXIMATE|gtadb:L4862
+Vice City|landmark|Plush|-919.017|-1040.048|APPROXIMATE|gtadb:L4866
+Vice City|landmark|Tasty Temaki|-918.460|-1067.903|APPROXIMATE|gtadb:L4867
+Vice City|landmark|Mezzasega Espresso|-901.886|-1089.212|APPROXIMATE|gtadb:L4868
+Tequesta|landmark|Fleeca|-945.480|-1087.959|APPROXIMATE|gtadb:L4869
+|landmark|Gino's Nitrogen Ice Cream|-991.022|-1022.639|APPROXIMATE|gtadb:L4870
+Vice City|landmark|Food Mart|-1565.050|-90.586|APPROXIMATE|gtadb:L4871
+Vice City|landmark|Lucky Plucker|-1284.157|-883.019|APPROXIMATE|gtadb:L4873
+Vice City|landmark|Basix|-1039.124|-963.400|APPROXIMATE|gtadb:L4874
+Vice City|landmark|Saul's Dry Cleaning|-848.575|-892.300|APPROXIMATE|gtadb:L4875
+Vice City|landmark|Slippery Tipple|-640.213|-775.545|APPROXIMATE|gtadb:L4876
+Vice City|landmark|Café Figaroa|-674.491|-791.561|APPROXIMATE|gtadb:L4877
+Vice City|landmark|Full Plate Brasserie|-1073.763|-1358.043|APPROXIMATE|gtadb:L4878
+Vice City|landmark|Mugaku|-1176.472|-1441.682|APPROXIMATE|gtadb:L4879
+Vice City|landmark|Opium Nights Hotel|-880.887|-1305.626|APPROXIMATE|gtadb:L4880
+Vice City|landmark|Guilty|-652.570|-614.456|APPROXIMATE|gtadb:L4882
+Vice City|landmark|The Moorhouse Gallery|-850.811|-513.263|APPROXIMATE|gtadb:L4883
+Vice City|landmark|Mending Touch|-862.271|-511.068|APPROXIMATE|gtadb:L4884
+Vice City|landmark|Café Figaroa|-839.106|-513.751|APPROXIMATE|gtadb:L4885
+Vice Beach|landmark|Torreri Bread|1417.384|1274.663|APPROXIMATE|gtadb:L4890
+Vice Beach|landmark|Homeslice|1418.759|1267.038|APPROXIMATE|gtadb:L4891
+Vice Beach|landmark|Beach Please|1572.009|1304.788|APPROXIMATE|gtadb:L4893
+Vice Beach|landmark|Ferruccio Tucci|1585.384|1305.913|APPROXIMATE|gtadb:L4894
+Vice Beach|landmark|Mezzasega Espresso|1596.759|1309.788|APPROXIMATE|gtadb:L4895
+Vice Beach|landmark|Nola|1667.634|1316.413|APPROXIMATE|gtadb:L4896
+Vice Beach|landmark|Marzoli Italian Cafe|1675.509|1316.788|APPROXIMATE|gtadb:L4897
+Vice Beach|landmark|Mamma Cita's Cafe|1677.509|1346.538|APPROXIMATE|gtadb:L4898
+Vice Beach|landmark|Slinger|1666.884|1346.163|APPROXIMATE|gtadb:L4899
+Vice Beach|landmark|Ayoka Jewelers|1657.759|1344.788|APPROXIMATE|gtadb:L4900
+Vice Beach|landmark|Chido!|1647.384|1343.413|APPROXIMATE|gtadb:L4901
+Vice Beach|landmark|Mid|1784.545|1353.677|APPROXIMATE|gtadb:L4902
+Vice City|landmark|Calypso's Crab House|-1046.643|1603.327|APPROXIMATE|gtadb:L4906
+Vice Beach|landmark|Honfleur Restaurant Français|1650.936|-45.800|APPROXIMATE|gtadb:L4907
+Vice Beach|landmark|Chou Chou|1702.561|-30.675|APPROXIMATE|gtadb:L4908
+Vice Beach|landmark|Palometa Seafood Restaurant|1651.561|46.825|APPROXIMATE|gtadb:L4909
+Vice Beach|landmark|Al Dente's Cucina italiana|1645.686|194.950|APPROXIMATE|gtadb:L4910
+Vice Beach|landmark|Forno Italiano Italian Bakery|1687.311|184.325|APPROXIMATE|gtadb:L4911
+Vice Beach|landmark|Escalera Rent-a-Car|1690.186|196.950|APPROXIMATE|gtadb:L4912
+Vice Beach|landmark|The Garnet Hotel|1693.811|211.825|APPROXIMATE|gtadb:L4913
+Vice Beach|landmark|Coronet Beauty Salon|1683.436|386.950|APPROXIMATE|gtadb:L4914
+Vice Beach|landmark|Ocean Beach Liquor|1684.311|392.825|APPROXIMATE|gtadb:L4915
+Vice Beach|landmark|Elements Bar & Lounge|1685.436|402.200|APPROXIMATE|gtadb:L4916
+Vice Beach|landmark|Touch Wood Skate Store|1686.311|411.825|APPROXIMATE|gtadb:L4917
+Vice Beach|landmark|Ink Again Tattoo Studio|1687.061|420.325|APPROXIMATE|gtadb:L4918
+Vice Beach|landmark|Life's a Beach Gift Store|1687.811|427.575|APPROXIMATE|gtadb:L4919
+Vice Beach|landmark|Smoker's Paradise|1688.186|434.200|APPROXIMATE|gtadb:L4920
+Vice Beach|landmark|Currency Exchange|1688.811|441.325|APPROXIMATE|gtadb:L4921
+Vice Beach|landmark|For Lease|1689.436|448.700|APPROXIMATE|gtadb:L4922
+Vice Beach|landmark|Copy Shop|1689.811|457.075|APPROXIMATE|gtadb:L4923
+Vice Beach|landmark|Pablo's Tacos|1690.186|465.200|APPROXIMATE|gtadb:L4924
+Vice Beach|landmark|Quick Stop Convenience Store|1690.311|473.075|APPROXIMATE|gtadb:L4925
+Vice Beach|landmark|Amber's Beauty Salon|1681.186|485.700|APPROXIMATE|gtadb:L4926
+Vice Beach|landmark|For Rent|1674.311|487.575|APPROXIMATE|gtadb:L4927
+Vice Beach|landmark|Misty's Boutique|1666.936|489.450|APPROXIMATE|gtadb:L4928
+Vice Beach|landmark|Endzone|1734.811|429.325|APPROXIMATE|gtadb:L4929
+Vice Beach|landmark|Steal the Style|1736.436|443.700|APPROXIMATE|gtadb:L4930
+Vice Beach|landmark|Tropical Detours|1737.311|454.575|APPROXIMATE|gtadb:L4931
+Vice Beach|landmark|Tingle Ocean Beach|1738.186|464.450|APPROXIMATE|gtadb:L4932
+Vice Beach|landmark|Pizza Stop|1737.061|518.575|APPROXIMATE|gtadb:L4933
+Vice Beach|landmark|Saint Ink Tattoo Studio|1737.186|523.700|APPROXIMATE|gtadb:L4934
+Vice Beach|landmark|Miasma Vape & Smoke Shop|1737.311|528.575|APPROXIMATE|gtadb:L4935
+Vice Beach|landmark|Visionary Slacks|1737.436|532.200|APPROXIMATE|gtadb:L4936
+|landmark|Perfect Bling|1737.561|537.325|APPROXIMATE|gtadb:L4937
+Vice Beach|landmark|Promenade Bistro|1743.936|544.200|APPROXIMATE|gtadb:L4938
+Vice Beach|landmark|Glazed & Confused Artisanal Baked Goods|1740.186|608.700|APPROXIMATE|gtadb:L4939
+Vice Beach|landmark|Paper Trail|1740.311|613.575|APPROXIMATE|gtadb:L4940
+Vice Beach|landmark|Jollies|1748.484|661.351|APPROXIMATE|gtadb:L4941
+Vice Beach|landmark|Rococo Rich|1767.896|659.586|APPROXIMATE|gtadb:L4942
+Vice Beach|landmark|Cart Blanche 24 Hour Convenience|1780.891|658.142|APPROXIMATE|gtadb:L4943
+Vice Beach|landmark|OG Sports|1750.731|678.676|APPROXIMATE|gtadb:L4944
+Vice Beach|landmark|Pizza This|1751.533|688.783|APPROXIMATE|gtadb:L4945
+Vice Beach|landmark|Shoe Box Outlet|1752.335|695.361|APPROXIMATE|gtadb:L4946
+Vice Beach|landmark|For Rent|1752.816|703.864|APPROXIMATE|gtadb:L4947
+Vice Beach|landmark|For Lease|1753.939|712.687|APPROXIMATE|gtadb:L4948
+Vice Beach|landmark|Slice City|1756.987|731.778|APPROXIMATE|gtadb:L4949
+Vice Beach|landmark|Yuma Taco|1758.752|746.377|APPROXIMATE|gtadb:L4950
+Vice Beach|landmark|Cazzotto|1759.875|754.238|APPROXIMATE|gtadb:L4951
+Vice Beach|landmark|Pan Nuestro|1760.677|762.420|APPROXIMATE|gtadb:L4952
+Vice Beach|landmark|Palm Leaf Cafe|1761.559|772.286|APPROXIMATE|gtadb:L4953
+Vice Beach|landmark|Mrs B's|1767.783|799.117|APPROXIMATE|gtadb:L4954
+Vice Beach|landmark|Zoom Burger|1722.662|836.098|APPROXIMATE|gtadb:L4955
+Vice Beach|landmark|Ramen Sushi Bar & Hot Meals|1723.537|840.973|APPROXIMATE|gtadb:L4956
+Vice Beach|landmark|Chihuahua Hotdogs|1724.412|845.598|APPROXIMATE|gtadb:L4957
+Vice Beach|landmark|Vapeamin|1724.787|853.723|APPROXIMATE|gtadb:L4958
+Vice Beach|landmark|Fro Yo & Mo'|1725.412|863.848|APPROXIMATE|gtadb:L4959
+Vice Beach|landmark|Flamingo's Ice Cream|1725.912|868.098|APPROXIMATE|gtadb:L4960
+Vice Beach|landmark|El Poblano Mexican Street Food|1723.662|880.098|APPROXIMATE|gtadb:L4961
+Vice Beach|landmark|Beach Style|1764.287|842.223|APPROXIMATE|gtadb:L4962
+Vice Beach|landmark|EVR Pharmacy|1764.912|852.598|APPROXIMATE|gtadb:L4963
+Vice Beach|landmark|Deliziosa|1765.412|857.848|APPROXIMATE|gtadb:L4964
+|landmark|Greedy Gary's|1765.912|863.098|APPROXIMATE|gtadb:L4965
+Vice Beach|landmark|VC Gifts|1766.037|868.973|APPROXIMATE|gtadb:L4966
+Vice Beach|landmark|Pleasure Parlor|1766.287|873.723|APPROXIMATE|gtadb:L4967
+Vice Beach|landmark|Skin Sin Tattoo|1766.162|878.848|APPROXIMATE|gtadb:L4968
+Vice Beach|landmark|Oceanside Style|1767.412|891.598|APPROXIMATE|gtadb:L4969
+Vice Beach|landmark|AC PC Computer Repair|1768.912|905.848|APPROXIMATE|gtadb:L4970
+|landmark|Secret Stash Cigar & Smoke Shop|1769.287|912.223|APPROXIMATE|gtadb:L4971
+Vice Beach|landmark|Happy Juice Juice Bar|1769.912|919.348|APPROXIMATE|gtadb:L4972
+Vice Beach|landmark|The Sandbox Souvenir Shop|1770.537|925.223|APPROXIMATE|gtadb:L4973
+Vice Beach|landmark|Seaway Café|1770.662|931.098|APPROXIMATE|gtadb:L4974
+Vice Beach|landmark|WOFL|1772.287|941.723|APPROXIMATE|gtadb:L4975
+Vice Beach|landmark|Bus Stop|1759.412|878.848|APPROXIMATE|gtadb:L4976
+Vice Beach|landmark|Ningyo Authentic American Sushi|1729.537|928.223|APPROXIMATE|gtadb:L4977
+Vice Beach|landmark|Massimo's Fine Italian|1728.162|918.848|APPROXIMATE|gtadb:L4978
+Vice Beach|landmark|Malecón|1728.537|909.473|APPROXIMATE|gtadb:L4979
+Vice Beach|landmark|Pizza|1730.162|941.848|APPROXIMATE|gtadb:L4980
+Vice Beach|landmark|Vice City Travel & Tours|1730.537|946.973|APPROXIMATE|gtadb:L4981
+Vice Beach|landmark|Psychic Readings|1730.412|951.598|APPROXIMATE|gtadb:L4982
+Vice Beach|landmark|Ocean Beach Convenience Store|1730.537|956.223|APPROXIMATE|gtadb:L4983
+Vice Beach|landmark|Tortelli's Italian|1729.677|961.695|APPROXIMATE|gtadb:L4984
+Vice Beach|landmark|Happy Patties|1728.187|998.135|APPROXIMATE|gtadb:L4985
+Vice Beach|landmark|Korma Koma|1728.864|1006.398|APPROXIMATE|gtadb:L4986
+Vice Beach|landmark|Corked Wine Bank|1728.999|1013.037|APPROXIMATE|gtadb:L4987
+Vice Beach|landmark|Fancy That|1728.864|1023.196|APPROXIMATE|gtadb:L4988
+Vice Beach|landmark|Dribble|1728.999|1035.524|APPROXIMATE|gtadb:L4989
+Vice Beach|landmark|Green Bowl|1728.864|1041.890|APPROXIMATE|gtadb:L4990
+Vice Beach|landmark|Home Slice|1728.999|1047.445|APPROXIMATE|gtadb:L4991
+Vice Beach|landmark|Taco Jonudo Mexican Cafe|1728.728|1052.592|APPROXIMATE|gtadb:L4992
+Vice Beach|landmark|The Emerald|1728.729|1058.823|APPROXIMATE|gtadb:L4993
+Vice Beach|landmark|Vespers|1727.916|1067.493|APPROXIMATE|gtadb:L4994
+Vice City|landmark|Buddy's Auto Scrap|-2525.639|610.206|APPROXIMATE|gtadb:L5010
+Vice Beach|landmark|The Prawn Shop|1726.022|1095.908|APPROXIMATE|gtadb:L5067
+Vice Beach|landmark|For Rent|1712.762|1095.675|APPROXIMATE|gtadb:L5068
+Vice Beach|landmark|Marian's Fashion|1707.180|1093.814|APPROXIMATE|gtadb:L5069
+Vice Beach|landmark|Salon Celosa Hair & Nail|1701.597|1092.884|APPROXIMATE|gtadb:L5070
+Vice Beach|landmark|Bunditos|1774.603|1007.244|APPROXIMATE|gtadb:L5072
+Vice Beach|landmark|Casa de Empeño|1774.728|1016.119|APPROXIMATE|gtadb:L5073
+Vice Beach|landmark|Fuki Japanese Buffet|1774.603|1021.744|APPROXIMATE|gtadb:L5074
+Vice Beach|landmark|Mantra Tattoo|1774.478|1027.619|APPROXIMATE|gtadb:L5075
+Vice Beach|landmark|Pawn Shop|1774.603|1034.994|APPROXIMATE|gtadb:L5076
+Vice Beach|landmark|Vice Gifts|1774.478|1040.619|APPROXIMATE|gtadb:L5077
+Vice Beach|landmark|The Happy Hippy|1774.728|1046.369|APPROXIMATE|gtadb:L5078
+Vice Beach|landmark|Ocean Beach Souvenirs & Gifts|1774.478|1052.869|APPROXIMATE|gtadb:L5079
+Vice Beach|landmark|Daily Grind Coffee House|1774.853|1060.244|APPROXIMATE|gtadb:L5080
+Vice Beach|landmark|ShoreFront|1769.478|1147.619|APPROXIMATE|gtadb:L5081
+Vice Beach|landmark|Fahringer Building|1718.603|1133.244|APPROXIMATE|gtadb:L5082
+Vice Beach|landmark|Out of Towners|1726.643|1127.792|APPROXIMATE|gtadb:L5083
+Vice Beach|landmark|Pizza This|1715.518|1124.667|APPROXIMATE|gtadb:L5084
+Vice Beach|landmark|Thigh Pit|1726.393|1140.292|APPROXIMATE|gtadb:L5085
+Vice Beach|landmark|Digital Den|1725.268|1153.917|APPROXIMATE|gtadb:L5086
+Vice Beach|landmark|Escalera Rent-a-Car|1724.893|1159.792|APPROXIMATE|gtadb:L5087
+Vice Beach|landmark|Paragon Tattoo|1724.518|1165.417|APPROXIMATE|gtadb:L5088
+Vice Beach|landmark|Doodads|1724.143|1170.792|APPROXIMATE|gtadb:L5089
+Vice Beach|landmark|Cluckin' Bell|1720.143|1201.292|APPROXIMATE|gtadb:L5090
+Vice Beach|landmark|Luna|1718.768|1218.917|APPROXIMATE|gtadb:L5091
+Vice Beach|landmark|Kaimana Surf & Skate Shop|1708.393|1219.042|APPROXIMATE|gtadb:L5092
+Vice Beach|landmark|Void|1697.018|1217.917|APPROXIMATE|gtadb:L5093
+Vice Beach|landmark|Big Smoke Cigar Co.|1686.393|1216.292|APPROXIMATE|gtadb:L5094
+Vice Beach|landmark|Piesces Fish Restaurant|1653.299|1704.906|APPROXIMATE|gtadb:L5095
+Vice Beach|landmark|Injury Attorney|1647.554|1713.616|APPROXIMATE|gtadb:L5096
+Hamlet|landmark|Deandra's Beauty Salon & Spa|-2584.310|-3186.479|APPROXIMATE|gtadb:L5098
+Hamlet|landmark|Hangout Dry Cleaners|-2590.605|-3186.039|APPROXIMATE|gtadb:L5099
+Hamlet|landmark|Mariana's Cafeterial|-2595.729|-3180.037|APPROXIMATE|gtadb:L5100
+Hamlet|landmark|Caminos Associates|-2595.583|-3173.742|APPROXIMATE|gtadb:L5101
+Hamlet|landmark|Zekes Gadgets|-2595.144|-3166.861|APPROXIMATE|gtadb:L5102
+Hamlet|landmark|Joyería Empeños|-2594.705|-3159.688|APPROXIMATE|gtadb:L5103
+Hamlet|landmark|Al's Food Store|-2593.973|-3152.514|APPROXIMATE|gtadb:L5104
+Buckskin|business|Crossroads Inn|-3570.545|741.855|APPROXIMATE|gtadb:L5111
+Kelly County|landmark|National Coast Guard|-7555.277|1948.406|APPROXIMATE|gtadb:L5112
+Buckskin|landmark|Xero Gas Station|-3634.364|746.262|APPROXIMATE|gtadb:L5113
+Ambrosia|landmark|Big Joe's Auto Glow|-2736.693|4092.508|APPROXIMATE|gtadb:L5114
+Vice Beach|landmark|Fashion Flare|1756.090|1241.728|APPROXIMATE|gtadb:L5115
+Vice Beach|landmark|City Digital|1753.324|1256.959|APPROXIMATE|gtadb:L5116
+Vice Beach|landmark|Beach Fashion|1751.921|1264.833|APPROXIMATE|gtadb:L5117
+Vice Beach|landmark|Dream Shoes|1718.303|1249.505|APPROXIMATE|gtadb:L5118
+Vice Beach|landmark|Dentist|1718.429|1259.380|APPROXIMATE|gtadb:L5119
+Vice Beach|landmark|Vice Fried Chicken|1717.804|1271.755|APPROXIMATE|gtadb:L5120
+Vice Beach|landmark|Shameless Plugs|1717.814|1282.447|APPROXIMATE|gtadb:L5121
+Vice Beach|landmark|Pagonis|1775.497|1308.543|APPROXIMATE|gtadb:L5122
+Vice Beach|landmark|Ed's Pizza|1798.363|1352.894|APPROXIMATE|gtadb:L5123
+Vice Beach|landmark|Play|1805.576|1353.354|APPROXIMATE|gtadb:L5124
+Vice Beach|landmark|The Dock|1812.482|1352.280|APPROXIMATE|gtadb:L5125
+Vice Beach|landmark|Overboard Board Game Cafe|1802.046|1307.468|APPROXIMATE|gtadb:L5126
+Vice Beach|landmark|Faba Falafel|1756.160|1371.464|APPROXIMATE|gtadb:L5127
+Vice Beach|landmark|El Cubano Café|1758.309|1386.504|APPROXIMATE|gtadb:L5128
+Vice Beach|landmark|One Stop Liquor|1781.174|1392.026|APPROXIMATE|gtadb:L5129
+Vice Beach|landmark|Rinkydink|1792.446|1392.716|APPROXIMATE|gtadb:L5130
+Vice Beach|landmark|Sunsetters|1803.718|1393.406|APPROXIMATE|gtadb:L5131
+Vice Beach|landmark|Dystopia Gallery|1814.530|1394.557|APPROXIMATE|gtadb:L5132
+Vice Beach|landmark|Cafe Doppio|1826.952|1395.937|APPROXIMATE|gtadb:L5133
+Tequesta|landmark|Pixel Fountain|-755.343|-876.572|APPROXIMATE|gtadb:L5134
+Ocean Beach|landmark|Large Lure|1562.278|-309.042|APPROXIMATE|gtadb:L5135
+Emerald Springs|landmark|Water Tower|-3823.131|2755.791|APPROXIMATE|gtadb:L5136
+Mariana County|landmark|Leonida Industrial Services|-4831.569|-1396.413|APPROXIMATE|gtadb:L5137
+Vice City|landmark|Vice Noveltease|-193.950|2030.344|APPROXIMATE|gtadb:L5138
+Vice City|landmark|Rulo|-387.288|1722.041|APPROXIMATE|gtadb:L5139
+Vice City|landmark|Fresco|-348.769|1715.840|APPROXIMATE|gtadb:L5140
+Vice City|landmark|Spiral Cafe|-309.499|1838.535|APPROXIMATE|gtadb:L5145
+Vice City|landmark|Arrest Records|-343.821|1894.776|APPROXIMATE|gtadb:L5146
+Vice City|landmark|Hurricane|-339.232|1901.393|APPROXIMATE|gtadb:L5147
+Vice City|landmark|Behind Bars|-338.107|1907.268|APPROXIMATE|gtadb:L5148
+Vice City|landmark|Rosa's Cocktail Bar|-337.732|1914.393|APPROXIMATE|gtadb:L5149
+Vice City|landmark|Palate Events Catering|-333.857|1923.768|APPROXIMATE|gtadb:L5150
+Vice City|landmark|Slab|-263.601|2074.299|APPROXIMATE|gtadb:L5151
+Vice City|landmark|Sand Castle|-256.725|2066.279|APPROXIMATE|gtadb:L5152
+Vice City|landmark|Ripley|-246.417|2066.028|APPROXIMATE|gtadb:L5153
+Vice City|landmark|Broker|-235.985|2066.153|APPROXIMATE|gtadb:L5154
+Vice City|landmark|Doodlesack Graphic Design|-228.820|2039.380|APPROXIMATE|gtadb:L5155
+Vice City|landmark|Del Perro|-178.165|2068.416|APPROXIMATE|gtadb:L5156
+Vice City|landmark|Yeti|-157.174|2080.608|APPROXIMATE|gtadb:L5157
+Vice City|landmark|Dimlit Designer Lighting|-132.161|2130.006|APPROXIMATE|gtadb:L5158
+Vice City|landmark|Kanu Kanu Furniture|-135.806|2201.779|APPROXIMATE|gtadb:L5159
+Vice City|landmark|Novella|-136.937|2213.720|APPROXIMATE|gtadb:L5160
+|landmark|Giles Hunt Creative Arts Center|-138.068|2265.129|APPROXIMATE|gtadb:L5161
+Vice City|landmark|Imogen's Whisper|-148.501|2274.556|APPROXIMATE|gtadb:L5162
+Vice City|landmark|Hello Vice City|-153.655|2309.876|APPROXIMATE|gtadb:L5163
+Vice City|landmark|Mangia Italian Dining|-156.797|2325.588|APPROXIMATE|gtadb:L5164
+Vice City|landmark|Süperfluous Store|-155.665|2347.333|APPROXIMATE|gtadb:L5165
+Vice City|landmark|Eve Tanner|-188.975|2319.303|APPROXIMATE|gtadb:L5166
+Vice City|landmark|Gussét|-199.659|2322.445|APPROXIMATE|gtadb:L5167
+Vice City|landmark|TSLC|-207.578|2322.822|APPROXIMATE|gtadb:L5168
+Vice City|landmark|Cimicino|-216.754|2321.690|APPROXIMATE|gtadb:L5169
+Vice City|landmark|Andrius|-246.041|2318.548|APPROXIMATE|gtadb:L5170
+Vice City|landmark|WYWH Craft and Bakery|-256.725|2318.422|APPROXIMATE|gtadb:L5171
+Vice City|landmark|Rimmers|-295.061|2307.738|APPROXIMATE|gtadb:L5172
+Vice City|landmark|Wags to Riches|-312.030|2307.361|APPROXIMATE|gtadb:L5173
+Vice City|landmark|Coiro|-323.217|2309.748|APPROXIMATE|gtadb:L5174
+Vice City|landmark|Naxos|-352.755|2304.343|APPROXIMATE|gtadb:L5175
+Vice City|landmark|Val-de-Grace|-352.378|2254.946|APPROXIMATE|gtadb:L5176
+Vice City|landmark|Pendulus|-331.889|2252.306|APPROXIMATE|gtadb:L5177
+Vice City|landmark|de Koch|-321.959|2253.437|APPROXIMATE|gtadb:L5178
+Vice City|landmark|Perseus|-309.767|2255.826|APPROXIMATE|gtadb:L5179
+Vice City|landmark|Kronos|-296.820|2256.706|APPROXIMATE|gtadb:L5180
+Vice City|landmark|Guido Zenitalia|-300.717|2228.173|APPROXIMATE|gtadb:L5181
+|landmark|Santo Capra|-315.926|2225.785|APPROXIMATE|gtadb:L5182
+Vice City|landmark|Blanc & Giroud|-284.502|2229.556|APPROXIMATE|gtadb:L5183
+Vice City|landmark|Le Chien|-270.298|2230.436|APPROXIMATE|gtadb:L5184
+Vice City|landmark|Quincy Biro|-286.010|2259.471|APPROXIMATE|gtadb:L5185
+Vice City|landmark|Ushero|-249.935|2265.881|APPROXIMATE|gtadb:L5186
+Vice City|landmark|Rossi|-226.179|2271.538|APPROXIMATE|gtadb:L5187
+Vice City|landmark|Judith Mantovani|-210.216|2265.379|APPROXIMATE|gtadb:L5188
+Vice City|landmark|Anna Ackles|-184.197|2268.773|APPROXIMATE|gtadb:L5189
+Vice City|landmark|Sessanta Nove|-179.797|2236.470|APPROXIMATE|gtadb:L5190
+Vice City|landmark|Didiersachs|-188.219|2236.092|APPROXIMATE|gtadb:L5191
+Vice City|landmark|Tim Vapid|-198.149|2235.463|APPROXIMATE|gtadb:L5192
+Vice City|landmark|Flying Bravo|-225.676|2234.081|APPROXIMATE|gtadb:L5193
+Vice City|landmark|Têtes à Claques|-246.164|2228.676|APPROXIMATE|gtadb:L5194
+Vice City|landmark|Gaulle|-233.972|2210.450|APPROXIMATE|gtadb:L5195
+Vice City|landmark|Aiongold|-223.287|2211.580|APPROXIMATE|gtadb:L5196
+Vice City|landmark|Crowex|-212.603|2201.148|APPROXIMATE|gtadb:L5197
+Vice City|landmark|Île de Stylo|-220.522|2191.470|APPROXIMATE|gtadb:L5198
+Vice City|landmark|Winfrey Castiglione|-249.055|2172.489|APPROXIMATE|gtadb:L5199
+Vice City|landmark|Brandwagon|-260.996|2171.358|APPROXIMATE|gtadb:L5200
+Vice City|landmark|Cazzotto Espresso Bar|-284.465|2183.695|APPROXIMATE|gtadb:L5201
+Vice City|landmark|Coil|-170.152|2118.515|APPROXIMATE|gtadb:L5202
+Vice City|landmark|Crespi Italia|-173.844|2159.980|APPROXIMATE|gtadb:L5203
+Vice City|landmark|Vontasha Cherie|-293.837|2102.468|APPROXIMATE|gtadb:L5204
+Vice City|landmark|Bargueño|-341.124|2110.846|APPROXIMATE|gtadb:L5205
+Vice City|landmark|Slinger|-339.278|2093.663|APPROXIMATE|gtadb:L5206
+Vice City|landmark|Wendy Hart Liberty City|-338.426|2087.983|APPROXIMATE|gtadb:L5207
+Vice City|landmark|Mezzasega|-337.574|2082.587|APPROXIMATE|gtadb:L5208
+Vice City|landmark|Moretti Homes|-377.051|2104.172|APPROXIMATE|gtadb:L5210
+Vice City|landmark|Sebastian Dix|-348.934|2212.663|APPROXIMATE|gtadb:L5212
+Vice City|landmark|Spicy Mermaid|-459.148|-218.097|APPROXIMATE|gtadb:L5216
+Vice City|landmark|Bartons Department Store|-568.903|-174.762|APPROXIMATE|gtadb:L5217
+Vice City|landmark|Sun International Mall|-649.093|-111.784|APPROXIMATE|gtadb:L5218
+Emerald Springs|landmark|Emerald Springs Ranch|-3728.250|2393.397|APPROXIMATE|gtadb:L5220
+Lummox County|landmark|Waterfall|-2297.152|7621.318|APPROXIMATE|gtadb:L5222
+Permit Keys|landmark|Beach Party Site|-5909.861|-6169.328|APPROXIMATE|gtadb:L5223
+Vice City|landmark|Fake Tunnel Mural|-354.972|2061.851|APPROXIMATE|gtadb:L5224
+Mariana County|landmark|Thorpe Adventures|-3709.760|-3155.332|APPROXIMATE|gtadb:L5225
+Watson Bay|landmark|Royal Bay Marina|-4568.635|-3299.918|APPROXIMATE|gtadb:L5226
+Watson Bay|landmark|Seabreeze Building Supplies & Hardware|-4807.595|-3453.799|APPROXIMATE|gtadb:L5227
+Watson Bay|landmark|Antiqui-Tease|-4898.414|-3397.963|APPROXIMATE|gtadb:L5228
+Watson Bay|landmark|Lori Scott Hair & Beauty|-4941.414|-3347.213|APPROXIMATE|gtadb:L5229
+Watson Bay|landmark|Arts & Antiques|-4950.914|-3342.463|APPROXIMATE|gtadb:L5230
+Vice City|landmark|Vivaneau Seafood|-939.733|1268.116|APPROXIMATE|gtadb:L5233
+Ambrosia|landmark|Eden Hospice|-2670.018|3984.729|APPROXIMATE|gtadb:L5234
+Southwind|landmark|Strip Mall|-6434.798|-6286.135|APPROXIMATE|gtadb:L5236
+Key Lento|landmark|Strip Mall|-3106.426|-6519.790|APPROXIMATE|gtadb:L5237
+Vice Beach|landmark|Caliber Watches & Jewelry|1535.941|2085.742|APPROXIMATE|gtadb:L5238
+Vice Beach|landmark|Void Gallery|1530.691|2082.742|APPROXIMATE|gtadb:L5239
+Vice Beach|landmark|Dr. John Shunk M.D. Cosmetic Surgeon|1540.941|2088.742|APPROXIMATE|gtadb:L5240
+Waning Sands|landmark|Dwindle Wood|448.821|4194.628|APPROXIMATE|gtadb:L5241
+Vice Beach|landmark|Doigt d'Or|1929.855|1147.230|APPROXIMATE|gtadb:L5242
+|landmark|Abandoned Radar Station|-2635.487|-4168.565|APPROXIMATE|gtadb:L5268
+|landmark|Tallaloko Lakeside Resort|-2022.937|7285.958|APPROXIMATE|gtadb:L5380
+Lummox County|landmark|Elm Cabin|-3706.049|6916.797|APPROXIMATE|gtadb:L5425
+Lummox County|landmark|Woodlands Store|-3712.799|6971.047|APPROXIMATE|gtadb:L5426
+Lummox County|landmark|Sumac Cabin|-3660.799|7026.047|APPROXIMATE|gtadb:L5429
+Lummox County|landmark|Pine Cabin|-3687.799|7045.047|APPROXIMATE|gtadb:L5430
+Lummox County|landmark|Oak Cabin|-3774.799|7062.297|APPROXIMATE|gtadb:L5432
+Lummox County|landmark|Fig Cabin|-3774.799|7089.297|APPROXIMATE|gtadb:L5434
+Lummox County|landmark|Mangrove Cabin|-3720.299|7118.547|APPROXIMATE|gtadb:L5435
+Belville|landmark|Belville Baseball Field|-1107.063|2741.898|APPROXIMATE|gtadb:L5576
+Lummox County|landmark|Colton Garage|-3651.753|7212.783|APPROXIMATE|gtadb:L5597
+Vice Beach|landmark|Ocean Beach Apartments|1584.322|521.979|APPROXIMATE|gtadb:L5681
+Vice Beach|landmark|Shoe Box Outlet|1573.072|515.729|APPROXIMATE|gtadb:L5682
+Vice Beach|landmark|Aural Expert|1564.322|511.854|APPROXIMATE|gtadb:L5683
+Vice Beach|landmark|Zakaya Authentic Japanese Cuisine|1544.822|502.729|APPROXIMATE|gtadb:L5684
+Vice Beach|landmark|Sunshine Coffee|1554.822|507.354|APPROXIMATE|gtadb:L5685
+Vice Beach|landmark|Vice Ink Tattoos|1588.322|527.854|APPROXIMATE|gtadb:L5686
+Vice Beach|landmark|For Rent|1590.322|532.729|APPROXIMATE|gtadb:L5687
+Vice Beach|landmark|Vice Ices|1591.322|538.604|APPROXIMATE|gtadb:L5688
+Vice Beach|landmark|La Dama Pintada Mexican Restaurant|1592.572|543.729|APPROXIMATE|gtadb:L5689
+Vice Beach|landmark|Holden Food Store|1597.572|604.854|APPROXIMATE|gtadb:L5690
+Vice Beach|landmark|Cortado Cuban Cuisine|1600.822|636.479|APPROXIMATE|gtadb:L5691
+Vice Beach|landmark|Quick Pawn|1588.183|605.889|APPROXIMATE|gtadb:L5692
+Vice Beach|landmark|Global Travel Agency|1580.023|606.360|APPROXIMATE|gtadb:L5693
+Vice Beach|landmark|Royal Hair|1570.922|606.830|APPROXIMATE|gtadb:L5694
+Vice Beach|landmark|Nail Bar|1561.822|608.085|APPROXIMATE|gtadb:L5695
+Vice Beach|landmark|Tropical Tan|1561.194|616.244|APPROXIMATE|gtadb:L5696
+Vice Beach|landmark|OB Cleaners|1561.195|625.502|APPROXIMATE|gtadb:L5697
+Vice Beach|landmark|VC Bartending School|1561.195|634.446|APPROXIMATE|gtadb:L5698
+Vice Beach|landmark|Nery's Taqueria Mexican Food|1639.066|859.338|APPROXIMATE|gtadb:L5699
+Vice Beach|landmark|Viva Spanish Cuisine|1639.316|864.213|APPROXIMATE|gtadb:L5700
+Vice Beach|landmark|Heavenly Holes Coffee & Donuts|1639.316|869.338|APPROXIMATE|gtadb:L5701
+Vice Beach|landmark|Che Cavolo|1642.816|909.213|APPROXIMATE|gtadb:L5702
+Vice Beach|landmark|Phuket Palace|1642.316|923.963|APPROXIMATE|gtadb:L5703
+Vice Beach|landmark|Barilotti Cucina Italiana|1641.316|942.838|APPROXIMATE|gtadb:L5704
+Vice Beach|landmark|Josefina|1641.066|957.838|APPROXIMATE|gtadb:L5705
+Vice Beach|landmark|Dream Shoes|1640.566|967.713|APPROXIMATE|gtadb:L5706
+Vice Beach|landmark|Heavenly Holes|1643.566|982.338|APPROXIMATE|gtadb:L5707
+Vice Beach|landmark|Dix|1600.158|1244.259|APPROXIMATE|gtadb:L5709
+Vice Beach|landmark|Sage Mango|1598.658|1254.134|APPROXIMATE|gtadb:L5710
+Vice Beach|landmark|Rimmers|1604.451|1338.427|APPROXIMATE|gtadb:L5711
+Vice Beach|landmark|Papa Pretzels|1603.837|1344.321|APPROXIMATE|gtadb:L5712
+Vice Beach|landmark|Hens Pecs Cahun Chicken Restaurant|1638.752|1289.190|APPROXIMATE|gtadb:L5713
+Vice Beach|landmark|Friars Cafe|1636.229|1307.470|APPROXIMATE|gtadb:L5714
+Vice Beach|landmark|Plex Studios|1603.164|1350.595|APPROXIMATE|gtadb:L5715
+Vice Beach|landmark|McNeil's Cafe & Deli|1602.604|1356.336|APPROXIMATE|gtadb:L5716
+Vice Beach|landmark|Rusty Brown's Ring Donuts|1601.699|1362.199|APPROXIMATE|gtadb:L5717
+Vice Beach|landmark|Cassava Cuban Cuisine|1600.492|1368.309|APPROXIMATE|gtadb:L5718
+Belpoint|landmark|Belpoint Ranger Station|-7965.460|-486.713|APPROXIMATE|gtadb:L5733
+Capri|landmark|The Grand Turkey of Capri|-6631.103|395.025|APPROXIMATE|gtadb:L5736
+Capri|landmark|Silver Swan Restaurant|-6631.102|258.028|APPROXIMATE|gtadb:L5737
+Capri|landmark|Cole & SImmons Law Office|-6637.405|255.208|APPROXIMATE|gtadb:L5738

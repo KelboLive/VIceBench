@@ -281,3 +281,63 @@ that can execute the compiled test binary) is available, run
 `cargo test wire_vectors_match_rust_serialization` once against current
 `main` to confirm the accumulated hand-edits, rather than re-flagging this
 same gap in every future PR's description.
+## The location catalog's `region` is free text, not one of a fixed six
+
+**What it is.** `location_catalog.rs`'s `LocationRow::region` is the
+imported GTADB record's own trailing address segment, kept verbatim (e.g.
+`"Vice Beach"`, `"Port Gellhorn"`, or one of ~70 other distinct strings) —
+not normalized into one of Leonida's six commonly-cited top-level regions
+(Vice City, Leonida Keys, Grassrivers, Port Gellhorn, Ambrosia, Mount Kalaga
+National Park), even though the location picker's grouping UX was scoped
+expecting exactly that six-way split.
+
+**Why it is deliberate.** The upstream GTADB data simply doesn't tag a
+record with one of those six ids — only a free-text address string. Forcing
+~70 distinct localities into six buckets would mean guessing real-world
+geographic boundaries this import has no authoritative source for; getting
+one wrong would tell a scene author a location is in a region it isn't, which
+is the exact kind of silent over-confidence this whole feature (Approximate
+vs Confirmed, never-invented coordinates) is built to avoid. A record with no
+comma in its address falls into an explicit "Unregioned" group instead of
+being dropped or force-fit, same as the ticket's own carve-out for a missing
+region.
+
+**What it costs.** The picker's region chip row has ~70 entries instead of
+six — more to scroll through than the originally-scoped UX, though still a
+small, flat, alphabetical list, and search works across the whole catalog
+regardless of region selection.
+
+**When to revisit.** If an authoritative region-boundary source for Leonida
+ever exists (e.g. upstream GTADB itself starts tagging records with a
+canonical region id), switch to that id instead of the raw address segment —
+not a locally-invented lookup table.
+
+## The location catalog has no z or heading, by source, not by omission
+
+**What it is.** `LocationCatalogEntry`/`LocationRow` carry only `(x, y)`,
+never a `z` (height) or heading. Picking a catalog location
+(`use_catalog_location`) stamps only x/y onto a scene's captured state;
+whatever z/heading the scene already had (0.0/0.0 for a brand-new one) is
+left untouched.
+
+**Why it is deliberate.** The upstream GTADB data is strictly 2D — every
+coordinate is a `(x, y)` pair, with no third dimension and no facing anywhere
+in the source. Inventing a plausible-looking z (e.g. sea level, or "snap to
+ground") would be exactly the kind of fabricated coordinate this feature's
+whole design (never invent what the source doesn't have) exists to prevent —
+a wrong invented z is worse than an honest gap, since it looks confident
+right up until someone teleports underground.
+
+**What it costs.** A scene built purely from a catalog pick, with no prior
+manual capture, starts at the catalog's x/y but an arbitrary height (0.0) —
+likely wrong for most of the map. The picker's own help text says so
+("stand there and Capture Position once to fine-tune"), and the existing
+landing-verification + manual-confirm promotion gate is the same honest,
+already-documented-as-imperfect proxy the ticket itself specifies for "is
+this actually a good spot" (it would not catch a technically-landed-but-
+underground teleport either — see `location_confirmations.rs`'s module
+docs).
+
+**When to revisit.** If GTADB (or a successor source) ever publishes a
+genuine 3D coordinate, add it as a real `Option<f32>` field fed from the
+source — never backfilled locally.

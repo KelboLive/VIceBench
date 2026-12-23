@@ -133,6 +133,11 @@ pub(crate) fn confirm_checkpoint_inner(app: &SharedApp) -> Result<AppState, Stri
             );
             return;
         }
+        // The manual-confirm half of the location-promotion rule — this is
+        // the ONE path that counts as "a human looked at the screen and
+        // confirmed it" (see `crate::location_confirmations`'s module docs);
+        // `settle_complete_start`, the auto-confirm path, never calls this.
+        a.promote_selected_scene_location();
         a.checkpoint_confirm_pending = false;
         // A stray confirm during a settle window starts now; drop the deadline
         // so the telemetry thread's auto-start doesn't fire a second time.

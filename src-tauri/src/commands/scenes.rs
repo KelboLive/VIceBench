@@ -1561,6 +1561,9 @@ pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String
                 state.y = y;
                 state.z = z;
                 state.heading = heading;
+                // A fresh manual capture supersedes whatever catalog pick the
+                // position may have started from.
+                state.location_catalog_id = None;
             }
             a.notify("Position captured.", MessageKind::Info);
         }
@@ -1579,6 +1582,50 @@ pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String
 #[tauri::command]
 pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_position_inner(&app)
+}
+
+/// Stamps a picked [`crate::location_catalog::LocationRow`]'s `(x, y)` onto
+/// the pending scene's captured state — the location picker's "Use for this
+/// scene" action. Mirrors [`capture_position_inner`]'s
+/// `get_or_insert_with(Default::default)` so this works on a scene that
+/// hasn't captured anything yet (not gated behind an existing scene state,
+/// unlike the vehicle/weapon name fields): a brand-new pending scene gets a
+/// freshly defaulted state with just x/y/`location_catalog_id` set.
+/// Deliberately does NOT touch z/heading — the source has neither (see
+/// `location_catalog.rs`'s module docs) — so a scene that already had a
+/// captured z/heading keeps them, and a fresh one keeps `Default`'s `0.0`.
+/// `source_id` isn't re-validated against the bundled catalog here: a stale
+/// id from an old build just means promotion silently never matches
+/// anything, not a wrong position (the x/y came from the frontend's own
+/// fetch of the SAME build's catalog).
+pub(crate) fn use_catalog_location_inner(
+    app: &SharedApp,
+    x: f32,
+    y: f32,
+    source_id: String,
+) -> Result<AppState, String> {
+    mutate(app, |a| match &mut a.pending_macro {
+        Some(pending) => {
+            let state = pending.scene_state.get_or_insert_with(Default::default);
+            state.x = x;
+            state.y = y;
+            state.location_catalog_id = Some(source_id);
+        }
+        None => a.notify(
+            "Nothing to edit — start a recording first, then pick its starting location.",
+            MessageKind::Warn,
+        ),
+    })
+}
+
+#[tauri::command]
+pub fn use_catalog_location(
+    app: State<'_, SharedApp>,
+    x: f32,
+    y: f32,
+    source_id: String,
+) -> Result<AppState, String> {
+    use_catalog_location_inner(&app, x, y, source_id)
 }
 
 pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> {
@@ -1770,6 +1817,7 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
                     state.y = y;
                     state.z = z;
                     state.heading = heading;
+                    state.location_catalog_id = None;
                 }
                 messages.push(("Position captured.".to_string(), MessageKind::Info));
             }
@@ -1967,6 +2015,36 @@ pub fn list_weapon_catalog() -> Result<Vec<WeaponCatalogEntry>, String> {
             class: r.class.clone(),
             caliber: r.caliber.clone(),
             resolvable: r.kind == crate::weapon_catalog::WeaponKind::Weapon,
+        })
+        .collect())
+}
+
+/// Lists the bundled location catalog for the frontend's location picker —
+/// same read-only browse/group/search role as [`list_vehicle_catalog`]/
+/// [`list_weapon_catalog`], but there is no `resolve_location_name`/apply-time
+/// resolution step behind it: picking a row stamps its own `(x, y)` straight
+/// onto the scene (`update_scene_state`), which already needs no further
+/// lookup — see `crate::location_catalog`'s module docs for why there's no
+/// `z`/heading to resolve either.
+#[tauri::command]
+pub fn list_location_catalog(
+    app: State<'_, SharedApp>,
+) -> Result<Vec<LocationCatalogEntry>, String> {
+    let confirmations = extract(&app, |a| a.location_confirmations.clone())?;
+    Ok(crate::location_catalog::all()
+        .iter()
+        .map(|r| LocationCatalogEntry {
+            region: (!r.region.is_empty()).then(|| r.region.clone()),
+            category: r.category.clone(),
+            name: r.name.clone(),
+            x: r.position.map(|(x, _)| x),
+            y: r.position.map(|(_, y)| y),
+            status: if confirmations.is_confirmed(&r.source_id) {
+                LocationStatus::Confirmed
+            } else {
+                LocationStatus::Approximate
+            },
+            source_id: r.source_id.clone(),
         })
         .collect())
 }
