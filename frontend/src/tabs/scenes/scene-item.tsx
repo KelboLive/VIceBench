@@ -10,6 +10,8 @@ import type { SceneRow } from '../../lib/api';
 import { fmtClock, fmtRecordedDate } from '../../lib/format';
 import { Pill } from '../../components/Pill';
 import { densBars } from './helpers';
+import { WaypointPathDiagram } from './waypoint-path-diagram';
+import type { WaypointPoint } from './waypoint-path-diagram';
 
 export function SceneItem({
   scene,
@@ -164,6 +166,19 @@ export function SceneItem({
                 Freecam · {scene.cam_waypoint_count} waypoints
               </Pill>
             )}
+          </div>
+        )}
+        {scene.waypoint_count > 0 && (
+          <div className="mt-6">
+            <WaypointPathDiagram
+              points={scene.waypoints.map(
+                (wp): WaypointPoint => ({ x: wp.x, y: wp.y, z: wp.z, direction: wp.heading_deg }),
+              )}
+              highlightIndex={null}
+              ariaLabel={`Top-down path of ${scene.waypoints.length} route waypoint${
+                scene.waypoints.length === 1 ? '' : 's'
+              }`}
+            />
           </div>
         )}
       </div>
