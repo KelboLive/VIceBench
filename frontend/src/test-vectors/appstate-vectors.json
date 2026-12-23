@@ -363,6 +363,7 @@
             "id": "2026-12-17_140512_mayhem",
             "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
             "low_pct_history": [],
+            "matrix_weather": null,
             "ran_with_creator_settings": false,
             "runner": "vodka",
             "scene_fingerprint": "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b",
@@ -572,7 +573,8 @@
             },
             "starting_checkpoint": "Downtown apartment",
             "vehicle_needs_kerosene": true,
-            "waypoint_count": 0
+            "waypoint_count": 0,
+            "waypoints": []
           }
         ],
         "selected_scene": 0,
@@ -1027,7 +1029,8 @@
             },
             "starting_checkpoint": "Downtown apartment",
             "vehicle_needs_kerosene": true,
-            "waypoint_count": 0
+            "waypoint_count": 0,
+            "waypoints": []
           }
         ],
         "selected_scene": 0,
@@ -1270,7 +1273,8 @@
             "z": 15.75
           },
           "starting_checkpoint": "Downtown apartment",
-          "waypoint_count": 0
+          "waypoint_count": 0,
+          "waypoints": []
         },
         "playing": false,
         "recording": {
@@ -1542,6 +1546,7 @@
           "id": "2026-12-17_140512_mayhem",
           "launch_summary": "series-s · 1920x1080 · dlss default · rt hardware",
           "low_pct_history": [],
+          "matrix_weather": null,
           "ran_with_creator_settings": false,
           "runner": "vodka",
           "scene_fingerprint": "7d4e1b9c2f8a3e6d5c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b",

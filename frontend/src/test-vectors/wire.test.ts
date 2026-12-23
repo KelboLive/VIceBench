@@ -261,6 +261,7 @@ const runRecordShape: RunRecord = {
   launch_summary: null,
   ab_test_id: null,
   arm_id: null,
+  matrix_weather: null,
   contaminated: false,
   background_stats: null,
   low_pct_history: [],
@@ -344,6 +345,7 @@ const sceneRowShape: SceneRow = {
   layer: null,
   reference: false,
   waypoint_count: 0,
+  waypoints: [],
   cam_waypoint_count: 0,
   vehicle_needs_kerosene: false,
 };
@@ -510,6 +512,7 @@ const pendingSummaryShape: PendingSummary = {
   cam_waypoint_count: 0,
   last_cam_waypoint_leg_ms: null,
   cam_waypoints: [],
+  waypoints: [],
 };
 
 const toastShape: Toast = { text: '', kind: 'Info' };

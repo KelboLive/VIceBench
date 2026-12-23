@@ -183,24 +183,49 @@ pub struct PendingSummary {
     /// field, and the in-editor path diagram. Empty for every pending scene
     /// that isn't a freecam flythrough, same as `cam_waypoint_count` being 0.
     pub cam_waypoints: Vec<CamWaypointRow>,
+    /// Every drive-route waypoint's own position and heading, in path order —
+    /// the pending-scene twin of [`Self::cam_waypoints`], same reasoning:
+    /// [`Self::waypoint_count`] alone can't carry per-point data. Empty for
+    /// every pending scene that isn't a scouted route, same as
+    /// `waypoint_count` being 0. Powers the in-editor route path diagram.
+    pub waypoints: Vec<RouteWaypointRow>,
 }
 
 /// One camera stop, projected for the wire — see
 /// [`crate::input_macro::CamWaypoint`] for what each field means.
-/// `t_ms`/`pitch`/`yaw` aren't included: the editor doesn't need them (yaw in
-/// particular has no UI yet), and leaving them off keeps this row minimal to
-/// what items 3/5/6 of the waypoint-editor polish actually use.
+/// `t_ms`/`pitch` aren't included: the editor doesn't need them, and leaving
+/// them off keeps this row minimal to what the waypoint editor actually uses.
 #[derive(Clone, Serialize)]
 pub struct CamWaypointRow {
     pub x: f32,
     pub y: f32,
     pub z: f32,
+    /// Degrees, matching [`crate::input_macro::CamWaypoint::yaw`] — which way
+    /// the camera looks, plotted by the path diagram as a short direction
+    /// tick on this stop's dot.
+    pub yaw: f32,
     /// This stop's own leg-duration override in ms (see
     /// [`crate::input_macro::CamWaypoint::leg_ms_override`]). `None` for the
     /// first stop (no leg of its own) and for any later stop still using the
     /// default even spacing.
     pub leg_ms: Option<u64>,
     pub label: Option<String>,
+}
+
+/// One route waypoint, projected for the wire — see
+/// [`crate::input_macro::Waypoint`] for what each field means. `t_ms` isn't
+/// included: the path diagram only needs the route's shape, not sample
+/// timing.
+#[derive(Clone, Serialize)]
+pub struct RouteWaypointRow {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// Degrees, converted from [`crate::input_macro::Waypoint::heading`]'s
+    /// radians — matches [`CamWaypointRow::yaw`]'s unit so the shared path
+    /// diagram can treat both as "a direction in degrees" with no
+    /// per-source special case.
+    pub heading_deg: f32,
 }
 
 #[derive(Clone, Serialize)]
@@ -926,6 +951,7 @@ mod tests {
                 cam_waypoint_count: 0,
                 last_cam_waypoint_leg_ms: None,
                 cam_waypoints: Vec::new(),
+                waypoints: Vec::new(),
             }),
             toast: Some(Toast {
                 text: "run saved".to_string(),
@@ -1187,6 +1213,7 @@ mod tests {
                 cam_waypoint_count: 0,
                 last_cam_waypoint_leg_ms: None,
                 cam_waypoints: Vec::new(),
+                waypoints: Vec::new(),
             }),
             ..full_payload()
         };

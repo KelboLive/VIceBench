@@ -536,6 +536,120 @@ pub fn queue_settings_sweep(
     queue_settings_sweep_inner(&app, scene_name, setting_key, values)
 }
 
+/// Queues a weather × settings matrix — the selected scene replayed under
+/// every (weather, setting value) pair, `repetitions` times each — as one
+/// tracked suite. Gated at QUEUE time on the union of what
+/// `queue_matrix_suite_inner` (weather axis: plugin folder, captured scene
+/// state) and `queue_settings_sweep_inner` (settings axis: a configured
+/// runner, a `Now`/`Reset` setting, every value one of its choices) each
+/// check on their own axis, since a pass needs both to apply.
+pub(crate) fn queue_weather_settings_matrix_inner(
+    app: &SharedApp,
+    scene_name: String,
+    setting_key: String,
+    values: Vec<String>,
+    weathers: Vec<String>,
+    repetitions: usize,
+) -> Result<AppState, String> {
+    let mut guard = crate::commands::lock_app(app);
+    if guard.active_run.is_some() || guard.input.is_playing() {
+        return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
+        return Err(
+            "A checkpoint scene is still being set up — give it a moment, then try the matrix again."
+                .to_string(),
+        );
+    }
+    if guard.suite_active {
+        return Err(
+            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
+        );
+    }
+    if guard.config.vicehook_plugin_dir.is_none() {
+        return Err(
+            "A weather matrix needs the companion plugin folder configured — set it in Settings first."
+                .to_string(),
+        );
+    }
+    let scene_found = guard.scenes.iter().any(|(_, m)| m.name == scene_name);
+    if !scene_found {
+        return Err(format!(
+            "Scene \"{scene_name}\" not found — record it first."
+        ));
+    }
+    let has_state = guard
+        .scenes
+        .iter()
+        .find(|(_, m)| m.name == scene_name)
+        .is_some_and(|(_, m)| m.scene_state.is_some());
+    if !has_state {
+        return Err(format!(
+            "Scene \"{scene_name}\" has no captured scene state — re-record it with a starting checkpoint so each pass can set its weather."
+        ));
+    }
+    let Some(runner) = guard.config.active_runner() else {
+        return Err("Pick a runner in App settings before sweeping a setting.".to_string());
+    };
+    let settings = crate::settings_ini::ini_settings(runner);
+    let Some(setting) = settings.iter().find(|s| s.key == setting_key) else {
+        return Err(format!(
+            "\"{setting_key}\" isn't a setting this layer ships."
+        ));
+    };
+    if !matches!(
+        setting.when,
+        crate::settings_ini::When::Now | crate::settings_ini::When::Reset
+    ) {
+        return Err(format!(
+            "\"{setting_key}\" needs a relaunch to take effect — pick a setting that applies live."
+        ));
+    }
+    if values.is_empty() {
+        return Err(
+            "A weather × settings matrix needs at least one value to sweep across.".to_string(),
+        );
+    }
+    for value in &values {
+        if !setting.choices.iter().any(|c| &c.text == value) {
+            return Err(format!("\"{value}\" isn't one of {setting_key}'s choices."));
+        }
+    }
+    let entries = crate::run_matrix::generate_weather_settings_matrix(
+        &scene_name,
+        &weathers,
+        &values,
+        repetitions,
+    );
+    if entries.is_empty() {
+        return Err(
+            "A weather × settings matrix needs at least one weather condition, one value, and one repetition."
+                .to_string(),
+        );
+    }
+    guard.queue_weather_settings_matrix(entries, setting_key);
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn queue_weather_settings_matrix(
+    app: State<'_, SharedApp>,
+    scene_name: String,
+    setting_key: String,
+    values: Vec<String>,
+    weathers: Vec<String>,
+    repetitions: usize,
+) -> Result<AppState, String> {
+    queue_weather_settings_matrix_inner(
+        &app,
+        scene_name,
+        setting_key,
+        values,
+        weathers,
+        repetitions,
+    )
+}
+
 pub(crate) fn cancel_suite_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
         a.cancel_suite();

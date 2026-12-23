@@ -241,6 +241,7 @@ export interface CamWaypointRow {
   x: number;
   y: number;
   z: number;
+  yaw: number;
   leg_ms: number | null;
   label: string | null;
 }
@@ -441,6 +442,7 @@ export interface PendingSummary {
   cam_waypoint_count: number;
   last_cam_waypoint_leg_ms: number | null;
   cam_waypoints: CamWaypointRow[];
+  waypoints: RouteWaypointRow[];
 }
 
 export interface PluginRowStatus {
@@ -520,6 +522,13 @@ export interface RepeatabilityReport {
   avg_fps_cv_median: number | null;
 }
 
+export interface RouteWaypointRow {
+  x: number;
+  y: number;
+  z: number;
+  heading_deg: number;
+}
+
 export interface RunDetail {
   record: RunRecord;
   samples: Snapshot[];
@@ -550,6 +559,7 @@ export interface RunRecord {
   launch_summary: string | null;
   ab_test_id: string | null;
   arm_id: string | null;
+  matrix_weather: string | null;
   contaminated: boolean;
   background_stats: BackgroundStats | null;
   stats: Stats;
@@ -611,6 +621,7 @@ export interface SceneRow {
   layer: Runner | null;
   reference: boolean;
   waypoint_count: number;
+  waypoints: RouteWaypointRow[];
   cam_waypoint_count: number;
   vehicle_needs_kerosene: boolean;
 }
@@ -779,6 +790,7 @@ export const api = {
   queueMatrixSuite: (sceneName: string, weathers: string[], repetitions: number) => invoke<AppState>('queue_matrix_suite', { sceneName, weathers, repetitions }),
   queueCustomSuite: (sceneNames: string[], repetitions: number[]) => invoke<AppState>('queue_custom_suite', { sceneNames, repetitions }),
   queueSettingsSweep: (sceneName: string, settingKey: string, values: string[]) => invoke<AppState>('queue_settings_sweep', { sceneName, settingKey, values }),
+  queueWeatherSettingsMatrix: (sceneName: string, settingKey: string, values: string[], weathers: string[], repetitions: number) => invoke<AppState>('queue_weather_settings_matrix', { sceneName, settingKey, values, weathers, repetitions }),
   cancelSuite: () => invoke<AppState>('cancel_suite'),
   cancelRelaunch: () => invoke<AppState>('cancel_relaunch'),
   setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),

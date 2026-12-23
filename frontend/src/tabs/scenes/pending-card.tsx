@@ -28,7 +28,8 @@ import {
   vehicleKeyHex,
   wantedLevelStars,
 } from './helpers';
-import { CameraPathDiagram } from './camera-path-diagram';
+import { WaypointPathDiagram } from './waypoint-path-diagram';
+import type { WaypointPoint } from './waypoint-path-diagram';
 import { CatalogBrowseIcon } from './icons';
 
 /** The four text drafts the bundled Save carries in one call. */
@@ -265,9 +266,22 @@ export function PendingCard(props: {
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const camWaypoints = pending.cam_waypoints;
   const prevCount = useRef(camWaypoints.length);
+  // Which stop the path diagram highlights: whichever one the user is
+  // actually pointing at or editing, not always the last stop (the diagram
+  // used to hardcode `camWaypoints.length - 1`, which kept highlighting the
+  // final stop even while touching an earlier one). Hover wins over focus —
+  // it lets a pointing user preview any stop while another stop's duration
+  // or label field still has keyboard focus — and both fall back to `null`
+  // so the diagram shows the whole path with no highlight once you move
+  // away, rather than defaulting back to "last stop".
+  const [hoveredWaypointIndex, setHoveredWaypointIndex] = useState<number | null>(null);
+  const [focusedWaypointIndex, setFocusedWaypointIndex] = useState<number | null>(null);
+  const highlightedWaypointIndex = hoveredWaypointIndex ?? focusedWaypointIndex;
   useEffect(() => {
     if (prevCount.current !== camWaypoints.length) {
       setSelected(new Set());
+      setHoveredWaypointIndex(null);
+      setFocusedWaypointIndex(null);
       prevCount.current = camWaypoints.length;
     }
   }, [camWaypoints.length]);
@@ -347,6 +361,20 @@ export function PendingCard(props: {
           {pending.category !== '' ? ` · ${pending.category}` : ''}
         </span>
       </div>
+
+      {!props.isFreecam && pending.waypoint_count > 0 && (
+        <div className="mt-10">
+          <WaypointPathDiagram
+            points={pending.waypoints.map(
+              (wp): WaypointPoint => ({ x: wp.x, y: wp.y, z: wp.z, direction: wp.heading_deg }),
+            )}
+            highlightIndex={null}
+            ariaLabel={`Top-down path of ${pending.waypoints.length} route waypoint${
+              pending.waypoints.length === 1 ? '' : 's'
+            }`}
+          />
+        </div>
+      )}
 
       <div className="row mt-12">
         <label className="field">
@@ -495,6 +523,18 @@ export function PendingCard(props: {
                 onDragOver={onRowDragOver(i)}
                 onDrop={onRowDrop(i)}
                 onDragEnd={onRowDragEnd}
+                onMouseEnter={() => setHoveredWaypointIndex(i)}
+                onMouseLeave={() => setHoveredWaypointIndex(prev => (prev === i ? null : prev))}
+                onFocus={() => setFocusedWaypointIndex(i)}
+                onBlur={e => {
+                  // React bubbles focus/blur from every descendant input up
+                  // to this row div, so this fires once the row as a whole
+                  // loses focus — not on every intra-row field hop (where
+                  // `relatedTarget` is still inside `currentTarget`).
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setFocusedWaypointIndex(prev => (prev === i ? null : prev));
+                  }
+                }}
                 style={{
                   gap: 8,
                   justifyContent: 'space-between',
@@ -578,7 +618,11 @@ export function PendingCard(props: {
             ))}
           </div>
           <div className="mt-10">
-            <CameraPathDiagram waypoints={camWaypoints} highlightIndex={camWaypoints.length - 1} />
+            <WaypointPathDiagram
+              points={camWaypoints.map((wp): WaypointPoint => ({ x: wp.x, y: wp.y, z: wp.z, direction: wp.yaw }))}
+              highlightIndex={highlightedWaypointIndex}
+              ariaLabel={`Top-down path of ${camWaypoints.length} camera stop${camWaypoints.length === 1 ? '' : 's'}`}
+            />
           </div>
         </div>
       )}

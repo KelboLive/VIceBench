@@ -1,6 +1,7 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import type { SparkMode } from '../state';
+import { PAD, minMax, toPoints, linePath, areaPath, barPath } from '../lib/sparkline-geometry';
 
 /**
  * SVG sparkline for frame times / fps — the React port of the mockup's
@@ -17,68 +18,9 @@ import type { SparkMode } from '../state';
  *
  * Geometry mirrors the mockup: 3px padding, min/max normalization, 132×40
  * default box. Empty/short data renders an empty (or degenerate-but-valid)
- * SVG instead of throwing.
+ * SVG instead of throwing. Geometry helpers live in `lib/sparkline-geometry`,
+ * shared with `ReportFrameChart`'s exported-report rendering.
  */
-
-/** Inner padding used by every mode (mockup: `pad = 3`). */
-const PAD = 3;
-
-interface Point {
-  x: number;
-  y: number;
-}
-
-/** Min/max of `data` via a loop — never `Math.min(...data)`/`Math.max(...data)`:
- * spreading a large array as call arguments can blow the engine's
- * argument-count limit / stack (same hazard `FrameGraph` avoids). */
-function minMax(data: number[]): [number, number] {
-  let lo = data[0];
-  let hi = data[0];
-  for (let i = 1; i < data.length; i++) {
-    const v = data[i];
-    if (v < lo) lo = v;
-    if (v > hi) hi = v;
-  }
-  return [lo, hi];
-}
-
-/** Min/max-normalize `data` into padded box coordinates (mockup `pt()`). */
-function toPoints(data: number[], width: number, height: number): Point[] {
-  const [lo, hi] = minMax(data);
-  const sx = (width - 2 * PAD) / Math.max(1, data.length - 1);
-  const sy = (height - 2 * PAD) / (hi - lo || 1);
-  return data.map((v, i) => ({
-    x: PAD + i * sx,
-    y: height - PAD - (v - lo) * sy,
-  }));
-}
-
-/** Mockup `linePath()`: M/L polyline through the points. */
-function linePath(pts: Point[]): string {
-  return pts
-    .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join(' ');
-}
-
-/** Mockup `areaPath()`: the line closed down to the baseline. */
-function areaPath(pts: Point[], width: number, height: number): string {
-  return `${linePath(pts)} L${(width - PAD).toFixed(1)},${height - PAD} L${PAD},${height - PAD} Z`;
-}
-
-/** Mockup `barPath()`: rounded-top, square-bottom bar. */
-function barPath(x: number, y: number, bw: number, bh: number): string {
-  const r = Math.min(bw / 2, 3, bh);
-  const f = (n: number) => n.toFixed(1);
-  return [
-    `M${f(x)},${f(y + bh)}`,
-    `L${f(x)},${f(y + r)}`,
-    `Q${f(x)},${f(y)} ${f(x + r)},${f(y)}`,
-    `L${f(x + bw - r)},${f(y)}`,
-    `Q${f(x + bw)},${f(y)} ${f(x + bw)},${f(y + r)}`,
-    `L${f(x + bw)},${f(y + bh)}`,
-    'Z',
-  ].join(' ');
-}
 
 // Memoized: the dashboard re-renders on every live batch, but a tile's
 // sparkline only redraws when its own props change.
