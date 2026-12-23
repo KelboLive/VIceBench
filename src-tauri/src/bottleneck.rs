@@ -204,7 +204,11 @@ mod tests {
 
     #[test]
     fn windowed_majorities_keeps_a_short_trailing_window() {
-        let classes = [TickClass::GpuBound, TickClass::GpuBound, TickClass::CpuBound];
+        let classes = [
+            TickClass::GpuBound,
+            TickClass::GpuBound,
+            TickClass::CpuBound,
+        ];
         // Window size 2: first window [GpuBound, GpuBound] -> GpuBound;
         // trailing short window [CpuBound] -> CpuBound.
         assert_eq!(

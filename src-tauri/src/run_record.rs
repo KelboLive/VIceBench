@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     background_load::BackgroundStats,
-    bottleneck::{TickClass, classify_samples, windowed_majorities, WINDOW_TICKS},
+    bottleneck::{TickClass, WINDOW_TICKS, classify_samples, windowed_majorities},
     build_identity::BuildIdentity,
     gpu_telemetry::GpuTelemetry,
     hardware::HardwareInfo,
@@ -267,9 +267,8 @@ impl BottleneckSummary {
             return Self::default();
         }
         let n = known.len() as f64;
-        let share = |class: TickClass| {
-            100.0 * known.iter().filter(|&&c| c == class).count() as f64 / n
-        };
+        let share =
+            |class: TickClass| 100.0 * known.iter().filter(|&&c| c == class).count() as f64 / n;
         Self {
             gpu_bound_percent: Some(share(TickClass::GpuBound)),
             cpu_bound_percent: Some(share(TickClass::CpuBound)),
@@ -2078,7 +2077,11 @@ mod tests {
     /// A [`Snapshot`] with only the two fields [`crate::bottleneck::classify_tick`]
     /// reads set to known values, so `BottleneckSummary::compute`'s windowed
     /// classification is easy to check by hand.
-    fn bottleneck_snapshot(t_ms: u64, cpu_process_percent: f32, gpu_util_percent: Option<f32>) -> Snapshot {
+    fn bottleneck_snapshot(
+        t_ms: u64,
+        cpu_process_percent: f32,
+        gpu_util_percent: Option<f32>,
+    ) -> Snapshot {
         Snapshot {
             t_ms,
             fps: 60.0,
@@ -2103,7 +2106,10 @@ mod tests {
         let samples: Vec<Snapshot> = (0..40)
             .map(|i| bottleneck_snapshot(i * 50, 90.0, None))
             .collect();
-        assert_eq!(Stats::compute(&samples, &[]).bottleneck, BottleneckSummary::default());
+        assert_eq!(
+            Stats::compute(&samples, &[]).bottleneck,
+            BottleneckSummary::default()
+        );
     }
 
     /// A run entirely GPU-bound (every tick >= 95% GPU util) reports 100%
@@ -2161,6 +2167,9 @@ mod tests {
     /// An empty sample set has no bottleneck verdict either.
     #[test]
     fn bottleneck_summary_of_an_empty_run_is_none() {
-        assert_eq!(Stats::compute(&[], &[]).bottleneck, BottleneckSummary::default());
+        assert_eq!(
+            Stats::compute(&[], &[]).bottleneck,
+            BottleneckSummary::default()
+        );
     }
 }
