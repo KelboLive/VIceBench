@@ -303,6 +303,11 @@ fn creator_run_carries_the_full_relaunch_lifecycle() {
     app.config.runner = Some(LayerId::VODKA);
     app.config.set_root(LayerId::VODKA, root.clone());
     app.config.settings_ini_override = Some(ini.clone());
+    // The game is closed at Start, so the relaunch arms a cold launch and
+    // holds the run behind the cold-launch settle window; zero it so this
+    // test keeps exercising the relaunch lifecycle itself (the window has
+    // its own tests — see `a_zero_cold_launch_settle_starts_right_away`).
+    app.config.cold_launch_settle_s = 0.0;
     let scene = creator_scene(LayerId::VODKA, &[("hdr", "on"), ("frame_rate", "60")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
@@ -376,6 +381,11 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     let mut app = epoch_app();
     app.config.runner = Some(LayerId::LARP_MORE_BETTER);
     app.config.set_root(LayerId::LARP_MORE_BETTER, root.clone());
+    // The game is closed at Start, so the relaunch arms a cold launch and
+    // holds the run behind the cold-launch settle window; zero it so this
+    // test keeps exercising the data-root copy itself (the window has its
+    // own tests — see `a_zero_cold_launch_settle_starts_right_away`).
+    app.config.cold_launch_settle_s = 0.0;
     let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("hdr", "on")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
@@ -697,8 +707,10 @@ fn start_benchmark_cold_launches_the_active_layer_when_nothing_is_attached() {
     assert!(pending.cold_launch_settle_until.is_some());
 
     // Once the settle window has elapsed, the next tick starts the run.
-    app.pending_creator_run.as_mut().unwrap().cold_launch_settle_until =
-        Some(Instant::now() - Duration::from_millis(1));
+    app.pending_creator_run
+        .as_mut()
+        .unwrap()
+        .cold_launch_settle_until = Some(Instant::now() - Duration::from_millis(1));
     app.poll_creator_relaunch();
     let run = app.active_run.as_ref().unwrap();
     assert_eq!(run.runner, Some(LayerId::VODKA));
@@ -740,6 +752,13 @@ fn a_zero_cold_launch_settle_starts_right_away() {
 /// `start_benchmark` must not attempt a layer it can't resolve.
 #[test]
 fn start_benchmark_still_warns_when_no_layer_can_be_resolved() {
+    // Hermetic: "no runner" is machine-dependent — `active_runner()` falls
+    // back to autodetecting an installed layer (see commands/tests.rs), so a
+    // machine with a real layer under %LOCALAPPDATA% would resolve one and
+    // never reach the warning. Point LOCALAPPDATA at an empty temp folder so
+    // nothing is autodetectable here either.
+    let dir = tempfile::tempdir().unwrap();
+    crate::runner::set_localappdata_for_test(&dir.path().join("empty-localappdata"));
     let mut app = epoch_app();
     assert_eq!(app.config.active_runner(), None);
     let scene = crate::input_macro::Macro {
