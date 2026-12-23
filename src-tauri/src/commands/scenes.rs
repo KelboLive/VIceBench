@@ -1044,8 +1044,11 @@ pub(crate) fn adjust_last_cam_waypoint_leg_inner(
             return;
         }
         let current = last_leg_ms(&pending.cam_waypoints).unwrap_or(DEFAULT_CAM_WAYPOINT_LEG_MS);
-        let new_leg =
-            (current as i64 + delta_ms).clamp(MIN_LEG_MS as i64, MAX_LEG_MS as i64) as u64;
+        // saturating_add so an extreme delta (e.g. i64::MAX from a runaway
+        // hotkey) clamps to the bound instead of overflowing and panicking.
+        let new_leg = (current as i64)
+            .saturating_add(delta_ms)
+            .clamp(MIN_LEG_MS as i64, MAX_LEG_MS as i64) as u64;
         let pending = a.pending_macro.as_mut().expect("checked above");
         pending.cam_waypoints[last].leg_ms_override = Some(new_leg);
         renumber_cam_waypoints(&mut pending.cam_waypoints);

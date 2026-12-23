@@ -1374,6 +1374,102 @@ mod tests {
         assert!(empty.summary.contains("No runs"));
     }
 
+    /// A session with no arms at all (a malformed/corrupted session, or one
+    /// caught between creation and its first arm being added) must not panic
+    /// — the per-arm aggregation and delta loops both run over an empty
+    /// `Vec`, so the verdict just comes back with no arms and no deltas.
+    #[test]
+    fn verdict_with_zero_arms_is_empty_not_a_panic() {
+        let mut test = session(AbAxis::Build);
+        test.arms = vec![];
+        test.control_arm_id = "a".to_string();
+        let verdict = compute_verdict(&test, &[]);
+        assert!(verdict.arms.is_empty());
+        assert!(verdict.deltas.is_empty());
+        assert!(verdict.summary.contains("No runs"));
+    }
+
+    /// A single-arm session (just the control, no comparison arm added yet)
+    /// must report that one arm as the control and produce no deltas beyond
+    /// it — not panic looking for a second arm.
+    #[test]
+    fn verdict_with_one_arm_reports_only_the_control() {
+        let mut test = session(AbAxis::Build);
+        test.arms = vec![AbArm {
+            arm_id: "a".to_string(),
+            label: "Build A".to_string(),
+        }];
+        let runs = vec![
+            tagged_run(&test, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test, "a", 62.0, 60.0, 64.0),
+        ];
+        let verdict = compute_verdict(&test, &runs);
+        assert_eq!(verdict.arms.len(), 1);
+        assert_eq!(verdict.deltas.len(), 1);
+        assert_eq!(verdict.deltas[0].call, super::VerdictCall::Control);
+    }
+
+    /// Two arms sharing the SAME human-readable label (a user typo, or two
+    /// variants both left at the default name) must stay distinct by
+    /// `arm_id` — the verdict must not merge or drop either arm's runs just
+    /// because their labels collide.
+    #[test]
+    fn verdict_keeps_arms_with_duplicate_labels_distinct() {
+        let mut test = session(AbAxis::Build);
+        test.arms = vec![
+            AbArm {
+                arm_id: "a".to_string(),
+                label: "Variant".to_string(),
+            },
+            AbArm {
+                arm_id: "b".to_string(),
+                label: "Variant".to_string(),
+            },
+        ];
+        let runs = vec![
+            tagged_run(&test, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test, "a", 62.0, 60.0, 64.0),
+            tagged_run(&test, "a", 61.0, 59.0, 63.0),
+            tagged_run(&test, "b", 90.0, 88.0, 92.0),
+            tagged_run(&test, "b", 92.0, 90.0, 94.0),
+            tagged_run(&test, "b", 91.0, 89.0, 93.0),
+        ];
+        let verdict = compute_verdict(&test, &runs);
+        assert_eq!(verdict.arms.len(), 2);
+        let arm_a = verdict.arms.iter().find(|a| a.arm_id == "a").unwrap();
+        let arm_b = verdict.arms.iter().find(|a| a.arm_id == "b").unwrap();
+        assert_eq!(arm_a.label, "Variant");
+        assert_eq!(arm_b.label, "Variant");
+        // Each arm's own runs, not merged together.
+        assert_eq!(arm_a.run_count, 3);
+        assert_eq!(arm_b.run_count, 3);
+        assert!(near_scipy(arm_a.avg_fps_median, 61.0));
+        assert!(near_scipy(arm_b.avg_fps_median, 91.0));
+        let delta_b = verdict.deltas.iter().find(|d| d.arm_id == "b").unwrap();
+        assert_eq!(delta_b.call, super::VerdictCall::LikelyReal);
+    }
+
+    /// `control_arm_id` naming an id that isn't in `arms` at all (a stray
+    /// value from a corrupted session file, or an arm that was removed) must
+    /// not panic — no arm is ever marked `is_control`, so every arm's delta
+    /// falls through to the "no control arm" branch.
+    #[test]
+    fn verdict_with_a_control_arm_id_matching_no_arm_reports_no_control() {
+        let mut test = session(AbAxis::Build);
+        test.control_arm_id = "does-not-exist".to_string();
+        let runs = vec![
+            tagged_run(&test, "a", 60.0, 58.0, 62.0),
+            tagged_run(&test, "b", 70.0, 68.0, 72.0),
+        ];
+        let verdict = compute_verdict(&test, &runs);
+        assert!(verdict.arms.iter().all(|a| !a.is_control));
+        for delta in &verdict.deltas {
+            assert!(!delta.is_control);
+            assert_eq!(delta.call, super::VerdictCall::InsufficientData);
+            assert!(delta.summary.contains("No control arm"));
+        }
+    }
+
     #[test]
     fn fairness_flags_scene_mismatch_and_excludes_the_run() {
         let test = session(AbAxis::Build);

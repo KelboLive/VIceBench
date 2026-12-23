@@ -3333,6 +3333,25 @@ fn queue_matrix_suite_queues_the_scene_across_conditions() {
     );
 }
 
+/// There's no upper bound on `repetitions` at this command or in
+/// `generate_matrix` — flagged, not fixed (capping it is a product/UX call,
+/// not a bug fix). This pins the actual current behavior at a large-but-safe
+/// scale: it must still queue correctly (the right total, the right first
+/// pass) and not panic or overflow `suite_total`, rather than silently
+/// miscounting or blowing up.
+#[test]
+fn queue_matrix_suite_accepts_a_large_repetition_count_without_overflowing() {
+    let app = hermetic_app();
+    add_scene_with_state(&app, "Matrix Scene");
+    set_plugin_dir(&app);
+    let weathers = vec!["am_clear".to_string()];
+    queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), weathers, 20_000).unwrap();
+    let guard = app.lock().unwrap();
+    assert_eq!(guard.suite_total, 20_000);
+    // The first pass popped, leaving the rest queued.
+    assert_eq!(guard.suite_queue.len(), 19_999);
+}
+
 // ── Run queue (queue-builder UI) ─────────────────────────────────────────
 
 /// Adds a scene carrying a starting checkpoint (but no captured scene state)
@@ -3485,6 +3504,18 @@ fn queue_custom_suite_queues_scenes_in_order_with_repetitions() {
         guard.checkpoint_confirm_pending,
         "the first entry arms the checkpoint gate"
     );
+}
+
+/// Same flagged-not-fixed observation as `queue_matrix_suite`: no upper bound
+/// on a queued scene's repetition count. Pinned at a large-but-safe scale.
+#[test]
+fn queue_custom_suite_accepts_a_large_repetition_count_without_overflowing() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Queue Scene");
+    queue_custom_suite_inner(&app, vec!["Queue Scene".to_string()], vec![20_000]).unwrap();
+    let guard = app.lock().unwrap();
+    assert_eq!(guard.suite_total, 20_000);
+    assert_eq!(guard.suite_queue.len(), 19_999);
 }
 
 // ── Settings sweep ────────────────────────────────────────────────────────
@@ -4762,4 +4793,387 @@ fn spawn_vehicle_by_name_reports_a_position_read_failure_without_spawning() {
         msg.text
     );
     assert!(!kerosene_dir.path().join("vicebench-command.json").exists());
+}
+
+// ── Adversarial / boundary-condition coverage ────────────────────────────
+//
+// The tests below target boundary and degenerate inputs across the command
+// surface (empty/garbage catalog queries, large waypoint batches, duplicate
+// and Unicode labels, zero-length legs, and the give/spawn-now-must-never-
+// touch-SceneState guardrail) rather than new feature behavior. See the PR
+// description for the full rationale per group.
+
+// ── Catalog resolution: empty / unknown / case / whitespace / garbage ────
+
+#[test]
+fn resolve_vehicle_name_rejects_the_empty_string() {
+    let err = resolve_vehicle_name(String::new()).unwrap_err();
+    assert!(err.contains("no vehicle named"), "unexpected error: {err}");
+}
+
+#[test]
+fn resolve_vehicle_name_rejects_a_whitespace_only_string() {
+    let err = resolve_vehicle_name("   ".to_string()).unwrap_err();
+    assert!(err.contains("no vehicle named"), "unexpected error: {err}");
+}
+
+#[test]
+fn resolve_vehicle_name_rejects_an_unknown_name() {
+    let err = resolve_vehicle_name("totally-not-a-vehicle".to_string()).unwrap_err();
+    assert!(err.contains("no vehicle named"), "unexpected error: {err}");
+}
+
+#[test]
+fn resolve_vehicle_name_is_case_and_whitespace_insensitive_through_the_command() {
+    // "tempesta" is a verified, override-keyed row (used elsewhere in this
+    // file's spawn_vehicle_by_name tests) — same key regardless of case/pad.
+    let plain = resolve_vehicle_name("tempesta".to_string()).unwrap();
+    let padded_mixed = resolve_vehicle_name("  TeMpEsTa  ".to_string()).unwrap();
+    assert_eq!(plain, padded_mixed);
+}
+
+#[test]
+fn resolve_vehicle_name_rejects_an_extremely_long_garbage_string_without_panicking() {
+    let garbage = "z".repeat(200_000);
+    let err = resolve_vehicle_name(garbage).unwrap_err();
+    assert!(err.contains("no vehicle named"));
+}
+
+#[test]
+fn resolve_weapon_name_rejects_the_empty_string() {
+    let err = resolve_weapon_name(String::new()).unwrap_err();
+    assert!(err.contains("no weapon named"), "unexpected error: {err}");
+}
+
+#[test]
+fn resolve_weapon_name_rejects_an_unknown_name() {
+    let err = resolve_weapon_name("not-a-weapon".to_string()).unwrap_err();
+    assert!(err.contains("no weapon named"), "unexpected error: {err}");
+}
+
+#[test]
+fn resolve_weapon_name_is_case_and_whitespace_insensitive_through_the_command() {
+    let plain = resolve_weapon_name("Duke 1922".to_string()).unwrap();
+    let padded_mixed = resolve_weapon_name("  duke 1922  ".to_string()).unwrap();
+    assert_eq!(plain, padded_mixed);
+}
+
+#[test]
+fn resolve_weapon_name_rejects_an_extremely_long_unicode_garbage_string_without_panicking() {
+    // Multi-byte chars repeated well past any reasonable name length — must
+    // not panic on a char-boundary slice or similar while formatting the
+    // "no weapon named {name:?}" error.
+    let garbage = "🔫".repeat(50_000);
+    let err = resolve_weapon_name(garbage).unwrap_err();
+    assert!(err.contains("no weapon named"));
+}
+
+// ── Large waypoint counts: batch remove / reorder at scale ───────────────
+
+#[test]
+fn remove_cam_waypoints_handles_a_large_batch_with_duplicate_and_out_of_order_indices() {
+    let app = hermetic_app();
+    let n = 250usize;
+    let xs: Vec<f32> = (0..n).map(|i| i as f32).collect();
+    pending_with_waypoints(&app, &xs);
+
+    // Deliberately out of order and with duplicates, mixing first/middle/last
+    // positions — the exact shape `remove_cam_waypoints_inner`'s own doc
+    // comment says highest-index-first removal makes safe.
+    let indices = vec![249, 0, 100, 100, 5, 0, 200, 249, 1, 248];
+    let state = remove_cam_waypoints_inner(&app, indices.clone()).unwrap();
+
+    let mut unique_sorted = indices.clone();
+    unique_sorted.sort_unstable();
+    unique_sorted.dedup();
+    let expected_remaining = n - unique_sorted.len();
+    assert_eq!(
+        state.pending.unwrap().cam_waypoint_count,
+        expected_remaining
+    );
+
+    let guard = app.lock().unwrap();
+    let wps = &guard.pending_macro.as_ref().unwrap().cam_waypoints;
+    let remaining_xs: Vec<f32> = wps.iter().map(|w| w.x).collect();
+    let expected_xs: Vec<f32> = xs
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !unique_sorted.contains(i))
+        .map(|(_, &x)| x)
+        .collect();
+    assert_eq!(
+        remaining_xs, expected_xs,
+        "every originally-selected index (deduped) must be gone, and nothing else"
+    );
+
+    // Renumbering ran over the whole surviving list: t_ms starts at 0 and is
+    // strictly increasing, with no gap or overlap introduced by the batch
+    // removal (would show up as an O(n^2) index-shift bug).
+    let t_ms: Vec<u64> = wps.iter().map(|w| w.t_ms).collect();
+    assert_eq!(t_ms[0], 0);
+    assert!(t_ms.windows(2).all(|w| w[1] > w[0]));
+}
+
+#[test]
+fn remove_cam_waypoints_with_every_index_out_of_range_is_a_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+    let state = remove_cam_waypoints_inner(&app, vec![50, 51, 52]).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 3);
+}
+
+#[test]
+fn remove_cam_waypoints_with_an_empty_index_list_is_a_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+    let state = remove_cam_waypoints_inner(&app, vec![]).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 3);
+}
+
+#[test]
+fn reorder_cam_waypoints_handles_a_large_waypoint_count() {
+    let app = hermetic_app();
+    let n = 220usize;
+    let xs: Vec<f32> = (0..n).map(|i| i as f32).collect();
+    pending_with_waypoints(&app, &xs);
+
+    // Full reversal: the stop that was at position `n - 1 - i` moves to `i`.
+    let new_order: Vec<usize> = (0..n).rev().collect();
+    let state = reorder_cam_waypoints_inner(&app, new_order).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, n);
+
+    let guard = app.lock().unwrap();
+    let wps = &guard.pending_macro.as_ref().unwrap().cam_waypoints;
+    let order: Vec<f32> = wps.iter().map(|w| w.x).collect();
+    let expected: Vec<f32> = (0..n).rev().map(|i| i as f32).collect();
+    assert_eq!(order, expected);
+
+    let t_ms: Vec<u64> = wps.iter().map(|w| w.t_ms).collect();
+    assert_eq!(t_ms[0], 0);
+    assert!(t_ms.windows(2).all(|w| w[1] > w[0]));
+}
+
+#[test]
+fn reorder_cam_waypoints_refuses_a_permutation_with_a_duplicate_index() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+    let state = reorder_cam_waypoints_inner(&app, vec![0, 0, 2]).unwrap();
+    let msg = state.message.expect("a malformed reorder must warn");
+    assert!(msg.text.contains("didn't match the list"));
+    // Refused, so the original order must be untouched.
+    let guard = app.lock().unwrap();
+    let order: Vec<f32> = guard
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .cam_waypoints
+        .iter()
+        .map(|w| w.x)
+        .collect();
+    assert_eq!(order, vec![1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn reorder_cam_waypoints_refuses_a_permutation_that_is_the_wrong_length() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+    let state = reorder_cam_waypoints_inner(&app, vec![0, 1]).unwrap();
+    let msg = state.message.expect("a short permutation must warn");
+    assert!(msg.text.contains("didn't match the list"));
+}
+
+#[test]
+fn reorder_cam_waypoints_refuses_an_out_of_range_entry() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0, 3.0]);
+    let state = reorder_cam_waypoints_inner(&app, vec![0, 1, 9]).unwrap();
+    let msg = state.message.expect("an out-of-range entry must warn");
+    assert!(msg.text.contains("didn't match the list"));
+}
+
+// ── Labels: empty / duplicate / Unicode ──────────────────────────────────
+
+#[test]
+fn set_cam_waypoint_label_blank_clears_it_back_to_none() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+    set_cam_waypoint_label_inner(&app, 0, "Rooftop".to_string()).unwrap();
+    set_cam_waypoint_label_inner(&app, 0, "   ".to_string()).unwrap();
+    let guard = app.lock().unwrap();
+    assert_eq!(
+        guard.pending_macro.as_ref().unwrap().cam_waypoints[0].label,
+        None
+    );
+}
+
+#[test]
+fn set_cam_waypoint_label_allows_a_label_identical_to_another_stops() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+    set_cam_waypoint_label_inner(&app, 0, "Start".to_string()).unwrap();
+    let state = set_cam_waypoint_label_inner(&app, 1, "Start".to_string()).unwrap();
+    let rows = state.pending.unwrap().cam_waypoints;
+    assert_eq!(rows[0].label.as_deref(), Some("Start"));
+    assert_eq!(rows[1].label.as_deref(), Some("Start"));
+}
+
+#[test]
+fn set_cam_waypoint_label_accepts_unicode_and_emoji_without_panicking() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+    let label = "🚀 展望台 café — über-cool spot";
+    let state = set_cam_waypoint_label_inner(&app, 0, label.to_string()).unwrap();
+    let rows = state.pending.unwrap().cam_waypoints;
+    assert_eq!(rows[0].label.as_deref(), Some(label));
+}
+
+#[test]
+fn set_cam_waypoint_label_out_of_range_is_a_no_op() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+    let state = set_cam_waypoint_label_inner(&app, 5, "whatever".to_string()).unwrap();
+    assert_eq!(state.pending.unwrap().cam_waypoint_count, 2);
+}
+
+#[test]
+fn set_cam_waypoint_label_with_no_pending_scene_warns() {
+    let app = hermetic_app();
+    let state = set_cam_waypoint_label_inner(&app, 0, "x".to_string()).unwrap();
+    let msg = state
+        .message
+        .expect("labeling with nothing being authored should say so");
+    assert!(msg.text.contains("No freecam flythrough is being authored"));
+}
+
+// ── Zero-length legs ──────────────────────────────────────────────────────
+
+#[test]
+fn set_cam_waypoint_leg_zero_clamps_to_the_floor_instead_of_a_zero_length_leg() {
+    // `leg_ms` is unsigned, so "negative" isn't representable at this
+    // boundary — 0 is the actual adversarial floor here, and it must clamp
+    // to MIN_LEG_MS rather than produce a zero-length leg that could divide
+    // by zero in any downstream timing/playback math.
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+    let state = set_cam_waypoint_leg_inner(&app, 1, 0).unwrap();
+    assert_eq!(
+        state.pending.unwrap().last_cam_waypoint_leg_ms,
+        Some(MIN_LEG_MS)
+    );
+    let guard = app.lock().unwrap();
+    assert_eq!(
+        guard.pending_macro.as_ref().unwrap().cam_waypoints[1].t_ms,
+        MIN_LEG_MS
+    );
+}
+
+#[test]
+fn adjust_last_cam_waypoint_leg_with_an_extreme_negative_delta_clamps_not_panics() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+    // i64::MIN never overflows here (the current leg is a small positive
+    // u64 cast to i64, and adding a very negative number only brings it
+    // closer to zero) — this pins that the clamp, not the addition, is what
+    // keeps this panic-free.
+    let state = adjust_last_cam_waypoint_leg_inner(&app, i64::MIN).unwrap();
+    assert_eq!(
+        state.pending.unwrap().last_cam_waypoint_leg_ms,
+        Some(MIN_LEG_MS)
+    );
+}
+
+#[test]
+fn adjust_last_cam_waypoint_leg_with_an_extreme_positive_delta_clamps_not_panics() {
+    let app = hermetic_app();
+    pending_with_waypoints(&app, &[1.0, 2.0]);
+    let state = adjust_last_cam_waypoint_leg_inner(&app, i64::MAX).unwrap();
+    assert_eq!(
+        state.pending.unwrap().last_cam_waypoint_leg_ms,
+        Some(MAX_LEG_MS)
+    );
+}
+
+// ── Give/spawn-now must never mutate SceneState ──────────────────────────
+
+/// The hard guardrail from the catalog-picker PR: `give_weapon_by_name`/
+/// `spawn_vehicle_by_name` arm/spawn in-game immediately but must NEVER touch
+/// the pending scene's `SceneState` — only the capture-flow commands do. This
+/// interleaves a `capture_scene_state` call, a `give_weapon_by_name` call,
+/// and a second `capture_scene_state` call, and confirms the give in the
+/// middle left the captured scene_state completely alone (same fields, same
+/// values) even though it ran against the same pending scene and the same
+/// ViceHook plugin directory.
+#[test]
+fn give_weapon_by_name_between_two_captures_never_mutates_scene_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro {
+        name: "Beach Patrol".to_string(),
+        ..Default::default()
+    });
+
+    // First capture: position + weapon + wanted level land on scene_state.
+    let capture_plugin = crate::vicehook_plugin::fake_plugin(
+        dir.path().to_path_buf(),
+        3,
+        r#"{"ok":true,"x":1.0,"y":2.0,"z":3.0,"heading":90.0,"weapon_hash":111,"wanted_level":2}"#,
+    );
+    capture_scene_state_inner(&app).unwrap();
+    capture_plugin.join().unwrap();
+
+    let state_after_first_capture = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .scene_state
+        .clone();
+    assert!(state_after_first_capture.is_some());
+
+    // "Give now" in between — arms a weapon immediately, must not touch
+    // scene_state at all (not even the captured weapon_hash field).
+    let give_plugin =
+        crate::vicehook_plugin::fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+    give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
+    give_plugin.join().unwrap();
+
+    let state_after_give = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .scene_state
+        .clone();
+    assert_eq!(
+        serde_json::to_string(&state_after_first_capture).unwrap(),
+        serde_json::to_string(&state_after_give).unwrap(),
+        "give_weapon_by_name must never mutate the pending scene's SceneState"
+    );
+
+    // Second capture, same payload: scene_state must land unchanged (not
+    // double-applied, not corrupted by the intervening give call).
+    let capture_plugin_2 = crate::vicehook_plugin::fake_plugin(
+        dir.path().to_path_buf(),
+        3,
+        r#"{"ok":true,"x":1.0,"y":2.0,"z":3.0,"heading":90.0,"weapon_hash":111,"wanted_level":2}"#,
+    );
+    capture_scene_state_inner(&app).unwrap();
+    capture_plugin_2.join().unwrap();
+
+    let state_after_second_capture = app
+        .lock()
+        .unwrap()
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .scene_state
+        .clone();
+    assert_eq!(
+        serde_json::to_string(&state_after_first_capture).unwrap(),
+        serde_json::to_string(&state_after_second_capture).unwrap(),
+        "repeated captures of the same state must be idempotent"
+    );
 }
