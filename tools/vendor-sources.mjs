@@ -12,7 +12,12 @@
 // ---------------------------------------------------------------------------
 export const SOURCES = {
   settings_registry: {
-    repo: 'skuza-oss/vodka', // VODKA
+    // VODKA's GitHub repo (skuza-oss/vodka) was shut down; the project moved to
+    // a Gitea host at git.vodka.build (org skuza). Gitea raw URLs use
+    // /raw/branch/<ref>/, so `ref` here is a branch name; for a tag/commit pass
+    // a full --url.
+    repo: 'skuza/vodka',
+    host: 'git.vodka.build',
     path: 'crates/larp-game/src/settings.rs',
     ref: 'main',
     local: 'src-tauri/src/vendor/settings_registry.rs',
