@@ -29,6 +29,9 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     moveCamWaypointUp: vi.fn(),
     moveCamWaypointDown: vi.fn(),
     setCamWaypointLeg: vi.fn(),
+    selectScene: vi.fn(),
+    exportSceneDialog: vi.fn(),
+    deleteScene: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -132,6 +135,9 @@ beforeEach(() => {
   apiMock.moveCamWaypointUp.mockReset();
   apiMock.moveCamWaypointDown.mockReset();
   apiMock.setCamWaypointLeg.mockReset();
+  apiMock.selectScene.mockReset();
+  apiMock.exportSceneDialog.mockReset();
+  apiMock.deleteScene.mockReset();
   apiMock.saveScene.mockResolvedValue(makeAppState());
   apiMock.captureSceneState.mockResolvedValue(makeAppState());
   apiMock.renameScene.mockResolvedValue(makeAppState());
@@ -144,6 +150,9 @@ beforeEach(() => {
   apiMock.moveCamWaypointUp.mockResolvedValue(makeAppState());
   apiMock.moveCamWaypointDown.mockResolvedValue(makeAppState());
   apiMock.setCamWaypointLeg.mockResolvedValue(makeAppState());
+  apiMock.selectScene.mockResolvedValue(makeAppState());
+  apiMock.exportSceneDialog.mockResolvedValue(makeAppState());
+  apiMock.deleteScene.mockResolvedValue(makeAppState());
   listenMock.mockReset();
   listenMock.mockResolvedValue(() => {});
 });
@@ -769,6 +778,66 @@ describe('Scenes freecam waypoint editor', () => {
     fireEvent.blur(input);
     await flush();
     expect(apiMock.setCamWaypointLeg).toHaveBeenCalledWith(2, 30_000);
+  });
+});
+
+describe('Scenes — virtualized scenes list', () => {
+  it(
+    'renders fewer scene rows than a long saved-scenes list, but keeps the true count in the subbar',
+    async () => {
+      const many = Array.from({ length: 200 }, (_, i) =>
+        makeScene({ name: `Scene ${i}`, content_hash: `hash-${i}` }),
+      );
+      await renderScenes({ scenes: many });
+
+      const rendered = screen.getAllByRole('button', { name: 'Select' }).length;
+      expect(rendered).toBeGreaterThan(0);
+      expect(rendered).toBeLessThan(200);
+      expect(screen.getByText('200 saved scenes')).toBeInTheDocument();
+    },
+    // Rendering/measuring 200 row-cards is slower than the usual few-scene
+    // fixtures, and slower still under a loaded test-runner — give it real
+    // headroom rather than the 5s default (mirrors History's equivalent test).
+    20_000,
+  );
+
+  it('keeps row interactions (select/export/rename/delete) working once virtualized', async () => {
+    const scenes = [
+      makeScene({ name: 'Alpha Lap', content_hash: 'hash-a' }),
+      makeScene({ name: 'Bravo Lap', content_hash: 'hash-b' }),
+    ];
+    // Echo the same scene list back on each command's resolve — the default
+    // `makeAppState()` has `scenes: []`, which would wipe the list the row
+    // interactions below are clicking through.
+    apiMock.selectScene.mockResolvedValue(makeAppState({ scenes }));
+    apiMock.exportSceneDialog.mockResolvedValue(makeAppState({ scenes }));
+    apiMock.renameScene.mockResolvedValue(makeAppState({ scenes }));
+    await renderScenes({ scenes });
+
+    // Select.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Select' })[1]);
+    await flush();
+    expect(apiMock.selectScene).toHaveBeenCalledWith(1);
+
+    // Export.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Export' })[0]);
+    await flush();
+    expect(apiMock.exportSceneDialog).toHaveBeenCalledWith('Alpha Lap');
+
+    // Rename.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Rename' })[0]);
+    const input = screen.getByRole('textbox', { name: 'Scene name' });
+    fireEvent.change(input, { target: { value: 'Alpha Lap Renamed' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await flush();
+    expect(apiMock.renameScene).toHaveBeenCalledWith('Alpha Lap', 'Alpha Lap Renamed');
+
+    // Delete (goes through the confirm dialog, same as unvirtualized).
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
+    expect(screen.getByText('Delete scene "Bravo Lap"? This cannot be undone.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('dialog').querySelector('button.danger')!);
+    await flush();
+    expect(apiMock.deleteScene).toHaveBeenCalledWith(1);
   });
 });
 

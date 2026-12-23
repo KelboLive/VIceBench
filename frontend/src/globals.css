@@ -1572,6 +1572,16 @@ input[type="checkbox"]:checked {
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
 
+/* The virtualized scenes list (`ScenesList`): a bounded, scrollable
+   viewport — `@tanstack/react-virtual` absolutely positions each row inside
+   it, mirroring `.hr-rows-viewport` in the History tab. */
+.scenes-rows-viewport {
+  max-height: 560px;
+  overflow-y: auto;
+  position: relative;
+  margin-bottom: 12px;
+}
+
 .scene-item:hover { border-color: rgba(79, 232, 211, 0.3); background: rgba(255, 255, 255, 0.05); }
 
 .scene-item.selected {
