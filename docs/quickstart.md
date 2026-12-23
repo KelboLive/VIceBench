@@ -67,6 +67,8 @@ between runs is the game build or settings.
 
 Already have a scene file someone shared? **Import Scene…** on the Scenes tab
 drops it straight into your list, ready to replay — no recording needed.
+**Export** (beside each saved scene) is the mirror — share one of your own
+scenes the same way.
 
 Leading idle time (alt-tabbing back into the game, repositioning the mouse)
 is trimmed automatically. The macro replays literal input, not physics — so
@@ -84,10 +86,17 @@ pre-roll, plays the macro, and samples CPU/VRAM/RAM/frame time several times
 a second for the whole run.
 
 Toggle **HUD** for a small always-on-top window with live
-FPS/frame-time/CPU/VRAM/hitch counts, so you don't have to alt-tab back
+FPS/frame-time/CPU/VRAM/hitch counts (plus a **Gpu** tile on NVIDIA cards:
+utilization, power, clocks, temperature), so you don't have to alt-tab back
 mid-run. Scenes that captured their starting state can skip the manual "in
 position?" gate entirely with the **auto-confirm checkpoints** toggle (App
 settings) — the run begins on its own once the captured state settles.
+
+Want several scenes to run back-to-back unattended? The **run queue**
+(a collapsed section on the Dashboard) lets you pick scenes, a repetition
+count each, and an order, then runs the whole list unattended — handy for
+an overnight sweep. Forgot a hotkey? The **keyboard shortcuts** button at
+the bottom of the nav rail lists every global hotkey currently bound.
 
 ## 5. Read and compare results
 
@@ -110,7 +119,9 @@ build, date, driver and key stats (Avg FPS, 1% low, hitch count):
 - **Share report** — export any run (or an A/B session's verdict) as a
   shareable PNG or standalone HTML report.
 - **Import run…** / **Import folder of runs…** / **Export all as CSV…** —
-  share runs with other people or pull whole batches in.
+  share runs with other people or pull whole batches in. **Export CSV** /
+  **Export JSON** on a run's own detail panel write just that run's raw
+  samples and summary instead.
 
 ## 6. Companion plugins (optional)
 
@@ -129,6 +140,11 @@ right spot — filling in the matching Paths field on the way. The same card
 installs **Kerosene** itself in one click: the pinned release is verified
 against its SHA-256 and dropped beside the layer. Launch
 the game through the layer first so the folder can be found.
+
+The same card also has a **PresentMon** row, for true per-present frame
+times (see [benchmark.md § Frame-time source](benchmark.md#frame-time-source)):
+one click downloads the pinned v2.6.0 build, verifies it against a SHA-256
+pin, and fills in the exe path for you.
 
 With the plugins in place, the Scenes tab's **weapon picker** resolves any
 weapon name against a verified catalog (all 130 weapons carry their

@@ -90,6 +90,10 @@ GPU, driver, settings) varies.
 - Every plain-text "in App settings" reference in the UI is a working
   **deep-link**: it jumps to the App settings tab, scrolls to the card,
   flashes it once, and focuses the row's input.
+- A **keyboard shortcuts** button at the bottom of the nav rail opens a panel
+  listing every global hotkey, grouped into Scene recording, Freecam camera
+  path, and HUD overlay — bindings are read live, so a remap in App settings
+  shows up immediately.
 
 **Recording and replay**
 - Record a scene by playing it once; every key press, mouse move and click is captured
@@ -104,7 +108,10 @@ GPU, driver, settings) varies.
 - Byte-identical scene verification via a content hash, so a scene shared by one
   contributor plays back identically for everyone else.
 - **Import Scene…** drops in a scene file someone shared (`.vmacro.json`) — it's validated
-  and ready to replay, no recording needed.
+  and ready to replay, no recording needed. **Export** (beside each saved scene) is the
+  mirror: it writes the scene's full macro, waypoints, and camera waypoints to the same
+  format, round-trip tested (export, then import into a fresh folder, yields an equivalent
+  scene with a matching content hash).
 
 **Free camera (flythroughs)**
 - **Start Freecam Scene** detaches the rendered camera into a scripted one: fly or walk
@@ -149,10 +156,19 @@ GPU, driver, settings) varies.
   probes, with optional PresentMon for per-present frame time. CPU and RAM come from
   sysinfo, VRAM from DXGI, and frame time from the game's own window caption by
   default — point VIceBench at Intel's PresentMon if you want true per-present times.
+- **NVIDIA GPU telemetry** — utilization %, power draw, core/memory clock speeds, and
+  temperature ride along with every sample via NVML (bundled with every NVIDIA
+  driver). Each field degrades independently to "—" when unavailable rather than
+  reporting a misleading zero; the wire shape is vendor-agnostic for a future
+  AMD/Intel backend.
 - **Auto-detection fills in the boring parts**: the largest-VRAM graphics adapter is
   picked automatically when you have more than one (App settings → Runner), the driver
   version is read from the OS (best-effort, via WMI), and PresentMon is located on its
-  own when no path is configured.
+  own when no path is configured — or let **App settings → Companion plugins**
+  download, SHA-256-verify, and install the pinned PresentMon build for you.
+- **Run queue** — queue an ordered list of (scene, repetitions) pairs on the Dashboard
+  and they run back-to-back unattended, auto-advancing after each save until the
+  queue empties or you cancel — an overnight sweep across a driver update, say.
 - **Auto-confirm checkpoints** (App settings toggle) skips the manual "in position?"
   gate once a scene's starting state is captured — the run begins on its own after the
   captured state settles, so a suite of captured scenes runs unattended.
@@ -176,7 +192,8 @@ GPU, driver, settings) varies.
   git describe/commit when the layer folder is a source checkout, so you always know
   exactly which build a result came from), driver version, scene, and full sample data.
 - The History list stays navigable as it grows — search by scene or runner name,
-  filter to one scene, or narrow to the last 7 or 30 days.
+  filter to one scene, or narrow to the last 7 or 30 days; the list itself is
+  virtualized, so render cost stays flat into the thousands of runs.
 - Compare runs side by side — Avg FPS, 1% low, hitches, duration and driver
   version, each shown against a baseline (green/red deltas on the numeric metrics) —
   or flip to an overlay that plots their frame-time curves on one chart to compare
@@ -186,7 +203,9 @@ GPU, driver, settings) varies.
   comparing it to another.
 - Copy a run's plain-text summary, delete runs you don't want, import a run folder from
   someone else, or bulk import/export the whole history as CSV, for sharing results or
-  analyzing them elsewhere.
+  analyzing them elsewhere. **Export CSV**/**Export JSON** on a single run's detail
+  panel write just that run's raw samples and summary, for a spreadsheet or script
+  that only wants one run's numbers.
 - **Regression watch** — pin any run as its scene's baseline (**Watch** on the run
   row); later runs of that scene get a drift verdict against the pinned baseline in
   the History tab's watch card, so regressions read against a pinned reference
@@ -205,6 +224,9 @@ GPU, driver, settings) varies.
   notifies itself once every arm has its runs.
 - The verdict card leads with a **headline banner** derived from the per-arm calls: a
   LikelyReal finding outranks "needs more runs", which outranks all-within-noise.
+- Every delta also carries a **Welch's t-test** p-value and 95% confidence interval,
+  computed from the arms' raw samples — shown as a shaded band on each delta bar plus
+  a fine-print range, alongside (not replacing) the existing noise-band pass/fail call.
 
 **Creator settings and scene-dictated runs**
 - Every scene records the layer it was created on, and captures the creator's whole
