@@ -221,6 +221,12 @@ export interface BackgroundStats {
   sample_count: number;
 }
 
+export interface BottleneckSummary {
+  gpu_bound_percent: number | null;
+  cpu_bound_percent: number | null;
+  balanced_percent: number | null;
+}
+
 export interface BuildIdentity {
   git_describe: string | null;
   git_commit: string | null;
@@ -632,6 +638,7 @@ export interface Stats {
   hitch_total_extra_ms: number;
   worst_hitch_ms: number;
   gpu: GpuStatsSummary;
+  bottleneck: BottleneckSummary;
 }
 
 export interface StepFocus {

@@ -431,6 +431,7 @@ mod tests {
                 hitch_total_extra_ms: 30.0,
                 worst_hitch_ms: 15.0,
                 gpu: crate::run_record::GpuStatsSummary::default(),
+                bottleneck: crate::run_record::BottleneckSummary::default(),
             },
             ab_test_id: None,
             arm_id: None,

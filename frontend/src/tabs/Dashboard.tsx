@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { api } from '../lib/api';
 import { useLive, useStore } from '../state';
+import { liveBottleneckVerdict } from '../lib/bottleneck';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { FrameGraph } from '../components/FrameGraph';
@@ -126,6 +127,11 @@ export function Dashboard(): ReactElement | null {
     () => samples.map(s => s.gpu.util_percent).filter((v): v is number => v !== null),
     [samples],
   );
+
+  // CPU/GPU-bound verdict, over the same rolling buffer the sparklines read
+  // — see `lib/bottleneck.ts` for the windowed-majority + flip-resistance
+  // this computes.
+  const bottleneckVerdict = useMemo(() => liveBottleneckVerdict(samples), [samples]);
 
   // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
   // Computed over the rolling ≤600-sample buffer (the live tile's data source),
@@ -533,6 +539,7 @@ export function Dashboard(): ReactElement | null {
         low1pct={low1pct}
         low01pct={low01pct}
         sparkMode={sparkMode}
+        bottleneckVerdict={bottleneckVerdict}
       />
 
       {/* ── Frame Time card ─────────────────────────────────────────────── */}

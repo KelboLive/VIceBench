@@ -7,7 +7,9 @@
 import type { ReactElement } from 'react';
 import type { Snapshot } from '../../lib/api';
 import type { SparkMode } from '../../state';
+import type { TickClass } from '../../lib/bottleneck';
 import { StatTile } from '../../components/StatTile';
+import { BottleneckBadge } from '../../components/BottleneckBadge';
 import { mbToGb } from '../../lib/format';
 import {
   LOW_1PCT_TIP,
@@ -29,6 +31,7 @@ export function StatTiles({
   low1pct,
   low01pct,
   sparkMode,
+  bottleneckVerdict = 'Unknown',
 }: {
   /** The latest live snapshot, or null before the first batch. */
   latest: Snapshot | null;
@@ -43,6 +46,9 @@ export function StatTiles({
   /** Mean of the lowest max(1, ceil(n*0.001)) fps values — the 0.1% low. */
   low01pct: number;
   sparkMode: SparkMode;
+  /** The live, spike-resistant bottleneck verdict (see `lib/bottleneck.ts`),
+   *  shown as a small badge next to the GPU tile. */
+  bottleneckVerdict?: TickClass;
 }): ReactElement {
   return (
     <div className="statgrid">
@@ -95,6 +101,7 @@ export function StatTiles({
       />
       <StatTile
         label="GPU"
+        badge={<BottleneckBadge verdict={bottleneckVerdict} />}
         value={
           latest === null
             ? '—'
