@@ -52,6 +52,16 @@ pub struct ConfirmedLocation {
 pub struct ConfirmedLocations {
     #[serde(default)]
     pub confirmed: BTreeMap<String, ConfirmedLocation>,
+
+    /// The path this store was loaded from, so a later [`Self::save`] (and
+    /// thus [`Self::confirm`]) writes back to the same file instead of
+    /// recomputing [`Self::store_path`] — which, under `#[cfg(test)]`, is a
+    /// process-wide [`TEST_STORE_PATH`] override that a *different* test can
+    /// have already set to its own directory by the time this one runs.
+    /// Never serialized: a loaded-from-disk store carries no path, it's set
+    /// by [`Self::load_from`] right after.
+    #[serde(skip)]
+    path: PathBuf,
 }
 
 /// Test-only override for [`ConfirmedLocations::store_path`], mirroring
@@ -91,10 +101,12 @@ impl ConfirmedLocations {
     }
 
     fn load_from(path: &std::path::Path) -> Self {
-        std::fs::read_to_string(path)
+        let mut store: Self = std::fs::read_to_string(path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        store.path = path.to_path_buf();
+        store
     }
 
     /// True when `source_id` has been promoted to Confirmed.
@@ -112,8 +124,17 @@ impl ConfirmedLocations {
         self.save()
     }
 
+    /// Persists to the path this store was [`Self::load`]ed/[`Self::load_from`]ed
+    /// from, falling back to [`Self::store_path`] only for a store that was
+    /// never loaded (e.g. a fresh [`Default`] used before the real load
+    /// completes).
     pub fn save(&self) -> Result<(), String> {
-        self.save_to(&Self::store_path())
+        let path = if self.path.as_os_str().is_empty() {
+            Self::store_path()
+        } else {
+            self.path.clone()
+        };
+        self.save_to(&path)
     }
 
     fn save_to(&self, path: &std::path::Path) -> Result<(), String> {
