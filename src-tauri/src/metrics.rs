@@ -42,15 +42,25 @@ fn try_open_vram(index: u32) -> Option<VramMonitor> {
     VramMonitor::open(index).ok()
 }
 
-/// Opens the NVIDIA GPU telemetry monitor (see [`crate::gpu_telemetry`]).
-/// `None` on any non-NVIDIA machine or NVML init failure — every tick's
+/// Opens the NVIDIA GPU telemetry monitor (see [`crate::gpu_telemetry`]),
+/// reconciled against `vram`'s DXGI adapter (by PCI vendor/device ID) when a
+/// VRAM monitor is open, so GPU utilization/power/clock/temp telemetry comes
+/// from the same physical card VRAM monitoring is using instead of whatever
+/// NVML enumerates as device 0. Falls back to the bare default open when no
+/// VRAM monitor is open (no DXGI adapter to reconcile against). `None` on
+/// any non-NVIDIA machine or NVML init failure either way — every tick's
 /// [`GpuTelemetry`] then reports all fields unavailable instead of failing
 /// the run. No test-only force-failure seam: unlike VRAM (`DXGI_ERROR_NOT_FOUND`
 /// on a bogus index, deterministic on any machine), there's no way to force
 /// an NVML failure without real hardware either way, so the degrade path here
 /// is exercised by `GpuTelemetryMonitor`'s own tests instead.
-fn try_open_default_gpu_telemetry() -> Option<GpuTelemetryMonitor> {
-    GpuTelemetryMonitor::open_default()
+fn try_open_default_gpu_telemetry(vram: Option<&VramMonitor>) -> Option<GpuTelemetryMonitor> {
+    match vram {
+        Some(vram) => {
+            GpuTelemetryMonitor::open_reconciled(vram.info.vendor_id, vram.info.device_id)
+        }
+        None => GpuTelemetryMonitor::open_default(),
+    }
 }
 
 /// One row of everything the dashboard and the run record care about,
@@ -362,6 +372,7 @@ impl Monitor {
     pub fn new(exe_name: impl Into<String>, caption_marker: impl Into<String>) -> Self {
         let now = std::time::Instant::now();
         let vram = try_open_default_vram();
+        let gpu = try_open_default_gpu_telemetry(vram.as_ref());
         Self {
             process: ProcessWatch::new(exe_name),
             system: SystemWatch::new(),
@@ -369,7 +380,7 @@ impl Monitor {
             vram_poll_failed: false,
             presentmon_start_logged: false,
             vram,
-            gpu: try_open_default_gpu_telemetry(),
+            gpu,
             frame_source: None,
             presentmon_exe: None,
             presentmon_command_template: default_presentmon_template(),
@@ -408,6 +419,10 @@ impl Monitor {
     pub fn set_vram_adapter(&mut self, index: u32) {
         self.vram = try_open_vram(index);
         self.vram_unavailable = self.vram.is_none();
+        // Re-reconcile GPU telemetry against the newly-selected adapter too
+        // — otherwise switching the VRAM adapter in App Settings would leave
+        // utilization/power/clock/temp still reporting the old card.
+        self.gpu = try_open_default_gpu_telemetry(self.vram.as_ref());
     }
 
     /// `true` once VRAM monitoring failed to open -- the dashboard then

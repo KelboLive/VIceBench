@@ -20,10 +20,12 @@ use windows::core::Interface;
 pub struct AdapterInfo {
     pub index: u32,
     pub name: String,
-    /// Not read anywhere yet — would let a future version tell an AMD/
-    /// Nvidia/Intel adapter apart without string-matching `name`.
-    #[allow(dead_code)]
+    /// Read by [`crate::gpu_telemetry`] to match this adapter against an
+    /// NVML device's PCI identity (`vendor_id`/`device_id` together) — see
+    /// `gpu_telemetry::reconciled_nvml_index`.
     pub vendor_id: u32,
+    /// See `vendor_id`'s doc.
+    pub device_id: u32,
     pub dedicated_vram_mb: f64,
     /// Not read anywhere yet — would let a run record match an adapter
     /// across reboots even if its DXGI enumeration index changes.
@@ -81,6 +83,7 @@ pub fn list_adapters() -> Result<Vec<AdapterInfo>> {
             index,
             name: adapter_name(&desc),
             vendor_id: desc.VendorId,
+            device_id: desc.DeviceId,
             dedicated_vram_mb: desc.DedicatedVideoMemory as f64 / (1024.0 * 1024.0),
             luid: (desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart),
         });
@@ -135,6 +138,7 @@ impl VramMonitor {
                 index,
                 name: adapter_name(&desc),
                 vendor_id: desc.VendorId,
+                device_id: desc.DeviceId,
                 dedicated_vram_mb: desc.DedicatedVideoMemory as f64 / (1024.0 * 1024.0),
                 luid: (desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart),
             },
@@ -194,6 +198,7 @@ mod tests {
             index: 0,
             name: "test".to_string(),
             vendor_id: 0,
+            device_id: 0,
             dedicated_vram_mb: vram_mb,
             luid: (0, 0),
         }
