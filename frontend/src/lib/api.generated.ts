@@ -176,6 +176,7 @@ export interface AppState {
   build_label: string;
   driver_label: string;
   message: Toast | null;
+  error_log_count: number;
 }
 
 export interface ArmDelta {

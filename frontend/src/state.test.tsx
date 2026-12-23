@@ -438,6 +438,65 @@ describe('StoreProvider proactive Watch drift toast', () => {
   });
 });
 
+describe('StoreProvider error-log toast', () => {
+  it('a bootstrap count with no telemetry increase produces no toast', async () => {
+    apiMock.getState.mockResolvedValue(makeAppState({ error_log_count: 3 }));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ error_log_count: 3 }) });
+    });
+    expect(screen.queryAllByTestId('toast')).toHaveLength(0);
+  });
+
+  it('toasts the delta once the telemetry count rises above the bootstrap count', async () => {
+    apiMock.getState.mockResolvedValue(makeAppState({ error_log_count: 3 }));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ error_log_count: 5 }) });
+    });
+    const toasts = screen.getAllByTestId('toast');
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toHaveTextContent('2 new errors logged');
+  });
+
+  it('singularizes the count for exactly one new entry', async () => {
+    apiMock.getState.mockResolvedValue(makeAppState({ error_log_count: 3 }));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ error_log_count: 4 }) });
+    });
+    expect(screen.getAllByTestId('toast')[0]).toHaveTextContent('1 new error logged');
+  });
+
+  it('does not re-toast the same count on a later idle batch', async () => {
+    apiMock.getState.mockResolvedValue(makeAppState({ error_log_count: 3 }));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ error_log_count: 5 }) });
+    });
+    expect(screen.getAllByTestId('toast')).toHaveLength(1);
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ error_log_count: 5 }) });
+    });
+    expect(screen.getAllByTestId('toast')).toHaveLength(1);
+  });
+
+  it('the toast action jumps to App settings (the error-log card)', async () => {
+    apiMock.getState.mockResolvedValue(makeAppState({ error_log_count: 0 }));
+    renderProvider();
+    await flushBootstrap();
+    await act(async () => {
+      listenerFor('telemetry')({ payload: makeTelemetry({ error_log_count: 1 }) });
+    });
+    fireEvent.click(screen.getByText('View'));
+    expect(screen.getByTestId('tab')).toHaveTextContent('app');
+  });
+});
+
 describe('StoreProvider navigation', () => {
   it('defaults to the dashboard tab and bars mode, then updates on demand', async () => {
     renderProvider();

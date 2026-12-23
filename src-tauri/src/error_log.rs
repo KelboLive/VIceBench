@@ -29,6 +29,7 @@
 //! are rare, so the append-per-entry cost is negligible.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How bad a logged entry is. Mirrors [`crate::app::MessageKind`] minus `Info`
 /// — ordinary confirmations are not logged, only things that went wrong or are
@@ -205,6 +206,25 @@ fn append_to_file(entry: &LogEntry) {
     }
 }
 
+/// How many entries have been [`record`]ed this process run. Pushed into the
+/// frontend as `error_log_count` (see [`crate::commands::AppState`] and
+/// [`crate::telemetry::Telemetry`]) so a toast can fire for entries that
+/// never went through [`crate::app::App::notify`] (and so never became a
+/// `Toast`) — the panic hook and the silent `catch`-site `record` calls are
+/// the ones that otherwise only surfaced on an explicit export. A plain
+/// counter rather than a replay of the running log file: cheap enough to read
+/// on every telemetry tick, where re-reading a (potentially multi-megabyte)
+/// file would not be. It is NOT the running file's line count (that would
+/// require re-reading the file) and it resets to 0 on restart along with the
+/// frontend's own "last seen" cursor — neither side needs to agree on where
+/// the file's history starts.
+static ENTRY_COUNT: AtomicU64 = AtomicU64::new(0);
+
+/// Current value of [`ENTRY_COUNT`].
+pub fn count() -> u64 {
+    ENTRY_COUNT.load(Ordering::Relaxed)
+}
+
 /// Records one entry: appends it to the running log file. This is the funnel
 /// every capture point uses — `notify`, the panic hook, and the explicit
 /// `record` calls at previously-silent failure sites.
@@ -216,6 +236,7 @@ pub fn record(level: LogLevel, source: &str, message: impl AsRef<str>) {
         message: message.as_ref().to_string(),
     };
     append_to_file(&entry);
+    ENTRY_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Pulls the message out of a panic payload. `panic!` accepts a `&str`, a
@@ -511,6 +532,20 @@ mod tests {
             text.contains("post-rotation-line"),
             "the entry that triggered the rotation must still be recorded"
         );
+    }
+
+    /// `ENTRY_COUNT` is process-global (other tests' `record()` calls can
+    /// land concurrently), so this asserts the counter moved by at least as
+    /// much as this test's own calls rather than an exact value.
+    #[test]
+    fn count_advances_as_entries_are_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let _guard = isolate(&dir);
+
+        let before = count();
+        record(LogLevel::Warn, "test_src", "count-test-warn");
+        record(LogLevel::Error, "test_src", "count-test-error");
+        assert!(count() >= before + 2);
     }
 
     #[test]

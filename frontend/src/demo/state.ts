@@ -483,5 +483,8 @@ export function buildState(): AppState {
     build_label: demo.buildLabel,
     driver_label: demo.driverLabel,
     message: liveMessage(),
+    // The demo has no backend error log to mirror — always zero, so the
+    // toast-on-new-entries logic in state.tsx simply never fires here.
+    error_log_count: 0,
   };
 }

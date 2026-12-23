@@ -60,6 +60,11 @@ export interface Telemetry {
    * game's own default. The HUD renders these as two pills; this is the
    * configured state, not runtime-verified. */
   graphics: GraphicsConfig;
+  /** How many entries the backend error log has recorded this process run.
+   * Compare against the last-seen value (from the previous batch, or
+   * `AppState.error_log_count` on mount) to toast newly-logged entries that
+   * never went through the `toast` field above. */
+  error_log_count: number;
 }
 
 /** The four graphics keys the HUD's pills read — raw registry choice tokens

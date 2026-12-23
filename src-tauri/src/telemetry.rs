@@ -88,6 +88,13 @@ pub struct Telemetry {
     /// state the game launches with; nothing here verifies it's active at
     /// runtime from outside the game.
     pub graphics: GraphicsConfig,
+    /// How many entries [`crate::error_log`] has recorded this process run
+    /// (see [`crate::error_log::count`]). The frontend compares this against
+    /// its own last-seen cursor and toasts the difference — the push path
+    /// for entries that never went through the `message` slot above, so a
+    /// silently-caught error doesn't go unnoticed until someone exports the
+    /// log.
+    pub error_log_count: u64,
 }
 
 /// The four graphics keys the HUD's pills read, straight out of the cached
@@ -639,6 +646,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         is_custom: matches!(app.suite_kind, Some(crate::app::SuiteKind::Custom)),
                     },
                     graphics: graphics_config(&app.settings_values),
+                    error_log_count: crate::error_log::count(),
                 };
                 drop(app);
 
@@ -936,6 +944,7 @@ mod tests {
                 frame_generation: Some("2x".to_string()),
                 frame_generator: Some("dlss".to_string()),
             },
+            error_log_count: 7,
         }
     }
 
@@ -1013,6 +1022,8 @@ mod tests {
         assert_eq!(graphics["upscaler_mode"], json!("quality"));
         assert_eq!(graphics["frame_generation"], json!("2x"));
         assert_eq!(graphics["frame_generator"], json!("dlss"));
+
+        assert_eq!(json["error_log_count"], json!(7));
     }
 
     /// An idle tick: everything absent serializes as `null` (never omitted),
@@ -1053,6 +1064,7 @@ mod tests {
                 frame_generation: None,
                 frame_generator: None,
             },
+            error_log_count: 0,
         };
         let json = serde_json::to_value(payload).unwrap();
 
