@@ -31,7 +31,7 @@ import { EmptyNote } from '../components/EmptyNote';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { PendingCard } from './scenes/pending-card';
 import { CreatePicker } from './scenes/create-picker';
-import { SceneItem } from './scenes/scene-item';
+import { ScenesList, type ScenesListRow } from './scenes/scenes-list';
 
 export { densBars, vehicleKeyHex } from './scenes/helpers';
 
@@ -484,57 +484,55 @@ export function Scenes() {
           No scenes yet — record one above, or import/install one from the bar above.
         </EmptyNote>
       ) : (
-        state.scenes.map((scene, i) => {
-          // The resolved layer this scene runs on (what Start pins to) and its
-          // display name — hoisted into consts so the narrowing survives into
-          // the lookup callback (a property access wouldn't).
-          const layer = scene.layer;
-          const layerName =
-            layer === null
-              ? null
-              : (state.runner.options.find(o => o.id === layer)?.display_name ?? layer);
-          // Start is refused when the scene's layer isn't the one in effect and
-          // that layer's folder isn't set up — offer the jump instead of letting
-          // the user hit the refusal toast.
-          const needsSetup =
-            layer !== null && layer !== state.runner.auto && layerRoot(state.config, layer) === null;
-          return (
-            <SceneItem
-              key={scene.name}
-              scene={scene}
-              selected={state.selected_scene === i}
-              busy={busy}
-              renaming={renamingScene === scene.name}
-              renameDraft={renameDraft}
-              layerName={layerName}
-              needsSetup={needsSetup}
-              onSetup={() =>
-                focusAppSettings(FOCUS_CARDS.paths, layer !== null ? layerRow(layer) : null)
-              }
-              onSelect={() => {
+        <ScenesList
+          rows={state.scenes.map((scene, i): ScenesListRow => {
+            // The resolved layer this scene runs on (what Start pins to) and its
+            // display name — hoisted into consts so the narrowing survives into
+            // the lookup callback (a property access wouldn't).
+            const layer = scene.layer;
+            const layerName =
+              layer === null
+                ? null
+                : (state.runner.options.find(o => o.id === layer)?.display_name ?? layer);
+            // Start is refused when the scene's layer isn't the one in effect
+            // and that layer's folder isn't set up — offer the jump instead of
+            // letting the user hit the refusal toast.
+            const needsSetup =
+              layer !== null && layer !== state.runner.auto && layerRoot(state.config, layer) === null;
+            return {
+              scene,
+              selected: state.selected_scene === i,
+              renaming: renamingScene === scene.name,
+              layerName,
+              needsSetup,
+              onSetup: () =>
+                focusAppSettings(FOCUS_CARDS.paths, layer !== null ? layerRow(layer) : null),
+              onSelect: () => {
                 void run(() => api.selectScene(i));
-              }}
-              onDrive={() => {
+              },
+              onDrive: () => {
                 void run(() => api.driveScene(scene.name));
-              }}
-              onFly={() => {
+              },
+              onFly: () => {
                 void run(() => api.flyScene(scene.name));
-              }}
-              onExport={() => {
+              },
+              onExport: () => {
                 void run(() => api.exportSceneDialog(scene.name));
-              }}
-              onDelete={() => {
+              },
+              onDelete: () => {
                 requestConfirm(`Delete scene "${scene.name}"? This cannot be undone.`, () =>
                   void run(() => api.deleteScene(i)),
                 );
-              }}
-              onStartRename={() => startRename(scene.name)}
-              onCommitRename={(newName) => commitRename(scene.name, newName)}
-              onCancelRename={cancelRename}
-              onRenameDraft={setRenameDraft}
-            />
-          );
-        })
+              },
+              onStartRename: () => startRename(scene.name),
+              onCommitRename: (newName) => commitRename(scene.name, newName),
+            };
+          })}
+          busy={busy}
+          renameDraft={renameDraft}
+          onRenameDraft={setRenameDraft}
+          onCancelRename={cancelRename}
+        />
       )}
 
       {/* ── Fair-comparison fine print ───────────────────────────────────
