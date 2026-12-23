@@ -135,16 +135,32 @@ owns the open/closed state and the pending action, so a call site is just
 
 **What it costs.** The custom dialog carries its own accessibility burden.
 `Modal` provides Escape-to-close, click-outside-to-close, `role="dialog"`,
-`aria-modal="true"` and `aria-label`, but deliberately no focus trap and no
-portal — a native confirm gets keyboard and screen-reader support for free,
-this has to be maintained by hand. That is acceptable for the occasional
-confirm popup; a future modal with heavier needs should extend `Modal` rather
-than fork it.
+`aria-modal="true"`, `aria-label`, and (as of the focus-trap consolidation
+below) a focus trap with focus restore — a native confirm gets keyboard and
+screen-reader support for free, the trap has to be maintained by hand here.
+Still no portal: nothing in the app renders a modal under a `transform`/
+`filter` ancestor that would break its `position: fixed` backdrop, so one
+hasn't been worth adding.
 
-**When to revisit.** If a dialog needs nested focus management or animated
-enter/exit, extend `Modal`. If these confirm popups become frequent enough that
-the modal's full-screen backdrop hurts flow, a non-blocking inline confirm is
-the move. Until then it is polish, not correctness.
+**When to revisit.** If a dialog needs nested focus management (a modal that
+opens another modal) or animated enter/exit, extend `Modal`. If a future
+caller's ancestor gets a `transform`/`filter` that breaks the backdrop's fixed
+positioning, that's when a portal earns its keep. If these confirm popups
+become frequent enough that the modal's full-screen backdrop hurts flow, a
+non-blocking inline confirm is the move. Until then it is polish, not
+correctness.
+
+**Focus trap, consolidated.** `Modal` used to ship with no focus trap at all,
+and the one caller that needed one (`CatalogPickerModal`, the vehicle/weapon
+picker) built its own scoped Tab-cycling logic on top rather than waiting on
+`Modal` to grow one. That workaround has since been folded into `Modal`
+itself — it now traps Tab/Shift+Tab within the dialog's focusable elements,
+focuses the first one on open, and restores focus to whatever triggered the
+modal on close. `CatalogPickerModal` keeps only its own one-line override to
+steer that initial focus onto its search box instead of whatever is first in
+DOM order. Every `Modal` caller (`ConfirmDialog`, `ReportModal`,
+`KeyboardShortcutsModal`, `CatalogPickerModal`) gets the trap for free now,
+with no duplicated implementation to keep in sync.
 
 ## Closed-loop drive steers bang-bang, not proportionally
 
