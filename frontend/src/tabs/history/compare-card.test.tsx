@@ -198,6 +198,26 @@ describe('CompareCard overlay graph', () => {
     expect(screen.queryByText(/Scene 5/)).not.toBeInTheDocument();
   });
 
+  it('explains the overlay cap on the toggle button once 4 runs are checked', () => {
+    const checked4 = Array.from({ length: 4 }, (_, i) => runRecord({ id: `run-${i}`, scene_name: `Scene ${i}` }));
+    const { unmount } = render(<CompareCard checked={checked4} runnerName={runnerName} />);
+    const toggle4 = screen.getByRole('button', { name: 'Overlay graph' });
+    expect(toggle4.getAttribute('title')).toMatch(/overlay limit \(4 runs\)/);
+    unmount();
+
+    const checked6 = Array.from({ length: 6 }, (_, i) => runRecord({ id: `run-${i}`, scene_name: `Scene ${i}` }));
+    render(<CompareCard checked={checked6} runnerName={runnerName} />);
+    const toggle6 = screen.getByRole('button', { name: 'Overlay graph' });
+    expect(toggle6.getAttribute('title')).toMatch(/only plots the first 4 checked runs/);
+  });
+
+  it('gives the overlay toggle no cap tooltip below the cap', () => {
+    const checked = [runRecord({ id: 'run-0' }), runRecord({ id: 'run-1' })];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+    const toggle = screen.getByRole('button', { name: 'Overlay graph' });
+    expect(toggle.getAttribute('title')).toBeNull();
+  });
+
   it('still shows the Table view by default, unaffected by the overlay toggle existing', () => {
     const checked = [runRecord({ id: 'run-0' }), runRecord({ id: 'run-1' })];
     render(<CompareCard checked={checked} runnerName={runnerName} />);

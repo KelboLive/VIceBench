@@ -26,6 +26,20 @@ import { OverlayGraph, type OverlaySeries } from './overlay-graph';
 const SERIES_COLORS = ['var(--accent)', 'var(--accent2)', 'var(--good)', 'var(--warn)'];
 const OVERLAY_MAX = SERIES_COLORS.length;
 
+/** Tooltip for the "Overlay graph" toggle, explaining the cap right where a
+ *  user would hit it — at exactly OVERLAY_MAX checked (one more click away
+ *  from the cap) and beyond it (already over, so the overlay is truncated).
+ *  `undefined` below the cap, where the button needs no caveat. */
+function overlayCapHint(checkedCount: number): string | undefined {
+  if (checkedCount > OVERLAY_MAX) {
+    return `Overlay graph only plots the first ${OVERLAY_MAX} checked runs — more curves on one chart stop being readable. Uncheck some above to overlay a different set.`;
+  }
+  if (checkedCount === OVERLAY_MAX) {
+    return `That's the overlay limit (${OVERLAY_MAX} runs) — more curves on one chart stop being readable. Checking another run won't show in the overlay unless you uncheck one here first.`;
+  }
+  return undefined;
+}
+
 type ViewMode = 'table' | 'overlay';
 
 /** One compare cell: value + % delta vs the baseline, toned by improvement. */
@@ -178,6 +192,7 @@ export function CompareCard({
                 type="button"
                 className={mode === 'overlay' ? 'on' : ''}
                 aria-pressed={mode === 'overlay'}
+                title={overlayCapHint(checked.length)}
                 onClick={() => setMode('overlay')}
               >
                 Overlay graph
@@ -201,8 +216,8 @@ export function CompareCard({
             <>
               {checked.length > OVERLAY_MAX && (
                 <div className="meta-fine mb-8">
-                  Showing the first {OVERLAY_MAX} of {checked.length} checked runs — uncheck some above to overlay a
-                  different set.
+                  Showing the first {OVERLAY_MAX} of {checked.length} checked runs — more curves on one chart stop
+                  being readable, so uncheck some above to overlay a different set.
                 </div>
               )}
               <OverlayGraph
