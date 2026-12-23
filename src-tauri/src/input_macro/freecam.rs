@@ -259,6 +259,7 @@ mod tests {
             pitch: 0.0,
             yaw: 0.0,
             leg_ms_override: None,
+            label: None,
         }
     }
 

@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 101 #[tauri::command]s in
+ * Scraped from the 105 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -237,6 +237,14 @@ export interface BuildIdentity {
   label: string | null;
 }
 
+export interface CamWaypointRow {
+  x: number;
+  y: number;
+  z: number;
+  leg_ms: number | null;
+  label: string | null;
+}
+
 export interface ChoiceRow {
   text: string;
   value: number;
@@ -432,6 +440,7 @@ export interface PendingSummary {
   waypoint_count: number;
   cam_waypoint_count: number;
   last_cam_waypoint_leg_ms: number | null;
+  cam_waypoints: CamWaypointRow[];
 }
 
 export interface PluginRowStatus {
@@ -798,6 +807,10 @@ export const api = {
   moveCamWaypointDown: (index: number) => invoke<AppState>('move_cam_waypoint_down', { index }),
   setCamWaypointLeg: (index: number, legMs: number) => invoke<AppState>('set_cam_waypoint_leg', { index, legMs }),
   adjustLastCamWaypointLeg: (deltaMs: number) => invoke<AppState>('adjust_last_cam_waypoint_leg', { deltaMs }),
+  removeCamWaypoints: (indices: number[]) => invoke<AppState>('remove_cam_waypoints', { indices }),
+  reorderCamWaypoints: (newOrder: number[]) => invoke<AppState>('reorder_cam_waypoints', { newOrder }),
+  setCamWaypointLabel: (index: number, label: string) => invoke<AppState>('set_cam_waypoint_label', { index, label }),
+  jumpCamWaypointTo: (index: number) => invoke<AppState>('jump_cam_waypoint_to', { index }),
   previewPending: () => invoke<AppState>('preview_pending'),
   stopPreview: () => invoke<AppState>('stop_preview'),
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),

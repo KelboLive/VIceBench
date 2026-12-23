@@ -31,7 +31,8 @@ use crate::{
     scene_templates::SCENE_TEMPLATES,
     settings_ini::{self, SettingView, Values, When},
     telemetry::{
-        AutoApply, OnboardingState, PendingSummary, RecordingStatus, RunStatus, SuiteStatus, Toast,
+        AutoApply, CamWaypointRow, OnboardingState, PendingSummary, RecordingStatus, RunStatus,
+        SuiteStatus, Toast,
     },
 };
 
@@ -825,7 +826,7 @@ pub(crate) fn registry_diff_row(d: &crate::registry_update::RegistryDiff) -> Reg
     }
 }
 
-fn pending_summary(m: &Macro) -> PendingSummary {
+pub(crate) fn pending_summary(m: &Macro) -> PendingSummary {
     PendingSummary {
         duration_s: m.duration_ms as f64 / 1000.0,
         event_count: m.events.len(),
@@ -836,6 +837,18 @@ fn pending_summary(m: &Macro) -> PendingSummary {
         waypoint_count: m.waypoints.len(),
         cam_waypoint_count: m.cam_waypoints.len(),
         last_cam_waypoint_leg_ms: scenes::last_leg_ms(&m.cam_waypoints),
+        cam_waypoints: m.cam_waypoints.iter().map(cam_waypoint_row).collect(),
+    }
+}
+
+/// One camera stop, projected for the wire (see [`CamWaypointRow`]).
+fn cam_waypoint_row(w: &crate::input_macro::CamWaypoint) -> CamWaypointRow {
+    CamWaypointRow {
+        x: w.x,
+        y: w.y,
+        z: w.z,
+        leg_ms: w.leg_ms_override,
+        label: w.label.clone(),
     }
 }
 

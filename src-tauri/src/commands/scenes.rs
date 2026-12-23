@@ -772,6 +772,7 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
                 pitch: 0.0,
                 yaw: heading.to_degrees(),
                 leg_ms_override: None,
+                label: None,
             });
             renumber_cam_waypoints(&mut pending.cam_waypoints);
             let count = pending.cam_waypoints.len();
@@ -1061,6 +1062,223 @@ pub fn adjust_last_cam_waypoint_leg(
     delta_ms: i64,
 ) -> Result<AppState, String> {
     adjust_last_cam_waypoint_leg_inner(&app, delta_ms)
+}
+
+/// Deletes several stops from the freecam flythrough being authored in one
+/// go — the waypoint editor's "Remove selected" action, so a multi-stop
+/// cleanup needs one confirm dialog instead of one per stop. Same no-undo,
+/// out-of-range-silently-ignored rules as [`remove_cam_waypoint_at`]; indices
+/// are resolved against the list BEFORE any removal (not re-resolved as it
+/// shrinks), so the caller can pass whatever set of rows it had selected
+/// without worrying about shifting positions — removing highest-index-first
+/// internally is what makes that safe.
+pub(crate) fn remove_cam_waypoints_inner(
+    app: &SharedApp,
+    mut indices: Vec<usize>,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
+        let Some(pending) = &mut a.pending_macro else {
+            a.notify(
+                "No freecam flythrough is being authored.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        // Highest index first, so removing one never shifts the position of
+        // another index still waiting to be removed.
+        indices.sort_unstable_by(|a, b| b.cmp(a));
+        indices.dedup();
+        let mut removed = 0usize;
+        for index in indices {
+            if index < pending.cam_waypoints.len() {
+                pending.cam_waypoints.remove(index);
+                removed += 1;
+            }
+        }
+        if removed == 0 {
+            return;
+        }
+        renumber_cam_waypoints(&mut pending.cam_waypoints);
+        let count = pending.cam_waypoints.len();
+        a.notify(
+            format!("{removed} camera waypoint(s) removed — {count} left."),
+            MessageKind::Info,
+        );
+    })
+}
+
+#[tauri::command]
+pub fn remove_cam_waypoints(
+    app: State<'_, SharedApp>,
+    indices: Vec<usize>,
+) -> Result<AppState, String> {
+    remove_cam_waypoints_inner(&app, indices)
+}
+
+/// Reorders every stop in the freecam flythrough being authored at once —
+/// the waypoint editor's drag-and-drop reorder, alongside the existing
+/// one-at-a-time move-up/move-down commands (kept for keyboard/accessibility
+/// use — see `pending-card.tsx`). `new_order` is a permutation of
+/// `0..cam_waypoints.len()`, read as "the stop that was at `new_order[i]`
+/// moves to position `i`" — exactly what a drag-and-drop list already knows
+/// after a drop (its own final order, by original index), so the frontend
+/// doesn't have to translate that into a sequence of swaps itself. Refuses
+/// (rather than silently no-op, unlike the single-index commands above) when
+/// `new_order` isn't a valid permutation of the current list — a malformed
+/// reorder would otherwise silently drop or duplicate a stop, which is a lot
+/// more surprising than an out-of-range single index already is.
+pub(crate) fn reorder_cam_waypoints_inner(
+    app: &SharedApp,
+    new_order: Vec<usize>,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
+        let Some(pending) = &mut a.pending_macro else {
+            a.notify(
+                "No freecam flythrough is being authored.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        let len = pending.cam_waypoints.len();
+        let mut seen = vec![false; len];
+        let valid = new_order.len() == len
+            && new_order.iter().all(|&i| {
+                let ok = i < len && !seen[i];
+                if i < len {
+                    seen[i] = true;
+                }
+                ok
+            });
+        if !valid {
+            a.notify(
+                "Couldn't reorder the camera waypoints — the new order didn't match the list.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        pending.cam_waypoints = new_order
+            .into_iter()
+            .map(|i| pending.cam_waypoints[i].clone())
+            .collect();
+        renumber_cam_waypoints(&mut pending.cam_waypoints);
+    })
+}
+
+#[tauri::command]
+pub fn reorder_cam_waypoints(
+    app: State<'_, SharedApp>,
+    new_order: Vec<usize>,
+) -> Result<AppState, String> {
+    reorder_cam_waypoints_inner(&app, new_order)
+}
+
+/// Sets (or clears) one stop's display label — the waypoint editor's inline
+/// name field. `label.trim().is_empty()` clears it back to `None` (the
+/// editor's "Stop N" fallback), so backspacing a label all the way out
+/// behaves the same as never having set one, rather than persisting an
+/// empty string. Doesn't affect [`Macro::content_hash`] (see
+/// [`crate::input_macro::CamWaypoint::label`]'s own doc comment).
+pub(crate) fn set_cam_waypoint_label_inner(
+    app: &SharedApp,
+    index: usize,
+    label: String,
+) -> Result<AppState, String> {
+    mutate(app, |a| {
+        let Some(pending) = &mut a.pending_macro else {
+            a.notify(
+                "No freecam flythrough is being authored.",
+                MessageKind::Warn,
+            );
+            return;
+        };
+        if index >= pending.cam_waypoints.len() {
+            return;
+        }
+        let trimmed = label.trim();
+        pending.cam_waypoints[index].label = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        };
+    })
+}
+
+#[tauri::command]
+pub fn set_cam_waypoint_label(
+    app: State<'_, SharedApp>,
+    index: usize,
+    label: String,
+) -> Result<AppState, String> {
+    set_cam_waypoint_label_inner(&app, index, label)
+}
+
+/// Jumps the Freecam camera straight to one already-authored stop's
+/// position/rotation, without re-flying there — lets the person editing a
+/// flythrough jump around to check or redo a stop. Reuses `freecam_set` (the
+/// same native call `fly_loop` drives between waypoints on playback, see
+/// `input_macro/freecam.rs`) rather than `freecam_start`: the camera is
+/// assumed already detached (the person is mid-Freecam-session, the same
+/// precondition `add_cam_waypoint` itself relies on — there is no
+/// app-visible "is Freecam active" flag beyond a flythrough being authored,
+/// see that command's own doc comment), so this only ever *moves* it, never
+/// detaches/reattaches it. Gated the same way `add_cam_waypoint` is: refused
+/// when there's no pending freecam flythrough being authored at all, since
+/// that's the only state this app can tell Freecam is probably active in.
+pub(crate) fn jump_cam_waypoint_to_inner(
+    app: &SharedApp,
+    index: usize,
+) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
+    let Some(dir) = dir else {
+        return mutate(app, |a| {
+            a.notify(
+                "Can't jump the camera — no ViceHook plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    let pose = extract(app, |a| {
+        let pending = a.pending_macro.as_ref()?;
+        let stop = pending.cam_waypoints.get(index)?;
+        Some(crate::vicehook_plugin::CamPose {
+            x: stop.x,
+            y: stop.y,
+            z: stop.z,
+            pitch: stop.pitch,
+            yaw: stop.yaw,
+        })
+    })?;
+    let Some(pose) = pose else {
+        return mutate(app, |a| {
+            if a.pending_macro.is_none() {
+                a.notify(
+                    "No freecam flythrough is being authored.",
+                    MessageKind::Warn,
+                );
+            }
+            // An out-of-range index silently no-ops, same as the other
+            // per-index waypoint commands above.
+        });
+    };
+    if let Err(e) = crate::vicehook_plugin::freecam_set(&dir, pose) {
+        return mutate(app, |a| {
+            a.notify(
+                format!("Couldn't jump the camera to that stop: {e:#}"),
+                MessageKind::Error,
+            );
+        });
+    }
+    mutate(app, |a| {
+        a.notify(
+            format!("Camera jumped to stop {}.", index + 1),
+            MessageKind::Info,
+        );
+    })
+}
+
+#[tauri::command]
+pub fn jump_cam_waypoint_to(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
+    jump_cam_waypoint_to_inner(&app, index)
 }
 
 pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String> {

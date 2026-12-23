@@ -264,6 +264,17 @@ pub struct CamWaypoint {
     /// leg of its own — the camera starts there directly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leg_ms_override: Option<u64>,
+    /// An optional display name for this stop, set via the waypoint editor's
+    /// inline label field. `None` means "unlabeled" — the editor shows "Stop
+    /// N" in its place, exactly as before this field existed.
+    /// `#[serde(default)]` so every scene saved before this field existed
+    /// loads with `None` rather than failing to parse. Display-only: it
+    /// doesn't affect playback, so (like `t_ms`'s derivation and unlike
+    /// `x`/`y`/`z`/`pitch`/`yaw`) it's deliberately excluded from
+    /// [`Macro::content_hash`] — renaming a stop shouldn't register as a
+    /// "different" scene for whatever gates on that hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -721,7 +732,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, Waypoint, sanitize_filename,
+        CamWaypoint, CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, Waypoint,
+        sanitize_filename,
     };
     use crate::run_record::{RegistryKind, RegistrySource};
     use crate::runner::LayerId;
@@ -954,6 +966,63 @@ mod tests {
             ..Macro::default()
         };
         assert_eq!(without.content_hash(), with.content_hash());
+    }
+
+    /// A camera stop's `label` is display-only metadata (see its own doc
+    /// comment) — renaming a stop must not register as a "different" scene
+    /// for whatever `content_hash` gates, same rule as `creator_settings` and
+    /// `created_on` above.
+    #[test]
+    fn cam_waypoint_label_does_not_change_content_hash() {
+        let stop = CamWaypoint {
+            t_ms: 0,
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+            pitch: 0.0,
+            yaw: 0.0,
+            leg_ms_override: None,
+            label: None,
+        };
+        let unlabeled = Macro {
+            name: "Flythrough".to_string(),
+            cam_waypoints: vec![stop.clone()],
+            ..Macro::default()
+        };
+        let labeled = Macro {
+            name: "Flythrough".to_string(),
+            cam_waypoints: vec![CamWaypoint {
+                label: Some("Rooftop".to_string()),
+                ..stop
+            }],
+            ..Macro::default()
+        };
+        assert_eq!(unlabeled.content_hash(), labeled.content_hash());
+    }
+
+    /// A `CamWaypoint` saved before `label` existed (no `label` key at all)
+    /// must still load with it `None` — the field's own `#[serde(default)]`
+    /// is what makes that safe, same discipline as every other field added
+    /// to this struct after the fact.
+    #[test]
+    fn cam_waypoint_label_defaults_to_none_for_old_scenes() {
+        let old = r#"{"t_ms":0,"x":1.0,"y":2.0,"z":3.0,"pitch":0.0,"yaw":0.0}"#;
+        let stop: CamWaypoint = serde_json::from_str(old).unwrap();
+        assert_eq!(stop.label, None);
+
+        // And a labeled stop round-trips its label intact, while an
+        // unlabeled one omits the key entirely (skip_serializing_if).
+        let labeled = CamWaypoint {
+            label: Some("Rooftop".to_string()),
+            ..stop.clone()
+        };
+        let text = serde_json::to_string(&labeled).unwrap();
+        assert!(text.contains("\"label\":\"Rooftop\""));
+        let back: CamWaypoint = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.label.as_deref(), Some("Rooftop"));
+
+        let unlabeled_text = serde_json::to_string(&stop).unwrap();
+        assert!(!unlabeled_text.contains("label"));
     }
 
     /// Auto-stamping the starting position fills only the position from the

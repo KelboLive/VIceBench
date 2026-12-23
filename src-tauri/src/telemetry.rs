@@ -176,6 +176,31 @@ pub struct PendingSummary {
     /// stop has no leg of its own, and every non-freecam pending scene has
     /// zero camera stops.
     pub last_cam_waypoint_leg_ms: Option<u64>,
+    /// Every camera stop's own position, leg duration and label, in playback
+    /// order — the per-waypoint data [`Self::cam_waypoint_count`] alone can't
+    /// carry (a count, not an array). Powers the waypoint editor's per-leg
+    /// duration fields (every leg, not just the last), the inline label
+    /// field, and the in-editor path diagram. Empty for every pending scene
+    /// that isn't a freecam flythrough, same as `cam_waypoint_count` being 0.
+    pub cam_waypoints: Vec<CamWaypointRow>,
+}
+
+/// One camera stop, projected for the wire — see
+/// [`crate::input_macro::CamWaypoint`] for what each field means.
+/// `t_ms`/`pitch`/`yaw` aren't included: the editor doesn't need them (yaw in
+/// particular has no UI yet), and leaving them off keeps this row minimal to
+/// what items 3/5/6 of the waypoint-editor polish actually use.
+#[derive(Clone, Serialize)]
+pub struct CamWaypointRow {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// This stop's own leg-duration override in ms (see
+    /// [`crate::input_macro::CamWaypoint::leg_ms_override`]). `None` for the
+    /// first stop (no leg of its own) and for any later stop still using the
+    /// default even spacing.
+    pub leg_ms: Option<u64>,
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -595,17 +620,10 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                         event_count: app.input.recorded_event_count(),
                     },
                     playing: app.input.is_playing(),
-                    pending: app.pending_macro.as_ref().map(|m| PendingSummary {
-                        duration_s: m.duration_ms as f64 / 1000.0,
-                        event_count: m.events.len(),
-                        category: m.category.clone(),
-                        requires_mods: m.requires_mods.clone(),
-                        starting_checkpoint: m.starting_checkpoint.clone(),
-                        scene_state: m.scene_state.clone(),
-                        waypoint_count: m.waypoints.len(),
-                        cam_waypoint_count: m.cam_waypoints.len(),
-                        last_cam_waypoint_leg_ms: crate::commands::last_leg_ms(&m.cam_waypoints),
-                    }),
+                    pending: app
+                        .pending_macro
+                        .as_ref()
+                        .map(crate::commands::pending_summary),
                     toast,
                     onboarding: app.onboarding_visible().then(|| OnboardingState {
                         steps: app.onboarding_steps(),
@@ -906,6 +924,7 @@ mod tests {
                 waypoint_count: 0,
                 cam_waypoint_count: 0,
                 last_cam_waypoint_leg_ms: None,
+                cam_waypoints: Vec::new(),
             }),
             toast: Some(Toast {
                 text: "run saved".to_string(),
@@ -1166,6 +1185,7 @@ mod tests {
                 waypoint_count: 0,
                 cam_waypoint_count: 0,
                 last_cam_waypoint_leg_ms: None,
+                cam_waypoints: Vec::new(),
             }),
             ..full_payload()
         };

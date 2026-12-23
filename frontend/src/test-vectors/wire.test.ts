@@ -506,6 +506,7 @@ const pendingSummaryShape: PendingSummary = {
   waypoint_count: 0,
   cam_waypoint_count: 0,
   last_cam_waypoint_leg_ms: null,
+  cam_waypoints: [],
 };
 
 const toastShape: Toast = { text: '', kind: 'Info' };
