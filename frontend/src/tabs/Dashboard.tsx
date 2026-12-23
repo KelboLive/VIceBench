@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { api } from '../lib/api';
 import { useLive, useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
+import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { FrameGraph } from '../components/FrameGraph';
 import { DonateLink } from '../components/DonateLink';
 import { DetectionBar } from './dashboard/detection-bar';
@@ -56,6 +57,15 @@ const MATRIX_DEFAULT_WEATHERS = ['am_clear', 'am_rain'];
 const MATRIX_DEFAULT_REPETITIONS = 2;
 const MATRIX_MAX_REPETITIONS = 10;
 
+/** Above either threshold, "Start Queue" asks for a second confirmation
+ * instead of starting immediately — a queue this size can tie up the
+ * machine, unattended, for a long stretch. A normal queue (a handful of
+ * scenes at a couple of reps each) stays well under both and starts at
+ * once. Minutes are estimated from the current per-run duration setting
+ * (`effDuration`) since every queued run shares it. */
+const QUEUE_CONFIRM_RUN_THRESHOLD = 15;
+const QUEUE_CONFIRM_MINUTES_THRESHOLD = 30;
+
 export function Dashboard(): ReactElement | null {
   const { state, sparkMode, detected, layerName, setTab } = useStore();
   // The telemetry-driven slice lives in its own context, so this tab re-renders
@@ -66,6 +76,7 @@ export function Dashboard(): ReactElement | null {
   // action buttons would re-render disabled and swallow the click that moved
   // focus away from the field.
   const { busy, run, commit } = useCommandRunner('Dashboard command', 'Dashboard commit');
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   // Local edits for the run-card fields; `null` = not edited, so the server
   // value shows through. Committed on blur (duration clamps to 1..=60 min).
   const [durationMin, setDurationMin] = useState<number | null>(null);
@@ -340,14 +351,34 @@ export function Dashboard(): ReactElement | null {
   };
   const onStartQueue = () => {
     if (queueDraft.length === 0) return;
-    void run(() =>
-      api.queueCustomSuite(
-        queueDraft.map(e => e.sceneName),
-        queueDraft.map(e => e.repetitions),
-      ),
-    ).then(ok => {
-      if (ok) setQueueDraft([]);
-    });
+    const startQueue = () => {
+      void run(() =>
+        api.queueCustomSuite(
+          queueDraft.map(e => e.sceneName),
+          queueDraft.map(e => e.repetitions),
+        ),
+      ).then(ok => {
+        if (ok) setQueueDraft([]);
+      });
+    };
+
+    const totalRuns = queueDraft.reduce((sum, e) => sum + e.repetitions, 0);
+    const estimatedMinutes = totalRuns * effDuration;
+    if (totalRuns <= QUEUE_CONFIRM_RUN_THRESHOLD && estimatedMinutes <= QUEUE_CONFIRM_MINUTES_THRESHOLD) {
+      startQueue();
+      return;
+    }
+
+    const hours = Math.floor(estimatedMinutes / 60);
+    const minutes = estimatedMinutes % 60;
+    const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+    requestConfirm(
+      `This will queue ${totalRuns} run${totalRuns === 1 ? '' : 's'} across ${queueDraft.length} scene${
+        queueDraft.length === 1 ? '' : 's'
+      } — about ${timeStr} unattended at ${effDuration} min/run. Start it?`,
+      startQueue,
+      'Start Queue',
+    );
   };
 
   return (
@@ -531,6 +562,8 @@ export function Dashboard(): ReactElement | null {
         <span className="spacer" />
         <DonateLink />
       </div>
+
+      {confirmDialog}
     </>
   );
 }
