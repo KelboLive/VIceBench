@@ -9,6 +9,7 @@ import { useMemo, type ReactElement } from 'react';
 import type { SceneRow } from '../../lib/api';
 import { fmtClock, fmtRecordedDate } from '../../lib/format';
 import { Pill } from '../../components/Pill';
+import { Tooltip } from '../../components/Tooltip';
 import { densBars } from './helpers';
 import { WaypointPathDiagram } from './waypoint-path-diagram';
 import type { WaypointPoint } from './waypoint-path-diagram';
@@ -117,54 +118,42 @@ export function SceneItem({
               <Pill key={`${i}:${m}`} tone="warn">Requires {m}</Pill>
             ))}
             {scene.vehicle_needs_kerosene && (
-              <Pill
-                tone="bad"
-                title="This scene spawns a vehicle, but no Kerosene addon folder is configured — the vehicle step will fail until you set one in App settings → Paths (or install Kerosene). The rest of the scene still runs."
-              >
-                Vehicle needs Kerosene
-              </Pill>
+              <Tooltip content="This scene spawns a vehicle, but no Kerosene addon folder is configured — the vehicle step will fail until you set one in App settings → Paths (or install Kerosene). The rest of the scene still runs.">
+                <Pill tone="bad">Vehicle needs Kerosene</Pill>
+              </Tooltip>
             )}
             {layerName !== null &&
               (needsSetup ? (
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  title={`This scene runs on ${layerName}, which isn't set up here — open App settings → Paths to point ViceBench at your ${layerName} folder.`}
-                  onClick={onSetup}
+                <Tooltip
+                  content={`This scene runs on ${layerName}, which isn't set up here — open App settings → Paths to point ViceBench at your ${layerName} folder.`}
                 >
-                  Set up {layerName}
-                </button>
+                  <button type="button" className="btn small ghost" onClick={onSetup}>
+                    Set up {layerName}
+                  </button>
+                </Tooltip>
               ) : (
-                <Pill
-                  tone="accent"
-                  title={`Start launches this scene on ${layerName} — the layer it was recorded on.`}
-                >
-                  Runs on {layerName}
-                </Pill>
+                <Tooltip content={`Start launches this scene on ${layerName} — the layer it was recorded on.`}>
+                  <Pill tone="accent">Runs on {layerName}</Pill>
+                </Tooltip>
               ))}
             {scene.creator_settings !== null && (
-              <Pill
-                tone="accent"
-                title="This scene carries the creator's graphical settings — running it applies them for that run only, then your own settings are restored."
-              >
-                Creator settings
-              </Pill>
+              <Tooltip content="This scene carries the creator's graphical settings — running it applies them for that run only, then your own settings are restored.">
+                <Pill tone="accent">Creator settings</Pill>
+              </Tooltip>
             )}
             {scene.waypoint_count > 0 && (
-              <Pill
-                tone="accent"
-                title={`${scene.waypoint_count} world-space positions were sampled along this route, so it can be driven as well as previewed. Replay still uses the timed input; the waypoints describe the path it traced.`}
+              <Tooltip
+                content={`${scene.waypoint_count} world-space positions were sampled along this route, so it can be driven as well as previewed. Replay still uses the timed input; the waypoints describe the path it traced.`}
               >
-                Drivable route · {scene.waypoint_count} waypoints
-              </Pill>
+                <Pill tone="accent">Drivable route · {scene.waypoint_count} waypoints</Pill>
+              </Tooltip>
             )}
             {scene.cam_waypoint_count > 0 && (
-              <Pill
-                tone="accent"
-                title={`${scene.cam_waypoint_count} camera stops were captured for this freecam flythrough — on Fly the camera glides smoothly between them in order, with the game world running normally.`}
+              <Tooltip
+                content={`${scene.cam_waypoint_count} camera stops were captured for this freecam flythrough — on Fly the camera glides smoothly between them in order, with the game world running normally.`}
               >
-                Freecam · {scene.cam_waypoint_count} waypoints
-              </Pill>
+                <Pill tone="accent">Freecam · {scene.cam_waypoint_count} waypoints</Pill>
+              </Tooltip>
             )}
           </div>
         )}
@@ -183,11 +172,13 @@ export function SceneItem({
         )}
       </div>
       <span className="spacer" />
-      <div className="dens" title={`event density over ${fmtClock(scene.duration_s)}`}>
-        {bars.map((b, i) => (
-          <i key={i} className={b === peak ? 'peak' : undefined} style={{ height: `${b}%` }} />
-        ))}
-      </div>
+      <Tooltip content={`event density over ${fmtClock(scene.duration_s)}`}>
+        <div className="dens">
+          {bars.map((b, i) => (
+            <i key={i} className={b === peak ? 'peak' : undefined} style={{ height: `${b}%` }} />
+          ))}
+        </div>
+      </Tooltip>
       <span className="dur-badge">{fmtClock(scene.duration_s)}</span>
       {selected && <span className="chip">Selected</span>}
       {!selected && (
@@ -196,36 +187,24 @@ export function SceneItem({
         </button>
       )}
       {scene.waypoint_count > 0 && (
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          title="Steer this scene's route waypoints in closed loop using the companion plugin's position feedback — traverses the route without replaying timed input. Stop ends the drive."
-          onClick={onDrive}
-        >
-          Drive route
-        </button>
+        <Tooltip content="Steer this scene's route waypoints in closed loop using the companion plugin's position feedback — traverses the route without replaying timed input. Stop ends the drive.">
+          <button type="button" className="btn small ghost" disabled={busy} onClick={onDrive}>
+            Drive route
+          </button>
+        </Tooltip>
       )}
       {scene.cam_waypoint_count > 0 && (
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          title="Flies the camera through this scene's captured waypoints, in order, with the game world running normally. Stop ends the flythrough."
-          onClick={onFly}
-        >
-          Fly
-        </button>
+        <Tooltip content="Flies the camera through this scene's captured waypoints, in order, with the game world running normally. Stop ends the flythrough.">
+          <button type="button" className="btn small ghost" disabled={busy} onClick={onFly}>
+            Fly
+          </button>
+        </Tooltip>
       )}
-      <button
-        type="button"
-        className="btn small ghost quiet"
-        disabled={busy}
-        title="Save this scene to a file you can share — the recipient imports it with Import Scene…."
-        onClick={onExport}
-      >
-        Export
-      </button>
+      <Tooltip content="Save this scene to a file you can share — the recipient imports it with Import Scene….">
+        <button type="button" className="btn small ghost quiet" disabled={busy} onClick={onExport}>
+          Export
+        </button>
+      </Tooltip>
       <button
         type="button"
         className={selected ? 'btn small ghost' : 'btn small ghost quiet'}

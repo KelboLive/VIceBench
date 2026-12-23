@@ -981,11 +981,13 @@ describe('Scenes freecam waypoint editor', () => {
   it('reorders stops via drag-and-drop, alongside the move buttons', async () => {
     apiMock.reorderCamWaypoints.mockResolvedValue(makeAppState({ pending: freecamPending }));
     await renderScenes({ pending: freecamPending });
-    const rows = screen.getAllByLabelText(/Select stop/).map(cb => cb.closest('div[draggable]')!);
+    // Drag-and-drop is driven from each row's own grip handle, not the row
+    // itself — see pending-card.tsx's waypoint-row-grip.
+    const grips = screen.getAllByLabelText(/Drag to reorder stop/);
     const dataTransfer = { effectAllowed: '', setData: () => {}, getData: () => '' };
-    fireEvent.dragStart(rows[0], { dataTransfer });
-    fireEvent.dragOver(rows[2], { dataTransfer });
-    fireEvent.drop(rows[2], { dataTransfer });
+    fireEvent.dragStart(grips[0], { dataTransfer });
+    fireEvent.dragOver(grips[2], { dataTransfer });
+    fireEvent.drop(grips[2], { dataTransfer });
     await flush();
     expect(apiMock.reorderCamWaypoints).toHaveBeenCalledWith([1, 2, 0]);
   });

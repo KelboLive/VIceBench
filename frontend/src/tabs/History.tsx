@@ -5,20 +5,28 @@
  * the mockup's markup — only existing globals.css classes, no new CSS.
  *
  * This file owns the tab's STATE: the compare selection, the open detail panel
- * and its loading, the "Copied" feedback timer, and the run/pin/copy
- * callbacks. The table, cards and panel live in `./history/` so each one is a
- * small presentational component with explicit props:
+ * and its loading, the "Copied" feedback timer, the active analysis mode, and
+ * the run/pin/copy callbacks. The table, cards and panel live in `./history/`
+ * so each one is a small presentational component with explicit props:
  *
- * - `history/runs-table.tsx`    — the runs table
- * - `history/repeated-card.tsx` — median/spread over repeated scenes, plus
- *                                 the per-scene Compare shortcut
- * - `history/watch-card.tsx`    — pinned baselines + drift verdicts
- * - `history/detail-panel.tsx`  — one run's graph panel
- * - `history/compare-card.tsx`  — the frontend-only Compare view
- * - `history/helpers.ts`        — the pure label/tone helpers (re-exported
- *                                 below so the unit tests keep importing them
- *                                 from here)
- * - `history/histogram.tsx`     — the distribution view
+ * - `history/runs-table.tsx`      — the runs table, pinned at the top of the
+ *                                   tab so it never scrolls out of view
+ * - `history/detail-panel.tsx`    — one run's graph panel, opened via "Graph"
+ *                                   and kept next to the table (contextual to
+ *                                   whichever run opened it)
+ * - `history/analysis-panel.tsx`  — the shared panel below the table: a mode
+ *                                   switch (same on/off convention as
+ *                                   `SparkToggle`) over the four analyses,
+ *                                   only one of which renders at a time:
+ *   - `history/repeated-card.tsx`      — median/spread over repeated scenes,
+ *                                        plus the per-scene Compare shortcut
+ *   - `history/repeatability-panel.tsx` — per-scene run-to-run noise (CV)
+ *   - `history/watch-card.tsx`          — pinned baselines + drift verdicts
+ *   - `history/compare-card.tsx`        — the frontend-only Compare view
+ * - `history/helpers.ts`          — the pure label/tone helpers (re-exported
+ *                                   below so the unit tests keep importing
+ *                                   them from here)
+ * - `history/histogram.tsx`       — the distribution view
  *
  * The components render the same DOM the monolith produced, so the
  * behavior-based tests (DOM queries) stay green.
@@ -34,11 +42,8 @@ import { EmptyNote } from '../components/EmptyNote';
 import { ReportCard } from '../components/ReportCard';
 import { ReportModal } from '../components/ReportModal';
 import { RunsTable } from './history/runs-table';
-import { RepeatedCard } from './history/repeated-card';
-import { WatchCard } from './history/watch-card';
-import { RepeatabilityCard } from './history/repeatability-panel';
+import { AnalysisPanel, type AnalysisMode } from './history/analysis-panel';
 import { DetailPanel } from './history/detail-panel';
-import { CompareCard } from './history/compare-card';
 import { FilterBar } from './history/filter-bar';
 import {
   buildLabel,
@@ -76,6 +81,9 @@ export function History(): ReactElement | null {
   const [filters, setFilters] = useState<HistoryFilters>(defaultHistoryFilters);
   /** Anchor target for the per-scene Compare shortcut (RepeatedCard). */
   const compareRef = useRef<HTMLDivElement | null>(null);
+  /** Which analysis mode the shared panel below the runs table shows
+   *  (Repeated runs / Repeatability / Regression watch / Compare builds). */
+  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('repeated');
 
   // Load the open run's detail from disk on demand; only one run is resident.
   useEffect(() => {
@@ -252,6 +260,7 @@ export function History(): ReactElement | null {
    *  selection — it's a quick action with a defined outcome. */
   const compareScene = (group: RunRecord[]) => {
     setSelected(new Set(group.slice(0, 2).map(r => r.id)));
+    setAnalysisMode('compare');
     compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -374,36 +383,10 @@ export function History(): ReactElement | null {
         />
       )}
 
-      {/* ── Repeated runs: median + spread + per-scene Compare shortcut ── */}
-      <RepeatedCard history={history} onCompare={compareScene} />
-
-      {/* ── Repeatability: per-scene run-to-run noise (CV), from the
-            backend's repeatability engine ──────────────────────────────── */}
-      <RepeatabilityCard historyCount={history.length} />
-
-      {/* ── Regression watch: pinned baselines + drift verdicts ────────── */}
-      {(state.watches.length > 0 || state.watches_unreadable > 0) && (
-        <WatchCard
-          watches={state.watches}
-          watchesUnreadable={state.watches_unreadable}
-          drift={state.drift}
-          history={history}
-          busy={busy}
-          runnerName={runnerName}
-          onDeleteBaseline={id => {
-            // Deleting a watch is recoverable (the runs stay untouched, and
-            // re-pinning is one click), but it silently drops the drift
-            // baseline — confirm like every other delete in the app.
-            requestConfirm(
-              'Remove this watch? The runs stay untouched — you can re-pin a baseline any time.',
-              () => void run(() => api.deleteBaseline(id)),
-              'Remove',
-            );
-          }}
-        />
-      )}
-
-      {/* ── Detail panel: one run's graph, opened via "Graph" ──────────── */}
+      {/* ── Detail panel: one run's graph, opened via "Graph" — kept next to
+            the table rather than folded into the analysis switcher below,
+            since it's tied to whichever run row opened it, not a standing
+            analysis view ──────────────────────────────────────────────── */}
       {detailId !== null && (
         <DetailPanel
           detail={detail}
@@ -431,11 +414,32 @@ export function History(): ReactElement | null {
         </ReportModal>
       )}
 
-      {/* ── Compare builds (frontend-only, over state.history) ─────────── */}
-      {/* Wrapped so the per-scene Compare shortcut can anchor the view here. */}
-      <div ref={compareRef}>
-        <CompareCard checked={checked} runnerName={runnerName} />
-      </div>
+      {/* ── Analysis panel: Repeated runs / Repeatability / Regression watch /
+            Compare builds, switched by a mode toggle so only one renders at a
+            time and the runs table above stays in view ──────────────────── */}
+      <AnalysisPanel
+        history={history}
+        onCompareScene={compareScene}
+        watches={state.watches}
+        watchesUnreadable={state.watches_unreadable}
+        drift={state.drift}
+        busy={busy}
+        runnerName={runnerName}
+        onDeleteBaseline={id => {
+          // Deleting a watch is recoverable (the runs stay untouched, and
+          // re-pinning is one click), but it silently drops the drift
+          // baseline — confirm like every other delete in the app.
+          requestConfirm(
+            'Remove this watch? The runs stay untouched — you can re-pin a baseline any time.',
+            () => void run(() => api.deleteBaseline(id)),
+            'Remove',
+          );
+        }}
+        checked={checked}
+        mode={analysisMode}
+        onModeChange={setAnalysisMode}
+        compareAnchorRef={compareRef}
+      />
 
       {confirmDialog}
     </>

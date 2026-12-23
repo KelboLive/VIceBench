@@ -1019,6 +1019,48 @@ input:focus {
 .btn.icon-btn { display: inline-flex; align-items: center; gap: 6px; }
 .btn.ghost:hover { background: rgba(255, 255, 255, 0.06); }
 
+/* Camera-waypoint stop row: the only draggable element is the grip, so the
+   label/fields/buttons next to it behave like ordinary interactive elements
+   with no drag interference (see pending-card.tsx). */
+.waypoint-row-grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 22px;
+  padding: 0;
+  margin: 0 -2px 0 -4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+}
+.waypoint-row-grip:active { cursor: grabbing; }
+.waypoint-row-grip:hover { color: var(--text); }
+
+/* Thin separators grouping a row's identity / move / destructive clusters —
+   same hairline as `--glass-border` elsewhere, just vertical. */
+.row-divider {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 2px 2px;
+  background: var(--glass-border);
+}
+
+/* "Starting state" capture row: the four per-field captures read as one
+   cluster between the Capture All shortcut and the destructive Clear. */
+.capture-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--glass-border);
+}
+
 .spacer { flex: 1; }
 
 /* ---------- stat tiles ---------- */
@@ -1947,6 +1989,20 @@ kbd {
 .group-head h3 { margin: 0; font-size: 14.5px; }
 .group-sub { font-size: 12px; }
 
+/* App settings' three tiers (`TierGroup`): a dashed, transparent `.group-card`
+   instead of the full `.card` treatment — the cards it wraps (Hardware,
+   Paths, …) are each already a full `.card` in their own right, so a solid
+   second background/border around them would read as a card nested in a
+   card. Same quiet, low-priority language as `.card-plain`, and the same
+   collapse mechanics as every other `.group-card`. */
+.as-tier {
+  background: transparent;
+  border: 1px dashed var(--glass-border);
+  box-shadow: none;
+}
+.as-tier .group-body { display: flex; flex-direction: column; gap: 0; }
+.as-tier .group-body > .card:last-child { margin-bottom: 0; }
+
 .kv .about .env-line {
   display: block;
   margin-top: 5px;
@@ -2678,6 +2734,29 @@ input[type="number"] {
   }
 }
 
+/* The `Tooltip` component's floating card — replaces the native `title=`
+   tooltip (no viewport clamping, no styling, a long OS-controlled delay).
+   Positioned in JS (`position: fixed`, measured off the anchor), so this
+   only carries the visual card and the fade. */
+.tooltip-bubble {
+  z-index: 60;
+  max-width: 280px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.tooltip-bubble.show { opacity: 1; }
+
 /* ---------- wide-viewport scale pass (≥1500px): wider column, bigger type ---------- */
 @media (min-width: 1500px) {
   /* Wide-viewport column + padding, matching the mockup's ≥1500px pass. The
@@ -3032,43 +3111,6 @@ input[type="number"] {
    tones, just adds room for the icon. */
 .status-chip { display: inline-flex; align-items: center; gap: 5px; }
 .status-chip svg { width: 12px; height: 12px; }
-
-/* The collapsed-by-default diagnostics affordance: a dashed, hoverable strip
-   standing in for content that's set once and rarely revisited, instead of a
-   permanently-visible card taking up scroll space. */
-.as-diagnostics { margin-bottom: 12px; }
-
-.as-diagnostics-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  background: transparent;
-  border: 1px dashed var(--glass-border);
-  border-radius: var(--radius);
-  padding: 10px 14px;
-  font-family: var(--font-body);
-  font-size: 12.5px;
-  color: var(--muted);
-  cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
-}
-
-.as-diagnostics-toggle:hover { border-color: rgba(79, 232, 211, 0.3); color: var(--text); }
-.as-diagnostics-toggle:hover svg { color: var(--accent); }
-
-.as-diagnostics-toggle svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  transition: transform 0.15s, color 0.15s;
-}
-
-.as-diagnostics.open .as-diagnostics-toggle svg { transform: rotate(90deg); }
-.as-diagnostics.open .as-diagnostics-toggle { border-style: solid; }
-
-.as-diagnostics-body { margin-top: 12px; }
-.as-diagnostics:not(.open) .as-diagnostics-body { display: none; }
 
 /* Numbered step list — the getting-started card's setup flow, in the spirit
    of the A/B tab's step-by-step session creation. */

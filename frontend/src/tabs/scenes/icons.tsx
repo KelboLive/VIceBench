@@ -30,3 +30,15 @@ export function CatalogBrowseIcon(): ReactElement {
     </svg>
   );
 }
+
+/** Two columns of three dots (the zero-length-path + round-linecap trick
+ * used for the gauge-needle dot in `RailIcon`, just six of them) — the
+ * camera-waypoint stop row's drag handle. Only this glyph is `draggable`;
+ * the rest of the row stays plain interactive elements. */
+export function DragHandleIcon(): ReactElement {
+  return (
+    <svg {...common}>
+      <path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01" strokeWidth={3} />
+    </svg>
+  );
+}
