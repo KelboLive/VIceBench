@@ -34,6 +34,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     queueMatrixSuite: vi.fn(),
     queueCustomSuite: vi.fn(),
     queueSettingsSweep: vi.fn(),
+    queueWeatherSettingsMatrix: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -841,6 +842,102 @@ describe('Dashboard settings-sweep builder', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
     expect(screen.getByRole('button', { name: /▶ Start Sweep \(1 run\)/ })).not.toBeDisabled();
     expect(apiMock.queueSettingsSweep).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dashboard weather x settings matrix builder', () => {
+  /** Opens the Weather × Settings Matrix disclosure (if not already open)
+   * and picks `scene` and `settingKey` in their dropdowns — mirrors
+   * `openSweepAndPick`'s scoped-popover pattern, using this builder's own
+   * aria-labels ("Scene to matrix" / "Setting to matrix") to disambiguate
+   * from the sweep's and the run-card's own dropdowns. */
+  function openWxAndPick(scene: string, settingKey: string) {
+    if (screen.queryByRole('button', { name: 'Scene to matrix' }) === null) {
+      fireEvent.click(screen.getByRole('button', { name: /Weather.*Settings Matrix/ }));
+    }
+
+    const sceneBtn = screen.getByRole('button', { name: 'Scene to matrix' });
+    fireEvent.click(sceneBtn);
+    const sceneListbox = document.getElementById(sceneBtn.getAttribute('aria-controls') ?? '');
+    if (sceneListbox === null) throw new Error('matrix scene listbox not found');
+    fireEvent.click(within(sceneListbox).getByRole('option', { name: scene }));
+
+    const settingBtn = screen.getByRole('button', { name: 'Setting to matrix' });
+    fireEvent.click(settingBtn);
+    const settingListbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
+    if (settingListbox === null) throw new Error('matrix setting listbox not found');
+    fireEvent.click(within(settingListbox).getByRole('option', { name: settingKey }));
+  }
+
+  function settingsRegistry() {
+    return {
+      path: null,
+      values: {},
+      pending: {},
+      registry: [makeSettingRow({ key: 'display_mode', label: 'Window mode' })],
+      launch_only: [],
+      has_registry: true,
+    };
+  }
+
+  it('shows a live run-count preview as weather/value checkboxes are ticked', async () => {
+    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
+    openWxAndPick('Downtown Cruise', 'Window mode');
+    // Weather defaults to Clear + Rain already checked (mirrors the plain
+    // matrix's default); one value and the default repetitions of 2 gives
+    // 2 weather x 1 value x 2 reps = 4.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
+    expect(screen.getByRole('button', { name: /▶ Start Matrix \(4 runs\)/ })).toBeInTheDocument();
+    // Adding a second value doubles it.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'borderless' }));
+    expect(screen.getByRole('button', { name: /▶ Start Matrix \(8 runs\)/ })).toBeInTheDocument();
+  });
+
+  it('keeps Start Matrix disabled until a scene, setting, value and weather are all picked', async () => {
+    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
+    fireEvent.click(screen.getByRole('button', { name: /Weather.*Settings Matrix/ }));
+    expect(screen.getByRole('button', { name: /▶ Start Matrix/ })).toBeDisabled();
+    openWxAndPick('Downtown Cruise', 'Window mode');
+    expect(screen.getByRole('button', { name: /▶ Start Matrix/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
+    expect(screen.getByRole('button', { name: /▶ Start Matrix \(4 runs\)/ })).not.toBeDisabled();
+    expect(apiMock.queueWeatherSettingsMatrix).not.toHaveBeenCalled();
+  });
+
+  it('queues the scene across weather x value pairs once everything is picked', async () => {
+    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
+    openWxAndPick('Downtown Cruise', 'Window mode');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
+    fireEvent.click(screen.getByRole('button', { name: /▶ Start Matrix \(4 runs\)/ }));
+    await flush();
+    expect(apiMock.queueWeatherSettingsMatrix).toHaveBeenCalledTimes(1);
+    expect(apiMock.queueWeatherSettingsMatrix).toHaveBeenCalledWith(
+      'Downtown Cruise',
+      'display_mode',
+      ['windowed'],
+      ['am_clear', 'am_rain'],
+      2,
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('confirms before starting a matrix above the run-count threshold', async () => {
+    await renderDashboard({ scenes: [makeScene('Downtown Cruise')], settings: settingsRegistry() });
+    openWxAndPick('Downtown Cruise', 'Window mode');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'borderless' }));
+    // Push repetitions up so 2 weather x 2 values x N reps clears 15 runs.
+    fireEvent.change(screen.getByLabelText('Runs each:'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: /▶ Start Matrix \(20 runs\)/ }));
+    await flush();
+    expect(apiMock.queueWeatherSettingsMatrix).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('20 runs');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Matrix' }));
+    await flush();
+    expect(apiMock.queueWeatherSettingsMatrix).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

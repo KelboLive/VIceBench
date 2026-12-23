@@ -254,6 +254,7 @@ impl App {
             runner: Some(runner),
             effective_settings,
             ran_with_creator_settings: creator.is_some(),
+            matrix_weather: self.pending_matrix_weather.take(),
             background_stats: None,
             collector_staging: self.create_collector_staging(),
             started_at: Instant::now(),

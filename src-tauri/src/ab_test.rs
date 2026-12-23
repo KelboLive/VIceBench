@@ -1058,6 +1058,7 @@ mod tests {
             },
             ab_test_id: Some(test.id.clone()),
             arm_id: Some(arm_id.to_string()),
+            matrix_weather: None,
             contaminated: false,
             background_stats: None,
             low_pct_history: Vec::new(),
