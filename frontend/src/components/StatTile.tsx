@@ -38,6 +38,7 @@ export const StatTile = memo(function StatTile({
   mode = 'bars',
   title,
   badge,
+  valueTone = 'normal',
 }: {
   label: string;
   value: string;
@@ -50,6 +51,11 @@ export const StatTile = memo(function StatTile({
   /** An optional small indicator rendered beside the label — e.g. the
    *  bottleneck verdict badge next to the GPU tile. */
   badge?: ReactNode;
+  /** Colors just the value text — the same approaching-a-limit convention
+   *  `HitchTimeline`'s severity coloring uses (`--warn`/`--bad`), for a
+   *  reading that's fine right up until it isn't (e.g. VRAM nearing its
+   *  budget). Leaves the value at its default color when `'normal'`. */
+  valueTone?: 'normal' | 'warn' | 'bad';
 }): ReactElement {
   const showDelta = delta !== undefined && delta !== null;
   const flat = delta === 0;
@@ -92,7 +98,14 @@ export const StatTile = memo(function StatTile({
           <span className={`delta ${flat ? 'flat' : good ? 'up' : 'down'}`}>{fmtDelta(delta ?? 0)}</span>
         ) : null}
       </div>
-      <div className="value" style={{ margin: 0, marginTop: 6 }}>
+      <div
+        className="value"
+        style={{
+          margin: 0,
+          marginTop: 6,
+          color: valueTone === 'normal' ? undefined : `var(--${valueTone})`,
+        }}
+      >
         {value}
         {unit ? <small>{unit}</small> : null}
       </div>

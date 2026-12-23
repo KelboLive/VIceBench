@@ -24,6 +24,20 @@ export function vehicleKeyHex(key: string): string {
   }
 }
 
+/** GTA's own cap: five stars, never six. */
+const MAX_WANTED_STARS = 5;
+
+/**
+ * Format a captured wanted level (0-5) as stars for display — filled stars
+ * for the captured level, hollow for the rest, same "always show the full
+ * scale" convention a wanted-level HUD uses. Clamped so a hand-edited scene
+ * file with an out-of-range value can't render a garbled string.
+ */
+export function wantedLevelStars(level: number): string {
+  const filled = Math.max(0, Math.min(MAX_WANTED_STARS, Math.round(level)));
+  return '★'.repeat(filled) + '☆'.repeat(MAX_WANTED_STARS - filled);
+}
+
 /**
  * Deterministic placeholder density strip. `SceneRow` carries no per-event
  * timestamps, so the bars are derived from a hash of the scene name — stable

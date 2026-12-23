@@ -68,6 +68,7 @@ fn main() {
             commands::fly_scene,
             commands::capture_position,
             commands::capture_weapon,
+            commands::capture_wanted_level,
             commands::capture_vehicle,
             commands::capture_scene_state,
             commands::clear_scene_state,

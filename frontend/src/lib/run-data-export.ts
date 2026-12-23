@@ -59,6 +59,7 @@ const SAMPLE_COLUMNS = [
   'ram_process_mb',
   'ram_system_used_mb',
   'vram_used_mb',
+  'vram_budget_mb',
   'vram_valid',
 ] as const satisfies ReadonlyArray<keyof Snapshot>;
 
@@ -125,6 +126,7 @@ export function buildSummaryCsv(record: RunRecord): string {
     'avg_cpu_system_percent',
     'avg_vram_mb',
     'peak_vram_mb',
+    'vram_budget_mb',
     'vram_available',
     'avg_ram_process_mb',
     'peak_ram_process_mb',
@@ -179,6 +181,7 @@ export function buildSummaryCsv(record: RunRecord): string {
     s.avg_cpu_system_percent,
     s.avg_vram_mb,
     s.peak_vram_mb,
+    s.vram_budget_mb,
     s.vram_available,
     s.avg_ram_process_mb,
     s.peak_ram_process_mb,

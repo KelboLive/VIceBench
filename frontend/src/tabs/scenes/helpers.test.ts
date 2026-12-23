@@ -22,6 +22,7 @@ const baseState: SceneState = {
   weather: '',
   weather_frozen: false,
   clear_wanted_level: false,
+  captured_wanted_level: null,
   vehicle_model_key: null,
   vehicle_name: null,
   weapon_hash: null,

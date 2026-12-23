@@ -11,7 +11,7 @@ import { render, screen } from '@testing-library/react';
 
 import type { Snapshot } from '../../lib/api';
 import { StatTiles } from './stat-tiles';
-import { GPU_TIP, GPU_UNAVAILABLE_TIP } from './meta';
+import { GPU_TIP, GPU_UNAVAILABLE_TIP, VRAM_TIP, VRAM_UNAVAILABLE_TIP } from './meta';
 
 function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -23,6 +23,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     ram_process_mb: 4096,
     ram_system_used_mb: 16384,
     vram_used_mb: 6144,
+    vram_budget_mb: 8192,
     vram_valid: true,
     gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null },
     ...overrides,
@@ -71,6 +72,50 @@ describe('StatTiles GPU tile — telemetry available', () => {
     const tile = screen.getByText('GPU').closest('.tile')!;
     expect(tile).toHaveAttribute('title', GPU_TIP);
     expect(tile.querySelector('.value')!.textContent).toBe('43%');
+  });
+});
+
+describe('StatTiles VRAM tile — no data yet', () => {
+  it('shows the dash placeholder before the first snapshot, with the generic tip', () => {
+    render(<StatTiles {...baseProps} latest={null} />);
+    const tile = screen.getByText('VRAM').closest('.tile')!;
+    expect(tile).toHaveAttribute('title', VRAM_TIP);
+    expect(tile.querySelector('.value')!.textContent).toBe('—');
+  });
+});
+
+describe('StatTiles VRAM tile — unavailable (monitor down or a failed poll)', () => {
+  it('shows a clear "n/a", not 0.0/0.0, with an explanatory tooltip', () => {
+    render(<StatTiles {...baseProps} latest={snapshot({ vram_valid: false, vram_used_mb: 0, vram_budget_mb: 0 })} />);
+    const tile = screen.getByText('VRAM').closest('.tile')!;
+    expect(tile).toHaveAttribute('title', VRAM_UNAVAILABLE_TIP);
+    expect(tile.querySelector('.value')!.textContent).toBe('n/a');
+    expect(tile.querySelector('.value small')).toBeNull();
+  });
+});
+
+describe('StatTiles VRAM tile — real reading', () => {
+  it('renders used/budget in GB with the generic tip', () => {
+    render(<StatTiles {...baseProps} latest={snapshot({ vram_used_mb: 6144, vram_budget_mb: 8192 })} />);
+    const tile = screen.getByText('VRAM').closest('.tile')!;
+    expect(tile).toHaveAttribute('title', VRAM_TIP);
+    expect(tile.querySelector('.value')!.textContent).toBe('6.0 / 8.0GB');
+  });
+
+  it('colors the value warn as usage nears budget, and bad once at/over it', () => {
+    const { rerender } = render(
+      <StatTiles {...baseProps} latest={snapshot({ vram_used_mb: 7500, vram_budget_mb: 8192 })} />,
+    );
+    let value = screen.getByText('VRAM').closest('.tile')!.querySelector('.value') as HTMLElement;
+    expect(value.style.color).toBe('var(--warn)');
+
+    rerender(<StatTiles {...baseProps} latest={snapshot({ vram_used_mb: 8100, vram_budget_mb: 8192 })} />);
+    value = screen.getByText('VRAM').closest('.tile')!.querySelector('.value') as HTMLElement;
+    expect(value.style.color).toBe('var(--bad)');
+
+    rerender(<StatTiles {...baseProps} latest={snapshot({ vram_used_mb: 4000, vram_budget_mb: 8192 })} />);
+    value = screen.getByText('VRAM').closest('.tile')!.querySelector('.value') as HTMLElement;
+    expect(value.style.color).toBe('');
   });
 });
 

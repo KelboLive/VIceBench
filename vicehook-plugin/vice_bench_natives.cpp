@@ -427,6 +427,21 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(player);               // verified-medium
         PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(player, atoi(levelStr.c_str()));  // inferred-medium
         writeResult(resultPath, true, "wanted level set");
+    } else if (action == "get_wanted_level") {
+        // inferred-medium, same confidence tier as VI_RAISE_PLAYER_WANTED_LEVEL
+        // above -- the read side of the same pair, not independently verified
+        // against a pinned header entry.
+        const int level = PLAYER::GET_PLAYER_WANTED_LEVEL(player);
+        const std::string tmp = resultPath + ".tmp";
+        FILE* f = fopen(tmp.c_str(), "wb");
+        if (!f) {
+            writeResult(resultPath, false, "couldn't write result file");
+            return;
+        }
+        fprintf(f, "{\"ok\":true,\"wanted_level\":%d}\n", level);
+        fclose(f);
+        remove(resultPath.c_str());
+        rename(tmp.c_str(), resultPath.c_str());
     } else if (action == "get_position") {
         // verified-medium / corroborated. The BOOL on GET_ENTITY_COORDS isn't
         // a confirmed meaning either -- FALSE is a guess, same caveat as

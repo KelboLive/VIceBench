@@ -13,13 +13,14 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Thirteen actions today:
+Fourteen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
 {"action": "set_weather", "name": "am_clear", "frozen": true}
 {"action": "clear_wanted_level"}
 {"action": "set_wanted_level", "level": 3}
+{"action": "get_wanted_level"}
 {"action": "get_position"}
 {"action": "set_overlay", "on": true}
 {"action": "get_weapon"}
@@ -38,6 +39,10 @@ own `weather.xml`, not guesses. `get_weapon` returns whichever single
 weapon is currently equipped (not a full loadout or ammo count) as
 `weapon_hash` in its result; `give_weapon` re-equips that same hash
 later via ViceHook's own `giveWeapon` helper, not a raw native call.
+`get_wanted_level` returns the player's current stars (0-5) as
+`wanted_level` in its result — the read side of `set_wanted_level`,
+letting vicebench capture a specific starting level instead of only an
+on/off "clear wanted level" toggle.
 
 `freecam_start` detaches the rendered camera into a scripted one, with no
 fields needed (it starts from wherever the player currently is) or an
@@ -93,7 +98,8 @@ comment next to each call in `vice_bench_natives.cpp`):
 `SET_ENTITY_COORDS`, `CLEAR_PLAYER_WANTED_LEVEL`, `GET_ENTITY_COORDS`,
 `SET_ENTITY_INVINCIBLE`, `SET_CAM_ACTIVE`, `RENDER_SCRIPT_CAMS`,
 `DESTROY_CAM`, `FREEZE_ENTITY_POSITION` are **verified-medium**;
-`GET_HASH_KEY`, `VI_RAISE_PLAYER_WANTED_LEVEL` are **inferred-medium**;
+`GET_HASH_KEY`, `VI_RAISE_PLAYER_WANTED_LEVEL`, `GET_PLAYER_WANTED_LEVEL`
+are **inferred-medium**;
 `GET_ENTITY_HEADING`, `SET_ENTITY_CAN_BE_DAMAGED`, `GET_CURRENT_PED_WEAPON`,
 `SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA_WITH_PARAMS`
 are **corroborated**; `_SET_ENTITY_COORDS_AND_HEADING` and

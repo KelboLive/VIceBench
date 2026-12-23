@@ -93,6 +93,18 @@ pub struct SceneState {
     pub weather: String,
     pub weather_frozen: bool,
     pub clear_wanted_level: bool,
+    /// A specific wanted level (0-5 stars) to apply at checkpoint time,
+    /// captured from the player's actual in-game stars via "Capture Wanted
+    /// Level" -- mirroring [`Self::weapon_hash`]/[`Self::vehicle_model_key`].
+    /// `None` means this scene only carries the older [`Self::clear_wanted_level`]
+    /// on/off toggle (every scene saved before this field existed, and any
+    /// scene that never captured a specific level); `apply_scene_state` falls
+    /// back to that toggle whenever this is `None`, so old scenes apply
+    /// exactly as they always have. `Some(0)` is a captured "no stars" --
+    /// distinct from `None` ("not captured") -- and applies the same as
+    /// `clear_wanted_level: true` would.
+    #[serde(default)]
+    pub captured_wanted_level: Option<u8>,
     /// The 64-bit model key of a vehicle to spawn at (x, y, z, heading)
     /// before the recorded input plays, captured from Kerosene's own
     /// `KEROSENE_EVENT_ENTITY_SPAWNED` the moment you spawn one with its
@@ -533,6 +545,14 @@ impl Macro {
                         }
                         hash_str(&mut hasher, &s.weather);
                         hasher.update(&[s.weather_frozen as u8, s.clear_wanted_level as u8]);
+                        match s.captured_wanted_level {
+                            None => {
+                                hasher.update(&[0u8]);
+                            }
+                            Some(level) => {
+                                hasher.update(&[1u8, level]);
+                            }
+                        }
                         match s.vehicle_model_key {
                             None => {
                                 hasher.update(&[0u8]);
@@ -853,6 +873,40 @@ mod tests {
         assert_eq!(sanitize_filename("..\\..\\evil"), "______evil");
         assert_eq!(sanitize_filename("a/b\\c.d:e"), "a_b_c_d_e");
         assert_eq!(sanitize_filename(""), "");
+    }
+
+    /// A scene saved before `captured_wanted_level` existed has no such key
+    /// at all — `#[serde(default)]` on the struct must still load it, with the
+    /// field defaulting to `None` (not captured), so the scene applies exactly
+    /// as it always did (via the older `clear_wanted_level` toggle alone).
+    #[test]
+    fn old_scene_without_captured_wanted_level_still_loads() {
+        let old = r#"{"x": 1.0, "y": 2.0, "z": 3.0, "heading": 0.0, "clear_wanted_level": true}"#;
+        let state: SceneState = serde_json::from_str(old).unwrap();
+        assert_eq!(state.captured_wanted_level, None);
+        assert!(state.clear_wanted_level);
+    }
+
+    /// Two scenes differing only in their captured wanted level must not
+    /// collide on the same fingerprint — this is the one place the field is
+    /// hashed, so a hand-rolled fingerprint is the only way it would be missed.
+    #[test]
+    fn captured_wanted_level_changes_the_scene_fingerprint() {
+        let base = Macro {
+            scene_state: Some(SceneState {
+                captured_wanted_level: Some(2),
+                ..Default::default()
+            }),
+            ..Macro::default()
+        };
+        let different = Macro {
+            scene_state: Some(SceneState {
+                captured_wanted_level: Some(3),
+                ..Default::default()
+            }),
+            ..Macro::default()
+        };
+        assert_ne!(base.scene_fingerprint(), different.scene_fingerprint());
     }
 
     /// The 64-bit `vehicle_model_key` is larger than JavaScript's safe-integer

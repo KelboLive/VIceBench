@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 105 #[tauri::command]s in
+ * Scraped from the 106 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -659,6 +659,7 @@ export interface Snapshot {
   ram_process_mb: number;
   ram_system_used_mb: number;
   vram_used_mb: number;
+  vram_budget_mb: number;
   vram_valid: boolean;
   gpu: GpuTelemetry;
 }
@@ -679,6 +680,7 @@ export interface Stats {
   avg_cpu_system_percent: number;
   avg_vram_mb: number;
   peak_vram_mb: number;
+  vram_budget_mb: number | null;
   vram_available: boolean;
   avg_ram_process_mb: number;
   peak_ram_process_mb: number;
@@ -827,6 +829,7 @@ export const api = {
   flyScene: (sceneName: string) => invoke<AppState>('fly_scene', { sceneName }),
   capturePosition: () => invoke<AppState>('capture_position'),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
+  captureWantedLevel: () => invoke<AppState>('capture_wanted_level'),
   captureVehicle: () => invoke<AppState>('capture_vehicle'),
   captureSceneState: () => invoke<AppState>('capture_scene_state'),
   clearSceneState: () => invoke<AppState>('clear_scene_state'),

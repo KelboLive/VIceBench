@@ -18,6 +18,14 @@ export interface SceneState {
   weather_frozen: boolean;
   clear_wanted_level: boolean;
   /**
+   * A specific captured wanted level (0-5 stars), or `null` when this scene
+   * only carries the older `clear_wanted_level` on/off toggle — every scene
+   * saved before this field existed, and any scene that never captured a
+   * specific level. `apply_scene_state` falls back to that toggle whenever
+   * this is `null`, so old scenes apply exactly as they always have.
+   */
+  captured_wanted_level: number | null;
+  /**
    * 64-bit model key of a vehicle to spawn; `null` spawns nothing. A decimal
    * string, not a number: the key exceeds JavaScript's safe-integer range, so
    * a bare number would lose its low bits and spawn the wrong vehicle. Only

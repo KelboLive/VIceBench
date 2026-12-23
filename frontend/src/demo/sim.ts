@@ -10,7 +10,7 @@ import type { Hitch, RunStatus, Snapshot } from '../lib/api';
 import { SAMPLE_MS, SIM_SAMPLE_CAP } from './constants';
 import { CONFIG, SCENES } from './data';
 import { clamp, mulberry32, round1, round2 } from './rng';
-import { NO_GPU_TELEMETRY, percentileLow } from './series';
+import { DEMO_VRAM_BUDGET_MB, NO_GPU_TELEMETRY, percentileLow } from './series';
 
 // ── Live simulation ─────────────────────────────────────────────────────
 
@@ -102,6 +102,7 @@ function nextSample(g: GenState, t: number): { sample: Snapshot; hitch: Hitch | 
     ram_process_mb: Math.round(clamp(7400 + Math.sin(g.ramPhase) * 1100 + (g.rng() - 0.5) * 220, 6000, 9000)),
     ram_system_used_mb: Math.round(clamp(15800 + Math.sin(g.ramPhase * 0.71 + 1.3) * 3200 + (g.rng() - 0.5) * 380, 12000, 20000)),
     vram_used_mb: Math.round(clamp(7300 + Math.sin(g.vramPhase) * 1050 + (g.rng() - 0.5) * 160, 6000, 9000)),
+    vram_budget_mb: DEMO_VRAM_BUDGET_MB,
     vram_valid: true,
     gpu: NO_GPU_TELEMETRY,
   };
