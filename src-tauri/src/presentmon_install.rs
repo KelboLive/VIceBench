@@ -16,6 +16,12 @@
 //! PresentMon release simply isn't installed by this build until the pin is
 //! updated.
 //!
+//! The repo, tag, asset name and checksum are pinned in
+//! [`crate::runner::contracts`] alongside the rest of ViceBench's fragile
+//! external strings — the single source of truth the pin tests there lock,
+//! so an accidental edit fails loudly instead of shipping, the same
+//! protection the layer contracts get.
+//!
 //! Network + file work is deliberately kept off the Tauri main thread: the
 //! command in `commands/settings.rs` runs it through `spawn_blocking`, and
 //! every failure degrades to a clear message pointing at the manual route
@@ -25,33 +31,15 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-/// The repo whose releases carry the PresentMon console application.
-const PRESENTMON_REPO: &str = "GameTechDev/PresentMon";
-/// The pinned release tag. Pinned (not "latest") so the SHA-256 pin below
-/// always matches the bytes this URL serves.
-const PRESENTMON_TAG: &str = "v2.6.0";
-/// The console-application asset for this tag (see
-/// `README-ConsoleApplication.md` in the PresentMon repo — the GUI's own
-/// "PresentMon Capture Application" is a separate, service-backed thing;
-/// this is the standalone CLI binary VIceBench drives as a child process).
-const PRESENTMON_ASSET: &str = "PresentMon-2.6.0-x64.exe";
-/// Pinned SHA-256 (lowercase hex) of the asset above, verified against two
-/// independent downloads of the published release asset (the release ships
-/// no signature or checksum file to cross-check against — see the module
-/// doc). UPDATE this whenever [`PRESENTMON_TAG`] moves to a new release — a
-/// stale pin fails the install with a clear message rather than silently
-/// installing wrong bytes.
-const PRESENTMON_PINNED_SHA256: &str =
-    "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af";
+use crate::runner::contracts::{
+    PRESENTMON_ASSET, PRESENTMON_EXE_NAME, PRESENTMON_PINNED_SHA256, PRESENTMON_REPO,
+    PRESENTMON_TAG,
+};
+
 /// Generous read cap for the download. The pinned exe is under 1 MB; this
 /// leaves ample headroom and documents intent rather than leaning on ureq's
 /// 10 MB default.
 const PRESENTMON_MAX_BYTES: u64 = 16 * 1024 * 1024;
-
-/// The exe name VIceBench writes the download under, regardless of the
-/// version-stamped asset name — [`crate::presentmon::find_presentmon`] and
-/// the command template's `{exe}` both expect a plain `PresentMon.exe`.
-const PRESENTMON_EXE_NAME: &str = "PresentMon.exe";
 
 /// The pinned download URL for the console-application asset.
 fn download_url() -> String {
