@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { SparkMode } from '../state';
 import { Sparkline } from './Sparkline';
 
@@ -37,6 +37,7 @@ export const StatTile = memo(function StatTile({
   data,
   mode = 'bars',
   title,
+  badge,
 }: {
   label: string;
   value: string;
@@ -46,6 +47,9 @@ export const StatTile = memo(function StatTile({
   data?: number[];
   mode?: SparkMode;
   title?: string;
+  /** An optional small indicator rendered beside the label — e.g. the
+   *  bottleneck verdict badge next to the GPU tile. */
+  badge?: ReactNode;
 }): ReactElement {
   const showDelta = delta !== undefined && delta !== null;
   const flat = delta === 0;
@@ -80,7 +84,10 @@ export const StatTile = memo(function StatTile({
   return (
     <div className="tile" title={title}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div className="label">{label}</div>
+        <div className="row" style={{ gap: 6 }}>
+          <div className="label">{label}</div>
+          {badge}
+        </div>
         {showDelta ? (
           <span className={`delta ${flat ? 'flat' : good ? 'up' : 'down'}`}>{fmtDelta(delta ?? 0)}</span>
         ) : null}

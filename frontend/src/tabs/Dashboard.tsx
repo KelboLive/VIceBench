@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { api } from '../lib/api';
 import { useLive, useStore } from '../state';
+import { liveBottleneckVerdict } from '../lib/bottleneck';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { FrameGraph } from '../components/FrameGraph';
@@ -37,6 +38,7 @@ import { RunCard } from './dashboard/run-card';
 import { StatTiles } from './dashboard/stat-tiles';
 import { HitchesCard } from './dashboard/hitches-card';
 import { QueueBuilder, type QueueDraftEntry } from './dashboard/queue-builder';
+import { SweepBuilder } from './dashboard/sweep-builder';
 
 /** The weather conditions a run matrix can vary — ids from the game's own
  * weather list (the same ids a scene's captured state carries, verified
@@ -96,6 +98,13 @@ export function Dashboard(): ReactElement | null {
   // survives that component re-rendering, same as the matrix drafts above.
   const [queueDraft, setQueueDraft] = useState<QueueDraftEntry[]>([]);
   const [queueAddValue, setQueueAddValue] = useState('');
+  // Settings-sweep builder draft: the scene, the setting key, and the set of
+  // that setting's values checked so far. Lives here (not in SweepBuilder)
+  // for the same reason the queue/matrix drafts do — it survives that
+  // component re-rendering.
+  const [sweepScene, setSweepScene] = useState('');
+  const [sweepSettingKey, setSweepSettingKey] = useState('');
+  const [sweepValues, setSweepValues] = useState<string[]>([]);
 
   // Clear the flash timer on unmount so it can't fire against a torn-down
   // component; repeat flashes replace the pending timer instead of stacking.
@@ -126,6 +135,11 @@ export function Dashboard(): ReactElement | null {
     () => samples.map(s => s.gpu.util_percent).filter((v): v is number => v !== null),
     [samples],
   );
+
+  // CPU/GPU-bound verdict, over the same rolling buffer the sparklines read
+  // — see `lib/bottleneck.ts` for the windowed-majority + flip-resistance
+  // this computes.
+  const bottleneckVerdict = useMemo(() => liveBottleneckVerdict(samples), [samples]);
 
   // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
   // Computed over the rolling ≤600-sample buffer (the live tile's data source),
@@ -381,6 +395,25 @@ export function Dashboard(): ReactElement | null {
     );
   };
 
+  // ── Settings-sweep builder callbacks ────────────────────────────────────
+  // Only `Now`/`Reset` settings apply without a relaunch — a `Start`-only
+  // setting is never offered as a sweep candidate (the backend command
+  // refuses it too, so this is belt-and-suspenders against a stale list).
+  const liveSettings = state.settings.registry.filter(s => s.when.kind !== 'start');
+  const onToggleSweepValue = (text: string) => {
+    setSweepValues(v => (v.includes(text) ? v.filter(t => t !== text) : [...v, text]));
+  };
+  const onSweepSettingKeyChange = (key: string) => {
+    setSweepSettingKey(key);
+    setSweepValues([]);
+  };
+  const onStartSweep = () => {
+    if (sweepScene === '' || sweepSettingKey === '' || sweepValues.length === 0) return;
+    void run(() => api.queueSettingsSweep(sweepScene, sweepSettingKey, sweepValues)).then(ok => {
+      if (ok) setSweepValues([]);
+    });
+  };
+
   return (
     <>
       {/* ── Persistent input errors (mirrors the Scenes tab's banners) ──── */}
@@ -519,6 +552,22 @@ export function Dashboard(): ReactElement | null {
         />
       )}
 
+      {/* ── Settings sweep (sweep-builder UI) ───────────────────────────── */}
+      {!checkpointPending && !suite.active && runStatus === null && (
+        <SweepBuilder
+          sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
+          sceneName={sweepScene}
+          onSceneChange={setSweepScene}
+          liveSettings={liveSettings}
+          settingKey={sweepSettingKey}
+          onSettingKeyChange={onSweepSettingKeyChange}
+          values={sweepValues}
+          onToggleValue={onToggleSweepValue}
+          onStart={onStartSweep}
+          busy={busy}
+        />
+      )}
+
       {/* ── Hardware metabar ────────────────────────────────────────────── */}
       <HardwareBar hw={state.hardware} frameSource={state.frame_source} />
 
@@ -533,6 +582,7 @@ export function Dashboard(): ReactElement | null {
         low1pct={low1pct}
         low01pct={low01pct}
         sparkMode={sparkMode}
+        bottleneckVerdict={bottleneckVerdict}
       />
 
       {/* ── Frame Time card ─────────────────────────────────────────────── */}

@@ -36,6 +36,7 @@ import { ReportModal } from '../components/ReportModal';
 import { RunsTable } from './history/runs-table';
 import { RepeatedCard } from './history/repeated-card';
 import { WatchCard } from './history/watch-card';
+import { RepeatabilityCard } from './history/repeatability-panel';
 import { DetailPanel } from './history/detail-panel';
 import { CompareCard } from './history/compare-card';
 import { FilterBar } from './history/filter-bar';
@@ -375,6 +376,10 @@ export function History(): ReactElement | null {
 
       {/* ── Repeated runs: median + spread + per-scene Compare shortcut ── */}
       <RepeatedCard history={history} onCompare={compareScene} />
+
+      {/* ── Repeatability: per-scene run-to-run noise (CV), from the
+            backend's repeatability engine ──────────────────────────────── */}
+      <RepeatabilityCard historyCount={history.length} />
 
       {/* ── Regression watch: pinned baselines + drift verdicts ────────── */}
       {(state.watches.length > 0 || state.watches_unreadable > 0) && (

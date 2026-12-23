@@ -215,6 +215,7 @@ const statsShape: Stats = {
     avg_core_clock_mhz: null, peak_core_clock_mhz: null, avg_mem_clock_mhz: null, peak_mem_clock_mhz: null,
     avg_temp_c: null, peak_temp_c: null,
   },
+  bottleneck: { gpu_bound_percent: null, cpu_bound_percent: null, balanced_percent: null },
 };
 
 const registrySourceShape: RegistrySource = {

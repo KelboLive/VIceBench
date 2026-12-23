@@ -49,7 +49,7 @@ const OUT_REL = 'frontend/src/lib/api.generated.ts';
 // The command surface this generator was written against. A change here is
 // a deliberate surface change: update the number in the same commit, or the
 // guard below fails loudly.
-const EXPECTED_COMMAND_COUNT = 99;
+const EXPECTED_COMMAND_COUNT = 105;
 // Types that cross the boundary but are hand-written in
 // frontend/src/lib/types.ts instead of generated. The generated file imports
 // them from './types' and re-exports them (call sites keep importing from

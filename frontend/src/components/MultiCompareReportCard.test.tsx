@@ -80,6 +80,9 @@ function record(overrides: Partial<RunRecord> = {}): RunRecord {
         avg_core_clock_mhz: null, peak_core_clock_mhz: null, avg_mem_clock_mhz: null, peak_mem_clock_mhz: null,
         avg_temp_c: null, peak_temp_c: null,
       },
+      bottleneck: {
+        gpu_bound_percent: null, cpu_bound_percent: null, balanced_percent: null,
+      },
     },
     ...overrides,
   };
@@ -140,5 +143,22 @@ describe('MultiCompareReportCard', () => {
     const named = (r: RunRecord) => (r.id === 'run-0' ? 'larp-more-better' : 'VODKA');
     render(<MultiCompareReportCard runs={runs(3)} runnerName={named} />);
     expect(screen.getByText(/larp-more-better/)).toBeInTheDocument();
+  });
+
+  it('shows a "Settings used" panel with one column per run and "—" for runs missing an override', () => {
+    const withSettings = runs(2).map((r, i) =>
+      i === 0 ? { ...r, settings_snapshot: { ShadowQuality: 'Low', TextureQuality: 'High' } } : r,
+    );
+    render(<MultiCompareReportCard runs={withSettings} runnerName={runnerName} />);
+    expect(screen.getByText(/Settings used/)).toBeInTheDocument();
+    expect(screen.getByText('ShadowQuality')).toBeInTheDocument();
+    expect(screen.getByText('TextureQuality')).toBeInTheDocument();
+    expect(screen.getByText('Low')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0); // run-1 has no override for either key
+  });
+
+  it('omits the "Settings used" panel when no run has any override', () => {
+    render(<MultiCompareReportCard runs={runs(3)} runnerName={runnerName} />);
+    expect(screen.queryByText(/Settings used/)).not.toBeInTheDocument();
   });
 });

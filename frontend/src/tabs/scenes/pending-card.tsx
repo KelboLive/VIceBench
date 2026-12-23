@@ -23,6 +23,7 @@ import { SettingsLink } from '../../components/SettingsLink';
 import { Disclosure } from '../../components/Disclosure';
 import { vehicleKeyHex } from './helpers';
 import { CameraPathDiagram } from './camera-path-diagram';
+import { CatalogBrowseIcon } from './icons';
 
 /** The four text drafts the bundled Save carries in one call. */
 interface SaveDrafts {
@@ -241,6 +242,11 @@ export function PendingCard(props: {
   /** The app-wide ease default, shown as the field's placeholder so leaving
    * it blank reads honestly as "use this" rather than as an unset number. */
   appDefaultEase: number;
+  /** Opens the vehicle/weapon catalog picker — a searchable browse list over
+   * the verified catalog, next to the typed-name field it supplements (not
+   * replaces: the field still accepts a hand-typed name + Resolve). */
+  onBrowseVehicles: () => void;
+  onBrowseWeapons: () => void;
 }): ReactElement {
   const { pending, busy, hasVicehook, hasKerosene, playing, sceneState } = props;
   const { saveDrafts: sd, stateDrafts: st } = props;
@@ -747,6 +753,16 @@ export function PendingCard(props: {
               >
                 Resolve
               </button>
+              <button
+                type="button"
+                className="btn small ghost icon-btn"
+                disabled={busy}
+                title="Browse the verified vehicle catalog — search and filter by category instead of typing a name blind."
+                onClick={props.onBrowseVehicles}
+              >
+                <CatalogBrowseIcon />
+                Browse…
+              </button>
             </div>
             <div className="row" style={{ marginTop: 10, gap: 8 }}>
               <label className="field">
@@ -771,6 +787,16 @@ export function PendingCard(props: {
                 onClick={st.onResolveWeapon}
               >
                 Resolve
+              </button>
+              <button
+                type="button"
+                className="btn small ghost icon-btn"
+                disabled={busy}
+                title="Browse the verified weapon catalog — search and filter by category instead of typing a name blind."
+                onClick={props.onBrowseWeapons}
+              >
+                <CatalogBrowseIcon />
+                Browse…
               </button>
             </div>
             <div className="row" style={{ marginTop: 10, gap: 12 }}>

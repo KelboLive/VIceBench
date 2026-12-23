@@ -10,31 +10,56 @@
  * Unlike `AbReportCard`'s delta bars, the avg-FPS bar here is *not* relative
  * to a baseline — it's each run's share of the set's highest avg FPS, so it
  * degrades sensibly to any N (3, 4, 5+) without a "control" concept.
+ *
+ * A settings sweep reuses this same shape (see `SweepReportCard`): the
+ * caller sorts `runs` by setting value instead of run date and passes
+ * `labelFor`/`title` to swap the bar/column label from a build name to the
+ * setting value and the heading from "Run comparison" to the sweep's own.
  */
 import type { ReactElement } from 'react';
 import type { RunRecord } from '../lib/api';
 import { buildLabel, fmtRunDate, fmtMmSs } from '../lib/format';
 import { BrandFooter } from './ReportChrome';
 
+/** Union of every run's `settings_snapshot` keys, sorted — the row set for
+ *  the settings table below. Full `effective_settings` isn't used here: it's
+ *  every registry setting (100+), which times N columns would dwarf the
+ *  stats table; the snapshot (editor overrides only) stays a handful. */
+function settingsKeys(runs: RunRecord[]): string[] {
+  const keys = new Set<string>();
+  for (const r of runs) for (const k of Object.keys(r.settings_snapshot)) keys.add(k);
+  return Array.from(keys).sort((a, b) => a.localeCompare(b));
+}
+
 export function MultiCompareReportCard({
   runs,
   runnerName,
+  labelFor,
+  title,
 }: {
-  /** The runs to compare, in the order they were checked; any count >= 2. */
+  /** The runs to compare, in the order they were checked (or, for a sweep,
+   *  sorted by setting value); any count >= 2. */
   runs: RunRecord[];
   /** Resolve a record's runner to its display name. */
   runnerName: (record: RunRecord) => string;
+  /** Overrides the bar/column label (default: `buildLabel(record)`) — a
+   *  settings sweep passes the pass's setting value here instead. */
+  labelFor?: (record: RunRecord) => string;
+  /** Overrides the "Run comparison" heading. */
+  title?: string;
 }): ReactElement {
+  const label = labelFor ?? buildLabel;
   const maxAvgFps = runs.reduce((m, r) => Math.max(m, r.stats.avg_fps), 0);
   // All from one tool install in practice (same machine's History), but any
   // report card only promises the brand/version it can actually attribute —
   // fall back to the first run's rather than assuming they agree.
   const toolVersion = runs[0]?.hardware.tool_version ?? '';
+  const settingsKeyList = settingsKeys(runs);
 
   return (
     <div className="card report-card report-card-wide">
       <div>
-        <h3 style={{ marginBottom: 2 }}>Run comparison</h3>
+        <h3 style={{ marginBottom: 2 }}>{title ?? 'Run comparison'}</h3>
         <div className="meta-fine">{runs.length} runs</div>
       </div>
 
@@ -44,8 +69,8 @@ export function MultiCompareReportCard({
           const pct = maxAvgFps > 1e-9 ? (record.stats.avg_fps / maxAvgFps) * 100 : 0;
           return (
             <div className="mcx-bar-row" key={record.id}>
-              <div className="mcx-bar-label" title={`${buildLabel(record)} · ${record.scene_name}`}>
-                {buildLabel(record)}
+              <div className="mcx-bar-label" title={`${label(record)} · ${record.scene_name}`}>
+                {label(record)}
               </div>
               <div className="mcx-bar-track">
                 <div className="mcx-bar-fill" style={{ width: `${pct}%` }} />
@@ -64,7 +89,7 @@ export function MultiCompareReportCard({
               <th></th>
               {runs.map(record => (
                 <th key={record.id}>
-                  {buildLabel(record)}
+                  {label(record)}
                   <div className="muted" style={{ fontWeight: 400, textTransform: 'none' }}>
                     {record.scene_name} · {runnerName(record)}
                   </div>
@@ -124,6 +149,28 @@ export function MultiCompareReportCard({
           </tbody>
         </table>
       </div>
+
+      {settingsKeyList.length > 0 && (
+        <details className="report-settings">
+          <summary className="section-title">
+            Settings used <span className="muted">({settingsKeyList.length} override{settingsKeyList.length === 1 ? '' : 's'})</span>
+          </summary>
+          <div className="table-scroll">
+            <table>
+              <tbody>
+                {settingsKeyList.map(key => (
+                  <tr key={key}>
+                    <td className="muted">{key}</td>
+                    {runs.map(record => (
+                      <td className="mono" key={record.id}>{record.settings_snapshot[key] ?? '—'}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
         <BrandFooter toolVersion={toolVersion} />

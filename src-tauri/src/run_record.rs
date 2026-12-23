@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     background_load::BackgroundStats,
+    bottleneck::{TickClass, WINDOW_TICKS, classify_samples, windowed_majorities},
     build_identity::BuildIdentity,
     gpu_telemetry::GpuTelemetry,
     hardware::HardwareInfo,
@@ -149,6 +150,12 @@ pub struct Stats {
     /// figure reported unavailable rather than a misleading 0.0.
     #[serde(default)]
     pub gpu: GpuStatsSummary,
+    /// Share of the run spent GPU-bound / CPU-bound / balanced — see
+    /// [`BottleneckSummary`]. `#[serde(default)]` so older `run.json` files
+    /// (saved before this field existed) still load, with the breakdown
+    /// simply absent.
+    #[serde(default)]
+    pub bottleneck: BottleneckSummary,
 }
 
 /// Old `run.json` files predate `vram_available`; they were written when
@@ -218,6 +225,54 @@ impl GpuStatsSummary {
             peak_mem_clock_mhz: peak_gpu_metric(samples, |g| g.mem_clock_mhz.map(|v| v as f32)),
             avg_temp_c: avg_gpu_metric(samples, |g| g.temp_c),
             peak_temp_c: peak_gpu_metric(samples, |g| g.temp_c),
+        }
+    }
+}
+
+/// Share of a run spent GPU-bound / CPU-bound / balanced, by
+/// [`crate::bottleneck`]'s windowed-majority classification (not a raw
+/// per-tick percentage — see [`BottleneckSummary::compute`] for why).
+/// `None` across all three fields when `gpu.util_percent` was `None` for
+/// every sample this run (no NVIDIA GPU, no NVML, or telemetry never came
+/// up) — there's no honest verdict to report without real GPU data, so the
+/// caller must show "GPU data unavailable" rather than a guess from the CPU
+/// percentage alone. `#[serde(default)]` so older `run.json` files (saved
+/// before this field existed) still load, with the breakdown simply absent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BottleneckSummary {
+    pub gpu_bound_percent: Option<f64>,
+    pub cpu_bound_percent: Option<f64>,
+    pub balanced_percent: Option<f64>,
+}
+
+impl BottleneckSummary {
+    /// Classifies every sample, buckets into the same ~1 s windows the live
+    /// badge uses ([`WINDOW_TICKS`]), takes each window's majority, and
+    /// reports the percentage of windows landing in each class — among only
+    /// the windows that had a real verdict (majority != `Unknown`). A run
+    /// that's 60% GpuBound by windowed-majority is a more honest "mostly
+    /// GPU-bound" than the raw per-tick percentage, which double-counts
+    /// noisy transition ticks a human wouldn't call a real bottleneck shift.
+    fn compute(samples: &[Snapshot]) -> Self {
+        if !samples.iter().any(|s| s.gpu.util_percent.is_some()) {
+            return Self::default();
+        }
+        let classes = classify_samples(samples);
+        let windows = windowed_majorities(&classes, WINDOW_TICKS);
+        let known: Vec<TickClass> = windows
+            .into_iter()
+            .filter(|c| *c != TickClass::Unknown)
+            .collect();
+        if known.is_empty() {
+            return Self::default();
+        }
+        let n = known.len() as f64;
+        let share =
+            |class: TickClass| 100.0 * known.iter().filter(|&&c| c == class).count() as f64 / n;
+        Self {
+            gpu_bound_percent: Some(share(TickClass::GpuBound)),
+            cpu_bound_percent: Some(share(TickClass::CpuBound)),
+            balanced_percent: Some(share(TickClass::Balanced)),
         }
     }
 }
@@ -347,6 +402,7 @@ impl Stats {
                 hitch_total_extra_ms: 0.0,
                 worst_hitch_ms: 0.0,
                 gpu: GpuStatsSummary::default(),
+                bottleneck: BottleneckSummary::default(),
             };
         }
         let n = samples.len();
@@ -408,6 +464,7 @@ impl Stats {
             hitch_total_extra_ms: hitches.iter().map(|h| h.over_baseline_ms).sum(),
             worst_hitch_ms: hitches.iter().map(|h| h.frame_ms).fold(0.0, f64::max),
             gpu: GpuStatsSummary::compute(samples),
+            bottleneck: BottleneckSummary::compute(samples),
         }
     }
 }
@@ -1115,9 +1172,10 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        EffectiveSettings, GpuStatsSummary, LowPctPoint, NO_DEFAULT_TEXT, RegistryKind,
-        RegistrySource, RunRecord, RunStore, SEGMENT_COUNT, Stats, build_run_id, compute_segments,
-        low_pct_over_time, make_run_id, run_id_slug, scene_identities_match, validate_run_id,
+        BottleneckSummary, EffectiveSettings, GpuStatsSummary, LowPctPoint, NO_DEFAULT_TEXT,
+        RegistryKind, RegistrySource, RunRecord, RunStore, SEGMENT_COUNT, Stats, build_run_id,
+        compute_segments, low_pct_over_time, make_run_id, run_id_slug, scene_identities_match,
+        validate_run_id,
     };
     use crate::build_identity::BuildIdentity;
     use crate::hardware::HardwareInfo;
@@ -1223,6 +1281,7 @@ mod tests {
                 hitch_total_extra_ms: 45.0,
                 worst_hitch_ms: 20.0,
                 gpu: crate::run_record::GpuStatsSummary::default(),
+                bottleneck: crate::run_record::BottleneckSummary::default(),
             },
             contaminated: false,
             background_stats: None,
@@ -2013,5 +2072,104 @@ mod tests {
         assert_eq!(segments[1].stats.sample_count, 0);
         assert_eq!(segments[2].stats.sample_count, 0);
         assert_eq!(segments[3].stats.sample_count, 1);
+    }
+
+    /// A [`Snapshot`] with only the two fields [`crate::bottleneck::classify_tick`]
+    /// reads set to known values, so `BottleneckSummary::compute`'s windowed
+    /// classification is easy to check by hand.
+    fn bottleneck_snapshot(
+        t_ms: u64,
+        cpu_process_percent: f32,
+        gpu_util_percent: Option<f32>,
+    ) -> Snapshot {
+        Snapshot {
+            t_ms,
+            fps: 60.0,
+            frame_ms: 16.6,
+            cpu_process_percent,
+            cpu_system_percent: 0.0,
+            ram_process_mb: 0.0,
+            ram_system_used_mb: 0.0,
+            vram_used_mb: 0.0,
+            vram_valid: true,
+            gpu: crate::gpu_telemetry::GpuTelemetry {
+                util_percent: gpu_util_percent,
+                ..Default::default()
+            },
+        }
+    }
+
+    /// No GPU telemetry at all across the whole run (AMD/Intel, or NVML never
+    /// came up): every field must be `None`, not a guess from CPU alone.
+    #[test]
+    fn bottleneck_summary_is_none_when_gpu_util_is_never_available() {
+        let samples: Vec<Snapshot> = (0..40)
+            .map(|i| bottleneck_snapshot(i * 50, 90.0, None))
+            .collect();
+        assert_eq!(
+            Stats::compute(&samples, &[]).bottleneck,
+            BottleneckSummary::default()
+        );
+    }
+
+    /// A run entirely GPU-bound (every tick >= 95% GPU util) reports 100%
+    /// gpu_bound_percent and 0% for the other two.
+    #[test]
+    fn bottleneck_summary_all_gpu_bound() {
+        let samples: Vec<Snapshot> = (0..40)
+            .map(|i| bottleneck_snapshot(i * 50, 20.0, Some(99.0)))
+            .collect();
+        let summary = Stats::compute(&samples, &[]).bottleneck;
+        assert_eq!(summary.gpu_bound_percent, Some(100.0));
+        assert_eq!(summary.cpu_bound_percent, Some(0.0));
+        assert_eq!(summary.balanced_percent, Some(0.0));
+    }
+
+    /// A mix of two full ~1s windows (20 ticks each, matching `WINDOW_TICKS`):
+    /// one entirely GpuBound, one entirely CpuBound — 50/50 by windowed
+    /// majority.
+    #[test]
+    fn bottleneck_summary_mixed_windows_split_evenly() {
+        let mut samples = Vec::new();
+        for i in 0..20 {
+            samples.push(bottleneck_snapshot(i * 50, 10.0, Some(99.0))); // GpuBound
+        }
+        for i in 20..40 {
+            samples.push(bottleneck_snapshot(i * 50, 95.0, Some(10.0))); // CpuBound
+        }
+        let summary = Stats::compute(&samples, &[]).bottleneck;
+        assert_eq!(summary.gpu_bound_percent, Some(50.0));
+        assert_eq!(summary.cpu_bound_percent, Some(50.0));
+        assert_eq!(summary.balanced_percent, Some(0.0));
+    }
+
+    /// Windows whose majority is `Unknown` (GPU telemetry degraded for that
+    /// stretch) are excluded from the percentage base — only windows with a
+    /// real verdict count, per `BottleneckSummary::compute`'s doc comment.
+    #[test]
+    fn bottleneck_summary_excludes_unknown_windows_from_the_percentage_base() {
+        let mut samples = Vec::new();
+        // One full window (20 ticks) GpuBound.
+        for i in 0..20 {
+            samples.push(bottleneck_snapshot(i * 50, 10.0, Some(99.0)));
+        }
+        // One full window (20 ticks) with no GPU data at all (Unknown).
+        for i in 20..40 {
+            samples.push(bottleneck_snapshot(i * 50, 10.0, None));
+        }
+        let summary = Stats::compute(&samples, &[]).bottleneck;
+        // Only the GpuBound window counts toward the base: 100%, not 50%.
+        assert_eq!(summary.gpu_bound_percent, Some(100.0));
+        assert_eq!(summary.cpu_bound_percent, Some(0.0));
+        assert_eq!(summary.balanced_percent, Some(0.0));
+    }
+
+    /// An empty sample set has no bottleneck verdict either.
+    #[test]
+    fn bottleneck_summary_of_an_empty_run_is_none() {
+        assert_eq!(
+            Stats::compute(&[], &[]).bottleneck,
+            BottleneckSummary::default()
+        );
     }
 }

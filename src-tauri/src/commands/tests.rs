@@ -2119,6 +2119,7 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
             hitch_total_extra_ms: 0.0,
             worst_hitch_ms: 0.0,
             gpu: crate::run_record::GpuStatsSummary::default(),
+            bottleneck: crate::run_record::BottleneckSummary::default(),
         },
         contaminated: false,
         background_stats: None,
@@ -2133,6 +2134,36 @@ fn write_run_folder(root: &std::path::Path, id: &str, template: &str) {
     let dir = root.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("run.json"), template.replace("__ID__", id)).unwrap();
+}
+
+// ── Repeatability panel ──────────────────────────────────────────────────
+
+/// `repeatability_report_inner` is pure wire-up over `assess_repeatability` —
+/// the math itself is covered by `repeatability.rs`'s own tests, so this only
+/// checks the command surfaces that computation against `App::history`.
+#[test]
+fn repeatability_report_surfaces_assess_repeatability_over_history() {
+    let app = hermetic_app();
+    let mut a = minimal_record("run-1");
+    a.scene_macro_hash = "h1".to_string();
+    a.stats.avg_fps = 60.0;
+    let mut b = minimal_record("run-2");
+    b.scene_macro_hash = "h1".to_string();
+    b.stats.avg_fps = 64.0;
+    let solo = minimal_record("run-3");
+    {
+        let mut guard = app.lock().unwrap();
+        guard.history = Arc::new(vec![a, b, solo]);
+    }
+
+    let report = repeatability_report_inner(&app).unwrap();
+    assert_eq!(report.groups.len(), 1);
+    assert_eq!(report.groups[0].scene_name, "Test Scene");
+    assert_eq!(report.groups[0].run_count, 2);
+    assert!((report.groups[0].avg_fps.mean - 62.0).abs() < 1e-9);
+    // The third, differently-hashed run has no pair -> a single-run scene,
+    // not folded into the group above.
+    assert_eq!(report.single_run_scenes, 1);
 }
 
 /// Regression for the `delete_run_inner` lock split. The delete's
@@ -3341,6 +3372,234 @@ fn queue_custom_suite_queues_scenes_in_order_with_repetitions() {
     );
 }
 
+// ── Settings sweep ────────────────────────────────────────────────────────
+
+/// Points the hermetic app at a runner + a (nonexistent, which `save`
+/// tolerates — it reads "file not found" as an empty file) settings.ini path,
+/// so the sweep's live-apply has something to write to. Every gate test that
+/// gets past the scene/setting checks needs this; the earlier gates (busy,
+/// checkpoint-in-flight, suite-active) don't even reach the apply, so they
+/// don't need it.
+fn set_sweep_runner(app: &Arc<Mutex<App>>, ini_path: &std::path::Path) {
+    let mut guard = app.lock().unwrap();
+    guard.config.runner = Some(crate::runner::LayerId::VODKA);
+    guard.settings_path = Some(ini_path.to_path_buf());
+}
+
+/// The busy gate: a replay in flight means the sweep's first pass would start
+/// on top of whatever is already injecting input.
+#[test]
+fn queue_settings_sweep_refuses_while_a_replay_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a busy-gate refusal"),
+    };
+    assert!(err.contains("already running"), "{err}");
+    assert!(
+        !app.lock().unwrap().suite_active,
+        "a refused queue must not activate a suite"
+    );
+}
+
+/// The checkpoint gate: a scene still being set up (the unlocked plugin
+/// round-trip in flight) must finish before a sweep is queued on top of it.
+#[test]
+fn queue_settings_sweep_refuses_while_a_checkpoint_is_in_flight() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    app.lock().unwrap().checkpoint_apply_in_flight = true;
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a checkpoint-gate refusal"),
+    };
+    assert!(err.contains("checkpoint"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// A suite already running: queueing a sweep on top of it would interleave
+/// two queues. The command refuses and says to finish or cancel the first.
+#[test]
+fn queue_settings_sweep_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    app.lock().unwrap().suite_active = true;
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("suite"), "{err}");
+}
+
+/// A scene that's gone (deleted out from under the request, or never
+/// recorded) can't be swept.
+#[test]
+fn queue_settings_sweep_refuses_a_scene_that_is_gone() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "No Such Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a missing-scene refusal"),
+    };
+    assert!(err.contains("not found"), "{err}");
+}
+
+/// A setting key the active registry doesn't know is refused.
+#[test]
+fn queue_settings_sweep_refuses_an_unknown_setting_key() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "no_such_setting".to_string(),
+        vec!["windowed".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an unknown-setting refusal"),
+    };
+    assert!(err.contains("isn't a setting"), "{err}");
+}
+
+/// A `Start`-only setting needs a full relaunch to take effect, which this
+/// suite doesn't do — the UI must never be able to queue one, so the command
+/// refuses rather than silently queueing something that won't apply. `hdr` is
+/// VODKA's own `Start`-only setting ("the title queries HDR capability once
+/// at startup").
+#[test]
+fn queue_settings_sweep_refuses_a_start_only_setting() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "hdr".to_string(),
+        vec!["on".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a Start-only refusal"),
+    };
+    assert!(err.contains("relaunch"), "{err}");
+    assert!(!app.lock().unwrap().suite_active);
+}
+
+/// An empty sweep (no values picked in the builder) is refused rather than
+/// starting a suite that runs nothing.
+#[test]
+fn queue_settings_sweep_refuses_empty_values() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec![],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an empty-values refusal"),
+    };
+    assert!(err.contains("at least one value"), "{err}");
+}
+
+/// A value that isn't one of the setting's choices is refused — it would
+/// write something the layer's menu never offers.
+#[test]
+fn queue_settings_sweep_refuses_a_value_outside_the_choices() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+    let err = match queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string(), "upside-down".to_string()],
+    ) {
+        Err(e) => e,
+        Ok(_) => panic!("expected an out-of-choices refusal"),
+    };
+    assert!(err.contains("isn't one of"), "{err}");
+}
+
+/// The happy path: a scene swept across a set of a `Now` setting's values
+/// queues as one tracked suite, marked `Sweep`. The first value is popped,
+/// applied live (written to settings.ini), and the scene's checkpoint gate
+/// arms.
+#[test]
+fn queue_settings_sweep_queues_the_scene_across_values() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    let ini_path = dir.path().join("settings.ini");
+    set_sweep_runner(&app, &ini_path);
+    add_scene_with_checkpoint(&app, "Sweep Scene");
+
+    queue_settings_sweep_inner(
+        &app,
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string(), "borderless".to_string()],
+    )
+    .unwrap();
+
+    let guard = app.lock().unwrap();
+    assert!(guard.suite_active, "the sweep must activate a suite");
+    assert_eq!(
+        guard.suite_kind,
+        Some(crate::app::SuiteKind::Sweep("display_mode".to_string())),
+        "the suite must be marked as a settings sweep"
+    );
+    assert_eq!(guard.suite_total, 2, "one pass per swept value");
+    assert_eq!(guard.suite_queue.len(), 1, "the first pass has started");
+    assert_eq!(
+        guard.suite_queue[0].sweep_setting,
+        Some(("display_mode".to_string(), "borderless".to_string()))
+    );
+    assert!(
+        guard.checkpoint_confirm_pending,
+        "the first pass arms the checkpoint gate"
+    );
+    assert_eq!(
+        guard
+            .settings_pending
+            .get("display_mode")
+            .map(String::as_str),
+        Some("windowed"),
+        "the first value was applied live before the pass started"
+    );
+    drop(guard);
+    let saved = std::fs::read_to_string(&ini_path).unwrap();
+    assert!(saved.contains("display_mode=windowed"), "{saved}");
+}
+
 // ── Raw settings editor ─────────────────────────────────────────────────
 
 /// `read_settings_raw_inner` reads the settings.ini text byte-for-byte. The
@@ -3810,4 +4069,261 @@ fn adjust_last_cam_waypoint_leg_with_no_pending_scene_warns() {
         .message
         .expect("nudging with nothing being authored should say so");
     assert!(msg.text.contains("No freecam flythrough is being authored"));
+}
+
+// ── Vehicle/weapon catalog listing (picker data) ─────────────────────────
+
+#[test]
+fn list_vehicle_catalog_returns_every_row() {
+    let rows = list_vehicle_catalog().unwrap();
+    assert_eq!(rows.len(), crate::vehicle_catalog::all().len());
+}
+
+#[test]
+fn list_vehicle_catalog_flags_resolvable_rows_correctly() {
+    let rows = list_vehicle_catalog().unwrap();
+    let resolvable = rows.iter().filter(|r| r.resolvable).count();
+    // Mirrors vehicle_catalog's own "25 keyed rows" assertion — the picker's
+    // resolvable flag must track model_key.is_some() exactly.
+    assert_eq!(resolvable, 25);
+
+    // tempesta appears in several rows — a plain unkeyed row plus keyed
+    // variants — so the flag is decided per row, not per name.
+    let tempesta_rows = rows
+        .iter()
+        .filter(|r| r.name.eq_ignore_ascii_case("tempesta"))
+        .collect::<Vec<_>>();
+    assert!(
+        tempesta_rows.iter().any(|r| r.resolvable),
+        "tempesta has keyed variants"
+    );
+    assert!(
+        tempesta_rows.iter().any(|r| !r.resolvable),
+        "tempesta has a plain unkeyed row"
+    );
+
+    let emerus = rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case("emerus"))
+        .expect("emerus is a known-but-unkeyed row");
+    assert!(!emerus.resolvable);
+}
+
+#[test]
+fn list_vehicle_catalog_display_falls_back_to_name() {
+    let rows = list_vehicle_catalog().unwrap();
+    // Every display label is non-empty, whether it came from `title=` or the
+    // bare `name` fallback.
+    assert!(rows.iter().all(|r| !r.display.is_empty()));
+}
+
+#[test]
+fn list_weapon_catalog_returns_every_row() {
+    let rows = list_weapon_catalog().unwrap();
+    assert_eq!(rows.len(), crate::weapon_catalog::all().len());
+}
+
+#[test]
+fn list_weapon_catalog_flags_weapons_resolvable_and_variants_not() {
+    let rows = list_weapon_catalog().unwrap();
+    let resolvable = rows.iter().filter(|r| r.resolvable).count();
+    // Mirrors weapon_catalog's own "130 weapons / 130 variants" split.
+    assert_eq!(resolvable, 130);
+
+    let duke = rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case("Duke 1922"))
+        .expect("Duke 1922 is a plain weapon");
+    assert!(duke.resolvable);
+
+    let variant = rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case("The Silver 1922"))
+        .expect("The Silver 1922 is a unique variant");
+    assert!(!variant.resolvable);
+}
+
+// ── Give/spawn-by-name (the picker's "do it now" action) ─────────────────
+
+#[test]
+fn give_weapon_by_name_warns_with_no_plugin_dir_configured() {
+    let app = hermetic_app();
+    let state = give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
+    let msg = state.message.expect("should warn about the missing dir");
+    assert!(
+        msg.text
+            .contains("no ViceBenchNatives plugin folder configured")
+    );
+}
+
+#[test]
+fn give_weapon_by_name_rejects_an_unresolvable_name_without_touching_the_plugin() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+
+    let state = give_weapon_by_name_inner(&app, "not-a-weapon".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(msg.text.contains("Can't give"));
+    assert!(
+        !dir.path().join("vicebench-command.json").exists(),
+        "a resolve failure must never write a plugin command file"
+    );
+}
+
+#[test]
+fn give_weapon_by_name_rejects_a_unique_variant_without_touching_the_plugin() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+
+    // "The Silver 1922" is a unique variant (see weapon_catalog's module
+    // docs) — resolve() errors for it, naming the base weapon instead.
+    let state = give_weapon_by_name_inner(&app, "The Silver 1922".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(
+        msg.text.contains("Duke 1922"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(!dir.path().join("vicebench-command.json").exists());
+}
+
+#[test]
+fn give_weapon_by_name_resolves_then_gives_on_the_happy_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+
+    let plugin = crate::vicehook_plugin::fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+    let state = give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
+    let recorded = plugin.join().unwrap();
+
+    let msg = state.message.expect("should confirm the give");
+    assert!(
+        msg.text.contains("Gave"),
+        "unexpected message: {}",
+        msg.text
+    );
+    let command: serde_json::Value = serde_json::from_str(&recorded[0]).unwrap();
+    assert_eq!(command["action"], "give_weapon");
+    assert_eq!(command["weapon_hash"], 0x6370_1876u32);
+}
+
+#[test]
+fn spawn_vehicle_by_name_warns_with_no_plugin_dirs_configured() {
+    let app = hermetic_app();
+    let state = spawn_vehicle_by_name_inner(&app, "tempesta".to_string()).unwrap();
+    let msg = state.message.expect("should warn about the missing dirs");
+    assert!(msg.text.contains("Can't spawn a vehicle"));
+}
+
+#[test]
+fn spawn_vehicle_by_name_rejects_an_unresolvable_name_without_touching_either_plugin() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    let state = spawn_vehicle_by_name_inner(&app, "not-a-vehicle".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(msg.text.contains("Can't spawn"));
+    assert!(!vicehook_dir.path().join("vicebench-command.json").exists());
+    assert!(!kerosene_dir.path().join("vicebench-command.json").exists());
+}
+
+#[test]
+fn spawn_vehicle_by_name_rejects_a_known_but_unkeyed_name_without_touching_either_plugin() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    // "emerus" is in the catalog but has no verified model key — never
+    // resolvable by name (see vehicle_catalog's own test of the same name).
+    let state = spawn_vehicle_by_name_inner(&app, "emerus".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(msg.text.contains("Can't spawn"));
+    assert!(!vicehook_dir.path().join("vicebench-command.json").exists());
+    assert!(!kerosene_dir.path().join("vicebench-command.json").exists());
+}
+
+#[test]
+fn spawn_vehicle_by_name_reads_position_then_spawns_on_the_happy_path() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    let position_plugin = crate::vicehook_plugin::fake_plugin(
+        vicehook_dir.path().to_path_buf(),
+        1,
+        r#"{"ok":true,"x":11.0,"y":22.0,"z":33.0,"heading":1.5}"#,
+    );
+    let spawn_plugin =
+        crate::vicehook_plugin::fake_plugin(kerosene_dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+
+    let state = spawn_vehicle_by_name_inner(&app, "tempesta".to_string()).unwrap();
+
+    let position_recorded = position_plugin.join().unwrap();
+    let spawn_recorded = spawn_plugin.join().unwrap();
+
+    let msg = state.message.expect("should confirm the spawn");
+    assert!(
+        msg.text.contains("Spawned"),
+        "unexpected message: {}",
+        msg.text
+    );
+
+    let position_cmd: serde_json::Value = serde_json::from_str(&position_recorded[0]).unwrap();
+    assert_eq!(position_cmd["action"], "get_position");
+
+    let spawn_cmd: serde_json::Value = serde_json::from_str(&spawn_recorded[0]).unwrap();
+    assert_eq!(spawn_cmd["x"], 11.0);
+    assert_eq!(spawn_cmd["y"], 22.0);
+    assert_eq!(spawn_cmd["z"], 33.0);
+    assert_eq!(spawn_cmd["heading"], 1.5);
+}
+
+#[test]
+fn spawn_vehicle_by_name_reports_a_position_read_failure_without_spawning() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    // The position plugin answers but reports failure — the spawn must never
+    // be attempted (no model key goes anywhere near the kerosene dir).
+    let position_plugin = crate::vicehook_plugin::fake_plugin(
+        vicehook_dir.path().to_path_buf(),
+        1,
+        r#"{"ok":false,"message":"no player"}"#,
+    );
+
+    let state = spawn_vehicle_by_name_inner(&app, "tempesta".to_string()).unwrap();
+    position_plugin.join().unwrap();
+
+    let msg = state.message.expect("should report the position failure");
+    assert!(
+        msg.text.contains("position"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(!kerosene_dir.path().join("vicebench-command.json").exists());
 }

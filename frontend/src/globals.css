@@ -386,6 +386,40 @@ body::before {
    room than the fixed single-run/A-B report width above. */
 .card.report-card.report-card-wide { max-width: 760px; }
 
+/* Report cards' collapsible "Settings used" section (native <details>, not
+   the app's JS `Disclosure` — see ReportChrome.tsx for why). Only the
+   disclosure triangle and row layout are new; text reuses `.section-title`/
+   `.meta-fine`/`.mono`. */
+.report-settings { margin-top: 10px; }
+.report-settings summary { cursor: pointer; list-style: none; }
+.report-settings summary::-webkit-details-marker { display: none; }
+.report-settings summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.report-settings[open] summary::before { content: '▾'; }
+.report-settings-list {
+  margin-top: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.report-settings-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11.5px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--glass-border);
+}
+.report-settings-row .meta-fine { overflow-wrap: anywhere; }
+.report-settings-val { color: var(--text); text-align: right; overflow-wrap: anywhere; }
+
 /* Multi-run compare report: per-run avg-FPS bars. Not baseline-relative (no
    "control" concept here) — each bar is just that run's share of the set's
    highest avg FPS, scaled 0-100%. */
@@ -937,6 +971,10 @@ input:focus {
 .btn.danger { background: var(--bad); color: #fff; border-color: transparent; }
 .btn.small { padding: 5px 12px; font-size: 12px; }
 .btn.ghost { background: transparent; }
+/* Icon + label combo (e.g. the catalog picker's "Browse…" trigger) — `.btn`
+   alone has no flex layout, so an inline svg before the label would stack
+   with no gap. */
+.btn.icon-btn { display: inline-flex; align-items: center; gap: 6px; }
 .btn.ghost:hover { background: rgba(255, 255, 255, 0.06); }
 
 .spacer { flex: 1; }
@@ -1636,6 +1674,65 @@ kbd {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+}
+
+/* ---------- catalog picker (vehicle/weapon browse modal) ---------- */
+.catalog-picker {
+  width: 640px;
+  max-width: 100%;
+}
+
+.catalog-picker-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.catalog-picker-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 72px;
+  overflow-y: auto;
+}
+
+.catalog-picker-category {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--glass-border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.catalog-picker-category:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.25); }
+.catalog-picker-category.selected {
+  color: var(--accent);
+  border-color: rgba(79, 232, 211, 0.45);
+  background: rgba(79, 232, 211, 0.1);
+}
+
+.catalog-picker-rows {
+  max-height: 420px;
+  overflow-y: auto;
+  position: relative;
+}
+
+.catalog-picker-row {
+  margin-bottom: 0;
+  cursor: default;
+}
+
+.catalog-picker-row-muted {
+  opacity: 0.55;
+}
+.catalog-picker-row-muted:hover { background: rgba(255, 255, 255, 0.03); border-color: var(--glass-border); }
+
+.catalog-picker-capture-note {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--warn);
 }
 
 .cap-strip {

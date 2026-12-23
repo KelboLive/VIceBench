@@ -116,6 +116,10 @@ interface DemoState {
    * `App::suite_is_custom`): the completion line reads "Run queue complete"
    * rather than the reference-suite line. */
   suiteIsCustom: boolean;
+  /** True when the active suite is a settings sweep (mirror of
+   * `App::suite_kind` being `Some(SuiteKind::Sweep(_))`): the completion line
+   * reads "Settings sweep complete" rather than the reference-suite line. */
+  suiteIsSweep: boolean;
   /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
   recordingActive: boolean;
   recordingStartedAt: number;
@@ -157,6 +161,7 @@ export const demo: DemoState = {
   abSuiteTestId: null,
   suiteIsMatrix: false,
   suiteIsCustom: false,
+  suiteIsSweep: false,
   recordingActive: false,
   recordingStartedAt: 0,
   pending: null,
@@ -369,15 +374,19 @@ export function advanceSuite(): void {
     const testId = demo.abSuiteTestId;
     const wasMatrix = demo.suiteIsMatrix;
     const wasCustom = demo.suiteIsCustom;
+    const wasSweep = demo.suiteIsSweep;
     demo.abSuiteTestId = null;
     demo.suiteIsMatrix = false;
     demo.suiteIsCustom = false;
+    demo.suiteIsSweep = false;
     if (testId !== null) {
       notifyAbSuiteVerdict(testId);
     } else if (wasMatrix) {
       notify('Run matrix complete — every pass recorded in History.', 'Info');
     } else if (wasCustom) {
       notify('Run queue complete — every queued run recorded in History.', 'Info');
+    } else if (wasSweep) {
+      notify('Settings sweep complete — every value recorded in History.', 'Info');
     } else {
       notify('Reference suite complete — all reference scenes recorded in History.', 'Info');
     }

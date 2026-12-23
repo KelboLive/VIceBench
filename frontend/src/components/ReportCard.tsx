@@ -16,7 +16,7 @@ import type { RunRecord, Snapshot } from '../lib/api';
 import { Sparkline } from './Sparkline';
 import { Pill } from './Pill';
 import { fmtRunDate, fmtMmSs, mbToGb, buildLabel } from '../lib/format';
-import { HardwareLine, BrandFooter } from './ReportChrome';
+import { HardwareLine, BrandFooter, SettingsUsedPanel } from './ReportChrome';
 
 export function ReportCard({
   record,
@@ -64,6 +64,11 @@ export function ReportCard({
 
       <div className="section-title">Frame time</div>
       <Sparkline data={frameMs} mode="flow" width={372} height={64} />
+
+      <SettingsUsedPanel
+        effectiveSettings={record.effective_settings?.values}
+        settingsSnapshot={record.settings_snapshot}
+      />
 
       <div
         className="meta-fine"

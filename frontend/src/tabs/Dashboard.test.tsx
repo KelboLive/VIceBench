@@ -33,6 +33,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     queueReferenceSuite: vi.fn(),
     queueMatrixSuite: vi.fn(),
     queueCustomSuite: vi.fn(),
+    queueSettingsSweep: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -718,6 +719,127 @@ describe('Dashboard run-queue guard', () => {
     // The draft is untouched — the entry (and its edited rep count) is still there.
     expect(screen.getByLabelText('Repetitions for Downtown Cruise')).toHaveValue(20);
     expect(screen.getByRole('button', { name: /▶ Start Queue \(20 runs\)/ })).toBeInTheDocument();
+  });
+});
+
+function makeSettingRow(overrides: Partial<import('../lib/api').SettingRow>): import('../lib/api').SettingRow {
+  return {
+    key: 'display_mode',
+    label: 'Window mode',
+    about: '',
+    page: 'picture',
+    choices: [
+      { text: 'borderless', value: 1 },
+      { text: 'windowed', value: 0 },
+    ],
+    when: { kind: 'now', reason: null },
+    env: null,
+    ...overrides,
+  };
+}
+
+describe('Dashboard settings-sweep builder', () => {
+  /** Opens the Settings Sweep disclosure (if not already open) and picks
+   * `scene` and `settingKey` in their dropdowns. Mirrors `addToQueue`'s
+   * scoped-popover pattern — each Dropdown's own aria-label disambiguates it
+   * from the run-card's "Scene to replay" picker, and resolving the listbox
+   * via the trigger's own `aria-controls` avoids the ambiguity of several
+   * (always-mounted) `role=listbox` popovers on one screen. */
+  function openSweepAndPick(scene: string, settingKey: string) {
+    if (screen.queryByRole('button', { name: 'Scene to sweep' }) === null) {
+      fireEvent.click(screen.getByRole('button', { name: /Settings Sweep/ }));
+    }
+
+    const sceneBtn = screen.getByRole('button', { name: 'Scene to sweep' });
+    fireEvent.click(sceneBtn);
+    const sceneListbox = document.getElementById(sceneBtn.getAttribute('aria-controls') ?? '');
+    if (sceneListbox === null) throw new Error('sweep scene listbox not found');
+    fireEvent.click(within(sceneListbox).getByRole('option', { name: scene }));
+
+    const settingBtn = screen.getByRole('button', { name: 'Setting to sweep' });
+    fireEvent.click(settingBtn);
+    const settingListbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
+    if (settingListbox === null) throw new Error('sweep setting listbox not found');
+    fireEvent.click(within(settingListbox).getByRole('option', { name: settingKey }));
+  }
+
+  /** `openSweepAndPick` plus checking every value in `values`. */
+  function buildSweep(scene: string, settingKey: string, values: string[]) {
+    openSweepAndPick(scene, settingKey);
+    for (const value of values) {
+      fireEvent.click(screen.getByRole('checkbox', { name: value }));
+    }
+  }
+
+  it('offers only Now/Reset settings, never a Start-only one', async () => {
+    await renderDashboard({
+      scenes: [makeScene('Downtown Cruise')],
+      settings: {
+        path: null,
+        values: {},
+        pending: {},
+        registry: [
+          makeSettingRow({ key: 'display_mode', label: 'Window mode' }),
+          makeSettingRow({
+            key: 'hdr',
+            label: 'HDR10',
+            when: { kind: 'start', reason: 'the title queries HDR capability once at startup' },
+          }),
+        ],
+        launch_only: [],
+        has_registry: true,
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Settings Sweep/ }));
+    const settingBtn = screen.getByRole('button', { name: 'Setting to sweep' });
+    fireEvent.click(settingBtn);
+    const listbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
+    if (listbox === null) throw new Error('sweep setting listbox not found');
+    expect(within(listbox).getByRole('option', { name: 'Window mode' })).toBeInTheDocument();
+    expect(within(listbox).queryByRole('option', { name: 'HDR10' })).not.toBeInTheDocument();
+  });
+
+  it('queues a sweep across the checked values once a scene, setting and value are picked', async () => {
+    await renderDashboard({
+      scenes: [makeScene('Downtown Cruise')],
+      settings: {
+        path: null,
+        values: {},
+        pending: {},
+        registry: [makeSettingRow({ key: 'display_mode', label: 'Window mode' })],
+        launch_only: [],
+        has_registry: true,
+      },
+    });
+    buildSweep('Downtown Cruise', 'Window mode', ['windowed', 'borderless']);
+    fireEvent.click(screen.getByRole('button', { name: /▶ Start Sweep \(2 runs\)/ }));
+    await flush();
+    expect(apiMock.queueSettingsSweep).toHaveBeenCalledTimes(1);
+    expect(apiMock.queueSettingsSweep).toHaveBeenCalledWith('Downtown Cruise', 'display_mode', [
+      'windowed',
+      'borderless',
+    ]);
+  });
+
+  it('keeps Start Sweep disabled until a scene, setting and at least one value are picked', async () => {
+    await renderDashboard({
+      scenes: [makeScene('Downtown Cruise')],
+      settings: {
+        path: null,
+        values: {},
+        pending: {},
+        registry: [makeSettingRow({ key: 'display_mode', label: 'Window mode' })],
+        launch_only: [],
+        has_registry: true,
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Settings Sweep/ }));
+    expect(screen.getByRole('button', { name: /▶ Start Sweep/ })).toBeDisabled();
+    openSweepAndPick('Downtown Cruise', 'Window mode');
+    expect(screen.getByRole('button', { name: /▶ Start Sweep/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'windowed' }));
+    expect(screen.getByRole('button', { name: /▶ Start Sweep \(1 run\)/ })).not.toBeDisabled();
+    expect(apiMock.queueSettingsSweep).not.toHaveBeenCalled();
   });
 });
 

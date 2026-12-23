@@ -6,7 +6,7 @@
 import type { ReactElement } from 'react';
 import type { AbTest, AbVerdict } from '../lib/api';
 import { Pill } from './Pill';
-import { HardwareLine, BrandFooter } from './ReportChrome';
+import { HardwareLine, BrandFooter, SettingsUsedPanel } from './ReportChrome';
 import { callLabel } from '../lib/verdict';
 import { callTone } from '../tabs/abtest/meta';
 
@@ -50,6 +50,8 @@ export function AbReportCard({ test, verdict }: { test: AbTest; verdict: AbVerdi
           </div>
         ))}
       </div>
+
+      <SettingsUsedPanel settingsSnapshot={test.settings_snapshot} />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
         <BrandFooter toolVersion={hardware.tool_version} />

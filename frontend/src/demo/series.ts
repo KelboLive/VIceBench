@@ -4,7 +4,7 @@
  * the leaf helpers (rng, constants), so nothing here can cycle.
  */
 
-import type { GpuStatsSummary, GpuTelemetry, Hitch, SegmentStats, Snapshot, Stats } from '../lib/api';
+import type { BottleneckSummary, GpuStatsSummary, GpuTelemetry, Hitch, SegmentStats, Snapshot, Stats } from '../lib/api';
 import { SAMPLE_MS } from './constants';
 import { clamp, mulberry32, round1, round2 } from './rng';
 
@@ -31,6 +31,15 @@ const NO_GPU_STATS: GpuStatsSummary = {
   peak_mem_clock_mhz: null,
   avg_temp_c: null,
   peak_temp_c: null,
+};
+
+/** The demo sim never has GPU telemetry (see [`NO_GPU_TELEMETRY`]), so there's
+ *  no honest bottleneck verdict to report either — mirrors
+ *  `run_record::BottleneckSummary::default()`. */
+const NO_BOTTLENECK: BottleneckSummary = {
+  gpu_bound_percent: null,
+  cpu_bound_percent: null,
+  balanced_percent: null,
 };
 
 // ── Sample generation ───────────────────────────────────────────────────
@@ -140,6 +149,7 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
       avg_cpu_process_percent: 0, peak_cpu_process_percent: 0, avg_cpu_system_percent: 0,
       avg_vram_mb: 0, peak_vram_mb: 0, vram_available: false, avg_ram_process_mb: 0, peak_ram_process_mb: 0,
       hitch_count: 0, hitch_total_extra_ms: 0, worst_hitch_ms: 0, gpu: NO_GPU_STATS,
+      bottleneck: NO_BOTTLENECK,
     };
   }
   const fpsSorted = samples.map((s) => s.fps).sort((a, b) => a - b);
@@ -175,6 +185,7 @@ export function computeStats(samples: Snapshot[], hitches: Hitch[]): Stats {
     hitch_total_extra_ms: round1(hitches.reduce((a, h) => a + h.over_baseline_ms, 0)),
     worst_hitch_ms: round1(hitches.reduce((a, h) => Math.max(a, h.frame_ms), 0)),
     gpu: NO_GPU_STATS,
+    bottleneck: NO_BOTTLENECK,
   };
 }
 
