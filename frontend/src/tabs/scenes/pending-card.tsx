@@ -30,7 +30,7 @@ import {
 } from './helpers';
 import { WaypointPathDiagram } from './waypoint-path-diagram';
 import type { WaypointPoint } from './waypoint-path-diagram';
-import { CatalogBrowseIcon } from './icons';
+import { CatalogBrowseIcon, DragHandleIcon } from './icons';
 
 /** The four text drafts the bundled Save carries in one call. */
 interface SaveDrafts {
@@ -518,11 +518,6 @@ export function PendingCard(props: {
               <div
                 key={i}
                 className="row"
-                draggable={!busy}
-                onDragStart={onRowDragStart(i)}
-                onDragOver={onRowDragOver(i)}
-                onDrop={onRowDrop(i)}
-                onDragEnd={onRowDragEnd}
                 onMouseEnter={() => setHoveredWaypointIndex(i)}
                 onMouseLeave={() => setHoveredWaypointIndex(prev => (prev === i ? null : prev))}
                 onFocus={() => setFocusedWaypointIndex(i)}
@@ -540,12 +535,26 @@ export function PendingCard(props: {
                   justifyContent: 'space-between',
                   padding: '4px 6px',
                   borderRadius: 6,
-                  cursor: busy ? 'default' : 'grab',
                   background: dragOverIndex === i ? 'rgba(255,255,255,0.06)' : undefined,
                   outline: dragOverIndex === i ? '1px dashed var(--accent)' : undefined,
                 }}
               >
-                <div className="row" style={{ gap: 8, alignItems: 'center', minWidth: 0 }}>
+                <div className="row" style={{ gap: 6, alignItems: 'center', minWidth: 0 }}>
+                  <span
+                    className="waypoint-row-grip"
+                    draggable={!busy}
+                    onDragStart={onRowDragStart(i)}
+                    onDragOver={onRowDragOver(i)}
+                    onDrop={onRowDrop(i)}
+                    onDragEnd={onRowDragEnd}
+                    role="button"
+                    tabIndex={-1}
+                    aria-label={`Drag to reorder stop ${i + 1}`}
+                    title="Drag to reorder this stop"
+                    style={busy ? { cursor: 'default', opacity: 0.4 } : undefined}
+                  >
+                    <DragHandleIcon />
+                  </span>
                   <input
                     type="checkbox"
                     aria-label={`Select stop ${i + 1}`}
@@ -563,7 +572,7 @@ export function PendingCard(props: {
                     onCommit={props.onSetCamWaypointLabel}
                   />
                 </div>
-                <div className="row" style={{ gap: 8 }}>
+                <div className="row" style={{ gap: 8, alignItems: 'center' }}>
                   {i > 0 && (
                     <LegDurationField
                       legMs={wp.leg_ms ?? 3000}
@@ -604,6 +613,7 @@ export function PendingCard(props: {
                   >
                     ↓
                   </button>
+                  <span className="row-divider" />
                   <button
                     type="button"
                     className="btn small ghost quiet danger-quiet"
@@ -660,10 +670,10 @@ export function PendingCard(props: {
         </p>
       </div>
 
-      <div className="row" style={{ marginTop: 8, gap: 8 }}>
+      <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
         <button
           type="button"
-          className="btn small ghost"
+          className="btn primary small"
           disabled={busy || !hasVicehook || !hasKerosene}
           title={
             hasVicehook && hasKerosene
@@ -674,49 +684,51 @@ export function PendingCard(props: {
         >
           Capture All
         </button>
+        <div className="capture-cluster">
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy || !hasVicehook}
+            title={hasVicehook ? 'Stand where this scene should start, then click this.' : undefined}
+            onClick={props.onCapturePosition}
+          >
+            Capture Position
+          </button>
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy || !hasVicehook}
+            title={hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined}
+            onClick={props.onCaptureWeapon}
+          >
+            Capture Weapon
+          </button>
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy || !hasVicehook}
+            title={hasVicehook ? "Set the wanted level you want this scene to start with in-game, then click this." : undefined}
+            onClick={props.onCaptureWantedLevel}
+          >
+            Capture Wanted Level
+          </button>
+          <button
+            type="button"
+            className="btn small ghost"
+            disabled={busy || !hasKerosene}
+            title={
+              hasKerosene
+                ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
+                : undefined
+            }
+            onClick={props.onCaptureVehicle}
+          >
+            Capture Vehicle
+          </button>
+        </div>
         <button
           type="button"
-          className="btn small ghost"
-          disabled={busy || !hasVicehook}
-          title={hasVicehook ? 'Stand where this scene should start, then click this.' : undefined}
-          onClick={props.onCapturePosition}
-        >
-          Capture Position
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy || !hasVicehook}
-          title={hasVicehook ? 'Equip the weapon this scene should start with, then click this.' : undefined}
-          onClick={props.onCaptureWeapon}
-        >
-          Capture Weapon
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy || !hasVicehook}
-          title={hasVicehook ? "Set the wanted level you want this scene to start with in-game, then click this." : undefined}
-          onClick={props.onCaptureWantedLevel}
-        >
-          Capture Wanted Level
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy || !hasKerosene}
-          title={
-            hasKerosene
-              ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
-              : undefined
-          }
-          onClick={props.onCaptureVehicle}
-        >
-          Capture Vehicle
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
+          className="btn small ghost quiet danger-quiet"
           disabled={busy || sceneState === null}
           title="Clears everything captured here for this scene."
           onClick={props.onClearState}
