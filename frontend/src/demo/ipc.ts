@@ -923,6 +923,24 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       return buildState();
     }
+    case 'teleport_to_catalog_location': {
+      // The demo has no plugin dirs configured, but it also has no real game
+      // to fail to reach — simulate the happy path (field-fill + teleport)
+      // rather than the real "no ViceHook plugin folder configured" warning,
+      // same call as `capture_position`'s demo case makes for its own plugin
+      // round-trip.
+      if (demo.pending !== null) {
+        if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
+        const state = demo.pending.scene_state;
+        state.x = typeof args.x === 'number' ? args.x : state.x;
+        state.y = typeof args.y === 'number' ? args.y : state.y;
+        state.location_catalog_id = typeof args.sourceId === 'string' ? args.sourceId : null;
+        notify('Teleported — position recorded.', 'Info');
+      } else {
+        notify('Nothing to edit — start a recording first, then pick its starting location.', 'Warn');
+      }
+      return buildState();
+    }
 
     // ── Preview playback ───────────────────────────────────────────────
     case 'preview_pending': {

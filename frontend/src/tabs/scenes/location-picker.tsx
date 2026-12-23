@@ -8,11 +8,18 @@
  *
  * Picking a row stamps its `(x, y)` straight onto the pending scene's
  * captured state (through the same `update_scene_state` path Capture
- * Position uses) and tags `location_catalog_id` so a later successful,
+ * Position uses), tags `location_catalog_id` so a later successful,
  * manually-confirmed run can promote the location to Confirmed (see
- * `location_confirmations.rs`). There is no separate "resolve" round trip
- * and no "Give now"/"Spawn now" action — a location isn't an in-game item to
- * equip immediately, just a starting position.
+ * `location_confirmations.rs`), AND tries to teleport the player there right
+ * now (`teleport_to_catalog_location` — reuses the plugin's existing
+ * `teleport` action, the same one checkpoint/scene-replay already uses).
+ * There is no separate "resolve" round trip and no "Give now"/"Spawn now"
+ * action — a location isn't an in-game item to equip immediately, just a
+ * starting position. One combined action rather than a two-button split:
+ * the field-fill always happens regardless of whether the teleport itself
+ * lands, so there's no case where a person would want one but not the
+ * other — just a position recorded, or a position recorded AND a teleport,
+ * success/failure distinguished by the toast the command surfaces.
  *
  * A row with no `(x, y)` (the source has none for it — never invented, see
  * `location_catalog.rs`'s module docs) is muted and not pickable, same
@@ -293,9 +300,11 @@ export function LocationPickerModal(props: {
                     </div>
                     {pickable && (
                       <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                        <button type="button" className="btn small ghost" onClick={() => applyUseForScene(row)}>
-                          Use for this scene
-                        </button>
+                        <Tooltip content="Teleports you here now using only this location's x/y — an approximate drop, not a guaranteed landing. Stand here and Capture Position once to lock in the real height and heading.">
+                          <button type="button" className="btn small ghost" onClick={() => applyUseForScene(row)}>
+                            Teleport here
+                          </button>
+                        </Tooltip>
                       </div>
                     )}
                   </div>
@@ -306,8 +315,9 @@ export function LocationPickerModal(props: {
         </div>
 
         <p className="meta-fine mt-8">
-          Enter uses the highlighted row for this scene · Esc closes · only x/y come from this source — height and
-          heading stay whatever the scene already had, so stand there and Capture Position once to fine-tune them.
+          Enter teleports to the highlighted row · Esc closes · this is an approximate drop, not a guaranteed landing
+          — only x/y come from this source, so height and heading stay whatever the scene already had; stand there
+          and Capture Position once to fine-tune them.
         </p>
       </div>
     </Modal>

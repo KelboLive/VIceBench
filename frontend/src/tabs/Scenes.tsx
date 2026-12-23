@@ -383,17 +383,23 @@ export function Scenes() {
 
   /**
    * Picking a catalog location stamps its (x, y) onto the scene's captured
-   * state through `use_catalog_location` — the same `get_or_insert_with`
-   * pattern Capture Position uses, so this works even on a scene that hasn't
+   * state AND tries to teleport the player there right now, through
+   * `teleport_to_catalog_location` — the same `get_or_insert_with` pattern
+   * Capture Position uses, so this works even on a scene that hasn't
    * captured anything yet (unlike `commitSceneState`, which no-ops without an
-   * existing scene state). Deliberately no z/heading: the source doesn't have
-   * them (see `location_catalog.rs`'s module docs), so whatever the scene
-   * already had stays untouched (0/0 for a brand-new scene).
+   * existing scene state). Deliberately no z/heading of its own: the source
+   * doesn't have them (see `location_catalog.rs`'s module docs), so the
+   * teleport reuses whatever z the scene already had (0 for a brand-new
+   * scene) and leaves heading alone — stand there and Capture Position once
+   * to fine-tune both. The backend surfaces whether the teleport itself
+   * landed (plugin connected and acknowledged) separately from "position
+   * recorded", so a missing/unresponsive plugin still keeps the field-fill
+   * that `use_catalog_location` alone used to provide.
    */
   const useLocationForScene = (row: LocationCatalogEntry) => {
     const { x, y } = row;
     if (x === null || y === null) return;
-    void run(() => api.useCatalogLocation(x, y, row.source_id));
+    void run(() => api.teleportToCatalogLocation(x, y, row.source_id));
   };
 
   const pickedLocationLabel = (() => {

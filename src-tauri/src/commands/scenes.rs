@@ -1628,6 +1628,98 @@ pub fn use_catalog_location(
     use_catalog_location_inner(&app, x, y, source_id)
 }
 
+/// The location picker's actual per-row pick action (see
+/// `location-picker.tsx`): stamps `(x, y, source_id)` exactly like
+/// [`use_catalog_location_inner`] (same fields, same semantics, no
+/// regression there), then — unlike that function — also tries to move the
+/// player there right now via [`crate::vicehook_plugin::teleport`], the same
+/// native call `apply_scene_state` already uses for checkpoint/scene-replay.
+///
+/// `z` is whatever the pending scene's `SceneState::z` already holds: a
+/// scene that already captured a real height (manually, or from a previous
+/// teleport-and-capture round) keeps it, and a brand-new scene falls back to
+/// `SceneState::z`'s own `Default` of `0.0` — the same "unknown height"
+/// convention [`use_catalog_location_inner`]'s own doc comment already
+/// describes for this exact field, not a new one invented for teleporting.
+/// Heading is left out of the command entirely (`None`), so the plugin
+/// leaves the player's current heading alone — the catalog has no heading
+/// data to offer, and spinning the player around on arrival would be a
+/// worse surprise than just dropping them facing wherever they already were.
+///
+/// The field-fill always happens, even when the plugin isn't configured or
+/// the teleport itself fails — only the *movement* is best-effort, mirroring
+/// how `capture_position_inner` separates "update the draft" from "talk to
+/// the plugin". The three outcomes get distinct, honest messages so the UI
+/// never reports "teleported" when all that really happened was the form
+/// being filled in:
+/// - no `vicehook_plugin_dir` configured: position recorded, teleport not attempted;
+/// - configured but the plugin call fails (not connected / no response, same
+///   failure surface `apply_scene_state`'s callers already see): position
+///   recorded, teleport failed;
+/// - configured and it succeeds: both happened.
+pub(crate) fn teleport_to_catalog_location_inner(
+    app: &SharedApp,
+    x: f32,
+    y: f32,
+    source_id: String,
+) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
+    // Stamp the fields first (same as `use_catalog_location_inner`, no
+    // regression there) and read back the z to teleport toward in the same
+    // lock acquisition. `None` means there was no pending scene to edit —
+    // `a.notify` already warned, and there's nothing left to teleport toward.
+    let mut captured_z: Option<f32> = None;
+    let snapshot = mutate(app, |a| match &mut a.pending_macro {
+        Some(pending) => {
+            let state = pending.scene_state.get_or_insert_with(Default::default);
+            state.x = x;
+            state.y = y;
+            state.location_catalog_id = Some(source_id.clone());
+            captured_z = Some(state.z);
+        }
+        None => {
+            a.notify(
+                "Nothing to edit — start a recording first, then pick its starting location.",
+                MessageKind::Warn,
+            );
+        }
+    })?;
+    let Some(z) = captured_z else {
+        return Ok(snapshot);
+    };
+    let Some(dir) = dir else {
+        return mutate(app, |a| {
+            a.notify(
+                "Position recorded. Can't teleport — no ViceHook plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    let teleported = crate::vicehook_plugin::teleport(&dir, x, y, z, None);
+    let ok = teleported.is_ok();
+    let result = mutate(app, |a| match teleported {
+        Ok(()) => a.notify("Teleported — position recorded.", MessageKind::Info),
+        Err(e) => a.notify(
+            format!("Position recorded, but the teleport failed: {e:#}"),
+            MessageKind::Error,
+        ),
+    });
+    if ok {
+        let _ = crate::vicehook_plugin::show_toast(&dir, "Teleported");
+    }
+    result
+}
+
+#[tauri::command]
+pub fn teleport_to_catalog_location(
+    app: State<'_, SharedApp>,
+    x: f32,
+    y: f32,
+    source_id: String,
+) -> Result<AppState, String> {
+    teleport_to_catalog_location_inner(&app, x, y, source_id)
+}
+
 pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> {
     let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
     let Some(dir) = dir else {
