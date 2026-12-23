@@ -83,4 +83,34 @@ describe('KeyboardShortcutsEntry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('opens on the global "?" key, from anywhere in the app', () => {
+    storeMock.state = makeState({});
+    render(<KeyboardShortcutsEntry />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(window, { key: '?' });
+    expect(screen.getByRole('dialog')).not.toBeNull();
+  });
+
+  it('ignores "?" while focus is in a text input, so it types normally', () => {
+    storeMock.state = makeState({});
+    render(
+      <div>
+        <input aria-label="Some field" />
+        <KeyboardShortcutsEntry />
+      </div>
+    );
+    const field = screen.getByLabelText('Some field');
+    field.focus();
+    fireEvent.keyDown(field, { key: '?' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('lists its own "?" shortcut in the panel', () => {
+    storeMock.state = makeState({});
+    render(<KeyboardShortcutsEntry />);
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+    expect(screen.getByText('Open keyboard shortcuts')).not.toBeNull();
+    expect(screen.getByText('?')).not.toBeNull();
+  });
 });
