@@ -5293,3 +5293,74 @@ fn give_weapon_by_name_between_two_captures_never_mutates_scene_state() {
         "repeated captures of the same state must be idempotent"
     );
 }
+
+const LANDED: &str = r#"{"ok":true,"x":101.5,"y":202.5,"z":63.2,"heading":1.25,"water":false,"message":"teleported"}"#;
+
+/// The scene's start is where the player really landed, height included, not
+/// the catalog's flat point.
+#[test]
+fn teleporting_to_a_location_records_the_landing_as_the_scenes_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut a = app.lock().unwrap();
+        a.config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+        a.pending_macro = Some(Macro::default());
+    }
+    let plugin = crate::vicehook_plugin::fake_plugin(dir.path().to_path_buf(), 2, LANDED);
+    teleport_to_catalog_location_inner(&app, 101.0, 202.0, "place-1".to_string()).unwrap();
+    plugin.join().unwrap();
+
+    let a = app.lock().unwrap();
+    let state = a
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .scene_state
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        (state.x, state.y, state.z, state.heading),
+        (101.5, 202.5, 63.2, 1.25)
+    );
+    assert_eq!(state.location_catalog_id.as_deref(), Some("place-1"));
+}
+
+/// Without a landing the old height belongs to some other place, so it goes.
+#[test]
+fn a_location_that_could_not_be_reached_drops_the_scenes_old_height() {
+    let app = hermetic_app();
+    app.lock().unwrap().pending_macro = Some(Macro {
+        scene_state: Some(SceneState {
+            z: 88.0,
+            ..SceneState::default()
+        }),
+        ..Macro::default()
+    });
+    let state =
+        teleport_to_catalog_location_inner(&app, 101.0, 202.0, "place-1".to_string()).unwrap();
+    assert!(state.message.unwrap().text.contains("Can't teleport"));
+
+    let a = app.lock().unwrap();
+    let state = a
+        .pending_macro
+        .as_ref()
+        .unwrap()
+        .scene_state
+        .as_ref()
+        .unwrap();
+    assert_eq!((state.x, state.y, state.z), (101.0, 202.0, 0.0));
+}
+
+#[test]
+fn teleporting_works_with_no_scene_being_built() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+    let plugin = crate::vicehook_plugin::fake_plugin(dir.path().to_path_buf(), 2, LANDED);
+    let state =
+        teleport_to_catalog_location_inner(&app, 101.0, 202.0, "place-1".to_string()).unwrap();
+    plugin.join().unwrap();
+    assert_eq!(state.message.unwrap().text, "Teleported.");
+    assert!(app.lock().unwrap().pending_macro.is_none());
+}

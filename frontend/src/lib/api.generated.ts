@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 110 #[tauri::command]s in
+ * Scraped from the 109 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -845,7 +845,6 @@ export const api = {
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),
   flyScene: (sceneName: string) => invoke<AppState>('fly_scene', { sceneName }),
   capturePosition: () => invoke<AppState>('capture_position'),
-  useCatalogLocation: (x: number, y: number, sourceId: string) => invoke<AppState>('use_catalog_location', { x, y, sourceId }),
   teleportToCatalogLocation: (x: number, y: number, sourceId: string) => invoke<AppState>('teleport_to_catalog_location', { x, y, sourceId }),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
   captureWantedLevel: () => invoke<AppState>('capture_wanted_level'),

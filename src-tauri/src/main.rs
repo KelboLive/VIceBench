@@ -67,7 +67,6 @@ fn main() {
             commands::drive_scene,
             commands::fly_scene,
             commands::capture_position,
-            commands::use_catalog_location,
             commands::teleport_to_catalog_location,
             commands::capture_weapon,
             commands::capture_wanted_level,

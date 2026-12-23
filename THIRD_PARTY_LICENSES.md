@@ -41,8 +41,9 @@ licenses, not code dependencies (those are tracked by `Cargo.lock`/
 
 ## Kerosene
 
-The ViceBenchNatives plugin's driving (`vicehook-plugin/auto_drive.h`) is
-adapted from Kerosene (https://github.com/ACDevkit/Kerosene).
+The ViceBenchNatives plugin's driving (`vicehook-plugin/auto_drive.h`) and
+landing after a teleport (`vicehook-plugin/landing.h`) are adapted from
+Kerosene (https://github.com/ACDevkit/Kerosene).
 
 ```
 MIT License

@@ -17,6 +17,7 @@ Seventeen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
+{"action": "teleport", "x": 123.4, "y": -987.6, "ground": true}
 {"action": "set_weather", "name": "am_clear", "frozen": true}
 {"action": "clear_wanted_level"}
 {"action": "set_wanted_level", "level": 3}
@@ -35,7 +36,13 @@ Seventeen actions today:
 {"action": "get_drive"}
 ```
 
-`heading` is optional on teleport (radians). Weather `name` is one of
+`heading` is optional on teleport (radians). `"ground": true` means the
+height isn't known: the plugin holds the player over the spot until the
+ground there has loaded and lands them, and their vehicle, on top of it. If
+no ground ever loads they go back where they were and the answer is
+`ok: false`. Both kinds of teleport answer with the `x`, `y`, `z` and
+`heading` the player ended up with, and can take several seconds. The landing
+itself is in `landing.h`. Weather `name` is one of
 the ids in Kerosene's `src/weather_types.inc` (e.g. `am_clear`,
 `am_sunny`, `am_overcast`, `am_rain`) — real id strings from the game's
 own `weather.xml`, not guesses. `get_weapon` returns whichever single
@@ -133,6 +140,13 @@ behavior, even where the native itself is.
 around it the same arguments as Kerosene's Auto Drive (MIT), whose car
 driving its author checked in game. This plugin's copy of it has not been
 run in game yet.
+
+The landing after a teleport is adapted from Kerosene's (MIT) and has not
+been run in game by this project yet either.
+
+`test/run.sh` runs the plugin's own logic against a stand-in for the game:
+a small world with hills, water and a clock. It catches mistakes in the
+plugin, not differences in how the real game treats a native.
 
 There is no `SET_PLAYER_CONTROL` (or equivalent) in this SDK — freecam
 relies on freezing, hiding and decollision alone to keep the player ped

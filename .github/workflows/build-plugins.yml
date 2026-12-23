@@ -65,6 +65,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The plugin's own logic against a stand-in for the game (no Windows, no
+  # game needed). Kept apart from the build so a failure says which it was.
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ACDevkit/kerosene
+          ref: 04aca3f47dc6538de3790174d2b1a9810e328604  # the build job's pin
+          path: kerosene-sdk
+      - name: Test the plugin's logic
+        env:
+          VICEHOOK_SDK: ${{ github.workspace }}/kerosene-sdk/sdk/vicehook
+        run: vicehook-plugin/test/run.sh
+
   build:
     runs-on: windows-latest
     permissions:

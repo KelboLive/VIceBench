@@ -28,6 +28,7 @@
 #include "main.h"
 #include "natives.h"
 #include "auto_drive.h"
+#include "landing.h"
 
 #include <algorithm>
 #include <cctype>
@@ -353,6 +354,17 @@ void writePositionResult(const std::string& path, float x, float y, float z, flo
     rename(tmp.c_str(), path.c_str());
 }
 
+void writeLandingResult(const std::string& path, const Vector3& at, float heading, bool water, const std::string& message) {
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"water\":%s,\"message\":\"%s\"}\n", at.x, at.y, at.z,
+            heading, water ? "true" : "false", jsonEscape(message).c_str());
+    fclose(f);
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+
 void writeDriveResult(const std::string& path, bool active, float remaining, const std::string& status) {
     const std::string tmp = path + ".tmp";
     FILE* f = fopen(tmp.c_str(), "wb");
@@ -391,30 +403,32 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     }
 
     if (action == "teleport") {
-        std::string xs, ys, zs, hs;
-        if (!readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs)) {
-            writeResult(resultPath, false, "teleport needs x, y, z");
+        // landing.h holds the player until the ground there has loaded, so
+        // this can take a few seconds. "ground": true means the height isn't
+        // known: find it, and bring the player's vehicle along.
+        std::string xs, ys, zs, hs, groundStr;
+        const bool seekGround = readField(json, "ground", groundStr) && groundStr == "true";
+        if (!readField(json, "x", xs) || !readField(json, "y", ys) || (!readField(json, "z", zs) && !seekGround)) {
+            writeResult(resultPath, false, "teleport needs x, y, z (or x, y and ground)");
             return;
         }
         Vector3 pos{};
         pos.x = static_cast<float>(atof(xs.c_str()));
         pos.y = static_cast<float>(atof(ys.c_str()));
         pos.z = static_cast<float>(atof(zs.c_str()));
-        if (readField(json, "heading", hs)) {
-            // guide confidence (unchecked third-party name): the trailing
-            // bool/float params beyond entity+position+heading are a best
-            // guess modeled on SET_ENTITY_COORDS below, not confirmed.
-            ENTITY::_SET_ENTITY_COORDS_AND_HEADING(player, pos, static_cast<float>(atof(hs.c_str())), FALSE, FALSE, TRUE);
-        } else {
-            // verified-medium for entity+position; the 4 bool params and
-            // trailing float are an unconfirmed best guess (GTA V's
-            // equivalent native takes 3 per-axis bools + a "clear area"
-            // bool and nothing else, so the game's extra float param here is
-            // new and its meaning isn't known yet -- test before relying
-            // on it for anything precise).
-            ENTITY::SET_ENTITY_COORDS(player, pos, FALSE, FALSE, FALSE, TRUE, 0.0f);
+        float heading = 0.0f;
+        const bool hasHeading = readField(json, "heading", hs);
+        if (hasHeading) heading = static_cast<float>(atof(hs.c_str()));
+        autodrive::end("teleported away");
+        // Never a jump under a flying camera's frozen ped into a vehicle.
+        const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+        const Entity& mover = seekGround && !g_freecamActive && vehicle.valid() ? vehicle : player;
+        const landing::Result landed = landing::land(mover, pos, seekGround, hasHeading ? &heading : nullptr, g_freecamActive);
+        if (!landed.ok) {
+            writeResult(resultPath, false, landed.message);
+            return;
         }
-        writeResult(resultPath, true, "teleported");
+        writeLandingResult(resultPath, landed.at, ENTITY::GET_ENTITY_HEADING(mover), landed.water, landed.message);
     } else if (action == "set_weather") {
         std::string name, frozenStr;
         if (!readField(json, "name", name)) {
@@ -680,17 +694,28 @@ void drawOverlay() {
     drawText(line, 0.01f, 0.01f, 0.018f, 0xFFFFFFFFu, 0);
 }
 
+// Two fibers. This one draws and steps whatever has to move every frame, so
+// it never waits longer than a frame. Commands have their own (commandMain):
+// landing after a teleport and giving a weapon both take many frames, and
+// used to freeze the camera and blank the overlay while they ran.
 void uiMain() {
+    for (;;) {
+        drawOverlay();
+        drawToasts();
+        tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
+        autodrive::tick(g_freecamActive);
+        WAIT(0);
+    }
+}
+
+void commandMain() {
     const std::string folder = ownFolder();
     const std::string commandPath = folder + "vicebench-command.json";
     const std::string resultPath = folder + "vicebench-result.json";
     const std::string ackPath = folder + "vicebench-ack.json";
     int framesSinceCheck = 0;
     for (;;) {
-        drawOverlay();
-        drawToasts();   // every frame too -- a toast drawn only on the 4 Hz command-check cadence would flicker
-        tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
-        autodrive::tick(g_freecamActive);
+        if (landing::watch()) pushToast("The ground there wouldn't hold you, so you're back where you were");
         if (++framesSinceCheck >= kCommandCheckFrames) {
             framesSinceCheck = 0;
             std::string json;
@@ -710,6 +735,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         g_module = module;
         DisableThreadLibraryCalls(module);
         scriptRegister(module, uiMain);
+        scriptRegister(module, commandMain);
     } else if (reason == DLL_PROCESS_DETACH) {
         // `reserved` is non-null when the whole process is terminating: DLL
         // unload order isn't guaranteed at that point, so calling back into

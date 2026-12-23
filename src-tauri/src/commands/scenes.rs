@@ -1584,79 +1584,21 @@ pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_position_inner(&app)
 }
 
-/// Stamps a picked [`crate::location_catalog::LocationRow`]'s `(x, y)` onto
-/// the pending scene's captured state — the location picker's "Use for this
-/// scene" action. Mirrors [`capture_position_inner`]'s
-/// `get_or_insert_with(Default::default)` so this works on a scene that
-/// hasn't captured anything yet (not gated behind an existing scene state,
-/// unlike the vehicle/weapon name fields): a brand-new pending scene gets a
-/// freshly defaulted state with just x/y/`location_catalog_id` set.
-/// Deliberately does NOT touch z/heading — the source has neither (see
-/// `location_catalog.rs`'s module docs) — so a scene that already had a
-/// captured z/heading keeps them, and a fresh one keeps `Default`'s `0.0`.
-/// `source_id` isn't re-validated against the bundled catalog here: a stale
-/// id from an old build just means promotion silently never matches
-/// anything, not a wrong position (the x/y came from the frontend's own
-/// fetch of the SAME build's catalog).
-pub(crate) fn use_catalog_location_inner(
-    app: &SharedApp,
-    x: f32,
-    y: f32,
-    source_id: String,
-) -> Result<AppState, String> {
-    mutate(app, |a| match &mut a.pending_macro {
-        Some(pending) => {
-            let state = pending.scene_state.get_or_insert_with(Default::default);
-            state.x = x;
-            state.y = y;
-            state.location_catalog_id = Some(source_id);
-        }
-        None => a.notify(
-            "Nothing to edit — start a recording first, then pick its starting location.",
-            MessageKind::Warn,
-        ),
-    })
-}
-
-#[tauri::command]
-pub fn use_catalog_location(
-    app: State<'_, SharedApp>,
-    x: f32,
-    y: f32,
-    source_id: String,
-) -> Result<AppState, String> {
-    use_catalog_location_inner(&app, x, y, source_id)
-}
-
-/// The location picker's actual per-row pick action (see
-/// `location-picker.tsx`): stamps `(x, y, source_id)` exactly like
-/// [`use_catalog_location_inner`] (same fields, same semantics, no
-/// regression there), then — unlike that function — also tries to move the
-/// player there right now via [`crate::vicehook_plugin::teleport`], the same
-/// native call `apply_scene_state` already uses for checkpoint/scene-replay.
+/// The location picker's per-row action: moves the player to a catalog
+/// location right now and, when a scene is being built, makes it that
+/// scene's start.
 ///
-/// `z` is whatever the pending scene's `SceneState::z` already holds: a
-/// scene that already captured a real height (manually, or from a previous
-/// teleport-and-capture round) keeps it, and a brand-new scene falls back to
-/// `SceneState::z`'s own `Default` of `0.0` — the same "unknown height"
-/// convention [`use_catalog_location_inner`]'s own doc comment already
-/// describes for this exact field, not a new one invented for teleporting.
-/// Heading is left out of the command entirely (`None`), so the plugin
-/// leaves the player's current heading alone — the catalog has no heading
-/// data to offer, and spinning the player around on arrival would be a
-/// worse surprise than just dropping them facing wherever they already were.
+/// The catalog has no heights, so the plugin finds the ground
+/// ([`crate::vicehook_plugin::teleport_to_ground`]) and answers with where the
+/// player really ended up. That whole answer — z and heading included — goes
+/// onto the scene, so its start is a spot somebody actually stood on.
 ///
-/// The field-fill always happens, even when the plugin isn't configured or
-/// the teleport itself fails — only the *movement* is best-effort, mirroring
-/// how `capture_position_inner` separates "update the draft" from "talk to
-/// the plugin". The three outcomes get distinct, honest messages so the UI
-/// never reports "teleported" when all that really happened was the form
-/// being filled in:
-/// - no `vicehook_plugin_dir` configured: position recorded, teleport not attempted;
-/// - configured but the plugin call fails (not connected / no response, same
-///   failure surface `apply_scene_state`'s callers already see): position
-///   recorded, teleport failed;
-/// - configured and it succeeds: both happened.
+/// Without a plugin, or when the teleport fails, the scene still gets the
+/// catalog's `(x, y)`, and its z goes back to `0.0`: whatever height it had
+/// belonged to a different place. [`crate::vicehook_plugin::apply_scene_state`]
+/// knows to look for the ground when it meets that combination. The message
+/// says which of these happened, so "teleported" is never claimed for a form
+/// that was only filled in.
 pub(crate) fn teleport_to_catalog_location_inner(
     app: &SharedApp,
     x: f32,
@@ -1664,47 +1606,49 @@ pub(crate) fn teleport_to_catalog_location_inner(
     source_id: String,
 ) -> Result<AppState, String> {
     let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
-    // Stamp the fields first (same as `use_catalog_location_inner`, no
-    // regression there) and read back the z to teleport toward in the same
-    // lock acquisition. `None` means there was no pending scene to edit —
-    // `a.notify` already warned, and there's nothing left to teleport toward.
-    let mut captured_z: Option<f32> = None;
-    let snapshot = mutate(app, |a| match &mut a.pending_macro {
-        Some(pending) => {
+    // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
+    let landed = dir
+        .as_deref()
+        .map(|dir| crate::vicehook_plugin::teleport_to_ground(dir, x, y));
+    let ok = matches!(landed, Some(Ok(_)));
+    let result = mutate(app, |a| {
+        let recorded = if let Some(pending) = &mut a.pending_macro {
             let state = pending.scene_state.get_or_insert_with(Default::default);
-            state.x = x;
-            state.y = y;
-            state.location_catalog_id = Some(source_id.clone());
-            captured_z = Some(state.z);
-        }
-        None => {
-            a.notify(
-                "Nothing to edit — start a recording first, then pick its starting location.",
+            match &landed {
+                Some(Ok((x, y, z, heading))) => {
+                    (state.x, state.y, state.z, state.heading) = (*x, *y, *z, *heading);
+                }
+                _ => (state.x, state.y, state.z) = (x, y, 0.0),
+            }
+            state.location_catalog_id = Some(source_id);
+            true
+        } else {
+            false
+        };
+        match (landed, recorded) {
+            (Some(Ok(_)), true) => a.notify(
+                "Teleported. This is now the scene's start.",
+                MessageKind::Info,
+            ),
+            (Some(Ok(_)), false) => a.notify("Teleported.", MessageKind::Info),
+            (Some(Err(e)), true) => a.notify(
+                format!("Saved as the scene's start, but the teleport failed: {e:#}"),
+                MessageKind::Error,
+            ),
+            (Some(Err(e)), false) => {
+                a.notify(format!("Couldn't teleport: {e:#}"), MessageKind::Error)
+            }
+            (None, true) => a.notify(
+                "Saved as the scene's start. Can't teleport without the ViceHook plugin folder — set one in App settings.",
                 MessageKind::Warn,
-            );
-        }
-    })?;
-    let Some(z) = captured_z else {
-        return Ok(snapshot);
-    };
-    let Some(dir) = dir else {
-        return mutate(app, |a| {
-            a.notify(
-                "Position recorded. Can't teleport — no ViceHook plugin folder configured. Set one in App settings.",
+            ),
+            (None, false) => a.notify(
+                "Can't teleport without the ViceHook plugin folder. Set one in App settings.",
                 MessageKind::Warn,
-            );
-        });
-    };
-    let teleported = crate::vicehook_plugin::teleport(&dir, x, y, z, None);
-    let ok = teleported.is_ok();
-    let result = mutate(app, |a| match teleported {
-        Ok(()) => a.notify("Teleported — position recorded.", MessageKind::Info),
-        Err(e) => a.notify(
-            format!("Position recorded, but the teleport failed: {e:#}"),
-            MessageKind::Error,
-        ),
+            ),
+        }
     });
-    if ok {
+    if ok && let Some(dir) = dir {
         let _ = crate::vicehook_plugin::show_toast(&dir, "Teleported");
     }
     result

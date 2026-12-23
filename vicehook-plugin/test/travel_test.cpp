@@ -1,0 +1,131 @@
+// Landing after a teleport, and driving to a place.
+#include <cmath>
+
+#include "check.h"
+#include "host.h"
+
+using namespace host;
+
+static void hillAt(float height) {
+    world().ground = [height](float x, float, float* z) {
+        *z = x > 500 ? height : 0;
+        return true;
+    };
+}
+
+static void landsOnHill(float height) {
+    hillAt(height);
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":0,"ground":true})"), "\"ok\":true"));
+    CHECK(std::fabs(world().player.at.z - (height + 1)) < 0.5f);
+    CHECK(!world().player.frozen);
+    run(3000);
+    CHECK(std::fabs(world().player.at.z - (height + 1)) < 0.5f);
+}
+TEST(lands_on_flat_ground) { landsOnHill(3); }
+TEST(lands_on_a_hill) { landsOnHill(87); }
+TEST(lands_on_a_high_hill) { landsOnHill(310); }
+TEST(lands_on_a_mountain) { landsOnHill(640); }
+
+TEST(the_answer_carries_the_height_that_was_found) {
+    hillAt(87);
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":0,"ground":true})"), "\"z\":88.000"));
+}
+
+TEST(goes_back_when_there_is_no_ground) {
+    world().ground = [](float x, float, float* z) { *z = 0; return x < 500; };
+    const std::string answer = command(R"({"action":"teleport","x":600,"y":0,"ground":true})");
+    CHECK(has(answer, "\"ok\":false"));
+    CHECK(has(answer, "back where you were"));
+    CHECK(std::fabs(world().player.at.x) < 1);
+    CHECK(!world().player.frozen);
+}
+
+TEST(lands_on_the_water_not_on_its_bed) {
+    hillAt(-12);
+    world().water = [](float x, float, float* z) { *z = 0.2f; return x > 500; };
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":0,"ground":true})"), "\"water\":true"));
+    CHECK(std::fabs(world().player.at.z - 0.7f) < 1);
+}
+
+TEST(brings_the_car_along) {
+    hillAt(87);
+    world().inCar = true;
+    world().car.at = {0, 0, 0.5f, 0};
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":0,"ground":true})"), "\"ok\":true"));
+    CHECK(world().inCar);
+    CHECK(std::fabs(world().car.at.x - 600) < 1);
+    CHECK(world().car.at.z > 87);
+}
+
+TEST(a_captured_spot_is_used_exactly) {
+    hillAt(87);
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":5,"z":88,"heading":1.5})"), "\"ok\":true"));
+    CHECK(std::fabs(world().player.at.z - 88) < 0.1f);
+    CHECK(std::fabs(world().player.heading - 1.5f) < 0.01f);
+}
+
+TEST(someone_who_sinks_through_is_taken_home) {
+    hillAt(20);
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":0,"ground":true})"), "\"ok\":true"));
+    world().leaky = true;
+    for (int i = 0; i < 2000 && world().player.at.x > 500; ++i) run(16);
+    CHECK(world().player.at.x < 500);
+}
+
+TEST(teleport_needs_a_height_or_ground) {
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":0})"), "\"ok\":false"));
+}
+
+static void sitInCar() {
+    world().inCar = true;
+    world().car.at = {0, 0, 0.5f, 0};
+}
+
+TEST(drives_there_and_stops) {
+    sitInCar();
+    CHECK(has(command(R"({"action":"drive_to_coord","x":610,"y":8,"z":0})"), "\"ok\":true"));
+    // The arguments Kerosene's author checked in game: mode 1, calm style, -1.
+    const auto& a = world().args["drive"];
+    CHECK(a[0] == 15 && a[1] == 1 && a[2] == 0 && a[3] == 786603 && a[4] == 7.5 && a[5] == -1);
+    CHECK(world().drive.to.x == 600 && world().drive.to.y == 0);  // the road, not the point beside it
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"active\":true"));
+    run(60000);
+    CHECK(has(command(R"({"action":"get_drive"})"), "\"status\":\"arrived\""));
+    CHECK(world().car.speed < 0.1f);
+    CHECK(std::hypot(world().car.at.x - 600, world().car.at.y) < 20);
+}
+
+TEST(driving_needs_a_car) {
+    CHECK(has(command(R"({"action":"drive_to_coord","x":610,"y":8,"z":0})"), "get in a vehicle"));
+}
+
+TEST(a_driving_key_takes_the_wheel_back) {
+    sitInCar();
+    command(R"({"action":"drive_to_coord","x":3000,"y":0,"z":0})");
+    run(2000);
+    world().keys['A'] = true;
+    run(100);
+    CHECK(!world().drive.on);
+    CHECK(has(command(R"({"action":"get_drive"})"), "you took the wheel"));
+}
+
+TEST(a_stuck_car_is_asked_again_and_then_given_up_on) {
+    sitInCar();
+    world().blocked = true;
+    command(R"({"action":"drive_to_coord","x":3000,"y":0,"z":0})");
+    run(35000);
+    CHECK(world().drive.given == 2);
+    run(200000);
+    CHECK(has(command(R"({"action":"get_drive"})"), "isn't moving"));
+}
+
+TEST(the_camera_keeps_moving_during_a_teleport) {
+    hillAt(640);
+    command(R"({"action":"show_toast","text":"hello"})");
+    write("vicebench-command.json", R"({"action":"teleport","x":600,"y":0,"ground":true})");
+    run(1000);
+    CHECK(!exists("vicebench-result.json"));  // still looking for the ground
+    bool toast = false;
+    for (const Draw& d : world().lastFrame) toast |= d.text == "hello";
+    CHECK(toast);
+}
