@@ -62,6 +62,17 @@ export function RepeatIcon(): ReactElement {
   );
 }
 
+/** Gauge: the Repeatability panel's header. */
+export function GaugeIcon(): ReactElement {
+  return (
+    <svg {...common}>
+      <path d="M4 16a8 8 0 1 1 16 0" />
+      <path d="M12 16l4-5" />
+      <path d="M12 16a1.3 1.3 0 1 1 0-2.6 1.3 1.3 0 0 1 0 2.6z" />
+    </svg>
+  );
+}
+
 /** Line chart: the per-run Graph action. */
 export function ChartLineIcon(): ReactElement {
   return (

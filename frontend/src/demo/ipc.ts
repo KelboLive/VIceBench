@@ -19,6 +19,7 @@ import type {
   Toast,
   Watch,
 } from '../lib/api';
+import { assessRepeatability } from '../lib/repeatability';
 import { computeVerdict, sceneIdentitiesMatch } from '../lib/verdict';
 import { BATCH_MS } from './constants';
 import {
@@ -1184,6 +1185,8 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       return computeVerdict(test, history.map((e) => e.record));
     }
+    case 'repeatability_report':
+      return assessRepeatability(history.map((e) => e.record));
 
     // ── Regression watch ───────────────────────────────────────────────
     case 'set_baseline': {

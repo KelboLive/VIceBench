@@ -2133,6 +2133,36 @@ fn write_run_folder(root: &std::path::Path, id: &str, template: &str) {
     std::fs::write(dir.join("run.json"), template.replace("__ID__", id)).unwrap();
 }
 
+// ── Repeatability panel ──────────────────────────────────────────────────
+
+/// `repeatability_report_inner` is pure wire-up over `assess_repeatability` —
+/// the math itself is covered by `repeatability.rs`'s own tests, so this only
+/// checks the command surfaces that computation against `App::history`.
+#[test]
+fn repeatability_report_surfaces_assess_repeatability_over_history() {
+    let app = hermetic_app();
+    let mut a = minimal_record("run-1");
+    a.scene_macro_hash = "h1".to_string();
+    a.stats.avg_fps = 60.0;
+    let mut b = minimal_record("run-2");
+    b.scene_macro_hash = "h1".to_string();
+    b.stats.avg_fps = 64.0;
+    let solo = minimal_record("run-3");
+    {
+        let mut guard = app.lock().unwrap();
+        guard.history = Arc::new(vec![a, b, solo]);
+    }
+
+    let report = repeatability_report_inner(&app).unwrap();
+    assert_eq!(report.groups.len(), 1);
+    assert_eq!(report.groups[0].scene_name, "Test Scene");
+    assert_eq!(report.groups[0].run_count, 2);
+    assert!((report.groups[0].avg_fps.mean - 62.0).abs() < 1e-9);
+    // The third, differently-hashed run has no pair -> a single-run scene,
+    // not folded into the group above.
+    assert_eq!(report.single_run_scenes, 1);
+}
+
 /// Regression for the `delete_run_inner` lock split. The delete's
 /// `remove_dir_all` and the history rescan that follows used to run under the
 /// shared-state lock; the rescan is O(every saved run) and grows unboundedly,
