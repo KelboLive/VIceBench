@@ -34,7 +34,12 @@ use crate::config_snapshot;
 /// it's consumed. ViceBench drives each layer's own launcher per run (a
 /// creator-settings run relaunches the game with the layer's launcher), so
 /// the launch arguments are part of the same pin; PresentMon is the only
-/// other process ViceBench spawns (see [`crate::presentmon`]).
+/// other process ViceBench spawns (see [`crate::presentmon`]). PresentMon's
+/// pinned GitHub release — the repo, tag, asset name and checksum
+/// [`crate::presentmon_install`] downloads and verifies — is pinned here
+/// too: it's exactly as fragile as a layer renaming a process or moving a
+/// settings file, just drifting upstream on GitHub instead of on the
+/// person's machine.
 ///
 /// Crate-visible (not just `runner`-private) because the settings-apply
 /// machinery in [`crate::settings_apply`] builds the same file layouts
@@ -124,6 +129,39 @@ pub(crate) mod contracts {
     /// (`%LOCALAPPDATA%\larp\data\…`). The title-id subdirectory itself is
     /// [`crate::config_snapshot::SETTINGS_SUBDIR`], owned by that module.
     pub const LOCALAPPDATA_LARP_DIR: &str = "larp";
+
+    // -- PresentMon install ---------------------------------------------------------
+    //
+    // The pinned GitHub release ViceBench downloads PresentMon from
+    // ([`crate::presentmon_install`]). PresentMon ships no `.sig` or
+    // `SHA256SUMS` asset, so the checksum pin below IS the authenticity
+    // anchor, checked before anything is written. These are exactly as
+    // fragile as the layer contracts above: if GameTechDev renames or
+    // reshapes the release asset, or the tag moves, the pin goes stale.
+
+    /// The repo whose releases carry the PresentMon console application.
+    pub const PRESENTMON_REPO: &str = "GameTechDev/PresentMon";
+    /// The pinned release tag. Pinned (not "latest") so the SHA-256 pin below
+    /// always matches the bytes the download URL serves.
+    pub const PRESENTMON_TAG: &str = "v2.6.0";
+    /// The console-application asset for this tag (see
+    /// `README-ConsoleApplication.md` in the PresentMon repo — the GUI's own
+    /// "PresentMon Capture Application" is a separate, service-backed thing;
+    /// this is the standalone CLI binary VIceBench drives as a child
+    /// process).
+    pub const PRESENTMON_ASSET: &str = "PresentMon-2.6.0-x64.exe";
+    /// Pinned SHA-256 (lowercase hex) of the asset above, verified against
+    /// two independent downloads of the published release asset. UPDATE this
+    /// whenever [`PRESENTMON_TAG`] moves to a new release — a stale pin fails
+    /// the install with a clear message rather than silently installing
+    /// wrong bytes.
+    pub const PRESENTMON_PINNED_SHA256: &str =
+        "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af";
+    /// The exe name ViceBench writes the download under, regardless of the
+    /// version-stamped asset name — [`crate::presentmon::find_presentmon`]
+    /// and the command template's `{exe}` both expect a plain
+    /// `PresentMon.exe`.
+    pub const PRESENTMON_EXE_NAME: &str = "PresentMon.exe";
 
     // -- Auto-detect locations --------------------------------------------------------
     //
@@ -844,6 +882,33 @@ mod tests {
                 "Program Files\\LARPCity",
                 "Program Files\\Larp",
             ]
+        );
+        assert_eq!(contracts::PRESENTMON_REPO, "GameTechDev/PresentMon");
+        assert_eq!(contracts::PRESENTMON_TAG, "v2.6.0");
+        assert_eq!(contracts::PRESENTMON_ASSET, "PresentMon-2.6.0-x64.exe");
+        assert_eq!(
+            contracts::PRESENTMON_PINNED_SHA256,
+            "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af"
+        );
+        assert_eq!(contracts::PRESENTMON_EXE_NAME, "PresentMon.exe");
+    }
+
+    /// The PresentMon checksum pin must stay well-formed lowercase hex, or
+    /// every install would fail verification with a confusing message —
+    /// the same typo guard [`crate::presentmon_install`] keeps on its own
+    /// re-export of this constant.
+    #[test]
+    fn presentmon_pinned_sha256_is_well_formed() {
+        assert_eq!(
+            contracts::PRESENTMON_PINNED_SHA256.len(),
+            64,
+            "the pin must be 64 hex chars"
+        );
+        assert!(
+            contracts::PRESENTMON_PINNED_SHA256
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+            "the pin must be lowercase hex"
         );
     }
 
