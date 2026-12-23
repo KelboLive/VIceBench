@@ -613,52 +613,42 @@ describe('demo-mode action-sequence fuzzing (app-wide)', () => {
   }
 });
 
-describe('known issues surfaced by fuzzing (not fixed here — see comment)', () => {
+describe('fuzzing regression: queue_reference_suite busy guard', () => {
   // Found at seed=75 with 2500 steps (a wider, ad hoc run; not one of the
   // seeds/step-counts above — raise STEPS_PER_SEQUENCE and widen SEEDS to
-  // reproduce it directly from the generator). Minimized to the two root
-  // causes below. `it.fails` keeps this a live, visible part of the suite:
-  // it currently passes *because* the bug reproduces, and will start
-  // failing the day someone fixes either root cause — a prompt to come
-  // back and un-skip it rather than a silently-green gap in coverage.
+  // reproduce it directly from the generator). Was two bugs compounding:
   //
-  // Root cause (two bugs compounding):
-  //   1. `queue_reference_suite`'s busy guard only checks
+  //   1. `queue_reference_suite`'s busy guard only checked
   //      `runActive() || demo.playing` — unlike every sibling suite-queue
   //      command (`queue_matrix_suite`, `queue_custom_suite`,
   //      `queue_settings_sweep`, `queue_weather_settings_matrix`,
-  //      `run_ab_session`), which also refuse while
-  //      `demo.checkpointPending` is true. So queuing the reference suite
-  //      while an unrelated checkpoint gate is still armed (unconfirmed,
-  //      uncancelled) is allowed to proceed instead of being refused.
+  //      `run_ab_session`), which also refuse while `demo.checkpointPending`
+  //      or `demo.suiteActive` is true. Fixed: `queue_reference_suite` now
+  //      checks both, mirroring its siblings (and the real backend's
+  //      `ensure_can_queue`, which `queue_reference_suite_inner` was
+  //      likewise missing the suite-active half of).
   //   2. `advanceSuite()` (demo/state.ts) hardcodes the reference suite's
   //      queue to scene indices `[0, 2, 3]` (ipc.ts's `queue_reference_suite`)
   //      with no revalidation against the *current* `SCENES` array. If a
-  //      queued index no longer resolves (scenes deleted/reordered since
-  //      queuing — `delete_scene` has no busy guard either), `advanceSuite`
-  //      falls back to starting a run directly
-  //      (`startRun(next, 0, 5000 + next)`) instead of arming the checkpoint
-  //      gate — which also means it never clears a *pre-existing* armed gate.
-  //
-  // Together: a run can end up genuinely active (`sim.idleUntil === 0`)
-  // while `demo.checkpointPending` is still true — the "in position?"
-  // confirm prompt would show in the UI while a benchmark is already
-  // running underneath it. This is a demo-side suite-advance bug, not
-  // obviously one that also afflicts the real backend (its reference suite
-  // matches scenes by template *name*, not by a raw index into a mutable
-  // array) — flagged here rather than spuriously fixed, since the right
-  // fix depends on a product decision this task shouldn't make alone:
-  // should a stale queued scene be skipped, end the suite early, or refuse
-  // the whole queue a priori? All three are reasonable; picking one isn't a
-  // "small, clearly-scoped fix".
-  it.fails('queue_reference_suite can leave a run active with the checkpoint gate still armed', () => {
+  //      queued index no longer resolved, `advanceSuite` fell back to
+  //      starting a run directly instead of arming the checkpoint gate. This
+  //      half is demo-only test infrastructure (the real backend's suite
+  //      advance matches scenes by template *name*, not a raw array index,
+  //      and skips a stale entry rather than bypassing the gate — see
+  //      `advance_suite_if_active` in `src-tauri/src/app/suite.rs`) and is
+  //      left as-is; guard #1 alone is enough to make this scenario safe,
+  //      since queuing is now refused before the stale-index fallback can
+  //      ever run.
+  it('queue_reference_suite refuses while the checkpoint gate is still armed', () => {
     resetDemoState();
     handleInvoke('select_scene', { index: 0 });
     handleInvoke('request_start_benchmark', {}); // arms the gate; doesn't start a run yet
     expect(demo.checkpointPending).toBe(true);
     while (SCENES.length > 0) handleInvoke('delete_scene', { index: 0 }); // the queued indices go stale
-    handleInvoke('queue_reference_suite', {}); // should refuse (gate armed) — currently doesn't
+    expect(() => handleInvoke('queue_reference_suite', {})).toThrow(
+      'A checkpoint scene is still being set up',
+    );
     const runActive = sim !== null && sim.idleUntil === 0;
-    expect(runActive && demo.checkpointPending).toBe(false); // currently fails: both are true
+    expect(runActive && demo.checkpointPending).toBe(false);
   });
 });

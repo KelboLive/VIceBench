@@ -1065,6 +1065,14 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       if (runActive() || demo.playing) {
         throw new Error('A benchmark or replay is already running — let it finish first.');
       }
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up — give it a moment, then try the suite again.',
+        );
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+      }
       // The real backend matches template names exactly and would refuse here
       // ("Fast Highway Driving" and "Mayhem" match no saved scene). The demo
       // queues the three scenes that stand in for them — Downtown Drive

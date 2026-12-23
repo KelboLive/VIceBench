@@ -7,6 +7,28 @@ use crate::{
     checkpoint::{CheckpointApply, apply_checkpoint},
 };
 
+/// The three busy guards every `queue_*_inner` command checks before
+/// queuing: a benchmark or replay already running, a checkpoint teleport
+/// still in flight, and a suite already active. `action` names the thing
+/// being queued ("matrix", "queue", "sweep", ...) for the checkpoint-gate
+/// message; the other two messages don't vary per caller.
+fn ensure_can_queue(app: &App, action: &str) -> Result<(), String> {
+    if app.active_run.is_some() || app.input.is_playing() {
+        return Err("A benchmark or replay is already running — let it finish first.".to_string());
+    }
+    if app.checkpoint_apply_in_flight || app.pending_checkpoint_apply.is_some() {
+        return Err(format!(
+            "A checkpoint scene is still being set up — give it a moment, then try the {action} again."
+        ));
+    }
+    if app.suite_active {
+        return Err(
+            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
+        );
+    }
+    Ok(())
+}
+
 // ── Dashboard: benchmark control ────────────────────────────────────────
 
 /// The Start button: a scene with no starting checkpoint starts right
@@ -232,17 +254,7 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     // Phase 1 (locked): busy gate + checkpoint gate + missing-scene check.
     let missing = {
         let guard = crate::commands::lock_app(app);
-        if guard.active_run.is_some() || guard.input.is_playing() {
-            return Err(
-                "A benchmark or replay is already running — let it finish first.".to_string(),
-            );
-        }
-        if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
-            return Err(
-                "A checkpoint scene is still being set up — give it a moment, then try the suite again."
-                    .to_string(),
-            );
-        }
+        ensure_can_queue(&guard, "suite")?;
         crate::scene_templates::SCENE_TEMPLATES
             .iter()
             .any(|tpl| !guard.scenes.iter().any(|(_, m)| m.name == tpl.name))
@@ -273,15 +285,7 @@ pub(crate) fn queue_reference_suite_inner(app: &SharedApp) -> Result<AppState, S
     // refusal warn if no reference scene is recorded, so the auto-install never
     // queues a suite it can't actually run.
     let mut guard = crate::commands::lock_app(app);
-    if guard.active_run.is_some() || guard.input.is_playing() {
-        return Err("A benchmark or replay is already running — let it finish first.".to_string());
-    }
-    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
-        return Err(
-            "A checkpoint scene is still being set up — give it a moment, then try the suite again."
-                .to_string(),
-        );
-    }
+    ensure_can_queue(&guard, "suite")?;
     if let Some(result) = installed {
         match result {
             Ok((0, _)) => {} // empty/absent pack — nothing to refresh or report
@@ -341,20 +345,7 @@ pub(crate) fn queue_matrix_suite_inner(
     repetitions: usize,
 ) -> Result<AppState, String> {
     let mut guard = crate::commands::lock_app(app);
-    if guard.active_run.is_some() || guard.input.is_playing() {
-        return Err("A benchmark or replay is already running — let it finish first.".to_string());
-    }
-    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
-        return Err(
-            "A checkpoint scene is still being set up — give it a moment, then try the matrix again."
-                .to_string(),
-        );
-    }
-    if guard.suite_active {
-        return Err(
-            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
-        );
-    }
+    ensure_can_queue(&guard, "matrix")?;
     if guard.config.vicehook_plugin_dir.is_none() {
         return Err(
             "A run matrix needs the companion plugin folder configured — set it in Settings first."
@@ -416,20 +407,7 @@ pub(crate) fn queue_custom_suite_inner(
     repetitions: Vec<usize>,
 ) -> Result<AppState, String> {
     let mut guard = crate::commands::lock_app(app);
-    if guard.active_run.is_some() || guard.input.is_playing() {
-        return Err("A benchmark or replay is already running — let it finish first.".to_string());
-    }
-    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
-        return Err(
-            "A checkpoint scene is still being set up — give it a moment, then try the queue again."
-                .to_string(),
-        );
-    }
-    if guard.suite_active {
-        return Err(
-            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
-        );
-    }
+    ensure_can_queue(&guard, "queue")?;
     if scene_names.len() != repetitions.len() {
         return Err("Each queued scene needs exactly one repetition count.".to_string());
     }
@@ -478,20 +456,7 @@ pub(crate) fn queue_settings_sweep_inner(
     values: Vec<String>,
 ) -> Result<AppState, String> {
     let mut guard = crate::commands::lock_app(app);
-    if guard.active_run.is_some() || guard.input.is_playing() {
-        return Err("A benchmark or replay is already running — let it finish first.".to_string());
-    }
-    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
-        return Err(
-            "A checkpoint scene is still being set up — give it a moment, then try the sweep again."
-                .to_string(),
-        );
-    }
-    if guard.suite_active {
-        return Err(
-            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
-        );
-    }
+    ensure_can_queue(&guard, "sweep")?;
     let Some(runner) = guard.config.active_runner() else {
         return Err("Pick a runner in App settings before sweeping a setting.".to_string());
     };
@@ -552,20 +517,7 @@ pub(crate) fn queue_weather_settings_matrix_inner(
     repetitions: usize,
 ) -> Result<AppState, String> {
     let mut guard = crate::commands::lock_app(app);
-    if guard.active_run.is_some() || guard.input.is_playing() {
-        return Err("A benchmark or replay is already running — let it finish first.".to_string());
-    }
-    if guard.checkpoint_apply_in_flight || guard.pending_checkpoint_apply.is_some() {
-        return Err(
-            "A checkpoint scene is still being set up — give it a moment, then try the matrix again."
-                .to_string(),
-        );
-    }
-    if guard.suite_active {
-        return Err(
-            "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
-        );
-    }
+    ensure_can_queue(&guard, "matrix")?;
     if guard.config.vicehook_plugin_dir.is_none() {
         return Err(
             "A weather matrix needs the companion plugin folder configured — set it in Settings first."

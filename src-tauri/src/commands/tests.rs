@@ -734,6 +734,21 @@ fn queue_reference_suite_installs_a_missing_pack_before_queueing() {
     );
 }
 
+/// A suite already running: queueing the reference suite on top of it would
+/// interleave two queues, same as every other `queue_*_inner` command.
+/// Regression for the gap `ensure_can_queue` closed — `queue_reference_suite`
+/// used to be the one queue command that didn't check `suite_active`.
+#[test]
+fn queue_reference_suite_refuses_while_a_suite_is_active() {
+    let app = hermetic_app();
+    app.lock().unwrap().suite_active = true;
+    let err = match queue_reference_suite_inner(&app) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a suite-active refusal"),
+    };
+    assert!(err.contains("suite"), "{err}");
+}
+
 // ── Install reference pack: file copy off the lock ───────────────────────
 
 /// Regression for the `install_reference_pack` command path's lock split.
