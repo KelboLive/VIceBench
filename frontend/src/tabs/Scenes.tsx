@@ -427,13 +427,21 @@ export function Scenes() {
               'Remove',
             )
           }
+          onRemoveCamWaypoints={(indices) =>
+            requestConfirm(
+              `Remove ${indices.length} camera stop${indices.length === 1 ? '' : 's'}? There's no undo for this.`,
+              () => void run(() => api.removeCamWaypoints(indices)),
+              'Remove',
+            )
+          }
           onMoveCamWaypointUp={(index) => void run(() => api.moveCamWaypointUp(index))}
           onMoveCamWaypointDown={(index) => void run(() => api.moveCamWaypointDown(index))}
+          onReorderCamWaypoints={(newOrder) => void run(() => api.reorderCamWaypoints(newOrder))}
+          onSetCamWaypointLabel={(index, label) => void run(() => api.setCamWaypointLabel(index, label))}
+          onJumpCamWaypointTo={(index) => void run(() => api.jumpCamWaypointTo(index))}
           minLegMs={state.min_leg_ms}
           maxLegMs={state.max_leg_ms}
-          onSetLastLegMs={(legMs) =>
-            void run(() => api.setCamWaypointLeg(pending.cam_waypoint_count - 1, legMs))
-          }
+          onSetCamWaypointLeg={(index, legMs) => void run(() => api.setCamWaypointLeg(index, legMs))}
           legIncreaseHotkeys={legIncreaseHotkeys}
           legDecreaseHotkeys={legDecreaseHotkeys}
           appDefaultEase={state.config.freecam_ease}

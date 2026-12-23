@@ -2421,6 +2421,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             waypoint_count: 0,
             cam_waypoint_count: 0,
             last_cam_waypoint_leg_ms: None,
+            cam_waypoints: Vec::new(),
         }),
         toast: Some(crate::telemetry::Toast {
             text: "Recording stopped — name it and save.".to_string(),

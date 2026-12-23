@@ -26,8 +26,12 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     driveScene: vi.fn(),
     addCamWaypoint: vi.fn(),
     removeCamWaypoint: vi.fn(),
+    removeCamWaypoints: vi.fn(),
     moveCamWaypointUp: vi.fn(),
     moveCamWaypointDown: vi.fn(),
+    reorderCamWaypoints: vi.fn(),
+    setCamWaypointLabel: vi.fn(),
+    jumpCamWaypointTo: vi.fn(),
     setCamWaypointLeg: vi.fn(),
     selectScene: vi.fn(),
     exportSceneDialog: vi.fn(),
@@ -132,8 +136,12 @@ beforeEach(() => {
   apiMock.driveScene.mockReset();
   apiMock.addCamWaypoint.mockReset();
   apiMock.removeCamWaypoint.mockReset();
+  apiMock.removeCamWaypoints.mockReset();
   apiMock.moveCamWaypointUp.mockReset();
   apiMock.moveCamWaypointDown.mockReset();
+  apiMock.reorderCamWaypoints.mockReset();
+  apiMock.setCamWaypointLabel.mockReset();
+  apiMock.jumpCamWaypointTo.mockReset();
   apiMock.setCamWaypointLeg.mockReset();
   apiMock.selectScene.mockReset();
   apiMock.exportSceneDialog.mockReset();
@@ -147,8 +155,12 @@ beforeEach(() => {
   apiMock.driveScene.mockResolvedValue(makeAppState());
   apiMock.addCamWaypoint.mockResolvedValue(makeAppState());
   apiMock.removeCamWaypoint.mockResolvedValue(makeAppState());
+  apiMock.removeCamWaypoints.mockResolvedValue(makeAppState());
   apiMock.moveCamWaypointUp.mockResolvedValue(makeAppState());
   apiMock.moveCamWaypointDown.mockResolvedValue(makeAppState());
+  apiMock.reorderCamWaypoints.mockResolvedValue(makeAppState());
+  apiMock.setCamWaypointLabel.mockResolvedValue(makeAppState());
+  apiMock.jumpCamWaypointTo.mockResolvedValue(makeAppState());
   apiMock.setCamWaypointLeg.mockResolvedValue(makeAppState());
   apiMock.selectScene.mockResolvedValue(makeAppState());
   apiMock.exportSceneDialog.mockResolvedValue(makeAppState());
@@ -305,6 +317,7 @@ const pendingScene = {
   waypoint_count: 0,
   cam_waypoint_count: 0,
   last_cam_waypoint_leg_ms: null,
+  cam_waypoints: [],
 };
 
 describe('Scenes pending editor surfacing', () => {
@@ -395,6 +408,7 @@ describe('Scenes bundled save & capture', () => {
     waypoint_count: 0,
     cam_waypoint_count: 0,
     last_cam_waypoint_leg_ms: null,
+    cam_waypoints: [],
   };
 
   it('Save Scene carries the card drafts into one saveScene call', async () => {
@@ -493,6 +507,7 @@ describe('Scenes name pickers', () => {
     waypoint_count: 0,
     cam_waypoint_count: 0,
     last_cam_waypoint_leg_ms: null,
+    cam_waypoints: [],
   };
 
   it('resolves a typed vehicle name and stamps vehicle_name without storing the key', async () => {
@@ -690,6 +705,11 @@ describe('Scenes freecam waypoint editor', () => {
     category: 'Freecam',
     cam_waypoint_count: 3,
     last_cam_waypoint_leg_ms: 3000,
+    cam_waypoints: [
+      { x: 0, y: 0, z: 0, leg_ms: null, label: null },
+      { x: 10, y: 0, z: 0, leg_ms: null, label: null },
+      { x: 20, y: 0, z: 0, leg_ms: 3000, label: null },
+    ],
   };
 
   it('lists one row per captured stop, with up/down disabled at the ends', async () => {
@@ -707,7 +727,7 @@ describe('Scenes freecam waypoint editor', () => {
   });
 
   it('is absent when there are no captured stops yet', async () => {
-    await renderScenes({ pending: { ...freecamPending, cam_waypoint_count: 0 } });
+    await renderScenes({ pending: { ...freecamPending, cam_waypoint_count: 0, cam_waypoints: [] } });
     expect(screen.queryByText('Stop 1')).toBeNull();
   });
 
@@ -747,37 +767,103 @@ describe('Scenes freecam waypoint editor', () => {
     expect(apiMock.removeCamWaypoint).toHaveBeenCalledWith(1);
   });
 
-  it('shows a travel-time field only on the last stop, seeded from last_cam_waypoint_leg_ms', async () => {
+  it('selecting several stops and removing them needs only one confirm dialog', async () => {
+    await renderScenes({ pending: freecamPending });
+    fireEvent.click(screen.getByLabelText('Select stop 1'));
+    fireEvent.click(screen.getByLabelText('Select stop 3'));
+
+    const removeSelected = screen.getByRole('button', { name: /Remove selected \(2\)/ });
+    fireEvent.click(removeSelected);
+    // One dialog for both, not one per stop.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByText("Remove 2 camera stops? There's no undo for this.")).toBeInTheDocument();
+    expect(apiMock.removeCamWaypoints).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('dialog').querySelector('button.danger')!);
+    await flush();
+    expect(apiMock.removeCamWaypoints).toHaveBeenCalledWith([0, 2]);
+  });
+
+  it('shows a travel-time field for every leg (every stop after the first), not just the last', async () => {
     await renderScenes({ pending: freecamPending });
     const durationInputs = screen.getAllByLabelText('Travel time to reach this stop, in seconds');
-    // Only the last stop (index 2 of 3) has a settable duration — the backend
-    // never surfaces a full per-row array, only the last stop's own leg.
-    expect(durationInputs).toHaveLength(1);
-    expect(durationInputs[0]).toHaveValue(3);
+    // Stops 2 and 3 each have their own leg; stop 1 has none of its own.
+    expect(durationInputs).toHaveLength(2);
+    expect(durationInputs[1]).toHaveValue(3);
   });
 
   it('is absent with one stop or fewer (the first stop has no leg of its own)', async () => {
-    await renderScenes({ pending: { ...freecamPending, cam_waypoint_count: 1, last_cam_waypoint_leg_ms: null } });
+    await renderScenes({
+      pending: {
+        ...freecamPending,
+        cam_waypoint_count: 1,
+        last_cam_waypoint_leg_ms: null,
+        cam_waypoints: [{ x: 0, y: 0, z: 0, leg_ms: null, label: null }],
+      },
+    });
     expect(screen.queryByLabelText('Travel time to reach this stop, in seconds')).toBeNull();
   });
 
-  it('commits the last stop\'s duration on blur, clamped to the backend\'s range', async () => {
+  it("commits a leg's duration on blur, clamped to the backend's range", async () => {
     await renderScenes({ pending: freecamPending });
-    const input = screen.getByLabelText('Travel time to reach this stop, in seconds');
-    fireEvent.change(input, { target: { value: '5' } });
-    fireEvent.blur(input);
+    const inputs = screen.getAllByLabelText('Travel time to reach this stop, in seconds');
+    fireEvent.change(inputs[1], { target: { value: '5' } });
+    fireEvent.blur(inputs[1]);
     await flush();
     expect(apiMock.setCamWaypointLeg).toHaveBeenCalledWith(2, 5000);
   });
 
   it('clamps an out-of-range typed duration to the backend-provided bounds', async () => {
     await renderScenes({ pending: freecamPending });
-    const input = screen.getByLabelText('Travel time to reach this stop, in seconds');
+    const inputs = screen.getAllByLabelText('Travel time to reach this stop, in seconds');
     // makeAppState()'s fixture bounds are 500..30_000 ms (0.5s..30s).
-    fireEvent.change(input, { target: { value: '999' } });
-    fireEvent.blur(input);
+    fireEvent.change(inputs[1], { target: { value: '999' } });
+    fireEvent.blur(inputs[1]);
     await flush();
     expect(apiMock.setCamWaypointLeg).toHaveBeenCalledWith(2, 30_000);
+  });
+
+  it("edits a stop's label on blur, and round-trips an existing one", async () => {
+    await renderScenes({
+      pending: {
+        ...freecamPending,
+        cam_waypoints: [
+          freecamPending.cam_waypoints[0],
+          { ...freecamPending.cam_waypoints[1], label: 'Rooftop' },
+          freecamPending.cam_waypoints[2],
+        ],
+      },
+    });
+    const labelInputs = screen.getAllByLabelText(/Label for stop/);
+    expect(labelInputs[1]).toHaveValue('Rooftop');
+
+    fireEvent.change(labelInputs[0], { target: { value: 'Street level' } });
+    fireEvent.blur(labelInputs[0]);
+    await flush();
+    expect(apiMock.setCamWaypointLabel).toHaveBeenCalledWith(0, 'Street level');
+  });
+
+  it('jumps the camera to a stop', async () => {
+    await renderScenes({
+      pending: freecamPending,
+      config: { ...makeAppState().config, vicehook_plugin_dir: 'C:/plugins/natives' },
+    });
+    const jumpButtons = screen.getAllByRole('button', { name: 'Jump' });
+    fireEvent.click(jumpButtons[1]);
+    await flush();
+    expect(apiMock.jumpCamWaypointTo).toHaveBeenCalledWith(1);
+  });
+
+  it('reorders stops via drag-and-drop, alongside the move buttons', async () => {
+    apiMock.reorderCamWaypoints.mockResolvedValue(makeAppState({ pending: freecamPending }));
+    await renderScenes({ pending: freecamPending });
+    const rows = screen.getAllByLabelText(/Select stop/).map(cb => cb.closest('div[draggable]')!);
+    const dataTransfer = { effectAllowed: '', setData: () => {}, getData: () => '' };
+    fireEvent.dragStart(rows[0], { dataTransfer });
+    fireEvent.dragOver(rows[2], { dataTransfer });
+    fireEvent.drop(rows[2], { dataTransfer });
+    await flush();
+    expect(apiMock.reorderCamWaypoints).toHaveBeenCalledWith([1, 2, 0]);
   });
 });
 
@@ -852,6 +938,7 @@ describe('Scenes per-scene camera ease override', () => {
     waypoint_count: 0,
     cam_waypoint_count: 2,
     last_cam_waypoint_leg_ms: 3000,
+    cam_waypoints: [],
   };
 
   it('is absent for an ordinary (non-freecam) pending scene', async () => {
@@ -866,6 +953,7 @@ describe('Scenes per-scene camera ease override', () => {
         waypoint_count: 0,
         cam_waypoint_count: 0,
         last_cam_waypoint_leg_ms: null,
+        cam_waypoints: [],
       },
       recording_name: 'A Drive',
     });

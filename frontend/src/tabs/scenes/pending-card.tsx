@@ -14,7 +14,7 @@
  * gets one prop per group instead of a dozen flat ones.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { DragEvent, ReactElement } from 'react';
 import type { PendingSummary, SceneState } from '../../lib/api';
 import { fmtClock } from '../../lib/format';
 import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
@@ -22,6 +22,7 @@ import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { Disclosure } from '../../components/Disclosure';
 import { vehicleKeyHex } from './helpers';
+import { CameraPathDiagram } from './camera-path-diagram';
 
 /** The four text drafts the bundled Save carries in one call. */
 interface SaveDrafts {
@@ -61,20 +62,18 @@ interface StateDrafts {
 }
 
 /**
- * The last camera stop's own leg-duration field (seconds) — the "App list"
- * half of the per-leg authored duration feature, the in-game nudge hotkeys
- * being the other half (see the hotkey-line block below). Only the LAST stop
- * has a settable duration here: `PendingSummary` only ever surfaces the last
- * stop's leg, never a full per-row array (the same limit the backend's own
- * wire types have — see `commands/scenes.rs`'s `last_leg_ms`), so every
- * earlier row's duration genuinely isn't known to the frontend.
+ * One camera stop's own leg-duration field (seconds) — the "App list" half
+ * of the per-leg authored duration feature, the in-game nudge hotkeys (which
+ * only ever target the LAST stop) being the other half. Every stop after the
+ * first gets one of these now that `PendingSummary.cam_waypoints` carries
+ * each row's own `leg_ms`, not just the last one's.
  *
  * Commit-on-blur/Enter, same pattern as `appsettings/rows.tsx`'s `NumberRow`:
  * the raw text lives in local state so typing isn't clamped mid-keystroke,
  * and an empty/invalid draft reverts to the last committed value instead of
  * firing a command.
  */
-function LastLegDurationField(props: {
+function LegDurationField(props: {
   legMs: number;
   minMs: number;
   maxMs: number;
@@ -134,6 +133,51 @@ function LastLegDurationField(props: {
   );
 }
 
+/**
+ * One camera stop's inline display-name field — click-to-edit text that
+ * defaults to showing "Stop N" (via its placeholder) when unset. Same
+ * commit-on-blur/Enter, local-draft-while-typing pattern as
+ * `LegDurationField` above, so a keystroke never fires a command and a
+ * remote update (the next telemetry batch) never clobbers mid-edit text.
+ */
+function CamWaypointLabelField(props: {
+  index: number;
+  label: string | null;
+  busy: boolean;
+  onCommit: (index: number, label: string) => void;
+}): ReactElement {
+  const [draft, setDraft] = useState(props.label ?? '');
+  const editing = useRef(false);
+
+  useEffect(() => {
+    if (!editing.current) setDraft(props.label ?? '');
+  }, [props.label]);
+
+  const commit = () => {
+    editing.current = false;
+    if (draft !== (props.label ?? '')) props.onCommit(props.index, draft);
+  };
+
+  return (
+    <input
+      type="text"
+      value={draft}
+      placeholder={`Stop ${props.index + 1}`}
+      aria-label={`Label for stop ${props.index + 1}`}
+      disabled={props.busy}
+      style={{ width: 110, minWidth: 0 }}
+      onChange={e => {
+        editing.current = true;
+        setDraft(e.target.value);
+      }}
+      onBlur={commit}
+      onKeyDown={e => {
+        if (e.key === 'Enter') commit();
+      }}
+    />
+  );
+}
+
 export function PendingCard(props: {
   pending: PendingSummary;
   busy: boolean;
@@ -170,13 +214,26 @@ export function PendingCard(props: {
    * its own — the Remove button below targets a chosen stop instead. */
   undoCamWaypointHotkeys: string[];
   onRemoveCamWaypoint: (index: number) => void;
+  /** Batch-removes several stops at once (the "Remove selected" action) —
+   * one confirm dialog for however many are selected, same no-undo rule as
+   * the single-stop remove above. */
+  onRemoveCamWaypoints: (indices: number[]) => void;
   onMoveCamWaypointUp: (index: number) => void;
   onMoveCamWaypointDown: (index: number) => void;
-  /** The last stop's own leg duration, in ms — `null` until there's a second
-   * stop (the first stop has no travel time of its own). */
+  /** Drag-and-drop reorder result: `newOrder[i]` is the original index of
+   * the stop that ends up at position `i` — exactly what a drop handler
+   * already knows. Alongside, not replacing, the move-up/down buttons above
+   * (keyboard/accessibility still works without dragging). */
+  onReorderCamWaypoints: (newOrder: number[]) => void;
+  /** Sets (empty string clears) one stop's inline display label. */
+  onSetCamWaypointLabel: (index: number, label: string) => void;
+  /** Jumps the Freecam camera straight to one already-authored stop, so a
+   * stop can be checked or redone without re-flying there. */
+  onJumpCamWaypointTo: (index: number) => void;
   minLegMs: number;
   maxLegMs: number;
-  onSetLastLegMs: (legMs: number) => void;
+  /** Sets one stop's own leg duration (the gap from the previous stop). */
+  onSetCamWaypointLeg: (index: number, legMs: number) => void;
   /** The two in-game nudge hotkeys for the last stop's leg — shown as a third
    * hotkey line, same shape as camWaypointHotkeys/undoCamWaypointHotkeys above. */
   legIncreaseHotkeys: string[];
@@ -187,6 +244,59 @@ export function PendingCard(props: {
 }): ReactElement {
   const { pending, busy, hasVicehook, hasKerosene, playing, sceneState } = props;
   const { saveDrafts: sd, stateDrafts: st } = props;
+
+  // Multi-select state for batch remove — local to the card, not lifted to
+  // the tab: it's pure list-UI state, reset whenever the stop list itself
+  // changes shape (add/remove/reorder) so a stale selection can't point at
+  // the wrong row after the list shifts under it.
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const camWaypoints = pending.cam_waypoints;
+  const prevCount = useRef(camWaypoints.length);
+  useEffect(() => {
+    if (prevCount.current !== camWaypoints.length) {
+      setSelected(new Set());
+      prevCount.current = camWaypoints.length;
+    }
+  }, [camWaypoints.length]);
+
+  const toggleSelected = (index: number) => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  // Native HTML5 drag-and-drop reorder — kept dependency-free (see this
+  // feature's PR notes): the move-up/down buttons stay for keyboard and
+  // accessibility use, this is purely an additional, faster path.
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const onRowDragStart = (index: number) => (e: DragEvent<HTMLDivElement>) => {
+    setDragIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+  const onRowDragOver = (index: number) => (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (dragIndex !== null && dragIndex !== index) setDragOverIndex(index);
+  };
+  const onRowDrop = (index: number) => (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const from = dragIndex;
+    setDragIndex(null);
+    setDragOverIndex(null);
+    if (from === null || from === index) return;
+    const order = camWaypoints.map((_, i) => i);
+    const [moved] = order.splice(from, 1);
+    order.splice(index, 0, moved);
+    props.onReorderCamWaypoints(order);
+  };
+  const onRowDragEnd = () => {
+    setDragIndex(null);
+    setDragOverIndex(null);
+  };
+
   return (
     <div className="card">
       <div className="row">
@@ -341,57 +451,122 @@ export function PendingCard(props: {
         </div>
       )}
 
-      {props.isFreecam && pending.cam_waypoint_count > 0 && (
-        <div className="mt-8" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {Array.from({ length: pending.cam_waypoint_count }, (_, i) => (
-            <div
-              key={i}
-              className="row"
-              style={{ gap: 8, justifyContent: 'space-between', padding: '4px 0' }}
-            >
-              <span className="muted" style={{ fontSize: 13 }}>
-                Stop {i + 1}
-              </span>
-              <div className="row" style={{ gap: 8 }}>
-                {i > 0 && i === pending.cam_waypoint_count - 1 && (
-                  <LastLegDurationField
-                    legMs={pending.last_cam_waypoint_leg_ms ?? 3000}
-                    minMs={props.minLegMs}
-                    maxMs={props.maxLegMs}
-                    busy={busy}
-                    onCommit={props.onSetLastLegMs}
+      {props.isFreecam && camWaypoints.length > 0 && (
+        <div className="mt-8">
+          <div className="row" style={{ gap: 8, justifyContent: 'space-between' }}>
+            <span className="meta-fine">
+              Drag a stop to reorder, or use the ↑/↓ buttons.
+            </span>
+            {selected.size > 0 && (
+              <button
+                type="button"
+                className="btn small ghost quiet danger-quiet"
+                disabled={busy}
+                title="Remove every selected stop — there's no undo"
+                onClick={() => {
+                  props.onRemoveCamWaypoints([...selected]);
+                  setSelected(new Set());
+                }}
+              >
+                Remove selected ({selected.size})
+              </button>
+            )}
+          </div>
+          <div className="mt-6" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {camWaypoints.map((wp, i) => (
+              <div
+                key={i}
+                className="row"
+                draggable={!busy}
+                onDragStart={onRowDragStart(i)}
+                onDragOver={onRowDragOver(i)}
+                onDrop={onRowDrop(i)}
+                onDragEnd={onRowDragEnd}
+                style={{
+                  gap: 8,
+                  justifyContent: 'space-between',
+                  padding: '4px 6px',
+                  borderRadius: 6,
+                  cursor: busy ? 'default' : 'grab',
+                  background: dragOverIndex === i ? 'rgba(255,255,255,0.06)' : undefined,
+                  outline: dragOverIndex === i ? '1px dashed var(--accent)' : undefined,
+                }}
+              >
+                <div className="row" style={{ gap: 8, alignItems: 'center', minWidth: 0 }}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select stop ${i + 1}`}
+                    checked={selected.has(i)}
+                    disabled={busy}
+                    onChange={() => toggleSelected(i)}
                   />
-                )}
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || i === 0}
-                  title="Move this stop earlier in the flythrough's order"
-                  onClick={() => props.onMoveCamWaypointUp(i)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={busy || i === pending.cam_waypoint_count - 1}
-                  title="Move this stop later in the flythrough's order"
-                  onClick={() => props.onMoveCamWaypointDown(i)}
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  className="btn small ghost quiet danger-quiet"
-                  disabled={busy}
-                  title="Remove this stop — there's no undo"
-                  onClick={() => props.onRemoveCamWaypoint(i)}
-                >
-                  Remove
-                </button>
+                  <span className="muted" style={{ fontSize: 13, flexShrink: 0 }}>
+                    Stop {i + 1}
+                  </span>
+                  <CamWaypointLabelField
+                    index={i}
+                    label={wp.label}
+                    busy={busy}
+                    onCommit={props.onSetCamWaypointLabel}
+                  />
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  {i > 0 && (
+                    <LegDurationField
+                      legMs={wp.leg_ms ?? 3000}
+                      minMs={props.minLegMs}
+                      maxMs={props.maxLegMs}
+                      busy={busy}
+                      onCommit={legMs => props.onSetCamWaypointLeg(i, legMs)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    disabled={busy || !hasVicehook}
+                    title={
+                      hasVicehook
+                        ? 'Jump the Freecam camera straight to this stop, without re-flying there'
+                        : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                    }
+                    onClick={() => props.onJumpCamWaypointTo(i)}
+                  >
+                    Jump
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    disabled={busy || i === 0}
+                    title="Move this stop earlier in the flythrough's order"
+                    onClick={() => props.onMoveCamWaypointUp(i)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    disabled={busy || i === camWaypoints.length - 1}
+                    title="Move this stop later in the flythrough's order"
+                    onClick={() => props.onMoveCamWaypointDown(i)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small ghost quiet danger-quiet"
+                    disabled={busy}
+                    title="Remove this stop — there's no undo"
+                    onClick={() => props.onRemoveCamWaypoint(i)}
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
+          <div className="mt-10">
+            <CameraPathDiagram waypoints={camWaypoints} highlightIndex={camWaypoints.length - 1} />
+          </div>
         </div>
       )}
 

@@ -1092,6 +1092,7 @@ fn scene_export_import_round_trip_is_equivalent() {
                 pitch: 0.0,
                 yaw: 90.0,
                 leg_ms_override: None,
+                label: None,
             },
             CamWaypoint {
                 t_ms: 3_000,
@@ -1101,6 +1102,7 @@ fn scene_export_import_round_trip_is_equivalent() {
                 pitch: -10.0,
                 yaw: 180.0,
                 leg_ms_override: Some(3_000),
+                label: None,
             },
         ],
         cam_ease_override: Some(0.5),
@@ -3489,6 +3491,7 @@ fn cam_waypoint(t_ms: u64, x: f32) -> crate::input_macro::CamWaypoint {
         pitch: 0.0,
         yaw: 0.0,
         leg_ms_override: None,
+        label: None,
     }
 }
 
