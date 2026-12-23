@@ -27,6 +27,7 @@
 // first), then copy ViceBenchNatives.asi into the game's mods folder.
 #include "main.h"
 #include "natives.h"
+#include "auto_drive.h"
 
 #include <algorithm>
 #include <cctype>
@@ -352,6 +353,17 @@ void writePositionResult(const std::string& path, float x, float y, float z, flo
     rename(tmp.c_str(), path.c_str());
 }
 
+void writeDriveResult(const std::string& path, bool active, float remaining, const std::string& status) {
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "{\"ok\":true,\"active\":%s,\"remaining\":%.1f,\"status\":\"%s\"}\n", active ? "true" : "false", remaining,
+            jsonEscape(status).c_str());
+    fclose(f);
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+
 void runCommand(const std::string& json, const std::string& resultPath) {
     std::string action;
     if (!readField(json, "action", action)) {
@@ -370,7 +382,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // through the command protocol (the F10 failsafe still would, since it
     // doesn't gate on the ped at all).
     const bool pedFree =
-        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast");
+        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast" ||
+         action == "drive_stop" || action == "get_drive");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
     if (!pedFree && !player.valid()) {
         writeResult(resultPath, false, "no player ped yet");
@@ -502,77 +515,31 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         const bool ok = giveWeapon(player, static_cast<uint32_t>(strtoull(hashStr.c_str(), nullptr, 10)));
         writeResult(resultPath, ok, ok ? "weapon given" : "giveWeapon failed");
     } else if (action == "drive_to_coord") {
-        // corroborated (the native itself, per the pinned natives.h). Hands
-        // the player's current vehicle off to the game's own AI driver --
-        // the same task ambient traffic runs -- rather than anything
-        // closed-loop on our side. Needs the player actually in a vehicle
-        // first; there's no sensible fallback (spawning/placing a vehicle is
-        // explicitly out of scope here, see kerosene-addon/ for that), so
-        // that case is a clear, distinct failure result rather than a
-        // silent no-op -- same convention give_weapon above uses for its own
-        // precondition (a captured weapon_hash to re-equip).
-        if (!PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE)) {  // corroborated
-            writeResult(resultPath, false, "drive_to_coord needs the player in a vehicle");
-            return;
-        }
-        // corroborated, but the BOOL param's meaning isn't confirmed --
-        // guessed FALSE here the same way get_position's GET_ENTITY_COORDS
-        // call guesses its own trailing BOOL.
-        const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
-        if (!vehicle.valid()) {
-            writeResult(resultPath, false, "drive_to_coord: player is in a vehicle but it couldn't be resolved");
-            return;
-        }
+        // The game's own driver AI takes the player's current car to a
+        // point, by road. auto_drive.h has the task itself and what it does
+        // on the way; it keeps running after this returns, so the answer
+        // means "on its way", not "arrived" (get_drive has the progress).
         std::string xs, ys, zs, speedStr, styleStr, rangeStr;
-        if (!readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs)) {
-            writeResult(resultPath, false, "drive_to_coord needs x, y, z");
+        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+            writeResult(resultPath, false, "drive_to_coord needs x, y");
             return;
         }
         Vector3 dest{};
         dest.x = static_cast<float>(atof(xs.c_str()));
         dest.y = static_cast<float>(atof(ys.c_str()));
-        dest.z = static_cast<float>(atof(zs.c_str()));
-        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : 15.0f;
-        const int drivingStyle = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : 0;
-        const float stopRange = readField(json, "stop_range", rangeStr) ? static_cast<float>(atof(rangeStr.c_str())) : 5.0f;
-        // TASK_VEHICLE_DRIVE_TO_COORD(Entity p0, Entity p1, Vector3 p2, float p3,
-        //   int p4, Hash p5, int p6, float p7, float p8) -- corroborated for the
-        // native itself, but every param past p2 is an unlabeled, unconfirmed
-        // guess (nothing here has been run in-game yet). Reasoning, by analogy
-        // with GTA V's own (differently-shaped, scalar-xyz) equivalent native
-        // of the same name, which this one's param count and ordering lines up
-        // with once x/y/z are folded into p2's Vector3:
-        //   p0 = driver ped (the ped who should drive -- the player, same as
-        //        every other action here)
-        //   p1 = the vehicle to drive (the player's current one, resolved above)
-        //   p2 = destination coord
-        //   p3 = cruise speed, JSON "speed" (game units/sec, guessed default
-        //        15.0 -- roughly a brisk city-street pace, not confirmed)
-        //   p4 = unlabeled int, GTA V's own equivalent native also has an
-        //        unexplained int in this position -- left at 0, not exposed
-        //   p5 = vehicle model hash -- in GTA V this selects a *different*
-        //        vehicle than p1 for some internal check; doesn't apply when
-        //        we're already driving p1, so left at 0 (unused)
-        //   p6 = driving style flags, JSON "driving_style" (an int bitmask,
-        //        not a Hash, despite "driving style" sounding like one --
-        //        e.g. GTA V's are things like "ignore lights", "avoid
-        //        vehicles"; GTA VI's actual bit values are unconfirmed, so
-        //        0 is the default and the caller supplies whatever it knows)
-        //   p7 = stop range, JSON "stop_range" (how close counts as
-        //        "arrived", guessed default 5.0 game units)
-        //   p8 = unlabeled float, likely a straight-line/arrival-distance
-        //        tolerance akin to p7 -- left at 0.0, not exposed
-        // None of p4/p5/p8 are exposed as JSON fields above: there's nothing
-        // trustworthy to guess they'd do if set to anything else, and the
-        // issue this ticket covers only calls for speed/driving-style/stop-
-        // range. If TASK_VEHICLE_DRIVE_TO_COORD doesn't behave as expected
-        // once tested in-game, TASK_VEHICLE_DRIVE_TO_DESTINATION (also
-        // corroborated, same pinned header) is the documented fallback to
-        // try next -- it takes an extra BOOL/BOOL pair this one doesn't,
-        // possibly for stop-at-destination behavior. Not built here per the
-        // issue ("don't build both blindly").
-        TASK::TASK_VEHICLE_DRIVE_TO_COORD(player, vehicle, dest, speed, 0, 0, drivingStyle, stopRange, 0.0f);
-        writeResult(resultPath, true, "drive_to_coord dispatched");
+        dest.z = readField(json, "z", zs) ? static_cast<float>(atof(zs.c_str())) : 0.0f;
+        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : autodrive::kDefaultSpeed;
+        const int style = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : autodrive::kStyleCalm;
+        const float range = readField(json, "stop_range", rangeStr) ? static_cast<float>(atof(rangeStr.c_str())) : autodrive::kDefaultStopRange;
+        std::string why;
+        const bool ok = autodrive::start(player, dest, speed, style, range, why);
+        writeResult(resultPath, ok, ok ? "driving there" : why);
+    } else if (action == "drive_stop") {
+        const bool was = autodrive::active();
+        autodrive::end("stopped");
+        writeResult(resultPath, true, was ? "stopped driving" : "wasn't driving");
+    } else if (action == "get_drive") {
+        writeDriveResult(resultPath, autodrive::active(), autodrive::remaining(), autodrive::g.last);
     } else if (action == "freecam_start") {
         if (g_freecamActive) {
             writeResult(resultPath, false, "freecam already active -- freecam_stop first");
@@ -723,6 +690,7 @@ void uiMain() {
         drawOverlay();
         drawToasts();   // every frame too -- a toast drawn only on the 4 Hz command-check cadence would flicker
         tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
+        autodrive::tick(g_freecamActive);
         if (++framesSinceCheck >= kCommandCheckFrames) {
             framesSinceCheck = 0;
             std::string json;
@@ -755,6 +723,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (reserved == nullptr && g_freecamActive) {
             stopFreecam(PLAYER::PLAYER_PED_ID());
         }
+        // The game's drive task outlives this plugin: hand the wheel back.
+        if (reserved == nullptr) autodrive::end("plugin unloaded");
         scriptUnregister(module);
     }
     return TRUE;

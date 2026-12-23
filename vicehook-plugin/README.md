@@ -13,7 +13,7 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Fifteen actions today:
+Seventeen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
@@ -30,7 +30,9 @@ Fifteen actions today:
 {"action": "freecam_set", "x": 123.4, "y": -987.6, "z": 12.0, "pitch": 0.0, "yaw": 90.0}
 {"action": "freecam_stop"}
 {"action": "show_toast", "text": "Waypoint 3 added"}
-{"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0, "driving_style": 0, "stop_range": 5.0}
+{"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
+{"action": "drive_stop"}
+{"action": "get_drive"}
 ```
 
 `heading` is optional on teleport (radians). Weather `name` is one of
@@ -78,22 +80,18 @@ alt-tab to the app window to check. `text` is plain, pre-formatted status
 text from vicebench itself, never raw player input, and must not contain
 a literal `"` (this plugin's command parser does no escaping).
 
-`drive_to_coord` hands the player's *current* vehicle off to
-`TASK_VEHICLE_DRIVE_TO_COORD` -- the game's own AI driver takes over
-road-following and obstacle avoidance entirely on its own, the same task
-ambient traffic runs, no waypoint list or closed-loop steering on
-vicebench's side at all. Fails clearly (`ok: false`) if the player isn't
-in a vehicle, rather than silently doing nothing -- there's no vehicle to
-spawn or place here (see "Vehicle spawning isn't here" below). `speed`
-(default 15.0), `driving_style` (an int bitmask, default 0 -- GTA VI's
-actual flag values aren't confirmed yet) and `stop_range` (default 5.0)
-are real task parameters, not just a bare destination; see the native's
-own confidence-table entry and the comment at its call site in
-`vice_bench_natives.cpp` for exactly which of the native's 9 unlabeled
-parameters these map to and which are left at an unexposed default.
-`TASK_VEHICLE_DRIVE_TO_DESTINATION` is a documented fallback to try if
-this doesn't behave as expected in-game -- not built here, since nothing
-in this sandbox can tell which one actually needs it.
+`drive_to_coord` hands the player's *current* car to the game's own AI
+driver, which follows the roads there and stops. It fails clearly
+(`ok: false`) when the player isn't in the driver's seat of a road
+vehicle. The answer means "on its way": `get_drive` reports
+`active`, `remaining` (metres) and `status` (how it's going, or how the
+last drive ended). It ends on arrival, on `drive_stop`, when the player
+leaves the seat or dies, and as soon as the player touches a driving key,
+the left stick or a trigger. `z` is optional: the destination is moved to
+the nearest road node anyway. `speed` is metres a second (default 15),
+`driving_style` the game's own bitmask (default 786603, which stops at
+lights) and `stop_range` how close counts as there (default 15 m). The
+driving itself is in `auto_drive.h`.
 
 Vehicle spawning isn't here — a bare ViceHook plugin has no way to turn
 a vehicle name (or an already-spawned vehicle's model) into a model key
@@ -131,24 +129,10 @@ rotation-order int, and `SET_ENTITY_COLLISION`'s second and third bool,
 aren't confirmed either — those are untested guesses, not verified
 behavior, even where the native itself is.
 
-`TASK_VEHICLE_DRIVE_TO_COORD` inherits **corroborated** from the native
-database itself (same tier, same pinned header, as every other native in
-this section tagged that way) — but that tag is about the native's
-*name and signature* being corroborated by more than one source, not
-about this plugin's *use* of it. This specific action (`drive_to_coord`)
-has not been tested in-game at all: untested here, distinct from the
-header-level confidence above. Everything past the native's first three
-parameters (driver ped, vehicle, destination coord) — which parameter is
-speed, which is the driving-style bitmask, which is stop range, and what
-the three parameters this plugin doesn't expose actually do — is this
-plugin's own best-guess inference, not verified behavior; see the
-comment at its call site in `vice_bench_natives.cpp` for the full
-reasoning. `IS_PED_IN_ANY_VEHICLE` and `GET_VEHICLE_PED_IS_USING` are
-corroborated by the same header-level tier and likewise untested by this
-plugin specifically; the trailing `BOOL` params on both (left `FALSE`)
-aren't confirmed either. `TASK_VEHICLE_DRIVE_TO_DESTINATION` is noted as
-the fallback to try if `TASK_VEHICLE_DRIVE_TO_COORD` doesn't behave as
-expected once tested — not built or called anywhere in this plugin yet.
+`drive_to_coord` passes `TASK_VEHICLE_DRIVE_TO_COORD` and the natives
+around it the same arguments as Kerosene's Auto Drive (MIT), whose car
+driving its author checked in game. This plugin's copy of it has not been
+run in game yet.
 
 There is no `SET_PLAYER_CONTROL` (or equivalent) in this SDK — freecam
 relies on freezing, hiding and decollision alone to keep the player ped
