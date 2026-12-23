@@ -232,8 +232,10 @@ pub fn get_weapon(plugin_dir: &Path) -> Result<u32> {
 }
 
 /// Re-equips a weapon by its captured hash (from `get_weapon`, saved in a
-/// scene's `weapon_hash`).
-fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
+/// scene's `weapon_hash`). `pub(crate)` so the picker's "give now" action
+/// (`commands::scenes::give_weapon_by_name`) can fire it on demand, the same
+/// instant native call `apply_scene_state` below uses at checkpoint time.
+pub(crate) fn give_weapon(plugin_dir: &Path, weapon_hash: u32) -> Result<()> {
     send_command(
         plugin_dir,
         &json!({"action": "give_weapon", "weapon_hash": weapon_hash}),
@@ -366,6 +368,66 @@ pub fn apply_scene_state(plugin_dir: &Path, state: &SceneState) -> Result<()> {
     Ok(())
 }
 
+/// Stands in for the plugin: waits for each new command file (contents
+/// change between rounds, since `send_command` leaves the command file
+/// behind on success), records the raw command text, writes the given
+/// result, then waits for `send_command` to consume it before the next
+/// round. Returns the recorded command texts via the join handle.
+///
+/// `pub(crate)` (not nested in `mod tests` below) so `commands::tests` can
+/// reuse it for the give-weapon-by-name command's happy-path test instead of
+/// forking its own copy of this file-poll protocol.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn fake_plugin(
+    dir: std::path::PathBuf,
+    rounds: usize,
+    result: &'static str,
+) -> thread::JoinHandle<Vec<String>> {
+    thread::spawn(move || {
+        let command_path = dir.join(COMMAND_FILE);
+        let result_path = dir.join(RESULT_FILE);
+        let mut recorded = Vec::new();
+        let mut last_command = String::new();
+        for _ in 0..rounds {
+            // Bounded so a rounds/call mismatch fails the test instead of
+            // hanging the join forever.
+            let mut waited = 0;
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&command_path) {
+                    // Only accept a complete (parseable) command; a partial
+                    // write would fail to parse and be retried.
+                    if text != last_command && serde_json::from_str::<Value>(&text).is_ok() {
+                        last_command = text;
+                        break;
+                    }
+                }
+                waited += 1;
+                if waited > 10_000 {
+                    panic!("fake plugin timed out waiting for a command");
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+            recorded.push(last_command.clone());
+            std::fs::write(&result_path, result.as_bytes()).unwrap();
+            // Wait for send_command to read and delete the result before
+            // the next round starts.
+            let mut waited = 0;
+            loop {
+                if !result_path.exists() {
+                    break;
+                }
+                waited += 1;
+                if waited > 10_000 {
+                    panic!("fake plugin timed out waiting for result consumption");
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+        recorded
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -374,60 +436,6 @@ mod tests {
 
     use super::*;
     use crate::input_macro::SceneState;
-
-    /// Stands in for the plugin: waits for each new command file (contents
-    /// change between rounds, since `send_command` leaves the command file
-    /// behind on success), records the raw command text, writes the given
-    /// result, then waits for `send_command` to consume it before the next
-    /// round. Returns the recorded command texts via the join handle.
-    fn fake_plugin(
-        dir: PathBuf,
-        rounds: usize,
-        result: &'static str,
-    ) -> thread::JoinHandle<Vec<String>> {
-        thread::spawn(move || {
-            let command_path = dir.join(COMMAND_FILE);
-            let result_path = dir.join(RESULT_FILE);
-            let mut recorded = Vec::new();
-            let mut last_command = String::new();
-            for _ in 0..rounds {
-                // Bounded so a rounds/call mismatch fails the test instead of
-                // hanging the join forever.
-                let mut waited = 0;
-                loop {
-                    if let Ok(text) = std::fs::read_to_string(&command_path) {
-                        // Only accept a complete (parseable) command; a partial
-                        // write would fail to parse and be retried.
-                        if text != last_command && serde_json::from_str::<Value>(&text).is_ok() {
-                            last_command = text;
-                            break;
-                        }
-                    }
-                    waited += 1;
-                    if waited > 10_000 {
-                        panic!("fake plugin timed out waiting for a command");
-                    }
-                    thread::sleep(Duration::from_millis(2));
-                }
-                recorded.push(last_command.clone());
-                std::fs::write(&result_path, result.as_bytes()).unwrap();
-                // Wait for send_command to read and delete the result before
-                // the next round starts.
-                let mut waited = 0;
-                loop {
-                    if !result_path.exists() {
-                        break;
-                    }
-                    waited += 1;
-                    if waited > 10_000 {
-                        panic!("fake plugin timed out waiting for result consumption");
-                    }
-                    thread::sleep(Duration::from_millis(2));
-                }
-            }
-            recorded
-        })
-    }
 
     /// Stands in for the plugin's ack stamp: writes `vicebench-ack.json` the
     /// moment the command file appears. Bounded so a failing call can't spin

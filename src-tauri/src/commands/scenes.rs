@@ -1646,6 +1646,158 @@ pub fn resolve_weapon_name(name: String) -> Result<String, String> {
     crate::weapon_catalog::resolve(&name).map(|hash| hash.to_string())
 }
 
+/// Lists the verified vehicle catalog for the frontend's vehicle picker — a
+/// read-only browse/search surface that sits in front of
+/// `resolve_vehicle_name`, which still does the real validate-before-stamp
+/// round trip when a row is picked. Infallible (no disk/plugin I/O), but
+/// wrapped in `Ok` like every other command, so the generator's
+/// `Result<T, String>` convention stays uniform across the command surface.
+#[tauri::command]
+pub fn list_vehicle_catalog() -> Result<Vec<VehicleCatalogEntry>, String> {
+    Ok(crate::vehicle_catalog::all()
+        .iter()
+        .map(|r| VehicleCatalogEntry {
+            name: r.name.clone(),
+            display: r.title.clone().unwrap_or_else(|| r.name.clone()),
+            category: r.category.clone(),
+            resolvable: r.model_key.is_some(),
+        })
+        .collect())
+}
+
+/// Lists the verified weapon catalog for the frontend's weapon picker — same
+/// read-only role as [`list_vehicle_catalog`], in front of
+/// `resolve_weapon_name`.
+#[tauri::command]
+pub fn list_weapon_catalog() -> Result<Vec<WeaponCatalogEntry>, String> {
+    Ok(crate::weapon_catalog::all()
+        .iter()
+        .map(|r| WeaponCatalogEntry {
+            name: r.name.clone(),
+            category: r.category.clone(),
+            maker: r.maker.clone(),
+            class: r.class.clone(),
+            caliber: r.caliber.clone(),
+            resolvable: r.kind == crate::weapon_catalog::WeaponKind::Weapon,
+        })
+        .collect())
+}
+
+/// Gives a resolved, armable weapon by name RIGHT NOW — the picker's "Give
+/// now" action, an immediate native call so the person can confirm the
+/// weapon is actually in hand before building the rest of the scene around
+/// it. Resolves through the same verified catalog as `resolve_weapon_name`;
+/// a resolve failure (unknown name, or a unique variant — see
+/// `crate::weapon_catalog`'s module docs) is reported WITHOUT ever reaching
+/// the plugin. Distinct from "use for this scene" (`resolve_weapon_name` +
+/// `update_scene_state`, unchanged): that only stamps the name onto the
+/// pending scene for the checkpoint-apply path to re-resolve and arm on
+/// every future run; this arms it in-game immediately and doesn't touch the
+/// scene state at all.
+pub(crate) fn give_weapon_by_name_inner(app: &SharedApp, name: String) -> Result<AppState, String> {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
+    let Some(dir) = dir else {
+        return mutate(app, |a| {
+            a.notify(
+                "Can't give a weapon — no ViceBenchNatives plugin folder configured. Set one in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    let hash = match crate::weapon_catalog::resolve(&name) {
+        Ok(hash) => hash,
+        Err(e) => {
+            return mutate(app, |a| {
+                a.notify(format!("Can't give \"{name}\": {e}"), MessageKind::Error);
+            });
+        }
+    };
+    let given = crate::vicehook_plugin::give_weapon(&dir, hash);
+    let ok = given.is_ok();
+    let result = mutate(app, |a| match &given {
+        Ok(()) => a.notify(format!("Gave \"{name}\"."), MessageKind::Info),
+        Err(e) => a.notify(
+            format!("Couldn't give \"{name}\": {e:#}"),
+            MessageKind::Error,
+        ),
+    });
+    if ok {
+        let _ = crate::vicehook_plugin::show_toast(&dir, &format!("Gave {name}"));
+    }
+    result
+}
+
+#[tauri::command]
+pub fn give_weapon_by_name(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    give_weapon_by_name_inner(&app, name)
+}
+
+/// Spawns a resolved, keyed vehicle by name RIGHT NOW, next to the player —
+/// the picker's "Spawn now" action, mirroring [`give_weapon_by_name_inner`].
+/// Needs BOTH plugin folders: the ViceHook plugin to read the player's
+/// current position (there's no captured scene position to spawn at yet —
+/// the whole point of this action is spawning the vehicle BEFORE the rest of
+/// the scene is built around it) and the Kerosene addon to spawn the vehicle
+/// itself. A resolve failure (unknown name, or a row with no verified model
+/// key — see `crate::vehicle_catalog`'s module docs) is reported WITHOUT
+/// reaching either plugin. Distinct from "use for this scene"
+/// (`resolve_vehicle_name` + `update_scene_state`, unchanged): that only
+/// stamps the name for the checkpoint-apply path to re-resolve and respawn
+/// at the scene's captured position on every future run; this spawns it
+/// in-game immediately, at wherever the player happens to be standing right
+/// now, and doesn't touch the scene state at all.
+pub(crate) fn spawn_vehicle_by_name_inner(
+    app: &SharedApp,
+    name: String,
+) -> Result<AppState, String> {
+    let (vicehook_dir, kerosene_dir) = extract(app, |a| {
+        (
+            a.config.vicehook_plugin_dir.clone(),
+            a.config.kerosene_addon_dir.clone(),
+        )
+    })?;
+    let (Some(vicehook_dir), Some(kerosene_dir)) = (vicehook_dir, kerosene_dir) else {
+        return mutate(app, |a| {
+            a.notify(
+                "Can't spawn a vehicle — needs both the ViceBenchNatives plugin folder (to find the player) and the Kerosene addon folder (to spawn). Set them in App settings.",
+                MessageKind::Warn,
+            );
+        });
+    };
+    let key = match crate::vehicle_catalog::resolve(&name) {
+        Ok(key) => key,
+        Err(e) => {
+            return mutate(app, |a| {
+                a.notify(format!("Can't spawn \"{name}\": {e}"), MessageKind::Error);
+            });
+        }
+    };
+    let spawned = match crate::vicehook_plugin::get_position(&vicehook_dir) {
+        Ok((x, y, z, heading)) => {
+            crate::kerosene_addon_plugin::spawn_vehicle(&kerosene_dir, key, x, y, z, heading)
+                .map_err(|e| format!("{e:#}"))
+        }
+        Err(e) => Err(format!("couldn't read the player's position: {e:#}")),
+    };
+    let ok = spawned.is_ok();
+    let result = mutate(app, |a| match &spawned {
+        Ok(()) => a.notify(format!("Spawned \"{name}\"."), MessageKind::Info),
+        Err(e) => a.notify(
+            format!("Couldn't spawn \"{name}\": {e}"),
+            MessageKind::Error,
+        ),
+    });
+    if ok {
+        let _ = crate::vicehook_plugin::show_toast(&vicehook_dir, &format!("Spawned {name}"));
+    }
+    result
+}
+
+#[tauri::command]
+pub fn spawn_vehicle_by_name(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
+    spawn_vehicle_by_name_inner(&app, name)
+}
+
 // ── Scene dialogs (combined: pick + act + notify) ───────────────────────
 
 /// The act half of `import_scene_dialog` (pick + act + notify), split out so

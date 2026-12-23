@@ -24,11 +24,10 @@ const VEHICLES_TXT: &str = include_str!("../data/vehicles.txt");
 /// (the `title=` metadata for plain rows, the `name=` metadata for override
 /// variants, `None` when neither is present).
 ///
-/// `category`/`title` are read only by the future vehicle picker, so the
-/// struct carries `allow(dead_code)` until that lands; `name`/`model_key`
-/// are what [`resolve`] uses today.
+/// `category`/`title` back the vehicle picker's browse/filter UI
+/// (`commands::scenes::list_vehicle_catalog`); `name`/`model_key` are what
+/// [`resolve`] uses.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct VehicleRow {
     pub category: String,
     pub name: String,

@@ -464,6 +464,36 @@ pub struct AdapterRow {
     pub dedicated_vram_mb: f64,
 }
 
+/// One row of the verified vehicle catalog, as the picker sees it (see
+/// `commands::scenes::list_vehicle_catalog`). `display` is `title` when the
+/// catalog carries one, else `name` — the picker's label; `name` is still
+/// sent separately because it's what gets typed into the "Vehicle name"
+/// field and resolved. `resolvable` is `true` for the 25 rows
+/// `resolve_vehicle_name` would actually succeed on right now (an explicit
+/// model-key override); the rest need Capture Vehicle instead.
+#[derive(Clone, Serialize)]
+pub struct VehicleCatalogEntry {
+    pub name: String,
+    pub display: String,
+    pub category: String,
+    pub resolvable: bool,
+}
+
+/// One row of the verified weapon catalog, as the picker sees it (see
+/// `commands::scenes::list_weapon_catalog`). `resolvable` is `true` for the
+/// 130 plain weapons (every one carries a verified hash); `false` for the 130
+/// unique variants, which `resolve_weapon_name` always rejects in favor of
+/// their base weapon.
+#[derive(Clone, Serialize)]
+pub struct WeaponCatalogEntry {
+    pub name: String,
+    pub category: String,
+    pub maker: Option<String>,
+    pub class: Option<String>,
+    pub caliber: Option<String>,
+    pub resolvable: bool,
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 /// Runs a mutation against the shared state and returns a fresh snapshot.

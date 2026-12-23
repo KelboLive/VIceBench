@@ -21,7 +21,15 @@
  * behavior-based tests (DOM queries) stay green.
  */
 import { useEffect, useRef, useState } from 'react';
-import { api, type AppConfig, type Runner, type SceneRow, type SceneState } from '../lib/api';
+import {
+  api,
+  type AppConfig,
+  type Runner,
+  type SceneRow,
+  type SceneState,
+  type VehicleCatalogEntry,
+  type WeaponCatalogEntry,
+} from '../lib/api';
 import { useLive, useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
@@ -32,6 +40,7 @@ import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { PendingCard } from './scenes/pending-card';
 import { CreatePicker } from './scenes/create-picker';
 import { ScenesList, type ScenesListRow } from './scenes/scenes-list';
+import { CatalogPickerModal, type CatalogPickerItem } from './scenes/catalog-picker';
 
 export { densBars, vehicleKeyHex } from './scenes/helpers';
 
@@ -99,6 +108,16 @@ export function Scenes() {
   const [godDraft, setGodDraft] = useState(false);
   const [vehicleNameDraft, setVehicleNameDraft] = useState('');
   const [weaponNameDraft, setWeaponNameDraft] = useState('');
+
+  // The vehicle/weapon catalog picker: fetched lazily (once) on first
+  // "Browse…" click and cached for the rest of the tab's lifetime — both
+  // catalogs are static, read-only data, so there's nothing to refresh.
+  // `null` means "not fetched yet"; the modal shows a loading state until it
+  // resolves.
+  const [vehicleCatalog, setVehicleCatalog] = useState<VehicleCatalogEntry[] | null>(null);
+  const [weaponCatalog, setWeaponCatalog] = useState<WeaponCatalogEntry[] | null>(null);
+  const [vehiclePickerOpen, setVehiclePickerOpen] = useState(false);
+  const [weaponPickerOpen, setWeaponPickerOpen] = useState(false);
 
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -263,14 +282,15 @@ export function Scenes() {
    * 64-bit key never has to round-trip through JavaScript (which can't hold it
    * exactly). Capture Vehicle (manual spawn) stays the key-carrying path.
    */
-  const resolveVehicle = async () => {
-    const name = vehicleNameDraft.trim();
+  const resolveVehicle = async (nameOverride?: string) => {
+    const name = (nameOverride ?? vehicleNameDraft).trim();
     if (name === '') return;
     try {
       // The call is a validation round-trip: it rejects for unknown/unkeyed
       // names. The returned key is intentionally not stored — scenes carry the
       // name and the backend resolves it when the checkpoint is applied.
       await api.resolveVehicleName(name);
+      setVehicleNameDraft(name);
       commitSceneState({ vehicle_name: name });
     } catch (err) {
       // The backend message is already actionable: unknown names say so, and
@@ -290,8 +310,8 @@ export function Scenes() {
    * in-game, capture the hash) stays the hash-carrying path — and the only one
    * that arms a unique variant, which the catalog deliberately can't.
    */
-  const resolveWeapon = async () => {
-    const name = weaponNameDraft.trim();
+  const resolveWeapon = async (nameOverride?: string) => {
+    const name = (nameOverride ?? weaponNameDraft).trim();
     if (name === '') return;
     try {
       // The call is a validation round-trip: it rejects for unknown names and
@@ -299,6 +319,7 @@ export function Scenes() {
       // The returned hash is intentionally not stored — scenes carry the name
       // and the backend resolves it when the checkpoint is applied.
       await api.resolveWeaponName(name);
+      setWeaponNameDraft(name);
       commitSceneState({ weapon_name: name });
     } catch (err) {
       // The backend message is already actionable: unknown names say so, and
@@ -308,6 +329,52 @@ export function Scenes() {
       console.error('resolve_weapon_name failed', err);
     }
   };
+
+  const openVehiclePicker = () => {
+    setVehiclePickerOpen(true);
+    if (vehicleCatalog === null) {
+      void api
+        .listVehicleCatalog()
+        .then(setVehicleCatalog)
+        .catch(err => {
+          pushToast(err instanceof Error ? err.message : String(err), 'Error');
+          setVehiclePickerOpen(false);
+        });
+    }
+  };
+
+  const openWeaponPicker = () => {
+    setWeaponPickerOpen(true);
+    if (weaponCatalog === null) {
+      void api
+        .listWeaponCatalog()
+        .then(setWeaponCatalog)
+        .catch(err => {
+          pushToast(err instanceof Error ? err.message : String(err), 'Error');
+          setWeaponPickerOpen(false);
+        });
+    }
+  };
+
+  const vehiclePickerRows: CatalogPickerItem[] | null =
+    vehicleCatalog?.map((r, i) => ({
+      key: `${i}:${r.name}`,
+      name: r.name,
+      label: r.display,
+      category: r.category,
+      meta: null,
+      resolvable: r.resolvable,
+    })) ?? null;
+
+  const weaponPickerRows: CatalogPickerItem[] | null =
+    weaponCatalog?.map((r, i) => ({
+      key: `${i}:${r.name}`,
+      name: r.name,
+      label: r.name,
+      category: r.category,
+      meta: [r.maker, r.class, r.caliber].filter((v): v is string => v !== null).join(' · ') || null,
+      resolvable: r.resolvable,
+    })) ?? null;
 
   return (
     <>
@@ -437,6 +504,42 @@ export function Scenes() {
           legIncreaseHotkeys={legIncreaseHotkeys}
           legDecreaseHotkeys={legDecreaseHotkeys}
           appDefaultEase={state.config.freecam_ease}
+          onBrowseVehicles={openVehiclePicker}
+          onBrowseWeapons={openWeaponPicker}
+        />
+      )}
+
+      {vehiclePickerOpen && (
+        <CatalogPickerModal
+          title="Choose a vehicle"
+          noun="vehicle"
+          rows={vehiclePickerRows}
+          onClose={() => setVehiclePickerOpen(false)}
+          onUseForScene={name => void resolveVehicle(name)}
+          onGiveNow={name => void run(() => api.spawnVehicleByName(name))}
+          giveNowLabel="Spawn now"
+          giveNowDisabled={!hasVicehook || !hasKerosene}
+          giveNowDisabledReason={
+            !hasVicehook || !hasKerosene
+              ? 'Needs both the ViceBenchNatives plugin dir (to find the player) and the Kerosene addon dir (to spawn) — set them in App settings.'
+              : null
+          }
+        />
+      )}
+
+      {weaponPickerOpen && (
+        <CatalogPickerModal
+          title="Choose a weapon"
+          noun="weapon"
+          rows={weaponPickerRows}
+          onClose={() => setWeaponPickerOpen(false)}
+          onUseForScene={name => void resolveWeapon(name)}
+          onGiveNow={name => void run(() => api.giveWeaponByName(name))}
+          giveNowLabel="Give now"
+          giveNowDisabled={!hasVicehook}
+          giveNowDisabledReason={
+            !hasVicehook ? 'Needs the ViceBenchNatives plugin dir — set it in App settings.' : null
+          }
         />
       )}
 
