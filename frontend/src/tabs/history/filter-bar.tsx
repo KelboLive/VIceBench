@@ -1,6 +1,6 @@
 /**
- * The History filter bar: free-text search (scene or runner name), a scene
- * dropdown, and a date-range preset dropdown. Purely a view over
+ * The History filter bar: free-text search (scene, runner, build, driver, or
+ * GPU name), a scene dropdown, and a date-range preset dropdown. Purely a view over
  * `HistoryFilters` — `History.tsx` owns the state and does the actual
  * filtering (`helpers.filterHistory`) against `state.history`.
  */
@@ -37,7 +37,7 @@ export function FilterBar({
         <input
           type="text"
           aria-label="Search history"
-          placeholder="Search by scene or runner…"
+          placeholder="Search scene, runner, build, driver, GPU…"
           value={filters.search}
           onChange={e => onChange({ ...filters, search: e.target.value })}
         />
