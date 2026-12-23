@@ -165,9 +165,13 @@ export function WaypointPathDiagram(props: {
               opacity={opacity}
               style={{ fill: isHighlighted ? 'var(--accent)' : 'var(--muted)' }}
             />
-            <text x={p.cx} y={p.cy - 8} textAnchor="middle" style={{ fill: 'var(--muted)', fontSize: 9 }}>
-              {i + 1}
-            </text>
+            {/* A long route would print its numbers on top of each other, so
+                past a dozen stops only every fifth is labelled. */}
+            {(points.length <= 12 || i === 0 || (i + 1) % 5 === 0) && (
+              <text x={p.cx} y={p.cy - 9} textAnchor="middle" style={{ fill: 'var(--muted)', fontSize: 11 }}>
+                {i + 1}
+              </text>
+            )}
           </g>
         );
       })}

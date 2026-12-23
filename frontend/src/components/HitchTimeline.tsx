@@ -72,9 +72,10 @@ export function HitchTimeline({
     const hide = hitches.map(() => false);
     let lastLeft = -Infinity;
     let lastRight = -Infinity;
+    let lastIdx = -1;
     for (const { i, p } of order) {
       const text = hitches[i].frame_ms.toFixed(1) + 'ms';
-      const textW = text.length * 8; // ~11px mono-bold char width + margin
+      const textW = text.length * 8.5; // ~14px bold char width + margin
       const flip = p > 94;
       const x = (p / 100) * trackW;
       const left = flip ? x - 8 - textW : x + 8;
@@ -83,8 +84,11 @@ export function HitchTimeline({
       if (overlaps && i !== worstIdx) {
         hide[i] = true;
       } else {
+        // The worst hitch keeps its label, so a neighbour it lands on gives way.
+        if (overlaps && lastIdx >= 0) hide[lastIdx] = true;
         lastLeft = left;
         lastRight = right;
+        lastIdx = i;
       }
     }
     setHiddenTags((prev) =>

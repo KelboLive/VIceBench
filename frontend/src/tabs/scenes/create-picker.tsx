@@ -191,7 +191,7 @@ export function CreatePicker(props: {
             {props.hasKerosene
               ? "open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn a vehicle, equip weapons, flip on god mode, then close the menu so none of that navigation is captured."
               : "spawn a vehicle, equip weapons, flip on god mode via your trainer's own menu, then close the menu so none of that navigation is captured."}
-            {' '}Press <b style={{ color: 'var(--accent2)' }}>Start Recording</b>: every key
+            {' '}Press <b>Start Recording</b>: every key
             press, mouse move and click from that point on is captured with its timing and
             replayed exactly the same way on every benchmark run, so repeated runs compare
             like for like.

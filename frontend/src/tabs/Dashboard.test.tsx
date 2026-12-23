@@ -337,7 +337,7 @@ describe('Dashboard scene-layer relaunch banner', () => {
     });
     expect(
       screen.getByText(
-        'Close LARPCity — ViceBench will relaunch VODKA for "Downtown Cruise" as soon as it exits.',
+        'Close LARPCity — VIceBench will relaunch VODKA for "Downtown Cruise" as soon as it exits.',
       ),
     ).toBeInTheDocument();
   });

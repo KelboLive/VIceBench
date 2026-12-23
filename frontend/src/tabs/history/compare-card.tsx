@@ -402,7 +402,7 @@ export function CompareCard({
                 <tr>
                   <td className="muted">Driver</td>
                   {checked.map(record => (
-                    <td key={record.id} className="mono muted">
+                    <td key={record.id} className="muted">
                       {record.driver_version ?? '—'}
                     </td>
                   ))}

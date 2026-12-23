@@ -53,19 +53,19 @@ export function OnboardingBanner() {
   // many remain, so the strip reads as a checklist at a glance.
   const doneCount = steps.filter(s => s.done).length;
   return (
-    <div className="banner">
-      <b>Getting started</b>
+    <div className="banner onboarding">
+      <b>{doneCount === steps.length ? "You're all set up" : 'Getting started'}</b>
       <span className="meta-fine">
         {doneCount} of {steps.length} done
       </span>
-      {steps.map(step => (
+      {/* Once everything is done the individual steps have nothing left to say. */}
+      {doneCount < steps.length && steps.map(step => (
         <button
           key={step.label}
           type="button"
-          className="btn small ghost"
+          className="onboarding-step"
           disabled={step.done}
           aria-disabled={step.done}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: step.done ? 0.6 : 1 }}
           onClick={() => {
             if (step.done) return;
             const dest = stepDestination(step);
@@ -75,7 +75,7 @@ export function OnboardingBanner() {
           }}
         >
           <span className={`dot sm${step.done ? '' : ' hollow'}`} />
-          <span style={step.done ? { textDecoration: 'line-through' } : undefined}>{step.label}</span>
+          <span>{step.label}</span>
         </button>
       ))}
       <span className="spacer" />

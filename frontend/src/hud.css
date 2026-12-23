@@ -1,17 +1,25 @@
-/* ViceBench HUD overlay — fully self-contained.
+/* VIceBench HUD overlay — fully self-contained.
    Deliberately does NOT import globals.css; the palette below is hardcoded
    from the :root tokens so this small window stands on its own. */
 
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("/fonts/Manrope-Variable.woff2") format("woff2");
+}
+
 :root {
-  --hud-bg: #0a0712;       /* near-black violet background */
-  --hud-border: #2a1f38;
-  --hud-tile: #181022;
-  --hud-text: #f4eeff;
-  --hud-muted: #8a8296;
+  --hud-bg: #140d24;       /* dusk violet background */
+  --hud-border: rgba(255, 255, 255, 0.08);
+  --hud-tile: rgba(255, 255, 255, 0.07);
+  --hud-text: #f6f1ff;
+  --hud-muted: #b5abc6;
   --hud-accent: #4fe8d3;   /* teal */
-  --hud-good: #39d988;
-  --hud-warn: #ffb020;
-  --hud-bad: #ff4d6d;
+  --hud-good: #4fdc96;
+  --hud-warn: #ffc04d;
+  --hud-bad: #ff7d94;
 }
 
 * {
@@ -35,7 +43,8 @@ body,
 
 body {
   color: var(--hud-text);
-  font-family: system-ui, "Segoe UI", -apple-system, sans-serif;
+  font-family: "Manrope", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-weight: 500;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
   user-select: none;
@@ -47,21 +56,16 @@ body {
 .hud {
   width: 232px;
   height: 346px;
-  border-radius: 12px;
-  padding: 13px;
+  border-radius: 24px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   position: relative;
   overflow: hidden;
-  /* Flat, static card chrome — one quiet accent edge instead of a moving
-     rainbow shimmer border, a quiet drop shadow instead of a heavy glow. At
-     opacity 1 the HUD still reads as a solid card, with the configured
+  /* A soft rounded card with no outline. At opacity 1 the HUD still reads as a solid card, with the configured
      window opacity letting the game through. */
   background: var(--hud-bg);
-  border: 1px solid var(--hud-border);
-  border-top: 2px solid var(--hud-accent);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* ---------- Recording row ---------- */
@@ -81,7 +85,6 @@ body {
   height: 9px;
   border-radius: 50%;
   background: var(--hud-bad);
-  box-shadow: 0 0 6px var(--hud-bad);
 }
 
 @keyframes hud-blink {
@@ -110,7 +113,6 @@ body {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
 /* ---------- Not-running (idle) state ---------- */
@@ -132,7 +134,7 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
 /* Scene row: a pulsing live dot + the scene name. */
@@ -148,7 +150,6 @@ body {
   border-radius: 50%;
   flex: none;
   background: var(--hud-accent);
-  box-shadow: 0 0 10px var(--hud-accent);
   animation: hud-pulse 1.6s ease-in-out infinite;
 }
 
@@ -192,10 +193,8 @@ body {
   gap: 4px;
   height: 20px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--hud-tile);
-  border: 1px solid var(--hud-border);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   line-height: 1;
   max-width: 100%;
 }
@@ -224,19 +223,16 @@ body {
 .hud-gfx .gfx-fg-gen {
   display: inline-flex;
   align-items: center;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 700;
   color: rgba(244, 238, 255, 0.92);
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  padding: 1px 5px;
-  border-radius: 6px;
+  padding: 0;
   white-space: nowrap;
 }
 
 /* Pill 2 — frame generation: the multiplier is the headline. */
 .hud-gfx.fg .gfx-fg-label {
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   color: rgba(244, 238, 255, 0.75);
@@ -251,8 +247,6 @@ body {
 /* FG off — pill 2 goes muted; the generator chip is dropped. */
 .hud-gfx.fg.off {
   background: rgba(138, 130, 150, 0.08);
-  border-color: rgba(138, 130, 150, 0.3);
-  box-shadow: none;
 }
 
 .hud-gfx.fg.off .gfx-fg-label {
@@ -270,8 +264,6 @@ body {
 /* Nothing configured — pill 1 desaturates. */
 .hud-gfx.muted {
   background: rgba(138, 130, 150, 0.08);
-  border-color: rgba(138, 130, 150, 0.3);
-  box-shadow: none;
 }
 
 .hud-gfx.muted .gfx-ico {
@@ -286,14 +278,19 @@ body {
 .hud-gfx.muted .gfx-mode {
   color: rgba(138, 130, 150, 0.9);
   background: rgba(138, 130, 150, 0.1);
-  border-color: rgba(138, 130, 150, 0.15);
 }
 
 /* ---------- Hero: headline FPS + frametime graph ---------- */
 .hud-hero {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.hud-graph {
+  flex: 1;
+  min-width: 0;
 }
 
 .hud-fps-line {
@@ -303,12 +300,12 @@ body {
 }
 
 .hud-fps-num {
-  font-size: 22px;
+  font-size: 32px;
+  line-height: 1;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.045em;
   color: var(--hud-text);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
 .hud-fps-unit {
@@ -316,17 +313,11 @@ body {
   color: var(--hud-muted);
 }
 
-.hud-graph {
-  background: rgba(24, 16, 34, 0.6);
-  border: 1px solid var(--hud-border);
-  border-radius: 7px;
-  padding: 5px 6px 4px;
-}
 
 .hud-graph-svg {
   display: block;
   width: 100%;
-  height: 56px;
+  height: 26px;
 }
 
 .hud-graph-svg .hud-bar {
@@ -342,10 +333,9 @@ body {
 .hud-graph-cap {
   display: flex;
   justify-content: space-between;
-  font-size: 8.5px;
+  font-size: 10px;
   color: var(--hud-muted);
   padding: 3px 2px 0;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
 .hud-graph-cap-stutter {
@@ -353,9 +343,8 @@ body {
 }
 
 /* ---------- Stat grid ---------- */
-/* Tabular-aligned rows with a hairline divider between them — quiet enough to
-   keep up to 7 rows (1%/0.1% low, Frame, CPU, VRAM, RAM, Hitches) scannable
-   rather than a wall of numbers. No divider after the last row. */
+/* Up to 7 rows (1%/0.1% low, Frame, CPU, VRAM, RAM, Hitches), told apart by
+   spacing and a label/value contrast rather than rules. */
 .hud-grid {
   display: flex;
   flex-direction: column;
@@ -365,13 +354,9 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 2.5px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 1px 0;
 }
 
-.hud-row:last-child {
-  border-bottom: none;
-}
 
 .hud-label {
   color: var(--hud-muted);
@@ -384,7 +369,6 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--hud-text);
   text-align: right;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
 .hud-value.hud-good {
@@ -407,8 +391,7 @@ body {
   gap: 4px;
   margin-top: 1px;
   padding: 8px 9px;
-  border-radius: 8px;
-  border: 1px solid var(--hud-border);
+  border-radius: 14px;
   background: var(--hud-tile);
 }
 
@@ -417,7 +400,7 @@ body {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--hud-muted);
 }
@@ -442,7 +425,7 @@ body {
 }
 
 .hud-freecam-line {
-  font-size: 9.5px;
+  font-size: 10.5px;
   color: var(--hud-muted);
   line-height: 1.3;
 }
@@ -456,10 +439,9 @@ body {
 }
 
 .hud-progress-track {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--hud-tile);
-  border: 1px solid var(--hud-border);
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
 }
 
@@ -474,5 +456,4 @@ body {
   font-size: 11px;
   color: var(--hud-muted);
   text-align: center;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
