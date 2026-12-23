@@ -70,6 +70,10 @@ function fmtGpuField(value: number | null, suffix: string): string {
   return value === null ? 'n/a' : `${Math.round(value)}${suffix}`
 }
 
+/** Shown on the GPU tile's row when either field is unavailable, so the
+ * overlay says why it reads 'n/a' instead of looking like a broken tile. */
+const GPU_UNAVAILABLE_TITLE = 'NVIDIA GPUs only — no NVML, a non-NVIDIA GPU, or the reading failed'
+
 export function tileRender(
   id: Exclude<HudTileId, 'Freecam'>,
   latest: Snapshot | null,
@@ -78,6 +82,9 @@ export function tileRender(
   label: string
   value: string
   tone?: 'good' | 'warn'
+  /** Row tooltip — set only when the value needs explaining (e.g. an 'n/a'
+   * reading), not on every tile. */
+  title?: string
 } {
   switch (id) {
     case 'Fps':
@@ -99,16 +106,20 @@ export function tileRender(
       return latest && !latest.vram_valid
         ? { label: 'VRAM', value: 'n/a', tone: 'warn' }
         : { label: 'VRAM', value: `${Math.round(latest?.vram_used_mb ?? 0)} MB` }
-    case 'Gpu':
+    case 'Gpu': {
       // NVIDIA-only (see `gpu_telemetry.rs`) — utilization is the headline
       // figure here, with temperature alongside; either half degrades to
       // 'n/a' independently instead of a plausible-looking 0.
+      const unavailable =
+        latest === null || latest.gpu.util_percent === null || latest.gpu.temp_c === null
       return {
         label: 'GPU',
         value: latest
           ? `${fmtGpuField(latest.gpu.util_percent, '%')} / ${fmtGpuField(latest.gpu.temp_c, '°C')}`
           : 'n/a / n/a',
+        title: unavailable ? GPU_UNAVAILABLE_TITLE : undefined,
       }
+    }
     case 'Ram':
       return { label: 'RAM', value: `${Math.round(latest?.ram_process_mb ?? 0)} MB` }
     case 'Hitches':
@@ -582,7 +593,7 @@ function Hud() {
             {gridTiles.map((tile) => {
               const t = tileRender(tile.id, latest, run)
               return (
-                <div key={tile.id} className="hud-row">
+                <div key={tile.id} className="hud-row" title={t.title}>
                   <span className="hud-label">{t.label}</span>
                   <span
                     className={`hud-value ${t.tone === 'good' ? 'hud-good' : t.tone === 'warn' ? 'hud-warn' : ''}`}

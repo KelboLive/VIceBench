@@ -9,7 +9,15 @@ import type { Snapshot } from '../../lib/api';
 import type { SparkMode } from '../../state';
 import { StatTile } from '../../components/StatTile';
 import { mbToGb } from '../../lib/format';
-import { LOW_1PCT_TIP, LOW_01PCT_TIP, CPU_TIP, VRAM_TIP, RAM_TIP, GPU_TIP } from './meta';
+import {
+  LOW_1PCT_TIP,
+  LOW_01PCT_TIP,
+  CPU_TIP,
+  VRAM_TIP,
+  RAM_TIP,
+  GPU_TIP,
+  GPU_UNAVAILABLE_TIP,
+} from './meta';
 
 export function StatTiles({
   latest,
@@ -88,14 +96,16 @@ export function StatTiles({
       <StatTile
         label="GPU"
         value={
-          latest === null || latest.gpu.util_percent === null
+          latest === null
             ? '—'
-            : Math.round(latest.gpu.util_percent).toString()
+            : latest.gpu.util_percent === null
+              ? 'n/a'
+              : Math.round(latest.gpu.util_percent).toString()
         }
-        unit={latest?.gpu.util_percent !== null && latest !== null ? '%' : undefined}
+        unit={latest !== null && latest.gpu.util_percent !== null ? '%' : undefined}
         data={gpuUtilSeries.length > 0 ? gpuUtilSeries : undefined}
         mode={sparkMode}
-        title={GPU_TIP}
+        title={latest !== null && latest.gpu.util_percent === null ? GPU_UNAVAILABLE_TIP : GPU_TIP}
       />
     </div>
   );

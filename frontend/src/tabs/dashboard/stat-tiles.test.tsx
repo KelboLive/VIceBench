@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+/**
+ * StatTiles — pure render tests for the GPU tile's unavailable-state
+ * handling, mirroring the HUD's Vram/Gpu 'n/a' + explanatory-tooltip
+ * contract (see hud.test.ts). Other tiles are covered indirectly through
+ * Dashboard.test.tsx; this file exists for the GPU n/a/tooltip distinction
+ * that test doesn't exercise.
+ */
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+
+import type { Snapshot } from '../../lib/api';
+import { StatTiles } from './stat-tiles';
+import { GPU_TIP, GPU_UNAVAILABLE_TIP } from './meta';
+
+function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
+  return {
+    t_ms: 1000,
+    fps: 60,
+    frame_ms: 16.6,
+    cpu_process_percent: 25,
+    cpu_system_percent: 10,
+    ram_process_mb: 4096,
+    ram_system_used_mb: 16384,
+    vram_used_mb: 6144,
+    vram_valid: true,
+    gpu: { util_percent: null, power_watts: null, core_clock_mhz: null, mem_clock_mhz: null, temp_c: null },
+    ...overrides,
+  };
+}
+
+const baseProps = {
+  fpsSeries: [],
+  cpuSeries: [],
+  vramSeries: [],
+  ramSeries: [],
+  gpuUtilSeries: [],
+  low1pct: 0,
+  low01pct: 0,
+  sparkMode: 'bars' as const,
+};
+
+describe('StatTiles GPU tile — no data yet', () => {
+  it('shows the dash placeholder before the first snapshot, with the generic tip', () => {
+    render(<StatTiles {...baseProps} latest={null} />);
+    expect(screen.getByText('GPU').closest('.tile')).toHaveAttribute('title', GPU_TIP);
+    const value = screen.getByText('GPU').closest('.tile')!.querySelector('.value')!;
+    expect(value.textContent).toBe('—');
+  });
+});
+
+describe('StatTiles GPU tile — unavailable (non-NVIDIA GPU, no NVML, or a failed query)', () => {
+  it('shows a clear "n/a", not a bare dash, with an explanatory tooltip', () => {
+    render(<StatTiles {...baseProps} latest={snapshot()} />);
+    const tile = screen.getByText('GPU').closest('.tile')!;
+    expect(tile).toHaveAttribute('title', GPU_UNAVAILABLE_TIP);
+    expect(tile.querySelector('.value')!.textContent).toBe('n/a');
+    // No '%' unit rendered alongside an unavailable reading.
+    expect(tile.querySelector('.value small')).toBeNull();
+  });
+});
+
+describe('StatTiles GPU tile — telemetry available', () => {
+  it('rounds the utilization percent and renders the generic tip', () => {
+    render(
+      <StatTiles
+        {...baseProps}
+        latest={snapshot({ gpu: { util_percent: 42.6, power_watts: 120, core_clock_mhz: 1800, mem_clock_mhz: 7000, temp_c: 67 } })}
+      />,
+    );
+    const tile = screen.getByText('GPU').closest('.tile')!;
+    expect(tile).toHaveAttribute('title', GPU_TIP);
+    expect(tile.querySelector('.value')!.textContent).toBe('43%');
+  });
+});

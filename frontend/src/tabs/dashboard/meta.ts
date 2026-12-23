@@ -18,4 +18,9 @@ export const VRAM_TIP =
 export const RAM_TIP =
   'System RAM is the total memory in use across the whole machine — browser, game, everything — not just ViceBench or the benchmarked process.';
 export const GPU_TIP =
-  'NVIDIA-only GPU telemetry read through NVML — utilization, power draw, core/memory clock and temperature. Shows "—" without an NVIDIA GPU or driver, or if a reading failed.';
+  'NVIDIA-only GPU telemetry read through NVML — utilization, power draw, core/memory clock and temperature. Shows "n/a" without an NVIDIA GPU or driver, or if a reading failed.';
+/** Shown instead of GPU_TIP once a snapshot has actually come back "n/a" —
+ * states the reason up front rather than making the user hover to learn the
+ * tile isn't broken, just unavailable on this machine. */
+export const GPU_UNAVAILABLE_TIP =
+  'NVIDIA GPUs only — no NVML, a non-NVIDIA GPU, or the reading failed.';
