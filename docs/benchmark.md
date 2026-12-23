@@ -229,6 +229,36 @@ macro, and polls CPU/VRAM/RAM/frame-time several times a second for the
 whole run. Stopping early discards the run unless frame data was already
 captured.
 
+### Cold-launch auto-start: Start when the game isn't open yet
+
+If nothing is attached when you click **Start benchmark** and the scene's
+layer matches your configured active layer, VIceBench doesn't just warn you
+to go launch it — it launches that layer itself, the same way it relaunches
+a layer for a scene recorded elsewhere (see "Creator settings" below), then
+proceeds straight into the run once the game is detected. A persistent
+Dashboard banner tracks it ("Launching ⟨layer⟩ for ⟨scene⟩ — the run starts
+as soon as the game is detected"), and **Cancel** on that banner aborts it
+before the run starts.
+
+This is the *no-mismatch* case of the same relaunch machinery: when the
+scene instead names a different layer than the one in effect (or carries a
+creator's settings picture), VIceBench still has to ask you to close
+whatever's currently running first, since it can't swap layers out from
+under an attached game — that existing close-then-relaunch flow is unchanged
+and is covered in full under "Creator settings" below. Cold-launch auto-start
+only fires on the simpler case — your layer, nothing running yet — where
+there's nothing to close, so it skips straight to launching.
+
+A cold boot gets a longer settle window than a checkpoint teleport does
+before the measured run actually starts, once the game is detected: a fresh
+engine still has shader/asset/engine init to finish that a checkpoint apply
+(already inside a warm, running game) doesn't need to wait out. This is
+**Cold-launch settle** (App settings → Frame timing & hitches,
+`cold_launch_settle_s`, default **20 s** — compare **Checkpoint settle**'s
+default of 5 s), and it's measured from the moment the launched game is
+first detected, not from when you clicked Start. `0` skips the wait and
+starts right away.
+
 ### Frame-time source
 
 Two options, selected in **App settings → Frame timing & hitches** (the
@@ -301,7 +331,9 @@ the coloring accounts for that rather than just the sign of the delta;
 the driver version is shown per column for reference, with no delta. When
 the checked runs disagree on the scene replay, settings, build, hardware or
 driver version, a warning banner appears above the table so a settings or
-hardware difference isn't misread as a build win.
+hardware difference isn't misread as a build win. A checked run flagged as
+contaminated by background load gets the same treatment — see "Contaminated
+runs" below.
 
 A **Table** / **Overlay graph** toggle in the card's header switches between
 that summary table and an overlay that plots the checked runs' frame-time
@@ -326,6 +358,35 @@ pinned: within noise, or a likely-real drop (a regression) / gain
 pinned reference instead of being judged by feel. A baseline whose run was
 deleted says so and waits to be re-pinned; a corrupt watch file is reported
 on the card rather than silently dropped.
+
+### Contaminated runs: when background load throws off a result
+
+Every run also samples CPU/RAM from every *other* process on the machine
+(ViceBench's own helper processes — the WebView2 UI host, PresentMon — don't
+count), at a slower rate than the main telemetry poll since this is a
+slow-moving signal. A run is flagged **contaminated** when that background
+load crosses a threshold (sustained average CPU usage, or a high peak) —
+something else was competing hard enough for CPU/RAM that the run's own
+numbers can't be trusted as a clean measurement of the game alone.
+
+That flag is used differently depending on where you're looking:
+
+- **Repeatability** and **Regression watch** exclude a contaminated run from
+  their math outright — it's dropped from the noise-floor/drift comparison
+  set entirely, with a count of how many were excluded so you know the
+  comparison is still happening, just on fewer runs.
+- **A/B testing** excludes a contaminated run from its arm's aggregation the
+  same way, and calls it out in the fairness checklist.
+- **Compare** and **shareable reports** are different on purpose: a
+  contaminated run checked into Compare, or included in a **Share report** /
+  **Share this comparison** export, shows a **Contaminated** pill next to
+  that run instead of being dropped. Compare is explicitly "whatever runs you
+  checked" — unlike the other three, it never silently removes a run you
+  picked — so a fairness warning banner above the table says as much (that
+  this comparison, unlike Repeatability/Watch/A-B, doesn't exclude the flagged
+  run, and its numbers may not be reliable), and the pill carries the same
+  explanation on hover. The weather-matrix report marks a contaminated cell
+  with an asterisk instead of a pill, for the same reason.
 
 ### Sharing runs with other people
 
