@@ -16,6 +16,16 @@ import type { RunRecord } from '../lib/api';
 import { buildLabel, fmtRunDate, fmtMmSs } from '../lib/format';
 import { BrandFooter } from './ReportChrome';
 
+/** Union of every run's `settings_snapshot` keys, sorted — the row set for
+ *  the settings table below. Full `effective_settings` isn't used here: it's
+ *  every registry setting (100+), which times N columns would dwarf the
+ *  stats table; the snapshot (editor overrides only) stays a handful. */
+function settingsKeys(runs: RunRecord[]): string[] {
+  const keys = new Set<string>();
+  for (const r of runs) for (const k of Object.keys(r.settings_snapshot)) keys.add(k);
+  return Array.from(keys).sort((a, b) => a.localeCompare(b));
+}
+
 export function MultiCompareReportCard({
   runs,
   runnerName,
@@ -30,6 +40,7 @@ export function MultiCompareReportCard({
   // report card only promises the brand/version it can actually attribute —
   // fall back to the first run's rather than assuming they agree.
   const toolVersion = runs[0]?.hardware.tool_version ?? '';
+  const settingsKeyList = settingsKeys(runs);
 
   return (
     <div className="card report-card report-card-wide">
@@ -124,6 +135,28 @@ export function MultiCompareReportCard({
           </tbody>
         </table>
       </div>
+
+      {settingsKeyList.length > 0 && (
+        <details className="report-settings">
+          <summary className="section-title">
+            Settings used <span className="muted">({settingsKeyList.length} override{settingsKeyList.length === 1 ? '' : 's'})</span>
+          </summary>
+          <div className="table-scroll">
+            <table>
+              <tbody>
+                {settingsKeyList.map(key => (
+                  <tr key={key}>
+                    <td className="muted">{key}</td>
+                    {runs.map(record => (
+                      <td className="mono" key={record.id}>{record.settings_snapshot[key] ?? '—'}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
         <BrandFooter toolVersion={toolVersion} />

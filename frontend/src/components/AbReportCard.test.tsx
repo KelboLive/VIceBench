@@ -21,7 +21,7 @@ const hardware = {
   tool_version: '0.6.0',
 };
 
-function test(): AbTest {
+function test(overrides: Partial<AbTest> = {}): AbTest {
   return {
     id: '2026-12-17_140512_build-compare',
     axis: 'Build',
@@ -40,6 +40,7 @@ function test(): AbTest {
     repetitions: 5,
     created_at: '2026-12-17T14:05:12-05:00',
     target_setting: null,
+    ...overrides,
   };
 }
 
@@ -134,5 +135,17 @@ describe('AbReportCard', () => {
     // used to render lowercase, which violated the Pill UI-text rule.
     expect(screen.getByText('Likely real')).toBeInTheDocument();
     expect(screen.queryByText('Baseline')).not.toBeInTheDocument();
+  });
+
+  it('shows a "Settings used" panel with the test\'s settings_snapshot overrides', () => {
+    render(<AbReportCard test={test({ settings_snapshot: { ShadowQuality: 'Low' } })} verdict={verdict()} />);
+    expect(screen.getByText('Settings used')).toBeInTheDocument();
+    expect(screen.getByText('ShadowQuality')).toBeInTheDocument();
+    expect(screen.getByText('Low')).toBeInTheDocument();
+  });
+
+  it('omits the "Settings used" panel when there are no overrides', () => {
+    render(<AbReportCard test={test()} verdict={verdict()} />);
+    expect(screen.queryByText('Settings used')).not.toBeInTheDocument();
   });
 });
