@@ -192,6 +192,26 @@ pub enum FrameSourceKind {
     PresentMon,
 }
 
+/// What happened the one time PresentMon's child process was found to have
+/// exited mid-run (see [`Monitor::handle_presentmon_death`]). Taken once by
+/// [`Monitor::take_presentmon_recovery`] so `App::poll_monitor` can toast the
+/// right explanation instead of a generic "exited unexpectedly" — a telemetry-
+/// source change mid-run with no explanation would otherwise leave someone
+/// reviewing the run's data confused about why its frame-time trace changes
+/// character partway through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresentMonRecovery {
+    /// The process died mid-run; the one supervised restart this run gets
+    /// succeeded, and high-resolution frame timing resumed (with a small gap
+    /// for the samples lost between death and restart).
+    Restarted,
+    /// The process died mid-run and either the supervised restart failed to
+    /// launch, or this run had already used its one restart — frame timing
+    /// fell back to window-caption polling for the rest of the run instead of
+    /// silently losing all subsequent frame-time data.
+    FellBackToCaption,
+}
+
 /// Rolling-median hitch detector: a frame counts as a hitch when it
 /// exceeds the larger of an absolute floor (so a fast, perfectly smooth
 /// 240 fps session doesn't get flagged by ordinary jitter) and a
@@ -324,11 +344,24 @@ pub struct Monitor {
     presentmon_exe: Option<std::path::PathBuf>,
     presentmon_command_template: String,
     /// One-shot: latched when the live PresentMon child process exits
-    /// mid-run (see [`PresentMonSession::take_child_exited`]); taken by
-    /// [`Self::take_presentmon_child_exited`] so `App::poll_monitor` can
-    /// warn about it exactly once instead of the run silently ending with
-    /// no frame data.
-    presentmon_child_exited: bool,
+    /// mid-run and [`Self::handle_presentmon_death`] has decided what to do
+    /// about it; taken by [`Self::take_presentmon_recovery`] so
+    /// `App::poll_monitor` can warn about it exactly once instead of the run
+    /// silently ending with no frame data.
+    presentmon_recovery: Option<PresentMonRecovery>,
+    /// `true` once this attach has used its one supervised PresentMon
+    /// restart (see [`Self::handle_presentmon_death`]) — a process that keeps
+    /// dying falls back to window-caption timing instead of being restarted
+    /// forever. Cleared when the target process detaches, so the next attach
+    /// gets its own restart.
+    presentmon_restart_used: bool,
+    /// `true` once this attach has fallen back to window-caption timing
+    /// after a mid-run PresentMon death (restart failed, or already used).
+    /// Stops [`Self::ensure_frame_source`] from trying to restart PresentMon
+    /// again just because the caption window hasn't been found yet on a
+    /// given tick — once disabled, only the caption source is retried for
+    /// the rest of this attach. Cleared on detach.
+    presentmon_disabled_for_run: bool,
     /// One-shot: latched when the VRAM monitor fails to open (a bad adapter
     /// index, DXGI unavailable, driver hiccup); taken by
     /// [`Self::take_vram_unavailable`] so `App::poll_monitor` can warn about
@@ -374,7 +407,9 @@ impl Monitor {
             presentmon_exe: None,
             presentmon_command_template: default_presentmon_template(),
             caption_marker: caption_marker.into(),
-            presentmon_child_exited: false,
+            presentmon_recovery: None,
+            presentmon_restart_used: false,
+            presentmon_disabled_for_run: false,
             caption_tracker: CaptionTracker::default(),
             caption_window_recovered: false,
             start: now,
@@ -427,11 +462,11 @@ impl Monitor {
         self.presentmon_command_template = template;
     }
 
-    /// Takes the one-shot "the PresentMon process exited mid-run" flag —
-    /// `true` exactly once, so `App::poll_monitor` can warn about it a single
-    /// time instead of the run silently ending with no frame data.
-    pub fn take_presentmon_child_exited(&mut self) -> bool {
-        std::mem::take(&mut self.presentmon_child_exited)
+    /// Takes the one-shot "PresentMon died mid-run" recovery outcome — set
+    /// exactly once per death, so `App::poll_monitor` can warn about it a
+    /// single time instead of the run silently ending with no frame data.
+    pub fn take_presentmon_recovery(&mut self) -> Option<PresentMonRecovery> {
+        self.presentmon_recovery.take()
     }
 
     /// `true` while a live VRAM monitor is attached. Run stats no longer stamp
@@ -536,7 +571,13 @@ impl Monitor {
         let Some(pid) = self.process.pid() else {
             return;
         };
-        if let Some(exe) = &self.presentmon_exe {
+        // Once a mid-run PresentMon death has fallen back to captions (see
+        // `handle_presentmon_death`), don't let a tick where the caption
+        // window just hasn't been found yet re-try PresentMon — that would
+        // spend more than the one supervised restart a run gets.
+        if !self.presentmon_disabled_for_run
+            && let Some(exe) = &self.presentmon_exe
+        {
             match PresentMonSession::start(exe, &self.presentmon_command_template, pid) {
                 Ok(session) => {
                     self.frame_source = Some(FrameSource::PresentMon(session));
@@ -581,6 +622,8 @@ impl Monitor {
         let Some(process_sample) = self.process.poll() else {
             self.frame_source = None;
             self.presentmon_start_logged = false;
+            self.presentmon_restart_used = false;
+            self.presentmon_disabled_for_run = false;
             // The caption source is gone with the process; its last title and
             // any stale-handle latch must not leak into the next attach.
             self.caption_tracker.reset();
@@ -619,6 +662,7 @@ impl Monitor {
         let t_ms = self.start.elapsed().as_millis() as u64;
 
         let mut rows = Vec::new();
+        let mut presentmon_died = false;
         match &mut self.frame_source {
             Some(FrameSource::PresentMon(session)) => {
                 let samples = session.poll();
@@ -641,11 +685,9 @@ impl Monitor {
                         gpu,
                     });
                 }
-                // The child may have died during this poll's read; latch the
-                // one-shot flag for `take_presentmon_child_exited`.
-                if session.take_child_exited() {
-                    self.presentmon_child_exited = true;
-                }
+                // The child may have died during this poll's read; handled
+                // below, once `frame_source` isn't borrowed any more.
+                presentmon_died = session.take_child_exited();
             }
             Some(FrameSource::Caption { hwnd }) => {
                 // Only emit a snapshot when the caption actually CHANGED this
@@ -673,7 +715,75 @@ impl Monitor {
             }
             None => {}
         }
+        if presentmon_died && let Some(pid) = self.process.pid() {
+            self.handle_presentmon_death(pid);
+        }
         rows
+    }
+
+    /// Called once `poll` notices the live PresentMon session's child process
+    /// has exited mid-run (crashed, killed by antivirus, etc. — a start-time
+    /// failure is handled separately by `ensure_frame_source`'s caption
+    /// fallback). Tries exactly one supervised restart per attach: a fresh
+    /// PresentMon process against the same pid and template, writing to a new
+    /// temp CSV ([`PresentMonSession::start`] already gives every session its
+    /// own nonce'd path). If that restart isn't available — this attach
+    /// already used its one restart, or the relaunch itself fails to start —
+    /// falls back to the window-caption source for the rest of the run rather
+    /// than silently losing all subsequent frame-time data. Either outcome is
+    /// recorded in the error log and latched in `presentmon_recovery` so
+    /// `App::poll_monitor` can toast a specific, one-time explanation: someone
+    /// reviewing a run's data should never be left wondering why its
+    /// frame-time trace changes character partway through with no note of why.
+    fn handle_presentmon_death(&mut self, pid: u32) {
+        let restart_result = if self.presentmon_restart_used {
+            None
+        } else {
+            self.presentmon_restart_used = true;
+            self.presentmon_exe
+                .clone()
+                .map(|exe| PresentMonSession::start(&exe, &self.presentmon_command_template, pid))
+        };
+
+        match restart_result {
+            Some(Ok(session)) => {
+                self.frame_source = Some(FrameSource::PresentMon(session));
+                self.presentmon_recovery = Some(PresentMonRecovery::Restarted);
+                crate::error_log::record(
+                    crate::error_log::LogLevel::Warn,
+                    "metrics",
+                    "PresentMon exited mid-run — restarted it and resumed high-resolution frame timing",
+                );
+                return;
+            }
+            Some(Err(e)) => {
+                crate::error_log::record(
+                    crate::error_log::LogLevel::Warn,
+                    "metrics",
+                    format!(
+                        "PresentMon exited mid-run and the supervised restart failed to launch ({e}) — falling back to window-caption frame timing for the rest of this run"
+                    ),
+                );
+            }
+            None => {
+                crate::error_log::record(
+                    crate::error_log::LogLevel::Warn,
+                    "metrics",
+                    "PresentMon exited mid-run again after an earlier restart this run — falling back to window-caption frame timing for the rest of this run",
+                );
+            }
+        }
+        // Fall back to window captions: this attach's one restart is used up
+        // (or wasn't available), so stop spending further attempts on a
+        // process that keeps dying.
+        self.presentmon_disabled_for_run = true;
+        self.frame_source =
+            window_util::find_window_for_pid(pid).map(|hwnd| FrameSource::Caption { hwnd });
+        // A fresh source means a fresh title to compare against — the dead
+        // PresentMon source's absence of a "last title" state is moot, but
+        // this matches `ensure_frame_source`'s own caption-(re)find contract.
+        self.caption_tracker.reset();
+        self.presentmon_recovery = Some(PresentMonRecovery::FellBackToCaption);
     }
 }
 
@@ -703,8 +813,34 @@ pub fn default_presentmon_template() -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CaptionTracker, HitchDetector, Monitor, force_vram_open_failure_for_test, stamp_batch_times,
+        CaptionTracker, FrameSourceKind, HitchDetector, Monitor, PresentMonRecovery,
+        force_vram_open_failure_for_test, stamp_batch_times,
     };
+
+    /// A real, short-lived executable to stand in for a PresentMon process
+    /// that dies almost immediately — see `presentmon::tests::test_shell_exe`
+    /// for why the Windows command shell is a good stand-in here. `None`
+    /// skips the mid-run-death tests on a machine with no shell to find
+    /// (e.g. a non-Windows dev box).
+    fn test_shell_exe() -> Option<std::path::PathBuf> {
+        let path = std::path::PathBuf::from(std::env::var("COMSPEC").ok()?);
+        path.is_file().then_some(path)
+    }
+
+    /// Polls `monitor` until a PresentMon recovery outcome is latched (or
+    /// gives up after a few seconds) — the child's death and the resulting
+    /// restart/fallback are detected asynchronously via `try_wait`, so the
+    /// test has to poll rather than assert immediately.
+    fn poll_until_recovery(monitor: &mut Monitor) -> Option<PresentMonRecovery> {
+        for _ in 0..500 {
+            monitor.poll();
+            if let Some(recovery) = monitor.take_presentmon_recovery() {
+                return Some(recovery);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        None
+    }
 
     /// A single poll can flush several buffered PresentMon rows at once;
     /// each must get its own backward-interpolated timestamp (newest =
@@ -1048,5 +1184,103 @@ mod tests {
                 "a successful open must clear the stale failure latch"
             );
         }
+    }
+
+    /// The heart of the supervised-restart feature: a PresentMon process that
+    /// dies mid-run gets exactly one restart attempt, and — since the restart
+    /// uses the very same (immediately-dying) command — dies again right
+    /// away too, so the *second* death must fall back to captions instead of
+    /// restarting forever.
+    #[test]
+    fn a_mid_run_presentmon_death_restarts_once_then_falls_back_to_captions() {
+        let Some(exe) = test_shell_exe() else {
+            return; // No shell found on this machine — nothing to test against.
+        };
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        // Dies almost immediately every time it's (re)started.
+        monitor.set_presentmon(Some(exe), r#""{exe}" /C exit 0"#.to_string());
+        monitor.set_attached_for_test(true);
+
+        // First poll starts the (immediately-dying) PresentMon session.
+        monitor.poll();
+        assert_eq!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon)
+        );
+
+        // First death: the one supervised restart this run gets.
+        let first = poll_until_recovery(&mut monitor);
+        assert_eq!(
+            first,
+            Some(PresentMonRecovery::Restarted),
+            "the first mid-run death must use the one supervised restart"
+        );
+        assert_eq!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon),
+            "a successful restart keeps the PresentMon source"
+        );
+
+        // Second death: no restart left, so this run falls back to captions.
+        let second = poll_until_recovery(&mut monitor);
+        assert_eq!(
+            second,
+            Some(PresentMonRecovery::FellBackToCaption),
+            "a second mid-run death must not get another restart"
+        );
+        assert_ne!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon),
+            "the fallback must drop the PresentMon source"
+        );
+
+        // The fallback is for the rest of the run: further polls (the test
+        // process owns no window, so the caption source never actually
+        // sticks) must not spend another restart on PresentMon.
+        for _ in 0..5 {
+            monitor.poll();
+            assert_ne!(
+                monitor.frame_source_kind(),
+                Some(FrameSourceKind::PresentMon)
+            );
+        }
+    }
+
+    /// Detaching clears the one-restart-per-run latches too, so the next
+    /// attach gets its own fresh restart budget instead of inheriting a
+    /// previous run's exhausted one.
+    #[test]
+    fn detaching_resets_the_presentmon_restart_budget() {
+        let Some(exe) = test_shell_exe() else {
+            return;
+        };
+        let mut monitor = Monitor::new("vicebench-test.exe", "test");
+        monitor.set_presentmon(Some(exe), r#""{exe}" /C exit 0"#.to_string());
+        monitor.set_attached_for_test(true);
+        monitor.poll();
+
+        // Use up this attach's one restart, then fall back.
+        poll_until_recovery(&mut monitor);
+        poll_until_recovery(&mut monitor);
+        assert_ne!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon)
+        );
+
+        monitor.set_attached_for_test(false);
+        // `poll` is throttled to ~20 Hz by `min_interval`, so a back-to-back
+        // detach/re-attach would have its second call return early before the
+        // reset (and the re-attach) ran. Give each poll time to actually execute.
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        monitor.poll();
+        monitor.set_attached_for_test(true);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        monitor.poll();
+        // A fresh attach must try PresentMon again — the previous run's
+        // "disabled for this run" latch must not have leaked into this one.
+        assert_eq!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon)
+        );
     }
 }

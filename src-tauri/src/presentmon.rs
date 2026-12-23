@@ -75,6 +75,13 @@ pub struct PresentMonSession {
     /// silently end with no frame data and no clue why. Taken once by
     /// [`Self::take_child_exited`] so the warning surfaces exactly once.
     child_exited: bool,
+    /// `true` once [`Self::poll`] has observed and reaped the child's exit.
+    /// A reaped child's `try_wait` keeps reporting its exit status on Windows
+    /// (the process handle stays signaled until the `Child` is dropped), so
+    /// gating only on `child_exited` would re-latch on every poll after
+    /// [`Self::take_child_exited`] cleared it. This flag is never reset — a
+    /// session's child dies at most once — so the death is noticed exactly once.
+    child_death_noted: bool,
 }
 
 impl PresentMonSession {
@@ -123,6 +130,7 @@ impl PresentMonSession {
             out_path,
             header: Vec::new(),
             child_exited: false,
+            child_death_noted: false,
         })
     }
 
@@ -133,8 +141,11 @@ impl PresentMonSession {
         // A child that died mid-run stops producing rows but the session
         // itself stays alive — notice the exit once (non-blocking `try_wait`)
         // so the caller can surface it instead of the run silently ending
-        // with no frame data.
-        if !self.child_exited && matches!(self.child.try_wait(), Ok(Some(_))) {
+        // with no frame data. `child_death_noted` (never reset) keeps this from
+        // re-latching after `take_child_exited` clears `child_exited`, since a
+        // reaped child's `try_wait` keeps reporting its status on Windows.
+        if !self.child_death_noted && matches!(self.child.try_wait(), Ok(Some(_))) {
+            self.child_death_noted = true;
             self.child_exited = true;
         }
         if self.reader.is_none() {
@@ -319,6 +330,54 @@ fn temp_csv_nonce(pid: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A real, short-lived executable to stand in for a PresentMon process
+    /// that exits almost immediately — `PresentMonSession` only cares that
+    /// its child process is a real OS process, not that it is PresentMon
+    /// itself, so the Windows command shell (always present on the Windows
+    /// machines these tests run on) makes a perfectly good stand-in for
+    /// "a process that dies". `None` when no shell can be found (e.g. a
+    /// non-Windows dev machine), so the test can skip instead of failing for
+    /// an unrelated reason.
+    fn test_shell_exe() -> Option<std::path::PathBuf> {
+        let path = std::path::PathBuf::from(std::env::var("COMSPEC").ok()?);
+        path.is_file().then_some(path)
+    }
+
+    /// The whole point of [`PresentMonSession::poll`]'s `try_wait` check: a
+    /// process that exits (crash, kill, or — here — just running to
+    /// completion) must be detected as dead exactly once, not missed and not
+    /// reported on every subsequent poll.
+    #[test]
+    fn a_dead_child_is_detected_via_take_child_exited() {
+        let Some(exe) = test_shell_exe() else {
+            return; // No shell found on this machine — nothing to test against.
+        };
+        let mut session =
+            PresentMonSession::start(&exe, r#""{exe}" /C exit 0"#, std::process::id())
+                .expect("the shell executable must start");
+
+        let mut exited = false;
+        for _ in 0..500 {
+            session.poll();
+            if session.take_child_exited() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            exited,
+            "a process that exits almost immediately must be detected as dead"
+        );
+        // One-shot: without a new death, the flag must not report again.
+        assert!(!session.take_child_exited());
+        session.poll();
+        assert!(
+            !session.take_child_exited(),
+            "polling a session whose child already exited must not re-latch the flag"
+        );
+    }
 
     #[test]
     fn splits_quoted_paths() {

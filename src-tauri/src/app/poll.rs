@@ -30,16 +30,27 @@ impl App {
     /// so there's no lock to hold open in the first place).
     pub fn poll_monitor_extract(&mut self) -> PollExtract {
         let rows = self.monitor.poll();
-        // A PresentMon child that died mid-run stops producing rows but the
-        // session stays attached (it's only replaced when the game process
-        // detaches), so the run would silently end with no frame data.
-        // Surface it once, while it's still actionable.
-        if self.monitor.take_presentmon_child_exited() {
-            self.notify(
-                "PresentMon exited unexpectedly — high-resolution frame timing has stopped \
-                 until the game is re-attached (restart it to resume it).",
-                MessageKind::Warn,
-            );
+        // A PresentMon child that died mid-run is handled by the monitor
+        // itself (one supervised restart, then a fallback to window-caption
+        // timing — see `Monitor::handle_presentmon_death`) so the run doesn't
+        // silently end with no frame data. Surface whichever happened once,
+        // so a telemetry-source change mid-run is never a mystery later.
+        match self.monitor.take_presentmon_recovery() {
+            Some(metrics::PresentMonRecovery::Restarted) => {
+                self.notify(
+                    "PresentMon exited unexpectedly — it was restarted automatically and \
+                     high-resolution frame timing has resumed (a few samples were lost in the gap).",
+                    MessageKind::Warn,
+                );
+            }
+            Some(metrics::PresentMonRecovery::FellBackToCaption) => {
+                self.notify(
+                    "PresentMon exited unexpectedly and couldn't be restarted — frame timing has \
+                     fallen back to window-caption polling for the rest of this run.",
+                    MessageKind::Warn,
+                );
+            }
+            None => {}
         }
         // A VRAM monitor that failed to open makes every sample carry a
         // silent 0.0 — surface it once, while it's still actionable (pick a
