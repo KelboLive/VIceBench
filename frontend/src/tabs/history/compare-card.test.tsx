@@ -10,6 +10,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDetail, RunRecord, Snapshot } from '../../lib/api';
+import { tipTextOf } from '../../test-dom-utils';
 import { CompareCard } from './compare-card';
 
 const { apiMock } = vi.hoisted(() => ({
@@ -129,22 +130,6 @@ async function flush() {
     await Promise.resolve();
     await Promise.resolve();
   });
-}
-
-/** Hovers an element and reads its Tooltip bubble's text, past the
- *  component's flicker-guard show delay — same pattern as
- *  `stat-tiles.test.tsx`'s `tipTextOf`. */
-function tipTextOf(el: Element): string {
-  vi.useFakeTimers();
-  try {
-    fireEvent.mouseEnter(el);
-    act(() => {
-      vi.advanceTimersByTime(350);
-    });
-    return document.querySelector('[role="tooltip"]')?.textContent ?? '';
-  } finally {
-    vi.useRealTimers();
-  }
 }
 
 beforeEach(() => {

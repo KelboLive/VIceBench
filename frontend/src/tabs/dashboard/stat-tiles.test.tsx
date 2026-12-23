@@ -6,27 +6,13 @@
  * Dashboard.test.tsx; this file exists for the GPU n/a/tooltip distinction
  * that test doesn't exercise.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
 
 import type { Snapshot } from '../../lib/api';
+import { tipTextOf } from '../../test-dom-utils';
 import { StatTiles } from './stat-tiles';
 import { GPU_TIP, GPU_UNAVAILABLE_TIP, VRAM_TIP, VRAM_UNAVAILABLE_TIP } from './meta';
-
-/** Hovers a tile and reads its Tooltip bubble's text, past the component's
- *  flicker-guard show delay. */
-function tipTextOf(tile: Element): string {
-  vi.useFakeTimers();
-  try {
-    fireEvent.mouseEnter(tile);
-    act(() => {
-      vi.advanceTimersByTime(350);
-    });
-    return document.querySelector('[role="tooltip"]')?.textContent ?? '';
-  } finally {
-    vi.useRealTimers();
-  }
-}
 
 function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
