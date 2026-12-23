@@ -53,16 +53,6 @@ function norm(s: string): string {
   return s.toLowerCase();
 }
 
-/** Every focusable element inside a container, in DOM order — used by the
- * focus trap below. */
-function focusable(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  );
-}
-
 export function CatalogPickerModal(props: {
   title: string;
   /** "vehicle" / "weapon" — only used for placeholder/empty-state copy. */
@@ -76,9 +66,7 @@ export function CatalogPickerModal(props: {
   giveNowDisabledReason: string | null;
 }): ReactElement {
   const { rows } = props;
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const previouslyFocused = useRef<Element | null>(null);
 
   const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
@@ -136,36 +124,13 @@ export function CatalogPickerModal(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusedIndex]);
 
-  // Minimal, scoped focus trap: Modal.tsx itself has none (see its own doc
-  // comment) — added here rather than there, since this is the one dialog in
-  // the app backed by a real search-as-you-browse list where tabbing out to
-  // the page behind a modal backdrop is an easy, disorienting mistake to
-  // make by accident. Focuses the search box on open and restores focus to
-  // whatever opened the picker (the "Browse…" button) on close.
+  // Modal itself focuses the first focusable element on open and restores
+  // focus to whatever opened the picker (the "Browse…" button) on close —
+  // this just steers that initial focus onto the search box specifically,
+  // the one dialog in the app backed by a real search-as-you-browse list.
   useEffect(() => {
-    previouslyFocused.current = document.activeElement;
     searchRef.current?.focus();
-    return () => {
-      if (previouslyFocused.current instanceof HTMLElement) {
-        previouslyFocused.current.focus();
-      }
-    };
   }, []);
-
-  const trapTab = (e: React.KeyboardEvent) => {
-    if (e.key !== 'Tab' || containerRef.current === null) return;
-    const els = focusable(containerRef.current);
-    if (els.length === 0) return;
-    const first = els[0];
-    const last = els[els.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
 
   const applyUseForScene = (name: string) => {
     props.onUseForScene(name);
@@ -183,14 +148,12 @@ export function CatalogPickerModal(props: {
       e.preventDefault();
       const row = filtered[focusedIndex];
       if (row !== undefined && row.resolvable) applyUseForScene(row.name);
-    } else {
-      trapTab(e);
     }
   };
 
   return (
     <Modal title={props.title} onClose={props.onClose}>
-      <div className="card catalog-picker" ref={containerRef} onKeyDown={trapTab}>
+      <div className="card catalog-picker">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
           <h3 className="m-0">{props.title}</h3>
           <span className="meta-fine">
