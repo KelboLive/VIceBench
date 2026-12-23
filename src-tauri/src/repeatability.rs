@@ -315,7 +315,7 @@ mod tests {
             launch_summary: None,
             ab_test_id: None,
             arm_id: None,
-            stats: Stats {
+            matrix_weather: None,            stats: Stats {
                 sample_count: 600,
                 duration_s: 60.0,
                 avg_fps,

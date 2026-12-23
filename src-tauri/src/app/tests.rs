@@ -1196,6 +1196,7 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
         launch_summary: None,
         ab_test_id: Some(test.id.clone()),
         arm_id: Some(arm_id.to_string()),
+        matrix_weather: None,
         stats: Stats {
             sample_count: 600,
             duration_s: 60.0,
@@ -2106,6 +2107,7 @@ fn wire_run_record(ab_tagged: bool) -> crate::run_record::RunRecord {
         launch_summary: Some("series-s · 1920x1080 · dlss default · rt hardware".to_string()),
         ab_test_id: ab_tagged.then(|| "2026-12-17_140512_build-compare".to_string()),
         arm_id: ab_tagged.then(|| "build-b".to_string()),
+        matrix_weather: None,
         stats: crate::run_record::Stats {
             sample_count: 7200,
             duration_s: 120.0,

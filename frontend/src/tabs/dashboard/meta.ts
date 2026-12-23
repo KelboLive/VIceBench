@@ -24,3 +24,21 @@ export const GPU_TIP =
  * tile isn't broken, just unavailable on this machine. */
 export const GPU_UNAVAILABLE_TIP =
   'NVIDIA GPUs only — no NVML, a non-NVIDIA GPU, or the reading failed.';
+
+/** The weather conditions a run matrix (or a weather × settings matrix) can
+ * vary — ids from the game's own weather list (the same ids a scene's
+ * captured state carries, verified against the companion plugin's
+ * `set_weather`) with display labels. Shared by the plain run-matrix picker
+ * (`run-card.tsx`) and the weather-settings-matrix builder so both read from
+ * one list — never invent a second weather-id list. Anything beyond
+ * weather/repetitions (time of day / traffic) is aspirational — the plugin
+ * has no command for either. */
+export const MATRIX_WEATHER_OPTIONS = [
+  { id: 'am_clear', label: 'Clear' },
+  { id: 'am_sunny', label: 'Sunny' },
+  { id: 'am_overcast', label: 'Overcast' },
+  { id: 'am_rain', label: 'Rain' },
+];
+export const MATRIX_DEFAULT_WEATHERS = ['am_clear', 'am_rain'];
+export const MATRIX_DEFAULT_REPETITIONS = 2;
+export const MATRIX_MAX_REPETITIONS = 10;

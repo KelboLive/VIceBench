@@ -176,6 +176,7 @@ fn rehearsal_app(
         suite_active: false,
         suite_total: 0,
         suite_kind: None,
+        pending_matrix_weather: None,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,

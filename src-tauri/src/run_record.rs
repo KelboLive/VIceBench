@@ -625,6 +625,16 @@ pub struct RunRecord {
     pub ab_test_id: Option<String>,
     #[serde(default)]
     pub arm_id: Option<String>,
+    /// The weather id this run was taken under, when it was a pass of a run
+    /// matrix or a weather × settings matrix (see
+    /// [`crate::app::App::queue_matrix_suite`] /
+    /// [`crate::app::App::queue_weather_settings_matrix`]) — stamped from
+    /// `App::pending_matrix_weather` at start, the same way `ab_test_id`/
+    /// `arm_id` are stamped from `active_ab`. `None` for an ordinary run, a
+    /// settings-only sweep pass, or a run taken before this field existed.
+    /// `#[serde(default)]` so older run.json files still load as `None`.
+    #[serde(default)]
+    pub matrix_weather: Option<String>,
     /// True when this run was contaminated by excessive background load (CPU/RAM
     /// from non-game processes competing for resources). Contaminated runs are
     /// excluded from strict comparisons (A/B eligibility, drift verdict) or
@@ -1258,6 +1268,7 @@ mod tests {
             launch_summary: Some("console · 1920x1080 · dlss quality · rt on".to_string()),
             ab_test_id: Some("2026-12-16_190000_build-compare".to_string()),
             arm_id: Some("a".to_string()),
+            matrix_weather: Some("am_rain".to_string()),
             stats: Stats {
                 sample_count: 1200,
                 duration_s: 78.4,

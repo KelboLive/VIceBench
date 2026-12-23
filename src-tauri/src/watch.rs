@@ -435,7 +435,7 @@ mod tests {
             },
             ab_test_id: None,
             arm_id: None,
-            contaminated: false,
+            matrix_weather: None,            contaminated: false,
             background_stats: None,
             low_pct_history: Vec::new(),
         }
