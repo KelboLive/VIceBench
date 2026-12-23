@@ -4,6 +4,7 @@
  * back into the tab file. `Scenes.tsx` re-exports `densBars` and
  * `vehicleKeyHex` so the existing unit tests keep importing them from there.
  */
+import type { SceneState } from '../../lib/api';
 
 /** Number of placeholder density bars per scene row. */
 const DENS_BARS = 26;
@@ -41,4 +42,60 @@ export function densBars(seed: string): number[] {
     bars.push(16 + (Math.abs(h) % 85));
   }
   return bars;
+}
+
+/**
+ * Whether a captured scene state carries a vehicle at all — a captured model
+ * key or a non-blank authored name. Mirrors the `has_vehicle` half of the
+ * backend's `checkpoint::vehicle_needs_kerosene` exactly (same two fields,
+ * same blank-name handling); kept in sync by `vehicle_needs_kerosene`'s own
+ * Rust test cases, which this file's tests re-run against this function.
+ */
+export function sceneHasVehicle(state: SceneState): boolean {
+  return (
+    state.vehicle_model_key !== null ||
+    (state.vehicle_name !== null && state.vehicle_name.trim() !== '')
+  );
+}
+
+/**
+ * Whether a pending scene's captured state needs the Kerosene addon to spawn
+ * its vehicle — a vehicle is captured ([`sceneHasVehicle`]) and no addon
+ * folder is configured (`hasKerosene`, the same `kerosene_addon_dir !== null`
+ * check `Scenes.tsx` already derives for capture-gating). The pending card has
+ * no persisted `SceneRow` yet to carry the backend's own
+ * `vehicle_needs_kerosene` flag, so this recomputes the same fact from the
+ * two pieces the card already has, live as the author edits — see
+ * `checkpoint::vehicle_needs_kerosene`'s doc comment for why it's the real
+ * dependency, not a declared string.
+ */
+export function pendingSceneNeedsKerosene(
+  state: SceneState | null,
+  hasKerosene: boolean,
+): boolean {
+  return state !== null && sceneHasVehicle(state) && !hasKerosene;
+}
+
+/**
+ * Whether a comma-separated `Requires` draft already names `term`
+ * (case-insensitive, trimmed per entry) — so the Kerosene suggestion doesn't
+ * nag once the author has already typed it in any casing or alongside other
+ * entries.
+ */
+export function requiresMentions(requires: string, term: string): boolean {
+  const needle = term.trim().toLowerCase();
+  return requires
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .includes(needle);
+}
+
+/**
+ * Appends `term` to a comma-separated `Requires` draft, joining on the
+ * existing list instead of overwriting it. Blank drafts (including
+ * whitespace-only ones left by a prior comma) become just `term`.
+ */
+export function appendRequires(requires: string, term: string): string {
+  const trimmed = requires.trim();
+  return trimmed === '' ? term : `${trimmed}, ${term}`;
 }

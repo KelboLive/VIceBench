@@ -21,7 +21,7 @@ import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
 import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { Disclosure } from '../../components/Disclosure';
-import { vehicleKeyHex } from './helpers';
+import { appendRequires, pendingSceneNeedsKerosene, requiresMentions, vehicleKeyHex } from './helpers';
 import { CameraPathDiagram } from './camera-path-diagram';
 import { CatalogBrowseIcon } from './icons';
 
@@ -726,6 +726,22 @@ export function PendingCard(props: {
             style={{ width: '100%', minWidth: 0 }}
           />
         </label>
+        {pendingSceneNeedsKerosene(sceneState, hasKerosene) &&
+          !requiresMentions(sd.requires, 'Kerosene') && (
+            <div className="row" style={{ marginTop: 6, gap: 8, alignItems: 'center' }}>
+              <span className="meta-fine">
+                This scene's vehicle needs Kerosene to spawn — consider adding it to Requires.
+              </span>
+              <button
+                type="button"
+                className="btn small ghost"
+                disabled={busy}
+                onClick={() => sd.onRequires(appendRequires(sd.requires, 'Kerosene'))}
+              >
+                Add &quot;Kerosene&quot;
+              </button>
+            </div>
+          )}
 
         {sceneState !== null && (
           <>
