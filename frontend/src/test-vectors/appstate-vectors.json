@@ -177,7 +177,7 @@
         "suite": {
           "active": false,
           "current_scene": null,
-          "is_custom": false,
+          "suite_kind_label": null,
           "remaining": 0,
           "total": 3
         },
@@ -671,7 +671,7 @@
         "suite": {
           "active": false,
           "current_scene": null,
-          "is_custom": false,
+          "suite_kind_label": null,
           "remaining": 0,
           "total": 3
         },
@@ -1120,7 +1120,7 @@
         "suite": {
           "active": true,
           "current_scene": "Fast Highway Driving",
-          "is_custom": false,
+          "suite_kind_label": null,
           "remaining": 1,
           "total": 3
         },
@@ -1286,7 +1286,7 @@
         "suite": {
           "active": false,
           "current_scene": null,
-          "is_custom": false,
+          "suite_kind_label": null,
           "remaining": 0,
           "total": 3
         },

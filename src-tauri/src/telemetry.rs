@@ -259,12 +259,12 @@ pub struct SuiteStatus {
     pub total: usize,
     /// The scene the suite is on right now, when active.
     pub current_scene: Option<String>,
-    /// True when the active suite is a user-built run queue (mirror of
-    /// `App::suite_kind` being `Some(SuiteKind::Custom)`) — the
-    /// queue-builder UI names it "Run queue" rather than guessing from the
-    /// current scene, the way it already does for the reference suite / A/B
-    /// suite distinction.
-    pub is_custom: bool,
+    /// The status strip's heading for the active suite kind (`None` when no
+    /// suite is active), from `SuiteKind::status_label` — an exhaustive
+    /// match on `App::suite_kind` so every suite kind gets its own correct,
+    /// user-meaningful label instead of the frontend guessing from a flag
+    /// or two.
+    pub suite_kind_label: Option<String>,
 }
 
 /// Spawns the telemetry thread. Polls every 50 ms (20 Hz, matching the
@@ -686,7 +686,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                                     .map(|(_, m)| m.name.clone())
                             })
                             .flatten(),
-                        is_custom: matches!(app.suite_kind, Some(crate::app::SuiteKind::Custom)),
+                        suite_kind_label: app.suite_kind.as_ref().map(|k| k.status_label().to_string()),
                     },
                     graphics: graphics_config(&app.settings_values),
                     error_log_count: crate::error_log::count(),
@@ -982,7 +982,7 @@ mod tests {
                 remaining: 2,
                 total: 3,
                 current_scene: Some("test scene".to_string()),
-                is_custom: false,
+                suite_kind_label: None,
             },
             graphics: GraphicsConfig {
                 upscaler: Some("dlss".to_string()),
@@ -1102,7 +1102,7 @@ mod tests {
                 remaining: 0,
                 total: 0,
                 current_scene: None,
-                is_custom: false,
+                suite_kind_label: None,
             },
             graphics: GraphicsConfig {
                 upscaler: None,

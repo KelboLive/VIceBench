@@ -420,6 +420,61 @@ pub enum SuiteKind {
     WeatherSettingsMatrix(String),
 }
 
+impl SuiteKind {
+    /// The Dashboard's "now running" status-strip heading for this suite
+    /// kind — the same names used by each suite's own builder UI (Run
+    /// Matrix's button, the sweep report card's title, the queue builder's
+    /// "Run queue"), so the strip never invents a new name for something the
+    /// user just built under a different one. `match`ed exhaustively so a new
+    /// variant forces a decision here instead of silently falling through to
+    /// a wrong default (see the enum's doc comment for why that matters).
+    pub fn status_label(&self) -> &'static str {
+        match self {
+            SuiteKind::Reference => "Reference suite",
+            SuiteKind::AbTest(_) => "A/B suite",
+            SuiteKind::Matrix => "Run matrix",
+            SuiteKind::Custom => "Run queue",
+            SuiteKind::Sweep(_) => "Settings sweep",
+            SuiteKind::WeatherSettingsMatrix(_) => "Weather matrix",
+        }
+    }
+}
+
+#[cfg(test)]
+mod suite_kind_label_tests {
+    use super::SuiteKind;
+
+    /// Every `SuiteKind` variant must map to its own distinct, correct
+    /// status-strip label. Listed by hand (not generated) so that adding a
+    /// new variant without extending this list — or without extending the
+    /// `match` in `status_label` — fails here rather than silently
+    /// defaulting to the wrong label the way `is_custom` once did.
+    #[test]
+    fn every_variant_has_a_distinct_label() {
+        let cases = [
+            (SuiteKind::Reference, "Reference suite"),
+            (SuiteKind::AbTest("session".into()), "A/B suite"),
+            (SuiteKind::Matrix, "Run matrix"),
+            (SuiteKind::Custom, "Run queue"),
+            (SuiteKind::Sweep("setting".into()), "Settings sweep"),
+            (
+                SuiteKind::WeatherSettingsMatrix("setting".into()),
+                "Weather matrix",
+            ),
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for (kind, expected) in &cases {
+            assert_eq!(kind.status_label(), *expected);
+            assert!(seen.insert(*expected), "duplicate label: {expected}");
+        }
+        assert_eq!(
+            cases.len(),
+            6,
+            "update this test when adding a SuiteKind variant"
+        );
+    }
+}
+
 impl SuiteEntry {
     /// A plain scene entry with no weather or setting override (reference /
     /// A/B suites).

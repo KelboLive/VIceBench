@@ -278,7 +278,7 @@ describe('Dashboard checkpoint gate', () => {
     await renderDashboard({
       checkpoint_pending: true,
       checkpoint_settle_remaining_s: 1.2,
-      suite: { active: true, remaining: 2, total: 3, current_scene: 'Mayhem Lap', is_custom: false },
+      suite: { active: true, remaining: 2, total: 3, current_scene: 'Mayhem Lap', suite_kind_label: null },
       selected_scene: 0,
       scenes: [makeScene('Mayhem Lap')],
     });
@@ -381,7 +381,7 @@ describe('Dashboard scene-layer relaunch banner', () => {
       selected_scene: 0,
       scenes: [{ ...makeScene('Downtown Cruise'), layer: 'vodka' }],
       runner: runnerVodka,
-      suite: { active: true, remaining: 2, total: 3, current_scene: 'Downtown Cruise', is_custom: false },
+      suite: { active: true, remaining: 2, total: 3, current_scene: 'Downtown Cruise', suite_kind_label: null },
     });
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Cancel Suite' })).toBeInTheDocument();
@@ -404,7 +404,7 @@ describe('Dashboard scene-layer relaunch banner', () => {
 describe('Dashboard reference suite', () => {
   it('shows the running suite row and cancels it', async () => {
     await renderDashboard({
-      suite: { active: true, remaining: 2, total: 3, current_scene: 'Mayhem Lap', is_custom: false },
+      suite: { active: true, remaining: 2, total: 3, current_scene: 'Mayhem Lap', suite_kind_label: null },
     });
     expect(
       screen.getByText('Reference suite: scene 1 of 3 — running Mayhem Lap'),
@@ -415,7 +415,7 @@ describe('Dashboard reference suite', () => {
   });
 
   it('offers to queue the suite while idle', async () => {
-    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null, is_custom: false } });
+    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null } });
     fireEvent.click(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' }));
     await flush();
     expect(apiMock.queueReferenceSuite).toHaveBeenCalledTimes(1);
@@ -423,7 +423,7 @@ describe('Dashboard reference suite', () => {
 
   it('queues a run matrix of the selected scene while idle', async () => {
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
       selected_scene: 0,
       scenes: [makeScene('Downtown Cruise')],
     });
@@ -437,13 +437,13 @@ describe('Dashboard reference suite', () => {
 
   it('hides the matrix button when no scene is selected', async () => {
     // The matrix is per-scene, so it only offers when a scene is selected.
-    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null, is_custom: false } });
+    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null } });
     expect(screen.queryByRole('button', { name: 'Run Matrix' })).toBeNull();
   });
 
   it('varies the matrix over the checked weathers and repetition count', async () => {
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
       selected_scene: 0,
       scenes: [makeScene('Downtown Cruise')],
     });
@@ -461,7 +461,7 @@ describe('Dashboard reference suite', () => {
     // The backend refuses an empty matrix — the button says so up front
     // instead of letting the click land on a refusal toast.
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
       selected_scene: 0,
       scenes: [makeScene('Downtown Cruise')],
     });
@@ -477,7 +477,7 @@ describe('Dashboard reference suite', () => {
     // still missing afterwards. The UI mirrors that: enabled button, names what's
     // missing, and the "Record them" jump stays as the fallback.
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
       templates: [
         makeTemplate('Fast Highway Driving'),
         makeTemplate('Mayhem'),
@@ -497,7 +497,7 @@ describe('Dashboard reference suite', () => {
 
   it('enables the button once all three reference scenes are recorded', async () => {
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
       templates: [
         makeTemplate('Fast Highway Driving'),
         makeTemplate('Mayhem'),
@@ -673,7 +673,7 @@ describe('Dashboard run-queue guard', () => {
 
   it('starts a normal-sized queue immediately, with no confirmation', async () => {
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 0, current_scene: null, suite_kind_label: null },
       scenes: [makeScene('Downtown Cruise')],
     });
     addToQueue('Downtown Cruise');
@@ -686,7 +686,7 @@ describe('Dashboard run-queue guard', () => {
 
   it('confirms before starting a queue above the run-count threshold', async () => {
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 0, current_scene: null, suite_kind_label: null },
       scenes: [makeScene('Downtown Cruise')],
     });
     addToQueue('Downtown Cruise');
@@ -707,7 +707,7 @@ describe('Dashboard run-queue guard', () => {
 
   it('cancelling the confirmation starts nothing and keeps the draft', async () => {
     await renderDashboard({
-      suite: { active: false, remaining: 0, total: 0, current_scene: null, is_custom: false },
+      suite: { active: false, remaining: 0, total: 0, current_scene: null, suite_kind_label: null },
       scenes: [makeScene('Downtown Cruise')],
     });
     addToQueue('Downtown Cruise');

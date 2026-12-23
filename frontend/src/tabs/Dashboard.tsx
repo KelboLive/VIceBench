@@ -205,18 +205,17 @@ export function Dashboard(): ReactElement | null {
   // normally.
   const creatorRelaunch = live?.creator_relaunch ?? state.creator_relaunch;
   const suite = live?.suite ?? state.suite;
-  // The wire's SuiteStatus carries no kind field (deliberate — the completion
-  // notify delivers the A/B verdict instead). Derive it for display: an active
-  // suite whose current scene is the tagged A/B session's pinned scene is that
-  // session's "Run N×" suite; anything else reads as the reference suite.
+  // The backend names the active suite kind directly (`SuiteKind::status_label`,
+  // exhaustive on the Rust side) — no more guessing from a flag or two here.
+  const suiteLabel = suite.suite_kind_label ?? 'Reference suite';
+  // The label alone doesn't say WHICH A/B arm is running, so that part still
+  // needs a lookup: an active suite whose current scene is the tagged A/B
+  // session's pinned scene is that session's "Run N×" suite.
   const activeAb = state.active_ab;
   const activeAbTest =
     activeAb !== null ? state.ab_tests.find(t => t.id === activeAb.test_id) ?? null : null;
   const suiteIsAb =
     suite.active && activeAbTest !== null && suite.current_scene === activeAbTest.scene_name;
-  // Unlike the A/B-vs-reference guess above, the run queue carries its own
-  // wire flag (`is_custom`) — no heuristic needed.
-  const suiteLabel = suite.is_custom ? 'Run queue' : suiteIsAb ? 'A/B suite' : 'Reference suite';
   // When the suite is an A/B suite, name the option whose runs are queued (the
   // arm the tag points at) so the row says WHICH arm is being run.
   const suiteArmName =

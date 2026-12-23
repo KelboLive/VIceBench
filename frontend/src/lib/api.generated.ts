@@ -702,7 +702,7 @@ export interface SuiteStatus {
   remaining: number;
   total: number;
   current_scene: string | null;
-  is_custom: boolean;
+  suite_kind_label: string | null;
 }
 
 export interface TemplateRow {

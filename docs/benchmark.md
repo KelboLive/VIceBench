@@ -571,22 +571,39 @@ from source instead:
    - **Capture Position** — stand where the scene should start.
    - **Capture Weapon** — equip what the scene should start with
      (captures only the one currently-equipped weapon, not a full
-     loadout or ammo count). Alternatively, type the weapon's name into
-     the **weapon picker** — a verified catalog (Kerosene's own list,
-     every weapon carrying its in-game ID) resolves it, so
-     all 130 weapons arm without a capture fallback. Unique variants
-     aren't armable by a single give; the picker names the base weapon
-     to arm instead of silently giving the wrong thing.
+     loadout or ammo count). Alternatively, the **Weapon name** field's
+     **Browse…** button opens a searchable, category-filterable catalog
+     picker over the same verified list (Kerosene's own, every weapon
+     carrying its in-game ID) — search or filter to find it, then either
+     **Use for this scene** (stamps the name into the field, same as typing
+     it and clicking Resolve) or **Give now**, which arms it on your
+     character immediately so you can confirm it's actually right before
+     building the rest of the scene around it; the picker stays open, so
+     trying a few in a row is one click each. All 130 weapons resolve this
+     way. Unique variants aren't armable by a single give; the picker names
+     the base weapon to arm instead of silently giving the wrong thing, and
+     a non-resolvable row is greyed out with an inline note rather than a
+     dead-end click.
    - **Capture Vehicle** — reads back whatever you just spawned
-     with Kerosene's Vehicle Spawner. Alternatively, type the vehicle's
-     name into the **Vehicle name** field and it's resolved to its model
-     key from the verified catalog — but only the 25 entries with a verified
-     key resolve automatically; the other 336 rows need a manual spawn and
-     capture first. Either way, the respawn still uses the Kerosene addon.
+     with Kerosene's Vehicle Spawner. Alternatively, the **Vehicle name**
+     field's **Browse…** button opens the same kind of catalog picker over
+     the vehicle list, with **Use for this scene** / **Spawn now** in place
+     of Give — but only the 25 entries with a verified model key are
+     resolvable there (and spawnable with Spawn now); the other 336 rows
+     still need a manual spawn with Kerosene's own menu and a Capture
+     Vehicle afterward. Either way, the respawn still uses the Kerosene
+     addon, so Spawn now (and the eventual scene replay) need its folder
+     configured too, same as a manual capture would.
+   - **Capture Wanted Level** — reads back your current star rating.
    - **God mode** — a plain checkbox, not a capture button: there's no
      native or addon call that reads invincibility back from the game,
      so this one can only be set, never read, and you tick it
      yourself if the scene needs it.
+   - **Capture All** bundles position, weapon, vehicle, and wanted level
+     into the one button — each part warns on its own if its plugin
+     folder isn't configured, same text as pressing that part's own
+     Capture button, so a partial setup (say, no Kerosene addon dir) still
+     captures everything else instead of refusing the whole bundle.
    - Optionally set a weather id and whether to clear your wanted
      level too.
    - If the scene's vehicle needs Kerosene to spawn and the **Requires**
@@ -780,9 +797,28 @@ pinned Kerosene SDK): fly or walk to a spot, then **Add camera waypoint**
 (default hotkey `Home`) to mark it. No timed input is recorded — just an ordered list of
 places, in the order you add them. Added a stop in the wrong spot? The
 **undo-waypoint hotkey** (default `End`) removes the most recently added one
-without alt-tabbing out of the game; to remove or reorder a specific stop
-instead, open the pending scene's card, where every stop lists with its own
-move-up/move-down/remove controls. Both hotkeys are off only if cleared in
+without alt-tabbing out of the game; to edit the stop list in more detail,
+open the pending scene's card, where every stop lists with:
+
+- **A label field** (optional) — name a stop "Rooftop" or "Street level" so
+  the list and the path diagram below it read as places, not just numbers,
+  once there are more than a handful.
+- **Its own leg duration** — the travel time from the *previous* stop to
+  this one (so the first stop has none), editable per stop rather than one
+  duration for the whole flythrough; each is clamped to the app's configured
+  min/max leg length.
+- **Jump** — snaps the Freecam camera straight to that stop without
+  re-flying there, so checking whether stop 6 is framed right doesn't mean
+  replaying stops 1–5 first. Needs the ViceBenchNatives plugin dir.
+- **Move-up/move-down buttons**, a **checkbox** for multi-select, and
+  **drag-and-drop reorder** — drag a stop's row to a new position (the
+  up/down buttons stay as the keyboard/accessibility-friendly fallback,
+  never removed in favor of drag). Checking several stops surfaces a
+  **Remove selected (N)** action above the list, so clearing out a batch of
+  stops recorded in the wrong spot is one confirmation instead of one
+  per stop.
+
+Both hotkeys are off only if cleared in
 App settings — they ship on by default, in the same rarely-trainer-bound
 cluster the recording hotkey's `Insert` default sits in. On playback the
 camera glides smoothly between the remaining stops in order while the game

@@ -1734,9 +1734,13 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
     let vehicle = kerosene_dir
         .as_ref()
         .map(|dir| crate::kerosene_addon_plugin::capture_vehicle(dir));
+    let wanted_level = vicehook_dir
+        .as_ref()
+        .map(|dir| crate::vicehook_plugin::get_wanted_level(dir));
 
-    // Read before `mutate` moves `position`/`weapon`/`vehicle` into its match
-    // arms below, so the toast after it can say which parts actually landed.
+    // Read before `mutate` moves `position`/`weapon`/`vehicle`/`wanted_level`
+    // into its match arms below, so the toast after it can say which parts
+    // actually landed.
     let mut captured_parts: Vec<&str> = Vec::new();
     if matches!(position, Some(Ok(_))) {
         captured_parts.push("position");
@@ -1746,6 +1750,9 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
     }
     if matches!(vehicle, Some(Ok(_))) {
         captured_parts.push("vehicle");
+    }
+    if matches!(wanted_level, Some(Ok(_))) {
+        captured_parts.push("wanted level");
     }
 
     let result = mutate(app, |a| {
@@ -1808,6 +1815,27 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
             )),
             None => messages.push((
                 "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.".to_string(),
+                MessageKind::Warn,
+            )),
+        }
+
+        // Wanted level: dir unset → the same warn the single capture gives.
+        match wanted_level {
+            Some(Ok(level)) => {
+                if let Some(pending) = &mut a.pending_macro {
+                    pending
+                        .scene_state
+                        .get_or_insert_with(Default::default)
+                        .captured_wanted_level = Some(level);
+                }
+                messages.push(("Wanted level captured.".to_string(), MessageKind::Info));
+            }
+            Some(Err(e)) => messages.push((
+                format!("Couldn't capture wanted level: {e:#}"),
+                MessageKind::Error,
+            )),
+            None => messages.push((
+                "Can't capture wanted level — no ViceHook plugin folder configured. Set one in App settings.".to_string(),
                 MessageKind::Warn,
             )),
         }

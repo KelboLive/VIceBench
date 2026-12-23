@@ -741,11 +741,11 @@ describe('demo handler guards — benchmark control (commands.rs parity)', () =>
     expect(queued.suite.active).toBe(true);
     expect(queued.suite.total).toBe(3);
     expect(queued.suite.remaining).toBe(2);
-    expect(queued.suite.is_custom).toBe(true);
+    expect(queued.suite.suite_kind_label).toBe('Run queue');
 
     const cancelled = await invoke()('cancel_suite');
     expect(cancelled.suite.active).toBe(false);
-    expect(cancelled.suite.is_custom).toBe(false);
+    expect(cancelled.suite.suite_kind_label).toBe(null);
     expect(cancelled.checkpoint_pending).toBe(false);
   });
 
