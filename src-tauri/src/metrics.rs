@@ -1268,8 +1268,13 @@ mod tests {
         );
 
         monitor.set_attached_for_test(false);
+        // `poll` is throttled to ~20 Hz by `min_interval`, so a back-to-back
+        // detach/re-attach would have its second call return early before the
+        // reset (and the re-attach) ran. Give each poll time to actually execute.
+        std::thread::sleep(std::time::Duration::from_millis(60));
         monitor.poll();
         monitor.set_attached_for_test(true);
+        std::thread::sleep(std::time::Duration::from_millis(60));
         monitor.poll();
         // A fresh attach must try PresentMon again — the previous run's
         // "disabled for this run" latch must not have leaked into this one.

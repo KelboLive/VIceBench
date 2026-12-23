@@ -75,6 +75,13 @@ pub struct PresentMonSession {
     /// silently end with no frame data and no clue why. Taken once by
     /// [`Self::take_child_exited`] so the warning surfaces exactly once.
     child_exited: bool,
+    /// `true` once [`Self::poll`] has observed and reaped the child's exit.
+    /// A reaped child's `try_wait` keeps reporting its exit status on Windows
+    /// (the process handle stays signaled until the `Child` is dropped), so
+    /// gating only on `child_exited` would re-latch on every poll after
+    /// [`Self::take_child_exited`] cleared it. This flag is never reset — a
+    /// session's child dies at most once — so the death is noticed exactly once.
+    child_death_noted: bool,
 }
 
 impl PresentMonSession {
@@ -123,6 +130,7 @@ impl PresentMonSession {
             out_path,
             header: Vec::new(),
             child_exited: false,
+            child_death_noted: false,
         })
     }
 
@@ -133,8 +141,11 @@ impl PresentMonSession {
         // A child that died mid-run stops producing rows but the session
         // itself stays alive — notice the exit once (non-blocking `try_wait`)
         // so the caller can surface it instead of the run silently ending
-        // with no frame data.
-        if !self.child_exited && matches!(self.child.try_wait(), Ok(Some(_))) {
+        // with no frame data. `child_death_noted` (never reset) keeps this from
+        // re-latching after `take_child_exited` clears `child_exited`, since a
+        // reaped child's `try_wait` keeps reporting its status on Windows.
+        if !self.child_death_noted && matches!(self.child.try_wait(), Ok(Some(_))) {
+            self.child_death_noted = true;
             self.child_exited = true;
         }
         if self.reader.is_none() {
