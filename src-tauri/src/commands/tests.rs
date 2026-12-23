@@ -592,8 +592,11 @@ fn capture_wanted_level_reads_stars_onto_the_pending_scene() {
         ..Default::default()
     });
 
-    let plugin =
-        crate::vicehook_plugin::fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true,"wanted_level":3}"#);
+    let plugin = crate::vicehook_plugin::fake_plugin(
+        dir.path().to_path_buf(),
+        1,
+        r#"{"ok":true,"wanted_level":3}"#,
+    );
     let state = capture_wanted_level_inner(&app).unwrap();
     plugin.join().unwrap();
 

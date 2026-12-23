@@ -946,7 +946,11 @@ mod tests {
     #[test]
     fn get_wanted_level_parses_stars_and_errors_when_missing() {
         let dir = tempfile::tempdir().unwrap();
-        let plugin = fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true,"wanted_level":3}"#);
+        let plugin = fake_plugin(
+            dir.path().to_path_buf(),
+            1,
+            r#"{"ok":true,"wanted_level":3}"#,
+        );
         assert_eq!(get_wanted_level(dir.path()).unwrap(), 3);
         plugin.join().unwrap();
 
@@ -959,11 +963,12 @@ mod tests {
 
     /// A captured specific level (`Some`) wins over the older on/off toggle
     /// — `apply_scene_state` sends `set_wanted_level`, never `clear_wanted_level`,
-    /// even when the toggle is also set.
+    /// even when the toggle is also set. The trailing `set_invincible` rides
+    /// along because god mode is applied unconditionally.
     #[test]
     fn apply_scene_state_prefers_a_captured_wanted_level_over_the_toggle() {
         let dir = tempfile::tempdir().unwrap();
-        let plugin = fake_plugin(dir.path().to_path_buf(), 3, r#"{"ok":true}"#);
+        let plugin = fake_plugin(dir.path().to_path_buf(), 4, r#"{"ok":true}"#);
         let state = SceneState {
             weather: "am_clear".into(),
             clear_wanted_level: true,
@@ -982,7 +987,12 @@ mod tests {
             .collect();
         assert_eq!(
             actions,
-            vec![Some("teleport"), Some("set_weather"), Some("set_wanted_level")],
+            vec![
+                Some("teleport"),
+                Some("set_weather"),
+                Some("set_wanted_level"),
+                Some("set_invincible"),
+            ],
             "a captured level must send set_wanted_level, never clear_wanted_level"
         );
         assert_eq!(commands[2].get("level").and_then(Value::as_u64), Some(4));
