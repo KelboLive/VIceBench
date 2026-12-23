@@ -840,6 +840,29 @@ mod tests {
         assert!(verdict.summary.contains("improvement"));
     }
 
+    /// A baseline run with a degenerate `avg_fps` of 0.0 (a corrupt/garbage
+    /// stat, e.g. from a run that failed to sample anything) must not
+    /// produce a NaN or infinite percentage delta — `pct` has an explicit
+    /// `baseline_avg_fps != 0.0` guard specifically for this.
+    #[test]
+    fn drift_with_a_zero_baseline_avg_fps_does_not_produce_nan_or_infinity() {
+        let w = watch();
+        let runs = vec![
+            run(
+                "2026-12-17_120000_baseline",
+                "Downtown Drive",
+                "9f2c7ab1",
+                0.0,
+            ),
+            run("2026-12-18_120000_a", "Downtown Drive", "9f2c7ab1", 58.0),
+            run("2026-12-18_120000_b", "Downtown Drive", "9f2c7ab1", 60.0),
+            run("2026-12-18_120000_c", "Downtown Drive", "9f2c7ab1", 62.0),
+        ];
+        let verdict = compute_drift(&w, &runs);
+        assert!(verdict.avg_fps_delta_pct.is_finite());
+        assert_eq!(verdict.avg_fps_delta_pct, 0.0);
+    }
+
     /// Parity guard: the frontend's TypeScript port (`computeDrift` in
     /// frontend/src/lib/drift.ts) asserts the exact same shared vectors under
     /// vitest (frontend/src/lib/drift.test.ts). If this test and the frontend

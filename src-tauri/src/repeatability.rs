@@ -388,6 +388,27 @@ mod tests {
         assert!(v.cv.is_finite());
     }
 
+    /// Wildly divergent values (orders of magnitude apart, not just a normal
+    /// run-to-run wobble) must still produce a finite, sane result — no
+    /// overflow to infinity/NaN in the mean, variance or CV.
+    #[test]
+    fn wildly_divergent_values_produce_a_large_but_finite_cv() {
+        let v = metric_variance(&[1.0, 1_000_000.0]);
+        assert!(v.mean.is_finite());
+        assert!(v.std_dev.is_finite());
+        assert!(v.cv.is_finite());
+        assert!(v.cv > 1.0, "such a wide spread should read as very noisy");
+    }
+
+    /// A negative value (e.g. a corrupt/garbage stat) must not produce NaN —
+    /// `metric_variance` has no domain assumption that values are positive.
+    #[test]
+    fn a_negative_value_does_not_produce_nan() {
+        let v = metric_variance(&[-50.0, 50.0]);
+        assert!(near(v.mean, 0.0));
+        assert!(v.cv.is_finite(), "mean 0 must fall back to cv 0, not NaN");
+    }
+
     #[test]
     fn empty_history_produces_an_empty_report() {
         let report = assess_repeatability(&[]);
