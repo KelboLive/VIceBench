@@ -1203,7 +1203,10 @@ mod tests {
 
         // First poll starts the (immediately-dying) PresentMon session.
         monitor.poll();
-        assert_eq!(monitor.frame_source_kind(), Some(FrameSourceKind::PresentMon));
+        assert_eq!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon)
+        );
 
         // First death: the one supervised restart this run gets.
         let first = poll_until_recovery(&mut monitor);
@@ -1236,7 +1239,10 @@ mod tests {
         // sticks) must not spend another restart on PresentMon.
         for _ in 0..5 {
             monitor.poll();
-            assert_ne!(monitor.frame_source_kind(), Some(FrameSourceKind::PresentMon));
+            assert_ne!(
+                monitor.frame_source_kind(),
+                Some(FrameSourceKind::PresentMon)
+            );
         }
     }
 
@@ -1256,7 +1262,10 @@ mod tests {
         // Use up this attach's one restart, then fall back.
         poll_until_recovery(&mut monitor);
         poll_until_recovery(&mut monitor);
-        assert_ne!(monitor.frame_source_kind(), Some(FrameSourceKind::PresentMon));
+        assert_ne!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon)
+        );
 
         monitor.set_attached_for_test(false);
         monitor.poll();
@@ -1264,6 +1273,9 @@ mod tests {
         monitor.poll();
         // A fresh attach must try PresentMon again — the previous run's
         // "disabled for this run" latch must not have leaked into this one.
-        assert_eq!(monitor.frame_source_kind(), Some(FrameSourceKind::PresentMon));
+        assert_eq!(
+            monitor.frame_source_kind(),
+            Some(FrameSourceKind::PresentMon)
+        );
     }
 }

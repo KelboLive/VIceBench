@@ -342,8 +342,9 @@ mod tests {
         let Some(exe) = test_shell_exe() else {
             return; // No shell found on this machine — nothing to test against.
         };
-        let mut session = PresentMonSession::start(&exe, r#""{exe}" /C exit 0"#, std::process::id())
-            .expect("the shell executable must start");
+        let mut session =
+            PresentMonSession::start(&exe, r#""{exe}" /C exit 0"#, std::process::id())
+                .expect("the shell executable must start");
 
         let mut exited = false;
         for _ in 0..500 {
