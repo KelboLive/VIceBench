@@ -241,6 +241,7 @@ export interface CamWaypointRow {
   x: number;
   y: number;
   z: number;
+  yaw: number;
   leg_ms: number | null;
   label: string | null;
 }
@@ -441,6 +442,7 @@ export interface PendingSummary {
   cam_waypoint_count: number;
   last_cam_waypoint_leg_ms: number | null;
   cam_waypoints: CamWaypointRow[];
+  waypoints: RouteWaypointRow[];
 }
 
 export interface PluginRowStatus {
@@ -518,6 +520,13 @@ export interface RepeatabilityReport {
   single_run_scenes: number;
   contaminated_runs_excluded: number;
   avg_fps_cv_median: number | null;
+}
+
+export interface RouteWaypointRow {
+  x: number;
+  y: number;
+  z: number;
+  heading_deg: number;
 }
 
 export interface RunDetail {
@@ -611,6 +620,7 @@ export interface SceneRow {
   layer: Runner | null;
   reference: boolean;
   waypoint_count: number;
+  waypoints: RouteWaypointRow[];
   cam_waypoint_count: number;
   vehicle_needs_kerosene: boolean;
 }

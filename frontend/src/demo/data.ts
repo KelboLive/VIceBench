@@ -18,6 +18,7 @@ import type {
   LaunchOnlyRow,
   RegistrySource,
   RegistryUpdateCheck,
+  RouteWaypointRow,
   Runner,
   RunnerInfo,
   SceneRow,
@@ -825,6 +826,36 @@ export const ADAPTERS: AdapterRow[] = [
   { index: 1, name: 'AMD Radeon(TM) Graphics', dedicated_vram_mb: 0 },
 ];
 
+/**
+ * Synthesizes a plausible-looking route for the demo's one scouted scene —
+ * the demo has no real position sampler to have recorded these from, but
+ * the "Drivable route" path diagram needs *something* to render. A loose
+ * oval loop, walked at an even pace, with each point's heading set to the
+ * loop's own direction of travel at that point (not a fixed value), so the
+ * diagram's direction ticks read as a coherent route rather than noise.
+ */
+function demoRouteWaypoints(count: number): RouteWaypointRow[] {
+  const centerX = 1200;
+  const centerY = -2300;
+  const radiusX = 800;
+  const radiusY = 500;
+  const points: RouteWaypointRow[] = [];
+  for (let i = 0; i < count; i++) {
+    const theta = (i / count) * Math.PI * 2;
+    // Direction of travel as theta increases, converted into this app's
+    // heading convention (0° = world +Y, clockwise) — see
+    // `waypoint-path-diagram.tsx`'s own tick-direction doc comment for why.
+    const headingDeg = ((-theta * 180) / Math.PI + 360) % 360;
+    points.push({
+      x: centerX + radiusX * Math.cos(theta),
+      y: centerY + radiusY * Math.sin(theta),
+      z: 10 + Math.sin(theta * 2) * 3,
+      heading_deg: headingDeg,
+    });
+  }
+  return points;
+}
+
 export const SCENES: SceneRow[] = [
   {
     name: 'Downtown Drive',
@@ -839,6 +870,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 0,
+    waypoints: [],
     cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: {
@@ -871,6 +903,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 42,
+    waypoints: demoRouteWaypoints(42),
     cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: null,
@@ -888,6 +921,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 0,
+    waypoints: [],
     cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: {
@@ -918,6 +952,7 @@ export const SCENES: SceneRow[] = [
     layer: 'vodka',
     reference: false,
     waypoint_count: 0,
+    waypoints: [],
     cam_waypoint_count: 0,
     vehicle_needs_kerosene: false,
     scene_state: null,

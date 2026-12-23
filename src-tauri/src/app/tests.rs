@@ -1957,6 +1957,7 @@ fn wire_scene_row() -> crate::commands::SceneRow {
         layer: Some(LayerId::VODKA),
         reference: false,
         waypoint_count: 0,
+        waypoints: Vec::new(),
         cam_waypoint_count: 0,
         vehicle_needs_kerosene: true,
     }
@@ -2552,6 +2553,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
             cam_waypoint_count: 0,
             last_cam_waypoint_leg_ms: None,
             cam_waypoints: Vec::new(),
+            waypoints: Vec::new(),
         }),
         toast: Some(crate::telemetry::Toast {
             text: "Recording stopped — name it and save.".to_string(),

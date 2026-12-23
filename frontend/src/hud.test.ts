@@ -31,6 +31,7 @@ function pendingSummary(overrides: Partial<PendingSummary> = {}): PendingSummary
     cam_waypoint_count: 0,
     last_cam_waypoint_leg_ms: null,
     cam_waypoints: [],
+    waypoints: [],
     ...overrides,
   };
 }

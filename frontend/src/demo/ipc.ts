@@ -75,15 +75,19 @@ const MAX_LEG_MS = 30_000;
  * actual position from, but the waypoint editor's path diagram and per-leg
  * fields need *something* to render. Walks outward in a loose spiral so
  * consecutive stops land at different, non-overlapping points (a straight
- * line or a tight cluster would make a poor demo of the path diagram).
+ * line or a tight cluster would make a poor demo of the path diagram), with
+ * `yaw` pointed back toward the spiral's center — a plausible "looking at
+ * the subject" camera angle, and one that visibly rotates stop to stop so
+ * the diagram's direction ticks aren't all identical.
  */
-function demoCamWaypointPosition(index: number): { x: number; y: number; z: number } {
+function demoCamWaypointPosition(index: number): { x: number; y: number; z: number; yaw: number } {
   const angle = index * 0.9;
   const radius = 20 + index * 12;
   return {
     x: 1200 + radius * Math.cos(angle),
     y: -2300 + radius * Math.sin(angle),
     z: 12,
+    yaw: ((angle * 180) / Math.PI + 180) % 360,
   };
 }
 
@@ -466,6 +470,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         cam_waypoint_count: 0,
         last_cam_waypoint_leg_ms: null,
         cam_waypoints: [],
+        waypoints: [],
       };
       // `apply_selected_template` stamps the selected template's name onto
       // the pending card's name field (and its category/requires).
@@ -492,6 +497,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           starting_checkpoint: '',
           scene_state: null,
           waypoint_count: 0,
+          waypoints: [],
           cam_waypoint_count: 0,
           last_cam_waypoint_leg_ms: null,
           cam_waypoints: [],
@@ -691,6 +697,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         cam_waypoint_count: 0,
         last_cam_waypoint_leg_ms: null,
         cam_waypoints: [],
+        waypoints: [],
       };
       notify(`Route generated — ${waypoints.length} waypoints. Name and save it here.`, 'Info');
       return buildState();
@@ -715,6 +722,10 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           x: 1200 + 20 * Math.cos(angle),
           y: -2300 + 20 * Math.sin(angle),
           z: 12 + 8,
+          // Looking inward, toward the orbit's own center — see
+          // `waypoint-path-diagram.tsx`'s tick-direction doc comment for
+          // this app's heading/yaw convention.
+          yaw: ((angle * 180) / Math.PI + 180) % 360,
           leg_ms: null,
           label: null,
         };
@@ -727,6 +738,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         starting_checkpoint: '',
         scene_state: null,
         waypoint_count: 0,
+        waypoints: [],
         cam_waypoint_count: pointCount,
         last_cam_waypoint_leg_ms: pointCount > 1 ? DEFAULT_CAM_WAYPOINT_LEG_MS : null,
         cam_waypoints: orbitWaypoints,
@@ -799,6 +811,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         // The demo's pending recording carries whatever waypoint count the
         // fake sampler produced (0 unless a scout route was recorded).
         waypoint_count: demo.pending.waypoint_count,
+        waypoints: demo.pending.waypoints,
         // Carries through whatever camera waypoints were added while this
         // pending scene was a freecam flythrough (0 for an ordinary one).
         cam_waypoint_count: demo.pending.cam_waypoint_count,
@@ -1680,6 +1693,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           layer: RUNNER_INFO.auto,
           reference: false,
           waypoint_count: 0,
+          waypoints: [],
           cam_waypoint_count: 0,
           vehicle_needs_kerosene: false,
         });

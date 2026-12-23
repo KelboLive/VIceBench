@@ -31,8 +31,8 @@ use crate::{
     scene_templates::SCENE_TEMPLATES,
     settings_ini::{self, SettingView, Values, When},
     telemetry::{
-        AutoApply, CamWaypointRow, OnboardingState, PendingSummary, RecordingStatus, RunStatus,
-        SuiteStatus, Toast,
+        AutoApply, CamWaypointRow, OnboardingState, PendingSummary, RecordingStatus,
+        RouteWaypointRow, RunStatus, SuiteStatus, Toast,
     },
 };
 
@@ -247,6 +247,11 @@ pub struct SceneRow {
     /// the frontend only badges the route, and the full positions stay on the
     /// backend for the closed-loop drive (Phase 3b).
     pub waypoint_count: usize,
+    /// Every one of this scene's route waypoints, in path order — the full
+    /// positions [`Self::waypoint_count`] alone can't carry. Powers the
+    /// route path diagram shown alongside the "Drivable route" pill; empty
+    /// for every scene that isn't scouted, same as `waypoint_count` being 0.
+    pub waypoints: Vec<RouteWaypointRow>,
     /// How many camera waypoints this scene carries (see
     /// [`crate::input_macro::CamWaypoint`]). `0` for every scene that isn't a
     /// freecam flythrough. The Scenes tab shows a "Fly" button in place of
@@ -567,6 +572,7 @@ fn snapshot(app: &App) -> AppState {
             layer: m.layer(),
             reference: m.reference,
             waypoint_count: m.waypoints.len(),
+            waypoints: m.waypoints.iter().map(route_waypoint_row).collect(),
             cam_waypoint_count: m.cam_waypoints.len(),
             vehicle_needs_kerosene: m
                 .scene_state
@@ -838,6 +844,7 @@ pub(crate) fn pending_summary(m: &Macro) -> PendingSummary {
         cam_waypoint_count: m.cam_waypoints.len(),
         last_cam_waypoint_leg_ms: scenes::last_leg_ms(&m.cam_waypoints),
         cam_waypoints: m.cam_waypoints.iter().map(cam_waypoint_row).collect(),
+        waypoints: m.waypoints.iter().map(route_waypoint_row).collect(),
     }
 }
 
@@ -847,8 +854,19 @@ fn cam_waypoint_row(w: &crate::input_macro::CamWaypoint) -> CamWaypointRow {
         x: w.x,
         y: w.y,
         z: w.z,
+        yaw: w.yaw,
         leg_ms: w.leg_ms_override,
         label: w.label.clone(),
+    }
+}
+
+/// One route waypoint, projected for the wire (see [`RouteWaypointRow`]).
+fn route_waypoint_row(w: &crate::input_macro::Waypoint) -> RouteWaypointRow {
+    RouteWaypointRow {
+        x: w.x,
+        y: w.y,
+        z: w.z,
+        heading_deg: w.heading.to_degrees(),
     }
 }
 
