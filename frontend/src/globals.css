@@ -977,6 +977,48 @@ input:focus {
 .btn.icon-btn { display: inline-flex; align-items: center; gap: 6px; }
 .btn.ghost:hover { background: rgba(255, 255, 255, 0.06); }
 
+/* Camera-waypoint stop row: the only draggable element is the grip, so the
+   label/fields/buttons next to it behave like ordinary interactive elements
+   with no drag interference (see pending-card.tsx). */
+.waypoint-row-grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 22px;
+  padding: 0;
+  margin: 0 -2px 0 -4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+}
+.waypoint-row-grip:active { cursor: grabbing; }
+.waypoint-row-grip:hover { color: var(--text); }
+
+/* Thin separators grouping a row's identity / move / destructive clusters —
+   same hairline as `--glass-border` elsewhere, just vertical. */
+.row-divider {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin: 2px 2px;
+  background: var(--glass-border);
+}
+
+/* "Starting state" capture row: the four per-field captures read as one
+   cluster between the Capture All shortcut and the destructive Clear. */
+.capture-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--glass-border);
+}
+
 .spacer { flex: 1; }
 
 /* ---------- stat tiles ---------- */
