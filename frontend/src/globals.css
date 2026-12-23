@@ -937,6 +937,10 @@ input:focus {
 .btn.danger { background: var(--bad); color: #fff; border-color: transparent; }
 .btn.small { padding: 5px 12px; font-size: 12px; }
 .btn.ghost { background: transparent; }
+/* Icon + label combo (e.g. the catalog picker's "Browse…" trigger) — `.btn`
+   alone has no flex layout, so an inline svg before the label would stack
+   with no gap. */
+.btn.icon-btn { display: inline-flex; align-items: center; gap: 6px; }
 .btn.ghost:hover { background: rgba(255, 255, 255, 0.06); }
 
 .spacer { flex: 1; }
@@ -1636,6 +1640,65 @@ kbd {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+}
+
+/* ---------- catalog picker (vehicle/weapon browse modal) ---------- */
+.catalog-picker {
+  width: 640px;
+  max-width: 100%;
+}
+
+.catalog-picker-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.catalog-picker-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 72px;
+  overflow-y: auto;
+}
+
+.catalog-picker-category {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--glass-border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.catalog-picker-category:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.25); }
+.catalog-picker-category.selected {
+  color: var(--accent);
+  border-color: rgba(79, 232, 211, 0.45);
+  background: rgba(79, 232, 211, 0.1);
+}
+
+.catalog-picker-rows {
+  max-height: 420px;
+  overflow-y: auto;
+  position: relative;
+}
+
+.catalog-picker-row {
+  margin-bottom: 0;
+  cursor: default;
+}
+
+.catalog-picker-row-muted {
+  opacity: 0.55;
+}
+.catalog-picker-row-muted:hover { background: rgba(255, 255, 255, 0.03); border-color: var(--glass-border); }
+
+.catalog-picker-capture-note {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--warn);
 }
 
 .cap-strip {

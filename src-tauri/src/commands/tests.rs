@@ -3808,3 +3808,236 @@ fn adjust_last_cam_waypoint_leg_with_no_pending_scene_warns() {
         .expect("nudging with nothing being authored should say so");
     assert!(msg.text.contains("No freecam flythrough is being authored"));
 }
+
+// ── Vehicle/weapon catalog listing (picker data) ─────────────────────────
+
+#[test]
+fn list_vehicle_catalog_returns_every_row() {
+    let rows = list_vehicle_catalog().unwrap();
+    assert_eq!(rows.len(), crate::vehicle_catalog::all().len());
+}
+
+#[test]
+fn list_vehicle_catalog_flags_resolvable_rows_correctly() {
+    let rows = list_vehicle_catalog().unwrap();
+    let resolvable = rows.iter().filter(|r| r.resolvable).count();
+    // Mirrors vehicle_catalog's own "25 keyed rows" assertion — the picker's
+    // resolvable flag must track model_key.is_some() exactly.
+    assert_eq!(resolvable, 25);
+
+    let tempesta = rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case("tempesta"))
+        .expect("tempesta is one of the 25 keyed rows");
+    assert!(tempesta.resolvable);
+
+    let emerus = rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case("emerus"))
+        .expect("emerus is a known-but-unkeyed row");
+    assert!(!emerus.resolvable);
+}
+
+#[test]
+fn list_vehicle_catalog_display_falls_back_to_name() {
+    let rows = list_vehicle_catalog().unwrap();
+    // Every display label is non-empty, whether it came from `title=` or the
+    // bare `name` fallback.
+    assert!(rows.iter().all(|r| !r.display.is_empty()));
+}
+
+#[test]
+fn list_weapon_catalog_returns_every_row() {
+    let rows = list_weapon_catalog().unwrap();
+    assert_eq!(rows.len(), crate::weapon_catalog::all().len());
+}
+
+#[test]
+fn list_weapon_catalog_flags_weapons_resolvable_and_variants_not() {
+    let rows = list_weapon_catalog().unwrap();
+    let resolvable = rows.iter().filter(|r| r.resolvable).count();
+    // Mirrors weapon_catalog's own "130 weapons / 130 variants" split.
+    assert_eq!(resolvable, 130);
+
+    let duke = rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case("Duke 1922"))
+        .expect("Duke 1922 is a plain weapon");
+    assert!(duke.resolvable);
+
+    let variant = rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case("The Silver 1922"))
+        .expect("The Silver 1922 is a unique variant");
+    assert!(!variant.resolvable);
+}
+
+// ── Give/spawn-by-name (the picker's "do it now" action) ─────────────────
+
+#[test]
+fn give_weapon_by_name_warns_with_no_plugin_dir_configured() {
+    let app = hermetic_app();
+    let state = give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
+    let msg = state.message.expect("should warn about the missing dir");
+    assert!(msg.text.contains("no ViceBenchNatives plugin folder configured"));
+}
+
+#[test]
+fn give_weapon_by_name_rejects_an_unresolvable_name_without_touching_the_plugin() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+
+    let state = give_weapon_by_name_inner(&app, "not-a-weapon".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(msg.text.contains("Can't give"));
+    assert!(
+        !dir.path().join("vicebench-command.json").exists(),
+        "a resolve failure must never write a plugin command file"
+    );
+}
+
+#[test]
+fn give_weapon_by_name_rejects_a_unique_variant_without_touching_the_plugin() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+
+    // "The Silver 1922" is a unique variant (see weapon_catalog's module
+    // docs) — resolve() errors for it, naming the base weapon instead.
+    let state = give_weapon_by_name_inner(&app, "The Silver 1922".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(msg.text.contains("Duke 1922"), "unexpected message: {}", msg.text);
+    assert!(!dir.path().join("vicebench-command.json").exists());
+}
+
+#[test]
+fn give_weapon_by_name_resolves_then_gives_on_the_happy_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.vicehook_plugin_dir = Some(dir.path().to_path_buf());
+
+    let plugin = crate::vicehook_plugin::fake_plugin(dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+    let state = give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
+    let recorded = plugin.join().unwrap();
+
+    let msg = state.message.expect("should confirm the give");
+    assert!(msg.text.contains("Gave"), "unexpected message: {}", msg.text);
+    let command: serde_json::Value = serde_json::from_str(&recorded[0]).unwrap();
+    assert_eq!(command["action"], "give_weapon");
+    assert_eq!(command["weapon_hash"], 0x6370_1876u32);
+}
+
+#[test]
+fn spawn_vehicle_by_name_warns_with_no_plugin_dirs_configured() {
+    let app = hermetic_app();
+    let state = spawn_vehicle_by_name_inner(&app, "tempesta".to_string()).unwrap();
+    let msg = state.message.expect("should warn about the missing dirs");
+    assert!(msg.text.contains("Can't spawn a vehicle"));
+}
+
+#[test]
+fn spawn_vehicle_by_name_rejects_an_unresolvable_name_without_touching_either_plugin() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    let state = spawn_vehicle_by_name_inner(&app, "not-a-vehicle".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(msg.text.contains("Can't spawn"));
+    assert!(!vicehook_dir.path().join("vicebench-command.json").exists());
+    assert!(!kerosene_dir.path().join("vicebench-command.json").exists());
+}
+
+#[test]
+fn spawn_vehicle_by_name_rejects_a_known_but_unkeyed_name_without_touching_either_plugin() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    // "emerus" is in the catalog but has no verified model key — never
+    // resolvable by name (see vehicle_catalog's own test of the same name).
+    let state = spawn_vehicle_by_name_inner(&app, "emerus".to_string()).unwrap();
+    let msg = state.message.expect("should report the resolve failure");
+    assert!(msg.text.contains("Can't spawn"));
+    assert!(!vicehook_dir.path().join("vicebench-command.json").exists());
+    assert!(!kerosene_dir.path().join("vicebench-command.json").exists());
+}
+
+#[test]
+fn spawn_vehicle_by_name_reads_position_then_spawns_on_the_happy_path() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    let position_plugin = crate::vicehook_plugin::fake_plugin(
+        vicehook_dir.path().to_path_buf(),
+        1,
+        r#"{"ok":true,"x":11.0,"y":22.0,"z":33.0,"heading":1.5}"#,
+    );
+    let spawn_plugin =
+        crate::vicehook_plugin::fake_plugin(kerosene_dir.path().to_path_buf(), 1, r#"{"ok":true}"#);
+
+    let state = spawn_vehicle_by_name_inner(&app, "tempesta".to_string()).unwrap();
+
+    let position_recorded = position_plugin.join().unwrap();
+    let spawn_recorded = spawn_plugin.join().unwrap();
+
+    let msg = state.message.expect("should confirm the spawn");
+    assert!(msg.text.contains("Spawned"), "unexpected message: {}", msg.text);
+
+    let position_cmd: serde_json::Value = serde_json::from_str(&position_recorded[0]).unwrap();
+    assert_eq!(position_cmd["action"], "get_position");
+
+    let spawn_cmd: serde_json::Value = serde_json::from_str(&spawn_recorded[0]).unwrap();
+    assert_eq!(spawn_cmd["x"], 11.0);
+    assert_eq!(spawn_cmd["y"], 22.0);
+    assert_eq!(spawn_cmd["z"], 33.0);
+    assert_eq!(spawn_cmd["heading"], 1.5);
+}
+
+#[test]
+fn spawn_vehicle_by_name_reports_a_position_read_failure_without_spawning() {
+    let vicehook_dir = tempfile::tempdir().unwrap();
+    let kerosene_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.vicehook_plugin_dir = Some(vicehook_dir.path().to_path_buf());
+        guard.config.kerosene_addon_dir = Some(kerosene_dir.path().to_path_buf());
+    }
+
+    // The position plugin answers but reports failure — the spawn must never
+    // be attempted (no model key goes anywhere near the kerosene dir).
+    let position_plugin = crate::vicehook_plugin::fake_plugin(
+        vicehook_dir.path().to_path_buf(),
+        1,
+        r#"{"ok":false,"message":"no player"}"#,
+    );
+
+    let state = spawn_vehicle_by_name_inner(&app, "tempesta".to_string()).unwrap();
+    position_plugin.join().unwrap();
+
+    let msg = state.message.expect("should report the position failure");
+    assert!(
+        msg.text.contains("position"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(!kerosene_dir.path().join("vicebench-command.json").exists());
+}

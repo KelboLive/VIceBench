@@ -31,6 +31,8 @@ import {
   SETTINGS_REGISTRY,
   SETTINGS_STATE,
   TEMPLATES,
+  VEHICLE_CATALOG,
+  WEAPON_CATALOG,
   demoContentHash,
   demoCreatorSettings,
   demoRegistryCheck,
@@ -1445,6 +1447,28 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // Demo: every name "resolves" to a fixed hash (Duke 1922's real hash,
       // 0x63701876 = 1668290678).
       return '1668290678';
+    case 'list_vehicle_catalog':
+      // The full verified catalog, converted from the same source file the
+      // backend embeds (see `demo/data.ts`'s doc comment) — the picker sees
+      // the real 361-row scale and the real 25-resolvable split in demo mode.
+      return VEHICLE_CATALOG;
+    case 'list_weapon_catalog':
+      return WEAPON_CATALOG;
+    case 'give_weapon_by_name': {
+      // Demo: like `resolve_weapon_name`, every name "succeeds" — there's no
+      // real plugin to fail against. Doesn't touch `demo.pending` at all
+      // (mirrors the real command: a pure in-game side effect, never a scene
+      // mutation — "Use for this scene" is the separate path that stamps a
+      // name onto scene_state).
+      const name = typeof args.name === 'string' ? args.name : '';
+      notify(`Gave "${name}".`, 'Info');
+      return buildState();
+    }
+    case 'spawn_vehicle_by_name': {
+      const name = typeof args.name === 'string' ? args.name : '';
+      notify(`Spawned "${name}".`, 'Info');
+      return buildState();
+    }
     case 'import_scene_dialog':
       // Demo: simulate importing a scene by adding a new one to the list.
       // The real backend would pick a file and copy it into scenes/.

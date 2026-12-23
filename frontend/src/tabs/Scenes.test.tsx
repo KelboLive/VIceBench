@@ -22,6 +22,10 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     renameScene: vi.fn(),
     resolveVehicleName: vi.fn(),
     resolveWeaponName: vi.fn(),
+    listVehicleCatalog: vi.fn(),
+    listWeaponCatalog: vi.fn(),
+    giveWeaponByName: vi.fn(),
+    spawnVehicleByName: vi.fn(),
     updateSceneState: vi.fn(),
     driveScene: vi.fn(),
     addCamWaypoint: vi.fn(),
@@ -128,6 +132,10 @@ beforeEach(() => {
   apiMock.renameScene.mockReset();
   apiMock.resolveVehicleName.mockReset();
   apiMock.resolveWeaponName.mockReset();
+  apiMock.listVehicleCatalog.mockReset();
+  apiMock.listWeaponCatalog.mockReset();
+  apiMock.giveWeaponByName.mockReset();
+  apiMock.spawnVehicleByName.mockReset();
   apiMock.updateSceneState.mockReset();
   apiMock.driveScene.mockReset();
   apiMock.addCamWaypoint.mockReset();
@@ -143,6 +151,16 @@ beforeEach(() => {
   apiMock.renameScene.mockResolvedValue(makeAppState());
   apiMock.resolveVehicleName.mockResolvedValue('10887769197653048297');
   apiMock.resolveWeaponName.mockResolvedValue('1668290678');
+  apiMock.listVehicleCatalog.mockResolvedValue([
+    { name: 'tempesta', display: 'Tempesta', category: 'Super', resolvable: true },
+    { name: 'emerus', display: 'Emerus', category: 'Super', resolvable: false },
+  ]);
+  apiMock.listWeaponCatalog.mockResolvedValue([
+    { name: 'Duke 1922', category: 'Pistols', maker: 'Duke', class: 'Heavy Pistol', caliber: '.45 Cal', resolvable: true },
+    { name: 'The Silver 1922', category: 'Unique variants', maker: null, class: null, caliber: null, resolvable: false },
+  ]);
+  apiMock.giveWeaponByName.mockResolvedValue(makeAppState());
+  apiMock.spawnVehicleByName.mockResolvedValue(makeAppState());
   apiMock.updateSceneState.mockResolvedValue(makeAppState());
   apiMock.driveScene.mockResolvedValue(makeAppState());
   apiMock.addCamWaypoint.mockResolvedValue(makeAppState());
@@ -577,6 +595,102 @@ describe('Scenes name pickers', () => {
     expect(apiMock.updateSceneState).not.toHaveBeenCalled();
   });
 });
+
+describe('Scenes catalog picker wiring', () => {
+  const sceneState = {
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    weather: '',
+    weather_frozen: false,
+    clear_wanted_level: false,
+    vehicle_model_key: null,
+    vehicle_name: null,
+    weapon_hash: null,
+    weapon_name: null,
+    invincible: false,
+  };
+  const pending = {
+    duration_s: 12.5,
+    event_count: 5,
+    category: 'Driving',
+    requires_mods: [],
+    starting_checkpoint: '',
+    scene_state: sceneState,
+    waypoint_count: 0,
+    cam_waypoint_count: 0,
+    last_cam_waypoint_leg_ms: null,
+  };
+  const bothPluginDirsConfigured = {
+    ...makeAppState().config,
+    vicehook_plugin_dir: 'C:/plugins/natives',
+    kerosene_addon_dir: 'C:/addons/control',
+  };
+
+  it('fetches the vehicle catalog on first "Browse…" and shows it in a picker', async () => {
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    await flush();
+    expect(apiMock.listVehicleCatalog).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Choose a vehicle')).toBeInTheDocument();
+    expect(screen.getByText('Tempesta')).toBeInTheDocument();
+    expect(screen.getByText('Emerus')).toBeInTheDocument();
+  });
+
+  it('"Use for this scene" in the vehicle picker resolves and stamps the name, then closes', async () => {
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    await flush();
+    fireEvent.click(screen.getByText('Use for this scene'));
+    await flush();
+    expect(apiMock.resolveVehicleName).toHaveBeenCalledWith('tempesta');
+    expect(apiMock.updateSceneState.mock.calls[0][0]).toMatchObject({ vehicle_name: 'tempesta' });
+    expect(screen.queryByText('Choose a vehicle')).not.toBeInTheDocument();
+  });
+
+  it('"Spawn now" calls spawn_vehicle_by_name and does not stamp the scene or close the picker', async () => {
+    await renderScenes({ pending, recording_name: 'Draft Scene', config: bothPluginDirsConfigured });
+    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    await flush();
+    fireEvent.click(screen.getByText('Spawn now'));
+    await flush();
+    expect(apiMock.spawnVehicleByName).toHaveBeenCalledWith('tempesta');
+    expect(apiMock.resolveVehicleName).not.toHaveBeenCalled();
+    expect(apiMock.updateSceneState).not.toHaveBeenCalled();
+    expect(screen.getByText('Choose a vehicle')).toBeInTheDocument();
+  });
+
+  it('disables "Spawn now" until both plugin dirs are configured', async () => {
+    // Default config: both dirs null.
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    await flush();
+    expect(screen.getByText('Spawn now')).toBeDisabled();
+  });
+
+  it('a capture-only vehicle row (no verified model key) offers no actions', async () => {
+    await renderScenes({ pending, recording_name: 'Draft Scene' });
+    fireEvent.click(screen.getByTitle(/Browse the verified vehicle catalog/));
+    await flush();
+    const emerusRow = screen.getByText('Emerus').closest('[role="option"]') as HTMLElement;
+    expect(emerusRow.querySelector('button')).toBeNull();
+  });
+
+  it('fetches the weapon catalog on first "Browse…" and "Give now" calls give_weapon_by_name', async () => {
+    await renderScenes({ pending, recording_name: 'Draft Scene', config: bothPluginDirsConfigured });
+    fireEvent.click(screen.getByTitle(/Browse the verified weapon catalog/));
+    await flush();
+    expect(apiMock.listWeaponCatalog).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Duke 1922')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Give now'));
+    await flush();
+    expect(apiMock.giveWeaponByName).toHaveBeenCalledWith('Duke 1922');
+    expect(apiMock.updateSceneState).not.toHaveBeenCalled();
+  });
+});
+
 describe('Scenes inline rename race', () => {
   /** Two distinct scenes, identified by their unique `name`. */
   const sceneA = makeScene({ name: 'Alpha Lap', content_hash: 'hash-a' });

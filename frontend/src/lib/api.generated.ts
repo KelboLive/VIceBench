@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 95 #[tauri::command]s in
+ * Scraped from the 99 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -660,6 +660,13 @@ export interface Toast {
   kind: MessageKind;
 }
 
+export interface VehicleCatalogEntry {
+  name: string;
+  display: string;
+  category: string;
+  resolvable: boolean;
+}
+
 export type VerdictCall = 'Control' | 'LikelyReal' | 'WithinNoise' | 'InsufficientData';
 
 export interface Watch {
@@ -678,6 +685,15 @@ export interface Waypoint {
   y: number;
   z: number;
   heading: number;
+}
+
+export interface WeaponCatalogEntry {
+  name: string;
+  category: string;
+  maker: string | null;
+  class: string | null;
+  caliber: string | null;
+  resolvable: boolean;
 }
 
 export interface WhenRow {
@@ -756,6 +772,10 @@ export const api = {
   updateSceneState: (state: SceneState) => invoke<AppState>('update_scene_state', { state }),
   resolveVehicleName: (name: string) => invoke<string>('resolve_vehicle_name', { name }),
   resolveWeaponName: (name: string) => invoke<string>('resolve_weapon_name', { name }),
+  listVehicleCatalog: () => invoke<VehicleCatalogEntry[]>('list_vehicle_catalog'),
+  listWeaponCatalog: () => invoke<WeaponCatalogEntry[]>('list_weapon_catalog'),
+  giveWeaponByName: (name: string) => invoke<AppState>('give_weapon_by_name', { name }),
+  spawnVehicleByName: (name: string) => invoke<AppState>('spawn_vehicle_by_name', { name }),
   importSceneDialog: () => invoke<AppState>('import_scene_dialog'),
   exportSceneDialog: (sceneName: string) => invoke<AppState>('export_scene_dialog', { sceneName }),
   setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),
