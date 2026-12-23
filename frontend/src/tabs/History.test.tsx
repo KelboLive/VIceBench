@@ -12,6 +12,7 @@ import type { AppState, DriftVerdict, RunRecord, Watch } from '../lib/api';
 import { Toasts } from '../components/Toasts';
 import { StoreProvider } from '../state';
 import { makeAppState } from '../test-fixtures';
+import { tipTextOf } from '../test-dom-utils';
 import { History } from './History';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
@@ -143,22 +144,6 @@ function driftVerdict(overrides: Partial<DriftVerdict> = {}): DriftVerdict {
       'avg-FPS dropped 13.3% vs the baseline — beyond the run-to-run noise band, likely a real regression.',
     ...overrides,
   };
-}
-
-/** Hovers an element and reads its Tooltip bubble's text, past the
- *  component's flicker-guard show delay — same pattern as
- *  `stat-tiles.test.tsx`'s `tipTextOf`. */
-function tipTextOf(el: Element): string {
-  vi.useFakeTimers();
-  try {
-    fireEvent.mouseEnter(el);
-    act(() => {
-      vi.advanceTimersByTime(350);
-    });
-    return document.querySelector('[role="tooltip"]')?.textContent ?? '';
-  } finally {
-    vi.useRealTimers();
-  }
 }
 
 /** Flush pending promise chains (bootstrap, command returns) under act. */
