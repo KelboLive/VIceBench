@@ -345,7 +345,9 @@ run folder is meant to be portable:
 - **Share report** on a run's detail view (and **Share** on an A/B session's
   verdict card) opens a shareable report laid out like the app itself —
   **Save as image** writes a PNG, **Save as HTML** writes a standalone HTML
-  file — ready to paste into Discord or a forum post without a screenshot.
+  file whose frame-time chart stays interactive (a Flow/Bars/Dots view toggle
+  and a hover tooltip, driven by a small vanilla-JS snippet — no React runtime
+  needed) — ready to paste into Discord or a forum post without a screenshot.
   Every report card carries a collapsible **"Settings used"** section: the
   effective settings the run actually measured under (the full resolved
   picture — every registry value — or the editor's non-default overrides when
@@ -746,15 +748,16 @@ unattended.
 ## Run queue: an ordered sweep across scenes
 
 The reference suite above always runs the same three scenes; the **run
-queue** (Dashboard, behind a collapsed disclosure next to the everyday
-Start/Stop row) runs whichever scenes and repetition counts you pick, in
-whatever order you set — an overnight sweep across a driver update, say.
-Add scenes from a dropdown, reorder them, set a repetition count per scene
-(up to 50), then **Start queue**: each (scene, repetitions) pair runs back
-to back unattended, auto-advancing after every save, until the queue empties
-or you cancel. The suite-status strip shows which scene is up and how many
-are left, the same way the reference suite and A/B's Run N× do; cancelling
-discards the run in progress rather than saving it.
+queue** (the Dashboard's "Automation" panel, Repeat mode) runs whichever
+scenes and repetition counts you pick, in whatever order you set — an
+overnight sweep across a driver update, say. The panel's scene picker is
+shared by all three automation modes, so a scene is picked once and carries
+across them; add scenes to the queue, reorder them, set a repetition count
+per scene (up to 50), then **Start Queue**: each (scene, repetitions) pair
+runs back to back unattended, auto-advancing after every save, until the
+queue empties or you cancel. The suite-status strip shows which scene is up
+and how many are left, the same way the reference suite and A/B's Run N× do;
+cancelling discards the run in progress rather than saving it.
 
 ## Scout mode, route drive, and the run matrix
 
@@ -838,29 +841,41 @@ not verified in-game; only signature-correctness against the pinned SDK and a CI
 compile are.*
 
 **Run matrix** — **Run Matrix** on the Dashboard (with a scene selected) queues
-that scene across a set of weather presets × repetitions as one tracked suite.
-Each pass sets its weather before the gate resolves, and the suite machinery
-runs every pass unattended — each pass lands in History, and the completion
-line reads "Run matrix complete". Matrix passes need the companion plugin folder configured
-and a scene with a captured starting state (the apply teleports first); a pass
-whose scene was deleted mid-suite is skipped with a warning rather than
-failing the suite. The matrix varies weather and repetitions only — the plugin
-has no time-of-day or traffic-density commands, so those axes aren't offered.
+that scene across a set of weather conditions × repetitions as one tracked
+suite. Each pass sets its weather before the gate resolves, and the suite
+machinery runs every pass unattended — each pass lands in History, and the
+completion line reads "Run matrix complete". Matrix passes need the companion
+plugin folder configured and a scene with a captured starting state (the apply
+teleports first); a pass whose scene was deleted mid-suite is skipped with a
+warning rather than failing the suite. The matrix varies weather and
+repetitions only — the plugin has no time-of-day or traffic-density commands,
+so those axes aren't offered.
+
+**Weather × setting matrix** — the "Automation" panel's Weather × setting
+mode (with a scene and a live setting selected) crosses that setting's values
+with a set of weather conditions and runs each combination a set number of
+times, as one tracked suite. Each pass sets its weather before the gate
+resolves, and the suite machinery runs every pass unattended — each pass lands
+in History, and the completion line reads "Run matrix complete". Matrix passes
+need the companion plugin folder configured and a scene with a captured
+starting state (the apply teleports first); a pass whose scene was deleted
+mid-suite is skipped with a warning rather than failing the suite. The matrix
+varies the setting's values, weather and repetitions — the plugin has no
+time-of-day or traffic-density commands, so those axes aren't offered.
 
 ## Settings sweep: what does one setting actually cost?
 
 The run matrix varies weather and repetitions; a **settings sweep** varies a
-single `settings.ini` value across a range. On the Dashboard, behind a
-disclosure next to the run queue, the **sweep builder** lets you pick one
-scene and one setting that applies live (only `Now`/`Reset` settings are
-offered — a `Start`-only setting that needs a restart is never a sweep
-candidate), choose a set of that setting's values, and **Start sweep**.
-VIceBench applies each value before it starts — the same way the Settings UI
-does for an immediate change — and runs the scene under each one back-to-back
-as a tracked suite. The checked runs land in History and roll up into a
-shareable **sweep report** sorted by the setting's value (numeric when every
-value is numeric), so you get a clean "what does this setting cost" curve
-without hand-editing `settings.ini` between runs.
+single `settings.ini` value across a range. The "Automation" panel's
+**Setting sweep** mode runs the picked scene once per value of a live setting:
+pick a setting (only `Now`/`Reset` settings are offered — a `Start`-only
+setting that needs a restart is never a sweep candidate), choose a set of its
+values, and **Start Sweep**. VIceBench applies each value before it starts —
+the same way the Settings UI does for an immediate change — and runs the scene
+under each one back-to-back as a tracked suite. The checked runs land in
+History and roll up into a shareable **sweep report** sorted by the setting's
+value (numeric when every value is numeric), so you get a clean "what does
+this setting cost" curve without hand-editing `settings.ini` between runs.
 
 ## CPU/GPU-bound bottleneck verdict
 

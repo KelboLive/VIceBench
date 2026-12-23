@@ -5,6 +5,96 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [0.15.0] - 2026-12-23
+
+The automation-and-tiers release. The Dashboard's three separate run-builders fold into one
+"Automation" panel — a shared scene picker with Repeat / Setting sweep / Weather × setting
+modes and a live run-count preview — and the Dashboard, History, and App settings tabs are
+tiered so the thing a glance should land on stays on screen. Scenes gain a searchable
+vehicle/weapon catalog picker with give/spawn-now, a CPU- or GPU-bound verdict, and a VRAM
+budget gauge; shared reports carry the settings a run measured under and an interactive
+frame-time chart in the exported HTML.
+
+### Added
+
+- **Automation panel** — the Dashboard's run queue, settings sweep, and weather × setting
+  matrix builders consolidate into one collapsed "Automation" panel: one shared scene picker,
+  a mode switch (Repeat / Setting sweep / Weather × setting), a live run-count preview, and
+  one Start button. The oversized-run confirm dialog now applies to all three modes.
+- **Settings sweep** — pick one scene and one live setting, choose a set of its values, and
+  VIceBench runs the scene under each value automatically, applying each before the run
+  starts. Results land in History as a shareable sweep report sorted by value.
+- **Weather × setting matrix** — cross one setting's values with a set of weather conditions
+  (and a run count per combination) as one tracked suite; each pass sets its weather and the
+  suite runs every pass unattended. Results read as a weather × value grid, each cell tinted
+  by its share of the grid's max.
+- **CPU- or GPU-bound verdict** — each run is classified GPU-bound / CPU-bound / Balanced
+  from CPU and GPU utilization over ~1s windows (majority vote, so one noisy tick can't flip
+  it). A live badge sits next to the GPU tile; every run's summary shows the three
+  percentages. "—" whenever there's no real GPU telemetry, never a guess from CPU alone.
+- **Vehicle/weapon catalog picker** — the Scenes tab's Vehicle/Weapon name fields open a
+  searchable, category-filterable browse list over the verified catalog instead of typing a
+  name blind. Each resolvable row stamps the item onto the scene, or **Give now**/**Spawn
+  now** fires it in-game straight away; a capture-only row shows muted with an inline note.
+- **VRAM budget gauge** — the VRAM tile shows used / budget (e.g. "6.2 / 8.0 GB") with a
+  warn/bad color cue as usage nears budget (90% / 98%).
+- **Wanted-level scene capture** — a "Capture Wanted Level" button reads the player's actual
+  star rating; a captured level wins at checkpoint-apply time, falling back to the old
+  clear-wanted toggle for old scenes. Capture All bundles it too.
+- **Settings used in shared reports** — every report card carries a collapsible "Settings
+  used" section: the settings the run actually measured under, so a shared result says what
+  it was run with, not just the headline numbers.
+- **Interactive exported-HTML charts** — the shareable report's frame-time chart stays
+  interactive in the exported standalone HTML: a Flow/Bars/Dots view toggle and a hover
+  tooltip, driven by a small vanilla-JS snippet with no React runtime.
+- **Repeatability panel** — History's run-to-run noise measurement engine (median CV per
+  scene, mixed-hardware flag) is exposed as a real panel with a sortable table.
+- **Error-log toasts** — a new warning or error toasts in the moment with a jump-to-the-log
+  action, so nothing waits to be discovered by exporting.
+- **Global `?` hotkey** — opens the keyboard-shortcuts panel from anywhere (guarded so `?`
+  still types normally in a text field); the panel lists its own shortcut.
+- **Kerosene suggestion** — a pending scene whose captured vehicle needs the Kerosene addon
+  offers a one-click "Add Kerosene" in its Requires field instead of failing silently.
+- **Camera path diagram polish** — hover/focus highlight on stop rows, a direction tick per
+  dot, and a subtle z-height cue; the same diagram now renders a scouted scene's route
+  waypoints on the Scenes tab.
+
+### Changed
+
+- **Tiered layouts** — the Dashboard is tiered (hero → strips/stat tiles → graph/hitches →
+  collapsed Automation panel); History's four analyses share one panel below the pinned runs
+  table instead of stacking at full height; App settings groups into Day to day (open) /
+  Set up once / Advanced (collapsed), with a jump from another tab expanding the right tier.
+- **GPU telemetry device reconciliation** — NVML's device is now matched to the
+  DXGI-selected VRAM adapter by PCI identity, so multi-GPU machines no longer risk reading
+  utilization/power from a different card than the one VRAM monitoring reports.
+- **PresentMon mid-run recovery** — a PresentMon process that dies mid-run is supervised and
+  restarted, then falls back to the caption source, instead of silently losing all
+  frame-time data for the rest of the run.
+- **Suite-kind labels** — the status strip's suite kind is computed from an exhaustive match,
+  so a future suite kind is a compile error rather than a silent wrong default (Matrix and
+  Sweep no longer collapse into "Reference suite").
+- **Scenes list virtualization** — the saved-scenes list is virtualized, so a large scene
+  folder stays fast.
+- **Shared Tooltip component** — native `title=` tooltips are replaced by a themed floating
+  card shown on hover or focus, clamped to the viewport, with reduced-motion support.
+- **Modal focus trap consolidated** — the catalog picker's Tab-trap pattern is folded into
+  the shared Modal component.
+- Docs and screenshots refreshed for the tiered Dashboard/History/App-settings UI and the
+  new automation panel; the repo description updated to match.
+
+### Fixed
+
+- Waypoint-row drag handle: a camera-waypoint stop row's whole-row drag is moved onto a
+  dedicated grip handle, so clicking the label, duration field, or buttons no longer
+  accidentally starts a drag.
+- Capture All now includes the wanted level (it previously captured position/weapon/vehicle
+  only).
+- The oversized-run confirm dialog's threshold now applies consistently across all three
+  automation modes.
+- The command surface grew from 95 to 107; the generated API, demo mirrors, and parity tests
+  were regenerated for every new command and field.
+
 ## [0.14.0] - 2026-12-22
 
 The measure-and-share release. The app now watches the GPU itself — utilization, power draw,

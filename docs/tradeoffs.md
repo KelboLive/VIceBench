@@ -92,7 +92,7 @@ work grows with user data — split it with the `extract`/`mutate` shape; that's
 the established pattern, not a restructuring. (2) Commands becoming frequent or
 high-frequency enough that millisecond stalls compound, or the bounded-site
 count growing enough that auditing them becomes a burden — then finer-grained
-locking or an async runtime pays off. At the current scale (~84 commands, all
+locking or an async runtime pays off. At the current scale (~107 commands, all
 user-driven, telemetry split into the `live` slice) restructuring would add race
 surface for no measurable gain, which is why it is not done. On regression
 coverage for a split: behavioral where the unlocked window is too small to poll
@@ -186,17 +186,21 @@ gains a higher-rate position read, a proportional controller with a real
 handling model is the move — the injected-closure + generation seams are
 already in place for it.
 
-## Run matrix varies weather + repetitions only
+## Run matrix varies weather + repetitions (and settings values in the new matrix)
 
 **What it is.** The run matrix (`src-tauri/src/run_matrix.rs`,
 `queue_matrix_suite`) crosses one scene with a set of weather presets and a
 repetition count — not time of day, traffic density, or other conditions.
+The newer weather × setting matrix (`queue_weather_settings_matrix`, the
+"Automation" panel's Weather × setting mode) adds a third axis: one setting's
+values, crossed with weather and repetitions.
 
 **Why it is deliberate.** The companion plugin exposes no time-of-day or
 traffic-density commands, and `SceneState` carries no such fields, so those
 axes can't actually be applied per pass. Offering them would queue passes that
 silently don't vary. Weather is applied per pass through the checkpoint path
-(frozen, off the lock), which the plugin does support.
+(frozen, off the lock), which the plugin does support; the setting axis is
+applied the same way a live settings change is.
 
 **What it costs.** The matrix is narrower than the design doc's aspirational
 "time of day, weather, traffic density" — a build comparison can't yet isolate

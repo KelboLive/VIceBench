@@ -92,10 +92,10 @@ mid-run. Scenes that captured their starting state can skip the manual "in
 position?" gate entirely with the **auto-confirm checkpoints** toggle (App
 settings) — the run begins on its own once the captured state settles.
 
-Want several scenes to run back-to-back unattended? The **run queue**
-(a collapsed section on the Dashboard) lets you pick scenes, a repetition
-count each, and an order, then runs the whole list unattended — handy for
-an overnight sweep. Forgot a hotkey? The **keyboard shortcuts** button at
+Want several scenes to run back-to-back unattended? The **run queue** (the
+Dashboard's "Automation" panel, Repeat mode) lets you pick scenes, a
+repetition count each, and an order, then runs the whole list unattended —
+handy for an overnight sweep. Forgot a hotkey? The **keyboard shortcuts** button at
 the bottom of the nav rail — or the `?` key — lists every global hotkey
 currently bound.
 
@@ -147,10 +147,11 @@ times (see [benchmark.md § Frame-time source](benchmark.md#frame-time-source)):
 one click downloads the pinned v2.6.0 build, verifies it against a SHA-256
 pin, and fills in the exe path for you.
 
-With the plugins in place, the Scenes tab's **weapon picker** resolves any
-weapon name against a verified catalog (all 130 weapons carry their
-in-game hash), so a scene can start armed with exactly the weapon you name —
-no capture-and-hope.
+With the plugins in place, the Scenes tab's **vehicle/weapon catalog picker**
+resolves any vehicle or weapon name against a verified catalog (every entry
+carries its in-game ID), so a scene can start with exactly the item you name —
+or **Give now**/**Spawn now** drops it in-game to confirm it's right before you
+build the rest of the scene — no capture-and-hope.
 
 For the manual steps, building from source, the capture controls while
 recording, and the per-call confidence grades (test each action once

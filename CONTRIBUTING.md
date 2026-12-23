@@ -57,13 +57,14 @@ same change (or edit the file and run
 
 There are `#[cfg(test)]` unit tests in the Rust backend — window_util,
 settings_ini, presentmon, app, input_macro, run_record, ab_test, error_log,
-registry_update, launch, settings_apply, the weapon catalog, regression watch
-and repeatability, the contract check, the startup game scan, the Kerosene
-installer, the layer registry (built-ins and runtime `layers.json` layers),
+registry_update, launch, settings_apply, the weapon and vehicle catalogs,
+regression watch and repeatability, the contract check, the startup game
+scan, the Kerosene installer, the layer registry (built-ins and runtime
+`layers.json` layers),
 the runtime registry loader, the raw settings editor, checkpoint resolution,
 the route compiler and drive, the route pack, the run matrix, the collector
 contract, and the vendored settings registries - and `cargo test` from
-`src-tauri/` runs them (currently 626 unit tests, plus 2 ignored and a 3-test
+`src-tauri/` runs them (currently 816 unit tests, plus 2 ignored and a 3-test
 end-to-end rehearsal). What they can't cover is the
 hardware-in-the-loop side: this is a
 Windows app that talks to real hardware and a real game process, which

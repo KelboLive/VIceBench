@@ -33,13 +33,13 @@ Scenes, History, A/B testing, Game settings, App settings.
 ## Screenshots
 
 ![Dashboard](assets/screenshots/dashboard.png)
-*Dashboard — the top band leads with live avg FPS, 1%/0.1% low, frame time and hitches; below it the scene picker, run controls (including the Run Matrix weather × repetition queue), live stat tiles, and a status bar showing what was detected. A left icon sidebar switches views.*
+*Dashboard — tiered by what a glance should land on: the hero band leads with the scene, duration, live avg FPS, 1%/0.1% low and the one Start button; below it the detection and hardware strips and live stat tiles (FPS, lows, CPU, a VRAM-budget gauge, RAM), then the frame-time graph and hitch timeline, and finally a collapsed "Automation" panel that queues a Repeat, Setting sweep, or Weather × setting suite. A left icon sidebar switches views.*
 
 ![Scenes](assets/screenshots/scenes.png)
 *Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or auto-generate a walkthrough. Each reveals its own steps; recording captures starting state (position, weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive route button that drives it by itself with no trainer.*
 
 ![History](assets/screenshots/history.png)
-*History — every run newest-first with search and scene/date filters, run-to-run repeatability per scene, a regression watch against pinned baselines, and side-by-side Compare.*
+*History — every run newest-first in a table with search and scene/date filters; below it one analysis panel switches between Repeated runs, per-scene Repeatability, a Regression watch against pinned baselines, and side-by-side Compare.*
 
 ![A/B testing](assets/screenshots/ab-testing.png)
 *A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), queue the repetitions with Run N×, and get a noise-band verdict.*
@@ -48,7 +48,7 @@ Scenes, History, A/B testing, Game settings, App settings.
 *Game settings — every option the layer in effect understands, with real descriptions; a layer without a registry gets a raw `settings.ini` editor instead.*
 
 ![App settings](assets/screenshots/app-settings.png)
-*App settings — daily-use cards: hardware, runner, paths, contract check, companion plugins (with one-click Kerosene install), run defaults, and the HUD overlay; frame-timing tuning collapses under Advanced.*
+*App settings — grouped into three tiers: Day to day (run defaults, HUD overlay, your hardware) stays open; Set up once (paths, companion plugins with one-click Kerosene install, runner) and Advanced (frame timing, contract check, error log) start collapsed, and a jump from another tab expands the right tier automatically.*
 
 ![HUD](assets/screenshots/hud.png)
 *The live HUD — a big FPS headline over the frame-time graph, a stat grid with live 1%/0.1% low, and a Freecam status tile while you author a flythrough; always-on-top, so you never alt-tab out of the game mid-run.*
@@ -141,10 +141,13 @@ GPU, driver, settings) varies.
   doesn't already mention it, the card offers a one-click **"Add Kerosene"** suggestion
   so the scene declares its dependency instead of silently failing on a machine without
   the addon.
-- A **weapon catalog + picker** on the Scenes tab: type any weapon's name and it's
-  matched against a verified catalog (Kerosene's own list, every weapon carrying its
-  in-game ID), so the run arms the exact weapon you named — all 130 weapons resolve,
-  no capture fallback needed.
+- A **vehicle/weapon catalog picker** on the Scenes tab: the Vehicle/Weapon name fields
+  open a searchable, category-filterable browse list over the verified catalog (Kerosene's
+  own list, every entry carrying its in-game ID) instead of typing a name blind. Each
+  resolvable row stamps the exact item onto the scene, or **Give now**/**Spawn now** fires
+  it in-game straight away so you can confirm it's right before building the rest of the
+  scene; a row that needs Kerosene's own Capture flow shows muted with an explanation
+  instead of a dead-end click.
 - God mode is a plain checkbox (it can't be read back from the game, so it can only ever
   be set, never captured).
 - Works without either plugin too — stage a scene by hand via your trainer's own menu
@@ -163,14 +166,14 @@ GPU, driver, settings) varies.
   the one with the most memory; the driver version is read from Windows; and
   PresentMon is found on its own. You can also let **App settings → Companion plugins**
   download and install PresentMon for you.
-- **Run queue** — line up a list of scenes and how many times to run each, and
-  VIceBench plays them back-to-back while you're away, saving each result as it goes.
-  Good for testing a new driver overnight.
-- **Settings sweep** — pick one scene and one setting, choose a handful of values for
-  it, and VIceBench runs the scene under each value automatically, applying each one
-  before the run starts. The results land in History as a shareable report sorted by
-  value, so you can see "what does this setting actually cost" without editing
-  `settings.ini` by hand between runs.
+- **Run queue** — the Dashboard's "Automation" panel (Repeat mode) lines up a list of
+  scenes and how many times to run each, and VIceBench plays them back-to-back while
+  you're away, saving each result as it goes. Good for testing a new driver overnight.
+- **Settings sweep** — the "Automation" panel's Setting sweep mode picks one scene and
+  one setting, chooses a handful of values for it, and VIceBench runs the scene under
+  each value automatically, applying each one before the run starts. The results land in
+  History as a shareable report sorted by value, so you can see "what does this setting
+  actually cost" without editing `settings.ini` by hand between runs.
 - **CPU- or GPU-bound verdict** — VIceBench works out whether each run was held back
   by your CPU or your GPU, using a short rolling average so one noisy moment can't
   flip the answer. It shows as a live badge on the Dashboard and in every run's
@@ -226,7 +229,8 @@ GPU, driver, settings) varies.
   itself, ready to paste into Discord or a forum post. Each report card carries a
   collapsible **"Settings used"** section — the settings the run actually measured
   under — so a shared result says exactly what it was run with, not just the headline
-  numbers.
+  numbers. The exported HTML's frame-time chart stays interactive: a Flow/Bars/Dots
+  view toggle and a hover tooltip, with no React runtime needed.
 
 **A/B testing**
 - Pit two builds against each other head-to-head: saved sessions, fair measurement
@@ -280,9 +284,11 @@ GPU, driver, settings) varies.
 
 **Error log**
 - Every warning and error the app hits is written to `vicebench-error-log.txt` next to
-  the exe (panics included, plus command-level errors the UI reports), and the
-  **Error log** card in App settings exports a copy with a version/time header —
-  attach it to a bug report instead of hunting through console output.
+  the exe (panics included, plus command-level errors the UI reports), and a new entry
+  toasts in the moment with a jump-to-the-log action, so nothing waits to be discovered
+  by exporting. The **Error log** card in App settings exports a copy with a
+  version/time header — attach it to a bug report instead of hunting through console
+  output.
 
 **Scene packs**
 - A shared, standard set of reference benchmark scenes for a like-for-like comparison,
@@ -309,9 +315,13 @@ GPU, driver, settings) varies.
 - **Route sources** — **Install Route Pack** copies bundled route files into your scene list
   alongside your own recordings, and a waypoint generator turns a known map waypoint list
   into a route scene. See `route-pack/README.md`.
-- **Run matrix** — **Run Matrix** on the Dashboard queues one scene across weather ×
+- **Run matrix** — **Run Matrix** on the Dashboard queues the selected scene across weather ×
   repetitions as a single tracked suite: each pass sets its weather and the suite runs every
   pass unattended, each pass recorded in History.
+- **Weather × setting matrix** — the Dashboard's "Automation" panel crosses one setting's
+  values with a set of weather conditions (and a run count per combination) as a single
+  tracked suite: each pass sets its weather and the suite runs every pass unattended, each
+  pass recorded in History.
 
 ## Companion plugins (optional)
 
