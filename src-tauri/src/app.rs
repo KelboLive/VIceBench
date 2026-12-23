@@ -375,6 +375,29 @@ pub struct SuiteEntry {
     pub weather: Option<String>,
 }
 
+/// Which kind of back-to-back suite is driving the Dashboard, carried on
+/// [`App::suite_kind`] whenever one is active. Replaces a boolean trio
+/// (`suite_is_matrix` / `suite_is_custom` / a separate `ab_suite_test_id`
+/// used as an implicit A/B marker) whose "true meaning" — reference suite /
+/// A/B suite / matrix / custom queue — was only ever the implicit result of
+/// checking which combination of flags was set. An exhaustive `match` on
+/// this enum (see [`App::advance_suite_if_active`]) makes the compiler
+/// enforce completeness instead, and a future suite kind is a new variant
+/// rather than yet another independent boolean.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SuiteKind {
+    /// "Run full reference suite" — the reference scenes back to back.
+    Reference,
+    /// An A/B session's "Run N×" (see [`App::queue_ab_suite`]), carrying the
+    /// session id so the completion line can compute its verdict.
+    AbTest(String),
+    /// A run matrix (weather × repetitions) queued by
+    /// [`App::queue_matrix_suite`].
+    Matrix,
+    /// A user-built run queue queued by [`App::queue_custom_suite`].
+    Custom,
+}
+
 impl SuiteEntry {
     /// A plain scene entry with no weather override (reference / A/B suites).
     pub fn plain(scene_name: impl Into<String>) -> Self {
@@ -507,23 +530,12 @@ pub struct App {
     /// it (the queue only holds what's LEFT). Set when the suite is queued,
     /// kept while it runs, cleared when it ends or is cancelled.
     pub suite_total: usize,
-    /// The A/B session the active suite belongs to, when it's an A/B suite
-    /// ("Run N×") rather than the reference suite. On completion the verdict
-    /// for this session is computed and notified instead of the
-    /// reference-suite line. Cleared when the suite ends or is cancelled.
-    pub ab_suite_test_id: Option<String>,
-    /// True when the active suite is a run matrix (queued by
-    /// [`App::queue_matrix_suite`]) rather than the reference suite or an A/B
-    /// suite. On completion the notify says "Run matrix complete" instead of
-    /// the reference-suite line. Cleared when the suite ends or is cancelled.
-    pub suite_is_matrix: bool,
-    /// True when the active suite is a user-built run queue (queued by
-    /// [`App::queue_custom_suite`] — the queue-builder UI's ordered
-    /// scene/repetition-count list) rather than the reference suite, an A/B
-    /// suite, or a run matrix. On completion the notify says "Run queue
-    /// complete" instead of the reference-suite line. Cleared when the suite
-    /// ends or is cancelled.
-    pub suite_is_custom: bool,
+    /// Which kind of suite is active (see [`SuiteKind`]) — `None` whenever
+    /// `suite_active` is `false`. On completion the notify text is picked by
+    /// matching this (the A/B variant's session id drives its verdict
+    /// computation instead of the reference-suite line). Cleared when the
+    /// suite ends or is cancelled.
+    pub suite_kind: Option<SuiteKind>,
 
     /// Shows a small always-on-top window with live FPS/frame-time/CPU
     /// while a benchmark runs, so you never have to alt-tab back to this
@@ -820,9 +832,7 @@ impl App {
             suite_queue: std::collections::VecDeque::new(),
             suite_active: false,
             suite_total: 0,
-            ab_suite_test_id: None,
-            suite_is_matrix: false,
-            suite_is_custom: false,
+            suite_kind: None,
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
@@ -913,9 +923,7 @@ pub(crate) fn epoch_app() -> App {
         suite_queue: std::collections::VecDeque::new(),
         suite_active: false,
         suite_total: 0,
-        ab_suite_test_id: None,
-        suite_is_matrix: false,
-        suite_is_custom: false,
+        suite_kind: None,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,

@@ -203,9 +203,10 @@ pub struct SuiteStatus {
     /// The scene the suite is on right now, when active.
     pub current_scene: Option<String>,
     /// True when the active suite is a user-built run queue (mirror of
-    /// `App::suite_is_custom`) — the queue-builder UI names it "Run queue"
-    /// rather than guessing from the current scene, the way it already does
-    /// for the reference suite / A/B suite distinction.
+    /// `App::suite_kind` being `Some(SuiteKind::Custom)`) — the
+    /// queue-builder UI names it "Run queue" rather than guessing from the
+    /// current scene, the way it already does for the reference suite / A/B
+    /// suite distinction.
     pub is_custom: bool,
 }
 
@@ -635,7 +636,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                                     .map(|(_, m)| m.name.clone())
                             })
                             .flatten(),
-                        is_custom: app.suite_is_custom,
+                        is_custom: matches!(app.suite_kind, Some(crate::app::SuiteKind::Custom)),
                     },
                     graphics: graphics_config(&app.settings_values),
                 };

@@ -24,7 +24,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use super::{ActiveRun, App, SuiteEntry};
+use super::{ActiveRun, App, SuiteEntry, SuiteKind};
 use super::{checkpointed_epoch_app, epoch_app};
 use crate::input_macro::{Macro, SceneState};
 use crate::metrics::Snapshot;
@@ -706,7 +706,7 @@ fn queue_custom_suite_advances_automatically_and_respects_repetition_counts() {
     // after it: one more "Scene A" rep, then one "Scene B" rep.
     app.active_run = Some(running_run("Scene A", vec![sample(0), sample(1000)]));
     app.suite_active = true;
-    app.suite_is_custom = true;
+    app.suite_kind = Some(SuiteKind::Custom);
     app.suite_total = 3;
     app.suite_queue = [SuiteEntry::plain("Scene A"), SuiteEntry::plain("Scene B")].into();
 
@@ -728,8 +728,9 @@ fn queue_custom_suite_advances_automatically_and_respects_repetition_counts() {
         app.suite_active,
         "two entries remain — the queue is not done"
     );
-    assert!(
-        !app.suite_is_matrix,
+    assert_eq!(
+        app.suite_kind,
+        Some(SuiteKind::Custom),
         "a custom queue must never read back as a matrix"
     );
     assert_eq!(
@@ -759,7 +760,7 @@ fn cancel_custom_suite_mid_run_stops_cleanly_without_advancing() {
     app.run_store = temp_run_store();
     app.active_run = Some(running_run("Scene A", vec![sample(0), sample(1000)]));
     app.suite_active = true;
-    app.suite_is_custom = true;
+    app.suite_kind = Some(SuiteKind::Custom);
     app.suite_total = 3;
     app.suite_queue = [SuiteEntry::plain("Scene A"), SuiteEntry::plain("Scene B")].into();
 
@@ -769,7 +770,7 @@ fn cancel_custom_suite_mid_run_stops_cleanly_without_advancing() {
     assert!(app.run_store.list().is_empty(), "discarded, not saved");
     assert!(!app.suite_active);
     assert!(app.suite_queue.is_empty());
-    assert!(!app.suite_is_custom, "the custom marker is cleared");
+    assert!(app.suite_kind.is_none(), "the custom marker is cleared");
     assert!(
         !app.checkpoint_confirm_pending,
         "the cancel must not auto-advance into the next queued entry"
@@ -792,7 +793,7 @@ fn queue_custom_suite_completion_leaves_the_app_idle_like_a_manual_run() {
     // The LAST queued rep is in flight; nothing left behind it.
     app.active_run = Some(running_run("Scene B", vec![sample(0), sample(1000)]));
     app.suite_active = true;
-    app.suite_is_custom = true;
+    app.suite_kind = Some(SuiteKind::Custom);
     app.suite_total = 3;
     app.suite_queue.clear();
 
@@ -809,9 +810,7 @@ fn queue_custom_suite_completion_leaves_the_app_idle_like_a_manual_run() {
     assert!(app.active_run.is_none());
     assert!(!app.suite_active);
     assert_eq!(app.suite_total, 0);
-    assert!(!app.suite_is_custom);
-    assert!(!app.suite_is_matrix);
-    assert!(app.ab_suite_test_id.is_none());
+    assert!(app.suite_kind.is_none());
     assert!(!app.checkpoint_confirm_pending);
     assert!(app.pending_checkpoint_apply.is_none());
     assert!(app.pending_creator_run.is_none());
