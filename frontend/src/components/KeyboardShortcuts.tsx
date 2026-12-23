@@ -1,7 +1,8 @@
 /**
  * The keyboard-shortcuts reference panel — a "?" entry point (reachable
- * from any tab via the rail) that opens a `Modal` listing every global
- * hotkey VIceBench currently has bound.
+ * from any tab via the rail, or by pressing `?` itself while not typing in
+ * a field) that opens a `Modal` listing every global hotkey VIceBench
+ * currently has bound.
  *
  * The bindings themselves are never hardcoded here. Every entry reads its
  * key name from the matching `*_hotkey_label` field already on `AppState`
@@ -12,9 +13,21 @@
  * rather than omitted (an unset hotkey is still something the user might
  * want to know they can turn on).
  */
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Modal } from './Modal';
 import { useStore } from '../state';
+
+/** True while focus sits in something that wants its own `?` keystroke
+ * (a text field, or anything contenteditable) — the same kind of guard the
+ * app's other global hotkeys don't need (those are OS-level registrations
+ * that fire whether or not VIceBench's window has focus at all), but this
+ * one listens in the DOM, so typing a literal "?" into a field must win. */
+function isTypingTarget(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLElement && el.isContentEditable) return true;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
 
 /** One hotkey row: a plain-English action plus the live label backing it.
  * `keys` mirrors the `hotkey_label.split(' + ')` convention `Scenes.tsx`
@@ -55,13 +68,30 @@ function ShortcutKeys({ keys }: { keys: string[] | null }): ReactElement {
  * up. */
 export function KeyboardShortcutsEntry(): ReactElement {
   const [open, setOpen] = useState(false);
+
+  // Global "?" to open the panel from anywhere — matches Shift+/ on a US
+  // layout, the conventional "show shortcuts" key. Skipped while the user is
+  // typing (see `isTypingTarget`), so "?" still types normally in a field.
+  // No guard against the modal already being open: `setOpen(true)` is a
+  // no-op then, and Escape (handled by `Modal` itself) closes it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (isTypingTarget(document.activeElement)) return;
+      e.preventDefault();
+      setOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   return (
     <>
       <button
         type="button"
         className="tab shortcuts-entry"
         aria-label="Keyboard shortcuts"
-        title="Keyboard shortcuts"
+        title="Keyboard shortcuts (?)"
         onClick={() => setOpen(true)}
       >
         <svg
@@ -91,6 +121,16 @@ export function KeyboardShortcutsModal({ onClose }: { onClose: () => void }): Re
 
   const groups: ShortcutGroup[] = state
     ? [
+        {
+          title: 'This panel',
+          rows: [
+            {
+              action: 'Open keyboard shortcuts',
+              description: 'Opens this panel from anywhere in VIceBench.',
+              keys: ['?'],
+            },
+          ],
+        },
         {
           title: 'Scene recording',
           rows: [
