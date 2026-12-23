@@ -599,7 +599,12 @@ fn capture_scene_state_captures_wanted_level_alongside_position_and_weapon() {
     plugin.join().unwrap();
 
     let msg = state.message.expect("the bundle must report something");
-    assert_eq!(msg.kind, crate::app::MessageKind::Warn, "vehicle still warns: {}", msg.text);
+    assert_eq!(
+        msg.kind,
+        crate::app::MessageKind::Warn,
+        "vehicle still warns: {}",
+        msg.text
+    );
     assert!(
         msg.text.contains("Wanted level captured."),
         "unexpected message: {}",

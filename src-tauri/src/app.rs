@@ -435,6 +435,7 @@ impl SuiteKind {
             SuiteKind::Matrix => "Run matrix",
             SuiteKind::Custom => "Run queue",
             SuiteKind::Sweep(_) => "Settings sweep",
+            SuiteKind::WeatherSettingsMatrix(_) => "Weather matrix",
         }
     }
 }
@@ -456,13 +457,21 @@ mod suite_kind_label_tests {
             (SuiteKind::Matrix, "Run matrix"),
             (SuiteKind::Custom, "Run queue"),
             (SuiteKind::Sweep("setting".into()), "Settings sweep"),
+            (
+                SuiteKind::WeatherSettingsMatrix("setting".into()),
+                "Weather matrix",
+            ),
         ];
         let mut seen = std::collections::HashSet::new();
         for (kind, expected) in &cases {
             assert_eq!(kind.status_label(), *expected);
             assert!(seen.insert(*expected), "duplicate label: {expected}");
         }
-        assert_eq!(cases.len(), 5, "update this test when adding a SuiteKind variant");
+        assert_eq!(
+            cases.len(),
+            6,
+            "update this test when adding a SuiteKind variant"
+        );
     }
 }
 

@@ -899,7 +899,10 @@ fn suite_status(app: &App) -> SuiteStatus {
                     .map(|(_, m)| m.name.clone())
             })
             .flatten(),
-        suite_kind_label: app.suite_kind.as_ref().map(|k| k.status_label().to_string()),
+        suite_kind_label: app
+            .suite_kind
+            .as_ref()
+            .map(|k| k.status_label().to_string()),
     }
 }
 
