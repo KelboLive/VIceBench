@@ -267,8 +267,9 @@ Compare; the CSVs load only when you open a run's graph.
 
 The **History** tab lists every run newest-first with its scene, build,
 runner layer, date, driver and key stats (Avg FPS, 1% low, hitch count). A
-filter bar above the table narrows the list by free-text search (scene or
-runner name), a chosen scene, or a date range (all time, last 7 or 30 days);
+filter bar above the table narrows the list by free-text search (scene,
+runner, build, driver, or GPU name), a chosen scene, or a date range (all
+time, last 7 or 30 days);
 the strip above the table reads "N of M" while a filter is active. The list
 itself is virtualized, so render cost stays flat as history grows into the
 thousands of runs, and Compare selections survive filtering and scrolling.
@@ -804,8 +805,9 @@ has no time-of-day or traffic-density commands, so those axes aren't offered.
   alt-tab back here mid-run to check progress. Closing its window turns
   it off; re-opening it from the Dashboard is instant. On an NVIDIA card
   a **Gpu** tile adds live utilization, power, clocks and temperature.
-- **Keyboard shortcuts** — a button at the bottom of the nav rail opens a
-  panel listing every global hotkey, grouped by Scene recording, Freecam
+- **Keyboard shortcuts** — a button at the bottom of the nav rail (or the
+  `?` key, skipped while typing in a field) opens a panel listing every
+  global hotkey, grouped by Scene recording, Freecam
   camera path, and HUD overlay. Bindings are read live from App settings,
   so a remap shows up immediately; an unset hotkey reads "Not set" rather
   than being left off the list.

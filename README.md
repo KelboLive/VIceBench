@@ -90,8 +90,9 @@ GPU, driver, settings) varies.
 - Every plain-text "in App settings" reference in the UI is a working
   **deep-link**: it jumps to the App settings tab, scrolls to the card,
   flashes it once, and focuses the row's input.
-- A **keyboard shortcuts** button at the bottom of the nav rail opens a panel
-  listing every global hotkey, grouped into Scene recording, Freecam camera
+- A **keyboard shortcuts** button at the bottom of the nav rail (or the `?`
+  key, skipped while typing in a field) opens a panel listing every global
+  hotkey, grouped into Scene recording, Freecam camera
   path, and HUD overlay — bindings are read live, so a remap in App settings
   shows up immediately.
 
@@ -191,8 +192,9 @@ GPU, driver, settings) varies.
 - Every run is saved with its build identity (a content hash of the engine binary, plus
   git describe/commit when the layer folder is a source checkout, so you always know
   exactly which build a result came from), driver version, scene, and full sample data.
-- The History list stays navigable as it grows — search by scene or runner name,
-  filter to one scene, or narrow to the last 7 or 30 days; the list itself is
+- The History list stays navigable as it grows — search by scene, runner,
+  build, driver, or GPU name, filter to one scene, or narrow to the last 7 or
+  30 days; the list itself is
   virtualized, so render cost stays flat into the thousands of runs.
 - Compare runs side by side — Avg FPS, 1% low, hitches, duration and driver
   version, each shown against a baseline (green/red deltas on the numeric metrics) —

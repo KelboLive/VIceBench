@@ -96,7 +96,8 @@ Want several scenes to run back-to-back unattended? The **run queue**
 (a collapsed section on the Dashboard) lets you pick scenes, a repetition
 count each, and an order, then runs the whole list unattended — handy for
 an overnight sweep. Forgot a hotkey? The **keyboard shortcuts** button at
-the bottom of the nav rail lists every global hotkey currently bound.
+the bottom of the nav rail — or the `?` key — lists every global hotkey
+currently bound.
 
 ## 5. Read and compare results
 
