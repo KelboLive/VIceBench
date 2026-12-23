@@ -636,6 +636,127 @@ fn a_scene_dictates_its_layer_and_relaunches_it() {
     );
 }
 
+/// Starting a scene whose layer matches the one in effect (or carries no
+/// layer signal at all), with nothing attached, now launches the game itself
+/// instead of warning "launch it first" — the same `begin_layer_run`
+/// machinery `a_scene_dictates_its_layer_and_relaunches_it` exercises for a
+/// layer mismatch, just reached from the no-mismatch branch. Covers the full
+/// lifecycle through to a scored run, including the cold-launch settle
+/// window (ticket #80, part 1 + 3).
+#[test]
+fn start_benchmark_cold_launches_the_active_layer_when_nothing_is_attached() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vodka");
+    std::fs::create_dir_all(&root).unwrap();
+
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root.clone());
+    // No `created_on`, no creator settings — this scene carries no layer
+    // signal at all, so it runs against whatever layer is in effect.
+    let scene = crate::input_macro::Macro {
+        name: "Plain Scene".to_string(),
+        ..Default::default()
+    };
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+    // Nothing attached (the test-binary default) — Start must launch VODKA
+    // itself rather than warning.
+    assert!(!app.monitor.is_attached());
+
+    app.start_benchmark();
+    // Nothing was running, so `begin_layer_run` stays silent here (the one
+    // true toast is the relaunch tick's "Launching..." below) — no
+    // "launch it first" warning, and no message at all yet.
+    assert!(app.message.is_none(), "{:?}", app.message);
+    let pending = app.pending_creator_run.as_ref().unwrap();
+    assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
+    assert!(pending.cold_launch);
+
+    // Converges straight through (nothing to wait for) to the relaunch.
+    app.poll_creator_relaunch();
+    let pending = app.pending_creator_run.as_ref().unwrap();
+    assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
+    assert!(pending.cold_launch);
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Info);
+    assert!(text.starts_with("Launching VODKA"), "{text}");
+    let spawns = crate::launch::capture_spawns_take();
+    assert_eq!(spawns.len(), 1);
+
+    // The game attaches, but the cold-launch settle window (20s default)
+    // hasn't elapsed yet — the run must not start on this tick.
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    assert!(app.active_run.is_none());
+    let pending = app.pending_creator_run.as_ref().unwrap();
+    assert_eq!(pending.phase, CreatorRunPhase::WaitAttach);
+    assert!(pending.cold_launch_settle_until.is_some());
+
+    // Once the settle window has elapsed, the next tick starts the run.
+    app.pending_creator_run.as_mut().unwrap().cold_launch_settle_until =
+        Some(Instant::now() - Duration::from_millis(1));
+    app.poll_creator_relaunch();
+    let run = app.active_run.as_ref().unwrap();
+    assert_eq!(run.runner, Some(LayerId::VODKA));
+    let pending = app.pending_creator_run.as_ref().unwrap();
+    assert_eq!(pending.phase, CreatorRunPhase::Running);
+}
+
+/// `0.0` cold-launch settle starts the run the moment it attaches — same as
+/// the zero-settle checkpoint path.
+#[test]
+fn a_zero_cold_launch_settle_starts_right_away() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vodka");
+    std::fs::create_dir_all(&root).unwrap();
+
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config.set_root(LayerId::VODKA, root);
+    app.config.cold_launch_settle_s = 0.0;
+    let scene = crate::input_macro::Macro {
+        name: "Plain Scene".to_string(),
+        ..Default::default()
+    };
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+
+    app.start_benchmark();
+    app.poll_creator_relaunch(); // WaitGameClose -> WaitAttach (relaunch)
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch(); // WaitAttach -> Running, no settle wait
+    assert!(app.active_run.is_some());
+}
+
+/// `active_runner()` genuinely resolving to nothing (fresh install, no pick,
+/// no roots, nothing autodetectable) must keep today's plain warning —
+/// `start_benchmark` must not attempt a layer it can't resolve.
+#[test]
+fn start_benchmark_still_warns_when_no_layer_can_be_resolved() {
+    let mut app = epoch_app();
+    assert_eq!(app.config.active_runner(), None);
+    let scene = crate::input_macro::Macro {
+        name: "Plain Scene".to_string(),
+        ..Default::default()
+    };
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+
+    app.start_benchmark();
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Warn);
+    assert!(text.contains("Launch the game first"), "{text}");
+    assert!(app.pending_creator_run.is_none());
+    assert!(app.active_run.is_none());
+}
+
 /// Without an override, the picture lands in the *scene layer's* own
 /// settings.ini — not the layer in effect's — so a cross-layer run is 1:1
 /// even when the two layers resolve different paths. (Regression: the
@@ -832,6 +953,8 @@ fn start_benchmark_is_guarded_while_a_relaunch_is_in_flight() {
         data_root: None,
         restore_armed: false,
         watcher_switched: false,
+        cold_launch: false,
+        cold_launch_settle_until: None,
     });
 
     app.start_benchmark();
@@ -908,6 +1031,8 @@ fn cancel_suite_handles_each_relaunch_phase() {
         data_root: None,
         restore_armed: false,
         watcher_switched: false,
+        cold_launch: false,
+        cold_launch_settle_until: None,
     });
     app.cancel_suite();
     assert!(app.pending_creator_run.is_none());
@@ -927,6 +1052,8 @@ fn cancel_suite_handles_each_relaunch_phase() {
         data_root: None,
         restore_armed: false,
         watcher_switched: false,
+        cold_launch: false,
+        cold_launch_settle_until: None,
     });
     app.cancel_suite();
     let pending = app.pending_creator_run.as_ref().unwrap();
@@ -1105,6 +1232,8 @@ fn fail_suite_if_start_failed_keeps_the_suite_when_a_relaunch_is_pending() {
         data_root: None,
         restore_armed: false,
         watcher_switched: false,
+        cold_launch: false,
+        cold_launch_settle_until: None,
     });
 
     app.fail_suite_if_start_failed();
@@ -2295,6 +2424,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         auto_apply: None,
         checkpoint_settle_remaining_s: None,
         creator_relaunch: None,
+        creator_relaunch_cold_launch: false,
         run: None,
         run_tail: crate::commands::RunTail {
             samples: Vec::new(),
@@ -2386,6 +2516,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         auto_apply: None,
         checkpoint_settle_remaining_s: None,
         creator_relaunch: Some(CreatorRunPhase::Running),
+        creator_relaunch_cold_launch: false,
         run: Some(crate::telemetry::RunStatus {
             scene_name: "Mayhem".to_string(),
             scene_starting_checkpoint: "Downtown apartment".to_string(),
@@ -2488,6 +2619,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         auto_apply: None,
         checkpoint_settle_remaining_s: None,
         creator_relaunch: None,
+        creator_relaunch_cold_launch: false,
         run: Some(crate::telemetry::RunStatus {
             scene_name: "Fast Highway Driving".to_string(),
             scene_starting_checkpoint: "Highway bookmark".to_string(),
@@ -2574,6 +2706,7 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         }),
         checkpoint_settle_remaining_s: Some(3.5),
         creator_relaunch: None,
+        creator_relaunch_cold_launch: false,
         suite: crate::telemetry::SuiteStatus {
             active: false,
             remaining: 0,

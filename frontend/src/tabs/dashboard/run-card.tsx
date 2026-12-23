@@ -46,6 +46,7 @@ export function RunCard({
   /** The selected scene's starting checkpoint ('' when no scene selected). */
   startingCheckpoint,
   creatorRelaunch,
+  creatorRelaunchColdLaunch,
   runnerValue,
   relaunchLayerName,
   sceneName,
@@ -99,6 +100,9 @@ export function RunCard({
   suiteHeading: string;
   startingCheckpoint: string;
   creatorRelaunch: CreatorRunPhase | null;
+  /** True while `creatorRelaunch` is pending and nothing was attached when it
+   * was armed (a cold boot) — picks the banner's cold-start-aware copy. */
+  creatorRelaunchColdLaunch: boolean;
   runnerValue: string;
   relaunchLayerName: string;
   sceneName: string | null;
@@ -289,7 +293,9 @@ export function RunCard({
           <div style={{ flex: 1, minWidth: 0 }}>
             {creatorRelaunch === 'WaitGameClose'
               ? `Close ${runnerValue} — ViceBench will relaunch ${relaunchLayerName} for "${sceneName ?? 'the scene'}" as soon as it exits.`
-              : `Relaunching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}
+              : creatorRelaunchColdLaunch
+                ? `Launching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts a little after the game is detected, giving it time to finish loading.`
+                : `Relaunching ${relaunchLayerName} for "${sceneName ?? 'the scene'}" — the run starts as soon as the game is detected.`}
           </div>
           {/* Escape hatch: a relaunch that never attaches (failed or
               abandoned launch) would otherwise wedge the app until restart.

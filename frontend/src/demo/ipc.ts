@@ -218,6 +218,7 @@ function emitBatch(): void {
     auto_apply: demo.autoApply,
     checkpoint_settle_remaining_s: settleRemainingS(),
     creator_relaunch: null,
+    creator_relaunch_cold_launch: false,
     suite: suiteStatus(),
     graphics: graphicsConfig(),
     error_log_count: 0,

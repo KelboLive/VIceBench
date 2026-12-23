@@ -95,16 +95,40 @@ impl App {
             return;
         }
 
-        // No relaunch: run against the layer in effect, as before.
+        // No relaunch (the scene's layer matches the one in effect): when
+        // nothing is attached, launch it ourselves instead of asking the user
+        // to — the same `begin_layer_run` machinery the layer-mismatch path
+        // above uses, which already launches straight through when nothing
+        // was running (no close-prompt). Only a genuinely unresolvable active
+        // layer (fresh install, nothing configured/autodetectable) falls
+        // through to the warning below.
         if !self.monitor.is_attached() {
-            let layer = active.map(|r| r.display_name()).unwrap_or("the game");
-            self.notify(
-                format!(
-                    "No process named \"{}\" found yet. Launch {} first.",
-                    self.config.target_exe, layer
-                ),
-                MessageKind::Warn,
-            );
+            let Some(layer) = active else {
+                self.notify(
+                    format!(
+                        "No process named \"{}\" found yet. Launch the game first.",
+                        self.config.target_exe
+                    ),
+                    MessageKind::Warn,
+                );
+                return;
+            };
+            let Some(root) = self.resolve_layer_root(layer) else {
+                let name = layer.display_name();
+                self.notify(
+                    format!(
+                        "No process named \"{}\" found yet, and {} isn't set up here — point ViceBench at your {} folder in App settings → Paths to launch it automatically.",
+                        self.config.target_exe, name, name
+                    ),
+                    MessageKind::Warn,
+                );
+                return;
+            };
+            // `relaunch` being false and `scene_layer` matching (or being
+            // unset) means `picture` is always `None` here (see `relaunch`'s
+            // definition above) — nothing to apply, just launch the layer in
+            // effect with its own settings.
+            self.begin_layer_run(scene, layer, root, None, false);
             return;
         }
 
@@ -357,6 +381,8 @@ impl App {
             // Not switched yet — the relaunch (driven from poll) decides and
             // records it, since the pick may still change while this waits.
             watcher_switched: false,
+            cold_launch: !currently_attached,
+            cold_launch_settle_until: None,
         });
         if currently_attached {
             // A game is running: ask the user to close it; the relaunch

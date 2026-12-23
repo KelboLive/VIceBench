@@ -125,6 +125,13 @@ pub struct AppState {
     /// "close the game" banner and `WaitAttach` as a "relaunching" banner, so
     /// the status survives the toast's ~6 s life across the whole gap.
     pub creator_relaunch: Option<CreatorRunPhase>,
+    /// True while `creator_relaunch` is pending and nothing was attached when
+    /// it was armed (a cold boot, not a relaunch into an already-warm engine)
+    /// — see [`crate::app::PendingCreatorRun::cold_launch`]. The Dashboard
+    /// uses this to pick cold-start-aware banner copy instead of "relaunch"
+    /// wording when nothing was actually running. `false` when no relaunch is
+    /// pending.
+    pub creator_relaunch_cold_launch: bool,
     pub run: Option<RunStatus>,
     /// The active run's samples/hitches so far (capped), so the graph and
     /// stat tiles have data the moment the frontend mounts.
@@ -697,6 +704,10 @@ fn snapshot(app: &App) -> AppState {
         }),
         checkpoint_settle_remaining_s: checkpoint_settle_remaining(app),
         creator_relaunch: app.pending_creator_run.as_ref().map(|p| p.phase),
+        creator_relaunch_cold_launch: app
+            .pending_creator_run
+            .as_ref()
+            .is_some_and(|p| p.cold_launch),
         run: app.active_run.as_ref().map(run_status),
         run_tail,
         recording: RecordingStatus {

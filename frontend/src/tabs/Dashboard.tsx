@@ -215,6 +215,11 @@ export function Dashboard(): ReactElement | null {
   // mirroring the backend toasts; 'Running' needs none — the run shows
   // normally.
   const creatorRelaunch = live?.creator_relaunch ?? state.creator_relaunch;
+  // True while `creatorRelaunch` is pending and nothing was attached when it
+  // was armed (a cold boot, not a relaunch into an already-warm engine) — the
+  // banner's wording switches on this.
+  const creatorRelaunchColdLaunch =
+    live?.creator_relaunch_cold_launch ?? state.creator_relaunch_cold_launch;
   const suite = live?.suite ?? state.suite;
   // The backend names the active suite kind directly (`SuiteKind::status_label`,
   // exhaustive on the Rust side) — no more guessing from a flag or two here.
@@ -459,6 +464,7 @@ export function Dashboard(): ReactElement | null {
         suiteHeading={suiteHeading}
         startingCheckpoint={selectedScene?.starting_checkpoint ?? ''}
         creatorRelaunch={creatorRelaunch}
+        creatorRelaunchColdLaunch={creatorRelaunchColdLaunch}
         runnerValue={runnerValue}
         relaunchLayerName={relaunchLayerName}
         sceneName={sceneName}

@@ -269,6 +269,17 @@ pub struct PendingCreatorRun {
     /// target exe + caption marker when the game exits, so later runs watch
     /// the layer in effect again.
     pub watcher_switched: bool,
+    /// True when nothing was attached at the moment this relaunch was armed
+    /// (see [`App::begin_layer_run`]) — a full cold boot (engine/shader/asset
+    /// init on top of process spawn), not a relaunch into an already-warm
+    /// engine. Drives a longer settle window in `WaitAttach` (see
+    /// [`App::take_relaunch_transition`]) before the run actually starts, so
+    /// a cold boot's early frames aren't scored as contaminated samples.
+    pub cold_launch: bool,
+    /// When `cold_launch`, the deadline the settle window runs to — armed on
+    /// the tick `WaitAttach` first sees the process attached, `None` before
+    /// that (or whenever `cold_launch` is false: no settle applies).
+    pub cold_launch_settle_until: Option<Instant>,
 }
 
 /// The heavy, unlocked half of finishing a run: everything [`App::stop_benchmark`]

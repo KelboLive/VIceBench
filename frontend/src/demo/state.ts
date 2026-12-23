@@ -500,6 +500,7 @@ export function buildState(): AppState {
     auto_apply: demo.autoApply,
     checkpoint_settle_remaining_s: settleRemainingS(),
     creator_relaunch: null,
+    creator_relaunch_cold_launch: false,
     run: runStatusOf(s),
     run_tail: { samples: tailSamples, hitches: tailHitches },
     recording: recordingStatus(),

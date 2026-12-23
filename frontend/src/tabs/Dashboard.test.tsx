@@ -356,6 +356,21 @@ describe('Dashboard scene-layer relaunch banner', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows cold-start-aware copy when nothing was running to relaunch', async () => {
+    await renderDashboard({
+      creator_relaunch: 'WaitAttach',
+      creator_relaunch_cold_launch: true,
+      selected_scene: 0,
+      scenes: [{ ...makeScene('Downtown Cruise'), layer: 'vodka' }],
+      runner: runnerVodka,
+    });
+    expect(
+      screen.getByText(
+        'Launching VODKA for "Downtown Cruise" — the run starts a little after the game is detected, giving it time to finish loading.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('offers Cancel on the banner while a manual relaunch is in flight', async () => {
     // Escape hatch for a relaunch that never attaches: the banner's Cancel
     // calls cancel_relaunch (the backend drops a WaitGameClose record, or

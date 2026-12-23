@@ -47,6 +47,7 @@ impl App {
                     runner,
                     root,
                     creator,
+                    cold_launch,
                     ..
                 } = pending;
                 // Whether the watcher must be pointed at the scene's layer is
@@ -60,6 +61,7 @@ impl App {
                     creator,
                     watcher_switch,
                     settings_ini_override: self.config.settings_ini_override.clone(),
+                    cold_launch,
                 }
             }
             CreatorRunPhase::WaitAttach => {
@@ -68,6 +70,22 @@ impl App {
                     // as "the game exited": restore only arms after the first
                     // attach.
                     return None;
+                }
+                // A cold boot (nothing was attached when this relaunch was
+                // armed) gets a longer settle window before the run actually
+                // starts — a relaunch into an already-warm engine doesn't need
+                // it. Armed on the first tick attach is seen, so the window is
+                // measured from attach, not from Start.
+                if let Some(pending) = self.pending_creator_run.as_mut()
+                    && pending.cold_launch
+                {
+                    let settle = self.config.cold_launch_settle();
+                    let until = *pending
+                        .cold_launch_settle_until
+                        .get_or_insert_with(|| Instant::now() + settle);
+                    if Instant::now() < until {
+                        return None;
+                    }
                 }
                 let pending = self.pending_creator_run.take()?;
                 relaunch::RelaunchTransition::CompleteStart { pending }
@@ -115,13 +133,22 @@ impl App {
                 }
                 let scene_name = pending.scene.name.clone();
                 let runner = pending.runner;
+                let cold_launch = pending.cold_launch;
                 self.pending_creator_run = Some(pending);
                 self.notify(
-                    format!(
-                        "Relaunching {} for \"{}\" — the run starts as soon as the game is detected.",
-                        runner.display_name(),
-                        scene_name
-                    ),
+                    if cold_launch {
+                        format!(
+                            "Launching {} for \"{}\" — the run starts as soon as the game is detected.",
+                            runner.display_name(),
+                            scene_name
+                        )
+                    } else {
+                        format!(
+                            "Relaunching {} for \"{}\" — the run starts as soon as the game is detected.",
+                            runner.display_name(),
+                            scene_name
+                        )
+                    },
                     MessageKind::Info,
                 );
             }
@@ -193,6 +220,7 @@ impl App {
             applied_ini,
             data_root,
             watcher_switched,
+            cold_launch,
             ..
         } = pending;
 
@@ -230,6 +258,10 @@ impl App {
                 data_root,
                 restore_armed: true,
                 watcher_switched,
+                cold_launch,
+                // Done its job — settle already elapsed to reach this point,
+                // and `Running` never re-checks it.
+                cold_launch_settle_until: None,
             });
             return;
         }
@@ -283,6 +315,8 @@ impl App {
             data_root,
             restore_armed: true,
             watcher_switched,
+            cold_launch,
+            cold_launch_settle_until: None,
         });
         self.notify(
             if ran_with_creator {

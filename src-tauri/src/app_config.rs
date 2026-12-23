@@ -88,6 +88,13 @@ pub struct AppConfig {
     /// scored (no active run exists yet), so post-teleport asset loading can't
     /// skew the results. `0.0` skips the wait and starts right away.
     pub checkpoint_settle_s: f64,
+    /// How long a cold-launched run's settle window runs — armed from the
+    /// moment the auto-launched game attaches, before the run starts (see
+    /// [`crate::app::PendingCreatorRun::cold_launch`]). Separate from, and on
+    /// top of, [`Self::checkpoint_settle_s`]: a cold boot has shader/asset/
+    /// engine init beyond what a checkpoint teleport settles, so it defaults
+    /// much longer. `0.0` skips the wait and starts right away.
+    pub cold_launch_settle_s: f64,
     /// Global "auto-confirm checkpoint" toggle (App Settings). When on, the
     /// "in position?" manual gate is skipped: after the captured state is
     /// applied (or the apply fails), the settle window runs and the measured
@@ -223,6 +230,7 @@ impl Default for AppConfig {
             benchmark_duration_s: 120.0,
             pre_roll_s: 3.0,
             checkpoint_settle_s: 5.0,
+            cold_launch_settle_s: 20.0,
             auto_confirm_checkpoint: false,
             auto_apply_additive: false,
             vram_adapter_index: 0,
@@ -546,6 +554,9 @@ impl AppConfig {
         // dead time before every checkpointed run, and the point of the window
         // is to cover teleport streaming, not to idle indefinitely.
         self.checkpoint_settle_s = clamp_secs(self.checkpoint_settle_s, 0.0, 60.0, 5.0);
+        // Same discipline, same range as `checkpoint_settle_s` above — a cold
+        // boot's init is longer but still bounded, not an indefinite wait.
+        self.cold_launch_settle_s = clamp_secs(self.cold_launch_settle_s, 0.0, 60.0, 20.0);
         // `0.0` means "off" and must stay 0, so only a NONZERO value is
         // clamped — and then to at least 0.15 s: below that, `trim_mid_idle`
         // subtracts `COLLAPSED_GAP_MS` (150 ms) from a gap that can be
@@ -620,6 +631,12 @@ impl AppConfig {
     /// non-panicking. `0.0` yields a zero-length window (start right away).
     pub fn checkpoint_settle(&self) -> Duration {
         duration_or(self.checkpoint_settle_s, 0.0, 60.0, 5.0)
+    }
+
+    /// A cold-launched run's settle window as a `Duration` — guaranteed
+    /// non-panicking. `0.0` yields a zero-length window (start right away).
+    pub fn cold_launch_settle(&self) -> Duration {
+        duration_or(self.cold_launch_settle_s, 0.0, 60.0, 20.0)
     }
 
     /// Resolves `settings.ini`'s path: the explicit override if set,
@@ -747,9 +764,11 @@ mod tests {
             config.benchmark_duration_s = bad;
             config.pre_roll_s = bad;
             config.checkpoint_settle_s = bad;
+            config.cold_launch_settle_s = bad;
             let _ = config.benchmark_duration();
             let _ = config.pre_roll();
             let _ = config.checkpoint_settle();
+            let _ = config.cold_launch_settle();
         }
     }
 

@@ -106,6 +106,7 @@ export interface AppConfig {
   benchmark_duration_s: number;
   pre_roll_s: number;
   checkpoint_settle_s: number;
+  cold_launch_settle_s: number;
   auto_confirm_checkpoint: boolean;
   auto_apply_additive: boolean;
   vram_adapter_index: number;
@@ -152,6 +153,7 @@ export interface AppState {
   auto_apply: AutoApply | null;
   checkpoint_settle_remaining_s: number | null;
   creator_relaunch: CreatorRunPhase | null;
+  creator_relaunch_cold_launch: boolean;
   run: RunStatus | null;
   run_tail: RunTail;
   recording: RecordingStatus;
