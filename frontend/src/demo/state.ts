@@ -120,6 +120,15 @@ interface DemoState {
    * `App::suite_kind` being `Some(SuiteKind::Sweep(_))`): the completion line
    * reads "Settings sweep complete" rather than the reference-suite line. */
   suiteIsSweep: boolean;
+  /** True when the active suite is a weather × settings matrix (mirror of
+   * `App::suite_kind` being `Some(SuiteKind::WeatherSettingsMatrix(_))`): the
+   * completion line names the setting key rather than the reference-suite
+   * line. */
+  suiteIsWeatherMatrix: boolean;
+  /** The setting key a weather × settings matrix suite is varying — only
+   * meaningful while `suiteIsWeatherMatrix` is true; carried through to the
+   * completion line the same way `Sweep`'s key is on the real backend. */
+  weatherMatrixSettingKey: string;
   /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
   recordingActive: boolean;
   recordingStartedAt: number;
@@ -162,6 +171,8 @@ export const demo: DemoState = {
   suiteIsMatrix: false,
   suiteIsCustom: false,
   suiteIsSweep: false,
+  suiteIsWeatherMatrix: false,
+  weatherMatrixSettingKey: '',
   recordingActive: false,
   recordingStartedAt: 0,
   pending: null,
@@ -385,10 +396,14 @@ export function advanceSuite(): void {
     const wasMatrix = demo.suiteIsMatrix;
     const wasCustom = demo.suiteIsCustom;
     const wasSweep = demo.suiteIsSweep;
+    const wasWeatherMatrix = demo.suiteIsWeatherMatrix;
+    const weatherMatrixKey = demo.weatherMatrixSettingKey;
     demo.abSuiteTestId = null;
     demo.suiteIsMatrix = false;
     demo.suiteIsCustom = false;
     demo.suiteIsSweep = false;
+    demo.suiteIsWeatherMatrix = false;
+    demo.weatherMatrixSettingKey = '';
     if (testId !== null) {
       notifyAbSuiteVerdict(testId);
     } else if (wasMatrix) {
@@ -397,6 +412,11 @@ export function advanceSuite(): void {
       notify('Run queue complete — every queued run recorded in History.', 'Info');
     } else if (wasSweep) {
       notify('Settings sweep complete — every value recorded in History.', 'Info');
+    } else if (wasWeatherMatrix) {
+      notify(
+        `Weather × "${weatherMatrixKey}" matrix complete — every weather/value pass recorded in History.`,
+        'Info',
+      );
     } else {
       notify('Reference suite complete — all reference scenes recorded in History.', 'Info');
     }

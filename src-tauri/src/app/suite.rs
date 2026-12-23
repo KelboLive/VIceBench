@@ -164,6 +164,53 @@ impl App {
         self.advance_suite_if_active();
     }
 
+    /// Queues a weather × settings matrix — the selected scene replayed under
+    /// every (weather, setting value) pair — as one tracked suite. Each entry
+    /// carries both: the setting's value is applied live (same as
+    /// [`Self::queue_settings_sweep`]) and the weather is applied frozen
+    /// through the checkpoint path (same as [`Self::queue_matrix_suite`]) —
+    /// `advance_suite_if_active` already applies a sweep value before a
+    /// weather override for any entry carrying both, so no new apply logic is
+    /// needed here, just an entry that carries both.
+    ///
+    /// `entries` comes from
+    /// [`crate::run_matrix::generate_weather_settings_matrix`]; an empty
+    /// matrix is a no-op that says why, mirroring [`Self::queue_matrix_suite`]
+    /// and [`Self::queue_settings_sweep`]. The caller (the
+    /// `queue_weather_settings_matrix` command) has already gated on
+    /// busy/active-suite/checkpoint-in-flight, a plugin folder and a captured
+    /// scene state (needed for weather), a configured runner, and the setting
+    /// key being `Now`/`Reset` with every value one of its choices (needed for
+    /// the live apply) — the same gates `queue_matrix_suite_inner` and
+    /// `queue_settings_sweep_inner` each check on their own axis.
+    pub fn queue_weather_settings_matrix(
+        &mut self,
+        entries: Vec<crate::run_matrix::WeatherSettingsEntry>,
+        setting_key: String,
+    ) {
+        if entries.is_empty() {
+            self.notify(
+                "Can't start the weather × settings matrix — no weather conditions, values, or repetitions to queue.",
+                MessageKind::Warn,
+            );
+            return;
+        }
+        let mut queue = std::collections::VecDeque::new();
+        for entry in entries {
+            queue.push_back(SuiteEntry::weather_sweep(
+                entry.scene_name,
+                entry.weather,
+                setting_key.clone(),
+                entry.value,
+            ));
+        }
+        self.suite_total = queue.len();
+        self.suite_queue = queue;
+        self.suite_active = true;
+        self.suite_kind = Some(SuiteKind::WeatherSettingsMatrix(setting_key));
+        self.advance_suite_if_active();
+    }
+
     /// Applies one sweep pass's setting value live — the same path the Game
     /// Settings UI uses for an immediate change
     /// ([`crate::commands::set_setting_pending_inner`] +
@@ -277,6 +324,12 @@ impl App {
                     format!("Settings sweep complete — every \"{key}\" value recorded in History."),
                     MessageKind::Info,
                 ),
+                Some(SuiteKind::WeatherSettingsMatrix(key)) => self.notify(
+                    format!(
+                        "Weather × \"{key}\" matrix complete — every weather/value pass recorded in History."
+                    ),
+                    MessageKind::Info,
+                ),
                 Some(SuiteKind::Reference) | None => self.notify(
                     "Reference suite complete — all reference scenes recorded in History.",
                     MessageKind::Info,
@@ -297,6 +350,12 @@ impl App {
             return;
         };
         self.selected_scene = Some(i);
+        // Reset the staged weather for every entry; the weather branch below
+        // re-stages it when this entry actually carries one. Without this, a
+        // skipped weather pass (deleted scene / can't-apply) would leave a
+        // stale value for `start_benchmark` to pick up on an unrelated later
+        // pass.
+        self.pending_matrix_weather = None;
 
         // A sweep entry carries a (setting key, value) pair: apply it live,
         // right now, with no checkpoint/teleport step — a sweep varies a
@@ -325,6 +384,12 @@ impl App {
         // conditions can't be set, so skip the entry rather than run it
         // unvaried and mislabel the run.
         if let Some(weather) = entry.weather.as_deref() {
+            // Stage the weather for `start_benchmark` to stamp onto the
+            // `ActiveRun` (and from there the `RunRecord`) once this pass
+            // actually starts — the same hand-off `active_ab` does for
+            // `ab_test_id`/`arm_id`, just staged here since the checkpoint
+            // apply/teleport below happens before Start is called.
+            self.pending_matrix_weather = Some(weather.to_string());
             let can_apply = self.config.vicehook_plugin_dir.is_some()
                 && self
                     .scenes

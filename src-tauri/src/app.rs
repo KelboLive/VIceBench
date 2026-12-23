@@ -92,6 +92,12 @@ pub struct ActiveRun {
     /// relaunched the layer itself, instead of running with the runner's own
     /// settings. Carried onto the [`RunRecord`] at stop.
     pub ran_with_creator_settings: bool,
+    /// The weather this run was taken under, when it's a pass of a run
+    /// matrix or a weather × settings matrix — taken from
+    /// [`App::pending_matrix_weather`] at start and carried onto the
+    /// [`RunRecord`] at stop. `None` for an ordinary run or a settings-only
+    /// sweep pass.
+    pub matrix_weather: Option<String>,
     /// Background-load stats the telemetry thread's sampler has accumulated
     /// while this run was active (Phase 4b contamination detection). `None`
     /// until the first background sample lands; stamped onto the [`RunRecord`]
@@ -147,6 +153,7 @@ impl ActiveRun {
             runner: None,
             effective_settings: None,
             ran_with_creator_settings: false,
+            matrix_weather: None,
             background_stats: None,
             collector_staging: None,
             started_at: Instant::now(),
@@ -406,6 +413,11 @@ pub enum SuiteKind {
     /// `Now`/`Reset` setting — queued by [`App::queue_settings_sweep`].
     /// Carries the setting key so the completion line can name it.
     Sweep(String),
+    /// A weather × settings matrix — one scene replayed under every
+    /// (weather, setting value) pair — queued by
+    /// [`App::queue_weather_settings_matrix`]. Carries the setting key so the
+    /// completion line can name it, the same way `Sweep` does.
+    WeatherSettingsMatrix(String),
 }
 
 impl SuiteKind {
@@ -486,6 +498,25 @@ impl SuiteEntry {
         Self {
             scene_name: scene_name.into(),
             weather: None,
+            sweep_setting: Some((setting_key.into(), value.into())),
+        }
+    }
+
+    /// A weather × settings matrix entry: run `scene_name` under `weather`
+    /// (applied frozen through the checkpoint path, like [`Self::matrix`])
+    /// AFTER applying `value` for `setting_key` live (like [`Self::sweep`]).
+    /// `advance_suite_if_active` already applies `sweep_setting` before
+    /// `weather` for every entry, so carrying both on one entry — rather than
+    /// needing a third apply path — is enough to cross the two conditions.
+    pub fn weather_sweep(
+        scene_name: impl Into<String>,
+        weather: impl Into<String>,
+        setting_key: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        Self {
+            scene_name: scene_name.into(),
+            weather: Some(weather.into()),
             sweep_setting: Some((setting_key.into(), value.into())),
         }
     }
@@ -610,6 +641,18 @@ pub struct App {
     /// computation instead of the reference-suite line). Cleared when the
     /// suite ends or is cancelled.
     pub suite_kind: Option<SuiteKind>,
+
+    /// The weather a matrix/weather-settings-matrix pass is about to apply
+    /// (or just applied), staged by [`Self::advance_suite_if_active`] right
+    /// before the checkpoint-with-weather call and taken by
+    /// [`Self::start_benchmark`] (or [`Self::begin_layer_run`]) onto
+    /// [`ActiveRun::matrix_weather`] — the same hand-off `active_ab` does for
+    /// `ab_test_id`/`arm_id`, just staged a step earlier since the weather
+    /// apply/teleport happens before Start is actually called. `None` for
+    /// every other suite kind and for ordinary runs; cleared (taken) the
+    /// moment a run actually starts, so a later non-weather start never
+    /// inherits a stale value.
+    pub pending_matrix_weather: Option<String>,
 
     /// Shows a small always-on-top window with live FPS/frame-time/CPU
     /// while a benchmark runs, so you never have to alt-tab back to this
@@ -907,6 +950,7 @@ impl App {
             suite_active: false,
             suite_total: 0,
             suite_kind: None,
+            pending_matrix_weather: None,
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
@@ -998,6 +1042,7 @@ pub(crate) fn epoch_app() -> App {
         suite_active: false,
         suite_total: 0,
         suite_kind: None,
+        pending_matrix_weather: None,
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,

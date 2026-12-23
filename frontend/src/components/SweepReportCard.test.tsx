@@ -60,6 +60,7 @@ function record(id: string, settingValue: string | null, avgFps: number): RunRec
     launch_summary: null,
     ab_test_id: null,
     arm_id: null,
+    matrix_weather: null,
     contaminated: false,
     background_stats: null,
     low_pct_history: [],

@@ -6,7 +6,7 @@
  * the on-demand per-run fetch, the per-series color assignment, the legend
  * naming, and the >OVERLAY_MAX run-limit behavior.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunDetail, RunRecord, Snapshot } from '../../lib/api';
@@ -58,6 +58,7 @@ function runRecord(overrides: Partial<RunRecord> = {}): RunRecord {
     launch_summary: null,
     ab_test_id: null,
     arm_id: null,
+    matrix_weather: null,
     contaminated: false,
     background_stats: null,
     low_pct_history: [],
@@ -228,5 +229,49 @@ describe('CompareCard overlay graph', () => {
     render(<CompareCard checked={checked} runnerName={runnerName} />);
     expect(document.querySelector('table')).not.toBeNull();
     expect(document.querySelector('.chart-wrap')).toBeNull();
+  });
+});
+
+describe('CompareCard weather-matrix view', () => {
+  it('offers no "View as weather matrix" picker without at least 2 distinct weathers', () => {
+    const checked = [
+      runRecord({
+        id: 'run-0',
+        matrix_weather: 'am_clear',
+        effective_settings: { values: { display_mode: 'windowed' }, settings_ini_path: null, runner_root: null, registry: { kind: 'vendored', source_url: null, fetched_at: null } },
+      }),
+      runRecord({
+        id: 'run-1',
+        matrix_weather: 'am_clear',
+        effective_settings: { values: { display_mode: 'borderless' }, settings_ini_path: null, runner_root: null, registry: { kind: 'vendored', source_url: null, fetched_at: null } },
+      }),
+    ];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+    expect(screen.queryByText('View as weather matrix…')).not.toBeInTheDocument();
+  });
+
+  it('offers the picker and renders a weather x value grid once 2+ weathers are present', () => {
+    const effFor = (value: string) => ({
+      values: { display_mode: value },
+      settings_ini_path: null,
+      runner_root: null,
+      registry: { kind: 'vendored' as const, source_url: null, fetched_at: null },
+    });
+    const checked = [
+      runRecord({ id: 'run-0', matrix_weather: 'am_clear', stats: { ...runRecord().stats, avg_fps: 90 }, effective_settings: effFor('windowed') }),
+      runRecord({ id: 'run-1', matrix_weather: 'am_rain', stats: { ...runRecord().stats, avg_fps: 70 }, effective_settings: effFor('windowed') }),
+    ];
+    render(<CompareCard checked={checked} runnerName={runnerName} />);
+
+    const picker = screen.getByRole('button', { name: 'Setting to view this comparison as a weather matrix of' });
+    fireEvent.click(picker);
+    const listbox = document.getElementById(picker.getAttribute('aria-controls') ?? '');
+    if (listbox === null) throw new Error('weather-matrix picker listbox not found');
+    fireEvent.click(within(listbox).getByRole('option', { name: 'display_mode' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share as weather matrix' }));
+    expect(screen.getByText('Weather × display_mode matrix')).toBeInTheDocument();
+    expect(screen.getByText('Clear')).toBeInTheDocument();
+    expect(screen.getByText('Rain')).toBeInTheDocument();
   });
 });

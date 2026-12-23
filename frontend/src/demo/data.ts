@@ -1476,7 +1476,7 @@ export function demoCreatorSettings(
 // `registry_override` so the status card shows the override active.
 
 /** The demo's fake upstream source URL (mirrors the real fetch's shape). */
-const DEMO_SOURCE_URL = 'https://raw.githubusercontent.com/skuza-oss/vodka/main/crates/larp-game/src/settings.rs';
+const DEMO_SOURCE_URL = 'https://git.vodka.build/skuza/vodka/raw/branch/main/crates/larp-game/src/settings.rs';
 
 /** The demo's fake fetch time — deterministic so tests can pin it. */
 const DEMO_FETCHED_AT = '2026-12-19T12:00:00+00:00';

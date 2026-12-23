@@ -17,8 +17,10 @@ import { WarnBanner } from '../../components/WarnBanner';
 import { ReportModal } from '../../components/ReportModal';
 import { MultiCompareReportCard } from '../../components/MultiCompareReportCard';
 import { SweepReportCard } from '../../components/SweepReportCard';
+import { WeatherMatrixReportCard } from '../../components/WeatherMatrixReportCard';
 import { Dropdown } from '../../components/Dropdown';
 import { buildLabel, settingsDiffer } from './helpers';
+import { distinctWeathers } from '../../lib/weatherMatrix';
 import { OverlayGraph, type OverlaySeries } from './overlay-graph';
 
 /** Every setting key every checked run captured a value for, in label order —
@@ -108,6 +110,14 @@ export function CompareCard({
   const [sweepSharing, setSweepSharing] = useState(false);
   const [sweepKey, setSweepKey] = useState('');
   const sweepKeys = sweepableKeys(checked);
+  // A weather-matrix view needs the same "which setting varies" picker as a
+  // sweep, but restricted to runs that also carry a captured weather — and
+  // only worth offering once at least two distinct weathers are present
+  // (one weather is just a sweep).
+  const [wxSharing, setWxSharing] = useState(false);
+  const [wxKey, setWxKey] = useState('');
+  const weatherRuns = checked.filter(r => r.matrix_weather !== null);
+  const wxKeys = distinctWeathers(weatherRuns).length >= 2 ? sweepableKeys(weatherRuns) : [];
   const baseline = checked.length >= 2 ? checked[0] : null;
   const [mode, setMode] = useState<ViewMode>('table');
   /** Per-frame samples for the overlay, keyed by run id — fetched on demand
@@ -220,6 +230,24 @@ export function CompareCard({
                     onClick={() => setSweepSharing(true)}
                   >
                     Share as sweep
+                  </button>
+                )}
+              </>
+            )}
+            {wxKeys.length > 0 && (
+              <>
+                <Dropdown
+                  value={wxKey}
+                  options={[
+                    { value: '', label: 'View as weather matrix…' },
+                    ...wxKeys.map(k => ({ value: k, label: k })),
+                  ]}
+                  ariaLabel="Setting to view this comparison as a weather matrix of"
+                  onChange={setWxKey}
+                />
+                {wxKey !== '' && (
+                  <button type="button" className="btn small ghost" onClick={() => setWxSharing(true)}>
+                    Share as weather matrix
                   </button>
                 )}
               </>
@@ -385,6 +413,16 @@ export function CompareCard({
             settingLabel={sweepKey}
             runnerName={runnerName}
           />
+        </ReportModal>
+      )}
+
+      {wxSharing && wxKey !== '' && (
+        <ReportModal
+          title="Weather matrix — shareable report"
+          baseName={`weather-matrix-${wxKey}-${weatherRuns.length}-runs`}
+          onClose={() => setWxSharing(false)}
+        >
+          <WeatherMatrixReportCard runs={weatherRuns} settingKey={wxKey} settingLabel={wxKey} />
         </ReportModal>
       )}
     </div>

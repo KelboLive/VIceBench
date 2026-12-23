@@ -39,25 +39,13 @@ import { StatTiles } from './dashboard/stat-tiles';
 import { HitchesCard } from './dashboard/hitches-card';
 import { QueueBuilder, type QueueDraftEntry } from './dashboard/queue-builder';
 import { SweepBuilder } from './dashboard/sweep-builder';
-
-/** The weather conditions a run matrix can vary — ids from the game's own
- * weather list (the same ids a scene's captured state carries, verified
- * against the companion plugin's `set_weather`) with display labels. The
- * matrix queues the selected scene across the checked conditions × the
- * repetition count; the backend applies each pass's weather (frozen) through
- * the checkpoint path. The default selection keeps the original one-click
- * clear-vs-rain behavior; the run card surfaces the full set so the queue is
- * visible before it's queued. Anything beyond weather/repetitions (time of
- * day / traffic) is aspirational — the plugin has no command for either. */
-const MATRIX_WEATHER_OPTIONS = [
-  { id: 'am_clear', label: 'Clear' },
-  { id: 'am_sunny', label: 'Sunny' },
-  { id: 'am_overcast', label: 'Overcast' },
-  { id: 'am_rain', label: 'Rain' },
-];
-const MATRIX_DEFAULT_WEATHERS = ['am_clear', 'am_rain'];
-const MATRIX_DEFAULT_REPETITIONS = 2;
-const MATRIX_MAX_REPETITIONS = 10;
+import { WeatherMatrixBuilder } from './dashboard/weather-matrix-builder';
+import {
+  MATRIX_WEATHER_OPTIONS,
+  MATRIX_DEFAULT_WEATHERS,
+  MATRIX_DEFAULT_REPETITIONS,
+  MATRIX_MAX_REPETITIONS,
+} from './dashboard/meta';
 
 /** Above either threshold, "Start Queue" asks for a second confirmation
  * instead of starting immediately — a queue this size can tie up the
@@ -105,6 +93,15 @@ export function Dashboard(): ReactElement | null {
   const [sweepScene, setSweepScene] = useState('');
   const [sweepSettingKey, setSweepSettingKey] = useState('');
   const [sweepValues, setSweepValues] = useState<string[]>([]);
+  // Weather × settings matrix builder draft: scene, setting key, checked
+  // values, checked weathers, and the repetition count — lives here for the
+  // same reason every other builder's draft does (survives that component
+  // re-rendering). Weather defaults mirror the plain run-matrix's.
+  const [wxScene, setWxScene] = useState('');
+  const [wxSettingKey, setWxSettingKey] = useState('');
+  const [wxValues, setWxValues] = useState<string[]>([]);
+  const [wxWeathers, setWxWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
+  const [wxReps, setWxReps] = useState(MATRIX_DEFAULT_REPETITIONS);
 
   // Clear the flash timer on unmount so it can't fire against a torn-down
   // component; repeat flashes replace the pending timer instead of stacking.
@@ -413,6 +410,51 @@ export function Dashboard(): ReactElement | null {
     });
   };
 
+  // ── Weather × settings matrix builder callbacks ─────────────────────────
+  const onToggleWxValue = (text: string) => {
+    setWxValues(v => (v.includes(text) ? v.filter(t => t !== text) : [...v, text]));
+  };
+  const onWxSettingKeyChange = (key: string) => {
+    setWxSettingKey(key);
+    setWxValues([]);
+  };
+  const onToggleWxWeather = (id: string) => {
+    setWxWeathers(ws => (ws.includes(id) ? ws.filter(w => w !== id) : [...ws, id]));
+  };
+  const onWxRepsChange = (n: number) => {
+    setWxReps(Math.min(MATRIX_MAX_REPETITIONS, Math.max(1, Math.round(n))));
+  };
+  const onStartWx = () => {
+    if (wxScene === '' || wxSettingKey === '' || wxValues.length === 0 || wxWeathers.length === 0) {
+      return;
+    }
+    const startWx = () => {
+      void run(() =>
+        api.queueWeatherSettingsMatrix(wxScene, wxSettingKey, wxValues, wxWeathers, wxReps),
+      ).then(ok => {
+        if (ok) setWxValues([]);
+      });
+    };
+
+    const totalRuns = wxWeathers.length * wxValues.length * wxReps;
+    const estimatedMinutes = totalRuns * effDuration;
+    if (totalRuns <= QUEUE_CONFIRM_RUN_THRESHOLD && estimatedMinutes <= QUEUE_CONFIRM_MINUTES_THRESHOLD) {
+      startWx();
+      return;
+    }
+
+    const hours = Math.floor(estimatedMinutes / 60);
+    const minutes = estimatedMinutes % 60;
+    const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+    requestConfirm(
+      `This will queue ${totalRuns} runs (${wxWeathers.length} weather × ${wxValues.length} value${
+        wxValues.length === 1 ? '' : 's'
+      } × ${wxReps} repetition${wxReps === 1 ? '' : 's'}) — about ${timeStr} unattended at ${effDuration} min/run. Start it?`,
+      startWx,
+      'Start Matrix',
+    );
+  };
+
   return (
     <>
       {/* ── Persistent input errors (mirrors the Scenes tab's banners) ──── */}
@@ -563,6 +605,28 @@ export function Dashboard(): ReactElement | null {
           values={sweepValues}
           onToggleValue={onToggleSweepValue}
           onStart={onStartSweep}
+          busy={busy}
+        />
+      )}
+
+      {/* ── Weather × settings matrix (weather-matrix-builder UI) ───────── */}
+      {!checkpointPending && !suite.active && runStatus === null && (
+        <WeatherMatrixBuilder
+          sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
+          sceneName={wxScene}
+          onSceneChange={setWxScene}
+          liveSettings={liveSettings}
+          settingKey={wxSettingKey}
+          onSettingKeyChange={onWxSettingKeyChange}
+          values={wxValues}
+          onToggleValue={onToggleWxValue}
+          weatherOptions={MATRIX_WEATHER_OPTIONS}
+          weathers={wxWeathers}
+          onToggleWeather={onToggleWxWeather}
+          repetitions={wxReps}
+          onRepetitionsChange={onWxRepsChange}
+          maxRepetitions={MATRIX_MAX_REPETITIONS}
+          onStart={onStartWx}
           busy={busy}
         />
       )}

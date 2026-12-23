@@ -1027,6 +1027,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.abSuiteTestId = null;
         demo.suiteIsMatrix = false;
         demo.suiteIsSweep = false;
+        demo.suiteIsWeatherMatrix = false;
         demo.suiteIsCustom = false;
         demo.checkpointPending = false;
         demo.autoApply = null;
@@ -1059,6 +1060,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = false;
       demo.suiteIsSweep = false;
+      demo.suiteIsWeatherMatrix = false;
       demo.suiteActive = true;
       advanceSuite();
       return buildState();
@@ -1096,6 +1098,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = true;
       demo.suiteIsSweep = false;
+      demo.suiteIsWeatherMatrix = false;
       demo.suiteActive = true;
       notify(
         `Run matrix queued — ${passes} passes (${weathers.length} weather × ${repetitions} repetitions). Demo mode can't set weather; the backend applies it per pass.`,
@@ -1145,6 +1148,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.abSuiteTestId = null;
       demo.suiteIsMatrix = false;
       demo.suiteIsSweep = false;
+      demo.suiteIsWeatherMatrix = false;
       demo.suiteIsCustom = true;
       demo.suiteActive = true;
       advanceSuite();
@@ -1203,6 +1207,68 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       advanceSuite();
       return buildState();
     }
+    case 'queue_weather_settings_matrix': {
+      // Weather × settings matrix: one scene replayed under every (weather,
+      // setting value) pair. Demo mode can't set weather or apply a setting
+      // live, so (like the run matrix / settings sweep) it queues the scene
+      // N times and toasts that the real backend applies both per pass; the
+      // gates mirror `queue_weather_settings_matrix_inner`'s.
+      if (runActive() || demo.playing) {
+        throw new Error('A benchmark or replay is already running — let it finish first.');
+      }
+      if (demo.checkpointPending) {
+        throw new Error(
+          'A checkpoint scene is still being set up — give it a moment, then try the matrix again.',
+        );
+      }
+      if (demo.suiteActive) {
+        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+      }
+      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
+      const idx = SCENES.findIndex((s) => s.name === sceneName);
+      if (idx === -1) {
+        throw new Error(`Scene "${sceneName}" not found — record it first.`);
+      }
+      const settingKey = typeof args.settingKey === 'string' ? args.settingKey : '';
+      const setting = SETTINGS_REGISTRY.find((s) => s.key === settingKey);
+      if (!setting) {
+        throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
+      }
+      if (setting.when.kind === 'start') {
+        throw new Error(
+          `"${settingKey}" needs a relaunch to take effect — pick a setting that applies live.`,
+        );
+      }
+      const values = Array.isArray(args.values) ? (args.values as string[]) : [];
+      if (values.length === 0) {
+        throw new Error('A weather × settings matrix needs at least one value to sweep across.');
+      }
+      for (const value of values) {
+        if (!setting.choices.some((c) => c.text === value)) {
+          throw new Error(`"${value}" isn't one of ${settingKey}'s choices.`);
+        }
+      }
+      const weathers = Array.isArray(args.weathers) ? (args.weathers as string[]) : [];
+      const repetitions = typeof args.repetitions === 'number' ? args.repetitions : 0;
+      const passes = weathers.length * values.length * repetitions;
+      if (passes === 0) {
+        throw new Error(
+          'A weather × settings matrix needs at least one weather condition, one value, and one repetition.',
+        );
+      }
+      demo.suiteQueue = Array.from({ length: passes }, () => idx);
+      demo.suiteTotal = demo.suiteQueue.length;
+      demo.abSuiteTestId = null;
+      demo.suiteIsWeatherMatrix = true;
+      demo.weatherMatrixSettingKey = settingKey;
+      demo.suiteActive = true;
+      notify(
+        `Weather × settings matrix queued — ${passes} passes (${weathers.length} weather × ${values.length} values × ${repetitions} repetitions) of "${settingKey}". Demo mode can't set weather or apply it live; the backend applies both per pass.`,
+        'Info',
+      );
+      advanceSuite();
+      return buildState();
+    }
     case 'cancel_suite': {
       demo.suiteActive = false;
       demo.suiteQueue = [];
@@ -1211,6 +1277,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteIsMatrix = false;
       demo.suiteIsCustom = false;
       demo.suiteIsSweep = false;
+      demo.suiteIsWeatherMatrix = false;
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;
@@ -1254,6 +1321,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.abSuiteTestId = test.id;
       demo.suiteIsMatrix = false;
       demo.suiteIsSweep = false;
+      demo.suiteIsWeatherMatrix = false;
       demo.suiteActive = true;
       advanceSuite();
       return buildState();

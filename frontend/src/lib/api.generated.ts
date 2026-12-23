@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 106 #[tauri::command]s in
+ * Scraped from the 107 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -559,6 +559,7 @@ export interface RunRecord {
   launch_summary: string | null;
   ab_test_id: string | null;
   arm_id: string | null;
+  matrix_weather: string | null;
   contaminated: boolean;
   background_stats: BackgroundStats | null;
   stats: Stats;
@@ -789,6 +790,7 @@ export const api = {
   queueMatrixSuite: (sceneName: string, weathers: string[], repetitions: number) => invoke<AppState>('queue_matrix_suite', { sceneName, weathers, repetitions }),
   queueCustomSuite: (sceneNames: string[], repetitions: number[]) => invoke<AppState>('queue_custom_suite', { sceneNames, repetitions }),
   queueSettingsSweep: (sceneName: string, settingKey: string, values: string[]) => invoke<AppState>('queue_settings_sweep', { sceneName, settingKey, values }),
+  queueWeatherSettingsMatrix: (sceneName: string, settingKey: string, values: string[], weathers: string[], repetitions: number) => invoke<AppState>('queue_weather_settings_matrix', { sceneName, settingKey, values, weathers, repetitions }),
   cancelSuite: () => invoke<AppState>('cancel_suite'),
   cancelRelaunch: () => invoke<AppState>('cancel_relaunch'),
   setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),

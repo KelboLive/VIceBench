@@ -285,7 +285,7 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     // removed) and caches it as the pending check.
     const check = await demoInternals().invoke('check_registry_update');
     expect(check).toMatchObject({
-      source_url: 'https://raw.githubusercontent.com/skuza-oss/vodka/main/crates/larp-game/src/settings.rs',
+      source_url: 'https://git.vodka.build/skuza/vodka/raw/branch/main/crates/larp-game/src/settings.rs',
       setting_count: 26,
     });
     expect((check as { diff: { added: unknown[]; changed: unknown[]; removed: unknown[] } }).diff.added).toHaveLength(1);
@@ -307,7 +307,7 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     const after = await demoInternals().invoke('registry_update_status');
     expect(after).toMatchObject({ active: true, check_pending: false });
     expect((after as { source_url: string | null }).source_url).toBe(
-      'https://raw.githubusercontent.com/skuza-oss/vodka/main/crates/larp-game/src/settings.rs',
+      'https://git.vodka.build/skuza/vodka/raw/branch/main/crates/larp-game/src/settings.rs',
     );
 
     // Clean up: demo state is shared across tests.

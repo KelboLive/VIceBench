@@ -92,6 +92,7 @@ fn main() {
             commands::queue_matrix_suite,
             commands::queue_custom_suite,
             commands::queue_settings_sweep,
+            commands::queue_weather_settings_matrix,
             commands::cancel_suite,
             commands::cancel_relaunch,
             commands::set_build_label,

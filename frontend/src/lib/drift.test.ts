@@ -139,6 +139,7 @@ describe('computeDrift — scene identity strictness (Rust mirror: watch.rs)', (
       launch_summary: null,
       ab_test_id: null,
       arm_id: null,
+      matrix_weather: null,
       contaminated: false,
       background_stats: null,
       low_pct_history: [],

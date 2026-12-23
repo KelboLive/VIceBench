@@ -84,7 +84,7 @@ then upload the regenerated PNG.
 `src-tauri/src/vendor/` against the upstream runner-repo files they were copied
 from (`crates/larp-game/src/settings.rs` in VODKA, LARPCity, and
 larp-more-better). It fetches the upstream file at a git ref you supply (via
-GitHub raw, or the Gitea mirror for LARPCity, using Node's built-in `fetch` —
+GitHub raw, or the Gitea mirrors for VODKA and LARPCity, using Node's built-in `fetch` —
 no dependencies) and diffs it against the local copy, ignoring the ViceBench
 provenance note at the top of each file and CRLF/LF line-ending differences.
 It reports added/removed lines as diff hunks and exits non-zero if any drift
@@ -99,7 +99,7 @@ ref (via CLI flags or by editing the map) each time you check.
 ```powershell
 node tools/check-vendor-sync.mjs                       # all three, refs from the config map
 node tools/check-vendor-sync.mjs settings_registry     # one file
-node tools/check-vendor-sync.mjs --repo skuza-oss/vodka --path crates/larp-game/src/settings.rs --ref <sha> --local src-tauri/src/vendor/settings_registry.rs   # ad-hoc target
+node tools/check-vendor-sync.mjs --repo skuza/vodka --host git.vodka.build --path crates/larp-game/src/settings.rs --ref main --local src-tauri/src/vendor/settings_registry.rs   # ad-hoc target
 node tools/check-vendor-sync.mjs --url https://git.larpcity.xyz/larpcity/larp/raw/commit/<sha>/crates/larp-game/src/settings.rs --local src-tauri/src/vendor/larp_settings_registry.rs   # pin a commit on the Gitea mirror
 ```
 
