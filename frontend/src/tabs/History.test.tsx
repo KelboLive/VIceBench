@@ -225,6 +225,7 @@ describe('History — regression watch', () => {
       drift: [driftVerdict()],
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Regression watch' }));
     expect(screen.getByRole('heading', { name: 'Regression watch' })).toBeTruthy();
     // The drift pill carries the call and the shareable summary as its title.
     const pill = screen.getByText('Likely real');
@@ -251,6 +252,7 @@ describe('History — regression watch', () => {
       ],
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Regression watch' }));
     expect(screen.getByText('run no longer in history')).toBeTruthy();
     expect(screen.getByText('Baseline missing')).toBeTruthy();
   });
@@ -263,6 +265,7 @@ describe('History — regression watch', () => {
       drift: [driftVerdict()],
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Regression watch' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete watch for Downtown Cruise' }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
@@ -280,11 +283,15 @@ describe('History — regression watch', () => {
       drift: [driftVerdict()],
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Regression watch' }));
     expect(screen.getByText(/couldn't be read/)).toBeTruthy();
   });
 
   it('the card is absent when no watch is pinned', async () => {
     await renderHistory({ history: [runRecord()] });
+    // No watches and nothing unreadable — the Regression watch mode isn't
+    // even offered in the analysis switcher, so its heading can't appear.
+    expect(screen.queryByRole('button', { name: 'Regression watch' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Regression watch' })).toBeNull();
   });
 });
@@ -310,6 +317,7 @@ describe('History — contamination surfacing', () => {
       drift: [driftVerdict({ excluded_contaminated: 2 })],
     });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Regression watch' }));
     expect(screen.getByText(/2 contaminated run\(s\) excluded/)).toBeTruthy();
   });
 
@@ -893,11 +901,13 @@ describe('History — share comparison report', () => {
 
   it('has no "Share this comparison" button when fewer than two runs are checked', async () => {
     await renderHistory({ history: sceneRuns });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare builds' }));
     expect(screen.queryByRole('button', { name: 'Share this comparison' })).not.toBeInTheDocument();
   });
 
   it('opens a shareable report for 3 checked runs via the existing Compare checkboxes', async () => {
     await renderHistory({ history: sceneRuns });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare builds' }));
 
     const boxes = screen.getAllByRole('checkbox', { name: 'Compare Downtown Cruise' });
     fireEvent.click(boxes[0]);
