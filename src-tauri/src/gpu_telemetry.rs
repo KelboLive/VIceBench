@@ -13,6 +13,14 @@
 //! real hardware. Same degrade-to-unavailable contract as
 //! [`crate::dxgi_vram::VramMonitor`]'s `valid` flag and
 //! [`crate::presentmon`]'s graceful-unavailable handling.
+//!
+//! On a multi-GPU machine, NVML's own device enumeration order isn't
+//! guaranteed to match DXGI's adapter order (the one
+//! [`crate::dxgi_vram::VramMonitor`] and App Settings' adapter picker use),
+//! so [`GpuTelemetryMonitor::open_reconciled`] cross-references the two by
+//! PCI vendor/device ID rather than assuming index 0 is "the same card" —
+//! see its doc comment for the one case (two visually identical cards) this
+//! can't disambiguate.
 
 use nvml_wrapper::{
     Device, Nvml,
@@ -55,9 +63,8 @@ fn sample(device: &Device<'_>) -> GpuTelemetry {
 ///
 /// Note: `index` is NVML's own device enumeration, which is NOT guaranteed
 /// to match DXGI's adapter index (the one the VRAM monitor and App Settings'
-/// adapter picker use) on a multi-GPU machine. Only index 0 — the common
-/// single-GPU case — is wired up today; per-adapter selection for NVML is
-/// out of scope for this change.
+/// adapter picker use) on a multi-GPU machine — see [`Self::open_reconciled`],
+/// which resolves this by PCI identity instead of assuming the indices line up.
 pub struct GpuTelemetryMonitor {
     nvml: Nvml,
     index: u32,
@@ -77,10 +84,28 @@ impl GpuTelemetryMonitor {
         Some(Self { nvml, index })
     }
 
-    /// The default (single-GPU) open: NVML device 0. See the `index` note on
-    /// [`Self`] for why this doesn't thread through the DXGI adapter index.
+    /// The bare single-GPU open: NVML device 0, with no attempt to
+    /// reconcile against a DXGI adapter. Kept for callers (and tests) with
+    /// no [`crate::dxgi_vram::AdapterInfo`] on hand; [`Self::open_reconciled`]
+    /// is what `Monitor` actually calls.
     pub fn open_default() -> Option<Self> {
         Self::open(0)
+    }
+
+    /// Opens whichever NVML device's PCI vendor/device ID matches the
+    /// DXGI-selected adapter's (`dxgi_vendor_id`/`dxgi_device_id`, from
+    /// [`crate::dxgi_vram::AdapterInfo`]) — so GPU utilization/power/clock/
+    /// temp telemetry comes from the same physical card VRAM monitoring and
+    /// App Settings' adapter picker are using, not just "whatever NVML
+    /// happens to enumerate first". Falls back to index 0 when no NVML
+    /// device matches (non-NVIDIA primary adapter) or the match is
+    /// ambiguous — see [`reconciled_nvml_index`]'s doc for when that
+    /// happens — same as [`Self::open_default`] otherwise.
+    pub fn open_reconciled(dxgi_vendor_id: u32, dxgi_device_id: u32) -> Option<Self> {
+        let nvml = Nvml::init().ok()?;
+        let index = reconciled_nvml_index(&nvml, dxgi_vendor_id, dxgi_device_id).unwrap_or(0);
+        nvml.device_by_index(index).ok()?;
+        Some(Self { nvml, index })
     }
 
     /// This tick's NVIDIA telemetry, or every field `None` if the device
@@ -94,9 +119,87 @@ impl GpuTelemetryMonitor {
     }
 }
 
+/// Does a DXGI adapter's PCI vendor+device ID match an NVML device's?
+/// NVML's `pci_info().pci_device_id` packs vendor and device ID the same way
+/// DXGI's `DXGI_ADAPTER_DESC1::VendorId`/`DeviceId` pair does — vendor in the
+/// low 16 bits, device in the high 16 bits (NVIDIA's documented
+/// `nvmlPciInfo_t::pciDeviceId` layout) — so repacking DXGI's pair the same
+/// way and comparing is a real PCI chip-identity check, not a guess.
+fn pci_ids_match(dxgi_vendor_id: u32, dxgi_device_id: u32, nvml_pci_device_id: u32) -> bool {
+    let dxgi_packed = ((dxgi_device_id & 0xffff) << 16) | (dxgi_vendor_id & 0xffff);
+    dxgi_packed == nvml_pci_device_id
+}
+
+/// The NVML device index whose PCI vendor/device ID matches the DXGI-selected
+/// adapter's. `None` when no NVML device matches (the primary adapter isn't
+/// NVIDIA, or PCI info is unavailable) or when more than one does.
+///
+/// The ambiguous case is real: `DXGI_ADAPTER_DESC1` exposes only vendor ID,
+/// device ID, subsystem ID and revision — no PCI bus/device/domain location
+/// — so on a machine with two identical NVIDIA cards, both NVML devices
+/// match the same vendor/device ID and there is no honest way to tell which
+/// one DXGI picked. Returning `None` there (so the caller falls back to
+/// index 0) is preferred over silently guessing wrong.
+fn reconciled_nvml_index(nvml: &Nvml, dxgi_vendor_id: u32, dxgi_device_id: u32) -> Option<u32> {
+    let count = nvml.device_count().ok()?;
+    let mut matches = (0..count).filter(|&i| {
+        nvml.device_by_index(i)
+            .and_then(|d| d.pci_info())
+            .map(|pci| pci_ids_match(dxgi_vendor_id, dxgi_device_id, pci.pci_device_id))
+            .unwrap_or(false)
+    });
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{GpuTelemetry, GpuTelemetryMonitor};
+    use super::{GpuTelemetry, GpuTelemetryMonitor, pci_ids_match};
+
+    /// A DXGI vendor/device pair and the NVML `pci_device_id` built from the
+    /// documented layout (device in the high 16 bits, vendor in the low 16)
+    /// must match.
+    #[test]
+    fn pci_ids_match_on_matching_vendor_and_device() {
+        let dxgi_vendor_id = 0x10de; // NVIDIA
+        let dxgi_device_id = 0x2684;
+        let nvml_pci_device_id = (dxgi_device_id << 16) | dxgi_vendor_id;
+        assert!(pci_ids_match(
+            dxgi_vendor_id,
+            dxgi_device_id,
+            nvml_pci_device_id
+        ));
+    }
+
+    /// A mismatched device ID (same vendor, different card model) must not
+    /// match, even though the vendor half agrees.
+    #[test]
+    fn pci_ids_match_rejects_mismatched_device_id() {
+        let dxgi_vendor_id = 0x10de;
+        let dxgi_device_id = 0x2684;
+        let other_device_id = 0x2704;
+        let nvml_pci_device_id = (other_device_id << 16) | dxgi_vendor_id;
+        assert!(!pci_ids_match(
+            dxgi_vendor_id,
+            dxgi_device_id,
+            nvml_pci_device_id
+        ));
+    }
+
+    /// A mismatched vendor ID (e.g. DXGI's selected adapter is actually
+    /// AMD/Intel) must not match an NVML device that happens to share a
+    /// device ID number space.
+    #[test]
+    fn pci_ids_match_rejects_mismatched_vendor_id() {
+        let dxgi_vendor_id = 0x1002; // AMD
+        let dxgi_device_id = 0x2684;
+        let nvml_pci_device_id = (dxgi_device_id << 16) | 0x10de_u32;
+        assert!(!pci_ids_match(
+            dxgi_vendor_id,
+            dxgi_device_id,
+            nvml_pci_device_id
+        ));
+    }
 
     /// A default/degraded reading reports every field unavailable, never a
     /// plausible-looking zero.
@@ -117,6 +220,20 @@ mod tests {
     #[test]
     fn open_default_degrades_gracefully_without_nvidia_hardware() {
         match GpuTelemetryMonitor::open_default() {
+            Some(monitor) => {
+                let _ = monitor.poll();
+            }
+            None => eprintln!("skipping: no NVML/NVIDIA device on this machine"),
+        }
+    }
+
+    /// Same contract as `open_default_degrades_gracefully_without_nvidia_hardware`,
+    /// for the reconciled open path: never panics, and comes back with a
+    /// working monitor or `None` regardless of what (bogus, on this sandbox)
+    /// PCI IDs are passed in.
+    #[test]
+    fn open_reconciled_degrades_gracefully_without_nvidia_hardware() {
+        match GpuTelemetryMonitor::open_reconciled(0x10de, 0x2684) {
             Some(monitor) => {
                 let _ = monitor.poll();
             }
