@@ -606,7 +606,9 @@ pub(crate) fn queue_weather_settings_matrix_inner(
         ));
     }
     if values.is_empty() {
-        return Err("A weather × settings matrix needs at least one value to sweep across.".to_string());
+        return Err(
+            "A weather × settings matrix needs at least one value to sweep across.".to_string(),
+        );
     }
     for value in &values {
         if !setting.choices.iter().any(|c| &c.text == value) {
@@ -638,7 +640,14 @@ pub fn queue_weather_settings_matrix(
     weathers: Vec<String>,
     repetitions: usize,
 ) -> Result<AppState, String> {
-    queue_weather_settings_matrix_inner(&app, scene_name, setting_key, values, weathers, repetitions)
+    queue_weather_settings_matrix_inner(
+        &app,
+        scene_name,
+        setting_key,
+        values,
+        weathers,
+        repetitions,
+    )
 }
 
 pub(crate) fn cancel_suite_inner(app: &SharedApp) -> Result<AppState, String> {

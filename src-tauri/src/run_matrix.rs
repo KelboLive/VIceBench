@@ -178,8 +178,7 @@ mod tests {
     fn weather_settings_matrix_is_weather_major_then_value_minor() {
         let weathers = [w("am_clear"), w("am_rain")];
         let values = [w("low"), w("high")];
-        let entries =
-            generate_weather_settings_matrix("Downtown Drive", &weathers, &values, 2);
+        let entries = generate_weather_settings_matrix("Downtown Drive", &weathers, &values, 2);
 
         assert_eq!(entries.len(), 8); // 2 weathers x 2 values x 2 reps
         let shape: Vec<(&str, &str)> = entries

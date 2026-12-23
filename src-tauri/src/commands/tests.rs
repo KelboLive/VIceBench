@@ -2096,7 +2096,8 @@ fn minimal_record(id: &str) -> crate::run_record::RunRecord {
         launch_summary: None,
         ab_test_id: None,
         arm_id: None,
-        matrix_weather: None,        stats: crate::run_record::Stats {
+        matrix_weather: None,
+        stats: crate::run_record::Stats {
             sample_count: 0,
             duration_s: 0.0,
             avg_fps: 0.0,
@@ -3606,7 +3607,11 @@ fn queue_settings_sweep_queues_the_scene_across_values() {
 /// sweep runner pointed at an isolated settings.ini (for the setting axis) —
 /// every weather-settings-matrix happy-path/gate test needs both, since a
 /// pass needs to apply each.
-fn setup_weather_settings_matrix_scene(app: &Arc<Mutex<App>>, name: &str, ini_path: &std::path::Path) {
+fn setup_weather_settings_matrix_scene(
+    app: &Arc<Mutex<App>>,
+    name: &str,
+    ini_path: &std::path::Path,
+) {
     add_scene_with_state(app, name);
     set_plugin_dir(app);
     set_sweep_runner(app, ini_path);
