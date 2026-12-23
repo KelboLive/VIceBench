@@ -13,7 +13,7 @@
  */
 import type { ReactElement } from 'react';
 import type { RunRecord, Snapshot } from '../lib/api';
-import { Sparkline } from './Sparkline';
+import { ReportFrameChart } from './ReportFrameChart';
 import { Pill } from './Pill';
 import { fmtRunDate, fmtMmSs, mbToGb, buildLabel } from '../lib/format';
 import { HardwareLine, BrandFooter, SettingsUsedPanel } from './ReportChrome';
@@ -63,7 +63,7 @@ export function ReportCard({
       </div>
 
       <div className="section-title">Frame time</div>
-      <Sparkline data={frameMs} mode="flow" width={372} height={64} />
+      <ReportFrameChart data={frameMs} width={372} height={64} />
 
       <SettingsUsedPanel
         effectiveSettings={record.effective_settings?.values}
