@@ -147,6 +147,7 @@ fn main() {
         ])
         .setup(move |app| {
             telemetry::spawn(app.handle().clone(), state.clone());
+            vicebench::hud_bridge::spawn(app.handle().clone(), state.clone());
             // Background freshness pass: re-checks every layer's upstream
             // registry on an interval and toasts when the active runner's
             // registry has updates (see `vicebench::layer_freshness`).

@@ -343,7 +343,7 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* o
     out->abi_major = KEROSENE_ADDON_ABI_MAJOR;
     out->abi_minor = 2;
     snprintf(out->id, sizeof out->id, "io.github.vicebench.control");
-    snprintf(out->name, sizeof out->name, "ViceBench Control");
+    snprintf(out->name, sizeof out->name, "VIceBench Control");
     snprintf(out->version, sizeof out->version, "0.2");
     return KEROSENE_OK;
 }
@@ -365,7 +365,7 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a
         g_dataDir[0] = '\0';
     }
 
-    const KeroMenu page = api->menu_create(c, "ViceBench Control");
+    const KeroMenu page = api->menu_create(c, "VIceBench Control");
     const KeroItem enabled = api->add_toggle(
         c, page, "Write position file",
         "Writes your live position/heading to a file vicebench can check before starting a benchmark run. "

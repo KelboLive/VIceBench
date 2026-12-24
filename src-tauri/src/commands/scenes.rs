@@ -19,7 +19,7 @@ use crate::{
 /// call site stays a one-liner. Silently does nothing when the dir isn't
 /// configured or the plugin round-trip fails — a dropped toast is cosmetic
 /// and must never turn the action it's confirming into a reported failure.
-fn toast_in_game(app: &SharedApp, text: impl Into<String>) {
+pub(crate) fn toast_in_game(app: &SharedApp, text: impl Into<String>) {
     if let Ok(Some(dir)) = extract(app, |a| a.config.vicehook_plugin_dir.clone()) {
         let _ = crate::vicehook_plugin::show_toast(&dir, &text.into());
     }
@@ -173,7 +173,7 @@ pub fn select_template(
 /// target file exists under a DIFFERENT stored scene name (mirroring
 /// `rename_scene_inner`'s `new_path.exists()` guard); allow the overwrite only
 /// when the stored name matches, i.e. a re-save of the scene already there.
-fn scene_name_collision(a: &App, name: &str) -> Option<String> {
+pub(crate) fn scene_name_collision(a: &App, name: &str) -> Option<String> {
     let target = a.config.scenes_dir_abs().join(format!(
         "{}.vmacro.json",
         crate::input_macro::sanitize_filename(name)
@@ -2032,7 +2032,7 @@ pub fn list_vehicle_catalog() -> Result<Vec<VehicleCatalogEntry>, String> {
             name: r.name.clone(),
             display: r.title.clone().unwrap_or_else(|| r.name.clone()),
             category: r.category.clone(),
-            resolvable: r.model_key.is_some(),
+            resolvable: true,
         })
         .collect())
 }

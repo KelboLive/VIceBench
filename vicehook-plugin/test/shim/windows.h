@@ -18,12 +18,18 @@ typedef void* HMODULE;
 typedef void* LPVOID;
 typedef void* FARPROC;
 typedef char CHAR;
+typedef void* HWND;
+typedef long LONG;
+struct RECT {
+    LONG left, top, right, bottom;
+};
 #define TRUE 1
 #define FALSE 0
 #define MAX_PATH 260
 #define DLL_PROCESS_ATTACH 1
 #define DLL_PROCESS_DETACH 0
 #define MOVEFILE_REPLACE_EXISTING 1
+#define CP_UTF8 65001
 
 #define VK_BACK 0x08
 #define VK_TAB 0x09
@@ -44,6 +50,7 @@ typedef char CHAR;
 #define VK_F1 0x70
 #define VK_F9 0x78
 #define VK_F10 0x79
+#define VK_F11 0x7A
 #define VK_OEM_PLUS 0xBB
 #define VK_OEM_MINUS 0xBD
 #define VK_GAMEPAD_A 0xC3
@@ -63,3 +70,9 @@ FARPROC GetProcAddress(HMODULE module, const char* name);
 BOOL DisableThreadLibraryCalls(HMODULE module);
 BOOL MoveFileExA(const char* from, const char* to, DWORD flags);
 void OutputDebugStringA(const char* text);
+DWORD GetModuleFileNameW(HMODULE module, wchar_t* out, DWORD size);
+int WideCharToMultiByte(unsigned page, DWORD flags, const wchar_t* in, int length, char* out, int size, const char*, BOOL*);
+HWND GetForegroundWindow();
+DWORD GetWindowThreadProcessId(HWND window, DWORD* process);
+DWORD GetCurrentProcessId();
+BOOL GetClientRect(HWND window, RECT* out);

@@ -113,6 +113,7 @@ export interface AppConfig {
   auto_detect_vram_adapter: boolean;
   recording_hotkey: string | null;
   hud_hotkey: string | null;
+  game_menu_hotkey: string | null;
   cam_waypoint_hotkey: string | null;
   undo_cam_waypoint_hotkey: string | null;
   cam_waypoint_leg_increase_hotkey: string | null;

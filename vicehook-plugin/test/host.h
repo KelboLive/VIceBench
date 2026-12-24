@@ -33,6 +33,8 @@ struct Draw {
     std::string text;
     int align;
     float opacity;
+    int font = 0;                    // 0 ViceHook's own, 1 the HUD's medium, 2 its bold
+    float part[4] = {};              // of an image: x, y, w, h in its pixels, when only part is drawn
 };
 
 struct World {
@@ -53,17 +55,21 @@ struct World {
     int spawned = 0;
     uint64_t spawnedModel = 0;
     uint32_t weaponGiven = 0;
+    bool oldViceHook = false;       // none of the newer drawing calls
+    bool blockedKeyboard = false;   // the game got no keys this frame
 };
 World& world();
 
 void reset();
 void attach();                      // DllMain(DLL_PROCESS_ATTACH)
 void run(ULONGLONG ms);             // let that much game time pass, 60 frames a second
-void press(int key);                // a key press as ViceHook reports one
+void press(int key, ULONGLONG heldMs = 48);  // a key press as ViceHook reports one
 std::string folder();               // where the plugin looks for its files
 std::string command(const std::string& json, ULONGLONG timeoutMs = 30000);  // send one, get the answer
 std::string read(const std::string& name);
 void write(const std::string& name, const std::string& text);
 bool exists(const std::string& name);
+bool shown(const std::string& text);  // some text on screen has this in it
+void dump(const std::string& name);  // the frame, for tools/hud-assets/preview.py, when HUD_DUMP names a folder
 
 }  // namespace host

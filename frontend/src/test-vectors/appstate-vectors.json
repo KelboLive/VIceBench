@@ -77,6 +77,7 @@
               }
             ]
           },
+          "game_menu_hotkey": "F11",
           "hud_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
@@ -282,6 +283,7 @@
               }
             ]
           },
+          "game_menu_hotkey": "F11",
           "hud_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},
@@ -857,6 +859,7 @@
               }
             ]
           },
+          "game_menu_hotkey": "F11",
           "hud_hotkey": null,
           "kerosene_addon_dir": null,
           "layer_roots": {},

@@ -79,6 +79,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       vram_adapter_index: 0,
       recording_hotkey: null,
       hud_hotkey: null,
+      game_menu_hotkey: null,
       cam_waypoint_hotkey: null,
       undo_cam_waypoint_hotkey: null,
       cam_waypoint_leg_increase_hotkey: null,

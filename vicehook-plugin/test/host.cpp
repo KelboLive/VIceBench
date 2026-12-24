@@ -140,6 +140,13 @@ const std::map<uint64_t, std::function<void()>>& natives() {
              g.args["drive"] = {f(6), double(n(7)), double(n(8)), double(n(9)), f(10), f(11)};
          }},
         {0x82CE26F7A3647B42ull, [] { g.drive.speed = f(2); }},                                   // SET_DRIVE_TASK_CRUISE_SPEED
+        {0x4F1ED7B7E7660CD7ull, [] {                                                            // GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS
+             Vector3 at = body(0) ? body(0)->at : Vector3{};
+             at.y += v(2).y;
+             ret(at);
+         }},
+        {0x622A2E49ED7C4747ull, [] { ret(uint64_t(1)); }},                                       // HAS_MODEL_LOADED
+        {0xF6740262543ACD06ull, [] { ret(uint64_t(g.args.count("wanted") ? 2 : 0)); }},         // GET_PLAYER_WANTED_LEVEL
         {0x34DBCCABDC3002B3ull, [] {                                                            // GET_CLOSEST_VEHICLE_NODE_WITH_HEADING
              float* out = ptr(2);  // roads every 50 m
              out[0] = std::round(v(0).x / 50) * 50;
@@ -192,6 +199,7 @@ void entry(unsigned hi, unsigned lo) {
 
 void frame() {
     g.frame.clear();
+    g.blockedKeyboard = false;
     for (size_t i = 0; i < g_fibers.size(); ++i) {
         if (g_fibers[i]->wake > g.now) continue;
         g_current = g_fibers[i].get();
@@ -226,9 +234,9 @@ void attach() { DllMain(reinterpret_cast<HMODULE>(1), DLL_PROCESS_ATTACH, nullpt
 void run(ULONGLONG ms) {
     for (const ULONGLONG end = g.now + ms; g.now < end;) frame();
 }
-void press(int key) {
+void press(int key, ULONGLONG heldMs) {
     for (const auto h : g_handlers) h(key, 1, 0, 0, 0, 0, 0);
-    run(48);
+    run(heldMs);
     for (const auto h : g_handlers) h(key, 1, 0, 0, 0, 1, 1);
     run(48);
 }
@@ -253,7 +261,48 @@ std::string command(const std::string& json, ULONGLONG timeoutMs) {
     }
     return "no answer";
 }
+bool shown(const std::string& text) {
+    for (const Draw& d : g.lastFrame)
+        if (d.kind == 't' && d.text.find(text) != std::string::npos) return true;
+    return false;
+}
+void dump(const std::string& name) {
+    const char* to = std::getenv("HUD_DUMP");
+    if (!to) return;
+    std::ofstream out(std::string(to) + "/" + name + ".txt");
+    for (const Draw& d : g.lastFrame) {
+        char color[16];
+        snprintf(color, sizeof color, "%08x", d.color);
+        out << d.kind << '\t' << d.x << '\t' << d.y << '\t' << d.w << '\t' << d.h << '\t' << color << '\t' << d.align << '\t' << d.opacity << '\t' << d.font
+            << '\t' << d.part[0] << ',' << d.part[1] << ',' << d.part[2] << ',' << d.part[3] << '\t' << d.text << '\n';
+    }
+}
 }  // namespace host
+
+namespace {
+// Real letter widths when HUD_WIDTHS names a table, for pictures of the HUD;
+// a rough average is enough for the tests.
+float letters(const char* text, int font) {
+    static std::map<int, float> table;
+    static bool looked = false;
+    if (!looked) {
+        looked = true;
+        if (const char* path = std::getenv("HUD_WIDTHS")) {
+            std::ifstream in(path);
+            int face, code;
+            float wide;
+            while (in >> face >> code >> wide) table[face << 24 | code] = wide;
+        }
+    }
+    float sum = 0;
+    for (const char* c = text; *c; ++c) {
+        if ((*c & 0xC0) == 0x80) continue;
+        const auto it = table.find(font << 24 | static_cast<unsigned char>(*c));
+        sum += it != table.end() ? it->second : 0.55f;
+    }
+    return sum;
+}
+}  // namespace
 
 // ---- Win32 and ViceHook ---------------------------------------------------
 using namespace host;
@@ -261,6 +310,28 @@ ULONGLONG GetTickCount64() { return g.now; }
 SHORT GetAsyncKeyState(int key) { return g.keys[key] ? static_cast<SHORT>(0x8000) : 0; }
 DWORD GetModuleFileNameA(HMODULE, char* out, DWORD size) {
     return static_cast<DWORD>(snprintf(out, size, "%sViceBenchNatives.asi", g_folder.c_str()));
+}
+DWORD GetModuleFileNameW(HMODULE, wchar_t* out, DWORD size) {
+    const std::string path = g_folder + "ViceBenchNatives.asi";
+    size_t i = 0;
+    for (; i < path.size() && i + 1 < size; ++i) out[i] = static_cast<wchar_t>(path[i]);
+    out[i] = 0;
+    return static_cast<DWORD>(i);
+}
+int WideCharToMultiByte(unsigned, DWORD, const wchar_t* in, int, char* out, int size, const char*, BOOL*) {
+    int i = 0;
+    for (; in[i] && i + 1 < size; ++i) out[i] = static_cast<char>(in[i]);
+    out[i] = 0;
+    return i + 1;
+}
+HWND GetForegroundWindow() { return reinterpret_cast<HWND>(1); }
+DWORD GetWindowThreadProcessId(HWND, DWORD* process) { *process = 1; return 1; }
+DWORD GetCurrentProcessId() { return 1; }
+BOOL GetClientRect(HWND, RECT* out) {
+    const char* size = std::getenv("HUD_SIZE");  // such as 2560x1080
+    *out = {0, 0, 1920, 1080};
+    if (size) sscanf(size, "%ldx%ld", &out->right, &out->bottom);
+    return TRUE;
 }
 HMODULE GetModuleHandleW(const wchar_t*) { return reinterpret_cast<HMODULE>(1); }
 BOOL DisableThreadLibraryCalls(HMODULE) { return TRUE; }
@@ -290,7 +361,7 @@ uint64_t* nativeCall() { callNative(); return g_result; }
 BOOL nativeExists(uint64_t) { return TRUE; }
 void keyboardHandlerRegister(KeyboardHandler h) { g_handlers.push_back(h); }
 void keyboardHandlerUnregister(KeyboardHandler) {}
-void blockGameInput(uint32_t) {}
+void blockGameInput(uint32_t what) { g.blockedKeyboard = g.blockedKeyboard || (what & VH_BLOCK_KEYBOARD); }
 void blockGameKey(int) {}
 BOOL getPadState(VhPad* out) { *out = VhPad{}; return FALSE; }
 int keyToText(DWORD vk, char* out, int cap) {
@@ -303,16 +374,32 @@ void drawRect(float x, float y, float w, float h, uint32_t rgba) { g.frame.push_
 void drawText(const char* text, float x, float y, float size, uint32_t rgba, int align) {
     g.frame.push_back({'t', x, y, 0, size, rgba, text, align, 1});
 }
-float getTextWidth(const char* text, float size) { return static_cast<float>(strlen(text)) * size * 0.52f * 9 / 16; }
+float getTextWidth(const char* text, float size) { return letters(text, 0) * size * 9 / 16; }
+std::vector<std::string> g_textures;
 int createTexture(const char* path) {
-    static std::vector<std::string> paths;
-    for (size_t i = 0; i < paths.size(); ++i) if (paths[i] == path) return int(i);
+    for (size_t i = 0; i < g_textures.size(); ++i) if (g_textures[i] == path) return int(i);
     if (!std::filesystem::exists(path)) return -1;
-    paths.push_back(path);
-    return int(paths.size()) - 1;
+    g_textures.push_back(path);
+    return int(g_textures.size()) - 1;
 }
 void drawImage(int texture, float x, float y, float w, float h, float opacity) {
-    g.frame.push_back({'i', x, y, w, h, 0, std::to_string(texture), 0, opacity});
+    g.frame.push_back({'i', x, y, w, h, 0, g_textures.at(size_t(texture)), 0, opacity});
+}
+// The newer calls. A test can take them away (oldViceHook).
+static int newFont(const char*, int weight, BOOL) { return weight >= 700 ? 65 : 64; }
+static void textFont(const char* text, float x, float y, float size, uint32_t rgba, int align, int font) {
+    g.frame.push_back({'t', x, y, 0, size, rgba, text, align, 1, font - 63});
+}
+static float widthFont(const char* text, float size, int font) {
+    const char* window = std::getenv("HUD_SIZE");
+    long w = 1920, h = 1080;
+    if (window) sscanf(window, "%ldx%ld", &w, &h);
+    return letters(text, font - 63) * size * static_cast<float>(h) / static_cast<float>(w);
+}
+static void imagePart(int texture, float sx, float sy, float sw, float sh, float x, float y, float w, float h, float opacity) {
+    drawImage(texture, x, y, w, h, opacity);
+    Draw& d = g.frame.back();
+    d.part[0] = sx, d.part[1] = sy, d.part[2] = sw, d.part[3] = sh;
 }
 void showNotification(const char*) {}
 BOOL spawnVehicle(uint64_t model, Vector3, float, Vehicle* out) {
@@ -327,6 +414,11 @@ FARPROC GetProcAddress(HMODULE, const char* name) {
     const std::string s = name;
     if (s == "getPadState") return reinterpret_cast<FARPROC>(getPadState);
     if (s == "getTextWidth") return reinterpret_cast<FARPROC>(getTextWidth);
+    if (g.oldViceHook) return nullptr;
+    if (s == "createFont") return reinterpret_cast<FARPROC>(newFont);
+    if (s == "drawTextFont") return reinterpret_cast<FARPROC>(textFont);
+    if (s == "getTextWidthFont") return reinterpret_cast<FARPROC>(widthFont);
+    if (s == "drawImagePart") return reinterpret_cast<FARPROC>(imagePart);
     if (s == "keyToText") return reinterpret_cast<FARPROC>(keyToText);
     return nullptr;
 }

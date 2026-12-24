@@ -39,6 +39,20 @@ licenses, not code dependencies (those are tracked by `Cargo.lock`/
   rather than a fixed set of regions, and why there is no `z`/heading.
 - **Full text**: <https://creativecommons.org/licenses/by/4.0/legalcode>.
 
+## In-game map — GTADB / Map GTA (CC BY 4.0)
+
+`src-tauri/hud-assets/map.jpg`, shown on the in-game menu's Go to a place
+screen, is the community-drawn "yanis" map from
+<https://map.gtadb.org> by its contributors, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: cropped
+and recolored. The credit is shown on that screen. It is not an official
+Rockstar map.
+
+## Manrope (SIL OFL 1.1)
+
+`src-tauri/hud-assets/font-*.ttf` are two weights of Manrope, renamed.
+License: `src-tauri/hud-assets/font-license.txt`.
+
 ## Kerosene
 
 The ViceBenchNatives plugin's driving (`vicehook-plugin/auto_drive.h`) and

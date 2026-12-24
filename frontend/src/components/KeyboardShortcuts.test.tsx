@@ -33,6 +33,7 @@ function makeState(overrides: Partial<AppState>): AppState {
     cam_waypoint_leg_decrease_hotkey_label: null,
     freecam_overlay_detail_hotkey_label: null,
     leg_nudge_step_ms: 250,
+    config: { game_menu_hotkey: null },
     ...overrides,
   } as unknown as AppState;
 }
@@ -55,11 +56,12 @@ describe('KeyboardShortcutsEntry', () => {
       cam_waypoint_leg_increase_hotkey_label: 'PageUp',
       cam_waypoint_leg_decrease_hotkey_label: 'PageDown',
       freecam_overlay_detail_hotkey_label: 'Delete',
+      config: { game_menu_hotkey: 'F11' } as AppState['config'],
     });
     render(<KeyboardShortcutsEntry />);
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
 
-    for (const key of ['Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Delete']) {
+    for (const key of ['Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', 'F11']) {
       expect(screen.getByText(key)).not.toBeNull();
     }
     // The unset HUD-toggle hotkey is shown as unset rather than omitted.

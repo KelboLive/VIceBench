@@ -105,6 +105,31 @@ a vehicle name (or an already-spawned vehicle's model) into a model key
 spawning needs. That lives in the separate `kerosene-addon/`, which can
 do it because it's built against Kerosene's own addon API instead.
 
+## The in-game menu
+
+F11 (changeable in App settings) opens VIceBench's own menu over the game:
+
+- **Record**: walkthroughs, drives, camera routes and orbits, each with
+  preview, save as a scene and discard. A camera route's timeline stays on
+  screen while it's being built.
+- **Travel**: go to any mapped place and land on the ground, be driven there,
+  or save a start point for the next camera route.
+- **Setup**: vehicle, weapon, weather, wanted level and god mode. What you
+  pick changes the game at once and goes onto the scenes you save.
+
+Arrows move, Enter chooses, Q and E change tab, Space opens a searchable list
+of vehicles or weapons, and Esc goes back. A pad works with the d-pad, A, B
+and the shoulder buttons once the menu is open. While a benchmark runs it
+draws nothing and answers to nothing.
+
+`hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
+the app, which does the recording and saving
+(`src-tauri/src/hud_bridge.rs`). The app puts the pictures, typeface and
+lists in a `vicebench-hud` folder beside the plugin the first time it runs
+with the plugin folder set. The typeface and the zoomable map need a ViceHook
+with `createFont` and `drawImagePart`; older ones get Segoe UI and the whole
+map. `tools/hud-assets/preview.py` makes pictures of it without the game.
+
 The moment it consumes a command file it also stamps `vicebench-ack.json`
 (a bare `{"consumed_at":<unix seconds>}` timestamp — no result is ever
 expected back). That's purely diagnostic: when a command times out,

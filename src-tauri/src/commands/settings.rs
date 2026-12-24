@@ -524,6 +524,12 @@ pub fn save_app_config(
             }
             if let Some(msg) = guard
                 .input
+                .set_game_menu_hotkey(guard.config.game_menu_hotkey.as_deref())
+            {
+                hotkey_warnings.push(msg);
+            }
+            if let Some(msg) = guard
+                .input
                 .set_cam_waypoint_hotkey(guard.config.cam_waypoint_hotkey.as_deref())
             {
                 hotkey_warnings.push(msg);

@@ -40,7 +40,7 @@ mod ab_test;
 mod hardware;
 mod misc;
 mod runs;
-mod scenes;
+pub(crate) mod scenes;
 mod settings;
 mod watch;
 
@@ -53,7 +53,7 @@ pub use settings::*;
 pub use watch::*;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The shared application state, behind a mutex: every command locks it,
 /// mutates, and snapshots.
