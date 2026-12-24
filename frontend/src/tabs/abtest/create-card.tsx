@@ -1,25 +1,19 @@
 /**
- * The "New session" create form body: a numbered step-by-step flow — pin a
- * scene, pick what varies, label each option as an editable chip (the chip's
- * flag both shows and sets the baseline, replacing a separate "Baseline"
- * dropdown), then runs-each — plus the Create button. Rendered inside a
- * `Disclosure` (collapsed by default — see `AbTest.tsx`) rather than owning
- * its own card chrome, so this component is just the body: no outer card
- * div, no heading. Split out of `AbTest.tsx`; the tab file owns the draft
- * state and the submit validation, the card owns its own layout, and every
- * action arrives as a callback prop.
+ * Setting up a comparison, a step at a time: the scene, the setting (when it's
+ * one that's compared), what to call each side, and how many runs. What is being
+ * compared was asked before this opened. Split out of `AbTest.tsx`; the tab file
+ * owns the draft and its checks, and every action arrives as a callback prop.
  */
 import type { ReactElement } from 'react';
 import type { AbAxis } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
-import { AXIS_OPTIONS, AXIS_ABOUT, type ArmDraft } from './meta';
+import type { ArmDraft } from './meta';
 import { FlagIcon, PlusIcon, TrashIcon } from './icons';
 
 export function CreateCard({
   sceneIndex,
   onSceneIndex,
   axis,
-  onAxis,
   targetSetting,
   onTargetSetting,
   arms,
@@ -40,7 +34,6 @@ export function CreateCard({
   sceneIndex: number | null;
   onSceneIndex: (index: number | null) => void;
   axis: AbAxis;
-  onAxis: (axis: AbAxis) => void;
   /** Settings-axis target: the one setting allowed to differ ('' = none). */
   targetSetting: string;
   onTargetSetting: (setting: string) => void;
@@ -60,63 +53,49 @@ export function CreateCard({
 }): ReactElement {
   return (
     <>
-      <p className="desc mt-0">
-        Pins the selected scene (name + content hash + starting checkpoint) and the current
-        settings, hardware, and driver. Runs started afterwards are tagged with the option you pick.
-      </p>
-
       <div className="abx-steps">
         <div className="abx-step">
           <div className="abx-step-num">1</div>
           <div className="abx-step-body">
-            <div className="title">Pick a scene to pin</div>
+            <div className="title">Which scene?</div>
             <Dropdown
               value={sceneIndex === null ? '' : String(sceneIndex)}
               options={sceneOptions}
               disabled={busy}
-              ariaLabel="Pinned scene"
+              ariaLabel="Scene to compare in"
               onChange={v => onSceneIndex(v === '' ? null : Number(v))}
             />
             <p className="desc mt-6 mb-0">
-              The session replays exactly this recording — runs on any other scene are excluded
-              from the verdict.
+              Every run plays this one, so the only difference is yours.
             </p>
           </div>
         </div>
 
-        <div className="abx-step">
-          <div className="abx-step-num">2</div>
-          <div className="abx-step-body">
-            <div className="title">What varies between runs</div>
-            <Dropdown
-              value={axis}
-              options={AXIS_OPTIONS}
-              disabled={busy}
-              ariaLabel="Compare by"
-              onChange={v => onAxis(v as AbAxis)}
-            />
-            <p className="desc mt-6 mb-0">{AXIS_ABOUT[axis]}</p>
-            {axis === 'Settings' && (
-              <div className="mt-10">
-                <Dropdown
-                  value={targetSetting}
-                  options={settingOptions}
-                  disabled={busy || registryEmpty}
-                  ariaLabel="Setting that differs"
-                  onChange={onTargetSetting}
-                />
-                <p className="desc mt-6 mb-0">
-                  The one setting allowed to differ; everything else stays the same.
-                </p>
-              </div>
-            )}
+        {axis === 'Settings' && (
+          <div className="abx-step">
+            <div className="abx-step-num">2</div>
+            <div className="abx-step-body">
+              <div className="title">Which setting?</div>
+              <Dropdown
+                value={targetSetting}
+                options={settingOptions}
+                disabled={busy || registryEmpty}
+                ariaLabel="Setting that differs"
+                onChange={onTargetSetting}
+              />
+              <p className="desc mt-6 mb-0">
+                {registryEmpty
+                  ? 'VIceBench doesn’t know this layer’s settings, so change it yourself between runs.'
+                  : 'Change it in Game settings between the two. Anything else that changes is pointed out.'}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="abx-step">
-          <div className="abx-step-num">3</div>
+          <div className="abx-step-num">{axis === 'Settings' ? 3 : 2}</div>
           <div className="abx-step-body">
-            <div className="title">Label each option</div>
+            <div className="title">What do you call each side?</div>
             <div className="abx-chip-row">
               {arms.map((arm, i) => {
                 const isControl = arm.arm_id.trim() !== '' && arm.arm_id === controlArmId;
@@ -135,17 +114,9 @@ export function CreateCard({
                     </button>
                     <input
                       type="text"
-                      value={arm.arm_id}
-                      placeholder="id"
-                      aria-label={`Option ${i + 1} id`}
-                      style={{ width: 64 }}
-                      onChange={e => onUpdateArm(i, { arm_id: e.target.value })}
-                    />
-                    <input
-                      type="text"
                       value={arm.label}
-                      placeholder="label"
-                      aria-label={`Option ${i + 1} label`}
+                      placeholder="name"
+                      aria-label={`Option ${i + 1} name`}
                       style={{ width: 150 }}
                       onChange={e => onUpdateArm(i, { label: e.target.value })}
                     />
@@ -167,17 +138,15 @@ export function CreateCard({
               </button>
             </div>
             <p className="desc mt-10 mb-0">
-              Id + label per option — new options get their id filled in automatically (a, b, c…);
-              rename them if you like. Ids follow the run-id rules (no path separators, no “..”).
-              Click an option's flag to make it the baseline every other option is measured against.
+              The one with the flag is what the others are measured against.
             </p>
           </div>
         </div>
 
         <div className="abx-step">
-          <div className="abx-step-num">4</div>
+          <div className="abx-step-num">{axis === 'Settings' ? 4 : 3}</div>
           <div className="abx-step-body">
-            <div className="title">Runs per option</div>
+            <div className="title">How many runs of each?</div>
             <input
               type="number"
               min={1}
@@ -191,7 +160,8 @@ export function CreateCard({
               }}
             />
             <p className="desc mt-6 mb-0">
-              How many runs to take per option — the verdict notes options below it.
+              At least 3. No two runs are exactly alike, and that’s how it tells luck from a real
+              difference.
             </p>
           </div>
         </div>
@@ -199,7 +169,7 @@ export function CreateCard({
 
       <div className="row mt-10">
         <button type="button" className="btn teal" disabled={busy} onClick={onCreate}>
-          Create session
+          Start comparing
         </button>
       </div>
     </>

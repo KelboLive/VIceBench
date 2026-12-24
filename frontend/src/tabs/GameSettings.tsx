@@ -62,7 +62,7 @@ import { EmptyNote, SearchIcon } from '../components/EmptyNote';
 import { WarnBanner } from '../components/WarnBanner';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { SettingsLink } from '../components/SettingsLink';
-import { GROUPS, groupOf } from './gamesettings/meta';
+import { GROUPS, groupOf, rowsOf } from './gamesettings/meta';
 import { SettingRowCard } from './gamesettings/setting-row';
 import { GroupCard } from './gamesettings/group-card';
 import { RegistryUpdateCard } from './gamesettings/registry-update';
@@ -76,7 +76,8 @@ export function GameSettings() {
   const { state, applyState, layerName, pushToast } = useStore();
 
   const [filter, setFilter] = useState('');
-  /** Collapse state per group; frontend-only, groups start open. */
+  const [onlyChanged, setOnlyChanged] = useState(false);
+  /** Collapse state per group; frontend-only. What matters most starts open. */
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   const { busy, run } = useCommandRunner('game settings command');
@@ -292,12 +293,17 @@ export function GameSettings() {
   // ── Filter + grouping (egui: label lowercased contains, or key contains) ──
   const q = filter.trim().toLowerCase();
   const keep = (row: SettingRow): boolean =>
-    q === '' || row.label.toLowerCase().includes(q) || row.key.toLowerCase().includes(q);
+    (!onlyChanged || pending[row.key] !== undefined || isDirty(row.key)) &&
+    (q === '' || row.label.toLowerCase().includes(q) || row.key.toLowerCase().includes(q));
   const visible = settings.registry.filter(keep);
 
+  // Looking for something: show where it is.
+  const looking = q !== '' || onlyChanged;
+  const isCollapsed = (id: string) => !looking && (collapsed[id] ?? id !== firstGroup);
+  const firstGroup = GROUPS.find(def => settings.registry.some(row => groupOf(row) === def.id))?.id;
   const groups = GROUPS.map(def => ({
     def,
-    rows: visible.filter(row => groupOf(row) === def.id),
+    rows: rowsOf(def.id, visible),
   }));
 
   // ── Raw ini preview: the pending map as raw tokens, never display-formatted ──
@@ -334,7 +340,7 @@ export function GameSettings() {
   // here: the save bar only renders once something is staged (`dirty`).
   const saveDisabledReason =
     runnerAuto === null
-      ? 'No compatibility layer picked yet — choose one in App settings → Runner.'
+      ? 'No compatibility layer picked yet — choose one in App settings, Layer.'
       : settingsPath === null
         ? `${layerName}'s settings.ini wasn't found yet.`
         : busy
@@ -345,31 +351,29 @@ export function GameSettings() {
     <>
       {/* ── Search subbar (typed editor only — raw mode has nothing to search) ── */}
       {hasRegistry && (
-        <div className="subbar">
+        <div className="page-head">
+          <h2>Game settings</h2>
+          <span className="spacer" />
           <span className="search-wrap">
             <SearchIcon />
             <input
               type="text"
               aria-label="Search settings"
-              placeholder="Search settings… e.g. hdr, frame generation, draw scale"
+              placeholder="Search settings"
               value={filter}
               onChange={e => setFilter(e.target.value)}
             />
           </span>
+          <button
+            type="button"
+            className={onlyChanged ? 'btn primary' : 'btn'}
+            aria-pressed={onlyChanged}
+            onClick={() => setOnlyChanged(o => !o)}
+          >
+            Only what I changed
+          </button>
         </div>
       )}
-
-      {/* ── Runtime registry update (check → review → apply) ──────────── */}
-      <RegistryUpdateCard
-        status={regStatus}
-        check={regCheck}
-        busy={regBusy}
-        onCheck={onCheck}
-        onApply={onApply}
-        onDiscard={onDiscard}
-        activeRunner={runnerAuto}
-        freshness={freshness}
-      />
 
       {/* ── The game only reads the file when it starts ─────────────────── */}
       {(dirty || rawDirty) && state.attached && (
@@ -422,19 +426,8 @@ export function GameSettings() {
                 title={def.title}
                 subtitle={def.subtitle}
                 rows={rows}
-                // Experimental starts collapsed: its "change one at a time"
-                // caveat invites paralysis when it sits open mid-flow, and the
-                // head keeps the caveat visible — so opening it is a deliberate
-                // step. Picture and HDR tuning stay open; they're the daily
-                // surface. The toggle flips the *effective* default, so the
-                // first click on Experimental actually opens it.
-                collapsed={collapsed[def.id] ?? def.id === 'experimental'}
-                onToggle={() =>
-                  setCollapsed(prev => ({
-                    ...prev,
-                    [def.id]: !(prev[def.id] ?? def.id === 'experimental'),
-                  }))
-                }
+                collapsed={isCollapsed(def.id)}
+                onToggle={() => setCollapsed(prev => ({ ...prev, [def.id]: !isCollapsed(def.id) }))}
                 renderRow={row => (
                   <SettingRowCard
                     key={row.key}
@@ -449,7 +442,9 @@ export function GameSettings() {
           )}
 
           {visible.length === 0 && (
-            <EmptyNote icon={<SearchIcon />}>No settings match — try a shorter search.</EmptyNote>
+            <EmptyNote icon={<SearchIcon />}>
+              {onlyChanged && q === '' ? 'You haven’t changed anything. Every setting is at its default.' : 'No settings match. Try a shorter search.'}
+            </EmptyNote>
           )}
 
           {/* ── Launch-only settings ───────────────────────────────────── */}
@@ -461,6 +456,18 @@ export function GameSettings() {
           <IniPreviewCard pendingMap={pendingMap} copied={copied} onCopy={copyIni} />
         </>
       )}
+
+      {/* ── Runtime registry update (check → review → apply) ──────────── */}
+      <RegistryUpdateCard
+        status={regStatus}
+        check={regCheck}
+        busy={regBusy}
+        onCheck={onCheck}
+        onApply={onApply}
+        onDiscard={onDiscard}
+        activeRunner={runnerAuto}
+        freshness={freshness}
+      />
 
       {/* ── Save/reset subbar ───────────────────────────────────────────
           Only rendered once a setting is staged (`dirty`), so the bar shows

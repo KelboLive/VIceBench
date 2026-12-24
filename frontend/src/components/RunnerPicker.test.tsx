@@ -64,12 +64,12 @@ beforeEach(() => {
 });
 
 describe('RunnerPicker rendering', () => {
-  it('shows the layer in effect on the trigger, labelled "Runner"', async () => {
+  it('shows the layer in effect on the trigger, labelled "Layer"', async () => {
     renderPicker();
     await flushBootstrap();
     // pick is null (Auto-detect) but auto resolved to VODKA — the trigger
     // shows the layer in effect, like the rest of the app.
-    const trigger = screen.getByRole('button', { name: 'Runner' });
+    const trigger = screen.getByRole('button', { name: 'Layer' });
     expect(trigger).toHaveTextContent('VODKA');
     expect(trigger).toBeEnabled();
   });
@@ -78,7 +78,7 @@ describe('RunnerPicker rendering', () => {
     apiMock.getState.mockResolvedValue(makeAppState({ runner: { pick: null, auto: null, options: LAYERS } }));
     renderPicker();
     await flushBootstrap();
-    expect(screen.getByRole('button', { name: 'Runner' })).toHaveTextContent('the game');
+    expect(screen.getByRole('button', { name: 'Layer' })).toHaveTextContent('the game');
   });
 });
 
@@ -86,7 +86,7 @@ describe('RunnerPicker options', () => {
   it('offers Auto-detect plus every registry layer, checked on the pick', async () => {
     renderPicker();
     await flushBootstrap();
-    fireEvent.click(screen.getByRole('button', { name: 'Runner' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Layer' }));
     expect(screen.getByRole('option', { name: 'Auto-detect' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('option', { name: 'VODKA' })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('option', { name: 'larp-more-better' })).toBeInTheDocument();
@@ -99,8 +99,8 @@ describe('RunnerPicker options', () => {
     );
     renderPicker();
     await flushBootstrap();
-    expect(screen.getByRole('button', { name: 'Runner' })).toHaveTextContent('LARPCity');
-    fireEvent.click(screen.getByRole('button', { name: 'Runner' }));
+    expect(screen.getByRole('button', { name: 'Layer' })).toHaveTextContent('LARPCity');
+    fireEvent.click(screen.getByRole('button', { name: 'Layer' }));
     expect(screen.getByRole('option', { name: 'LARPCity' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('option', { name: 'Auto-detect' })).toHaveAttribute('aria-selected', 'false');
   });
@@ -116,12 +116,12 @@ describe('RunnerPicker selection', () => {
     // The clicks run the command's promise chain; act flushes it so the
     // applied state is on screen before asserting.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Runner' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Layer' }));
       fireEvent.click(screen.getByRole('option', { name: 'larp-more-better' }));
     });
     expect(apiMock.setRunnerPick).toHaveBeenCalledWith('larpmorebetter');
     // The trigger reflects the fresh state: the layer in effect is now the pick.
-    expect(screen.getByRole('button', { name: 'Runner' })).toHaveTextContent('larp-more-better');
+    expect(screen.getByRole('button', { name: 'Layer' })).toHaveTextContent('larp-more-better');
   });
 
   it('maps Auto-detect to a null pick', async () => {
@@ -129,7 +129,7 @@ describe('RunnerPicker selection', () => {
     renderPicker();
     await flushBootstrap();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Runner' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Layer' }));
       fireEvent.click(screen.getByRole('option', { name: 'Auto-detect' }));
     });
     expect(apiMock.setRunnerPick).toHaveBeenCalledWith(null);
@@ -141,7 +141,7 @@ describe('RunnerPicker selection', () => {
     renderPicker();
     await flushBootstrap();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Runner' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Layer' }));
       fireEvent.click(screen.getByRole('option', { name: 'VODKA' }));
     });
     expect(screen.getByTestId('toasts')).toHaveTextContent('no backend');
@@ -170,13 +170,13 @@ describe('RunnerPicker mid-run guard', () => {
     );
     renderPicker();
     await flushBootstrap();
-    expect(screen.getByRole('button', { name: 'Runner' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Layer' })).toBeDisabled();
   });
 
   it('is inert while a scene preview is playing', async () => {
     apiMock.getState.mockResolvedValue(makeAppState({ runner: DETECTED_VODKA, playing: true }));
     renderPicker();
     await flushBootstrap();
-    expect(screen.getByRole('button', { name: 'Runner' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Layer' })).toBeDisabled();
   });
 });

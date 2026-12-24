@@ -116,7 +116,7 @@ export function DetailPanel({
             <DownloadIcon />
           </button>
         </Tooltip>
-        <Tooltip content="Export this run's full detail (samples, hitches, stats) as JSON">
+        <Tooltip content="Export this run's full detail (samples, stutters, stats) as JSON">
           <button
             type="button"
             className="hr-icon-btn"
@@ -206,7 +206,7 @@ export function DetailPanel({
                     <th>Pass</th>
                     <th>Avg FPS</th>
                     <th>1% Low</th>
-                    <th>Hitches</th>
+                    <th>Stutters</th>
                     <th>Frame share</th>
                   </tr>
                 </thead>

@@ -143,7 +143,7 @@ export function MultiCompareReportCard({
               ))}
             </tr>
             <tr>
-              <td className="muted">Hitches</td>
+              <td className="muted">Stutters</td>
               {runs.map(record => (
                 <td className="num" key={record.id}>
                   {record.stats.hitch_count}

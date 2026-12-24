@@ -124,12 +124,7 @@ export function CreatePicker(props: {
 
   return (
     <div className="card sc-wrap">
-      <div className="sc-title">Create a new scene</div>
-      <p className="sc-sub">
-        Pick how you want to build it — you can always make another scene the other way later.
-      </p>
-
-
+      <div className="sc-title">How do you want to make it?</div>
       <button
         type="button"
         className="sc-map"

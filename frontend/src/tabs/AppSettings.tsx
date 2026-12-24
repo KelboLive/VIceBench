@@ -30,20 +30,12 @@
  * existing scroll/flash effect runs. Paths' own "Advanced paths" disclosure
  * and the Frame-timing panel's collapse are unrelated to tiering and unchanged.
  *
- * Then a save subbar that only appears once the draft differs
- * from the saved config, pinned to the bottom of the scrollport so it stays
- * reachable on the long form. Everything except the runner pick is edited in
- * a LOCAL copy of `AppConfig` (Browse dialogs and inputs mutate the copy);
- * "Save App Settings" sends the whole copy in one `save_app_config` call,
- * which replicates the old `apply_and_save` sequence on the backend
- * (re-resolve the layer, persist, re-probe, reload settings.ini, notify).
- * The runner pick is the one field applied immediately via `set_runner_pick`.
+ * Changes save themselves (`appsettings/useAutosave.ts`), with a pill to undo
+ * the last one. The runner pick is applied by its own command, `set_runner_pick`.
  *
- * The companion-plugins card is the one card that isn't part of the draft:
+ * The companion-plugins card isn't part of that:
  * `plugin_status` is local-only (refreshed on mount and after each install),
- * and `install_companion_plugin` downloads a plugin off the main thread, then
- * mirrors the backend's plugin-dir fill-in into the draft without discarding
- * other unsaved edits.
+ * and `install_companion_plugin` downloads a plugin off the main thread.
  *
  * Visual language shared with the Dashboard/Scenes/HUD redesign: existing
  * globals.css classes (`.card`, `.kv`, `.path-wrap`, `.statgrid`, `.tile`,
@@ -53,11 +45,11 @@
  * — no native `<select>`, no jarring motion.
  */
 import { runnerChoice } from '../lib/runners';
+import { useAutosave } from './appsettings/useAutosave';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   type AdapterRow,
-  type AppConfig,
   type CompanionPluginStatus,
   type ContractCheckReport,
   type FrameSourceKind,
@@ -65,10 +57,9 @@ import {
   type KeroseneStatus,
   type PresentMonStatus,
 } from '../lib/api';
-import { useStore } from '../state';
+import { useLive, useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import type { DDOption } from '../components/Dropdown';
-import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
 import { FOCUS_CARDS, FOCUS_ROWS } from '../lib/focus';
 import {
@@ -105,22 +96,22 @@ const CARD_TIER: Record<string, string> = {
 };
 
 export function AppSettings() {
-  const { state, pushToast, focus, clearFocus } = useStore();
+  const { state, applyState, pushToast, focus, clearFocus } = useStore();
+  const { live } = useLive();
 
-  // Local editable copy of the config. Seeded from `state.config`; re-synced
-  // when the backend config changes — unless the user has unsaved edits, in
-  // which case the copy wins so Browse/input work isn't clobbered.
-  const [draft, setDraft] = useState<AppConfig | null>(() => state?.config ?? null);
+  const page = useRef<HTMLDivElement>(null);
+  const { draft, patch, flush, status, undo, retry } = useAutosave({
+    config: state?.config ?? null,
+    busy: (live?.run ?? state?.run ?? null) !== null || (live?.playing ?? state?.playing ?? false),
+    within: page,
+    applyState,
+    onError: message => pushToast(message, 'Error'),
+  });
   const [adapters, setAdapters] = useState<AdapterRow[]>([]);
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   // `busyRef` is exposed so the install commands can pre-check the guard
   // before flipping their own `installing` indicator.
   const { busy, run, busyRef } = useCommandRunner('App settings command');
-  const dirty = useRef(false);
-  /** State mirror of `dirty` so the save subbar can gate on unsaved edits —
-   * the bar only renders while there's something to save, and shows an
-   * "Unsaved changes" chip. The ref alone doesn't re-render. */
-  const [unsaved, setUnsaved] = useState(false);
 
   // Companion-plugin status card: local-only status (no network), refreshed
   // on mount and after each install. `installing` tracks which plugin's
@@ -267,13 +258,6 @@ export function AppSettings() {
     };
   }, [pushToast]);
 
-  // Re-sync the editable copy when the backend config changes.
-  const config = state?.config ?? null;
-  useEffect(() => {
-    if (config === null) return;
-    setDraft(prev => (prev === null || !dirty.current ? config : prev));
-  }, [config]);
-
   // A deep-linked card can live inside a collapsed tier — expand that tier
   // first so the scroll/flash effect below lands on a card that's actually
   // visible, instead of a display:none one.
@@ -314,12 +298,6 @@ export function AppSettings() {
     clearFocus();
   }, [focus, clearFocus, focusHidden, focusInAdvancedPaths, advancedPaths]);
 
-  const patch = useCallback((partial: Partial<AppConfig>) => {
-    dirty.current = true;
-    setUnsaved(true);
-    setDraft(prev => (prev ? { ...prev, ...partial } : prev));
-  }, []);
-
   /**
    * Brings the dismissed getting-started banner back (the inverse of the
    * banner's ✕). The shared hook carries the re-entry guard; the fresh
@@ -331,13 +309,9 @@ export function AppSettings() {
   );
 
   /**
-   * Downloads + installs one companion plugin from the latest release, then
-   * mirrors the backend's plugin-dir fill-in into the draft. The shared hook
-   * carries the re-entry guard (install and save can't overlap); the pre-check
-   * below flips the local `installing` indicator only once the guard is known
-   * free, so a second click can't clobber an in-flight install's label. The
-   * draft merge keeps other unsaved edits alive — `dirty` stays as it was, so
-   * a fresh config re-sync doesn't clobber them.
+   * Installs one companion plugin. The shared hook carries the re-entry guard; the
+   * pre-check below flips the local `installing` indicator only once the guard is
+   * known free, so a second click can't clobber an in-flight install's label.
    */
   const installPlugin = useCallback(
     async (plugin: 'natives' | 'control') => {
@@ -346,17 +320,6 @@ export function AppSettings() {
       try {
         await run(async () => {
           const fresh = await api.installCompanionPlugin(plugin);
-          // The backend just set (and persisted) the plugin-dir field this
-          // plugin fills in; show it in the Paths rows immediately.
-          setDraft(prev =>
-            prev
-              ? {
-                  ...prev,
-                  vicehook_plugin_dir: fresh.config.vicehook_plugin_dir,
-                  kerosene_addon_dir: fresh.config.kerosene_addon_dir,
-                }
-              : prev,
-          );
           refreshPluginStatus();
           return fresh;
         }, 'install_companion_plugin');
@@ -369,7 +332,7 @@ export function AppSettings() {
 
   /**
    * Installs Kerosene and both companion plugins in one click.
-   * Same guard pattern and draft merge as `installPlugin`; the backend's
+   * Same guard pattern as `installPlugin`; the backend's
    * summary notify (0/1/2 failures → Info/Warn/Error) arrives as a telemetry
    * toast, so no extra toast is pushed here — only command-level `Err`
    * (busy / no game dir) is surfaced.
@@ -380,15 +343,6 @@ export function AppSettings() {
     try {
       await run(async () => {
         const fresh = await api.installAllCompanionPlugins();
-        setDraft(prev =>
-          prev
-            ? {
-                ...prev,
-                vicehook_plugin_dir: fresh.config.vicehook_plugin_dir,
-                kerosene_addon_dir: fresh.config.kerosene_addon_dir,
-              }
-            : prev,
-        );
         refreshPluginStatus();
         refreshKeroseneStatus();
         return fresh;
@@ -431,11 +385,6 @@ export function AppSettings() {
     try {
       await run(async () => {
         const fresh = await api.installPresentmon();
-        setDraft(prev =>
-          prev
-            ? { ...prev, presentmon_exe: fresh.config.presentmon_exe, window_title_only: false }
-            : prev,
-        );
         refreshPresentMonStatus();
         return fresh;
       }, 'install_presentmon');
@@ -514,16 +463,13 @@ export function AppSettings() {
       });
   };
 
-  // ── HUD overlay customization helpers (draft-side only; nothing is sent
-  // until "Save App Settings") ─────────────────────────────────────────────
+  // ── HUD overlay customization helpers ─────────────────────────────────
 
-  /** Swap a tile with its neighbour in the arrangement. */
-  const moveTile = (index: number, delta: number) => {
-    const tiles = draft.hud.tiles;
-    const target = index + delta;
-    if (target < 0 || target >= tiles.length) return;
-    const next = tiles.slice();
-    [next[index], next[target]] = [next[target], next[index]];
+  /** Moves a tile to another place in the arrangement. */
+  const moveTile = (from: number, to: number) => {
+    const next = draft.hud.tiles.slice();
+    if (from === to || to < 0 || to >= next.length) return;
+    next.splice(to, 0, ...next.splice(from, 1));
     patch({ hud: { ...draft.hud, tiles: next } });
   };
 
@@ -537,32 +483,19 @@ export function AppSettings() {
     });
   };
 
-  const onSave = () => {
-    // The shared hook carries the re-entry guard (same rationale as before):
-    // a double-click on Save must not fire `save_app_config` twice before
-    // `busy` re-renders.
-    const hotkey = draft.recording_hotkey;
-    const hudHotkey = draft.hud_hotkey;
-    const next: AppConfig = {
-      ...draft,
-      // The runner pick is applied immediately by `set_runner_pick`, so the
-      // store is the source of truth for it (the draft copy may lag).
-      runner: state.runner.pick,
-      // Empty hotkey text disables it (egui: `then_some`).
-      recording_hotkey: hotkey !== null && hotkey.trim() !== '' ? hotkey : null,
-      hud_hotkey: hudHotkey !== null && hudHotkey.trim() !== '' ? hudHotkey : null,
-    };
-    void run(async () => {
-      const fresh = await api.saveAppConfig(next);
-      setDraft(fresh.config);
-      dirty.current = false;
-      setUnsaved(false);
-      return fresh;
-    }, 'save_app_config');
-  };
-
   return (
-    <>
+    <div
+      ref={page}
+      onBlur={flush}
+      onKeyDown={e => {
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement) flush();
+      }}
+    >
+      <div className="page-head">
+        <h2>App settings</h2>
+        <span className="meta-fine">Changes save by themselves</span>
+      </div>
+
       {/* ── Quick glance ─────────────────────────────────────────────
           GPU / driver / runner at a glance, before the detail cards below. */}
       <div className="as-strip">
@@ -589,7 +522,7 @@ export function AppSettings() {
             <RocketIcon />
           </span>
           <span className="as-strip-text">
-            <div className="label">Runner</div>
+            <div className="label">Layer</div>
             <div className="value">{runnerStripValue}</div>
           </span>
         </div>
@@ -688,20 +621,27 @@ export function AppSettings() {
         <ThirdPartyCreditsCard />
       </TierGroup>
 
-      {/* ── Save ─────────────────────────────────────────────────────
-          Only rendered while the draft differs from the saved config
-          (`unsaved`), so the bar shows up exactly when there's something
-          to save. `sticky` pins it to the bottom of <main>'s scrollport so
-          the button (and the Unsaved-changes pill) stays reachable while
-          the long form scrolls — see `.subbar.sticky` in globals.css. */}
-      {unsaved && (
-        <div className="subbar sticky">
-          <span className="meta-fine">Stored in your VIceBench config — the next benchmark run picks changes up.</span>
-          <span className="spacer" />
-          <Pill tone="warn">Unsaved changes</Pill>
-          <button type="button" className="btn teal" disabled={busy} onClick={onSave}>
-            Save App Settings
-          </button>
+      {status !== 'idle' && (
+        <div className="save-pill sticky" role="status">
+          <span className="change-count">
+            {status === 'saved'
+              ? 'Saved'
+              : status === 'undone'
+                ? 'Changed back'
+                : status === 'waiting'
+                  ? 'Saves when the run is over'
+                  : 'Not saved'}
+          </span>
+          {status === 'saved' && (
+            <button type="button" className="btn ghost" onClick={undo}>
+              Undo
+            </button>
+          )}
+          {status === 'failed' && (
+            <button type="button" className="btn teal" onClick={retry}>
+              Try again
+            </button>
+          )}
         </div>
       )}
 
@@ -711,6 +651,6 @@ export function AppSettings() {
         <span className="spacer" />
         <DonateLink />
       </div>
-    </>
+    </div>
   );
 }

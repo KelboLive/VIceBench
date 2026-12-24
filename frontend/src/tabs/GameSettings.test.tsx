@@ -348,7 +348,7 @@ describe('GameSettings developer surfaces', () => {
   it('starts the Experimental group collapsed, with the caveat visible in the head', async () => {
     // The "change one at a time" caveat invites paralysis when the group sits
     // open mid-flow — it starts collapsed, caveat still visible in the head,
-    // so opening it is a deliberate step. Picture/HDR tuning stay open.
+    // so opening it is a deliberate step. So does HDR tuning, unless it comes first.
     const settings = { ...editorSettings, registry: [...editorSettings.registry, experimentalRow] };
     await renderGameSettings({ runner: editorRunner, settings });
     const head = screen.getByRole('button', { name: /Experimental/ });
@@ -367,6 +367,54 @@ describe('GameSettings developer surfaces', () => {
     expect(head).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(head);
     expect(head).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
+describe('GameSettings at a glance', () => {
+  const setting = (key: string, label: string, about: string) => ({
+    ...experimentalRow('picture'),
+    key,
+    label,
+    about,
+  });
+  function experimentalRow(page: 'picture' | 'untested') {
+    return {
+      page,
+      choices: [{ text: 'a', value: 0 }],
+      when: { kind: 'now' as const, reason: null },
+      env: 'LARP_SOMETHING',
+    };
+  }
+  const registry = [
+    setting('gamma', 'Gamma', "The picture's gamma. More about it."),
+    setting('crowd_density', 'Crowd density', 'Scales ambient spawn density.'),
+    setting('upscaler', 'Upscaler', 'Long words about upscaling.'),
+  ];
+
+  it('puts what moves the FPS first, one line each, the rest behind the info button', async () => {
+    await renderGameSettings({ runner: editorRunner, settings: { ...editorSettings, registry } });
+    const names = [...document.querySelectorAll('.gs-row .key')].map(e => e.textContent);
+    expect(names).toEqual(['Upscaler', 'Crowd density', 'Gamma']);
+    expect(screen.getByRole('button', { name: /Affects your FPS most/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Picture and the rest/ })).toHaveAttribute('aria-expanded', 'false');
+    // Its own first sentence, for one without a line of ours.
+    expect(screen.getByText("The picture's gamma")).toBeInTheDocument();
+    expect(screen.queryByText('LARP_SOMETHING')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More about Upscaler' }));
+    expect(screen.getByText(/Long words about upscaling/)).toBeInTheDocument();
+    expect(screen.getByText('LARP_SOMETHING')).toBeInTheDocument();
+  });
+
+  it('marks what was changed, and shows only that when asked', async () => {
+    await renderGameSettings({
+      runner: editorRunner,
+      settings: { ...editorSettings, registry, values: { gamma: 'a' }, pending: { gamma: 'a' } },
+    });
+    expect(screen.getAllByText('Changed')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Only what I changed' }));
+    expect([...document.querySelectorAll('.gs-row .key')].map(e => e.textContent)).toEqual(['Gamma']);
+    // Where it is opens up by itself.
+    expect(screen.getByRole('button', { name: /Picture and the rest/ })).toHaveAttribute('aria-expanded', 'true');
   });
 });
 

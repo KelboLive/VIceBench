@@ -533,7 +533,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                                     crate::error_log::LogLevel::Error,
                                     "telemetry",
                                     format!(
-                                        "gave up flushing run {}'s hitch tail after {} attempts — those hitches won't reach the run record",
+                                        "gave up flushing run {}'s stutter tail after {} attempts — those stutters won't reach the run record",
                                         finished.id.as_str(),
                                         FLUSH_MAX_ATTEMPTS
                                     ),

@@ -37,7 +37,7 @@ mention anywhere in the interface is a working link too.
 
 Open the **App settings** tab and set:
 
-- **Runner** — auto-detect picks whichever layer's folder is
+- **Layer** — auto-detect picks whichever layer's folder is
   found first (VODKA checked first, so an existing VODKA setup keeps
   working untouched); a manual pick always wins and is remembered. The options
   are the three integrated layers, then the additional ones from `layers.json`.
@@ -98,7 +98,7 @@ or edit their settings. Any other compatibility layer is described the same way.
     "id": "my-layer",
     "display_name": "My Layer",
     "target_exe": "game_scarlett_master.exe",
-    "blurb": "One line shown in the Runner picker.",
+    "blurb": "One line shown in the layer picker.",
     "caption_marker": "| larp ",
     "install_folders": ["MyLayer", "Games\\MyLayer"],
     "local_appdata_folders": ["my-layer"],
@@ -196,7 +196,7 @@ A few things exist specifically to cut down on recording mistakes:
   (missed a teleport, drove off the road) right away instead of only
   discovering it was broken the first time someone tries to benchmark
   with it.
-- **Import Scene…** / **Export** share a scene as a `.vmacro.json` file:
+- **Add scenes, One from a file** and **Share as a file** (in a scene's … menu) share a scene as a `.vmacro.json` file:
   Import drops someone else's scene straight into your list, ready to
   replay, no recording needed; **Export** (next to each saved scene) writes
   your own scene's full macro — timed input events, scouted waypoints,
@@ -867,7 +867,7 @@ settings list switches the tab to the typed editor on the next refresh.
 
 ## Getting the reference scenes without recording them yourself
 
-**Install Reference Scene Pack** on the Scenes tab copies any community
+**Add scenes, The reference scenes** on the Scenes tab copies any community
 reference scenes bundled with this build straight into your own scene
 list — no recording required — and leaves your own custom scenes
 exactly as they are; the two coexist. See `docs/scene-pack.md` and
@@ -932,7 +932,7 @@ route and no recorded input, from a route pack or planned on the map, is driven 
 same way in a benchmark. A drive you recorded yourself is replayed key by key
 instead, because that repeats more exactly.
 
-**Route sources** — **Install Route Pack** on the Scenes tab copies bundled route
+**Route sources** — **Add scenes, Ready-made routes** on the Scenes tab copies bundled route
 files into your scene list alongside your own recordings (they carry no reference
 stamp — they're yours to keep, and they never overwrite your scenes). See
 `route-pack/README.md`.

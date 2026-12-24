@@ -59,7 +59,7 @@ export function RunnerPicker() {
       options={options}
       onChange={v => void choose(v)}
       disabled={inFlight || (live !== null && (live.run !== null || live.playing))}
-      ariaLabel="Runner"
+      ariaLabel="Layer"
       buttonLabel={layerName}
     />
   );

@@ -29,7 +29,7 @@ export function HitchesCard({
   return (
     <div className="card">
       <div className="row">
-        <h3 className="m-0">Hitches</h3>
+        <h3 className="m-0">Stutters</h3>
         <Pill tone={hitches.length === 0 ? 'good' : 'default'}>{hitches.length} Flagged This Run</Pill>
         {minorCount > 0 && <Pill tone="warn">{minorCount} Minor</Pill>}
         {severeCount > 0 && <Pill tone="bad">{severeCount} Severe</Pill>}

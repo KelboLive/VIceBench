@@ -161,7 +161,7 @@ interface DemoState {
 }
 
 export const demo: DemoState = {
-  onboardingDismissed: false,
+  onboardingDismissed: true, // everything's done in the demo, so the app has put it away
   selectedScene: 0,
   selectedTemplate: null,
   checkpointPending: false,

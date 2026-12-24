@@ -39,6 +39,7 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     jumpCamWaypointTo: vi.fn(),
     setCamWaypointLeg: vi.fn(),
     selectScene: vi.fn(),
+    requestStartBenchmark: vi.fn(),
     exportSceneDialog: vi.fn(),
     deleteScene: vi.fn(),
   },
@@ -129,6 +130,12 @@ function ApplyStateProbe({ next }: { next: AppState }) {
   );
 }
 
+/** Picks an action from a scene's "…" menu. */
+function pick(scene: string, action: string) {
+  fireEvent.click(screen.getByRole('button', { name: `More for ${scene}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+}
+
 async function renderScenes(overrides?: Partial<AppState>) {
   apiMock.getState.mockResolvedValue(makeAppState(overrides));
   const result = render(
@@ -213,22 +220,20 @@ const vodkaOption = { id: 'vodka' as const, display_name: 'VODKA', blurb: '' };
 const cityOption = { id: 'larpcity' as const, display_name: 'LARPCity', blurb: '' };
 
 describe('Scenes layer pill', () => {
-  it('names the layer the scene runs on', async () => {
+  it('names the layer only when it is another one than the one in effect', async () => {
+    const root = { config: { ...makeAppState().config, layer_roots: { vodka: 'C:\\VODKA' } } };
+    const { unmount } = await renderScenes({
+      scenes: [makeScene({ layer: 'vodka' })],
+      runner: { pick: null, auto: 'larpcity', options: [vodkaOption, cityOption] },
+      ...root,
+    });
+    expect(screen.getByText(/Runs on VODKA/)).toBeInTheDocument();
+    unmount();
     await renderScenes({
       scenes: [makeScene({ layer: 'vodka' })],
       runner: { pick: null, auto: 'vodka', options: [vodkaOption] },
     });
-    expect(screen.getByText('Runs on VODKA')).toBeInTheDocument();
-  });
-
-  it('falls back to the raw runner id when the layer is not in the options', async () => {
-    // auto === layer keeps the setup affordance out so the pill itself is what
-    // renders; the empty options force the raw-id fallback.
-    await renderScenes({
-      scenes: [makeScene({ layer: 'vodka' })],
-      runner: { pick: null, auto: 'vodka', options: [] },
-    });
-    expect(screen.getByText('Runs on vodka')).toBeInTheDocument();
+    expect(screen.queryByText(/Runs on/)).toBeNull();
   });
 
   it('is absent when the scene carries no layer', async () => {
@@ -241,7 +246,7 @@ describe('Scenes layer pill', () => {
       scenes: [makeScene({ layer: 'vodka', creator_settings: vodkaCapture })],
       runner: { pick: null, auto: 'vodka', options: [vodkaOption] },
     });
-    expect(screen.getByText('Creator settings')).toBeInTheDocument();
+    expect(screen.getByText('Uses its maker’s settings')).toBeInTheDocument();
   });
 
   it('is absent when the scene carries no creator-settings picture', async () => {
@@ -251,22 +256,40 @@ describe('Scenes layer pill', () => {
       scenes: [makeScene({ layer: 'vodka', creator_settings: null })],
       runner: { pick: null, auto: 'vodka', options: [vodkaOption] },
     });
-    expect(screen.queryByText('Creator settings')).toBeNull();
+    expect(screen.queryByText('Uses its maker’s settings')).toBeNull();
+  });
+});
+
+describe('Scenes page', () => {
+  it('shows the list, with the ways to make a scene behind New scene', async () => {
+    const { unmount } = await renderScenes({ scenes: [makeScene()] });
+    expect(screen.queryByText('Plan it on the map')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
+    expect(screen.getByText('Plan it on the map')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Plan it on the map')).toBeNull();
+    unmount();
+    // With nothing to list, they're the page.
+    await renderScenes({ scenes: [] });
+    expect(screen.getByText('Plan it on the map')).toBeInTheDocument();
+  });
+
+  it('cannot start a benchmark while one is running', async () => {
+    await renderScenes({
+      scenes: [makeScene()],
+      suite: { active: true, remaining: 1, total: 2, current_scene: 'Downtown Cruise', suite_kind_label: null },
+    });
+    expect(screen.getByRole('button', { name: 'Benchmark Downtown Cruise' })).toBeDisabled();
   });
 });
 
 describe('Scenes route drive', () => {
-  it('offers a Drive route button for a scouted scene', async () => {
-    // The button is gated on `waypoint_count > 0` — a scout route has one.
-    await renderScenes({ scenes: [makeScene({ waypoint_count: 42 })] });
-    expect(screen.getByRole('button', { name: 'Drive route' })).toBeInTheDocument();
-  });
-
-  it('hides the Drive route button when the scene has no waypoints', async () => {
-    // A scene recorded the ordinary way carries no waypoints, so there's no
-    // route to drive — the button is absent (the default `waypoint_count: 0`).
+  it('only offers to follow a route when there is one', async () => {
     await renderScenes({ scenes: [makeScene({ waypoint_count: 0 })] });
-    expect(screen.queryByRole('button', { name: 'Drive route' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More for Downtown Cruise' }));
+    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual(['Rename', 'Share as a file…', 'Delete…']);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('Drive route calls driveScene with the scene name', async () => {
@@ -274,7 +297,7 @@ describe('Scenes route drive', () => {
     // have re-sorted since the snapshot), so the click passes the name, not the
     // index.
     await renderScenes({ scenes: [makeScene({ name: 'Harbor Loop', waypoint_count: 7 })] });
-    fireEvent.click(screen.getByRole('button', { name: 'Drive route' }));
+    pick('Harbor Loop', 'Drive the route');
     await flush();
     expect(apiMock.driveScene).toHaveBeenCalledTimes(1);
     expect(apiMock.driveScene).toHaveBeenCalledWith('Harbor Loop');
@@ -296,11 +319,10 @@ describe('Scenes vehicle dependency flag', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Requires Kerosene · Install' }));
     expect(screen.getByTestId('focus').textContent).toBe('plugins|plugin-kerosene|1');
     // Not one of ours to install.
-    expect(screen.getByText('Uses Some mod').tagName).toBe('SPAN');
+    expect(screen.getByText(/Uses Some mod/)).toBeInTheDocument();
     unmount();
     apiMock.keroseneStatus.mockResolvedValue({ installed: true, asi_path: null, mods_dir: null });
     await renderScenes({ scenes: [makeScene({ requires_mods: ['Kerosene'] })] });
-    expect(screen.getByText('Uses Kerosene')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Requires Kerosene/ })).toBeNull();
   });
 
@@ -341,7 +363,6 @@ describe('Scenes setup affordance', () => {
       runner: { pick: null, auto: 'vodka', options: [vodkaOption] },
     });
     expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
-    expect(screen.getByText('Runs on VODKA')).toBeInTheDocument();
   });
 
   it('is absent when the scene layer folder is set up', async () => {
@@ -351,7 +372,7 @@ describe('Scenes setup affordance', () => {
       config: { ...makeAppState().config, layer_roots: { larpcity: 'C:\\LARPCity' } },
     });
     expect(screen.queryByRole('button', { name: /Set up/ })).toBeNull();
-    expect(screen.getByText('Runs on LARPCity')).toBeInTheDocument();
+    expect(screen.getByText(/Runs on LARPCity/)).toBeInTheDocument();
   });
 });
 
@@ -772,7 +793,7 @@ describe('Scenes inline rename race', () => {
     const reordered = makeAppState({ scenes: [sceneB, sceneA] });
     await renderWithProbe(initial, reordered);
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Rename' })[0]);
+    pick('Alpha Lap', 'Rename');
     // The reorder lands while the editor is open.
     fireEvent.click(screen.getByRole('button', { name: 'apply-external-state' }));
     await flush();
@@ -808,7 +829,7 @@ describe('Scenes inline rename race', () => {
     await renderWithProbe(makeAppState({ scenes: [twinA, twinB] }), makeAppState({ scenes: [twinA, twinB] }));
 
     // Open the rename on the SECOND twin.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Rename' })[1]);
+    pick('Twin Two', 'Rename');
 
     // Exactly one editor is open (the pre-fix bug opened two at once).
     expect(screen.getAllByRole('textbox', { name: 'Scene name' })).toHaveLength(1);
@@ -1033,10 +1054,10 @@ describe('Scenes — virtualized scenes list', () => {
       );
       await renderScenes({ scenes: many });
 
-      const rendered = screen.getAllByRole('button', { name: 'Select' }).length;
+      const rendered = screen.getAllByRole('button', { name: /^Benchmark/ }).length;
       expect(rendered).toBeGreaterThan(0);
       expect(rendered).toBeLessThan(200);
-      expect(screen.getByText('200 saved scenes')).toBeInTheDocument();
+      expect(screen.getByText('200 saved')).toBeInTheDocument();
     },
     // Rendering/measuring 200 row-cards is slower than the usual few-scene
     // fixtures, and slower still under a loaded test-runner — give it real
@@ -1057,18 +1078,21 @@ describe('Scenes — virtualized scenes list', () => {
     apiMock.renameScene.mockResolvedValue(makeAppState({ scenes }));
     await renderScenes({ scenes });
 
-    // Select.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Select' })[1]);
+    // Benchmark: one click picks it, starts it, and shows it running.
+    apiMock.requestStartBenchmark.mockResolvedValue(makeAppState({ scenes }));
+    fireEvent.click(screen.getByRole('button', { name: 'Benchmark Bravo Lap' }));
     await flush();
     expect(apiMock.selectScene).toHaveBeenCalledWith(1);
+    expect(apiMock.requestStartBenchmark).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('tab')).toHaveTextContent('dashboard');
 
     // Export.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Export' })[0]);
+    pick('Alpha Lap', 'Share as a file…');
     await flush();
     expect(apiMock.exportSceneDialog).toHaveBeenCalledWith('Alpha Lap');
 
     // Rename.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Rename' })[0]);
+    pick('Alpha Lap', 'Rename');
     const input = screen.getByRole('textbox', { name: 'Scene name' });
     fireEvent.change(input, { target: { value: 'Alpha Lap Renamed' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -1076,7 +1100,7 @@ describe('Scenes — virtualized scenes list', () => {
     expect(apiMock.renameScene).toHaveBeenCalledWith('Alpha Lap', 'Alpha Lap Renamed');
 
     // Delete (goes through the confirm dialog, same as unvirtualized).
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
+    pick('Bravo Lap', 'Delete…');
     expect(screen.getByText('Delete scene "Bravo Lap"? This cannot be undone.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('dialog').querySelector('button.danger')!);
     await flush();

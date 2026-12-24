@@ -33,7 +33,7 @@ describe('HitchTimeline empty state', () => {
     renderTimeline([]);
     // The shared EmptyNote wraps the text in a span; the dashed styling sits
     // on the container, so walk up from the text node.
-    expect(screen.getByText('No hitches detected').closest('.empty-note')).not.toBeNull();
+    expect(screen.getByText('No stutters').closest('.empty-note')).not.toBeNull();
     expect(document.querySelector('.hitch-track')).toBeNull();
   });
 });
@@ -76,10 +76,10 @@ describe('HitchTimeline markers', () => {
 
   it('describes each marker for assistive tech', () => {
     renderTimeline();
-    const severe = screen.getByLabelText(/Hitch at 0:05: 60\.0 milliseconds, severe/);
+    const severe = screen.getByLabelText(/Stutter at 0:05: 60\.0 milliseconds, severe/);
     expect(severe).toHaveClass('bad', 'worst');
-    expect(screen.getByLabelText(/Hitch at 0:02: 40\.0 milliseconds, minor/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Hitch at 0:00: 20\.0 milliseconds$/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Stutter at 0:02: 40\.0 milliseconds, minor/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Stutter at 0:00: 20\.0 milliseconds$/)).toBeInTheDocument();
   });
 });
 

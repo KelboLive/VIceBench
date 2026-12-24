@@ -35,14 +35,13 @@ import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { useStore } from '../state';
 import type { DDOption } from '../components/Dropdown';
-import { Disclosure } from '../components/Disclosure';
 import { AbReportCard } from '../components/AbReportCard';
 import { ReportModal } from '../components/ReportModal';
 import { ActiveCard } from './abtest/active-card';
 import { SessionsCard } from './abtest/sessions-card';
 import { VerdictCard } from './abtest/verdict-card';
 import { CreateCard } from './abtest/create-card';
-import { DEFAULT_ARMS, type ArmDraft } from './abtest/meta';
+import { COMPARE, defaultArms, type ArmDraft } from './abtest/meta';
 
 export { callTone } from './abtest/meta';
 
@@ -71,13 +70,12 @@ export function AbTest(): ReactElement | null {
   const [axis, setAxis] = useState<AbAxis>('Build');
   /** Settings-axis target: the one setting allowed to differ ('' = none). */
   const [targetSetting, setTargetSetting] = useState('');
-  const [arms, setArms] = useState<ArmDraft[]>(DEFAULT_ARMS);
+  const [arms, setArms] = useState<ArmDraft[]>(() => defaultArms('Build'));
   const [controlArmId, setControlArmId] = useState('a');
   const [repetitions, setRepetitions] = useState(3);
-  // Purely presentational — the "New session" form's own collapse state;
-  // collapsed by default so it doesn't compete with the Sessions table above
-  // it (same pattern as Dashboard's Automation cluster).
-  const [createOpen, setCreateOpen] = useState(false);
+  /** Where a new comparison is: not started, being asked what to compare, or
+   * being set up. */
+  const [creating, setCreating] = useState<'no' | 'ask' | 'setup'>('no');
 
   // ── Verdict panel (frontend-local) ─────────────────────────────────────
   /** The session whose verdict card is open. */
@@ -95,7 +93,7 @@ export function AbTest(): ReactElement | null {
     setSceneIndex(null);
     setAxis('Build');
     setTargetSetting('');
-    setArms(DEFAULT_ARMS);
+    setArms(defaultArms('Build'));
     setControlArmId('a');
     setRepetitions(3);
   }, []);
@@ -178,24 +176,17 @@ export function AbTest(): ReactElement | null {
 
   const createSession = () => {
     if (sceneIndex === null) {
-      pushToast('Pick a scene to pin first — the session replays exactly this recording.', 'Warn');
+      pushToast('Pick a scene first.', 'Warn');
+      return;
+    }
+    if (axis === 'Settings' && targetSetting === '' && state.settings.registry.length > 0) {
+      pushToast('Pick the setting to compare.', 'Warn');
       return;
     }
     const trimmed = arms.map(a => ({ arm_id: a.arm_id.trim(), label: a.label.trim() }));
-    if (trimmed.some(a => a.arm_id === '')) {
-      pushToast('Every option needs an id.', 'Warn');
+    if (trimmed.some(a => a.label === '')) {
+      pushToast('Give every option a name.', 'Warn');
       return;
-    }
-    // Duplicate ids are rejected client-side with the backend's exact message
-    // (commands/ab_test.rs: "Option id \"{id}\" is used twice.") — the same
-    // toast the user would get from the round-trip, without the round-trip.
-    const seen = new Set<string>();
-    for (const arm of trimmed) {
-      if (seen.has(arm.arm_id)) {
-        pushToast(`Option id "${arm.arm_id}" is used twice.`, 'Warn');
-        return;
-      }
-      seen.add(arm.arm_id);
     }
     void run(() =>
       api.createAbTest(
@@ -210,7 +201,9 @@ export function AbTest(): ReactElement | null {
       // Only clear the draft once the session actually exists — a failed
       // create (rejected invoke, surfaced as a toast by `run`) must leave the
       // user's input in place to fix and resubmit.
-      if (ok) resetCreateForm();
+      if (!ok) return;
+      resetCreateForm();
+      setCreating('no');
     });
   };
 
@@ -242,7 +235,7 @@ export function AbTest(): ReactElement | null {
     ...state.scenes.map((s, i) => ({ value: String(i), label: s.name })),
   ];
   const settingOptions: DDOption[] = [
-    { value: '', label: 'None — pin every setting' },
+    { value: '', label: 'Pick a setting…' },
     ...state.settings.registry.map(r => ({ value: r.key, label: r.label })),
   ];
   const activeArmOptions: DDOption[] = activeTest !== null
@@ -251,18 +244,72 @@ export function AbTest(): ReactElement | null {
 
   return (
     <>
-      {/* ── Subbar ─────────────────────────────────────────────────────── */}
-      <div className="subbar">
-        <span className="section-title m-0">
-          {tests.length} {tests.length === 1 ? 'A/B session' : 'A/B sessions'}
-        </span>
+      <div className="page-head">
+        <h2>A/B testing</h2>
         <span className="spacer" />
+        {(tests.length > 0 || creating === 'setup') && (
+          <button
+            type="button"
+            className={creating === 'no' ? 'btn primary' : 'btn'}
+            onClick={() => setCreating(creating === 'no' ? 'ask' : 'no')}
+          >
+            {creating === 'no' ? 'New comparison' : 'Close'}
+          </button>
+        )}
       </div>
 
-      <p className="desc mb-12">
-        A session pins one scene and the machine's settings, then tags every run you start with
-        the option you pick. The verdict compares options beyond run-to-run noise.
-      </p>
+      {(creating === 'ask' || (creating === 'no' && tests.length === 0)) && (
+        <div className="card">
+          <h3 className="m-0">What do you want to compare?</h3>
+          <div className="ask">
+            {COMPARE.map(choice => (
+              <button
+                key={choice.axis}
+                type="button"
+                onClick={() => {
+                  setAxis(choice.axis);
+                  setArms(defaultArms(choice.axis));
+                  setControlArmId('a');
+                  setCreating('setup');
+                }}
+              >
+                <b>{choice.title}</b>
+                <span>{choice.about}</span>
+              </button>
+            ))}
+          </div>
+          <p className="desc mt-12 mb-0">
+            You run the same scene a few times each way, and VIceBench tells you whether the difference
+            is real or just luck.
+          </p>
+        </div>
+      )}
+
+      {creating === 'setup' && (
+        <div className="card">
+          <h3>Compare {(COMPARE.find(c => c.axis === axis)?.title ?? '').toLowerCase()}</h3>
+          <CreateCard
+            sceneIndex={sceneIndex}
+            onSceneIndex={setSceneIndex}
+            axis={axis}
+            targetSetting={targetSetting}
+            onTargetSetting={setTargetSetting}
+            arms={arms}
+            onUpdateArm={updateArm}
+            onRemoveArm={removeArm}
+            onAddArm={() => setArms(prev => [...prev, { arm_id: nextArmId(prev), label: '' }])}
+            controlArmId={controlArmId}
+            onControlArmId={setControlArmId}
+            repetitions={repetitions}
+            onRepetitions={setRepetitions}
+            busy={busy}
+            registryEmpty={state.settings.registry.length === 0}
+            sceneOptions={sceneOptions}
+            settingOptions={settingOptions}
+            onCreate={createSession}
+          />
+        </div>
+      )}
 
       {/* ── Active tagging ─────────────────────────────────────────────── */}
       {activeAb !== null && (
@@ -287,6 +334,7 @@ export function AbTest(): ReactElement | null {
       )}
 
       {/* ── Sessions ───────────────────────────────────────────────────── */}
+      {tests.length > 0 && (
       <SessionsCard
         tests={tests}
         history={state.history}
@@ -298,6 +346,7 @@ export function AbTest(): ReactElement | null {
         onToggleVerdict={id => setVerdictId(prev => (prev === id ? null : id))}
         onDeleteSession={deleteSession}
       />
+      )}
 
       {/* ── Verdict card ───────────────────────────────────────────────── */}
       {verdictId !== null && (
@@ -324,43 +373,6 @@ export function AbTest(): ReactElement | null {
           </ReportModal>
         );
       })()}
-
-      {/* ── Create session ───────────────────────────────────────────────
-          Collapsed by default: a full, permanently-open form here would
-          compete with the Sessions table above it — same pattern as
-          Dashboard's Automation cluster (see Dashboard.tsx). The "New
-          session" head doubles as the "+ New session" trigger. */}
-      <Disclosure
-        title="New session"
-        subtitle="pin a scene, label options, set reps per option"
-        collapsed={!createOpen}
-        onToggle={() => setCreateOpen(v => !v)}
-        className="mt-12"
-      >
-        {createOpen && (
-          <CreateCard
-            sceneIndex={sceneIndex}
-            onSceneIndex={setSceneIndex}
-            axis={axis}
-            onAxis={setAxis}
-            targetSetting={targetSetting}
-            onTargetSetting={setTargetSetting}
-            arms={arms}
-            onUpdateArm={updateArm}
-            onRemoveArm={removeArm}
-            onAddArm={() => setArms(prev => [...prev, { arm_id: nextArmId(prev), label: '' }])}
-            controlArmId={controlArmId}
-            onControlArmId={setControlArmId}
-            repetitions={repetitions}
-            onRepetitions={setRepetitions}
-            busy={busy}
-            registryEmpty={state.settings.registry.length === 0}
-            sceneOptions={sceneOptions}
-            settingOptions={settingOptions}
-            onCreate={createSession}
-          />
-        )}
-      </Disclosure>
 
       {confirmDialog}
     </>

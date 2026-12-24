@@ -119,7 +119,7 @@ export function VerdictCard({
                   <th>Avg FPS</th>
                   <th>1% low</th>
                   <th>95% frame</th>
-                  <th>Hitches</th>
+                  <th>Stutters</th>
                 </tr>
               </thead>
               <tbody>

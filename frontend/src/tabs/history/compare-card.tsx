@@ -374,7 +374,7 @@ export function CompareCard({
                   ))}
                 </tr>
                 <tr>
-                  <td className="muted">Hitches</td>
+                  <td className="muted">Stutters</td>
                   {checked.map(record => (
                     <MetricCell
                       key={record.id}

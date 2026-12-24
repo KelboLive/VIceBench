@@ -448,7 +448,7 @@ pub(crate) fn queue_settings_sweep_inner(
     let mut guard = crate::commands::lock_app(app);
     ensure_can_queue(&guard, "sweep")?;
     let Some(runner) = guard.config.active_runner() else {
-        return Err("Pick a runner in App settings before sweeping a setting.".to_string());
+        return Err("Pick a layer in App settings before sweeping a setting.".to_string());
     };
     if !guard.scenes.iter().any(|(_, m)| m.name == scene_name) {
         return Err(format!(
@@ -524,7 +524,7 @@ pub(crate) fn queue_weather_settings_matrix_inner(
         ));
     }
     let Some(runner) = guard.config.active_runner() else {
-        return Err("Pick a runner in App settings before sweeping a setting.".to_string());
+        return Err("Pick a layer in App settings before sweeping a setting.".to_string());
     };
     ensure_scene_runs_on(&guard, &scene_name, runner)?;
     let settings = crate::settings_ini::ini_settings(runner);

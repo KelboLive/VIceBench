@@ -9,7 +9,7 @@
  * save_app_config call.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 
 import type {
   AppState,
@@ -157,6 +157,13 @@ beforeEach(() => {
   listenMock.mockResolvedValue(() => {});
 });
 
+/** Leaves the field being typed in, and waits for the save that follows. */
+async function saved(times = 1) {
+  if (document.activeElement instanceof HTMLElement) fireEvent.blur(document.activeElement);
+  await waitFor(() => expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(times));
+  await flush();
+}
+
 describe('AppSettings hardware card', () => {
   it('renders the hardware snapshot and refreshes on demand', async () => {
     apiMock.refreshHardware.mockResolvedValue(makeAppState());
@@ -177,7 +184,7 @@ describe('AppSettings runner card', () => {
       makeAppState({ runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS } }),
     );
     await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } });
-    const trigger = screen.getByRole('button', { name: 'Runner' });
+    const trigger = screen.getByRole('button', { name: 'Layer' });
     expect(trigger.textContent).toContain('Auto-detect');
     expect(screen.getByText('Detected: VODKA')).toBeInTheDocument();
     fireEvent.click(trigger);
@@ -189,14 +196,16 @@ describe('AppSettings runner card', () => {
 });
 
 describe('AppSettings paths card', () => {
-  it('keeps typed edits in the draft until save, and Browse fills the field', async () => {
+  it('waits with saving while typing, and Browse fills the field', async () => {
     apiMock.pickFolder.mockResolvedValue('C:/picked/vodka');
     await renderAppSettings();
     const row = kvRow('VODKA folder');
     const input = row.querySelector('input');
     if (!input) throw new Error('no input in the VODKA folder row');
+    input.focus();
     fireEvent.change(input, { target: { value: 'C:/typed' } });
-    // Draft-only: nothing is sent until "Save App Settings".
+    // Half a folder name is never saved.
+    await act(() => new Promise(done => setTimeout(done, 400)));
     expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
     fireEvent.click(within(row).getByRole('button', { name: 'Browse…' }));
     await flush();
@@ -268,8 +277,7 @@ describe('AppSettings paths card', () => {
     await flush();
     expect(apiMock.pickFolder).toHaveBeenCalledTimes(1);
     expect(input).toHaveValue('C:/picked/runtime');
-    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
-    await flush();
+    await saved();
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
       expect.objectContaining({
         layer_roots: expect.objectContaining({
@@ -305,7 +313,7 @@ describe('AppSettings daily/advanced split', () => {
 
   it('collapses the frame-timing tuning panel until opened', async () => {
     await renderAppSettings();
-    const head = screen.getByRole('button', { name: 'Frame timing & hitches' });
+    const head = screen.getByRole('button', { name: 'Frame timing and stutters' });
     expect(head).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(head);
     expect(head).toHaveAttribute('aria-expanded', 'true');
@@ -329,20 +337,20 @@ describe('AppSettings tier grouping', () => {
     expect(within(tier as HTMLElement).getByText('Your hardware')).toBeInTheDocument();
   });
 
-  it('groups Paths, Companion plugins and Runner under "Set up once"', async () => {
+  it('groups Paths, Companion plugins and Layer under "Set up once"', async () => {
     await renderAppSettings();
     const tier = tierHead('Set up once').closest('.as-tier');
     if (!tier) throw new Error('no "Set up once" tier');
     expect(within(tier as HTMLElement).getByText('Paths', { selector: 'h3' })).toBeInTheDocument();
     expect(within(tier as HTMLElement).getByText('Companion plugins')).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('Runner', { selector: 'h3' })).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Layer', { selector: 'h3' })).toBeInTheDocument();
   });
 
   it('groups Frame timing, Contract check and Error log under "Advanced"', async () => {
     await renderAppSettings();
     const tier = tierHead('Advanced').closest('.as-tier');
     if (!tier) throw new Error('no "Advanced" tier');
-    expect(within(tier as HTMLElement).getByText('Frame timing & hitches')).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Frame timing and stutters')).toBeInTheDocument();
     expect(within(tier as HTMLElement).getByText('Contract check')).toBeInTheDocument();
     expect(within(tier as HTMLElement).getByText('Error log')).toBeInTheDocument();
   });
@@ -386,8 +394,8 @@ describe('AppSettings frame source', () => {
 describe('AppSettings numeric fields', () => {
   it('clamps on commit and reverts empty or invalid drafts', async () => {
     await renderAppSettings();
-    const multInput = kvRow('Hitch multiplier').querySelector('input');
-    if (!multInput) throw new Error('no input in the Hitch multiplier row');
+    const multInput = kvRow('Stutter multiplier').querySelector('input');
+    if (!multInput) throw new Error('no input in the Stutter multiplier row');
     expect(multInput).toHaveValue(2);
     // Below the minimum clamps up on commit.
     fireEvent.change(multInput, { target: { value: '0.5' } });
@@ -397,7 +405,7 @@ describe('AppSettings numeric fields', () => {
     fireEvent.change(multInput, { target: { value: '' } });
     fireEvent.blur(multInput);
     expect(multInput).toHaveValue(1.1);
-    // Nothing is sent until "Save App Settings".
+    // Nor is anything sent at once.
     expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
   });
 
@@ -444,7 +452,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
       'Intel UHD Graphics',
     );
     expect(screen.getByText(/Auto-pick is off/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
+    await saved();
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
       expect.objectContaining({ vram_adapter_index: 1, auto_detect_vram_adapter: false }),
     );
@@ -461,7 +469,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
     fireEvent.click(screen.getByRole('button', { name: 'GPU for VRAM readings' }));
     fireEvent.click(within(kvRow('GPU for VRAM readings')).getByRole('option', { name: 'Auto-detect' }));
     expect(screen.getByText(/Auto-picks the adapter with the most VRAM/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
+    await saved();
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
       expect.objectContaining({ vram_adapter_index: 0, auto_detect_vram_adapter: true }),
     );
@@ -720,7 +728,7 @@ describe('AppSettings PresentMon', () => {
 });
 
 describe('AppSettings HUD tiles', () => {
-  it('reorders tiles and toggles visibility in the draft only', async () => {
+  it('moves tiles by dragging or with the arrow keys, and shows and hides them', async () => {
     await renderAppSettings({
       config: {
         ...makeAppState().config,
@@ -736,26 +744,31 @@ describe('AppSettings HUD tiles', () => {
         },
       },
     });
-    // Order: FPS first (its up button disabled), Frame time last (its down
-    // button disabled).
-    expect(screen.getByRole('button', { name: 'Move FPS up' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Move Frame time down' })).toBeDisabled();
-    // Move Frame time up → the two tiles swap; both buttons become available.
-    fireEvent.click(screen.getByRole('button', { name: 'Move Frame time up' }));
-    expect(screen.getByRole('button', { name: 'Move FPS up' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Move Frame time down' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Move Frame time up' })).toBeDisabled();
-    // The visibility checkbox is draft-only: nothing is sent until Save.
-    const frameCheckbox = screen.getByLabelText('Show the Frame time tile');
-    expect(frameCheckbox).not.toBeChecked();
-    fireEvent.click(frameCheckbox);
-    expect(frameCheckbox).toBeChecked();
-    expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
+    apiMock.saveAppConfig.mockImplementation(async (config: AppState['config']) => makeAppState({ config }));
+    const order = () => screen.getAllByRole('button', { name: /^Move / }).map(b => b.getAttribute('aria-label')?.split(':')[0]);
+    expect(order()).toEqual(['Move FPS', 'Move Frame time']);
+    const data = { setData: () => {}, setDragImage: () => {}, effectAllowed: '' };
+    fireEvent.dragStart(screen.getByRole('button', { name: /^Move Frame time/ }), { dataTransfer: data });
+    const fps = kvRow('FPS');
+    fireEvent.dragOver(fps, { dataTransfer: data });
+    fireEvent.drop(fps, { dataTransfer: data });
+    expect(order()).toEqual(['Move Frame time', 'Move FPS']);
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Move Frame time/ }), { key: 'ArrowDown' });
+    expect(order()).toEqual(['Move FPS', 'Move Frame time']);
+    // At the end already.
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Move Frame time/ }), { key: 'ArrowDown' });
+    expect(order()).toEqual(['Move FPS', 'Move Frame time']);
+    fireEvent.click(screen.getByLabelText('Show the Frame time tile'));
+    await saved();
+    expect(apiMock.saveAppConfig.mock.calls[0][0].hud.tiles).toEqual([
+      { id: 'Fps', visible: true },
+      { id: 'Frame', visible: true },
+    ]);
   });
 });
 
 describe('AppSettings save', () => {
-  it('sends the draft with the store runner pick and normalized hotkeys', async () => {
+  it('sends the changes on top of the config in effect, and no hotkey as null', async () => {
     const fresh = makeAppState({
       config: {
         ...makeAppState().config,
@@ -767,7 +780,7 @@ describe('AppSettings save', () => {
     });
     apiMock.saveAppConfig.mockResolvedValue(fresh);
     await renderAppSettings({
-      config: { ...makeAppState().config, recording_hotkey: 'Slash' },
+      config: { ...makeAppState().config, recording_hotkey: 'Slash', runner: 'vodka' },
       runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS },
     });
     // Edit the draft: a path and a hotkey that's turned off.
@@ -775,13 +788,10 @@ describe('AppSettings save', () => {
       target: { value: 'C:/saved/vodka' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Turn off Record a scene' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
-    await flush();
-    expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);
+    await saved();
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
       expect.objectContaining({
         layer_roots: expect.objectContaining({ vodka: 'C:/saved/vodka' }),
-        // The runner pick comes from the store, not the draft copy.
         runner: 'vodka',
         // Off is null on the wire.
         recording_hotkey: null,
@@ -792,30 +802,51 @@ describe('AppSettings save', () => {
   });
 });
 
-describe('AppSettings save bar visibility', () => {
-  it('shows the chip while the draft differs from the saved config', async () => {
+describe('AppSettings saving by itself', () => {
+  const echo = async (config: AppState['config']) => makeAppState({ config });
+
+  it('saves a switch right away, and undoes it', async () => {
+    apiMock.saveAppConfig.mockImplementation(echo);
     await renderAppSettings();
-    // Clean draft: the save bar isn't rendered at all.
-    expect(screen.queryByRole('button', { name: 'Save App Settings' })).toBeNull();
-    expect(screen.queryByText('Unsaved changes')).toBeNull();
-    fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
-      target: { value: 'C:/typed' },
-    });
-    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    const box = () => screen.getByLabelText('Show the graphics pills');
+    const was = (box() as HTMLInputElement).checked;
+    fireEvent.click(box());
+    await saved();
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await saved(2);
+    expect((box() as HTMLInputElement).checked).toBe(was);
+    expect(screen.getByText('Changed back')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
-  it('clears the chip once the save lands', async () => {
+  it('keeps a change that could not be saved, and tries again', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMock.saveAppConfig.mockRejectedValueOnce(new Error('disk full'));
     await renderAppSettings();
-    fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
-      target: { value: 'C:/typed' },
-    });
-    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
-    await flush();
-    expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Unsaved changes')).toBeNull();
-    // Bar gone too: nothing left to save.
-    expect(screen.queryByRole('button', { name: 'Save App Settings' })).toBeNull();
+    const box = () => screen.getByLabelText('Show the graphics pills') as HTMLInputElement;
+    const was = box().checked;
+    fireEvent.click(box());
+    await saved();
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    expect(box().checked).toBe(!was);
+    apiMock.saveAppConfig.mockImplementation(echo);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await saved(2);
+    expect(box().checked).toBe(!was);
+    quiet.mockRestore();
+  });
+
+  it('saves what was typed when the tab is left', async () => {
+    apiMock.saveAppConfig.mockImplementation(echo);
+    const { unmount } = await renderAppSettings();
+    const input = kvRow('VODKA folder').querySelector('input')!;
+    input.focus();
+    fireEvent.change(input, { target: { value: 'C:/typed' } });
+    unmount();
+    expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ layer_roots: expect.objectContaining({ vodka: 'C:/typed' }) }),
+    );
   });
 });
 

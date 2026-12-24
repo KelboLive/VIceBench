@@ -69,7 +69,7 @@ export function RepeatedCard({
                   </b>
                 </div>
                 <div>
-                  <span>Hitches</span>
+                  <span>Stutters</span>
                   <b>
                     {fmtCount(median(hitches))}
                     <span className="muted ml-6">

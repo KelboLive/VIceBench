@@ -5,20 +5,13 @@
  * `callTone` so the existing unit test keeps importing it from there.
  */
 import type { AbAxis, VerdictCall } from '../../lib/api';
-import type { DDOption } from '../../components/Dropdown';
 
-/** Axis labels + the fairness rule each one implies. */
-export const AXIS_OPTIONS: DDOption[] = [
-  { value: 'Build', label: 'Build' },
-  { value: 'Settings', label: 'Settings' },
-  { value: 'Custom', label: 'Custom' },
+/** What can be compared: the question a new comparison starts with. */
+export const COMPARE: { axis: AbAxis; title: string; about: string; options: [string, string] }[] = [
+  { axis: 'Settings', title: 'A setting', about: 'Is it worth its FPS?', options: ['Before', 'After'] },
+  { axis: 'Build', title: 'A version', about: 'Of the game, a layer or your driver.', options: ['Old version', 'New version'] },
+  { axis: 'Custom', title: 'Something else', about: 'A mod, a config file, anything you change yourself.', options: ['Without', 'With'] },
 ];
-
-export const AXIS_ABOUT: Record<AbAxis, string> = {
-  Build: 'Two different builds — everything else stays the same.',
-  Settings: 'One setting differs (the one you pick below); everything else stays the same.',
-  Custom: 'Anything else — a driver, a mod, a config tweak. Settings are not checked.',
-};
 
 /** Noise-band call → pill tone. */
 export function callTone(call: VerdictCall): 'default' | 'good' | 'warn' | 'bad' | 'accent' {
@@ -38,9 +31,11 @@ export interface ArmDraft {
   label: string;
 }
 
-/** The create form's default two-arm starting point — also the reset target
- * once a session is successfully created. */
-export const DEFAULT_ARMS: ArmDraft[] = [
-  { arm_id: 'a', label: 'Build A' },
-  { arm_id: 'b', label: 'Build B' },
-];
+/** The two options a new comparison of this kind starts with. */
+export function defaultArms(axis: AbAxis): ArmDraft[] {
+  const [first, second] = COMPARE.find(c => c.axis === axis)?.options ?? ['A', 'B'];
+  return [
+    { arm_id: 'a', label: first },
+    { arm_id: 'b', label: second },
+  ];
+}

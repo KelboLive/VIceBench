@@ -1702,7 +1702,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         Object.assign(CONFIG, args.config);
       }
       emitToListeners('hud-config', CONFIG.hud);
-      notify('App settings saved.', 'Info');
       return buildState();
     }
 

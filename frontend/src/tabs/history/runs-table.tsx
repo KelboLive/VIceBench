@@ -19,6 +19,7 @@ import { Sparkline } from '../../components/Sparkline';
 import { Tooltip } from '../../components/Tooltip';
 import { EmptyNote, SearchIcon } from '../../components/EmptyNote';
 import { ChartLineIcon, EyeIcon, TrashIcon } from './icons';
+import { inWords, runBefore, type InWords } from '../../lib/in-words';
 import { buildLabel } from './helpers';
 
 /** Estimated row-card height (px) for the virtualizer's first layout pass —
@@ -52,12 +53,13 @@ function buildSceneTrends(history: RunRecord[]): Map<string, number[]> {
   return trends;
 }
 
-/** One history row-card. Memoized on its own props so a re-render of the
+/** One history row-card. Memoized on its own props (`words` by its text) so a re-render of the
  *  list (e.g. a compare-selection toggle) only re-renders the rows it
  *  touches. */
 const Row = memo(function Row({
   record,
   trend,
+  words,
   selected,
   busy,
   detailId,
@@ -69,6 +71,8 @@ const Row = memo(function Row({
 }: {
   record: RunRecord;
   trend: number[];
+  /** Against the scene's run before, e.g. "4% faster than last time". */
+  words: InWords | null;
   selected: boolean;
   busy: boolean;
   detailId: string | null;
@@ -101,7 +105,8 @@ const Row = memo(function Row({
           )}
         </div>
         <div className="meta-fine mt-4">
-          {fmtRunDate(record.started_at)} · Driver {record.driver_version ?? '—'}
+          {words !== null && <span className={`words ${words.tone}`}>{words.text}. </span>}
+          <span className="nowrap">{fmtRunDate(record.started_at)}</span>
         </div>
       </div>
       <Tooltip content="This scene's avg-FPS trend, oldest to newest">
@@ -119,7 +124,7 @@ const Row = memo(function Row({
           <b>{s.low_1pct_fps.toFixed(1)}</b>
         </div>
         <div>
-          <span>Hitches</span>
+          <span>Stutters</span>
           <Pill tone={s.hitch_count > 0 ? 'warn' : 'good'}>{s.hitch_count}</Pill>
         </div>
       </div>
@@ -127,41 +132,40 @@ const Row = memo(function Row({
         <Tooltip content="Graph this run's frame-time series or distribution">
           <button
             type="button"
-            className="hr-icon-btn"
+            className="hr-icon-btn labeled"
             disabled={busy}
             aria-pressed={detailId === record.id}
-            aria-label="Graph"
             onClick={() => onToggleGraph(record.id)}
           >
-            <ChartLineIcon />
+            <ChartLineIcon /> Graph
           </button>
         </Tooltip>
         <Tooltip content="Pin this run as its scene's regression-watch baseline">
           <button
             type="button"
-            className="hr-icon-btn"
+            className="hr-icon-btn labeled"
             disabled={busy}
-            aria-label="Watch"
             onClick={() => onPinBaseline(record)}
           >
-            <EyeIcon />
+            <EyeIcon /> Watch
           </button>
         </Tooltip>
         <Tooltip content="Delete this run">
           <button
             type="button"
-            className="hr-icon-btn danger"
+            className="hr-icon-btn labeled danger"
             disabled={busy}
-            aria-label="Delete"
             onClick={() => onDeleteRun(record.id)}
           >
-            <TrashIcon />
+            <TrashIcon /> Delete
           </button>
         </Tooltip>
       </div>
     </div>
   );
-});
+}, (a, b) =>
+  a.words?.text === b.words?.text &&
+  (Object.keys(a) as (keyof typeof a)[]).every(key => key === 'words' || a[key] === b[key]));
 
 export function RunsTable({
   history,
@@ -195,6 +199,7 @@ export function RunsTable({
   onDeleteRun: (id: string) => void;
 }): ReactElement {
   const trends = useMemo(() => buildSceneTrends(history), [history]);
+  const wordsFor = (record: RunRecord) => inWords(record, runBefore(record, history), runnerName);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -237,6 +242,7 @@ export function RunsTable({
               <Row
                 record={record}
                 trend={trends.get(record.id) ?? [record.stats.avg_fps]}
+                words={wordsFor(record)}
                 selected={selected.has(record.id)}
                 busy={busy}
                 detailId={detailId}

@@ -38,6 +38,7 @@ import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { useCopiedFeedback } from '../lib/useCopiedFeedback';
 import { fmtRunDate, fmtMmSs } from '../lib/format';
+import { Menu } from '../components/Menu';
 import { EmptyNote } from '../components/EmptyNote';
 import { ReportCard } from '../components/ReportCard';
 import { ReportModal } from '../components/ReportModal';
@@ -227,7 +228,7 @@ export function History(): ReactElement | null {
       `${record.scene_name} — ${buildLabel(record)} · ${runnerName(record)}\n` +
       `${fmtRunDate(record.started_at)} · Driver ${record.driver_version ?? '—'}\n` +
       `Avg ${s.avg_fps.toFixed(1)} FPS · 1% low ${s.low_1pct_fps.toFixed(1)} FPS\n` +
-      `Hitches ${s.hitch_count} · Duration ${fmtMmSs(s.duration_s)}`;
+      `Stutters ${s.hitch_count} · Duration ${fmtMmSs(s.duration_s)}`;
     void copy(text);
   };
 
@@ -269,6 +270,23 @@ export function History(): ReactElement | null {
 
   return (
     <>
+      <div className="page-head">
+        <h2>History</h2>
+        <span className="spacer" />
+        <Menu
+          className="btn"
+          disabled={busy}
+          items={[
+            { label: 'Import a run…', onClick: () => void run(() => api.importRunDialog()) },
+            { label: 'Import a folder of runs…', onClick: () => void run(() => api.importRunsFolderDialog()) },
+            { label: 'Export everything as CSV…', onClick: () => void run(() => api.exportAllCsvDialog()) },
+            { label: 'Look for new runs', onClick: () => void refresh() },
+          ]}
+        >
+          Import and export
+        </Menu>
+      </div>
+
       {/* ── Stat strip: at-a-glance counts for the tab ──────────────────── */}
       <div className="hr-strip">
         <div className="hr-stat">
@@ -311,56 +329,7 @@ export function History(): ReactElement | null {
         </div>
       </div>
 
-      {/* ── Subbar: refresh / import / export ────────────────────────────── */}
-      <div className="subbar">
-        <span className="spacer" />
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          onClick={() => {
-            void refresh();
-          }}
-        >
-          Refresh
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          onClick={() => {
-            void run(() => api.importRunDialog());
-          }}
-        >
-          Import Run…
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          onClick={() => {
-            void run(() => api.importRunsFolderDialog());
-          }}
-        >
-          Import Folder of Runs…
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          onClick={() => {
-            void run(() => api.exportAllCsvDialog());
-          }}
-        >
-          Export All as CSV…
-        </button>
-      </div>
-
-      <p className="desc mb-12">
-        Check two or more runs to compare builds side by side. Open <b>Graph</b> on any run
-        for its frame-time time series or distribution. <b>Watch</b> pins a run as its
-        scene's regression baseline.
-      </p>
+      <p className="desc mb-12">Check two or more runs to compare them side by side.</p>
 
       {/* ── Filter bar: search / scene / date-range, client-side over
             state.history ─────────────────────────────────────────────── */}

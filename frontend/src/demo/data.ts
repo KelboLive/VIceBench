@@ -125,10 +125,8 @@ export const CONFIG: AppConfig = {
       { id: 'Freecam', visible: true },
     ],
   },
-  // The demo starts with the onboarding banner visible (so it's reachable and
-  // dismissable); `dismiss_onboarding` flips this. The real backend persists
-  // the dismissal — here it only lives for the session.
-  onboarding_dismissed: false,
+  // Everything's done in the demo, and the app puts the checklist away then.
+  onboarding_dismissed: true,
   clashing_hotkeys_moved: true,
   last_layer: null,
 };

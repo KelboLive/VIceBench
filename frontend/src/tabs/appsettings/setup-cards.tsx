@@ -112,20 +112,20 @@ export function RunnerCard(props: {
     <div className="card" data-focus-card={FOCUS_CARDS.runner}>
       <h3 className="with-icon">
         <RocketIcon />
-        Runner
+        Layer
       </h3>
       <p className="desc mb-10">
         Which compatibility layer to benchmark. Auto-detect goes with the one the game last ran
         under: VODKA, larp-more-better or LARPCity. Pick an additional layer yourself.
       </p>
       <div className="kv as-row">
-        <span className="key">Runner</span>
+        <span className="key">Layer</span>
         <span className="val">
           <Dropdown
             value={props.pick ?? ''}
             options={props.options}
             disabled={props.busy}
-            ariaLabel="Runner"
+            ariaLabel="Layer"
             onChange={v => props.onPick(v === '' ? null : (v as Runner))}
           />
         </span>

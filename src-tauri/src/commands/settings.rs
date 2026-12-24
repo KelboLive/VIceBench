@@ -185,7 +185,7 @@ pub(crate) fn save_settings_inner(app: &SharedApp) -> Result<AppState, String> {
         };
         let Some(runner) = guard.config.active_runner() else {
             guard.notify(
-                "Can't save game settings — pick a runner in App settings first.",
+                "Can't save game settings — pick a layer in App settings first.",
                 MessageKind::Warn,
             );
             return Ok(snapshot(&guard));
@@ -234,7 +234,7 @@ pub(crate) fn set_setting_pending_inner(
     let state = mutate(app, |a| {
         let Some(runner) = a.config.active_runner() else {
             refused =
-                Some("Pick a runner in App settings before editing game settings.".to_string());
+                Some("Pick a layer in App settings before editing game settings.".to_string());
             return;
         };
         let settings = settings_ini::ini_settings(runner);
@@ -296,7 +296,7 @@ pub(crate) fn read_settings_raw_inner(app: &SharedApp) -> Result<String, String>
             );
         };
         if guard.config.active_runner().is_none() {
-            return Err("Pick a runner in App settings first.".to_string());
+            return Err("Pick a layer in App settings first.".to_string());
         }
         path
     };
@@ -336,7 +336,7 @@ pub(crate) fn write_settings_raw_inner(app: &SharedApp, text: String) -> Result<
         };
         let Some(runner) = guard.config.active_runner() else {
             guard.notify(
-                "Can't save game settings — pick a runner in App settings first.",
+                "Can't save game settings — pick a layer in App settings first.",
                 MessageKind::Warn,
             );
             return Ok(snapshot(&guard));
@@ -385,7 +385,7 @@ pub(crate) fn set_runner_pick_inner(
         // would silently stop collecting frame data mid-run.
         if guard.active_run.is_some() || guard.input.is_playing() {
             refused = Some(
-                "A benchmark or replay is running — change the runner once it finishes."
+                "A benchmark or replay is running — change the layer once it finishes."
                     .to_string(),
             );
             None
@@ -397,8 +397,8 @@ pub(crate) fn set_runner_pick_inner(
             // state right away so the Game Settings tab always reflects the layer
             // in effect — otherwise a Save there would write the new runner's keys
             // into the old runner's ini (cross-layer corruption). This mirrors the
-            // settings half of `save_app_config`; the persisting / re-probe / history
-            // parts stay on "Save App Settings", which is what makes the pick durable.
+            // settings half of `save_app_config`; the re-probe and history
+            // parts stay with saving the app's settings.
             guard.config.sync_target_exe_to_runner();
             // The game scan is runner-dependent (VODKA looks for the title exe;
             // the larp layers' hit IS their root), so re-run it after the pick —
@@ -421,7 +421,8 @@ pub(crate) fn set_runner_pick_inner(
     if let Some(msg) = refused {
         return Err(msg);
     }
-    // Phase 2 (UNLOCKED): the blocking settings.ini read.
+    // Phase 2 (UNLOCKED): the blocking persist and settings.ini read.
+    let kept = crate::commands::save_config(app);
     let loaded = ini_read.map(|(r, path)| settings_ini::load(r, &path));
     // Phase 3 (locked): apply the parsed values (or the failure warning) — but
     // only if this pick is still the latest. Two rapid concurrent picks can have
@@ -430,6 +431,9 @@ pub(crate) fn set_runner_pick_inner(
     // would show the wrong layer's settings until the next save. The newer pick's
     // own phase 3 applies its values, so skipping here is always safe.
     mutate(app, move |a| {
+        if let Err(e) = kept {
+            a.notify(e, MessageKind::Error);
+        }
         if a.config.runner != runner {
             return;
         }
@@ -629,9 +633,8 @@ pub fn save_app_config(
         if !a.driver_label_is_manual {
             a.driver_label = driver_label;
         }
-        if warnings.is_empty() {
-            a.notify("App settings saved.", MessageKind::Info);
-        } else {
+        // The app shows that it saved. Only what went wrong needs saying.
+        if !warnings.is_empty() {
             a.notify(
                 format!("App settings saved, but: {}", warnings.join(" ")),
                 MessageKind::Warn,
@@ -1094,7 +1097,7 @@ pub async fn check_registry_update(
     let runner = {
         let guard = crate::commands::lock_app(&app);
         guard.config.active_runner().ok_or_else(|| {
-            "Pick a runner in App settings before checking its registry.".to_string()
+            "Pick a layer in App settings before checking its registry.".to_string()
         })?
     };
 
@@ -1162,7 +1165,7 @@ pub async fn apply_registry_update(app: State<'_, SharedApp>) -> Result<AppState
         )
     };
     let Some(runner) = runner else {
-        return Err("Pick a runner in App settings before applying its registry.".to_string());
+        return Err("Pick a layer in App settings before applying its registry.".to_string());
     };
     if busy {
         return Err(
@@ -1172,7 +1175,7 @@ pub async fn apply_registry_update(app: State<'_, SharedApp>) -> Result<AppState
     }
     let Some(check) = crate::registry_update::take_pending_check(runner) else {
         return Err(
-            "Run \"Check for updates\" first — nothing has been reviewed for this runner yet."
+            "Run \"Check for updates\" first — nothing has been reviewed for this layer yet."
                 .to_string(),
         );
     };

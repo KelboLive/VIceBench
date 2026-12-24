@@ -104,7 +104,7 @@ GPU, driver, settings) varies.
   produce a long, statistically useful run.
 - Every scene is checked with a fingerprint, so a scene shared by one contributor
   plays back identically for everyone else.
-- **Import Scene…** drops in a scene file someone shared (`.vmacro.json`) — it's
+- **Add scenes, One from a file** drops in a scene file someone shared (`.vmacro.json`) — it's
   validated and ready to replay, no recording needed. **Export** (beside each
   saved scene) is the mirror: it writes the scene's full macro, waypoints, and
   camera waypoints to the same format, and re-importing an exported scene gives
@@ -346,7 +346,7 @@ GPU, driver, settings) varies.
   installed alongside your own custom scenes and never overwriting them. The repo's
   `reference-scenes/` folder ships empty: each scene has to be recorded once by playing
   (a scene is a literal recording of real input, so it can't be generated), then it can be
-  committed and installed by everyone else via **Install Reference Scene Pack**.
+  committed and installed by everyone else via **Add scenes, The reference scenes**.
 
 **Trainer-free route path**
 - **Scout mode** — while a recording runs, the companion plugin reports the player's
@@ -361,7 +361,7 @@ GPU, driver, settings) varies.
 - **Drive route** — a scouted scene gets a **Drive route** button: the game's own driver
   takes your car along the route, by road, at the speed it was recorded at. Routes from a
   pack or planned on the map are driven like that in a benchmark too.
-- **Route sources** — **Install Route Pack** copies bundled route files into your scene list
+- **Route sources** — **Add scenes, Ready-made routes** copies bundled route files into your scene list
   alongside your own recordings. See `route-pack/README.md`.
 - **Weather runs** — the Dashboard's "Automation" panel queues a scene across weather ×
   repetitions as a single tracked suite: each pass sets its weather and the suite runs every
