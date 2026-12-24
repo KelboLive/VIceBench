@@ -64,7 +64,7 @@ TEST(the_menu_opens_and_closes) {
 
 TEST(the_menu_says_how_to_get_set_up_without_the_app) {
     run(50);
-    press(kMenu);
+    press(VK_OEM_5)  /* its own default: nobody has told it another */;
     CHECK(shown("Open VIceBench once"));
 }
 
