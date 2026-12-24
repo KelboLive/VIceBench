@@ -209,6 +209,115 @@ pub(crate) fn scene_name_collision(a: &App, name: &str) -> Option<String> {
 /// landed. The drafts replace whatever the pending macro still holds; the
 /// scene-state fields (captured position/weapon/vehicle, weather, etc.) are
 /// NOT part of this command — they live on the pending macro already.
+type CapturedSettings = Option<(
+    crate::runner::LayerId,
+    anyhow::Result<crate::run_record::EffectiveSettings>,
+)>;
+
+/// The settings in effect right now, for [`stamp_creator`]. Reads files, so
+/// never under the lock.
+fn capture_creator_settings(app: &SharedApp) -> Result<CapturedSettings, String> {
+    let runner_and_paths = extract(app, |a| {
+        a.config.active_runner().map(|runner| {
+            (
+                runner,
+                a.config.resolve_settings_ini_path(),
+                a.config.active_root().map(|p| p.to_path_buf()),
+            )
+        })
+    })?;
+    Ok(runner_and_paths.map(|(runner, ini_path, runner_root)| {
+        (
+            runner,
+            crate::settings_ini::capture_effective(
+                runner,
+                ini_path.as_deref(),
+                runner_root.as_deref(),
+            ),
+        )
+    }))
+}
+
+/// Notes in `scene` which layer and settings it was made with.
+fn stamp_creator(a: &mut App, scene: &mut Macro, captured: CapturedSettings) {
+    // Record the layer this scene was recorded on, so Start can launch that
+    // same layer for consistency between benchmarks. Captured independently
+    // of the settings picture below — the layer in effect is always known,
+    // even when the best-effort settings capture fails.
+    scene.created_on = a.config.active_runner();
+    // Apply the creator's graphical settings captured above (unlocked) into
+    // the scene, so a different runner can reproduce this run 1:1 (see
+    // `CreatorSettings`). Best effort: a scene saved with no layer in effect
+    // carries none, and a settings.ini that can't be read is announced but
+    // doesn't block the save.
+    if let Some((runner, result)) = captured {
+        match result {
+            Ok(effective) => {
+                scene.creator_settings = Some(CreatorSettings::from_effective(
+                    runner,
+                    effective,
+                    chrono::Local::now().to_rfc3339(),
+                ));
+            }
+            Err(e) => a.notify(
+                format!("Couldn't capture the creator's settings into the scene: {e:#}"),
+                MessageKind::Warn,
+            ),
+        }
+    }
+}
+
+/// Saves a scene planned on the map (see [`crate::scene_plan`]). Its own
+/// `Err` when the plan can't be used, for the map screen to show.
+pub(crate) fn plan_scene_inner(
+    app: &SharedApp,
+    plan: crate::scene_plan::ScenePlan,
+) -> Result<AppState, String> {
+    let mut scene =
+        crate::scene_plan::build(&plan).map_err(|e| format!("This can't be saved: {e:#}."))?;
+    if scene.name.is_empty() {
+        return Err("Name it before saving.".to_string());
+    }
+    let captured = capture_creator_settings(app)?;
+    let mut refused = None;
+    let state = mutate(app, |a| {
+        // Never over another scene, not even one with the same name: this is
+        // always a new one.
+        if a.scenes.iter().any(|(_, m)| m.name == scene.name) {
+            refused = Some(format!(
+                "There's already a scene called \"{}\".",
+                scene.name
+            ));
+            return;
+        }
+        if let Some(collision) = scene_name_collision(a, &scene.name) {
+            refused = Some(collision);
+            return;
+        }
+        scene.created_at = chrono::Local::now().to_rfc3339();
+        stamp_creator(a, &mut scene, captured);
+        match scene.save(&a.config.scenes_dir_abs()) {
+            Ok(()) => {
+                a.refresh_scenes_preserving_selection();
+                a.notify(format!("\"{}\" is saved.", scene.name), MessageKind::Info);
+            }
+            Err(e) => refused = Some(format!("Couldn't save the scene: {e:#}")),
+        }
+    })?;
+    match refused {
+        Some(why) => Err(why),
+        None => Ok(state),
+    }
+}
+
+#[tauri::command]
+pub fn plan_scene(
+    app: State<'_, SharedApp>,
+    plan: crate::scene_plan::ScenePlan,
+) -> Result<AppState, String> {
+    plan_scene_inner(&app, plan)
+}
+
 pub(crate) fn save_scene_inner(
     app: &SharedApp,
     name: String,
@@ -230,25 +339,7 @@ pub(crate) fn save_scene_inner(
     // (same inherent race the capture siblings accept); `created_on` below is
     // re-read fresh in the mutate so it can never disagree with what was
     // actually captured.
-    let runner_and_paths = extract(app, |a| {
-        a.config.active_runner().map(|runner| {
-            (
-                runner,
-                a.config.resolve_settings_ini_path(),
-                a.config.active_root().map(|p| p.to_path_buf()),
-            )
-        })
-    })?;
-    let captured = runner_and_paths.map(|(runner, ini_path, runner_root)| {
-        (
-            runner,
-            crate::settings_ini::capture_effective(
-                runner,
-                ini_path.as_deref(),
-                runner_root.as_deref(),
-            ),
-        )
-    });
+    let captured = capture_creator_settings(app)?;
 
     let mut saved_name: Option<String> = None;
     let result = mutate(app, |a| {
@@ -281,31 +372,7 @@ pub(crate) fn save_scene_inner(
             a.notify(collision, MessageKind::Error);
             return;
         }
-        // Record the layer this scene was recorded on, so Start can launch that
-        // same layer for consistency between benchmarks. Captured independently
-        // of the settings picture below — the layer in effect is always known,
-        // even when the best-effort settings capture fails.
-        to_save.created_on = a.config.active_runner();
-        // Apply the creator's graphical settings captured above (unlocked) into
-        // the scene, so a different runner can reproduce this run 1:1 (see
-        // `CreatorSettings`). Best effort: a scene saved with no layer in effect
-        // carries none, and a settings.ini that can't be read is announced but
-        // doesn't block the save.
-        if let Some((runner, result)) = &captured {
-            match result {
-                Ok(effective) => {
-                    to_save.creator_settings = Some(CreatorSettings::from_effective(
-                        *runner,
-                        effective.clone(),
-                        chrono::Local::now().to_rfc3339(),
-                    ));
-                }
-                Err(e) => a.notify(
-                    format!("Couldn't capture the creator's settings into the scene: {e:#}"),
-                    MessageKind::Warn,
-                ),
-            }
-        }
+        stamp_creator(a, &mut to_save, captured);
         match to_save.save(&a.config.scenes_dir_abs()) {
             Ok(()) => {
                 a.pending_macro = None;
@@ -770,6 +837,7 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
                 DEFAULT_CAM_WAYPOINT_LEG_MS
             };
             pending.cam_waypoints.push(crate::input_macro::CamWaypoint {
+                above_ground: None,
                 t_ms,
                 x,
                 y,
@@ -1429,8 +1497,17 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
             .scenes
             .iter()
             .find(|(_, m)| m.name == scene_name)
-            .map(|(_, m)| (m.waypoints.clone(), m.name.clone()));
-        let Some((waypoints, name)) = found else {
+            .map(|(_, m)| {
+                let options = DriveOptions {
+                    on_foot: m.on_foot,
+                    style: m.drive_style,
+                    // Planned on the map: nobody was ever there to begin with.
+                    start: m.scene_state.clone().filter(|s| s.from_map),
+                    ..DriveOptions::default()
+                };
+                (m.waypoints.clone(), m.name.clone(), options)
+            });
+        let Some((waypoints, name, options)) = found else {
             a.notify(
                 format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
                 MessageKind::Warn,
@@ -1459,7 +1536,12 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
         // so it surfaces through the notify below. `drive` takes ownership of the
         // waypoints, so capture the count for the toast before the move.
         let count = waypoints.len();
-        if let Err(e) = a.input.drive(waypoints, DriveOptions::default()) {
+        let doing = if options.on_foot {
+            "Walking"
+        } else {
+            "Driving"
+        };
+        if let Err(e) = a.input.drive(waypoints, options) {
             a.notify(
                 format!("Could not start the route drive: {e:#}"),
                 MessageKind::Error,
@@ -1467,7 +1549,7 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
             return;
         }
         a.notify(
-            format!("Driving \"{name}\" along its {count} waypoints — Stop ends the drive."),
+            format!("{doing} \"{name}\" along its {count} waypoints — Stop ends it."),
             MessageKind::Info,
         );
     })
@@ -1482,6 +1564,7 @@ pub fn drive_scene(app: State<'_, SharedApp>, scene_name: String) -> Result<AppS
 /// [`drive_scene`]'s "Drive" (same busy guards, same by-name resolution
 /// pattern, same "Stop ends it" semantics via the shared playback flags).
 pub(crate) fn fly_scene_inner(app: &SharedApp, scene_name: String) -> Result<AppState, String> {
+    let shared = app.clone();
     mutate(app, |a| {
         if a.active_run.is_some() || a.input.is_playing() {
             a.notify(
@@ -1501,14 +1584,16 @@ pub(crate) fn fly_scene_inner(app: &SharedApp, scene_name: String) -> Result<App
             .scenes
             .iter()
             .find(|(_, m)| m.name == scene_name)
-            .map(|(_, m)| (m.cam_waypoints.clone(), m.name.clone(), m.cam_ease_override));
-        let Some((cam_waypoints, name, cam_ease_override)) = found else {
+            .map(|(_, m)| m.clone());
+        let Some(scene) = found else {
             a.notify(
                 format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
                 MessageKind::Warn,
             );
             return;
         };
+        let measure = scene.needs_heights();
+        let (cam_waypoints, name) = (scene.cam_waypoints, scene.name);
         if cam_waypoints.is_empty() {
             a.notify(
                 format!(
@@ -1526,15 +1611,33 @@ pub(crate) fn fly_scene_inner(app: &SharedApp, scene_name: String) -> Result<App
             return;
         }
         let count = cam_waypoints.len();
-        let ease = cam_ease_override.unwrap_or(a.config.freecam_ease);
+        let ease = scene.cam_ease_override.unwrap_or(a.config.freecam_ease);
         let fly_options = FlyOptions {
             ease: Some(ease),
             ..FlyOptions::default()
         };
-        if let Err(e) = a.input.fly(cam_waypoints, fly_options) {
+        let started = if measure {
+            let scene_name = name.clone();
+            a.input
+                .measure_and_fly(cam_waypoints, fly_options, move |stops| {
+                    lock_app(&shared).keep_heights(&scene_name, stops);
+                })
+        } else {
+            a.input.fly(cam_waypoints, fly_options)
+        };
+        if let Err(e) = started {
             a.notify(
                 format!("Could not start the freecam flythrough: {e:#}"),
                 MessageKind::Error,
+            );
+            return;
+        }
+        if measure {
+            a.notify(
+                format!(
+                    "Measuring the ground under \"{name}\" first. That takes you to {count} places along it, once. Then it flies."
+                ),
+                MessageKind::Info,
             );
             return;
         }

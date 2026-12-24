@@ -14,6 +14,7 @@ import type {
   Hitch,
   RunDetail,
   Runner,
+  ScenePlan,
   SceneState,
   Snapshot,
   Telemetry,
@@ -718,6 +719,42 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       notify(`Route generated — ${waypoints.length} waypoints. Name and save it here.`, 'Info');
       return buildState();
     }
+    case 'plan_scene': {
+      // Straight to a saved scene, never over one that's there, like
+      // plan_scene_inner.
+      const plan = args.plan as ScenePlan;
+      if (SCENES.some((s) => s.name === plan.name)) {
+        throw new Error(`There's already a scene called "${plan.name}".`);
+      }
+      const metres = plan.path.reduce(
+        (sum, p, i) => (i === 0 ? 0 : sum + Math.hypot(p.x - plan.path[i - 1].x, p.y - plan.path[i - 1].y)),
+        0,
+      );
+      const fly = plan.kind === 'Fly';
+      SCENES.unshift({
+        name: plan.name,
+        category: fly ? 'Freecam' : plan.kind === 'Walk' ? 'Walking' : 'Driving',
+        requires_mods: [],
+        starting_checkpoint: '',
+        duration_s: metres / plan.speed,
+        event_count: 0,
+        content_hash: `planned-${plan.name}`,
+        scene_state: null,
+        creator_settings: null,
+        recorded_at: new Date().toISOString(),
+        layer: 'vodka',
+        reference: false,
+        waypoint_count: fly ? 0 : plan.path.length,
+        waypoints: fly ? [] : plan.path.map((p) => ({ x: p.x, y: p.y, z: 0, heading_deg: 0 })),
+        cam_waypoint_count: fly ? plan.path.length : 0,
+        on_foot: plan.kind === 'Walk',
+        needs_heights: fly,
+        vehicle_needs_kerosene: false,
+      });
+      if (demo.selectedScene !== null) demo.selectedScene += 1;
+      notify(`"${plan.name}" is saved.`, 'Info');
+      return buildState();
+    }
     case 'generate_freecam_orbit': {
       // Built-in generator: no waypoints to supply at all, just a one-click
       // orbit around wherever the demo's stand-in "current position" is.
@@ -833,6 +870,8 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         cam_waypoint_count: demo.pending.cam_waypoint_count,
         // The demo's config always has the Kerosene addon folder set, so no
         // saved demo scene is ever flagged for a missing vehicle dependency.
+        on_foot: false,
+        needs_heights: false,
         vehicle_needs_kerosene: false,
       });
       demo.pending = null;
@@ -1801,6 +1840,8 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           waypoint_count: 0,
           waypoints: [],
           cam_waypoint_count: 0,
+          on_foot: false,
+          needs_heights: false,
           vehicle_needs_kerosene: false,
         });
         notify('Imported scene "Imported Scene ' + SCENES.length + '".', 'Info');

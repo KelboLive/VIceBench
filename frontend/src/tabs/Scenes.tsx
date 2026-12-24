@@ -26,6 +26,7 @@ import {
   type AppConfig,
   type LocationCatalogEntry,
   type Runner,
+  type ScenePlan,
   type SceneRow,
   type SceneState,
   type VehicleCatalogEntry,
@@ -43,6 +44,7 @@ import { CreatePicker } from './scenes/create-picker';
 import { ScenesList, type ScenesListRow } from './scenes/scenes-list';
 import { CatalogPickerModal, type CatalogPickerItem } from './scenes/catalog-picker';
 import { LocationPickerModal } from './scenes/location-picker';
+import { Planner } from './scenes/planner/planner';
 
 export { vehicleKeyHex } from './scenes/helpers';
 
@@ -130,6 +132,9 @@ export function Scenes() {
   // two pickers.
   const [locationCatalog, setLocationCatalog] = useState<LocationCatalogEntry[] | null>(null);
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
+
+  // The map planner takes the tab's place while it's open.
+  const [planning, setPlanning] = useState(false);
 
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -342,8 +347,7 @@ export function Scenes() {
     }
   };
 
-  const openVehiclePicker = () => {
-    setVehiclePickerOpen(true);
+  const needVehicles = () => {
     if (vehicleCatalog === null) {
       void api
         .listVehicleCatalog()
@@ -353,6 +357,11 @@ export function Scenes() {
           setVehiclePickerOpen(false);
         });
     }
+  };
+
+  const openVehiclePicker = () => {
+    setVehiclePickerOpen(true);
+    needVehicles();
   };
 
   const openWeaponPicker = () => {
@@ -379,6 +388,26 @@ export function Scenes() {
         pushToast(err instanceof Error ? err.message : String(err), 'Error');
         setLocationPickerOpen(false);
       });
+  };
+
+  const openPlanner = () => {
+    setPlanning(true);
+    // Only for the names of places: the map works without them.
+    if (locationCatalog === null) {
+      void api
+        .listLocationCatalog()
+        .then(setLocationCatalog)
+        .catch(err => console.error('list_location_catalog failed', err));
+    }
+  };
+
+  const savePlan = async (plan: ScenePlan, tryIt: boolean): Promise<boolean> => {
+    if (!(await run(() => api.planScene(plan)))) return false;
+    setPlanning(false);
+    if (tryIt) {
+      await run(() => (plan.kind === 'Fly' ? api.flyScene(plan.name) : api.driveScene(plan.name)));
+    }
+    return true;
   };
 
   /**
@@ -420,6 +449,22 @@ export function Scenes() {
       resolvable: r.resolvable,
     })) ?? null;
 
+  if (planning) {
+    return (
+      <Planner
+        busy={busy}
+        attached={live?.attached ?? state.attached}
+        hasVicehook={hasVicehook}
+        sceneNames={state.scenes.map(s => s.name)}
+        locations={locationCatalog}
+        vehicles={vehicleCatalog}
+        onNeedVehicles={needVehicles}
+        onSave={savePlan}
+        onClose={() => setPlanning(false)}
+      />
+    );
+  }
+
   return (
     <>
       {state.listener_error !== null && (
@@ -447,6 +492,7 @@ export function Scenes() {
           busy={busy}
           onStart={() => void run(() => api.startRecording())}
           onStop={() => void run(() => api.stopRecording())}
+          onPlan={openPlanner}
           onStartFreecam={() => void run(() => api.startFreecamScene())}
           onGenerateOrbit={legMs => void run(() => api.generateFreecamOrbit(null, null, null, legMs))}
         />

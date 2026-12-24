@@ -152,3 +152,60 @@ TEST(the_camera_keeps_moving_during_a_teleport) {
     for (const Draw& d : world().lastFrame) toast |= d.text == "hello";
     CHECK(toast);
 }
+
+TEST(a_planned_drive_starts_on_the_road_facing_the_route) {
+    hillAt(40);
+    world().roadHeading = 3.1f;  // the road's own way is the other one
+    CHECK(has(command(R"({"action":"seat_in_vehicle","model":"77","x":610,"y":8,"road":true,"heading":0.1})"), "\"ok\":true"));
+    CHECK(world().inCar && world().spawnedModel == 77);
+    CHECK(std::fabs(world().car.at.x - 600) < 1 && std::fabs(world().car.at.y) < 1);
+    CHECK(std::fabs(world().car.at.z - 41) < 1);
+    CHECK(std::fabs(world().car.heading + 0.04f) < 0.02f);
+    CHECK(!world().car.frozen && !world().player.frozen);
+}
+
+TEST(walks_there_on_the_pavement) {
+    CHECK(has(command(R"({"action":"walk_to_coord","x":40,"y":0,"speed":3.5})"), "\"ok\":true"));
+    CHECK(world().walk.speed == 2.0f);
+    CHECK(world().walk.to.y == 5);
+    CHECK(has(command(R"({"action":"get_walk"})"), "\"active\":true"));
+    run(20000);
+    CHECK(has(command(R"({"action":"get_walk"})"), "\"status\":\"arrived\""));
+    CHECK(!world().walk.on);
+    CHECK(has(command(R"({"action":"walk_to_coord","x":40,"y":5})"), "already there"));
+}
+
+TEST(a_movement_key_ends_the_walk) {
+    command(R"({"action":"walk_to_coord","x":400,"y":0})");
+    run(2000);
+    world().keys['W'] = true;
+    run(100);
+    CHECK(!world().walk.on);
+    CHECK(has(command(R"({"action":"get_walk"})"), "you took over"));
+}
+
+TEST(a_walk_with_no_way_there_says_so) {
+    world().noPath = true;
+    command(R"({"action":"walk_to_coord","x":400,"y":0})");
+    run(10000);
+    CHECK(world().args.count("TASK_GO_STRAIGHT_TO_COORD") == 1);
+    run(40000);
+    CHECK(has(command(R"({"action":"get_walk"})"), "no way there"));
+}
+
+TEST(walking_needs_feet) {
+    sitInCar();
+    CHECK(has(command(R"({"action":"walk_to_coord","x":40,"y":0})"), "get out of the vehicle"));
+    CHECK(has(command(R"({"action":"teleport","x":600,"y":0,"ground":true,"on_foot":true})"), "\"ok\":true"));
+    CHECK(!world().inCar);
+    CHECK(has(command(R"({"action":"walk_to_coord","x":640,"y":0})"), "\"ok\":true"));
+}
+
+TEST(a_survey_finds_the_ground_and_the_tower_beside_it) {
+    world().ground = [](float x, float, float* z) { *z = x > 640 && x < 660 ? 120.0f : 10.0f; return true; };
+    const std::string answer = command(R"({"action":"survey_ground","x":600,"y":0,"dx":1,"dy":0,"reach":60})");
+    CHECK(has(answer, "\"z\":10.00"));
+    CHECK(has(answer, "\"top\":120.00"));
+    CHECK(!world().player.frozen);
+    CHECK(has(command(R"({"action":"survey_ground","x":600,"y":0,"dx":0,"dy":1,"reach":60})"), "\"top\":10.00"));
+}

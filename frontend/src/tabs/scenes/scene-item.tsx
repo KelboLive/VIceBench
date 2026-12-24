@@ -140,10 +140,17 @@ export function SceneItem({
                 content={
                   scene.event_count > 0
                     ? `The path was followed while you recorded (${scene.waypoint_count} points). A benchmark replays your own keys; Drive route has the game drive it instead.`
-                    : `A route of ${scene.waypoint_count} points. The game drives it, in a benchmark too.`
+                    : scene.on_foot
+                      ? `A route of ${scene.waypoint_count} points. The game walks you along it, in a benchmark too.`
+                      : `A route of ${scene.waypoint_count} points. The game drives it, in a benchmark too.`
                 }
               >
-                <Pill tone="accent">Drivable route</Pill>
+                <Pill tone="accent">{scene.on_foot ? 'Walking route' : 'Drivable route'}</Pill>
+              </Tooltip>
+            )}
+            {scene.needs_heights && (
+              <Tooltip content="This flight was planned on the map, which has no heights. The first time it's flown, the game visits every stop to measure the ground, so allow a few minutes. It only happens once.">
+                <Pill tone="warn">Ground not measured yet</Pill>
               </Tooltip>
             )}
             {scene.cam_waypoint_count > 0 && (
@@ -176,9 +183,17 @@ export function SceneItem({
         </button>
       )}
       {scene.waypoint_count > 0 && (
-        <Tooltip content="The game drives the car you're in along this route. Stop, or any driving key, ends it.">
+        <Tooltip
+          content={
+            scene.on_foot
+              ? 'The game walks you along this route. Stop, or any movement key, ends it.'
+              : scene.scene_state?.from_map
+                ? 'Puts you in the scene\'s car at the start, and the game drives the route. Stop, or any driving key, ends it.'
+                : "The game drives the car you're in along this route. Stop, or any driving key, ends it."
+          }
+        >
           <button type="button" className="btn small ghost" disabled={busy} onClick={onDrive}>
-            Drive route
+            {scene.on_foot ? 'Walk route' : 'Drive route'}
           </button>
         </Tooltip>
       )}

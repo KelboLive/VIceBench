@@ -105,8 +105,8 @@ impl App {
                 let weather = self.pending_matrix_weather.clone();
                 if !pending.setup_done && (pending.scene.needs_setup() || weather.is_some()) {
                     pending.phase = CreatorRunPhase::SettingUp;
-                    let state = pending.scene.scene_state.clone();
-                    let mut apply = self.prepare_setup(state, weather.as_deref());
+                    let scene = pending.scene.clone();
+                    let mut apply = self.prepare_setup(Some(&scene), weather.as_deref());
                     if let Some(apply) = &mut apply {
                         apply.wait_for_game = true;
                     }

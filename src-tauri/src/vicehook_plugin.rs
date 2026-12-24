@@ -180,6 +180,58 @@ pub fn teleport_to_ground(plugin_dir: &Path, x: f32, y: f32) -> Result<(f32, f32
     position_from(&value)
 }
 
+/// [`teleport_to_ground`] on foot, whatever the player is sitting in, facing
+/// `heading`: the start of a walk or a flight planned on the map.
+fn stand_on_ground(plugin_dir: &Path, x: f32, y: f32, heading: f32) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({
+            "action": "teleport", "x": x, "y": y, "ground": true,
+            "on_foot": true, "heading": heading,
+        }),
+        GROUND_TELEPORT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+/// What stands at a spot on the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surface {
+    /// The ground, or the water on it.
+    pub z: f32,
+    /// The highest thing along the line that was asked about.
+    pub top: f32,
+}
+
+/// Takes the player to a spot and looks along the line through it, `reach`
+/// metres both ways.
+pub fn survey_ground(
+    plugin_dir: &Path,
+    at: (f32, f32),
+    way: (f32, f32),
+    reach: f32,
+) -> Result<Surface> {
+    let value = send_command(
+        plugin_dir,
+        &json!({
+            "action": "survey_ground", "x": at.0, "y": at.1,
+            "dx": way.0, "dy": way.1, "reach": reach,
+        }),
+        GROUND_TELEPORT_TIMEOUT,
+    )?;
+    let number = |name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_f64)
+            .map(|v| v as f32)
+            .with_context(|| format!("result had no numeric \"{name}\""))
+    };
+    Ok(Surface {
+        z: number("z")?,
+        top: number("top")?,
+    })
+}
+
 fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
     send_command(
         plugin_dir,
@@ -268,24 +320,31 @@ pub fn get_standing(plugin_dir: &Path) -> Result<Standing> {
 /// Puts the player at the wheel of a `model` at an exact spot: the start a
 /// recorded drive needs.
 fn seat_in_vehicle(plugin_dir: &Path, model: u64, state: &SceneState) -> Result<()> {
-    send_command(
-        plugin_dir,
-        &json!({
-            "action": "seat_in_vehicle",
-            "model": model.to_string(),
-            "x": state.x, "y": state.y, "z": state.z, "heading": state.heading,
-        }),
-        SEAT_TIMEOUT,
-    )?;
+    let mut command = json!({
+        "action": "seat_in_vehicle",
+        "model": model.to_string(),
+        "x": state.x, "y": state.y, "z": state.z, "heading": state.heading,
+    });
+    let mut timeout = SEAT_TIMEOUT;
+    if state.from_map {
+        command["road"] = json!(true);
+        timeout += GROUND_TELEPORT_TIMEOUT;
+    }
+    send_command(plugin_dir, &command, timeout)?;
     Ok(())
 }
 
 /// Sends the car the player is driving to a point, by road, with the game's
 /// own driver at the wheel. Returns once it's on its way.
-pub fn drive_to(plugin_dir: &Path, to: (f32, f32, f32), speed: f32) -> Result<()> {
+pub fn drive_to(
+    plugin_dir: &Path,
+    to: (f32, f32, f32),
+    speed: f32,
+    style: crate::input_macro::DriveStyle,
+) -> Result<()> {
     send_command(
         plugin_dir,
-        &json!({"action": "drive_to_coord", "x": to.0, "y": to.1, "z": to.2, "speed": speed}),
+        &json!({"action": "drive_to_coord", "x": to.0, "y": to.1, "z": to.2, "speed": speed, "driving_style": style.flags()}),
         DEFAULT_TIMEOUT,
     )?;
     Ok(())
@@ -302,7 +361,30 @@ pub struct DriveProgress {
 }
 
 pub fn drive_progress(plugin_dir: &Path) -> Result<DriveProgress> {
-    let value = send_command(plugin_dir, &json!({"action": "get_drive"}), DEFAULT_TIMEOUT)?;
+    progress(plugin_dir, "get_drive")
+}
+
+/// [`drive_to`] on foot. The plugin finds the height itself.
+pub fn walk_to(plugin_dir: &Path, to: (f32, f32), speed: f32) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({"action": "walk_to_coord", "x": to.0, "y": to.1, "speed": speed}),
+        DEFAULT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+pub fn walk_progress(plugin_dir: &Path) -> Result<DriveProgress> {
+    progress(plugin_dir, "get_walk")
+}
+
+pub fn walk_stop(plugin_dir: &Path) -> Result<()> {
+    send_command(plugin_dir, &json!({"action": "walk_stop"}), DEFAULT_TIMEOUT)?;
+    Ok(())
+}
+
+fn progress(plugin_dir: &Path, action: &str) -> Result<DriveProgress> {
+    let value = send_command(plugin_dir, &json!({"action": action}), DEFAULT_TIMEOUT)?;
     Ok(DriveProgress {
         active: value
             .get("active")
@@ -487,6 +569,8 @@ pub struct CamPose {
 pub fn apply_scene_state(plugin_dir: &Path, state: &SceneState) -> Result<()> {
     if let (true, Some(model)) = (state.seated, state.vehicle_model_key) {
         seat_in_vehicle(plugin_dir, model, state).context("getting in the vehicle")?;
+    } else if state.from_map {
+        stand_on_ground(plugin_dir, state.x, state.y, state.heading).context("teleport")?;
     } else if state.height_unknown() {
         // Picked from the catalog and never stood on: there's no height to
         // go to, only a point on the map.

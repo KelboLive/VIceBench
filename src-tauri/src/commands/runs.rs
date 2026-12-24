@@ -2,10 +2,7 @@ use super::*;
 
 use tauri::{AppHandle, Manager, State};
 
-use crate::{
-    app::MessageKind,
-    checkpoint::{CheckpointApply, apply_checkpoint},
-};
+use crate::{app::MessageKind, checkpoint::CheckpointApply};
 
 /// The three busy guards every `queue_*_inner` command checks before
 /// queuing: a benchmark or replay already running, a checkpoint teleport
@@ -115,7 +112,7 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
         // Phase 2 (UNLOCKED): the blocking plugin round-trip — telemetry keeps
         // streaming and other commands stay responsive while the game is set up.
         Plan::Checkpoint(Some(apply)) => {
-            let result = apply_checkpoint(&apply);
+            let result = crate::checkpoint::set_up(app, &apply);
             // Phase 3 (locked): record the outcome for the confirm row, but
             // only if this attempt's epoch is still the current one (a Cancel
             // or a newer Start during the unlocked round-trip moved it past).

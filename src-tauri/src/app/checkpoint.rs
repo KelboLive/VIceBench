@@ -38,11 +38,39 @@ impl App {
         &mut self,
         weather: Option<&str>,
     ) -> Option<CheckpointApply> {
-        let state = self
+        let scene = self
             .selected_scene
             .and_then(|i| self.scenes.get(i))
-            .and_then(|(_, m)| m.scene_state.clone());
-        self.prepare_setup(state, weather)
+            .map(|(_, m)| m.clone());
+        self.prepare_setup(scene.as_ref(), weather)
+    }
+
+    /// Keeps the heights measured for a flight, in the scene and on disk, so
+    /// every later run flies the same path without measuring again.
+    pub(crate) fn keep_heights(&mut self, name: &str, stops: &[crate::input_macro::CamWaypoint]) {
+        let update = |scene: &mut crate::input_macro::Macro| {
+            scene.cam_waypoints = stops.to_vec();
+            scene.content_hash_cache = Default::default();
+            scene.fingerprint_cache = Default::default();
+        };
+        if let Some(pending) = &mut self.pending_creator_run
+            && pending.scene.name == name
+        {
+            update(&mut pending.scene);
+        }
+        let dir = self.config.scenes_dir_abs();
+        let Some((_, scene)) = self.scenes.iter_mut().find(|(_, m)| m.name == name) else {
+            return;
+        };
+        update(scene);
+        if let Err(e) = scene.save(&dir) {
+            self.notify(
+                format!(
+                    "The heights for \"{name}\" couldn't be saved, so they'll be measured again next time: {e:#}"
+                ),
+                MessageKind::Warn,
+            );
+        }
     }
 
     /// Hands a prepared setup to the telemetry thread, which carries it out off
@@ -67,10 +95,10 @@ impl App {
         self.checkpoint_confirm_pending = false;
     }
 
-    /// Arms the gate for a scene whose captured start is `state`.
+    /// Arms the gate for `scene`'s captured start.
     pub(super) fn prepare_setup(
         &mut self,
-        state: Option<crate::input_macro::SceneState>,
+        scene: Option<&crate::input_macro::Macro>,
         weather: Option<&str>,
     ) -> Option<CheckpointApply> {
         self.checkpoint_confirm_pending = true;
@@ -83,7 +111,10 @@ impl App {
         // makes a double-Start keep only the latest attempt's outcome: the
         // superseded attempt carries the OLD epoch, which no longer matches.
         self.checkpoint_gen += 1;
-        let mut state = match state {
+        let survey = scene
+            .filter(|m| m.needs_heights())
+            .map(|m| (m.name.clone(), m.cam_waypoints.clone()));
+        let mut state = match scene.and_then(|m| m.scene_state.clone()) {
             Some(state) => state,
             // No captured state at all — nothing to attempt.
             None => {
@@ -141,6 +172,7 @@ impl App {
             vehicle_unavailable,
             weapon_unavailable,
             wait_for_game: false,
+            survey,
         })
     }
 

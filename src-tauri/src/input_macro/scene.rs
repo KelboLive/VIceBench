@@ -115,6 +115,10 @@ pub struct SceneState {
     /// from.
     #[serde(default)]
     pub location_catalog_id: Option<String>,
+    /// x and y were clicked on the map, so there's no height to go to: a drive
+    /// starts on the nearest road, anything else on the ground there.
+    #[serde(skip_serializing_if = "is_false")]
+    pub from_map: bool,
     /// A weather type id from the game's own weather list (e.g. `"am_clear"`,
     /// `"am_rain"`) -- empty leaves the current weather alone.
     pub weather: String,
@@ -184,10 +188,10 @@ pub struct SceneState {
 }
 
 impl SceneState {
-    /// Picked from the location catalog and never stood on: a point on the
-    /// map, with no height to go to.
+    /// Picked from the location catalog or the map and never stood on: a point
+    /// with no height to go to.
     pub fn height_unknown(&self) -> bool {
-        self.z == 0.0 && self.location_catalog_id.is_some()
+        self.from_map || (self.z == 0.0 && self.location_catalog_id.is_some())
     }
 }
 
@@ -300,6 +304,11 @@ pub struct CamWaypoint {
     pub x: f32,
     pub y: f32,
     pub z: f32,
+    /// Metres above the ground this stop is meant to be, when it was put on
+    /// the map and nobody has measured the ground there yet. `z` means nothing
+    /// until then (see [`crate::ground_survey`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above_ground: Option<f32>,
     /// Degrees, where the camera looks up (+) or down (-) from level.
     /// Defaults to `0.0` (level) -- most captured stops want this, since the
     /// player ped has no meaningful "pitch" of its own to capture it from.
@@ -336,6 +345,34 @@ pub struct CamWaypoint {
     /// "different" scene for whatever gates on that hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+}
+
+/// How the game's driver takes a route (`kStyles` in
+/// `vicehook-plugin/auto_drive.h`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DriveStyle {
+    /// Keeps to its lane and stops at red lights: the most repeatable.
+    #[default]
+    Calm,
+    /// Goes around traffic and runs red lights.
+    Fast,
+    /// Cuts through anywhere, as fast as it can.
+    Getaway,
+}
+
+impl DriveStyle {
+    fn is_calm(&self) -> bool {
+        *self == Self::Calm
+    }
+
+    /// The game's own flags for it.
+    pub fn flags(self) -> i32 {
+        match self {
+            Self::Calm => 786_603,
+            Self::Fast => 786_468,
+            Self::Getaway => 1_074_528_293 | 256 | 512 | 2_097_152,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -431,6 +468,11 @@ pub struct Macro {
     /// [`Self::scene_state`] above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cam_ease_override: Option<f32>,
+    /// The route is walked, not driven.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub on_foot: bool,
+    #[serde(default, skip_serializing_if = "DriveStyle::is_calm")]
+    pub drive_style: DriveStyle,
     /// The model being driven when the recording began, for
     /// [`Self::stamp_starting_position`].
     #[serde(skip)]
@@ -497,6 +539,11 @@ impl Macro {
         let flight = self.cam_waypoints.last().map(|w| w.t_ms);
         let route = self.waypoints.last().map(|w| w.t_ms);
         flight.or(route).unwrap_or(0)
+    }
+
+    /// A flight planned on the map whose heights haven't been measured yet.
+    pub fn needs_heights(&self) -> bool {
+        self.cam_waypoints.iter().any(|w| w.above_ground.is_some())
     }
 
     /// Whether anything has to be put in place in the game before this scene
@@ -658,6 +705,9 @@ impl Macro {
                         if s.seated {
                             hasher.update(b"seated");
                         }
+                        if s.from_map {
+                            hasher.update(b"from map");
+                        }
                     }
                 }
                 // Free-text start description (an in-game save, a trainer
@@ -670,6 +720,13 @@ impl Macro {
                     for f in [wp.x, wp.y, wp.z, wp.heading] {
                         hasher.update(&f.to_bits().to_le_bytes());
                     }
+                }
+                if self.on_foot {
+                    hasher.update(b"on foot");
+                }
+                if !self.drive_style.is_calm() {
+                    hasher.update(b"driven");
+                    hasher.update(&self.drive_style.flags().to_le_bytes());
                 }
                 hasher.finalize().to_hex().to_string()
             })
@@ -1113,6 +1170,7 @@ mod tests {
     #[test]
     fn cam_waypoint_label_does_not_change_content_hash() {
         let stop = CamWaypoint {
+            above_ground: None,
             t_ms: 0,
             x: 1.0,
             y: 2.0,

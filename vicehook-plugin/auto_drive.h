@@ -14,6 +14,7 @@
 // Everything here runs on the drawing fiber, once a frame, and never waits.
 #pragma once
 
+#include "landing.h"
 #include "main.h"
 #include "natives.h"
 
@@ -28,6 +29,23 @@ namespace autodrive {
 // and keeps to its lane, so it's the default: it is the most repeatable.
 constexpr int kStyleCalm = 786603;
 constexpr float kDefaultSpeed = 15.0f;  // metres a second, about 55 km/h
+
+// Kerosene's own set: goes round traffic and runs red lights, or cuts through
+// anywhere as fast as it can.
+struct Style {
+    const char* name;
+    int flags;
+    float aggression, speed;
+};
+constexpr Style kStyles[] = {{"Calm", kStyleCalm, 0.0f, 18.0f},
+                             {"Fast", 786468, 0.5f, 36.0f},
+                             {"Getaway", 1074528293 | 256 | 512 | 2097152, 1.0f, 55.0f}};
+constexpr int kStyleCount = 3;
+inline float aggressionOf(int flags) {
+    for (const Style& s : kStyles)
+        if (s.flags == flags) return s.aggression;
+    return 1.0f;
+}
 constexpr float kMinSpeed = 3.0f;
 constexpr float kMaxSpeed = 70.0f;
 constexpr float kDefaultStopRange = 15.0f;
@@ -39,7 +57,8 @@ constexpr ULONGLONG kCheckMs = 250;
 constexpr ULONGLONG kGraceMs = 1000;   // driving keys ignored right after the start
 constexpr ULONGLONG kStuckMs = 30000;  // red lights and queues are long; the task is given again after this
 constexpr ULONGLONG kStoppingMs = 4000;
-constexpr int kMaxRetries = 5;
+constexpr ULONGLONG kStuckHurriedMs = 5000;  // nothing to wait for when it doesn't stop at lights
+constexpr int kMaxRetries = 5, kMaxHurriedRetries = 20;
 
 enum class Phase { Off, Driving, Stopping };
 
@@ -52,6 +71,8 @@ struct State {
     float stopRange = kDefaultStopRange;
     int style = kStyleCalm;
     bool slow = false;
+    bool evade = false;    // drive a getaway for as long as the police are after you
+    bool chased = false;
     ULONGLONG since = 0, next = 0, stillSince = 0, stopBy = 0;
     int retries = 0;
     std::string last = "not driving";  // how the last drive ended, for get_drive
@@ -79,38 +100,49 @@ inline bool isRoadVehicle(const Entity& v) {
     return !boat && !train;
 }
 
-// The road node nearest the target. Tried at the target's height and at the
-// car's, because map positions often have no height.
-inline Vector3 roadNear(const Vector3& to, float carZ) {
-    if (!nativeExists(0x34DBCCABDC3002B3ull)) return to;
-    Vector3 best = to;
+// The road node nearest `to`, and which way the road runs there (radians).
+// Tried at the target's height and at the car's, because map positions often
+// have no height. False when there's none close enough.
+inline bool nodeNear(const Vector3& to, float carZ, Vector3* node, float* heading) {
+    if (!nativeExists(0x34DBCCABDC3002B3ull)) return false;
     float bestDistance = kSnapMax;
     for (const float z : {to.z, carZ}) {
         alignas(16) float pos[8] = {};
-        alignas(16) float heading[4] = {};
+        alignas(16) float way[4] = {};
         const Vector3 probe{to.x, to.y, z};
-        if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(probe, reinterpret_cast<Any>(pos), reinterpret_cast<Any>(heading),
+        if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(probe, reinterpret_cast<Any>(pos), reinterpret_cast<Any>(way),
                                                              1, 3.0f, FALSE)) {
             continue;
         }
         if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2])) continue;
-        const Vector3 node{pos[0], pos[1], pos[2]};
-        const float d = flat(node, to);
-        if (d < bestDistance) {
-            bestDistance = d;
-            best = node;
-        }
+        const Vector3 found{pos[0], pos[1], pos[2]};
+        const float d = flat(found, to);
+        if (d >= bestDistance) continue;
+        bestDistance = d;
+        *node = found;
+        *heading = !std::isfinite(way[0]) ? 0.0f : std::fabs(way[0]) > 6.3f ? way[0] * 0.0174533f : way[0];
     }
-    return best;
+    return bestDistance < kSnapMax;
 }
 
-inline float cruise() { return g.slow ? std::min(g.speed, kSlowSpeed) : g.speed; }
+inline Vector3 roadNear(const Vector3& to, float carZ) {
+    Vector3 node = to;
+    float ignored = 0.0f;
+    nodeNear(to, carZ, &node, &ignored);
+    return node;
+}
+
+inline int styleNow() { return g.chased ? kStyles[2].flags : g.style; }
+inline float cruise() {
+    const float speed = g.chased ? std::max(g.speed, kStyles[2].speed) : g.speed;
+    return g.slow ? std::min(speed, kSlowSpeed) : speed;
+}
 
 inline void giveTask(const Entity& player) {
     PED::SET_DRIVER_ABILITY(player, 1.0f);
-    PED::SET_DRIVER_AGGRESSIVENESS(player, 0.0f);
-    TASK::TASK_VEHICLE_DRIVE_TO_COORD(player, g.vehicle, g.dest, cruise(), 1, 0, g.style, g.stopRange * 0.5f, -1.0f);
-    TASK::SET_DRIVE_TASK_DRIVING_STYLE(player, static_cast<Hash>(g.style));
+    PED::SET_DRIVER_AGGRESSIVENESS(player, aggressionOf(styleNow()));
+    TASK::TASK_VEHICLE_DRIVE_TO_COORD(player, g.vehicle, g.dest, cruise(), 1, 0, styleNow(), g.stopRange * 0.5f, -1.0f);
+    TASK::SET_DRIVE_TASK_DRIVING_STYLE(player, static_cast<Hash>(styleNow()));
     TASK::SET_DRIVE_TASK_CRUISE_SPEED(player, cruise());
 }
 
@@ -125,7 +157,7 @@ inline void end(const char* why) {
 }
 
 // Starts a drive. False with the reason in `why` when it can't.
-inline bool start(const Entity& player, const Vector3& to, float speed, int style, float stopRange, std::string& why) {
+inline bool start(const Entity& player, const Vector3& to, float speed, int style, float stopRange, std::string& why, bool evade = false) {
     if (!PED::IS_PED_IN_ANY_VEHICLE(player, FALSE, FALSE, FALSE)) {
         why = "get in a vehicle first";
         return false;
@@ -149,6 +181,8 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
     g.stopRange = std::clamp(stopRange, 3.0f, 100.0f);
     g.style = style;
     g.slow = false;
+    g.evade = evade;
+    g.chased = false;
     g.retries = 0;
     g.stillSince = 0;
     g.since = GetTickCount64();
@@ -217,16 +251,54 @@ inline void tick(bool inputOurs = false) {
         g.slow = true;
         TASK::SET_DRIVE_TASK_CRUISE_SPEED(player, cruise());
     }
+    if (g.evade) {
+        // By the player's index, not their ped (see actions::wanted).
+        const bool chased = vh::invoke<int>(0xF6740262543ACD06ull, PLAYER::GET_PLAYER_INDEX()) > 0;
+        if (chased != g.chased) {
+            g.chased = chased;
+            g.stillSince = 0;
+            giveTask(player);
+        }
+    }
     if (speed >= 0.5f) {
         g.stillSince = 0;
         if (speed > 5.0f) g.retries = 0;
         return;
     }
     if (g.stillSince == 0) g.stillSince = now;
-    if (now - g.stillSince < kStuckMs) return;
-    if (++g.retries > kMaxRetries) return end("the car isn't moving (no road route?)");
+    const bool calm = styleNow() == kStyleCalm;
+    if (now - g.stillSince < (calm ? kStuckMs : kStuckHurriedMs)) return;
+    if (++g.retries > (calm ? kMaxRetries : kMaxHurriedRetries)) return end("the car isn't moving (no road route?)");
     g.stillSince = now;
     giveTask(player);
+}
+
+// Where a drive planned on a map starts: `x`, `y` on a road, with no height.
+// Takes the player there so the roads load, then gives the spot on the road
+// and the way along it nearest to `heading`. Waits, so only on the command
+// fiber.
+inline bool roadStart(const Entity& mover, float x, float y, float heading, Vector3* at, float* way, std::string& why) {
+    const landing::Result there = landing::land(mover, Vector3{x, y, 0.0f}, true, &heading, false);
+    if (!there.ok) {
+        why = there.message;
+        return false;
+    }
+    Vector3 node{};
+    float runs = 0.0f;
+    for (int waited = 0; !nodeNear(Vector3{x, y, there.at.z}, there.at.z, &node, &runs); waited += 100) {
+        if (waited >= 3000) {
+            why = "there's no road near the start";
+            return false;
+        }
+        WAIT(100);
+    }
+    constexpr float kPi = 3.14159265f;
+    if (std::fabs(std::remainder(runs - heading, 2 * kPi)) > kPi / 2) runs = std::remainder(runs + kPi, 2 * kPi);
+    float ground = 0.0f;  // the highest surface: a bridge over the road isn't the road
+    const bool level = landing::groundAt(node.x, node.y, &ground) && std::fabs(ground - node.z) < 2.0f;
+    *at = Vector3{node.x, node.y, (level ? ground : node.z) + 1.0f};
+    *way = runs;
+    return true;
 }
 
 }  // namespace autodrive

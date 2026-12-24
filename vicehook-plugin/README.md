@@ -35,6 +35,10 @@ Eighteen actions today:
 {"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
 {"action": "drive_stop"}
 {"action": "get_drive"}
+{"action": "walk_to_coord", "x": 123.4, "y": -987.6, "speed": 1.5}
+{"action": "get_walk"}
+{"action": "walk_stop"}
+{"action": "survey_ground", "x": 123.4, "y": -987.6, "dx": 1, "dy": 0, "reach": 50}
 ```
 
 `heading` is optional on teleport (radians). `"ground": true` means the
@@ -83,6 +87,11 @@ alt-tab to the app window to check. `text` is plain, pre-formatted status
 text from vicebench itself, never raw player input, and must not contain
 a literal `"` (this plugin's command parser does no escaping).
 
+`walk_to_coord` is the same on foot, by the game's own path-finding, on the pavement when
+there's one beside the point. `survey_ground` takes the player to a spot and answers how high
+the ground is (`z`) and the highest thing within `reach` metres along the line `dx`, `dy`
+(`top`). `seat_in_vehicle` takes `"road": true` in place of `z` to start on the nearest road.
+
 `drive_to_coord` hands the player's *current* car to the game's own AI
 driver, which follows the roads there and stops. It fails clearly
 (`ok: false`) when the player isn't in the driver's seat of a road
@@ -122,6 +131,10 @@ Arrows move, Enter chooses, Q and E change tab, Space opens a searchable list
 of vehicles or weapons, and Esc goes back. A pad works with the d-pad, A, B
 and the shoulder buttons once the menu is open. While a benchmark runs it
 draws nothing and answers to nothing.
+
+Opening the menu frees the mouse (`hud_mouse.h`) and closing it gives it back. That's
+for larp and the layers made from it; elsewhere the menu works with the keys and a controller.
+On the map: scroll to zoom, drag to move, click a place or any spot.
 
 `hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
 the app, which does the recording and saving

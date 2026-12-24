@@ -16,13 +16,14 @@
  * precedent already set by hud.tsx's graphics-pill icons rather than adding
  * a new font-icon library to an app that otherwise self-hosts every asset.
  */
-import { useState, type ReactElement } from 'react';
+import { useState, type CSSProperties, type ReactElement } from 'react';
 import type { RecordingStatus, TemplateRow } from '../../lib/api';
 import { fmtClock } from '../../lib/format';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
+import mapPicture from '../../../../src-tauri/hud-assets/map.jpg';
 
 type Mode = 'drive' | 'freecam' | 'orbit';
 
@@ -86,6 +87,7 @@ export function CreatePicker(props: {
   onStart: () => void;
   onStop: () => void;
   onStartFreecam: () => void;
+  onPlan: () => void;
   /** `legMs` is `null` for the default pacing (3000 ms/leg, the backend's own
    * fallback) or an explicit duration in milliseconds, clamped server-side to
    * the same 500–30,000 ms range as a hand-edited waypoint's duration. */
@@ -143,6 +145,22 @@ export function CreatePicker(props: {
           Show position overlay in-game
         </label>
       )}
+
+      <button
+        type="button"
+        className="sc-map"
+        style={{ '--map': `url(${mapPicture})` } as CSSProperties}
+        onClick={props.onPlan}
+      >
+        <span>
+          <h4>Plan it on the map</h4>
+          <p>
+            Click a route and have the game drive it, walk it or fly the camera along it. Nothing to record, and the
+            game doesn’t have to be open.
+          </p>
+        </span>
+        <span className="btn primary">Open the map</span>
+      </button>
 
       <div className="sc-choices">
         <button

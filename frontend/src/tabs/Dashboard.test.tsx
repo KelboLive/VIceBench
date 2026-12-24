@@ -61,6 +61,8 @@ function makeScene(name: string, startingCheckpoint = 'Checkpoint A'): SceneRow 
     waypoint_count: 0,
     waypoints: [],
     cam_waypoint_count: 0,
+    on_foot: false,
+    needs_heights: false,
     vehicle_needs_kerosene: false,
   };
 }

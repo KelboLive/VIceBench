@@ -47,7 +47,7 @@ bool groundLoaded(float x, float y, float* z) {
         g_loading.since = 0;
         return false;
     }
-    if (std::hypot(g_loading.x - x, g_loading.y - y) > 1 || g_loading.since == 0) g_loading = {x, y, g.now};
+    if (std::hypot(g_loading.x - m.at.x, g_loading.y - m.at.y) > 50 || g_loading.since == 0) g_loading = {m.at.x, m.at.y, g.now};
     if (g.now - g_loading.since < g.loadMs) return false;
     *z = ground;
     return true;
@@ -61,6 +61,13 @@ void physics(float dt) {
         const float rest = ground + (b->vehicle ? 0.5f : 1.0f);
         if (solid && b->at.z >= rest - 0.6f) b->at.z = std::max(rest, b->at.z - 20 * dt);
         else b->at.z -= 20 * dt;  // nothing under them: falling
+    }
+    if (g.walk.on && !g.inCar && !g.noPath) {
+        const float dx = g.walk.to.x - g.player.at.x, dy = g.walk.to.y - g.player.at.y, d = std::hypot(dx, dy);
+        if (d > 0.1f) {
+            g.player.at.x += dx / d * std::min(d, 1.8f * g.walk.speed * dt);
+            g.player.at.y += dy / d * std::min(d, 1.8f * g.walk.speed * dt);
+        }
     }
     if (g.inCar) {
         if (g.drive.on && !g.blocked) {
@@ -134,10 +141,17 @@ const std::map<uint64_t, std::function<void()>>& natives() {
         {0x8F49AC9944BF22DDull, [] { ret(g.inCar ? g.player.id : Entity{}); }},                  // GET_PED_IN_VEHICLE_SEAT
         {0x5ACC207E04945AEFull, [] { ret(body(0) ? body(0)->speed : 0.0f); }},                   // GET_ENTITY_SPEED
         {0x60ED09180606D50Bull, [] { if (Body* b = body(0)) b->speed = f(2); }},                 // SET_VEHICLE_FORWARD_SPEED
-        {0xE9500D321E10C3EDull, [] { g.drive.on = false; }},                                     // CLEAR_PED_TASKS
+        {0xE9500D321E10C3EDull, [] { g.drive.on = g.walk.on = false; }},                         // CLEAR_PED_TASKS
         {0x9A6288581D5D55D0ull, [] {                                                            // TASK_VEHICLE_DRIVE_TO_COORD
              g.drive = {true, v(4), f(6), g.drive.given + 1};
              g.args["drive"] = {f(6), double(n(7)), double(n(8)), double(n(9)), f(10), f(11)};
+         }},
+        {0x8705C177A43BB734ull, [] { g.walk = {true, v(2), f(4), g.walk.given + 1}; }},           // TASK_GO_TO_COORD_ANY_MEANS
+        {0x75BE663549E37178ull, [] {                                                            // GET_SAFE_COORD_FOR_PED
+             ptr(3)[0] = v(0).x;  // the pavement is 5 m north of everything
+             ptr(3)[1] = v(0).y + 5;
+             ptr(3)[2] = v(0).z;
+             ret(uint64_t(1));
          }},
         {0x82CE26F7A3647B42ull, [] { g.drive.speed = f(2); }},                                   // SET_DRIVE_TASK_CRUISE_SPEED
         {0x4F1ED7B7E7660CD7ull, [] {                                                            // GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS
@@ -151,7 +165,9 @@ const std::map<uint64_t, std::function<void()>>& natives() {
              float* out = ptr(2);  // roads every 50 m
              out[0] = std::round(v(0).x / 50) * 50;
              out[1] = std::round(v(0).y / 50) * 50;
-             out[2] = v(0).z;
+             out[2] = 0;
+             g.ground(out[0], out[1], &out[2]);
+             ptr(3)[0] = g.roadHeading;
              ret(uint64_t(1));
          }},
     };

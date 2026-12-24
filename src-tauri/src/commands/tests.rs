@@ -163,6 +163,8 @@ fn delete_scene_reports_a_failed_file_removal() {
     app.lock().unwrap().scenes.push((
         std::path::PathBuf::from("no/such/scene.vmacro.json"),
         crate::input_macro::Macro {
+            on_foot: false,
+            drive_style: Default::default(),
             name: "Ghost".to_string(),
             created_at: String::new(),
             duration_ms: 0,
@@ -940,6 +942,91 @@ fn wp(x: f32, y: f32, z: f32, heading: f32) -> crate::input_macro::Waypoint {
     }
 }
 
+fn plan(name: &str, kind: crate::scene_plan::PlanKind) -> crate::scene_plan::ScenePlan {
+    use crate::scene_plan::PlanPoint;
+    crate::scene_plan::ScenePlan {
+        name: name.to_string(),
+        kind,
+        path: vec![PlanPoint { x: 0.0, y: 0.0 }, PlanPoint { x: 0.0, y: 100.0 }],
+        speed: 10.0,
+        style: Default::default(),
+        vehicle: Some(crate::vehicle_catalog::all()[0].name.clone()),
+        height: 20.0,
+        tilt: 0.0,
+        weather: "am_rain".to_string(),
+    }
+}
+
+/// A scene planned on the map goes straight to the scenes folder, and never
+/// over one that's there.
+#[test]
+fn plan_scene_saves_a_new_scene() {
+    use crate::scene_plan::PlanKind;
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    app.lock().unwrap().config.scenes_dir = scenes_dir.path().to_path_buf();
+    let state = plan_scene_inner(&app, plan("Coast", PlanKind::Drive)).unwrap();
+    assert_eq!(state.scenes.len(), 1);
+    assert_eq!(state.scenes[0].waypoint_count, 2);
+    assert!(state.scenes[0].recorded_at.is_some());
+    let start = state.scenes[0].scene_state.as_ref().unwrap();
+    assert_eq!(start.weather, "am_rain");
+    for (name, why) in [("Coast", "already"), (" ", "Name it")] {
+        let refused = plan_scene_inner(&app, plan(name, PlanKind::Walk)).err();
+        assert!(refused.unwrap().contains(why));
+    }
+}
+
+/// The first start of a planned flight measures the ground, keeps the heights
+/// in the scene's file, and only then puts the scene in place.
+#[test]
+fn a_planned_flight_is_measured_once() {
+    use crate::scene_plan::PlanKind;
+    let scenes_dir = tempfile::tempdir().unwrap();
+    let plugin_dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    {
+        let mut a = app.lock().unwrap();
+        a.config.scenes_dir = scenes_dir.path().to_path_buf();
+        a.config.vicehook_plugin_dir = Some(plugin_dir.path().to_path_buf());
+    }
+    let state = plan_scene_inner(&app, plan("Skyline", PlanKind::Fly)).unwrap();
+    assert!(state.scenes[0].needs_heights);
+    let before = state.scenes[0].content_hash.clone();
+    let apply = {
+        let mut a = app.lock().unwrap();
+        a.selected_scene = Some(0);
+        a.checkpoint_prepare().unwrap()
+    };
+    // Where they are, two places, back again, and then the scene's own setup:
+    // teleport, weather, wanted level, god mode, and where they landed.
+    let plugin = crate::vicehook_plugin::fake_plugin(
+        plugin_dir.path().to_path_buf(),
+        9,
+        r#"{"ok":true,"x":0,"y":0,"z":5,"top":50,"heading":0}"#,
+    );
+    crate::checkpoint::set_up(&app, &apply).unwrap();
+    let asked = plugin.join().unwrap();
+    assert!(asked[1].contains("survey_ground") && asked[2].contains("survey_ground"));
+    assert!(asked[4].contains("on_foot"));
+    let a = app.lock().unwrap();
+    let (path, scene) = &a.scenes[0];
+    assert!(!scene.needs_heights());
+    assert_eq!(scene.cam_waypoints[0].z, 56.0);
+    assert_ne!(scene.content_hash(), before);
+    let saved = crate::input_macro::Macro::load(path).unwrap();
+    assert_eq!(saved.cam_waypoints, scene.cam_waypoints);
+    drop(a);
+    assert!(
+        app.lock()
+            .unwrap()
+            .checkpoint_prepare()
+            .unwrap()
+            .survey
+            .is_none()
+    );
+}
+
 /// `generate_route_scene` is the "generate, don't drive" entry point: a
 /// caller-supplied waypoint list lands straight in `pending_macro`, same as
 /// a stopped recording or a freecam flythrough, so naming/review/Save go
@@ -1244,6 +1331,7 @@ fn scene_export_import_round_trip_is_equivalent() {
         ],
         cam_waypoints: vec![
             CamWaypoint {
+                above_ground: None,
                 t_ms: 0,
                 x: 1.0,
                 y: 2.0,
@@ -1254,6 +1342,7 @@ fn scene_export_import_round_trip_is_equivalent() {
                 label: None,
             },
             CamWaypoint {
+                above_ground: None,
                 t_ms: 3_000,
                 x: 4.0,
                 y: 5.0,
@@ -4290,6 +4379,7 @@ fn snapshot_reports_has_registry_from_the_active_runners_surface() {
 
 fn cam_waypoint(t_ms: u64, x: f32) -> crate::input_macro::CamWaypoint {
     crate::input_macro::CamWaypoint {
+        above_ground: None,
         t_ms,
         x,
         y: 0.0,

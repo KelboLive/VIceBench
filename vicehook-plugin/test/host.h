@@ -41,7 +41,9 @@ struct World {
     ULONGLONG now = 1000;
     Body player, car;
     bool inCar = false;
-    Drive drive;
+    Drive drive, walk;
+    bool noPath = false;            // the game's path-finding won't go
+    float roadHeading = 0;
     bool blocked = false;           // the car can't move
     bool leaky = false;             // the ground lets the player through
     float loadRadius = 150.0f;      // how far around the player's height ground loads
