@@ -1,6 +1,6 @@
 /**
  * The "create a new scene" entry point: 3 equally-weighted mode cards (drive
- * recording, freecam flythrough, auto-generated orbit) replacing the old
+ * recording, freecam flythrough, generated orbit) replacing the old
  * layout — one primary "Start Recording" button plus two lower-prominence
  * "ghost" buttons buried in a bordered sub-row beneath it. Picking a card
  * reveals only that mode's own steps + real action button; the other two
@@ -177,8 +177,8 @@ export function CreatePicker(props: {
           aria-pressed={mode === 'orbit'}
         >
           <span className="sc-icon"><OrbitIcon /></span>
-          <h4>Auto-generate a walkthrough</h4>
-          <p>Stand anywhere and get an orbiting flythrough of that spot, instantly — nothing to place by hand.</p>
+          <h4>Orbit a spot</h4>
+          <p>Stand anywhere and get a camera orbit of that spot, instantly. Nothing to place by hand.</p>
           <span className="sc-best">Best for: fastest setup</span>
         </button>
       </div>
@@ -323,13 +323,13 @@ export function CreatePicker(props: {
 
       {mode === 'orbit' && (
         <div className="sc-detail">
-          <h5><OrbitIcon />Auto-generate a walkthrough</h5>
+          <h5><OrbitIcon />Orbit a spot</h5>
           <ol className="steps">
             <li>Stand or park wherever you want to show off.</li>
-            <li>Press <b>Generate Orbit Here</b> — that's it, a full flythrough is built around your position.</li>
+            <li>Press <b>Generate Orbit Here</b> — that's it, the camera circles your position and looks at it.</li>
             <li>
-              You can preview it, rename it, or save it as-is — there's no per-stop editing on a
-              generated orbit, so if the spot's not right, just regenerate from a better position.
+              Preview it, name it and save it. The stops can be changed first, like any camera
+              route's. If the spot isn't right, generate it again from a better one.
             </li>
           </ol>
           <div className="row mt-12">
@@ -357,7 +357,7 @@ export function CreatePicker(props: {
               disabled={props.busy || !props.hasVicehook}
               title={
                 props.hasVicehook
-                  ? "One click: generates a 12-stop camera orbit around wherever you're standing right now — no manual waypoint capture needed. Edit the stops afterward like any freecam scene."
+                  ? "Builds a 12-stop camera orbit around where you're standing."
                   : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
               }
               onClick={() => {

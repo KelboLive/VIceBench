@@ -148,10 +148,17 @@ one click downloads the pinned v2.6.0 build, verifies it against a SHA-256
 pin, and fills in the exe path for you.
 
 With the plugins in place, the Scenes tab's **vehicle/weapon catalog picker**
-resolves any vehicle or weapon name against a verified catalog (every entry
+resolves vehicle and weapon names against verified catalogs (every entry
 carries its in-game ID), so a scene can start with exactly the item you name —
 or **Give now**/**Spawn now** drops it in-game to confirm it's right before you
 build the rest of the scene — no capture-and-hope.
+
+ViceBenchNatives also adds the **in-game menu**: **F11** opens VIceBench's own
+menu over the game — record a scene, travel to any of 1,899 mapped Leonida
+places (teleport to the ground there, or be driven), and set up vehicle,
+weapon, weather, wanted level and god mode — without ever alt-tabbing out.
+While a benchmark runs the menu stays out of the picture entirely. See
+[benchmark.md § The in-game menu](benchmark.md#the-in-game-menu-optional-record-travel-and-set-up-without-leaving-the-game).
 
 For the manual steps, building from source, the capture controls while
 recording, and the per-call confidence grades (test each action once

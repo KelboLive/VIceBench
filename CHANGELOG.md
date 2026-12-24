@@ -52,6 +52,81 @@ every release is tagged `vX.Y.Z` and published on
 - Route drawings were stretched, and their direction marks mirrored. The activity bars on
   scenes were made up, and are gone.
 
+## [0.16.0] - 2026-12-23
+
+The stay-in-the-game release. VIceBench's own menu opens inside the game — press **F11** —
+so building a scene never needs an alt-tab: record a walkthrough, drive, camera route or
+orbit, travel to any of 1,899 mapped Leonida places (teleport to the ground there, or have
+the game's own AI driver take you), and set up vehicle, weapon, weather, wanted level and
+invincibility, all without leaving the game. The whole app UI is restyled to match the
+in-game HUD — Manrope type, one teal action colour, switch controls, soft-fill cards — the
+game auto-launches on Start, and a bundled location catalog with honest Approximate→Confirmed
+promotion lands alongside the travel features.
+
+### Added
+
+- **In-game menu** — `F11` (changeable in App settings) opens VIceBench's own menu over the
+  game, drawn by the `ViceBenchNatives` plugin, so building a scene never needs an alt-tab.
+  **Record** walkthroughs, drives, camera routes and orbits, each with preview, save-as-scene
+  and discard; a camera route's timeline stays on screen while you build it. **Travel**
+  searches 1,899 mapped places on a zoomable map and lands on the ground there, has your car
+  drive you, or saves a start point for the next camera route. **Setup** sets vehicle, weapon,
+  weather, wanted level and invincibility — applied at once and carried onto the scenes you
+  save. During a benchmark the menu draws nothing and ignores its key, so it can't cost frames
+  or show up in the picture, and a recording can't pick up menu keys.
+- **Bundled location catalog** — 1,899 named Leonida locations (imported from GTADB / Map GTA
+  via `navanem/gta6-leonida-atlas`, CC BY 4.0) a scene's starting position can be picked from,
+  in a two-level Region → Category picker. Every row is honestly labeled **Approximate** or
+  **Confirmed**: a place is promoted to Confirmed only once a run lands on it and passes the
+  manual "in position?" gate, so ViceBench earns its own confidence over time instead of
+  claiming it upfront. Unpositioned entries are muted and non-pickable, never an invented
+  coordinate. Attribution lives in a new "Third-party data credits" card and a new
+  `THIRD_PARTY_LICENSES.md` at the repo root.
+- **Teleport to a mapped place** — teleport to any mapped place from the location picker and
+  land on the ground there. The map data has no heights, so the plugin holds you over the spot
+  until the ground loads, then puts you on top of it — on water you land on the surface, and a
+  place under a bridge or inside a building lands you on the bridge or roof. Your car comes
+  along, and the scene's start becomes where you really landed.
+- **Drive to a coordinate** — the game's own AI driver takes the car you're in, by road, and
+  stops there: the destination is snapped to the nearest road node, the car slows for the last
+  80 m, and any driving key gives you the wheel back at once. Adapted from Kerosene's Auto
+  Drive under its MIT license.
+- **Auto-launch on Start** — hitting Start when nothing is running, on a scene whose layer
+  matches the one in effect, now launches the game itself (the same relaunch machinery the
+  layer-mismatch path already used) instead of stopping with "launch the game first."
+- **Contaminated-run attribution** — Compare and every shareable report now surface when a
+  checked run was contaminated (measured under background load): a Background fairness item and
+  a per-run Contaminated pill, so a skewed comparison is explained rather than silently trusted.
+  The numbers aren't dropped — Compare and exports are "whatever you checked" — the unreliable
+  data is just made visible.
+
+### Changed
+
+- **UI redesign** — every tab, dialog and the external HUD overlay are restyled to match the
+  in-game HUD: soft-fill cards with no outlines or nested boxes, Manrope replacing Rajdhani and
+  Segoe UI (monospace only for paths, hashes and config keys), one filled teal action colour
+  (the pink run/record button is gone), on/off settings rendered as switches, sparklines default
+  to Flow, and the setup strip collapsing to "You're all set up" once every step is done.
+- **A/B new-session form** — collapsed behind its "New session" trigger by default, matching the
+  other disclosures in the app, instead of rendering permanently open.
+- **Settings registries re-synced** — VODKA, larp-more-better and LARPCity's vendored settings
+  registries are re-synced from upstream (overlay keybindings and new settings).
+
+### Fixed
+
+- **Weather now actually changes** — the plugin previously called the game's weather function
+  with every flag off, which does nothing; weather sweeps and scene weather recorded so far may
+  all have run in whatever weather the game happened to have.
+- **Capture wanted level** asked the game with the wrong kind of ID, so it probably always read
+  zero; it now reads the real star rating.
+- **Every vehicle can be spawned by name** — previously only the 25 rows with a captured model
+  key resolved; now every row's model key is computed, and the computed keys are verified against
+  all 25 captured ones.
+- **The HUD overlay no longer cuts off its last rows** — it was rendering 389px of content in a
+  343px box; everything now fits.
+- Hitch labels no longer print over each other when the worst hitch sits next to another, and
+  long route diagrams label every fifth stop instead of overprinting every number.
+
 ## [0.15.0] - 2026-12-23
 
 The automation-and-tiers release. The Dashboard's three separate run-builders fold into one
