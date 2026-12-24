@@ -718,30 +718,12 @@ pub fn check_contracts(
     Ok(crate::contract_check::check(&config))
 }
 
-/// The error shown when the game folder can't be located. Names the layer in
-/// effect and says what VIceBench looked for (a running game process, plus — for
-/// a layer whose settings come from a `launcher-config.json` — that config), so
-/// the message is actionable instead of a placeholder that never names the
-/// layer. Keyed on the descriptor's settings layout rather than layer identity,
-/// so a new layer reuses whichever message its install shape calls for.
+/// The error shown when the game folder can't be located.
 fn game_dir_missing_message(layer: Option<LayerId>) -> String {
-    match layer {
-        Some(runner) => {
-            let name = runner.display_name();
-            if runner.descriptor().settings_layout
-                == crate::runner::SettingsLayout::LauncherConfigJson
-            {
-                format!(
-                    "Couldn't find the game folder — VIceBench looks for a running {name} game or {name}'s launcher-config.json. Launch the game through {name} first, or set the plugin dirs by hand in Paths."
-                )
-            } else {
-                format!(
-                    "Couldn't find the game folder — VIceBench looks for a running {name} game. Launch the game through {name} first, or set the plugin dirs by hand in Paths."
-                )
-            }
-        }
-        None => "Couldn't find the game folder — pick a layer and launch the game through it first, or set the plugin dirs by hand in Paths.".to_string(),
-    }
+    let game = layer.map_or("the game", |layer| layer.display_name());
+    format!(
+        "Couldn't find {game} yet. Start the game once and VIceBench finds it by itself, or choose its folder in Paths."
+    )
 }
 
 /// Downloads + installs one companion plugin from the latest GitHub release
@@ -802,7 +784,7 @@ pub async fn install_companion_plugin(
         // The install ran but reported a failure — leave the config untouched.
         Ok(Err(e)) => {
             crate::commands::lock_app(&app).plugin_install_in_flight = false;
-            return Err(e);
+            return install_failed(&app, e);
         }
         Ok(Ok(outcome)) => outcome,
     };
@@ -837,133 +819,104 @@ pub async fn install_companion_plugin(
     })
 }
 
-/// Downloads + installs BOTH companion plugins in one click — the fast path
-/// next to the two per-row "Download & Install" buttons (which stay). Same
-/// five-phase lock discipline as [`install_companion_plugin`]: the busy gate
-/// and game-dir detection run under one short lock hold, the network + file
-/// work runs OFF the lock (`spawn_blocking`), the in-flight flag gates
-/// benchmark starts for the whole window, and the config fill-ins persist off
-/// the lock.
-///
-/// Partial-failure semantics: the two installs run sequentially and one
-/// failing must NOT block the other — each is attempted independently, and a
-/// final summary notify reports what landed and what didn't. The busy /
-/// no-game-dir gates refuse with the same `Err` text as the single install
-/// (nothing was attempted); install failures themselves are reported through
-/// the summary notify, not `Err`, so a half-success still refreshes the state.
+/// Puts everything VIceBench uses inside the game in place with one click.
 #[tauri::command]
 pub async fn install_all_companion_plugins(app: State<'_, SharedApp>) -> Result<AppState, String> {
-    // Phase 1 (locked): busy gate + native-mods-folder detection, under one
-    // short lock hold — identical to the single install. Both plugins share
-    // the mods folder, so it's detected once.
-    let (mods_dir, busy, layer) = {
-        let guard = crate::commands::lock_app(&app);
-        (
-            crate::plugin_install::native_mods_dir(&guard).map(|(dir, _)| dir),
-            guard.active_run.is_some() || guard.input.is_playing(),
-            guard.config.active_runner(),
-        )
-    };
-    if busy {
-        return Err(
-            "A benchmark or replay is running — install companion plugins once it finishes."
-                .to_string(),
-        );
-    }
-    let Some(mods_dir) = mods_dir else {
-        return Err(game_dir_missing_message(layer));
-    };
-    // Mark the install in-flight so a benchmark start (or a second install) is
-    // refused for the WHOLE window, not just at check time. Every exit path
-    // below clears it, so it can never be left stuck.
-    {
-        let mut guard = crate::commands::lock_app(&app);
+    let app = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || install_everything(&app))
+        .await
+        .map_err(|_| "the install task failed to start".to_string())?
+}
+
+/// Installs Kerosene, which brings the loader, and then both plugins. What's in
+/// place already stays. If the game has a file in use, the rest is done when
+/// it's closed. Blocking: the network and the disk, off the lock.
+pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
+    use crate::plugin_install::CompanionPlugin;
+    let (mods_dir, open) = {
+        let mut guard = crate::commands::lock_app(app);
+        guard.setup_waiting = false;
+        if guard.active_run.is_some() || guard.input.is_playing() {
+            return Err(
+                "A benchmark or replay is running. Install the plugins once it finishes."
+                    .to_string(),
+            );
+        }
+        if guard.plugin_install_in_flight {
+            return Err("An install is running already.".to_string());
+        }
+        let Some((mods_dir, _)) = crate::plugin_install::native_mods_dir(&guard) else {
+            return Err(game_dir_missing_message(guard.config.active_runner()));
+        };
         guard.plugin_install_in_flight = true;
+        (mods_dir, guard.monitor.is_attached())
+    };
+
+    // One failing doesn't stop the others.
+    let mut failed = Vec::new();
+    if !crate::kerosene_install::in_place(&mods_dir)
+        && let Err(e) = crate::kerosene_install::install(&mods_dir)
+    {
+        failed.push(e);
+    }
+    let mut plugins = Vec::new();
+    for plugin in [CompanionPlugin::Natives, CompanionPlugin::Control] {
+        match crate::plugin_install::install(plugin, &mods_dir) {
+            Ok(outcome) => plugins.push(outcome),
+            Err(e) => failed.push(e),
+        }
     }
 
-    // Phase 2 (UNLOCKED): both installs, sequentially, off the lock. One
-    // failing doesn't stop the other — each result is collected independently.
-    let results = tauri::async_runtime::spawn_blocking(move || {
-        let natives = crate::plugin_install::install(
-            crate::plugin_install::CompanionPlugin::Natives,
-            &mods_dir,
-        );
-        let control = crate::plugin_install::install(
-            crate::plugin_install::CompanionPlugin::Control,
-            &mods_dir,
-        );
-        (natives, control)
-    })
-    .await;
-
-    // Phase 3 (locked): clear in-flight and, on success, apply each plugin's
-    // config fill-in and snapshot the filled-in config to persist OFF the lock.
-    let (natives, control) = match results {
-        // The install task itself never started (runtime shutdown).
-        Err(_) => {
-            crate::commands::lock_app(&app).plugin_install_in_flight = false;
-            return Err("the install task failed to start".to_string());
-        }
-        Ok(pair) => pair,
-    };
-    let config_to_save = {
-        let mut guard = crate::commands::lock_app(&app);
+    let config = {
+        let mut guard = crate::commands::lock_app(app);
         guard.plugin_install_in_flight = false;
-        if let Ok(outcome) = &natives
-            && let Some(dir) = outcome.vicehook_plugin_dir.clone()
-        {
-            guard.config.vicehook_plugin_dir = Some(dir);
+        for outcome in plugins {
+            if let Some(dir) = outcome.vicehook_plugin_dir {
+                guard.config.vicehook_plugin_dir = Some(dir.clone());
+                // So a recording started after this samples waypoints.
+                guard.input.set_scout_plugin_dir(Some(dir));
+            }
+            if let Some(dir) = outcome.kerosene_addon_dir {
+                guard.config.kerosene_addon_dir = Some(dir);
+            }
         }
-        if let Ok(outcome) = &control
-            && let Some(dir) = outcome.kerosene_addon_dir.clone()
-        {
-            guard.config.kerosene_addon_dir = Some(dir);
-        }
-        // Keep the scout sampler's plugin dir in sync with the config just set.
-        let scout_dir = guard.config.vicehook_plugin_dir.clone();
-        guard.input.set_scout_plugin_dir(scout_dir);
         guard.config.clone()
     };
+    if let Err(e) = config.save() {
+        failed.push(e);
+    }
+    mutate(app, |a| {
+        if failed.is_empty() {
+            let next = if open {
+                "Restart the game to load it."
+            } else {
+                "It's ready the next time you start the game."
+            };
+            a.notify(
+                format!("Kerosene and both plugins are installed. {next}"),
+                MessageKind::Info,
+            );
+        } else if open {
+            a.setup_waiting = true;
+            a.notify(WAITING_FOR_CLOSE, MessageKind::Warn);
+        } else {
+            a.notify(failed.join(" "), MessageKind::Error);
+        }
+    })
+}
 
-    // Phase 4 (UNLOCKED): the blocking config write — off the lock like the
-    // single install, so a slow disk can't freeze the app.
-    let save_result = config_to_save.save();
+/// A running game keeps its plugins' files to itself.
+const WAITING_FOR_CLOSE: &str = "The game is using some of these files. Close it, and VIceBench finishes the install by itself.";
 
-    // Phase 5 (locked): one summary notify for the whole bundle (notify is a
-    // single slot, so the two per-plugin messages are joined), plus the
-    // config-save error if there was one, and a fresh state snapshot.
-    mutate(&app, |a| {
-        let mut parts: Vec<String> = Vec::new();
-        let mut failures = 0usize;
-        match &natives {
-            Ok(outcome) => parts.push(outcome.message.clone()),
-            Err(e) => {
-                failures += 1;
-                parts.push(format!("ViceBenchNatives: {e}"));
-            }
-        }
-        match &control {
-            Ok(outcome) => parts.push(outcome.message.clone()),
-            Err(e) => {
-                failures += 1;
-                parts.push(format!("ViceBenchControl: {e}"));
-            }
-        }
-        // Both landed → Info; one failed → Warn (the other still worked);
-        // both failed → Error.
-        let mut kind = match failures {
-            0 => MessageKind::Info,
-            1 => MessageKind::Warn,
-            _ => MessageKind::Error,
-        };
-        // The config-save error rides in the same summary — a separate notify
-        // would erase it (single slot) — and escalates the kind: the installs
-        // landed, but the config didn't persist.
-        if let Err(e) = save_result {
-            parts.push(format!("The config didn't save: {e}"));
-            kind = MessageKind::Error;
-        }
-        a.notify(parts.join(" "), kind);
+/// What becomes of a single install that failed: with the game open it's most
+/// likely a file in use, and closing the game is all that's needed.
+fn install_failed(app: &SharedApp, why: String) -> Result<AppState, String> {
+    if !crate::commands::lock_app(app).monitor.is_attached() {
+        return Err(why);
+    }
+    mutate(app, |a| {
+        a.setup_waiting = true;
+        a.notify(WAITING_FOR_CLOSE, MessageKind::Warn);
     })
 }
 
@@ -1042,7 +995,7 @@ pub async fn install_kerosene(app: State<'_, SharedApp>) -> Result<AppState, Str
         // The install ran but reported a failure — nothing was written.
         Ok(Err(e)) => {
             crate::commands::lock_app(&app).plugin_install_in_flight = false;
-            return Err(e);
+            return install_failed(&app, e);
         }
         Ok(Ok(outcome)) => outcome,
     };

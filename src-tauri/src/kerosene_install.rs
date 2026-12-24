@@ -111,6 +111,16 @@ pub fn status(app: &App) -> KeroseneStatus {
     }
 }
 
+/// Whether everything Kerosene needs is in place, whichever version it is.
+pub fn in_place(mods_dir: &Path) -> bool {
+    let Some(loader) = loader_dir(mods_dir) else {
+        return false;
+    };
+    mods_dir.join(KEROSENE_ASI).is_file()
+        && (plugin_install::has_vise(&loader)
+            || (loader.join(KEROSENE_DLL).is_file() && mods_dir.join("ViceHook.dll").is_file()))
+}
+
 /// What a successful install did, for the command to notify.
 pub struct KeroseneInstallOutcome {
     /// The toast summary.

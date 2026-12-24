@@ -149,8 +149,8 @@ describe('App shell', () => {
     render(<App />);
     await flush();
     // No layer folder detected → the first-run hint is up.
-    expect(screen.getByRole('button', { name: 'Open App settings' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open App settings' }));
+    expect(screen.getByRole('button', { name: 'Choose the folder' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose the folder' }));
     expect(screen.getByRole('tab', { name: 'App settings' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Your hardware')).toBeInTheDocument();
     // The deep-link lands on the Paths card with a one-shot flash. No layer is
@@ -170,8 +170,8 @@ describe('App shell', () => {
     );
     render(<App />);
     await flush();
-    expect(screen.getByRole('button', { name: 'Open App settings' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open App settings' }));
+    expect(screen.getByRole('button', { name: 'Choose the folder' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose the folder' }));
     const row = document.querySelector('[data-focus-row="vodka"]');
     expect(row).not.toBeNull();
     // The row's input is focused so the folder can be typed/pasted straight in.

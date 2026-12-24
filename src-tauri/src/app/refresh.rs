@@ -113,6 +113,22 @@ impl App {
         self.game_scan = game_scan::scan(&self.config);
     }
 
+    /// Points everything that depends on the layer in effect at it: the program
+    /// to watch, how its window title reads, and the settings file, whose
+    /// contents [`Self::follow_settings_file`] picks up.
+    pub fn follow_layer(&mut self) {
+        let was = self.config.target_exe.clone();
+        self.config.sync_target_exe_to_runner();
+        if self.config.target_exe != was {
+            self.monitor.set_exe_name(self.config.target_exe.clone());
+        }
+        if let Some(layer) = self.config.active_runner() {
+            self.monitor.set_caption_marker(layer.caption_marker());
+        }
+        self.settings_path = self.config.resolve_settings_ini_path();
+        self.refresh_game_scan();
+    }
+
     /// Publish a history snapshot that was read from disk. Split out of
     /// [`Self::refresh_history`] so a caller that does the rescan OFF the
     /// shared-state lock — e.g. `delete_run_inner`, whose rescan is

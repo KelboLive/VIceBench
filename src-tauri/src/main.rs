@@ -153,6 +153,7 @@ fn main() {
             // registry on an interval and toasts when the active runner's
             // registry has updates (see `vicebench::layer_freshness`).
             vicebench::layer_freshness::spawn(state.clone());
+            vicebench::layer_finder::spawn(app.handle().clone(), state.clone());
             // Reads the plugin's file, so not on this thread.
             std::thread::spawn(move || vicebench::plugin_install::warn_if_outdated(&state));
             Ok(())

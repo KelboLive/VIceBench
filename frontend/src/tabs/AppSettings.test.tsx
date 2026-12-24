@@ -551,7 +551,7 @@ describe('AppSettings companion plugins', () => {
     });
     apiMock.installAllCompanionPlugins.mockResolvedValue(fresh);
     await renderAppSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Install both plugins' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Install everything' }));
     await flush();
     expect(apiMock.installAllCompanionPlugins).toHaveBeenCalledTimes(1);
     // The backend's plugin-dir fill-ins show up in the Paths rows immediately.

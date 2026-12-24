@@ -485,6 +485,11 @@ pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
 /// file I/O — the command runs this through `spawn_blocking`.
 pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcome, String> {
     if let Some(bytes) = bundled(plugin.asset()) {
+        // In place already. A running game holds on to the file, so writing it
+        // again could only fail.
+        if std::fs::read(mods_dir.join(plugin.asset())).is_ok_and(|there| there == bytes) {
+            return Ok(installed(plugin, mods_dir, None));
+        }
         write_plugin(plugin.asset(), mods_dir, bytes, |on_disk| {
             if on_disk != bytes {
                 anyhow::bail!("the file came out different from what was written. Try again");

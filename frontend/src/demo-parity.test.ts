@@ -1132,7 +1132,7 @@ describe('demo unmatched commands — inert passthroughs are explicit, unknown c
   it('install_all_companion_plugins is an explicit inert no-op returning AppState', async () => {
     // The bundle of the two per-plugin installs — equally unmirrored in the
     // demo (no plugin folders to write into). Explicit inert case, like its
-    // single, so the "Install both" button resolves cleanly in demo mode.
+    // single, so the "Install everything" button resolves cleanly in demo mode.
     const result = await invoke()('install_all_companion_plugins');
     expect(result).toMatchObject({ attached: true, frame_source: 'PresentMon' });
   });

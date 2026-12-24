@@ -82,6 +82,8 @@ const RUN_TAIL_LEN: usize = 600;
 #[derive(Clone, Serialize)]
 pub struct AppState {
     pub config: AppConfig,
+    /// An install is waiting for the game to close, and then finishes itself.
+    pub setup_waiting: bool,
     pub hardware: HardwareInfo,
     pub runner: RunnerInfo,
     pub scenes: Vec<SceneRow>,
@@ -716,6 +718,7 @@ fn snapshot(app: &App) -> AppState {
 
     AppState {
         config: app.config.clone(),
+        setup_waiting: app.setup_waiting,
         hardware: app.hardware.clone(),
         runner: RunnerInfo {
             pick: app.config.runner,

@@ -98,7 +98,9 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       auto_detect_vram_adapter: true,
       onboarding_dismissed: false,
       clashing_hotkeys_moved: true,
+      last_layer: null,
     },
+    setup_waiting: false,
     hardware: {
       cpu_name: 'Test CPU',
       logical_cores: 8,

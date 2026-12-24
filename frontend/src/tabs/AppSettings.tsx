@@ -228,12 +228,23 @@ export function AppSettings() {
       });
   }, [pushToast]);
 
+  const layerRoots = state && JSON.stringify(state.config.layer_roots);
+  const setupWaiting = state?.setup_waiting ?? false;
   useEffect(() => {
+    if (layerRoots === null) return;
     refreshPluginStatus();
     refreshKeroseneStatus();
     refreshPresentMonStatus();
     refreshContractReport();
-  }, [refreshPluginStatus, refreshKeroseneStatus, refreshPresentMonStatus, refreshContractReport]);
+  }, [
+    refreshPluginStatus,
+    refreshKeroseneStatus,
+    refreshPresentMonStatus,
+    refreshContractReport,
+    // The folder was found, or an install that waited for the game is done.
+    layerRoots,
+    setupWaiting,
+  ]);
 
   // GPU adapter list for the VRAM adapter picker (loaded once).
   useEffect(() => {
@@ -347,7 +358,7 @@ export function AppSettings() {
   );
 
   /**
-   * Installs BOTH companion plugins in one click (the bundled fast path).
+   * Installs Kerosene and both companion plugins in one click.
    * Same guard pattern and draft merge as `installPlugin`; the backend's
    * summary notify (0/1/2 failures → Info/Warn/Error) arrives as a telemetry
    * toast, so no extra toast is pushed here — only command-level `Err`
@@ -369,12 +380,13 @@ export function AppSettings() {
             : prev,
         );
         refreshPluginStatus();
+        refreshKeroseneStatus();
         return fresh;
       }, 'install_all_companion_plugins');
     } finally {
       setInstalling(null);
     }
-  }, [run, busyRef, refreshPluginStatus]);
+  }, [run, busyRef, refreshPluginStatus, refreshKeroseneStatus]);
 
   /**
    * Downloads + installs Kerosene (the pinned larp zip) into the native mods
@@ -610,6 +622,7 @@ export function AppSettings() {
           presentMonStatus={presentMonStatus}
           presentMonStatusFailed={presentMonStatusFailed}
           installing={installing}
+          setupWaiting={state.setup_waiting}
           installingKerosene={installingKerosene}
           installingPresentMon={installingPresentMon}
           busy={busy}

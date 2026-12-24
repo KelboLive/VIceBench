@@ -472,6 +472,7 @@ export function buildState(): AppState {
   const tailHitches = s ? s.hitches.slice(-TAIL_LEN) : [];
   return {
     config: CONFIG,
+    setup_waiting: false,
     hardware: HARDWARE,
     runner: RUNNER_INFO,
     scenes: SCENES,

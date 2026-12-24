@@ -466,6 +466,7 @@ const appConfigShape: AppConfig = {
   hud: hudConfigShape,
   onboarding_dismissed: false,
   clashing_hotkeys_moved: true,
+  last_layer: null,
 };
 
 const stepFocusShape: StepFocus = { card: '', row: null };
@@ -532,6 +533,7 @@ const graphicsShape: GraphicsConfig = {
 
 const appStateShape: AppState = {
   config: appConfigShape,
+  setup_waiting: false,
   hardware: hardwareShape,
   runner: runnerInfoShape,
   scenes: [sceneRowShape],

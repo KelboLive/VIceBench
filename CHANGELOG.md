@@ -21,6 +21,11 @@ every release is tagged `vX.Y.Z` and published on
   or flies the camera along it, in a preview and in a benchmark. Nothing to record, and the
   game doesn't have to be open. A flight measures the ground once, the first time, and then
   clears every hill and building on the way.
+- **VIceBench finds the game by itself.** Start it once, from wherever you unzipped it, and the
+  folder, the program to watch and the settings file are set. It also looks where the launcher
+  registered itself, and through Downloads, Desktop and your drives. A folder that moved is found again.
+- **Install everything** puts Kerosene and both plugins in place with one click, in the right
+  order. With the game open, it finishes when you close the game.
 - **Recorded drives start at the wheel.** A drive remembers the vehicle it was recorded in.
   Every run puts you back in one like it, at the exact start, mended and standing still.
 - **Camera routes, orbits and generated routes run as benchmarks.** They could be previewed,

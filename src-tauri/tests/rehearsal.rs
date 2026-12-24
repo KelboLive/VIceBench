@@ -190,6 +190,7 @@ fn rehearsal_app(
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,
+        setup_waiting: false,
         build_label: String::new(),
         driver_label: String::new(),
         driver_label_is_manual: false,
