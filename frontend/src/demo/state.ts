@@ -27,7 +27,7 @@ import { CONFIG, HARDWARE, RUNNER_INFO, SCENES, SETTINGS_STATE, TEMPLATES } from
 import type { DemoPendingCheck, DemoRegistryOverride } from './data';
 import { history, makeRecord } from './history';
 import { round2 } from './rng';
-import { runStatusOf, sim, startRun, type Sim } from './sim';
+import { runStatusOf, sceneOf, sim, startRun, type Sim } from './sim';
 
 /** A run finished by a command (Stop), emitted once as `finished_run_id`. */
 let pendingFinishedRunId: string | null = null;
@@ -49,7 +49,7 @@ export function finishRun(s: Sim, save: boolean): void {
   // guard) — with no scene left to stamp the record's identity from, there's
   // nothing sane to save; fall through to the "not saved" path below instead
   // of crashing on a lookup into a scene that's gone.
-  const scene = save && s.samples.length > 0 ? SCENES[s.sceneIndex] : undefined;
+  const scene = save && s.samples.length > 0 ? sceneOf(s.sceneIndex) : undefined;
   if (save && s.samples.length > 0 && scene !== undefined) {
     const record = makeRecord(
       scene,

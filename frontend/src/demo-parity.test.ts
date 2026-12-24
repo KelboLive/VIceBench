@@ -643,18 +643,12 @@ describe('demo handler guards — benchmark control (commands.rs parity)', () =>
     expect(refused.run).not.toBeNull();
   });
 
-  it('request_start_benchmark warns when no scene is selected', async () => {
-    // Backend: App::start_benchmark notifies "Pick a scene first…" when
-    // selected_scene is None (or out of range) — warn + Ok, no run starts.
+  it('request_start_benchmark with no scene selected is a free drive', async () => {
     await invoke()('stop_benchmark');
     await invoke()('select_scene', { index: null });
     const state = await invoke()('request_start_benchmark');
-    expect(state.message?.text).toBe(
-      "Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.",
-    );
-    expect(state.message?.kind).toBe('Warn');
+    expect(state.run?.scene_name).toBe('Free Drive');
     expect(state.checkpoint_pending).toBe(false);
-    expect(state.run).toBeNull();
   });
 
   it('confirm_checkpoint with a stale gate is a no-op', async () => {

@@ -47,7 +47,7 @@ import { history, setHistory } from './history';
 import { computeSegments } from './series';
 import { isValidAbId, makeAbId, makeWatchId, toLocalRfc3339 } from './runid';
 import { clamp, round1 } from './rng';
-import { advanceSamples, runStatusOf, sim, startRun } from './sim';
+import { FREE_DRIVE, advanceSamples, runStatusOf, sceneOf, sim, startRun } from './sim';
 import {
   advanceSuite,
   armCheckpointGate,
@@ -140,7 +140,7 @@ function emitBatch(): void {
     demo.autoApply = null;
     const idx = demo.selectedScene;
     if (idx !== null && idx >= 0 && idx < SCENES.length) {
-      startRun(idx, 0, 5000 + idx);
+      startRun(idx, 0, 5001 + idx);
       notify('Benchmark started.', 'Info');
     }
   }
@@ -1014,13 +1014,10 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         notify('A benchmark or replay is already running — let it finish first.', 'Warn');
         return buildState();
       }
-      const idx = demo.selectedScene;
-      if (idx === null || idx < 0 || idx >= SCENES.length) {
-        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
-        return buildState();
-      }
-      if (SCENES[idx].starting_checkpoint.trim() === '') {
-        startRun(idx, 0, 5000 + idx);
+      const picked = demo.selectedScene ?? FREE_DRIVE;
+      const idx = SCENES[picked] === undefined ? FREE_DRIVE : picked;
+      if ((sceneOf(idx)?.starting_checkpoint ?? '').trim() === '') {
+        startRun(idx, 0, 5001 + idx);
         notify('Benchmark started.', 'Info');
       } else {
         // Every demo scene declares a checkpoint — arm the "in position?"
@@ -1041,12 +1038,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // A stray confirm during a settle window starts now; drop the deadline so
       // the pump's auto-start doesn't fire a second time.
       demo.checkpointSettleUntil = 0;
-      const idx = demo.selectedScene;
-      if (idx === null || idx < 0 || idx >= SCENES.length) {
-        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
-        return buildState();
-      }
-      startRun(idx, 0, 5000 + idx);
+      const picked = demo.selectedScene ?? FREE_DRIVE;
+      const idx = SCENES[picked] === undefined ? FREE_DRIVE : picked;
+      startRun(idx, 0, 5001 + idx);
       notify('Benchmark started.', 'Info');
       return buildState();
     }

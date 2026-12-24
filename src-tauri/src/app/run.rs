@@ -6,6 +6,9 @@ use super::*;
 
 use crate::checkpoint::CheckpointApply;
 
+/// What a run without a scene is called in History.
+const FREE_DRIVE: &str = "Free Drive";
+
 impl App {
     /// Phase 5: create the collector staging metrics directory for a run that
     /// is about to start. A third-party probe writes `metrics/*.jsonl` here
@@ -31,19 +34,20 @@ impl App {
         }
     }
 
+    /// What Start runs: the selected scene, or with none selected, whatever the
+    /// person does themselves.
+    fn scene_to_run(&self) -> input_macro::Macro {
+        match self.selected_scene.and_then(|i| self.scenes.get(i)) {
+            Some((_, scene)) => scene.clone(),
+            None => input_macro::Macro {
+                name: FREE_DRIVE.to_string(),
+                ..Default::default()
+            },
+        }
+    }
+
     pub fn start_benchmark(&mut self) {
-        let Some((_, scene)) = self.selected_scene.and_then(|i| self.scenes.get(i)) else {
-            self.notify(
-                "Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.",
-                MessageKind::Warn,
-            );
-            return;
-        };
-        // Own the scene up front: the A/B fairness block below notifies (which
-        // needs `&mut self`) while reading the scene's fields, and a live borrow
-        // of `self.scenes` would conflict with that. One extra clone per start
-        // is nothing next to the benchmark itself.
-        let scene = scene.clone();
+        let scene = self.scene_to_run();
 
         // A run already being set up owns the settings file and the game.
         if self.relaunching() {
@@ -207,14 +211,8 @@ impl App {
     /// caller to carry out off the lock, when the game is ready for that now.
     /// Otherwise the start is on its way or has said why it isn't.
     pub fn begin_start(&mut self, weather: Option<&str>) -> Option<CheckpointApply> {
-        let scene = self
-            .selected_scene
-            .and_then(|i| self.scenes.get(i))
-            .map(|(_, scene)| scene.clone());
-        if let Some(scene) = scene
-            && (weather.is_some() || scene.needs_setup())
-            && self.game_ready_for(&scene)
-        {
+        let scene = self.scene_to_run();
+        if (weather.is_some() || scene.needs_setup()) && self.game_ready_for(&scene) {
             return self.checkpoint_prepare_with_weather(weather);
         }
         self.start_benchmark();
@@ -271,13 +269,21 @@ impl App {
         // flight: the run's own folder doesn't exist until it's saved.
         let collector_staging = self.create_collector_staging();
         let now = Instant::now();
+        // Nobody drives the same way twice: a free drive is only ever
+        // comparable with itself, whatever its name says.
+        let (hash, fingerprint) = if scene.name == FREE_DRIVE && scene.events.is_empty() {
+            let once = format!("free-drive-{}", uuid::Uuid::new_v4());
+            (once.clone(), once)
+        } else {
+            (scene.content_hash(), scene.scene_fingerprint())
+        };
         // A scene that only stands somewhere has nothing to end with.
         let moves = !scene.events.is_empty()
             || !scene.cam_waypoints.is_empty()
             || !scene.waypoints.is_empty();
         self.active_run = Some(ActiveRun {
-            scene_macro_hash: scene.content_hash(),
-            scene_fingerprint: scene.scene_fingerprint(),
+            scene_macro_hash: hash,
+            scene_fingerprint: fingerprint,
             scene_name: scene.name,
             scene_starting_checkpoint: scene.starting_checkpoint,
             scene_requires_mods: scene.requires_mods,

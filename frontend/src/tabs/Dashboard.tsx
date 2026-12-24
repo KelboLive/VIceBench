@@ -220,6 +220,7 @@ export function Dashboard(): ReactElement | null {
   // banner's wording switches on this.
   const creatorRelaunchColdLaunch =
     live?.creator_relaunch_cold_launch ?? state.creator_relaunch_cold_launch;
+  const launching = creatorRelaunch === 'WaitGameClose' || creatorRelaunch === 'WaitAttach';
   const suite = live?.suite ?? state.suite;
   // The backend names the active suite kind directly (`SuiteKind::status_label`,
   // exhaustive on the Rust side) — no more guessing from a flag or two here.
@@ -373,20 +374,20 @@ export function Dashboard(): ReactElement | null {
       <div className="hero">
         <div>
           <div className="hero-eyebrow">
-            {sceneName ?? 'No scene selected'} · {runnerValue} · {effDuration} min
+            {sceneName ?? 'Free Drive'} · {runnerValue} · {effDuration} min
           </div>
           <div className="hero-num">
             {latest === null ? '—' : latest.fps.toFixed(1)}
-            <small>fps{runStatus === null ? ' (latest)' : ' avg'}</small>
+            <small>fps{runStatus === null ? ' (latest)' : ' now'}</small>
           </div>
           <div className="hero-sub">
             <div>
               1% low
-              <b>{low1pct.toFixed(1)}</b>
+              <b>{(runStatus?.low_1pct_fps ?? low1pct).toFixed(1)}</b>
             </div>
             <div>
               0.1% low
-              <b>{runStatus === null ? '—' : runStatus.low_0_1pct_fps.toFixed(1)}</b>
+              <b>{(runStatus?.low_0_1pct_fps ?? low01pct).toFixed(1)}</b>
             </div>
             <div>
               Frame time
@@ -402,7 +403,9 @@ export function Dashboard(): ReactElement | null {
           <span className="row" style={{ gap: 10 }}>
             <span className="hero-live">
               <span className="dot sm" />
-              running · {Math.round(runStatus.elapsed_s)}s / {Math.round(runStatus.target_s)}s
+              {runStatus.elapsed_s === 0
+                ? 'getting ready'
+                : `running · ${Math.round(runStatus.elapsed_s)}s / ${Math.round(runStatus.target_s)}s`}
             </span>
             <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => api.stopBenchmark())}>
               ■ Stop
@@ -413,13 +416,13 @@ export function Dashboard(): ReactElement | null {
             <button
               type="button"
               className="btn hero-start"
-              disabled={busy}
+              disabled={busy || launching}
               onClick={() => {
                 // The backend decides start-vs-arm-checkpoint from the scene.
                 void run(() => api.requestStartBenchmark());
               }}
             >
-              ▶ Start Benchmark
+              {launching ? 'Launching the game…' : '▶ Start Benchmark'}
             </button>
           )
         )}
