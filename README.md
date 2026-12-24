@@ -15,7 +15,7 @@ actually be compared like for like instead of eyeballed.
 
 Which layer is benchmarked is picked automatically: whichever layer's install
 folder is found first wins (VODKA checked first, so an existing VODKA setup
-keeps working untouched), and a manual pick — in **App settings → Runner**
+keeps working untouched), and a manual pick — in **App settings → Layer**
 or the top-bar layer picker — always wins and is remembered. The layer set is
 open: VODKA, larp-more-better and LARPCity are built in, VIctory, foxhound, Ocean
 Drive and darner come described in `layers.json`, and any other layer is added by describing it in `layers.json` — bundled in the app or dropped next to
@@ -475,7 +475,7 @@ no analytics — your scenes, settings, run history, and benchmark results are
 written to local files on your machine and are never uploaded anywhere. Nothing
 you record or configure is sent off your machine.
 
-The app makes network calls in two situations, and both are plain downloads of
+The app makes network calls in three situations, and all are plain downloads of
 public files that send nothing of yours:
 
 - **A background settings-update check.** Every 30 minutes a background pass
@@ -483,8 +483,11 @@ public files that send nothing of yours:
   JSON when it's fresh, otherwise the layer's own upstream file — to see whether
   it has changed, and surfaces a badge on the settings card. It never changes your
   settings on its own: review-then-apply stays the only path that writes, unless you
-  opt in to auto-apply new settings (App settings → Run defaults), which applies only
+  opt in to auto-apply new settings (App settings → Layer), which applies only
   brand-new settings and never mid-run.
+- **A look for a new VIceBench.** Once at startup it asks GitHub for the latest release.
+  Nothing is downloaded or installed until you click **Update and restart**, and then only
+  if it's signed with VIceBench's own key. Turn it off under App settings → Updates.
 - **Downloads you trigger.** The **Companion plugins** and **Kerosene addon**
   (fetched from GitHub releases when you click install — each verified against its
   pinned checksum, the plugins also against a digital signature), and the manual

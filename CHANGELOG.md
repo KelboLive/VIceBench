@@ -9,6 +9,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
+- **VIceBench updates itself.** When a new version is out, the sidebar says so. One click shows
+  what's new; one more installs it and starts it again. Scenes, runs and settings stay. Every
+  update is checked against VIceBench's own signing key first, and it waits for a running
+  benchmark. App settings has "Check now", and a switch to stop looking at startup.
 - **The in-game menu works with the mouse.** Opening it frees the pointer: click tabs and
   rows, scroll the lists, and hold an arrow to run through its values. On the map, scroll to zoom
   in on the pointer, drag to move, and click a place, or any spot at all, to go there. Closing

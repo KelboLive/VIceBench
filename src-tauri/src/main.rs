@@ -141,6 +141,8 @@ fn main() {
             commands::install_kerosene,
             commands::presentmon_status,
             commands::install_presentmon,
+            commands::check_app_update,
+            commands::install_app_update,
             commands::check_registry_update,
             commands::apply_registry_update,
             commands::discard_registry_update,
@@ -162,6 +164,7 @@ fn main() {
             // Reads the plugin's file, so not on this thread.
             std::thread::spawn(move || {
                 vicebench::presentmon::clear_leftovers();
+                vicebench::app_update::clear_leftovers();
                 vicebench::plugin_install::warn_if_outdated(&state);
             });
             Ok(())

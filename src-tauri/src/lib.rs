@@ -14,6 +14,7 @@
 pub mod ab_test;
 pub mod app;
 pub mod app_config;
+pub mod app_update;
 pub mod background_load;
 pub mod bottleneck;
 pub mod build_identity;

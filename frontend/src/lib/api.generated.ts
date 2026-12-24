@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 108 #[tauri::command]s in
+ * Scraped from the 110 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -110,6 +110,7 @@ export interface AppConfig {
   cold_launch_settle_s: number;
   auto_confirm_checkpoint: boolean;
   auto_apply_additive: boolean;
+  check_for_updates: boolean;
   vram_adapter_index: number;
   auto_detect_vram_adapter: boolean;
   recording_hotkey: string | null;
@@ -183,6 +184,13 @@ export interface AppState {
   driver_label: string;
   message: Toast | null;
   error_log_count: number;
+}
+
+export interface AppUpdate {
+  version: string;
+  notes: string;
+  page: string;
+  can_install: boolean;
 }
 
 export interface ArmDelta {
@@ -889,6 +897,8 @@ export const api = {
   writeSettingsRaw: (text: string) => invoke<AppState>('write_settings_raw', { text }),
   setRunnerPick: (runner: Runner | null) => invoke<AppState>('set_runner_pick', { runner }),
   saveAppConfig: (config: AppConfig) => invoke<AppState>('save_app_config', { config }),
+  checkAppUpdate: () => invoke<AppUpdate | null>('check_app_update'),
+  installAppUpdate: (version: string) => invoke<void>('install_app_update', { version }),
   pluginStatus: () => invoke<CompanionPluginStatus>('plugin_status'),
   checkContracts: () => invoke<ContractCheckReport>('check_contracts'),
   installCompanionPlugin: (plugin: 'natives' | 'control') => invoke<AppState>('install_companion_plugin', { plugin }),

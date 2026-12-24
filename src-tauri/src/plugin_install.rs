@@ -139,6 +139,12 @@ fn verify_plugin_signature(bytes: &[u8], sig_hex: &str, asset: &str) -> Result<(
     verify_signature_with_key(bytes, sig_hex, PLUGIN_SIGNING_PUBLIC_KEY, asset)
 }
 
+/// Checks that `bytes` were signed with VIceBench's own key. Its update note is,
+/// like the plugins ([`crate::app_update`]).
+pub(crate) fn verify_signature(bytes: &[u8], sig_hex: &str, what: &str) -> Result<(), String> {
+    verify_signature_with_key(bytes, sig_hex, PLUGIN_SIGNING_PUBLIC_KEY, what)
+}
+
 /// The core of [`verify_plugin_signature`], taking the public key explicitly so
 /// tests can exercise the whole verify path against a test-local keypair (the
 /// baked key's private half is a secret and never enters the repo).

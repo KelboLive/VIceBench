@@ -661,6 +661,74 @@ pub fn save_app_config(
     Ok(state)
 }
 
+// ── Updating VIceBench itself ────────────────────────────────────────────
+
+/// The newer VIceBench there is, if any. The network is asked off the lock.
+#[tauri::command]
+pub async fn check_app_update() -> Result<Option<crate::app_update::AppUpdate>, String> {
+    tauri::async_runtime::spawn_blocking(crate::app_update::check)
+        .await
+        .map_err(|_| "Couldn't look for a new version".to_string())?
+}
+
+/// Why VIceBench can't be closed to update right now: it's in the middle of
+/// something, or the game still runs with settings it has to put back.
+pub(crate) fn update_has_to_wait(guard: &App) -> Option<&'static str> {
+    if guard.active_run.is_some() || guard.input.is_playing() || guard.suite_active {
+        Some("A benchmark or replay is running. Update once it's finished.")
+    } else if guard.input.is_recording() || guard.pending_macro.is_some() {
+        Some("There's a recording that isn't saved yet. Save or discard it first.")
+    } else if guard.pending_creator_run.is_some() {
+        Some("The game is still open with a scene's settings. Close it first, so yours come back.")
+    } else if guard.plugin_install_in_flight {
+        Some("Something is still being installed. Update once that's done.")
+    } else {
+        None
+    }
+}
+
+/// Downloads the installer of `version`, starts it, and makes room for it by
+/// closing VIceBench. How far the download is goes out as "update-progress".
+#[tauri::command]
+pub async fn install_app_update(
+    handle: AppHandle,
+    app: State<'_, SharedApp>,
+    version: String,
+) -> Result<(), String> {
+    {
+        let mut guard = crate::commands::lock_app(&app);
+        if let Some(why) = update_has_to_wait(&guard) {
+            return Err(why.to_string());
+        }
+        // Until it's downloaded, no benchmark starts and nothing else installs.
+        guard.plugin_install_in_flight = true;
+    }
+    let progress = handle.clone();
+    let installer = tauri::async_runtime::spawn_blocking(move || {
+        let mut said = -1.0;
+        crate::app_update::download(&version, |part| {
+            // Once a percent is plenty.
+            if part - said >= 0.01 {
+                said = part;
+                let _ = progress.emit("update-progress", part);
+            }
+        })
+    })
+    .await;
+    {
+        let mut guard = crate::commands::lock_app(&app);
+        guard.plugin_install_in_flight = false;
+        // Something may have been recorded meanwhile.
+        if let Some(why) = update_has_to_wait(&guard) {
+            return Err(why.to_string());
+        }
+    }
+    let installer = installer.map_err(|_| "Couldn't download the update".to_string())??;
+    crate::app_update::start(&installer)?;
+    handle.exit(0);
+    Ok(())
+}
+
 // ── Companion plugins ────────────────────────────────────────────────────
 
 /// Local-only status for the App-settings "Companion plugins" card: where
