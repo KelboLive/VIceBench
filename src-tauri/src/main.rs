@@ -157,5 +157,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running ViceBench");
+        .expect("error while running VIceBench");
 }

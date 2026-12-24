@@ -382,6 +382,11 @@ impl App {
             return None;
         }
         self.startup_swap_recovered = true;
+        // The one set by hand is where a swap goes when there is one.
+        let by_hand = self.config.settings_ini_override.clone().map(|ini| {
+            let runner = self.config.active_runner().unwrap_or(LayerId::VODKA);
+            relaunch::SwapRecoverySite { runner, ini }
+        });
         Some(
             LayerId::all()
                 .into_iter()
@@ -389,6 +394,7 @@ impl App {
                     self.settings_ini_for(runner)
                         .map(|ini| relaunch::SwapRecoverySite { runner, ini })
                 })
+                .chain(by_hand)
                 .collect(),
         )
     }

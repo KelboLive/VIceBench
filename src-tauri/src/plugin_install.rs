@@ -458,7 +458,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
         Ok(None) | Err(_) => {
             let expected = pinned_sha256(asset).ok_or_else(|| {
                 format!(
-                    "{asset} carries no signature on this release and ViceBench has no pinned checksum for it — there is nothing to verify against, so nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases"
+                    "{asset} carries no signature on this release and VIceBench has no pinned checksum for it — there is nothing to verify against, so nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases"
                 )
             })?;
             let actual = sha256_hex(&bytes);

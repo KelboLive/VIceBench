@@ -271,7 +271,7 @@ pub fn record_panic(info: &std::panic::PanicHookInfo<'_>) {
 /// unit-testable without touching the disk; [`export_to`] is the disk wrapper.
 fn format_export(body: &str) -> String {
     let mut text = String::new();
-    text.push_str("ViceBench error log\n");
+    text.push_str("VIceBench error log\n");
     text.push_str("====================\n");
     text.push_str(&format!("App version: {}\n", env!("CARGO_PKG_VERSION")));
     text.push_str(&format!(
@@ -367,7 +367,7 @@ mod tests {
         let body = "[2026-12-19T12:00:00+08:00] ERROR [start_benchmark] layer not set up\n\
                     [2026-12-19T12:01:00+08:00] WARN degraded\n";
         let text = format_export(body);
-        assert!(text.starts_with("ViceBench error log"));
+        assert!(text.starts_with("VIceBench error log"));
         assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))));
         assert!(text.contains("Exported:"));
         assert!(text.contains("Entries:    2"));
@@ -444,7 +444,7 @@ mod tests {
         export_to(&out).unwrap();
 
         let text = std::fs::read_to_string(&out).unwrap();
-        assert!(text.starts_with("ViceBench error log"));
+        assert!(text.starts_with("VIceBench error log"));
         assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))));
         assert!(text.contains("ERROR [start_benchmark] export-test-line"));
         // No leftover .tmp sibling.

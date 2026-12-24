@@ -70,20 +70,24 @@ pub fn low_pct_over_time(samples: &[Snapshot], bucket_ms: u64) -> Vec<LowPctPoin
     if samples.is_empty() || bucket_ms == 0 {
         return Vec::new();
     }
+    // Rows from one PresentMon flush are stamped back from when they arrived,
+    // so one can land just before the first. It counts as the start.
     let first_t_ms = samples[0].t_ms;
+    let since = |s: &Snapshot| s.t_ms.saturating_sub(first_t_ms);
     let mut points = Vec::new();
     let mut bucket_start = 0usize;
     while bucket_start < samples.len() {
-        let bucket_end_t = samples[bucket_start].t_ms - first_t_ms + bucket_ms;
+        let bucket_end_t = since(&samples[bucket_start]).saturating_add(bucket_ms);
         let bucket_end = samples[bucket_start..]
             .iter()
-            .position(|s| s.t_ms - first_t_ms >= bucket_end_t)
-            .map(|rel| bucket_start + rel)
+            .position(|s| since(s) >= bucket_end_t)
+            // Always past where it started, or this would never end.
+            .map(|rel| bucket_start + rel.max(1))
             .unwrap_or(samples.len());
         let bucket = &samples[bucket_start..bucket_end];
         let (low_1pct_fps, low_0_1pct_fps) = live_fps_percentile_lows(bucket);
         points.push(LowPctPoint {
-            t_ms: bucket.last().map_or(bucket_end_t, |s| s.t_ms - first_t_ms),
+            t_ms: bucket.last().map_or(bucket_end_t, since),
             low_1pct_fps,
             low_0_1pct_fps,
         });
@@ -1674,6 +1678,14 @@ mod tests {
     #[test]
     fn low_pct_over_time_with_no_samples_is_empty() {
         assert_eq!(low_pct_over_time(&[], 5_000), Vec::<LowPctPoint>::new());
+    }
+
+    /// It used to never finish on this: the difference wrapped round.
+    #[test]
+    fn low_pct_over_time_ends_when_a_row_lands_before_the_first() {
+        let samples = [1_000, 600, 7_000].map(|t| snapshot(t, 60.0, 16.6));
+        let points = low_pct_over_time(&samples, 5_000);
+        assert_eq!(points.len(), 2);
     }
 
     #[test]

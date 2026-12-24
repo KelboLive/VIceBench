@@ -67,7 +67,7 @@ pub fn begin_swap(runner: LayerId, ini: &Path, values: &Values) -> Result<()> {
     if marker.exists() {
         bail!(
             "a settings swap is already in progress ({} exists): a previous \
-             run did not restore the settings file. Restart ViceBench so \
+             run did not restore the settings file. Restart VIceBench so \
              crash recovery runs first",
             marker.display()
         );
