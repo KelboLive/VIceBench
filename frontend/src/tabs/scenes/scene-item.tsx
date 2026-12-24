@@ -9,6 +9,8 @@ import type { ReactElement } from 'react';
 import type { SceneRow } from '../../lib/api';
 import { fmtClock, fmtRecordedDate } from '../../lib/format';
 import { Pill } from '../../components/Pill';
+import { PluginLink } from '../../components/PluginLink';
+import { pluginNamed } from '../../lib/plugins';
 import { Tooltip } from '../../components/Tooltip';
 import { sceneKind } from './helpers';
 import { WaypointPathDiagram } from './waypoint-path-diagram';
@@ -22,6 +24,7 @@ export function SceneItem({
   renameDraft,
   layerName,
   needsSetup,
+  keroseneInstalled,
   onSetup,
   onSelect,
   onDrive,
@@ -46,6 +49,8 @@ export function SceneItem({
   /** The scene's layer isn't the one in effect and its folder isn't set up —
    * Start would be refused, so offer the jump to App settings → Paths. */
   needsSetup: boolean;
+  /** `null` while that isn't known. */
+  keroseneInstalled: boolean | null;
   /** Jump to App settings (the layer's folder is set there). */
   onSetup: () => void;
   onSelect: () => void;
@@ -108,13 +113,21 @@ export function SceneItem({
             {scene.starting_checkpoint !== '' && (
               <Pill tone="accent">Starts at: {scene.starting_checkpoint}</Pill>
             )}
-            {scene.requires_mods.map((m, i) => (
-              <Pill key={`${i}:${m}`} tone="warn">Requires {m}</Pill>
-            ))}
-            {scene.vehicle_needs_kerosene && (
-              <Tooltip content="This scene spawns a vehicle, but no Kerosene addon folder is configured — the vehicle step will fail until you set one in App settings → Paths (or install Kerosene). The rest of the scene still runs.">
-                <Pill tone="bad">Vehicle needs Kerosene</Pill>
-              </Tooltip>
+            {scene.requires_mods.map((m, i) => {
+              const plugin = pluginNamed(m);
+              const missing = plugin !== 'plugin-kerosene' || keroseneInstalled !== true || scene.vehicle_needs_kerosene;
+              // Nothing to do about one that's there.
+              if (plugin === null || !missing) return <Pill key={`${i}:${m}`}>Uses {m}</Pill>;
+              return (
+                <PluginLink key={`${i}:${m}`} plugin={plugin} pill>
+                  Requires {m} · Install
+                </PluginLink>
+              );
+            })}
+            {scene.vehicle_needs_kerosene && !scene.requires_mods.some(m => pluginNamed(m) === 'plugin-kerosene') && (
+              <PluginLink plugin="plugin-kerosene" pill>
+                Vehicle needs Kerosene · Install
+              </PluginLink>
             )}
             {layerName !== null &&
               (needsSetup ? (

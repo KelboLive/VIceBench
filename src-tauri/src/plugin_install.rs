@@ -192,6 +192,17 @@ fn verify_installed(path: &Path, asset: &str) -> Option<bool> {
 /// Total budget for one HTTP request (API lookup or asset download).
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What to say when something can't be done without a plugin. The last sentence
+/// is the app's cue to put an Install button on the message (`lib/plugins.ts`),
+/// so say it this way everywhere.
+pub fn needs_plugin(what: &str, plugin: &str) -> String {
+    format!("{what} needs {plugin}. Install it in App settings.")
+}
+/// Everything VIceBench does in the game itself.
+pub const VICEBENCH_PLUGIN: &str = "the VIceBench plugin";
+/// Vehicles.
+pub const KEROSENE: &str = "Kerosene";
+
 /// Which companion plugin a command or install targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompanionPlugin {

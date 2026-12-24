@@ -2,6 +2,7 @@ use super::*;
 
 use tauri::{AppHandle, Manager, State};
 
+use crate::plugin_install::{KEROSENE, VICEBENCH_PLUGIN, needs_plugin};
 use crate::{
     app::MessageKind,
     input_macro::{
@@ -629,7 +630,7 @@ pub(crate) fn generate_freecam_orbit_inner(
     let Some(dir) = dir else {
         return mutate(app, |a| {
             a.notify(
-                "Can't generate a freecam orbit — no ViceHook plugin folder configured. Set one in App settings.",
+                needs_plugin("An orbit", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             );
         });
@@ -733,7 +734,7 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
     let Some(dir) = dir else {
         return mutate(app, |a| {
             a.notify(
-                "Can't add a camera waypoint — no ViceHook plugin folder configured. Set one in App settings.",
+                needs_plugin("Adding a camera stop", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             );
         });
@@ -1236,7 +1237,7 @@ pub(crate) fn jump_cam_waypoint_to_inner(
     let Some(dir) = dir else {
         return mutate(app, |a| {
             a.notify(
-                "Can't jump the camera — no ViceHook plugin folder configured. Set one in App settings.",
+                needs_plugin("Moving the camera", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             );
         });
@@ -1677,11 +1678,14 @@ pub(crate) fn teleport_to_catalog_location_inner(
                 a.notify(format!("Couldn't teleport: {e:#}"), MessageKind::Error)
             }
             (None, true) => a.notify(
-                "Saved as the scene's start. Can't teleport without the ViceHook plugin folder — set one in App settings.",
+                needs_plugin(
+                    "Saved as the scene's start. Teleporting there",
+                    VICEBENCH_PLUGIN,
+                ),
                 MessageKind::Warn,
             ),
             (None, false) => a.notify(
-                "Can't teleport without the ViceHook plugin folder. Set one in App settings.",
+                needs_plugin("Teleporting", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             ),
         }
@@ -1708,7 +1712,7 @@ pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> 
         // Notify and return the snapshot in one lock acquisition.
         return mutate(app, |a| {
             a.notify(
-                "Can't capture weapon — no ViceHook plugin folder configured. Set one in App settings.",
+                needs_plugin("Capturing a weapon", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             );
         });
@@ -1747,7 +1751,7 @@ pub(crate) fn capture_wanted_level_inner(app: &SharedApp) -> Result<AppState, St
         // Notify and return the snapshot in one lock acquisition.
         return mutate(app, |a| {
             a.notify(
-                "Can't capture wanted level — no ViceHook plugin folder configured. Set one in App settings.",
+                needs_plugin("Capturing the wanted level", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             );
         });
@@ -1785,7 +1789,7 @@ pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String>
     let Some(dir) = dir else {
         return mutate(app, |a| {
             a.notify(
-                "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.",
+                needs_plugin("Capturing a vehicle", KEROSENE),
                 MessageKind::Warn,
             );
         });
@@ -1918,7 +1922,7 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
                 MessageKind::Error,
             )),
             None => messages.push((
-                "Can't capture weapon — no ViceHook plugin folder configured. Set one in App settings.".to_string(),
+                needs_plugin("Capturing a weapon", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             )),
         }
@@ -1940,7 +1944,7 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
                 MessageKind::Error,
             )),
             None => messages.push((
-                "Can't capture vehicle — no Kerosene addon folder configured. Set one in App settings.".to_string(),
+                needs_plugin("Capturing a vehicle", KEROSENE),
                 MessageKind::Warn,
             )),
         }
@@ -1961,7 +1965,7 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
                 MessageKind::Error,
             )),
             None => messages.push((
-                "Can't capture wanted level — no ViceHook plugin folder configured. Set one in App settings.".to_string(),
+                needs_plugin("Capturing the wanted level", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             )),
         }
@@ -2141,7 +2145,7 @@ pub(crate) fn give_weapon_by_name_inner(app: &SharedApp, name: String) -> Result
     let Some(dir) = dir else {
         return mutate(app, |a| {
             a.notify(
-                "Can't give a weapon — no ViceBenchNatives plugin folder configured. Set one in App settings.",
+                needs_plugin("Giving a weapon", VICEBENCH_PLUGIN),
                 MessageKind::Warn,
             );
         });
@@ -2201,7 +2205,7 @@ pub(crate) fn spawn_vehicle_by_name_inner(
     let (Some(vicehook_dir), Some(kerosene_dir)) = (vicehook_dir, kerosene_dir) else {
         return mutate(app, |a| {
             a.notify(
-                "Can't spawn a vehicle — needs both the ViceBenchNatives plugin folder (to find the player) and the Kerosene addon folder (to spawn). Set them in App settings.",
+                needs_plugin("Spawning a vehicle", KEROSENE),
                 MessageKind::Warn,
             );
         });

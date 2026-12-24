@@ -54,10 +54,10 @@ pub(crate) fn resolve_checkpoint_vehicle(
     let vehicle = match resolved_key {
         Some(key) => {
             if vehicle_unavailable.is_none() && addon_dir.is_none() {
-                vehicle_unavailable = Some(
-                    "this scene needs a vehicle, but no Kerosene addon folder is configured — set one in App settings, or spawn + Capture Vehicle"
-                        .to_string(),
-                );
+                vehicle_unavailable = Some(crate::plugin_install::needs_plugin(
+                    "the scene's vehicle",
+                    crate::plugin_install::KEROSENE,
+                ));
             }
             // In front of the player, not on top of them. A heading of 0 is
             // north, growing to the west.
@@ -494,7 +494,7 @@ mod tests {
         assert!(vehicle.is_none());
         let reason = unavailable.expect("a missing addon folder must be reported");
         assert!(
-            reason.contains("Kerosene addon folder"),
+            reason.contains("needs Kerosene"),
             "the reason says what's missing: {reason}"
         );
     }

@@ -340,10 +340,10 @@ pub(crate) fn queue_matrix_suite_inner(
     let mut guard = crate::commands::lock_app(app);
     ensure_can_queue(&guard, "matrix")?;
     if guard.config.vicehook_plugin_dir.is_none() {
-        return Err(
-            "A run matrix needs the companion plugin folder configured — set it in Settings first."
-                .to_string(),
-        );
+        return Err(crate::plugin_install::needs_plugin(
+            "Setting the weather",
+            crate::plugin_install::VICEBENCH_PLUGIN,
+        ));
     }
     let scene_found = guard.scenes.iter().any(|(_, m)| m.name == scene_name);
     if !scene_found {
@@ -502,10 +502,10 @@ pub(crate) fn queue_weather_settings_matrix_inner(
     let mut guard = crate::commands::lock_app(app);
     ensure_can_queue(&guard, "matrix")?;
     if guard.config.vicehook_plugin_dir.is_none() {
-        return Err(
-            "A weather matrix needs the companion plugin folder configured — set it in Settings first."
-                .to_string(),
-        );
+        return Err(crate::plugin_install::needs_plugin(
+            "Setting the weather",
+            crate::plugin_install::VICEBENCH_PLUGIN,
+        ));
     }
     let scene_found = guard.scenes.iter().any(|(_, m)| m.name == scene_name);
     if !scene_found {

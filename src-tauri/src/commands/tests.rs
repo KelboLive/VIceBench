@@ -581,19 +581,18 @@ fn capture_scene_state_warns_per_part_when_the_dirs_are_unset() {
     // Weapon + vehicle + wanted level warns, each with its exact unset-dir text.
     assert!(
         msg.text
-            .contains("Can't capture weapon — no ViceHook plugin folder configured"),
+            .contains("Capturing a weapon needs the VIceBench plugin"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        msg.text.contains("Capturing a vehicle needs Kerosene"),
         "unexpected message: {}",
         msg.text
     );
     assert!(
         msg.text
-            .contains("Can't capture vehicle — no Kerosene addon folder configured"),
-        "unexpected message: {}",
-        msg.text
-    );
-    assert!(
-        msg.text
-            .contains("Can't capture wanted level — no ViceHook plugin folder configured"),
+            .contains("Capturing the wanted level needs the VIceBench plugin"),
         "unexpected message: {}",
         msg.text
     );
@@ -667,7 +666,7 @@ fn capture_wanted_level_warns_with_no_plugin_dir_configured() {
     assert_eq!(msg.kind, crate::app::MessageKind::Warn);
     assert!(
         msg.text
-            .contains("Can't capture wanted level — no ViceHook plugin folder configured"),
+            .contains("Capturing the wanted level needs the VIceBench plugin"),
         "unexpected message: {}",
         msg.text
     );
@@ -1042,7 +1041,7 @@ fn generate_freecam_orbit_warns_when_the_plugin_dir_is_unset() {
             .message
             .expect("must report the refusal")
             .text
-            .contains("Can't generate a freecam orbit — no ViceHook plugin folder configured"),
+            .contains("An orbit needs the VIceBench plugin"),
     );
     assert!(app.lock().unwrap().pending_macro.is_none());
 }
@@ -4678,10 +4677,7 @@ fn give_weapon_by_name_warns_with_no_plugin_dir_configured() {
     let app = hermetic_app();
     let state = give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
     let msg = state.message.expect("should warn about the missing dir");
-    assert!(
-        msg.text
-            .contains("no ViceBenchNatives plugin folder configured")
-    );
+    assert!(msg.text.contains("needs the VIceBench plugin"));
 }
 
 #[test]

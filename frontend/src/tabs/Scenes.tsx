@@ -97,6 +97,20 @@ export function Scenes() {
   // below). The category/checkpoint/requires fields no longer commit on blur —
   // the bundled Save carries them in one call — so partial edits ride along
   // with the save instead of firing a command per field.
+  // Whether "Requires Kerosene" is something to do. Unknown counts as missing.
+  const [keroseneInstalled, setKeroseneInstalled] = useState<boolean | null>(null);
+  useEffect(() => {
+    let gone = false;
+    api
+      .keroseneStatus()
+      .then(status => {
+        if (!gone) setKeroseneInstalled(status.installed);
+      })
+      .catch(err => console.error('kerosene_status failed', err));
+    return () => {
+      gone = true;
+    };
+  }, []);
   const [pendingName, setPendingName] = useState('');
   const [categoryDraft, setCategoryDraft] = useState('');
   const [checkpointDraft, setCheckpointDraft] = useState('');
@@ -695,6 +709,7 @@ export function Scenes() {
         </EmptyNote>
       ) : (
         <ScenesList
+          keroseneInstalled={keroseneInstalled}
           rows={state.scenes.map((scene, i): ScenesListRow => {
             // The resolved layer this scene runs on (what Start pins to) and its
             // display name — hoisted into consts so the narrowing survives into

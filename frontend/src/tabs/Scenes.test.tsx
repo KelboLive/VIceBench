@@ -17,6 +17,7 @@ import { Scenes, resolveRenamedScene } from './Scenes';
 const { apiMock, listenMock } = vi.hoisted(() => ({
   apiMock: {
     getState: vi.fn(),
+    keroseneStatus: vi.fn(),
     saveScene: vi.fn(),
     captureSceneState: vi.fn(),
     renameScene: vi.fn(),
@@ -143,6 +144,8 @@ async function renderScenes(overrides?: Partial<AppState>) {
 
 beforeEach(() => {
   apiMock.getState.mockReset();
+  apiMock.keroseneStatus.mockReset();
+  apiMock.keroseneStatus.mockResolvedValue({ installed: false, asi_path: null, mods_dir: null });
   apiMock.saveScene.mockReset();
   apiMock.captureSceneState.mockReset();
   apiMock.renameScene.mockReset();
@@ -283,14 +286,29 @@ describe('Scenes vehicle dependency flag', () => {
     // The backend sets `vehicle_needs_kerosene` when the scene carries a vehicle
     // and no addon folder is configured — the row warns before a run.
     await renderScenes({ scenes: [makeScene({ vehicle_needs_kerosene: true })] });
-    expect(screen.getByText('Vehicle needs Kerosene')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Vehicle needs Kerosene · Install' })).toBeInTheDocument();
+  });
+
+  it('makes a missing Kerosene a way to install it, once, and says nothing alarming when it is there', async () => {
+    const scenes = [makeScene({ requires_mods: ['Kerosene', 'Some mod'], vehicle_needs_kerosene: true })];
+    const { unmount } = await renderScenes({ scenes });
+    expect(screen.queryByText(/Vehicle needs/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Requires Kerosene · Install' }));
+    expect(screen.getByTestId('focus').textContent).toBe('plugins|plugin-kerosene|1');
+    // Not one of ours to install.
+    expect(screen.getByText('Uses Some mod').tagName).toBe('SPAN');
+    unmount();
+    apiMock.keroseneStatus.mockResolvedValue({ installed: true, asi_path: null, mods_dir: null });
+    await renderScenes({ scenes: [makeScene({ requires_mods: ['Kerosene'] })] });
+    expect(screen.getByText('Uses Kerosene')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Requires Kerosene/ })).toBeNull();
   });
 
   it('does not flag a scene whose vehicle dependency is satisfied', async () => {
     // No vehicle, or the addon folder configured — the flag stays absent (the
     // default `vehicle_needs_kerosene: false`).
     await renderScenes({ scenes: [makeScene({ vehicle_needs_kerosene: false })] });
-    expect(screen.queryByText('Vehicle needs Kerosene')).toBeNull();
+    expect(screen.queryByText(/Vehicle needs Kerosene/)).toBeNull();
   });
 });
 
@@ -367,22 +385,22 @@ describe('Scenes pending editor surfacing', () => {
     // Default config: both plugin dirs are null, so both prompts render.
     await renderScenes({ pending: pendingScene });
     expect(
-      screen.getByText(/Capture Position, Capture Weapon and Capture Wanted Level need the ViceBenchNatives plugin dir/),
+      screen.getByText(/Capture Position, Capture Weapon and Capture Wanted Level need the VIceBench plugin/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Capture Vehicle needs a Kerosene addon dir/)).toBeInTheDocument();
+    expect(screen.getByText(/Capture Vehicle needs Kerosene/)).toBeInTheDocument();
     // The buttons themselves are disabled — the prompts are the way through.
     expect(screen.getByRole('button', { name: 'Capture Position' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Capture Wanted Level' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Capture Vehicle' })).toBeDisabled();
 
-    const links = screen.getAllByRole('button', { name: 'set it in App settings' });
+    const links = screen.getAllByRole('button', { name: 'Install it' });
     expect(links).toHaveLength(2);
     // First prompt → natives row, second → kerosene row; each jump is layer-
     // row aware and bumps the nonce.
     fireEvent.click(links[0]);
-    expect(screen.getByTestId('focus').textContent).toBe('paths|natives|1');
+    expect(screen.getByTestId('focus').textContent).toBe('plugins|plugin-natives|1');
     fireEvent.click(links[1]);
-    expect(screen.getByTestId('focus').textContent).toBe('paths|kerosene|2');
+    expect(screen.getByTestId('focus').textContent).toBe('plugins|plugin-kerosene|2');
   });
 
   it('keeps the prompts away once both plugin dirs are set', async () => {

@@ -188,8 +188,8 @@ describe('Dashboard kerosene warning', () => {
       selected_scene: 0,
       scenes: [{ ...makeScene('Mayhem Lap'), vehicle_needs_kerosene: true }],
     });
-    expect(screen.getByText('Vehicle needs Kerosene')).toBeInTheDocument();
-    expect(screen.getByText(/no Kerosene addon folder is configured/)).toBeInTheDocument();
+    expect(screen.getByText('Vehicle needs Kerosene.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Install it' })).toBeInTheDocument();
     // Soft failure: the scene still runs, only the vehicle step fails — so
     // the warning never replaces or disables the Start button.
     expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();

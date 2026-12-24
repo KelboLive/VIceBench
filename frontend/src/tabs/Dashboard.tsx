@@ -41,6 +41,7 @@ import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { FrameGraph } from '../components/FrameGraph';
 import { DonateLink } from '../components/DonateLink';
 import { Disclosure } from '../components/Disclosure';
+import { PluginLink } from '../components/PluginLink';
 import { SparkToggle } from '../components/SparkToggle';
 import { StatusBar } from './dashboard/status-bar';
 import { RunCard } from './dashboard/run-card';
@@ -550,6 +551,14 @@ export function Dashboard(): ReactElement | null {
               referenceTotal={suite.total}
               missingScenes={missingScenes}
               onRecordScenes={() => setTab('scenes')}
+              pluginHint={
+                state.config.vicehook_plugin_dir === null && (
+                  <p className="desc mt-12">
+                    Changing the weather needs the VIceBench plugin.{' '}
+                    <PluginLink plugin="plugin-natives">Install it</PluginLink>
+                  </p>
+                )
+              }
             />
           )}
         </Disclosure>

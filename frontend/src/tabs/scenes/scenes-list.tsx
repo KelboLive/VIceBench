@@ -45,12 +45,15 @@ export interface ScenesListRow {
 
 export function ScenesList({
   rows,
+  keroseneInstalled,
   busy,
   renameDraft,
   onRenameDraft,
   onCancelRename,
 }: {
   rows: ScenesListRow[];
+  /** `null` while that isn't known. */
+  keroseneInstalled: boolean | null;
   busy: boolean;
   /** The inline rename editor's current draft text — shared across rows
    *  since only one can be renaming at a time. */
@@ -99,6 +102,7 @@ export function ScenesList({
                 renameDraft={renameDraft}
                 layerName={row.layerName}
                 needsSetup={row.needsSetup}
+                keroseneInstalled={keroseneInstalled}
                 onSetup={row.onSetup}
                 onSelect={row.onSelect}
                 onDrive={row.onDrive}

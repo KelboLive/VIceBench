@@ -20,9 +20,9 @@ import { useState, type CSSProperties, type ReactElement } from 'react';
 import type { RecordingStatus, TemplateRow } from '../../lib/api';
 import { fmtClock } from '../../lib/format';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
+import { PluginLink } from '../../components/PluginLink';
+import { pluginNamed } from '../../lib/plugins';
 import { Pill } from '../../components/Pill';
-import { SettingsLink } from '../../components/SettingsLink';
-import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
 import mapPicture from '../../../../src-tauri/hud-assets/map.jpg';
 
 type Mode = 'drive' | 'freecam' | 'orbit';
@@ -209,9 +209,7 @@ export function CreatePicker(props: {
           {!props.hasKerosene && (
             <p className="sc-no-kerosene">
               Don't have Kerosene yet? It's what gives you that in-game spawn/god-mode menu —{' '}
-              <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.kerosene}>
-                install it from App settings
-              </SettingsLink>{' '}
+              <PluginLink plugin="plugin-kerosene">install it from App settings</PluginLink>{' '}
               in one click, or use your own trainer's menu instead.
             </p>
           )}
@@ -248,9 +246,17 @@ export function CreatePicker(props: {
               </ol>
               {props.tpl.requires.length > 0 && (
                 <div className="row" style={{ marginTop: 8, gap: 6 }}>
-                  {props.tpl.requires.map((r, i) => (
-                    <Pill key={`${i}:${r}`} tone="warn">Requires {r}</Pill>
-                  ))}
+                  {props.tpl.requires.map((r, i) => {
+                    const plugin = pluginNamed(r);
+                    const have = plugin === 'plugin-kerosene' && props.hasKerosene;
+                    return plugin === null || have ? (
+                      <Pill key={`${i}:${r}`}>Uses {r}</Pill>
+                    ) : (
+                      <PluginLink key={`${i}:${r}`} plugin={plugin} pill>
+                        Requires {r} · Install
+                      </PluginLink>
+                    );
+                  })}
                 </div>
               )}
               <div className="meta-fine mt-8">
@@ -309,11 +315,7 @@ export function CreatePicker(props: {
           </div>
           {!props.hasVicehook && (
             <p className="meta-fine mt-8">
-              Needs the ViceBenchNatives plugin dir —{' '}
-              <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
-                set it in App settings
-              </SettingsLink>
-              .
+              Needs the VIceBench plugin. <PluginLink plugin="plugin-natives">Install it</PluginLink>
             </p>
           )}
           <HotkeyLegend
@@ -373,11 +375,7 @@ export function CreatePicker(props: {
           </div>
           {!props.hasVicehook && (
             <p className="meta-fine mt-8">
-              Needs the ViceBenchNatives plugin dir —{' '}
-              <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
-                set it in App settings
-              </SettingsLink>
-              .
+              Needs the VIceBench plugin. <PluginLink plugin="plugin-natives">Install it</PluginLink>
             </p>
           )}
         </div>
