@@ -39,6 +39,15 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **Scenes starts with your scenes.** Each has **Benchmark**, which picks it, starts it and shows it
+  running. Renaming, sharing and deleting are behind "…", and making one is behind **New scene**.
+- **Game settings fits a screen.** What moves your FPS most comes first, every setting is one line,
+  and the details open from its info button. **Only what I changed** shows just that.
+- **A/B testing asks what you want to compare:** a setting, a version, or something else.
+- **Runs say how they went:** "4% faster than last time", in History and on the Dashboard. The
+  buttons on a run have names, and importing and exporting is one menu.
+- **App settings save by themselves**, with an undo. Drag the HUD's tiles into order.
+- "Runner" is called layer everywhere, and hitches are called stutters.
 - **A missing plugin is one click from installed.** Every tag, warning and message about one takes you
   to it in App settings, with Install everything ready.
 - **A calmer Dashboard.** The frame rate and its lows, the runner, the scene and the run clock
@@ -69,6 +78,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- The layer you pick is remembered right away. It used to be forgotten unless App settings were
+  saved afterwards.
 - Starting another scene while one was waiting on "In position?" left that question up during the
   run.
 - Links to a setting in a closed part of App settings go to it. They used to only open the part.

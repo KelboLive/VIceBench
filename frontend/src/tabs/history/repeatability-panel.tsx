@@ -165,7 +165,7 @@ export function RepeatabilityCard({ historyCount }: { historyCount: number }): R
               <SortHeader label="Runs" sortKey="run_count" activeKey={sortKey} desc={sortDesc} onToggle={toggleSort} />
               <SortHeader label="Avg-FPS CV" sortKey="avg_fps_cv" activeKey={sortKey} desc={sortDesc} onToggle={toggleSort} />
               <SortHeader label="1%-low CV" sortKey="low_1pct_cv" activeKey={sortKey} desc={sortDesc} onToggle={toggleSort} />
-              <SortHeader label="Hitch CV" sortKey="hitch_cv" activeKey={sortKey} desc={sortDesc} onToggle={toggleSort} />
+              <SortHeader label="Stutter CV" sortKey="hitch_cv" activeKey={sortKey} desc={sortDesc} onToggle={toggleSort} />
               <th>Hardware</th>
             </tr>
           </thead>

@@ -76,103 +76,82 @@ beforeEach(() => {
   listenMock.mockResolvedValue(() => {});
 });
 
-describe('AbTest create-form reset', () => {
-  /** Open the collapsed "New session" disclosure. */
-  function openCreateForm() {
-    fireEvent.click(screen.getByRole('button', { name: /^New session/ }));
+describe('AbTest new comparison', () => {
+  /** Answers the question, which opens the form. */
+  function compare(what: RegExp) {
+    fireEvent.click(screen.getByRole('button', { name: what }));
   }
+  function pickScene() {
+    fireEvent.click(screen.getByRole('button', { name: 'Scene to compare in' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
+  }
+  const names = () => screen.getAllByRole('textbox').map(e => (e as HTMLInputElement).value);
 
-  it('collapses the "New session" form under its own disclosure by default', async () => {
-    // A permanently-open form here would compete with the Sessions table
-    // above it, so it starts collapsed — same pattern as Dashboard's
-    // Automation cluster and GameSettings' runtime-registry disclosure.
+  it('asks what to compare, and names the sides to match', async () => {
     await renderAbTest();
-    const head = screen.getByRole('button', { name: /^New session/ });
-    expect(head).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(head);
-    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('What do you want to compare?')).toBeInTheDocument();
+    compare(/A version/);
+    expect(screen.queryByText('What do you want to compare?')).toBeNull();
+    expect(names()).toEqual(['Old version', 'New version']);
+    // Only a comparison of a setting asks for one.
+    expect(screen.queryByRole('button', { name: 'Setting that differs' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    compare(/A setting/);
+    expect(names()).toEqual(['Before', 'After']);
+    expect(screen.getByRole('button', { name: 'Setting that differs' })).toBeInTheDocument();
   });
 
-  it('clears the draft back to its defaults once the session is created', async () => {
+  it('creates it, and starts over for the next one', async () => {
     apiMock.createAbTest.mockResolvedValue(makeAppState({ scenes: [makeScene('Downtown Cruise')] }));
     await renderAbTest();
-    openCreateForm();
-
-    // Pick the scene and edit every other draft field away from its default.
-    fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Option 1 id' }), { target: { value: 'custom-a' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Option 1 label' }), { target: { value: 'Custom A' } });
+    compare(/Something else/);
+    pickScene();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Option 2 name' }), { target: { value: 'With my mod' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Runs each option' }), { target: { value: '7' } });
-
-    expect(screen.getByRole('textbox', { name: 'Option 1 id' })).toHaveValue('custom-a');
-    expect(screen.getByRole('spinbutton', { name: 'Runs each option' })).toHaveValue(7);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start comparing' }));
     await flush();
-
-    expect(apiMock.createAbTest).toHaveBeenCalledTimes(1);
-    // The draft is back to its defaults — ready for a second session.
-    expect(screen.getByRole('textbox', { name: 'Option 1 id' })).toHaveValue('a');
-    expect(screen.getByRole('textbox', { name: 'Option 1 label' })).toHaveValue('Build A');
+    expect(apiMock.createAbTest).toHaveBeenCalledWith(
+      0,
+      'Custom',
+      [
+        { arm_id: 'a', label: 'Without' },
+        { arm_id: 'b', label: 'With my mod' },
+      ],
+      'a',
+      7,
+      null,
+    );
+    compare(/Something else/);
+    expect(names()).toEqual(['Without', 'With']);
     expect(screen.getByRole('spinbutton', { name: 'Runs each option' })).toHaveValue(3);
-    expect(screen.getByRole('button', { name: 'Pinned scene' })).toHaveTextContent('Pick a scene…');
+    expect(screen.getByRole('button', { name: 'Scene to compare in' })).toHaveTextContent('Pick a scene…');
   });
 
-  it('refuses duplicate option ids client-side, without calling the command', async () => {
+  it('says what is missing instead of trying', async () => {
     await renderAbTest();
-    openCreateForm();
-
-    // Pick the scene, then duplicate option 2's id onto option 1's ('a').
-    fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Option 2 id' }), { target: { value: 'a' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
-    await flush();
-
-    // The client-side check fires the backend's exact message as a warn
-    // toast and never reaches the command.
+    compare(/A version/);
+    const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start comparing' }));
+    start();
+    expect(screen.getByText('Pick a scene first.')).toBeInTheDocument();
+    pickScene();
+    fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
+    start();
+    expect(screen.getByText('Give every option a name.')).toBeInTheDocument();
     expect(apiMock.createAbTest).not.toHaveBeenCalled();
-    const toast = document.querySelector('.toast.warn');
-    expect(toast).not.toBeNull();
-    expect(toast?.textContent).toBe('Option id "a" is used twice.');
-    // The draft stays in place for a fix.
-    expect(screen.getByRole('textbox', { name: 'Option 2 id' })).toHaveValue('a');
   });
 
-  it('fills the next free id when an option is added', async () => {
-    await renderAbTest();
-    openCreateForm();
-
-    // The defaults are a/b, so the third option gets 'c' without typing.
-    fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
-    expect(screen.getByRole('textbox', { name: 'Option 3 id' })).toHaveValue('c');
-    expect(screen.getByRole('textbox', { name: 'Option 3 label' })).toHaveValue('');
-
-    // Removing one frees its letter for the next add.
-    fireEvent.click(screen.getByRole('button', { name: 'Remove option 2' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
-    expect(screen.getByRole('textbox', { name: 'Option 3 id' })).toHaveValue('b');
-  });
-
-  it('keeps the draft in place when the create command fails', async () => {
+  it('keeps the draft when creating it fails', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.createAbTest.mockRejectedValue(new Error('boom'));
     await renderAbTest();
-    openCreateForm();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Pinned scene' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Downtown Cruise' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Option 1 id' }), { target: { value: 'custom-a' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create session' }));
+    compare(/A version/);
+    pickScene();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Option 1 name' }), { target: { value: 'Yesterday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start comparing' }));
     await flush();
-
     expect(document.querySelector('.toast.error')).not.toBeNull();
-    // A failed create must not lose the user's edits.
-    expect(screen.getByRole('textbox', { name: 'Option 1 id' })).toHaveValue('custom-a');
-    expect(screen.getByRole('button', { name: 'Pinned scene' })).toHaveTextContent('Downtown Cruise');
+    expect(names()[0]).toBe('Yesterday');
+    expect(screen.getByRole('button', { name: 'Scene to compare in' })).toHaveTextContent('Downtown Cruise');
     errorSpy.mockRestore();
   });
 });

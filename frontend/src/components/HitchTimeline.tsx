@@ -97,7 +97,7 @@ export function HitchTimeline({
   }, [hitches, span, worstIdx]);
 
   if (hitches.length === 0) {
-    return <EmptyNote>No hitches detected</EmptyNote>;
+    return <EmptyNote>No stutters</EmptyNote>;
   }
 
   const severity = (h: Hitch): 'bad' | 'warn' | '' => {
@@ -143,7 +143,7 @@ export function HitchTimeline({
               style={{ left: `${p}%` }}
               tabIndex={0}
               role="img"
-              aria-label={`Hitch at ${fmtClock(h.t_ms / 1000)}: ${h.frame_ms.toFixed(1)} milliseconds${
+              aria-label={`Stutter at ${fmtClock(h.t_ms / 1000)}: ${h.frame_ms.toFixed(1)} milliseconds${
                 severity(h) === 'bad' ? ', severe' : severity(h) === 'warn' ? ', minor' : ''
               }`}
               onMouseEnter={() => setHovered(key)}

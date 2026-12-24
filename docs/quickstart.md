@@ -23,7 +23,7 @@ nothing is written to the registry or `%APPDATA%`.
 
 Launch VIceBench and open the **App settings** tab:
 
-- **Runner** — auto-detected on first run (VODKA is checked first, so an
+- **Layer** — auto-detected on first run (VODKA is checked first, so an
   existing VODKA setup keeps working untouched); a manual pick always wins
   and is remembered. The list includes the three built-ins plus any runtime
   layers described in `layers.json` next to the exe.
@@ -65,7 +65,7 @@ between runs is the game build or settings.
 3. Click **Stop**, give it a name, and save. **Preview** replays the take
    once into the game before you commit to saving it.
 
-Already have a scene file someone shared? **Import Scene…** on the Scenes tab
+Already have a scene file someone shared? **Add scenes, One from a file** on the Scenes tab
 drops it straight into your list, ready to replay — no recording needed.
 **Export** (beside each saved scene) is the mirror — share one of your own
 scenes the same way.

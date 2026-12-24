@@ -6,7 +6,7 @@ untracked).
 A route is a world-space path the closed-loop drive steers along, instead of a
 recorded input sequence the replay engine plays back. Drop a route file
 (`.vmacro.json`, flat, no subfolders) straight in here and commit it; anyone
-running VIceBench then gets it with one click via **Install Route Pack** on the
+running VIceBench then gets it with one click via **Add scenes, Ready-made routes** on the
 Scenes tab, next to their own recordings.
 
 This folder is currently empty. That's expected — routes are authored, not
@@ -46,7 +46,7 @@ this folder and commit it. No conversion or extra metadata needed.
 
 ## Install behaviour
 
-**Install Route Pack** copies every bundled route into your own `scenes/`
+**Add scenes, Ready-made routes** copies every bundled route into your own `scenes/`
 folder, **skipping** (never overwriting) any route whose filename is already
 taken — so your own version of a route you recorded or edited survives, and
 one collision never sinks the rest of the pack. Bundled routes are *not*

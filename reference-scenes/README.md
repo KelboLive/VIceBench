@@ -31,7 +31,7 @@ keyboard/mouse input and its timing.
    this folder and commit it — that's the whole packaging step, no
    conversion or extra metadata needed.
 4. Sanity-check it: on a second machine (or after clearing your own
-   `scenes/` folder), hit **Install Reference Scene Pack** and confirm
+   `scenes/` folder), hit **Add scenes, The reference scenes** and confirm
    it shows up and replays cleanly.
 
 ## A note on starting state

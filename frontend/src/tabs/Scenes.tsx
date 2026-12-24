@@ -38,6 +38,7 @@ import { useConfirmDialog } from '../lib/useConfirmDialog';
 import type { DDOption } from '../components/Dropdown';
 import { Disclosure } from '../components/Disclosure';
 import { EmptyNote } from '../components/EmptyNote';
+import { Menu } from '../components/Menu';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { PendingCard } from './scenes/pending-card';
 import { CreatePicker } from './scenes/create-picker';
@@ -83,7 +84,7 @@ export function resolveRenamedScene(
 }
 
 export function Scenes() {
-  const { state, pushToast, focusAppSettings } = useStore();
+  const { state, pushToast, focusAppSettings, setTab } = useStore();
   // Only the recording/playing flags come from the live context.
   const { live } = useLive();
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
@@ -97,6 +98,13 @@ export function Scenes() {
   // below). The category/checkpoint/requires fields no longer commit on blur —
   // the bundled Save carries them in one call — so partial edits ride along
   // with the save instead of firing a command per field.
+  /** The ways to make a scene are open. `null` until asked: then they are when
+   * there's nothing else to show. */
+  const [creating, setCreating] = useState<boolean | null>(null);
+  const hasPending = (state?.pending ?? null) !== null;
+  useEffect(() => {
+    if (hasPending) setCreating(false);
+  }, [hasPending]);
   // Whether "Requires Kerosene" is something to do. Unknown counts as missing.
   const [keroseneInstalled, setKeroseneInstalled] = useState<boolean | null>(null);
   useEffect(() => {
@@ -222,7 +230,14 @@ export function Scenes() {
   const showTemplatePicker = !recording.active && pending === null;
   // The pending editor replaces the start/stop control, so the whole row is
   // hidden while a pending scene is being edited (unless still recording).
-  const showRecordRow = recording.active || pending === null;
+  const canBenchmark =
+    (live?.run ?? state.run) === null &&
+    !(live?.checkpoint_pending ?? state.checkpoint_pending) &&
+    !(live?.suite ?? state.suite).active &&
+    (live?.creator_relaunch ?? state.creator_relaunch) === null &&
+    !playing;
+  const nothingYet = state.scenes.length === 0;
+  const showRecordRow = recording.active || (pending === null && (creating ?? nothingYet));
   const tpl =
     state.selected_template !== null ? (state.templates[state.selected_template] ?? null) : null;
 
@@ -488,6 +503,33 @@ export function Scenes() {
         <div className="banner error">{state.playback_error}</div>
       )}
 
+      <div className="page-head">
+        <h2>Scenes</h2>
+        <span className="meta-fine">{state.scenes.length} saved</span>
+        <span className="spacer" />
+        <Menu
+          className="btn"
+          disabled={busy}
+          items={[
+            { label: 'One from a file…', onClick: () => void run(() => api.importSceneDialog()) },
+            { label: 'The reference scenes', onClick: () => void run(() => api.installReferencePack()) },
+            { label: 'Ready-made routes', onClick: () => void run(() => api.installRoutePack()) },
+          ]}
+        >
+          Add scenes
+        </Menu>
+        {!recording.active && pending === null && (
+          <button
+            type="button"
+            className="btn primary"
+            aria-expanded={showRecordRow}
+            onClick={() => setCreating(!showRecordRow)}
+          >
+            {showRecordRow ? 'Close' : 'New scene'}
+          </button>
+        )}
+      </div>
+
       {/* ── Create a new scene ─────────────────────────────────────────── */}
       {showRecordRow && (
         <CreatePicker
@@ -664,51 +706,13 @@ export function Scenes() {
         />
       )}
 
-      {/* ── Saved scenes ───────────────────────────────────────────────── */}
-      <div className="subbar">
-        <span className="meta-fine">{state.scenes.length} saved scenes</span>
-        <span className="spacer" />
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          title="Import a scene file someone shared with you — drop it in and it's ready to replay."
-          onClick={() => {
-            void run(() => api.importSceneDialog());
-          }}
-        >
-          Import Scene…
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          title="Adds the bundled community reference scenes (if this build ships any) to the list below, alongside anything you've recorded yourself."
-          onClick={() => {
-            void run(() => api.installReferencePack());
-          }}
-        >
-          Install Reference Scene Pack
-        </button>
-        <button
-          type="button"
-          className="btn small ghost"
-          disabled={busy}
-          title="Adds the bundled route files (if this build ships any) to the list below — world-space paths the closed-loop drive steers along, alongside anything you've recorded or scouted yourself."
-          onClick={() => {
-            void run(() => api.installRoutePack());
-          }}
-        >
-          Install Route Pack
-        </button>
-      </div>
-
       {state.scenes.length === 0 ? (
         <EmptyNote>
-          No scenes yet — record one above, or import/install one from the bar above.
+          No scenes yet. Make one above, or add ready-made ones.
         </EmptyNote>
       ) : (
         <ScenesList
+          canBenchmark={canBenchmark}
           keroseneInstalled={keroseneInstalled}
           rows={state.scenes.map((scene, i): ScenesListRow => {
             // The resolved layer this scene runs on (what Start pins to) and its
@@ -726,14 +730,18 @@ export function Scenes() {
               layer !== null && layer !== state.runner.auto && layerRoot(state.config, layer) === null;
             return {
               scene,
-              selected: state.selected_scene === i,
               renaming: renamingScene === scene.name,
-              layerName,
+              layerName: needsSetup || layer !== state.runner.auto ? layerName : null,
               needsSetup,
               onSetup: () =>
                 focusAppSettings(FOCUS_CARDS.paths, layer !== null ? layerRow(layer) : null),
-              onSelect: () => {
-                void run(() => api.selectScene(i));
+              // The Dashboard shows how it's going.
+              onBenchmark: () => {
+                setTab('dashboard');
+                void run(async () => {
+                  await api.selectScene(i);
+                  return api.requestStartBenchmark();
+                });
               },
               onDrive: () => {
                 void run(() => api.driveScene(scene.name));

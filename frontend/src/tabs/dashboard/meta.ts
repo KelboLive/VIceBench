@@ -5,7 +5,7 @@
  */
 
 export const RUNNER_TIP =
-  'Active benchmark runner — the compatibility layer the game runs in. Auto-detect picks between VODKA, larp-more-better and LARPCity; pick an additional layer yourself. Switch with the Runner picker in the top bar.';
+  'The compatibility layer the game runs in. Auto-detect picks between VODKA, larp-more-better and LARPCity; pick an additional layer yourself. Switch in the top bar.';
 export const HUD_TIP =
   'Opens a small always-on-top window with live FPS/frame-time/CPU, so you never have to alt-tab here to check progress.';
 export const LOW_1PCT_TIP =

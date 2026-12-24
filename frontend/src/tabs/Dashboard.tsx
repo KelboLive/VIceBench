@@ -33,7 +33,8 @@
  * behavior-based tests (DOM queries) stay green.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { api } from '../lib/api';
+import { api, type RunRecord } from '../lib/api';
+import { inWords, runBefore } from '../lib/in-words';
 import { useLive, useStore } from '../state';
 import { liveBottleneckVerdict } from '../lib/bottleneck';
 import { useCommandRunner } from '../lib/useCommandRunner';
@@ -275,6 +276,11 @@ export function Dashboard(): ReactElement | null {
   const effBuild = buildLabel ?? state.build_label;
   const effDriver = driverLabel ?? state.driver_label;
 
+  /** The last run of the scene that's picked, in words. */
+  const lastRun = sceneName === null ? null : (state.history.find(r => r.scene_name === sceneName) ?? null);
+  const nameOf = (r: RunRecord) => state.runner.options.find(o => o.id === r.runner)?.display_name ?? 'VODKA';
+  const lastWords = lastRun === null ? null : inWords(lastRun, runBefore(lastRun, state.history), nameOf);
+
   // ── Run-card callbacks ─────────────────────────────────────────────────
   const onSelectScene = (value: string) => {
     const index = value === '' ? null : Number(value);
@@ -374,10 +380,20 @@ export function Dashboard(): ReactElement | null {
               <b>{latest === null ? '—' : `${latest.frame_ms.toFixed(1)} ms`}</b>
             </div>
             <div>
-              Hitches
+              Stutters
               <b>{hitches.length}</b>
             </div>
           </div>
+          {runStatus === null && lastRun !== null && (
+            <div className="hero-last">
+              Last run: {lastRun.stats.avg_fps.toFixed(1)} fps
+              {lastWords !== null && (
+                <>
+                  , <span className={`words ${lastWords.tone}`}>{lastWords.text.charAt(0).toLowerCase() + lastWords.text.slice(1)}</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
         {runStatus !== null ? (
           <span className="row" style={{ gap: 10 }}>

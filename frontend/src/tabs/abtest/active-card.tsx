@@ -43,23 +43,21 @@ export function ActiveCard({
 }): ReactElement {
   return (
     <div className="card">
-      <h3>Tagging runs</h3>
+      <h3>Comparing now</h3>
       {activeTest === null ? (
         <>
           <WarnBanner>
-            The tagged session <span className="mono">{activeAb.test_id}</span> no longer
-            exists — clear the tag to stop attributing runs to it.
+            This comparison was deleted. Stop it, so new runs don’t count for it.
           </WarnBanner>
           <button type="button" className="btn small ghost" disabled={busy} onClick={onClearTag}>
-            Clear tag
+            Stop
           </button>
         </>
       ) : (
         <>
           <p className="desc mt-0">
-            Every run you start is tagged with <b>{activeTest.scene_name}</b> — option{' '}
-            <b>{armLabel(activeTest, activeAb.arm_id)}</b>. Switch options or clear the tag below;
-            the tag persists across runs.
+            Set the game up for <b>{armLabel(activeTest, activeAb.arm_id)}</b>, then run it. Every run of{' '}
+            <b>{activeTest.scene_name}</b> counts for it until you stop.
           </p>
           <div className="abx-chip-row mb-10">
             <span className={activeAb.arm_id === activeTest.control_arm_id ? 'abx-chip static control' : 'abx-chip static'}>
@@ -96,7 +94,7 @@ export function ActiveCard({
               disabled={busy}
               onClick={onClearTag}
             >
-              <PlayerStopIcon size={13} /> Stop tagging
+              <PlayerStopIcon size={13} /> Stop
             </button>
           </div>
           {/* Live progress while this session's "Run N×" suite runs — the
@@ -114,10 +112,8 @@ export function ActiveCard({
             </div>
           )}
           <p className="desc mb-0">
-            “Run {activeTest.repetitions}×” queues this session's repetitions of the pinned scene
-            back to back. When a suite finishes with an option still short of runs, the tag moves
-            to the next option that needs runs — change the environment, restart the game, and run
-            again. The verdict is notified once every option has its runs.
+            When its runs are done, the next option is up: change what you’re comparing, restart the game,
+            and run again. You’re told when every option has its runs.
           </p>
         </>
       )}

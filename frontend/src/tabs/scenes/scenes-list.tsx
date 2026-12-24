@@ -29,12 +29,11 @@ const ROW_GAP = 8;
  *  row depends on. */
 export interface ScenesListRow {
   scene: SceneRow;
-  selected: boolean;
   renaming: boolean;
   layerName: string | null;
   needsSetup: boolean;
   onSetup: () => void;
-  onSelect: () => void;
+  onBenchmark: () => void;
   onDrive: () => void;
   onFly: () => void;
   onExport: () => void;
@@ -45,6 +44,7 @@ export interface ScenesListRow {
 
 export function ScenesList({
   rows,
+  canBenchmark,
   keroseneInstalled,
   busy,
   renameDraft,
@@ -52,6 +52,8 @@ export function ScenesList({
   onCancelRename,
 }: {
   rows: ScenesListRow[];
+  /** Nothing else is running in the game. */
+  canBenchmark: boolean;
   /** `null` while that isn't known. */
   keroseneInstalled: boolean | null;
   busy: boolean;
@@ -96,7 +98,7 @@ export function ScenesList({
             >
               <SceneItem
                 scene={row.scene}
-                selected={row.selected}
+                canBenchmark={canBenchmark}
                 busy={busy}
                 renaming={row.renaming}
                 renameDraft={renameDraft}
@@ -104,7 +106,7 @@ export function ScenesList({
                 needsSetup={row.needsSetup}
                 keroseneInstalled={keroseneInstalled}
                 onSetup={row.onSetup}
-                onSelect={row.onSelect}
+                onBenchmark={row.onBenchmark}
                 onDrive={row.onDrive}
                 onFly={row.onFly}
                 onExport={row.onExport}

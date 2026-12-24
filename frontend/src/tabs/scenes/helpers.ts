@@ -4,6 +4,7 @@
  * back into the tab file. `Scenes.tsx` re-exports `vehicleKeyHex` so the existing unit tests keep importing them from there.
  */
 import type { SceneRow, SceneState } from '../../lib/api';
+import { fmtClock } from '../../lib/format';
 
 /**
  * Format a captured vehicle model key (decimal string) as hex for display.
@@ -34,14 +35,21 @@ export function wantedLevelStars(level: number): string {
   return '★'.repeat(filled) + '☆'.repeat(MAX_WANTED_STARS - filled);
 }
 
-/** What a benchmark of this scene does: replay, fly, drive or stand still. */
-export function sceneKind(
-  scene: Pick<SceneRow, 'event_count' | 'cam_waypoint_count' | 'waypoint_count'>,
+/** What a benchmark of this scene does, and how long that takes. */
+export function sceneLine(
+  scene: Pick<SceneRow, 'event_count' | 'cam_waypoint_count' | 'waypoint_count' | 'on_foot' | 'duration_s'>,
 ): string {
-  if (scene.event_count > 0) return `${scene.event_count.toLocaleString('en-US')} inputs`;
-  if (scene.cam_waypoint_count > 0) return 'Camera flight';
-  if (scene.waypoint_count > 0) return 'Driven by the game';
-  return 'Stands still';
+  const what =
+    scene.event_count > 0
+      ? 'Replays what you recorded'
+      : scene.cam_waypoint_count > 0
+        ? `Camera flight, ${scene.cam_waypoint_count} stops`
+        : scene.waypoint_count > 0
+          ? scene.on_foot
+            ? 'The game walks a route'
+            : 'The game drives a route'
+          : 'Stands still';
+  return scene.duration_s > 0 ? `${what}, ${fmtClock(scene.duration_s)}` : what;
 }
 
 /**

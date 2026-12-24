@@ -26,7 +26,7 @@ export const HUD_TILE_META: Record<HudTileId, { label: string; about: string }> 
       'NVIDIA-only GPU utilization and temperature, read through NVML. Shows "n/a" without an NVIDIA GPU or driver, or if a reading failed.',
   },
   Ram: { label: 'RAM', about: 'Memory used by the game.' },
-  Hitches: { label: 'Hitches', about: 'Hitches detected so far in the run.' },
+  Hitches: { label: 'Stutters', about: 'Stutters detected so far in the run.' },
   Freecam: {
     label: 'Freecam',
     about:

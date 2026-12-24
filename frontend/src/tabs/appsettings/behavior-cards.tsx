@@ -21,6 +21,7 @@ import type {
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
+import { DragHandleIcon } from '../scenes/icons';
 import { FOCUS_CARDS, FOCUS_PLUGIN_ROWS } from '../../lib/focus';
 import { HotkeyRow, NumberRow } from './rows';
 import { Disclosure } from '../../components/Disclosure';
@@ -324,7 +325,7 @@ export function PluginsCard(props: {
 /** The run-defaults card: the knobs that change what a run DOES day to day —
  * duration, looping and the checkpoint gate. Split out
  * of the old frame-timing grab-bag so daily use stays a short card and the
- * tuning knobs live under "Frame timing & hitches". */
+ * tuning knobs live under "Frame timing and stutters". */
 export function RunDefaultsCard(props: {
   draft: AppConfig;
   patch: (partial: Partial<AppConfig>) => void;
@@ -412,7 +413,7 @@ export function FrameTimingCard(props: {
   const [open, setOpen] = useState(false);
   return (
     <Disclosure
-      title="Frame timing & hitches"
+      title="Frame timing and stutters"
       icon={<GaugeIcon />}
       collapsed={!open}
       onToggle={() => setOpen(v => !v)}
@@ -448,8 +449,8 @@ export function FrameTimingCard(props: {
         </span>
       </div>
       <NumberRow
-        label="Hitch multiplier"
-        about="A frame this many times the rolling median frame time counts as a hitch."
+        label="Stutter multiplier"
+        about="A frame this many times the rolling median frame time counts as a stutter."
         value={draft.hitch_multiplier}
         min={1.1}
         max={10}
@@ -458,8 +459,8 @@ export function FrameTimingCard(props: {
         onInput={v => patch({ hitch_multiplier: v })}
       />
       <NumberRow
-        label="Hitch floor"
-        about="A frame is never called a hitch if it's faster than this, however it compares to recent frames."
+        label="Stutter floor"
+        about="A frame is never called a stutter if it's faster than this, however it compares to recent frames."
         value={draft.hitch_floor_ms}
         min={1}
         max={200}
@@ -580,14 +581,17 @@ export function HotkeysCard(props: {
 }
 
 /** The HUD-overlay card: corner, opacity, scale, the stat-tile arrangement and
- * nothing else. All draft-side; nothing is sent until "Save App Settings". */
+ * nothing else.  */
 export function HudCard(props: {
   draft: AppConfig;
   patch: (partial: Partial<AppConfig>) => void;
-  moveTile: (index: number, delta: number) => void;
+  /** To another place in the arrangement. */
+  moveTile: (from: number, to: number) => void;
   setTileVisible: (id: HudTileId, visible: boolean) => void;
 }): ReactElement {
   const { draft, patch, moveTile, setTileVisible } = props;
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
   return (
     <div className="card">
       <h3 className="with-icon">
@@ -651,14 +655,56 @@ export function HudCard(props: {
         </span>
       </div>
       <p className="meta-fine" style={{ margin: '10px 0 6px' }}>
-        Stat tiles — shown in this order, top to bottom. FPS is the headline above the graph,
-        not a grid row.
+        Drag the tiles into the order you want them in. FPS is always the big number on top.
       </p>
       {draft.hud.tiles.map((tile, i) => {
         const meta = HUD_TILE_META[tile.id];
         return (
-          <div className="kv as-row" key={tile.id}>
-            <span className="key">
+          <div
+            className={over === i && dragged !== null && dragged !== i ? 'kv as-row drop-here' : 'kv as-row'}
+            key={tile.id}
+            onDragOver={e => {
+              if (dragged === null) return;
+              e.preventDefault();
+              setOver(i);
+            }}
+            onDrop={e => {
+              e.preventDefault();
+              if (dragged !== null) moveTile(dragged, i);
+              setDragged(null);
+              setOver(null);
+            }}
+          >
+            <span className="key tile-key">
+              <button
+                type="button"
+                className="tile-grip"
+                draggable
+                aria-label={`Move ${meta.label}: drag it, or use the up and down arrow keys`}
+                title="Drag to move"
+                onDragStart={e => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', tile.id);
+                  const row = e.currentTarget.closest('.as-row');
+                  if (row !== null) e.dataTransfer.setDragImage?.(row, 20, 20);
+                  setDragged(i);
+                }}
+                onDragEnd={() => {
+                  setDragged(null);
+                  setOver(null);
+                }}
+                onKeyDown={e => {
+                  const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+                  if (step === 0) return;
+                  e.preventDefault();
+                  moveTile(i, i + step);
+                  // It keeps the focus at its new place.
+                  const grip = e.currentTarget;
+                  window.setTimeout(() => grip.focus(), 0);
+                }}
+              >
+                <DragHandleIcon />
+              </button>
               {meta.label}
             </span>
             <span className="val">
@@ -669,24 +715,6 @@ export function HudCard(props: {
                   checked={tile.visible}
                   onChange={e => setTileVisible(tile.id, e.target.checked)}
                 />
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={i === 0}
-                  aria-label={`Move ${meta.label} up`}
-                  onClick={() => moveTile(i, -1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="btn small ghost"
-                  disabled={i === draft.hud.tiles.length - 1}
-                  aria-label={`Move ${meta.label} down`}
-                  onClick={() => moveTile(i, 1)}
-                >
-                  ↓
-                </button>
               </span>
             </span>
             <span className="about">{meta.about}</span>

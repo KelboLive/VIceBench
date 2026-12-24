@@ -124,7 +124,7 @@ export function tileRender(
       return { label: 'RAM', value: `${Math.round(latest?.ram_process_mb ?? 0)} MB` }
     case 'Hitches':
       return {
-        label: 'Hitches',
+        label: 'Stutters',
         value: String(run?.hitch_count ?? 0),
         tone: (run?.hitch_count ?? 0) === 0 ? 'good' : 'warn',
       }

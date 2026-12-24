@@ -37,7 +37,7 @@ export function FilterBar({
         <input
           type="text"
           aria-label="Search history"
-          placeholder="Search scene, runner, build, driver, GPU…"
+          placeholder="Search scene, layer, build, driver, GPU…"
           value={filters.search}
           onChange={e => onChange({ ...filters, search: e.target.value })}
         />

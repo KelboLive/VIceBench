@@ -1,16 +1,17 @@
 /** Pure-logic tests for the Scenes tab's helpers. */
 import { describe, expect, it } from 'vitest';
 
-import { sceneKind } from './scenes/helpers';
+import { sceneLine } from './scenes/helpers';
 import { vehicleKeyHex } from './Scenes';
 
-describe('sceneKind', () => {
-  it('says what a run of the scene will do', () => {
-    const none = { event_count: 0, cam_waypoint_count: 0, waypoint_count: 0 };
-    expect(sceneKind({ ...none, event_count: 1284, waypoint_count: 40 })).toBe('1,284 inputs');
-    expect(sceneKind({ ...none, cam_waypoint_count: 12 })).toBe('Camera flight');
-    expect(sceneKind({ ...none, waypoint_count: 40 })).toBe('Driven by the game');
-    expect(sceneKind(none)).toBe('Stands still');
+describe('sceneLine', () => {
+  it('says what a run of the scene will do, and for how long', () => {
+    const none = { event_count: 0, cam_waypoint_count: 0, waypoint_count: 0, on_foot: false, duration_s: 0 };
+    expect(sceneLine({ ...none, event_count: 1284, waypoint_count: 40, duration_s: 78 })).toBe('Replays what you recorded, 1:18');
+    expect(sceneLine({ ...none, cam_waypoint_count: 12 })).toBe('Camera flight, 12 stops');
+    expect(sceneLine({ ...none, waypoint_count: 40 })).toBe('The game drives a route');
+    expect(sceneLine({ ...none, waypoint_count: 40, on_foot: true })).toBe('The game walks a route');
+    expect(sceneLine(none)).toBe('Stands still');
   });
 });
 

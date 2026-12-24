@@ -124,7 +124,7 @@ they've already recorded themselves, rather than replacing them, so
 custom and reference scenes live side by side.
 
 Routes — the trainer-free path — have their own parallel pack: see
-`route-pack/README.md`, installed via **Install Route Pack** on the
+`route-pack/README.md`, installed via **Add scenes, Ready-made routes** on the
 Scenes tab. Route files are generated/bundled waypoint lists rather than
 recorded input, so they sit alongside the recorded reference scenes
 above without sharing their recording workflow.

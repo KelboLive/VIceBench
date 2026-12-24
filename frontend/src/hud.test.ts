@@ -126,7 +126,7 @@ describe('tileRender with no data (null latest/run)', () => {
       title: 'NVIDIA GPUs only — no NVML, a non-NVIDIA GPU, or the reading failed',
     });
     expect(tileRender('Ram', null, null)).toEqual({ label: 'RAM', value: '0 MB' });
-    expect(tileRender('Hitches', null, null)).toEqual({ label: 'Hitches', value: '0', tone: 'good' });
+    expect(tileRender('Hitches', null, null)).toEqual({ label: 'Stutters', value: '0', tone: 'good' });
   });
 });
 
@@ -204,7 +204,7 @@ describe('tileRender with a populated snapshot', () => {
 describe('tileRender Hitches tone', () => {
   it('zero hitches reads as good', () => {
     expect(tileRender('Hitches', null, runStatus({ hitch_count: 0 }))).toEqual({
-      label: 'Hitches',
+      label: 'Stutters',
       value: '0',
       tone: 'good',
     });
@@ -212,12 +212,12 @@ describe('tileRender Hitches tone', () => {
 
   it('any hitch count above zero reads as warn', () => {
     expect(tileRender('Hitches', null, runStatus({ hitch_count: 1 }))).toEqual({
-      label: 'Hitches',
+      label: 'Stutters',
       value: '1',
       tone: 'warn',
     });
     expect(tileRender('Hitches', null, runStatus({ hitch_count: 42 }))).toEqual({
-      label: 'Hitches',
+      label: 'Stutters',
       value: '42',
       tone: 'warn',
     });
