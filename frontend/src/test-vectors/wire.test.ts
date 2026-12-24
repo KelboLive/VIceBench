@@ -448,7 +448,7 @@ const appConfigShape: AppConfig = {
   auto_detect_vram_adapter: true,
   recording_hotkey: null,
   hud_hotkey: null,
-  game_menu_hotkey: 'F11',
+  game_menu_hotkey: 'BackSlash',
   cam_waypoint_hotkey: null,
   undo_cam_waypoint_hotkey: null,
   cam_waypoint_leg_increase_hotkey: null,
@@ -463,6 +463,7 @@ const appConfigShape: AppConfig = {
   mid_recording_idle_trim_s: 0,
   hud: hudConfigShape,
   onboarding_dismissed: false,
+  clashing_hotkeys_moved: true,
 };
 
 const stepFocusShape: StepFocus = { card: '', row: null };

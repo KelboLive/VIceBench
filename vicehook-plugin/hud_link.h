@@ -46,8 +46,8 @@ struct State {
     Pending pending = Pending::None;
     std::vector<int> legs;  // milliseconds between stops
     int stops = 0;
-    int menuKey = VK_F11;
-    std::string menuLabel = "F11", record = "Insert", add = "Home", undo = "End", longer = "PgUp", shorter = "PgDn";
+    int menuKey = VK_OEM_5;
+    std::string menuLabel = "\\", record = "/", add = ".", undo = "End", longer = "PgUp", shorter = "PgDn";
     ULONGLONG recordingSince = 0, playingSince = 0;
 };
 

@@ -80,16 +80,16 @@ export const CONFIG: AppConfig = {
   // Mirrors `AppConfig::default()` — the largest-VRAM adapter is auto-picked
   // out of the box on multi-GPU machines.
   auto_detect_vram_adapter: true,
-  recording_hotkey: 'Insert',
+  recording_hotkey: 'Slash',
   // Mirrors `AppConfig::default()` — the HUD-toggle hotkey ships disabled
   // until the person picks a key in App settings.
   hud_hotkey: null,
-  game_menu_hotkey: 'F11',
+  game_menu_hotkey: 'BackSlash',
   // Mirrors `AppConfig::default()` — Home/End ship on, in the same
   // low-conflict cluster "Insert" (the recording hotkey, above) sits in,
   // since freecam authoring needs some way to add/undo a stop out of the
   // box.
-  cam_waypoint_hotkey: 'Home',
+  cam_waypoint_hotkey: 'Dot',
   undo_cam_waypoint_hotkey: 'End',
   // Mirrors `AppConfig::default()` — PageUp/PageDown/Delete round out the
   // same low-conflict freecam-authoring cluster (Insert/Home/End, above).
@@ -128,6 +128,7 @@ export const CONFIG: AppConfig = {
   // dismissable); `dismiss_onboarding` flips this. The real backend persists
   // the dismissal — here it only lives for the session.
   onboarding_dismissed: false,
+  clashing_hotkeys_moved: true,
 };
 
 export const RUNNER_INFO: RunnerInfo = {

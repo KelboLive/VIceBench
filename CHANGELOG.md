@@ -34,6 +34,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Opening the in-game menu no longer switches noclip on.** F11 is Kerosene's Noclip key too.
+  The menu opens with **\\** now. Recording moved from Insert (ViceHook's key for reloading
+  plugins) to **/**, and adding a camera stop from Home (Kerosene's Spooner) to **.** Keys you
+  chose yourself stay as they are.
 - **Live stats and benchmarks work with PresentMon installed.** PresentMon keeps the file it
   writes locked until the game closes, so no frames arrived. VIceBench reads them another way
   now, and falls back to the game's window title if PresentMon reports nothing.

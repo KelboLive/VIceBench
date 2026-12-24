@@ -386,7 +386,7 @@ export function RunDefaultsCard(props: {
         label="Recording hotkey"
         about="Starts or stops a Scenes recording from anywhere, without switching focus. Clear the box to disable it."
         value={draft.recording_hotkey ?? ''}
-        placeholder="e.g. Insert"
+        placeholder="e.g. Slash"
         onInput={v => patch({ recording_hotkey: v })}
       />
     </div>
@@ -648,16 +648,16 @@ export function HudCard(props: {
       />
       <TextRow
         label="In-game menu key"
-        about="Opens VIceBench's own menu inside the game: record, build camera routes, travel and set up a scene without leaving it. Pressed during a recording, it stops the recording. Most function keys are already used by the game's layers and trainers, so pick one nothing else needs. Clear the box for no menu."
+        about="Opens VIceBench's own menu inside the game: record, build camera routes, travel and set up a scene without leaving it. Pressed during a recording, it stops the recording. The function keys are all used by the game's layers and by Kerosene (F11 is its Noclip), so pick another. Clear the box for no menu."
         value={draft.game_menu_hotkey ?? ''}
-        placeholder="e.g. F11"
+        placeholder="e.g. BackSlash"
         onInput={v => patch({ game_menu_hotkey: v })}
       />
       <TextRow
         label="Camera waypoint hotkey"
         about="While a freecam flythrough is being authored (Scenes tab), adds a camera waypoint at your current spot without switching focus — so you can walk or drive to each stop and tap one key, instead of alt-tabbing back to click a button every time. The press is swallowed — never recorded into a scene. Clear the box to disable it."
         value={draft.cam_waypoint_hotkey ?? ''}
-        placeholder="e.g. Home"
+        placeholder="e.g. Dot"
         onInput={v => patch({ cam_waypoint_hotkey: v })}
       />
       <TextRow
