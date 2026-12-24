@@ -153,6 +153,8 @@ pub(crate) fn from_kind(kind: &MacroEventKind) -> Option<EventType> {
         MacroEventKind::KeyUp(name) => EventType::KeyRelease(key_from_name(name)?),
         MacroEventKind::MouseDown(name) => EventType::ButtonPress(button_from_name(name)?),
         MacroEventKind::MouseUp(name) => EventType::ButtonRelease(button_from_name(name)?),
+        // Not something rdev can send: see `look::turn`.
+        MacroEventKind::MouseLook { .. } => return None,
         MacroEventKind::MouseMove { x, y } => EventType::MouseMove { x: *x, y: *y },
         MacroEventKind::Wheel { dx, dy } => EventType::Wheel {
             delta_x: *dx,

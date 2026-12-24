@@ -32,6 +32,7 @@ pub(crate) fn player_loop(
     current_gen: &AtomicU64,
     active: &AtomicBool,
     mut inject: impl FnMut(EventType),
+    mut look: impl FnMut(i32, i32),
     mut skip: impl FnMut(&MacroEventKind),
 ) {
     let mut held: Vec<EventType> = Vec::new(); // what lets go of each
@@ -70,6 +71,10 @@ pub(crate) fn player_loop(
             if current_gen.load(Ordering::Relaxed) != my_gen {
                 held.drain(..).rev().for_each(&mut inject);
                 return;
+            }
+            if let MacroEventKind::MouseLook { dx, dy } = event.kind {
+                look(dx, dy);
+                continue;
             }
             match from_kind(&event.kind) {
                 Some(event_type) => {
@@ -196,6 +201,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_, _| {},
             |_| {},
         );
         assert_eq!(count.get(), 0);
@@ -220,6 +226,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_, _| {},
             |_| {},
         );
         assert_eq!(count.get(), 4, "three presses, and letting go once");
@@ -259,6 +266,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_, _| {},
             |_| {
                 skipped.set(skipped.get() + 1);
             },
@@ -291,10 +299,32 @@ mod tests {
                 sent.push(event);
                 stop.store(sent.len() >= 3, Ordering::Relaxed);
             },
+            |_, _| {},
             |_| {},
         );
         assert_eq!(sent.len(), 4, "{sent:?}");
         assert_eq!(sent[3], rdev::EventType::KeyRelease(rdev::Key::KeyW));
+    }
+
+    #[test]
+    fn looking_around_is_sent_as_movement() {
+        let events = [TimedEvent {
+            t_ms: 0,
+            kind: MacroEventKind::MouseLook { dx: 12, dy: -3 },
+        }];
+        let mut looked = Vec::new();
+        player_loop(
+            &events,
+            None,
+            &AtomicBool::new(false),
+            0,
+            &AtomicU64::new(0),
+            &AtomicBool::new(true),
+            |_| panic!("not a key"),
+            |dx, dy| looked.push((dx, dy)),
+            |_| panic!("not skipped"),
+        );
+        assert_eq!(looked, [(12, -3)]);
     }
 
     /// The stop flag halts injection before any event fires, and the thread
@@ -315,6 +345,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_, _| {},
             |_| {},
         );
         assert_eq!(count.get(), 0);
@@ -340,6 +371,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_, _| {},
             |_| {},
         );
         assert!(!active.load(Ordering::Relaxed));
@@ -353,7 +385,17 @@ mod tests {
         let stop = AtomicBool::new(false);
         let current_gen = AtomicU64::new(1);
         let active = AtomicBool::new(true);
-        player_loop(&[], None, &stop, 1, &current_gen, &active, |_| {}, |_| {});
+        player_loop(
+            &[],
+            None,
+            &stop,
+            1,
+            &current_gen,
+            &active,
+            |_| {},
+            |_, _| {},
+            |_| {},
+        );
         assert!(!active.load(Ordering::Relaxed));
         // With `loop_for` set the empty list must not spin forever: the
         // `events.is_empty()` guard breaks out after the first pass.
@@ -365,6 +407,7 @@ mod tests {
             &current_gen,
             &active,
             |_| {},
+            |_, _| {},
             |_| {},
         );
         assert!(!active.load(Ordering::Relaxed));
@@ -389,6 +432,7 @@ mod tests {
             |_| {
                 count.set(count.get() + 1);
             },
+            |_, _| {},
             |_| {},
         );
         assert_eq!(count.get(), 4, "three presses, and letting go once");

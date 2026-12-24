@@ -10,7 +10,8 @@
 use windows::Win32::{
     Foundation::{HWND, LPARAM},
     UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+        SetForegroundWindow,
     },
 };
 use windows::core::BOOL;
@@ -46,14 +47,17 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // `window_pid` is a live `u32` out-parameter; `GetWindowThreadProcessId`
     // only writes through it.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut window_pid)) };
-    if window_pid == state.pid {
+    // SAFETY: the same handle. Hidden helper windows (input methods, driver
+    // overlays) belong to the process too, but aren't the game's.
+    let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
+    if window_pid == state.pid && visible {
         state.found = Some(hwnd.0 as isize);
         return BOOL(0); // Stop enumerating: found it.
     }
     BOOL(1)
 }
 
-/// The first top-level window owned by this process, if any. Picks the
+/// The first top-level window on screen owned by this process, if any. Picks the
 /// main render window on a title with exactly one; a title that opens
 /// secondary windows may need a more specific match in a future version.
 pub fn find_window_for_pid(pid: u32) -> Option<isize> {

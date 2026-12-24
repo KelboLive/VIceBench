@@ -5,10 +5,21 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub enum MacroEventKind {
     KeyDown(String),
     KeyUp(String),
-    MouseMove { x: f64, y: f64 },
+    MouseMove {
+        x: f64,
+        y: f64,
+    },
+    /// Movement while the cursor was hidden: looking around (see `look.rs`).
+    MouseLook {
+        dx: i32,
+        dy: i32,
+    },
     MouseDown(String),
     MouseUp(String),
-    Wheel { dx: i64, dy: i64 },
+    Wheel {
+        dx: i64,
+        dy: i64,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -27,6 +27,7 @@ mod control;
 mod drive;
 mod freecam;
 mod freecam_pattern;
+mod look;
 mod playback;
 mod sampler;
 mod scene;
@@ -47,6 +48,7 @@ pub use scene::{
 
 use codec::{key_from_name, key_name, to_kind};
 use control::{Control, End};
+use look::LookCapture;
 use playback::player_loop;
 use timeline::{trim_leading_idle, trim_mid_idle};
 
@@ -69,11 +71,13 @@ fn stop_if_recording(
     hotkey_stopped: &Mutex<Option<Macro>>,
     mid_idle_trim_ms: &AtomicU64,
     sampler: &PositionSampler,
+    looks: &LookCapture,
 ) -> bool {
     let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
     if !state.active {
         return false;
     }
+    looks.stop();
     state.active = false;
     state.started = None;
     blocked.store(true, Ordering::Release);
@@ -109,7 +113,7 @@ fn stop_if_recording(
 // allow is narrower than the refactor (same call as `player_loop`).
 #[allow(clippy::too_many_arguments)]
 fn toggle_recording_hotkey(
-    recorder: &Mutex<RecorderState>,
+    recorder: &Arc<Mutex<RecorderState>>,
     blocked: &AtomicBool,
     playback_active: &AtomicBool,
     hotkey_stopped: &Mutex<Option<Macro>>,
@@ -118,8 +122,16 @@ fn toggle_recording_hotkey(
     hotkey_blocked_playback: &AtomicBool,
     mid_idle_trim_ms: &AtomicU64,
     sampler: &PositionSampler,
+    looks: &LookCapture,
 ) {
-    if stop_if_recording(recorder, blocked, hotkey_stopped, mid_idle_trim_ms, sampler) {
+    if stop_if_recording(
+        recorder,
+        blocked,
+        hotkey_stopped,
+        mid_idle_trim_ms,
+        sampler,
+        looks,
+    ) {
         return;
     }
     let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
@@ -151,6 +163,39 @@ fn toggle_recording_hotkey(
     // plugin dir). Spawned under the recorder lock, but spawning a thread never
     // blocks, so the lock is held only for microseconds.
     sampler.start();
+    listen_for_looks(recorder, looks);
+}
+
+/// Records looking around while this recording runs.
+fn listen_for_looks(recorder: &Arc<Mutex<RecorderState>>, looks: &LookCapture) {
+    let recorder = recorder.clone();
+    looks.start(move |dx, dy| {
+        let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(started) = state.started.filter(|_| state.active) {
+            let t_ms = started.elapsed().as_millis() as u64;
+            add_look(&mut state.events, t_ms, dx, dy);
+        }
+    });
+}
+
+/// A mouse can report a thousand times a second and more. What it does within
+/// a few milliseconds is one movement: no frame is shorter than that.
+fn add_look(events: &mut Vec<TimedEvent>, now: u64, dx: i32, dy: i32) {
+    const TOGETHER_MS: u64 = 4;
+    if let Some(TimedEvent {
+        t_ms,
+        kind: MacroEventKind::MouseLook { dx: x, dy: y },
+    }) = events.last_mut()
+        && now.saturating_sub(*t_ms) < TOGETHER_MS
+    {
+        *x = x.saturating_add(dx);
+        *y = y.saturating_add(dy);
+        return;
+    }
+    events.push(TimedEvent {
+        t_ms: now,
+        kind: MacroEventKind::MouseLook { dx, dy },
+    });
 }
 
 /// Owns the one persistent global input hook for the app's lifetime, plus
@@ -250,6 +295,7 @@ pub struct Engine {
     drive_plugin_dir: Arc<Mutex<Option<PathBuf>>>,
     /// See [`Self::playback_failed`].
     playback_failed: Arc<AtomicBool>,
+    looks: LookCapture,
 }
 
 impl Engine {
@@ -294,6 +340,8 @@ impl Engine {
         let mid_idle_trim_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let sampler = PositionSampler::default();
         let sampler_cb = sampler.clone();
+        let looks = LookCapture::default();
+        let looks_cb = looks.clone();
         let hotkey_name_cb = hotkey_name.clone();
         let hotkey_stopped_cb = hotkey_stopped.clone();
         let hotkey_started_cb = hotkey_started.clone();
@@ -344,6 +392,7 @@ impl Engine {
                                 &hotkey_blocked_playback_cb,
                                 &mid_idle_trim_ms_cb,
                                 &sampler_cb,
+                                &looks_cb,
                             );
                             return;
                         }
@@ -355,6 +404,7 @@ impl Engine {
                                 &hotkey_stopped_cb,
                                 &mid_idle_trim_ms_cb,
                                 &sampler_cb,
+                                &looks_cb,
                             );
                             return;
                         }
@@ -423,6 +473,13 @@ impl Engine {
                     if !state.active {
                         return;
                     }
+                    // Where a hidden cursor is means nothing: `look.rs` has
+                    // the movement.
+                    if matches!(event.event_type, EventType::MouseMove { .. })
+                        && look::cursor_hidden()
+                    {
+                        return;
+                    }
                     let Some(kind) = to_kind(&event.event_type) else { return };
                     let Some(start) = state.started else { return };
                     let t_ms = start.elapsed().as_millis() as u64;
@@ -468,6 +525,7 @@ impl Engine {
             sampler,
             drive_plugin_dir: Arc::new(Mutex::new(None)),
             playback_failed: Arc::default(),
+            looks,
         }
     }
 
@@ -852,6 +910,7 @@ impl Engine {
         // plugin dir). Spawned under the recorder lock, but spawning a thread
         // never blocks, so the lock is held only for microseconds.
         self.sampler.start();
+        listen_for_looks(&self.recorder, &self.looks);
         true
     }
 
@@ -882,6 +941,7 @@ impl Engine {
     /// Stops recording and returns the captured macro (empty name — the
     /// caller fills that in before saving).
     pub fn stop_recording(&self, name: String) -> Macro {
+        self.looks.stop();
         let events = {
             let mut state = self.recorder.lock().unwrap_or_else(|e| e.into_inner());
             state.active = false;
@@ -920,6 +980,7 @@ impl Engine {
             &self.hotkey_blocked_playback,
             &self.mid_idle_trim_ms,
             &self.sampler,
+            &self.looks,
         );
     }
 
@@ -1074,7 +1135,17 @@ impl Engine {
             pre_roll,
             target_hwnd,
             move |control| {
-                let mut failure = None;
+                // The first one: whatever refuses one key refuses them all, so
+                // there's no point sending the rest.
+                let failure = std::cell::RefCell::new(None);
+                let check = |sent: Result<(), String>| {
+                    if let Err(why) = sent {
+                        failure.borrow_mut().get_or_insert_with(|| format!(
+                            "The scene's keys aren't reaching the game ({why}). VIceBench usually needs to run as administrator for that."
+                        ));
+                        control.stop.store(true, Ordering::Relaxed);
+                    }
+                };
                 player_loop(
                     &events,
                     loop_for,
@@ -1082,14 +1153,9 @@ impl Engine {
                     control.mine,
                     &control.current,
                     &active,
-                    |event_type| {
-                        if failure.is_none() && let Err(e) = rdev::simulate(&event_type) {
-                            failure = Some(format!(
-                                "The scene's keys aren't reaching the game ({e:?}). VIceBench usually needs to run as administrator for that."
-                            ));
-                            // No point pressing the rest.
-                            control.stop.store(true, Ordering::Relaxed);
-                        }
+                    |event| check(rdev::simulate(&event).map_err(|e| format!("{e:?}"))),
+                    |dx, dy| {
+                        check(look::turn(dx, dy).then_some(()).ok_or_else(|| "mouse".to_string()))
                     },
                     |kind| {
                         // The first is enough to say what's wrong.
@@ -1101,7 +1167,7 @@ impl Engine {
                             ));
                     },
                 );
-                failure.map_or(End::Completed, End::Failed)
+                failure.into_inner().map_or(End::Completed, End::Failed)
             },
         )
     }
@@ -1215,6 +1281,29 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{Engine, Macro, scene::MacroEventKind, scene::TimedEvent};
+
+    /// Thousands of reports a second become one movement every few
+    /// milliseconds, with nothing lost, and never reach across a key press.
+    #[test]
+    fn quick_mouse_reports_are_added_up() {
+        let mut events = Vec::new();
+        for (now, dx) in [(0, 1), (1, 2), (3, 3), (4, 10), (5, -4)] {
+            super::add_look(&mut events, now, dx, 1);
+        }
+        events.push(TimedEvent {
+            t_ms: 5,
+            kind: MacroEventKind::KeyDown("KeyW".to_string()),
+        });
+        super::add_look(&mut events, 6, 100, 0);
+        let looks: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e.kind {
+                MacroEventKind::MouseLook { dx, dy } => Some((e.t_ms, dx, dy)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(looks, [(0, 6, 3), (4, 6, 2), (6, 100, 0)]);
+    }
 
     /// Drives `start_recording`/`stop_recording` from several threads at
     /// once (standing in for the global hotkey thread racing the Scenes
