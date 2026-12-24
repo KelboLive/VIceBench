@@ -1921,28 +1921,6 @@ kbd {
   line-height: 1.55;
 }
 
-.kv.restart::before {
-  content: "";
-  position: absolute;
-  left: -14px;
-  top: 20px;
-  bottom: 20px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--warn);
-}
-
-/* Compact restart chip (mockup `.badge-restart`) — quieter than
-   a warn Pill, sits inline in the row's `.key`. Quiet data chip (6px radius). */
-.badge-restart {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--warn);
-  background: rgba(255, 192, 77, 0.13);
-  padding: 2px 10px;
-  border-radius: 999px;
-}
-
 .ini-head {
   display: flex;
   align-items: center;
@@ -2275,17 +2253,6 @@ textarea.ini-editor:focus {
   position: relative;
   padding: 17px 0;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.gs-row.restart::before {
-  content: "";
-  position: absolute;
-  left: -14px;
-  top: 20px;
-  bottom: 20px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--warn);
 }
 
 .gs-row-top {

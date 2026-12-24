@@ -171,7 +171,7 @@ GPU, driver, settings) varies.
   you're away, saving each result as it goes. Good for testing a new driver overnight.
 - **Settings sweep** — the "Automation" panel's Setting sweep mode picks one scene and
   one setting, chooses a handful of values for it, and VIceBench runs the scene under
-  each value automatically, applying each one before the run starts. The results land in
+  each value automatically, in a game started with it, then puts yours back. The results land in
   History as a shareable report sorted by value, so you can see "what does this setting
   actually cost" without editing `settings.ini` by hand between runs.
 - **CPU- or GPU-bound verdict** — VIceBench works out whether each run was held back

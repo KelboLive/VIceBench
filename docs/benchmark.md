@@ -917,10 +917,10 @@ repetitions only — the plugin has no time-of-day or traffic-density commands,
 so those axes aren't offered.
 
 **Weather × setting matrix** — the "Automation" panel's Weather × setting
-mode (with a scene and a live setting selected) crosses that setting's values
+mode (with a scene and a setting selected) crosses that setting's values
 with a set of weather conditions and runs each combination a set number of
-times, as one tracked suite. Each pass sets its weather before the gate
-resolves, and the suite machinery runs every pass unattended — each pass lands
+times, as one tracked suite. The game is started once for each value, and every
+weather runs in it before the next one, unattended — each pass lands
 in History, and the completion line reads "Run matrix complete". Matrix passes
 need the companion plugin folder configured and a scene with a captured
 starting state (the apply teleports first); a pass whose scene was deleted
@@ -932,12 +932,13 @@ time-of-day or traffic-density commands, so those axes aren't offered.
 
 The run matrix varies weather and repetitions; a **settings sweep** varies a
 single `settings.ini` value across a range. The "Automation" panel's
-**Setting sweep** mode runs the picked scene once per value of a live setting:
-pick a setting (only `Now`/`Reset` settings are offered — a `Start`-only
-setting that needs a restart is never a sweep candidate), choose a set of its
-values, and **Start Sweep**. VIceBench applies each value before it starts —
-the same way the Settings UI does for an immediate change — and runs the scene
-under each one back-to-back as a tracked suite. The checked runs land in
+**Setting sweep** mode runs the picked scene once per value of a setting: pick
+any setting in the layer's file, choose a set of its values, and **Start
+Sweep**. The layers read `settings.ini` when they start and not again, so each
+value gets its own launch: VIceBench writes that one value, starts the game,
+runs the scene, closes the game and puts your file back before the next one.
+If the game is open when you start, you're asked to close it once. So is a game
+that doesn't close when it's asked to. The runs land in
 History and roll up into a shareable **sweep report** sorted by the setting's
 value (numeric when every value is numeric), so you get a clean "what does
 this setting cost" curve without hand-editing `settings.ini` between runs.

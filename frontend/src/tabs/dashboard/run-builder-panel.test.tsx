@@ -67,7 +67,7 @@ function okState(): Promise<AppState> {
 /** Owns the lifted draft state the same way Dashboard.tsx does, so the
  * panel's own re-renders can't lose an in-progress draft — see
  * run-builder-panel.tsx's own prop docs. */
-function Harness({ liveSettings = [] }: { liveSettings?: SettingRow[] }) {
+function Harness({ settings = [] }: { settings?: SettingRow[] }) {
   const { requestConfirm, confirmDialog } = useConfirmDialog();
   const [mode, setMode] = useState<BuilderMode>('repeat');
   const [scene, setScene] = useState('');
@@ -89,7 +89,7 @@ function Harness({ liveSettings = [] }: { liveSettings?: SettingRow[] }) {
         confirmRunThreshold={CONFIRM_RUN_THRESHOLD}
         confirmMinutesThreshold={CONFIRM_MINUTES_THRESHOLD}
         sceneOptions={SCENE_OPTIONS}
-        liveSettings={liveSettings}
+        settings={settings}
         weatherOptions={WEATHER_OPTIONS}
         maxRepetitions={10}
         mode={mode}
@@ -216,13 +216,13 @@ describe('RunBuilderPanel setting-sweep mode', () => {
   }
 
   it('lists exactly the settings it is given, in both the sweep and matrix pickers', () => {
-    // `liveSettings` is Dashboard.tsx's own already-filtered list (Now/Reset
+    // `settings` is Dashboard.tsx's own already-filtered list (Now/Reset
     // only, never a Start-only setting — that filter lives there, unchanged,
     // and isn't re-tested here); the panel just has to surface whatever it's
     // handed, under both modes that pick a setting.
     render(
       <Harness
-        liveSettings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]}
+        settings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]}
       />,
     );
     switchMode('Setting sweep');
@@ -235,7 +235,7 @@ describe('RunBuilderPanel setting-sweep mode', () => {
 
   it('keeps Start Sweep disabled until a scene, setting and at least one value are picked', () => {
     render(
-      <Harness liveSettings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
+      <Harness settings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
     );
     switchMode('Setting sweep');
     expect(screen.getByRole('button', { name: /▶ Start Sweep/ })).toBeDisabled();
@@ -249,7 +249,7 @@ describe('RunBuilderPanel setting-sweep mode', () => {
 
   it('queues a sweep across the checked values once a scene, setting and value are picked', async () => {
     render(
-      <Harness liveSettings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
+      <Harness settings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
     );
     switchMode('Setting sweep');
     pickScene('Downtown Cruise');
@@ -270,7 +270,7 @@ describe('RunBuilderPanel setting-sweep mode', () => {
       label: 'Window mode',
       choices: Array.from({ length: 20 }, (_, i) => ({ text: `v${i}`, value: i })),
     });
-    render(<Harness liveSettings={[manySettings]} />);
+    render(<Harness settings={[manySettings]} />);
     switchMode('Setting sweep');
     pickScene('Downtown Cruise');
     pickSetting('Window mode');
@@ -302,7 +302,7 @@ describe('RunBuilderPanel weather × setting mode', () => {
 
   it('shows a live run-count preview as weather/value checkboxes are ticked', () => {
     render(
-      <Harness liveSettings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
+      <Harness settings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
     );
     switchMode('Weather × setting');
     pickScene('Downtown Cruise');
@@ -317,7 +317,7 @@ describe('RunBuilderPanel weather × setting mode', () => {
 
   it('keeps Start Matrix disabled until a scene, setting, value and weather are all picked', () => {
     render(
-      <Harness liveSettings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
+      <Harness settings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
     );
     switchMode('Weather × setting');
     expect(screen.getByRole('button', { name: /▶ Start Matrix/ })).toBeDisabled();
@@ -331,7 +331,7 @@ describe('RunBuilderPanel weather × setting mode', () => {
 
   it('queues the scene across weather x value pairs once everything is picked', async () => {
     render(
-      <Harness liveSettings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
+      <Harness settings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
     );
     switchMode('Weather × setting');
     pickScene('Downtown Cruise');
@@ -351,7 +351,7 @@ describe('RunBuilderPanel weather × setting mode', () => {
 
   it('confirms before starting a matrix above the run-count threshold', async () => {
     render(
-      <Harness liveSettings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
+      <Harness settings={[makeSettingRow({ key: 'display_mode', label: 'Window mode' })]} />,
     );
     switchMode('Weather × setting');
     pickScene('Downtown Cruise');

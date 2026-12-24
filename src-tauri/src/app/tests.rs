@@ -2076,55 +2076,112 @@ fn a_sweep_completion_notifies_the_settings_sweep_line() {
     assert!(text.contains("display_mode"), "{text}");
 }
 
-/// Queues one scene across a set of values of one `Now`/`Reset` setting: the
-/// first value is popped, applied live (written to settings.ini — the same
-/// path the Game Settings UI uses), and the scene's starting checkpoint arms
-/// the confirm gate (no teleport happens here, unlike the matrix — the sweep
-/// only varies the setting).
+/// The layers read settings.ini when they start and not again. So every pass
+/// of a sweep gets its own launch with its value, and the person's settings
+/// come back in between and after.
 #[test]
-fn queue_settings_sweep_builds_the_queue_and_applies_the_first_value() {
-    let mut app = epoch_app();
-    app.monitor.set_attached_for_test(true);
+fn every_pass_of_a_sweep_starts_the_game_with_its_value() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
     let dir = tempfile::tempdir().unwrap();
-    let ini_path = dir.path().join("settings.ini");
-    app.config.runner = Some(crate::runner::LayerId::VODKA);
-    app.settings_path = Some(ini_path.clone());
+    let ini = dir.path().join("settings.ini");
+    let mine = "display_mode=borderless\r\nhdr=off\r\n";
+    std::fs::write(&ini, mine).unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config
+        .set_root(LayerId::VODKA, dir.path().to_path_buf());
+    app.config.settings_ini_override = Some(ini.clone());
+    app.config.cold_launch_settle_s = 0.0;
+    app.settings_path = Some(ini.clone());
     app.scenes = vec![(
         std::path::PathBuf::new(),
         crate::input_macro::Macro {
             name: "Sweep Scene".to_string(),
-            starting_checkpoint: "A bookmark".to_string(),
             ..Default::default()
         },
     )];
 
+    // The second value is the person's own. It gets a fresh launch all the
+    // same, or the two wouldn't compare.
     app.queue_settings_sweep(
         "Sweep Scene".to_string(),
         "display_mode".to_string(),
         vec!["windowed".to_string(), "borderless".to_string()],
     );
-
-    assert!(app.suite_active);
-    assert_eq!(
-        app.suite_kind,
-        Some(SuiteKind::Sweep("display_mode".to_string()))
-    );
     assert_eq!(app.suite_total, 2, "one pass per swept value");
-    // The first value (rep 1) is popped and advanced, applying it live and
-    // arming the checkpoint gate; the remaining queue holds the second value.
     assert_eq!(app.suite_queue.len(), 1);
-    assert_eq!(
-        app.suite_queue[0].sweep_setting,
-        Some(("display_mode".to_string(), "borderless".to_string()))
+
+    for value in ["windowed", "borderless"] {
+        app.poll_creator_relaunch(); // launches it
+        let file = std::fs::read_to_string(&ini).unwrap();
+        assert!(file.contains(&format!("display_mode={value}")), "{file}");
+        assert!(file.contains("hdr=off"), "the rest stays: {file}");
+        assert!(app.settings_borrowed());
+
+        app.monitor.set_attached_for_test(true);
+        app.poll_creator_relaunch();
+        let run = app.active_run.as_ref().expect("the pass runs");
+        assert_eq!(
+            run.effective_settings.as_ref().unwrap().values["display_mode"],
+            value
+        );
+        assert!(!run.ran_with_creator_settings, "it isn't the scene's");
+
+        app.stop_benchmark(false);
+        assert_eq!(app.suite_waiting, value == "windowed");
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch(); // puts the settings back
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), mine);
+    }
+    assert!(!app.suite_active);
+    assert!(app.sweep_pass.is_none());
+    assert_eq!(crate::launch::capture_spawns_take().len(), 2);
+}
+
+/// Without a folder to launch from, a sweep says what's missing.
+#[test]
+fn a_sweep_that_cant_launch_the_game_says_so() {
+    let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
+    app.config.runner = Some(LayerId::VODKA);
+    app.scenes = vec![(
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: "Sweep Scene".to_string(),
+            ..Default::default()
+        },
+    )];
+    app.queue_settings_sweep(
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
     );
-    assert!(app.checkpoint_confirm_pending);
-    assert_eq!(
-        app.settings_pending.get("display_mode").map(String::as_str),
-        Some("windowed"),
-        "the first value is staged as pending"
+    assert!(!app.suite_active);
+    assert!(app.active_run.is_none());
+    let (text, _, _) = app.message.as_ref().unwrap();
+    assert!(text.contains("folder in App settings"), "{text}");
+}
+
+/// Settings saved with the game open aren't the ones it's running on, so they
+/// can't go into the record as if they were.
+#[test]
+fn settings_saved_with_the_game_open_arent_recorded_for_it() {
+    let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
+    app.config.runner = Some(LayerId::VODKA);
+    app.settings_saved_in_game = true;
+    app.start_benchmark();
+    assert!(
+        app.active_run
+            .as_ref()
+            .unwrap()
+            .effective_settings
+            .is_none()
     );
-    let saved = std::fs::read_to_string(&ini_path).unwrap();
-    assert!(saved.contains("display_mode=windowed"), "{saved}");
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Warn);
+    assert!(text.contains("Restart it"), "{text}");
 }
 
 /// An empty sweep (no values) is a no-op that says why, mirroring the run

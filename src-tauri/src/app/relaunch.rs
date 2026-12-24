@@ -187,7 +187,7 @@ fn apply_relaunch(
                 Ok((ini, data_root)) => (Some(ini), data_root),
                 Err(e) => {
                     return RelaunchOutcome::RelaunchFailed {
-                        message: format!("Couldn't apply the creator's settings: {e:#}"),
+                        message: format!("Couldn't write the settings for this run: {e:#}"),
                         watcher_switch,
                     };
                 }

@@ -93,8 +93,13 @@ impl App {
                     self.config.resolve_settings_ini_path().as_deref(),
                     self.config.active_root(),
                 )
-                .map_err(|e| format!("{e:#}"))
+                .map_err(|e| format!("they can't be read ({e:#})"))
             });
+            let settings = if self.settings_saved_in_game {
+                Some(Err("you saved some while the game was open, and it only reads them when it starts. Restart it to measure them".to_string()))
+            } else {
+                settings
+            };
             self.begin_run(scene, active, settings, false);
             return;
         }
@@ -111,7 +116,14 @@ impl App {
         };
         let Some(root) = self.resolve_layer_root(layer) else {
             let name = layer.display_name();
-            let (message, kind) = if relaunch {
+            let (message, kind) = if self.sweep_pass.is_some() {
+                (
+                    format!(
+                        "A sweep starts the game again for every value, and VIceBench can't: point it at your {name} folder in App settings."
+                    ),
+                    MessageKind::Error,
+                )
+            } else if relaunch {
                 (
                     format!(
                         "\"{}\" was recorded on {name}, which isn't set up here. Point VIceBench at your {name} folder in App settings to run it.",
@@ -144,13 +156,17 @@ impl App {
 
     /// The settings a run of `scene` borrows from whoever made it: only for a
     /// scene that came from someone else, only on its own layer (settings map
-    /// 1:1 onto the same layer only), never while a sweep is setting its own,
-    /// and not when they're what's in effect anyway.
+    /// 1:1 onto the same layer only), and not when they're what's in effect
+    /// anyway. In a sweep it's the pass's value instead, always in a game
+    /// started for it: a warm one next to fresh ones isn't a comparison.
     fn borrowed_settings(
         &self,
         scene: &input_macro::Macro,
     ) -> Option<input_macro::CreatorSettings> {
-        if !scene.imported || self.sweeping() {
+        if self.sweep_pass.is_some() {
+            return self.sweep_pass.clone();
+        }
+        if !scene.imported {
             return None;
         }
         let picture = scene
@@ -173,11 +189,14 @@ impl App {
         (!same).then_some(picture)
     }
 
-    fn sweeping(&self) -> bool {
-        matches!(
-            self.suite_kind,
-            Some(SuiteKind::Sweep(_) | SuiteKind::WeatherSettingsMatrix(_))
-        )
+    /// Whether the settings file holds another run's settings right now. What's
+    /// written to it then is lost when the person's own come back.
+    pub(crate) fn settings_borrowed(&self) -> bool {
+        self.relaunch_transition_in_flight
+            || self
+                .pending_creator_run
+                .as_ref()
+                .is_some_and(|p| p.applied_ini.is_some() && p.applied_ini == self.settings_path)
     }
 
     /// Whether the game session VIceBench launched earlier will do for
@@ -193,8 +212,7 @@ impl App {
             // The borrowed ones are already in the file: told apart from a
             // scene that wants your own only by what it asked for.
             (None, Some(have)) => {
-                !self.sweeping()
-                    && scene.imported
+                scene.imported
                     && scene
                         .creator_settings
                         .as_ref()
@@ -255,16 +273,11 @@ impl App {
             self.notify(format!("The run couldn't start: {e:#}"), MessageKind::Error);
             return false;
         }
-        let effective_settings = settings.and_then(|settings| {
-            settings
-                .map_err(|e| {
-                    self.notify(
-                        format!("Couldn't record the settings this run was measured under: {e}"),
-                        MessageKind::Warn,
-                    );
-                })
-                .ok()
-        });
+        let (effective_settings, unrecorded) = match settings {
+            Some(Ok(settings)) => (Some(settings), None),
+            Some(Err(why)) => (None, Some(why)),
+            None => (None, None),
+        };
         // A probe needs somewhere to write its metrics while the run is in
         // flight: the run's own folder doesn't exist until it's saved.
         let collector_staging = self.create_collector_staging();
@@ -307,14 +320,17 @@ impl App {
             seen_attached: false,
             gone_since: None,
         });
-        self.notify(
-            if ran_with_creator_settings {
-                "Benchmark started with the scene's own settings."
-            } else {
-                "Benchmark started."
-            },
-            MessageKind::Info,
-        );
+        match unrecorded {
+            Some(why) => self.notify(
+                format!("Benchmark started, but not with a record of its settings: {why}."),
+                MessageKind::Warn,
+            ),
+            None if ran_with_creator_settings => self.notify(
+                "Benchmark started with the scene's own settings.",
+                MessageKind::Info,
+            ),
+            None => self.notify("Benchmark started.", MessageKind::Info),
+        }
         true
     }
 
@@ -474,7 +490,8 @@ impl App {
             restore_armed: false,
             // Decided at the relaunch: the pick can still change until then.
             watcher_switched: false,
-            cold_launch: !open,
+            // Every pass of a sweep gets the same start.
+            cold_launch: !open || self.sweep_pass.is_some(),
             cold_launch_settle_until: None,
             launched_at: None,
             setup_done: false,

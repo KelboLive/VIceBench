@@ -1192,7 +1192,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     }
     case 'queue_settings_sweep': {
       // Settings sweep (MVP): the scene replayed once per checked value of
-      // one `Now`/`Reset` setting. The demo has no live game process to
+      // one setting. The demo has no live game process to
       // apply a setting to, so (like the run matrix) it queues the scene N
       // times and toasts that the real backend applies each pass's value;
       // the gates mirror `queue_settings_sweep_inner`'s.
@@ -1217,11 +1217,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       if (!setting) {
         throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
       }
-      if (setting.when.kind === 'start') {
-        throw new Error(
-          `"${settingKey}" needs a relaunch to take effect — pick a setting that applies live.`,
-        );
-      }
       const values = Array.isArray(args.values) ? (args.values as string[]) : [];
       if (values.length === 0) {
         throw new Error('A settings sweep needs at least one value to sweep across.');
@@ -1237,7 +1232,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteIsSweep = true;
       demo.suiteActive = true;
       notify(
-        `Settings sweep queued — ${values.length} pass(es) of "${settingKey}". Demo mode can't apply it live; the backend applies each pass's value before it starts.`,
+        `Settings sweep queued — ${values.length} pass(es) of "${settingKey}". The app starts the game with each value; the demo has no game to start.`,
         'Info',
       );
       advanceSuite();
@@ -1270,11 +1265,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       if (!setting) {
         throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
       }
-      if (setting.when.kind === 'start') {
-        throw new Error(
-          `"${settingKey}" needs a relaunch to take effect — pick a setting that applies live.`,
-        );
-      }
       const values = Array.isArray(args.values) ? (args.values as string[]) : [];
       if (values.length === 0) {
         throw new Error('A weather × settings matrix needs at least one value to sweep across.');
@@ -1299,7 +1289,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.weatherMatrixSettingKey = settingKey;
       demo.suiteActive = true;
       notify(
-        `Weather × settings matrix queued — ${passes} passes (${weathers.length} weather × ${values.length} values × ${repetitions} repetitions) of "${settingKey}". Demo mode can't set weather or apply it live; the backend applies both per pass.`,
+        `Weather × settings matrix queued — ${passes} passes (${weathers.length} weather × ${values.length} values × ${repetitions} repetitions) of "${settingKey}". The app starts the game with each value; the demo has no game to start.`,
         'Info',
       );
       advanceSuite();
@@ -1594,7 +1584,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // it still equals values afterwards and the tab is not dirty.
       SETTINGS_STATE.values = { ...SETTINGS_STATE.pending };
       const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
-      notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
+      notify(`Saved. ${layer} reads its settings when it starts, so restart the game to use them.`, 'Info');
       return buildState();
     }
     case 'read_settings_raw': {

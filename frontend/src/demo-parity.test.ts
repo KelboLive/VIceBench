@@ -239,7 +239,7 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     expect(state.settings.pending).toEqual(state.settings.values);
     // The notify names the layer in effect (CONFIG.runner = vodka → VODKA).
     expect(state.message?.text).toBe(
-      'Saved. Changes marked “needs restart” apply next time VODKA launches.',
+      'Saved. VODKA reads its settings when it starts, so restart the game to use them.',
     );
     expect(state.message?.kind).toBe('Info');
   });

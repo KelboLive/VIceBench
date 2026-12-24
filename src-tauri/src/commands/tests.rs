@@ -3650,6 +3650,10 @@ fn queue_custom_suite_accepts_a_large_repetition_count_without_overflowing() {
 fn set_sweep_runner(app: &Arc<Mutex<App>>, ini_path: &std::path::Path) {
     let mut guard = app.lock().unwrap();
     guard.config.runner = Some(crate::runner::LayerId::VODKA);
+    guard.config.set_root(
+        crate::runner::LayerId::VODKA,
+        ini_path.parent().unwrap().to_path_buf(),
+    );
     guard.settings_path = Some(ini_path.to_path_buf());
 }
 
@@ -3753,30 +3757,6 @@ fn queue_settings_sweep_refuses_an_unknown_setting_key() {
     assert!(err.contains("isn't a setting"), "{err}");
 }
 
-/// A `Start`-only setting needs a full relaunch to take effect, which this
-/// suite doesn't do — the UI must never be able to queue one, so the command
-/// refuses rather than silently queueing something that won't apply. `hdr` is
-/// VODKA's own `Start`-only setting ("the title queries HDR capability once
-/// at startup").
-#[test]
-fn queue_settings_sweep_refuses_a_start_only_setting() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    set_sweep_runner(&app, &dir.path().join("settings.ini"));
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "hdr".to_string(),
-        vec!["on".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a Start-only refusal"),
-    };
-    assert!(err.contains("relaunch"), "{err}");
-    assert!(!app.lock().unwrap().suite_active);
-}
-
 /// An empty sweep (no values picked in the builder) is refused rather than
 /// starting a suite that runs nothing.
 #[test]
@@ -3817,14 +3797,11 @@ fn queue_settings_sweep_refuses_a_value_outside_the_choices() {
     assert!(err.contains("isn't one of"), "{err}");
 }
 
-/// The happy path: a scene swept across a set of a `Now` setting's values
-/// queues as one tracked suite, marked `Sweep`. The first value is popped,
-/// applied live (written to settings.ini), and the scene's checkpoint gate
-/// arms.
+/// The happy path: a scene swept across a set of a setting's values queues as
+/// one tracked suite, marked `Sweep`, and the first value is on its way.
 #[test]
 fn queue_settings_sweep_queues_the_scene_across_values() {
     let app = hermetic_app();
-    app.lock().unwrap().monitor.set_attached_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     let ini_path = dir.path().join("settings.ini");
     set_sweep_runner(&app, &ini_path);
@@ -3851,21 +3828,13 @@ fn queue_settings_sweep_queues_the_scene_across_values() {
         guard.suite_queue[0].sweep_setting,
         Some(("display_mode".to_string(), "borderless".to_string()))
     );
-    assert!(
-        guard.checkpoint_confirm_pending,
-        "the first pass arms the checkpoint gate"
-    );
+    let pending = guard.pending_creator_run.as_ref().expect("a launch");
     assert_eq!(
-        guard
-            .settings_pending
-            .get("display_mode")
-            .map(String::as_str),
-        Some("windowed"),
-        "the first value was applied live before the pass started"
+        pending.creator.as_ref().unwrap().values["display_mode"],
+        "windowed",
+        "the first pass launches the game with its value"
     );
-    drop(guard);
-    let saved = std::fs::read_to_string(&ini_path).unwrap();
-    assert!(saved.contains("display_mode=windowed"), "{saved}");
+    assert!(guard.settings_pending.is_empty(), "nobody's edits");
 }
 
 // ── Weather × settings matrix ────────────────────────────────────────────
@@ -4035,26 +4004,6 @@ fn queue_weather_settings_matrix_refuses_an_unknown_setting_key() {
     assert!(err.contains("isn't a setting"), "{err}");
 }
 
-/// A `Start`-only setting needs a relaunch, which this suite doesn't do.
-#[test]
-fn queue_weather_settings_matrix_refuses_a_start_only_setting() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "hdr".to_string(),
-        vec!["on".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a Start-only refusal"),
-    };
-    assert!(err.contains("relaunch"), "{err}");
-}
-
 /// Empty values are refused rather than starting a suite that runs nothing.
 #[test]
 fn queue_weather_settings_matrix_refuses_empty_values() {
@@ -4129,13 +4078,11 @@ fn queue_weather_settings_matrix_refuses_an_empty_matrix() {
 }
 
 /// The happy path: a scene matrixed across weather × values queues as one
-/// tracked suite, marked `WeatherSettingsMatrix`. The first pass applies its
-/// setting value live AND arms the checkpoint gate with its weather patched
-/// in — both axes apply to every pass.
+/// tracked suite, marked `WeatherSettingsMatrix`. The first pass launches the
+/// game with its value and has its weather staged for when it's up.
 #[test]
 fn queue_weather_settings_matrix_queues_the_scene_across_both_axes() {
     let app = hermetic_app();
-    app.lock().unwrap().monitor.set_attached_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     let ini_path = dir.path().join("settings.ini");
     setup_weather_settings_matrix_scene(&app, "Wx Scene", &ini_path);
@@ -4164,30 +4111,14 @@ fn queue_weather_settings_matrix_queues_the_scene_across_both_axes() {
         "2 weathers x 2 values x 1 repetition = 4 passes"
     );
     assert_eq!(guard.suite_queue.len(), 3, "the first pass has started");
-    assert!(
-        guard.checkpoint_confirm_pending,
-        "the first pass arms the checkpoint gate"
-    );
+    assert_eq!(guard.pending_matrix_weather.as_deref(), Some("am_clear"));
+    let pending = guard.pending_creator_run.as_ref().expect("a launch");
     assert_eq!(
-        guard
-            .settings_pending
-            .get("display_mode")
-            .map(String::as_str),
-        Some("windowed"),
-        "the first pass's setting value was applied live"
+        pending.creator.as_ref().unwrap().values["display_mode"],
+        "windowed",
+        "the first pass launches the game with its value"
     );
-    let apply = guard
-        .pending_checkpoint_apply
-        .as_ref()
-        .expect("the first pass stashes the apply plan");
-    assert_eq!(
-        apply.scene_state.weather, "am_clear",
-        "the first pass carries the first weather"
-    );
-    assert!(apply.scene_state.weather_frozen);
-    drop(guard);
-    let saved = std::fs::read_to_string(&ini_path).unwrap();
-    assert!(saved.contains("display_mode=windowed"), "{saved}");
+    assert!(guard.settings_pending.is_empty(), "nobody's edits");
 }
 
 // ── Raw settings editor ─────────────────────────────────────────────────

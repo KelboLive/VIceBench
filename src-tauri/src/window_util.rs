@@ -8,10 +8,10 @@
 //! available.
 
 use windows::Win32::{
-    Foundation::{HWND, LPARAM},
+    Foundation::{HWND, LPARAM, WPARAM},
     UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
-        SetForegroundWindow,
+        PostMessageW, SetForegroundWindow, WM_CLOSE,
     },
 };
 use windows::core::BOOL;
@@ -113,6 +113,15 @@ pub fn bring_to_foreground(hwnd: isize) {
     unsafe {
         let _ = SetForegroundWindow(hwnd);
     }
+}
+
+/// Asks a window to close, the way its own close button does. Whether it could
+/// be asked, not whether it will.
+pub fn ask_to_close(hwnd: isize) -> bool {
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: only posts a message carrying no pointers. A stale handle fails
+    // the call.
+    unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
 }
 
 /// Parses a layer's live caption suffix after its stats marker — VODKA's

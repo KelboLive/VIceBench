@@ -716,9 +716,13 @@ pub struct App {
     /// computation instead of the reference-suite line). Cleared when the
     /// suite ends or is cancelled.
     pub suite_kind: Option<SuiteKind>,
-    /// The setting a sweep is changing and what it was before (`None`: not in
-    /// the file), put back when the suite ends however it ends.
-    pub sweep_original: Option<(String, Option<String>)>,
+    /// The settings of the sweep pass that's running or next, and only that
+    /// one value of them. The game is launched with it.
+    pub sweep_pass: Option<input_macro::CreatorSettings>,
+    /// By when the game should have closed for the next scene of a suite.
+    pub suite_close_by: Option<Instant>,
+    /// Settings were saved with the game open. It doesn't know them yet.
+    pub settings_saved_in_game: bool,
     /// The suite is waiting for the game to close: the next scene can't run in
     /// the session that's open.
     pub suite_waiting: bool,
@@ -1049,7 +1053,9 @@ impl App {
             suite_active: false,
             suite_total: 0,
             suite_kind: None,
-            sweep_original: None,
+            sweep_pass: None,
+            suite_close_by: None,
+            settings_saved_in_game: false,
             suite_waiting: false,
             suite_advance_due: false,
             pending_matrix_weather: None,
@@ -1145,7 +1151,9 @@ pub(crate) fn epoch_app() -> App {
         suite_active: false,
         suite_total: 0,
         suite_kind: None,
-        sweep_original: None,
+        sweep_pass: None,
+        suite_close_by: None,
+        settings_saved_in_game: false,
         suite_waiting: false,
         suite_advance_due: false,
         pending_matrix_weather: None,

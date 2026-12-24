@@ -103,6 +103,9 @@ impl App {
         }
         self.advance_suite_if_due();
         let attached = self.monitor.is_attached();
+        if !attached {
+            self.settings_saved_in_game = false; // it reads them next time
+        }
         let performing = self.input.is_playing();
         let run = self.active_run.as_mut()?;
         run.ingest(rows);

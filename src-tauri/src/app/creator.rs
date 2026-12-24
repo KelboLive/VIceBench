@@ -299,7 +299,7 @@ impl App {
             pending.scene.clone(),
             Some(pending.runner),
             Some(effective_settings),
-            pending.creator.is_some(),
+            pending.creator.is_some() && self.sweep_pass.is_none(),
         );
         if pending.has_to_restore() {
             pending.phase = CreatorRunPhase::Running;

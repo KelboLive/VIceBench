@@ -39,7 +39,13 @@ every release is tagged `vX.Y.Z` and published on
 - A game launched by VIceBench had to be closed before every further run, and stopped a
   suite after its first scene.
 - A run whose game crashed was saved as a finished one.
-- A settings sweep left the last value in settings.ini, and saved changes you hadn't.
+- **Settings sweeps measured the same setting every time.** They changed settings.ini with
+  the game open, and the layers only read it when they start. Every value now gets its own
+  launch, which also means any setting can be swept. Sweep and weather × setting results
+  from earlier versions don't show what they say: run them again.
+- Settings saved with the game open were recorded as the ones a run was measured under. The
+  app now says the game has to be restarted, and leaves them out of the record until it is.
+- "None (Free Drive)" was offered as a scene, but wouldn't start.
 - Stopping a replay left the keys it was holding down.
 - A flight that couldn't start left the app thinking one was still under way.
 - The end of a run could hang on a late batch from PresentMon.

@@ -2,6 +2,10 @@ use super::*;
 
 use crate::input_macro;
 
+/// How long the game gets to close by itself before the person is asked to do
+/// it.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(45);
+
 impl App {
     /// Starts the reference scenes back to back as one tracked suite — so a
     /// full standardized performance profile is a single click instead of
@@ -122,20 +126,14 @@ impl App {
         self.advance_suite_if_active();
     }
 
-    /// Queues a settings sweep — the selected scene replayed once per value
-    /// of one `Now`/`Reset` setting — as one tracked suite. Each entry
-    /// carries the setting's key and that pass's value, applied live
-    /// (through the same path the Game Settings UI uses for an immediate
-    /// change — see [`Self::apply_sweep_setting`]) right before the run
-    /// starts; unlike the run matrix there is no checkpoint/teleport step,
-    /// since a sweep varies a setting, not a game-world position.
+    /// Queues a settings sweep — the selected scene replayed once per value of
+    /// one setting — as one tracked suite. The layers read settings.ini when
+    /// they start and not again, so every pass launches the game afresh with
+    /// its value and closes it after (see [`Self::sweep_picture`]).
     ///
     /// `values` comes pre-validated by the caller (the `queue_settings_sweep`
-    /// command), which has already gated on busy/suite-active/checkpoint-in-
-    /// flight, confirmed the scene exists, and confirmed the setting key
-    /// exists in the registry and is `Now`/`Reset` (never `Start`), like the
-    /// run matrix's own command-side gates. An empty `values` is a no-op that
-    /// says why, mirroring [`Self::queue_matrix_suite`].
+    /// command). An empty `values` is a no-op that says why, mirroring
+    /// [`Self::queue_matrix_suite`].
     pub fn queue_settings_sweep(
         &mut self,
         scene_name: String,
@@ -166,23 +164,12 @@ impl App {
 
     /// Queues a weather × settings matrix — the selected scene replayed under
     /// every (weather, setting value) pair — as one tracked suite. Each entry
-    /// carries both: the setting's value is applied live (same as
-    /// [`Self::queue_settings_sweep`]) and the weather is applied frozen
-    /// through the checkpoint path (same as [`Self::queue_matrix_suite`]) —
-    /// `advance_suite_if_active` already applies a sweep value before a
-    /// weather override for any entry carrying both, so no new apply logic is
-    /// needed here, just an entry that carries both.
+    /// carries both: the value the way [`Self::queue_settings_sweep`] does, and
+    /// the weather the way [`Self::queue_matrix_suite`] does.
     ///
     /// `entries` comes from
     /// [`crate::run_matrix::generate_weather_settings_matrix`]; an empty
-    /// matrix is a no-op that says why, mirroring [`Self::queue_matrix_suite`]
-    /// and [`Self::queue_settings_sweep`]. The caller (the
-    /// `queue_weather_settings_matrix` command) has already gated on
-    /// busy/active-suite/checkpoint-in-flight, a plugin folder and a captured
-    /// scene state (needed for weather), a configured runner, and the setting
-    /// key being `Now`/`Reset` with every value one of its choices (needed for
-    /// the live apply) — the same gates `queue_matrix_suite_inner` and
-    /// `queue_settings_sweep_inner` each check on their own axis.
+    /// matrix is a no-op that says why.
     pub fn queue_weather_settings_matrix(
         &mut self,
         entries: Vec<crate::run_matrix::WeatherSettingsEntry>,
@@ -211,87 +198,103 @@ impl App {
         self.advance_suite_if_active();
     }
 
-    /// Applies one sweep pass's setting value live — the same path the Game
-    /// Settings UI uses for an immediate change
-    /// ([`crate::commands::set_setting_pending_inner`] +
-    /// [`crate::commands::save_settings_inner`]): stage the token in the
-    /// pending map and write it to settings.ini. Refuses (rather than
-    /// silently skipping) a key the registry doesn't know, a token that
-    /// isn't one of its choices, or a `Start`-only setting — the queue
-    /// command already checked these at QUEUE time, so a refusal here means
-    /// something changed (a registry override, say) between queueing and
-    /// this pass running.
-    fn apply_sweep_setting(&mut self, key: &str, token: &str) -> Result<(), String> {
+    /// What a sweep pass changes in settings.ini: the one value. Everything
+    /// else in the file stays as it is. The queue command has checked the key
+    /// and the value, so a refusal here means the settings list changed since.
+    fn sweep_picture(
+        &self,
+        key: &str,
+        token: &str,
+    ) -> Result<input_macro::CreatorSettings, String> {
         let runner = self
             .config
             .active_runner()
-            .ok_or_else(|| "no runner configured".to_string())?;
-        let path = self
-            .settings_path
-            .clone()
-            .ok_or_else(|| "no settings.ini found".to_string())?;
+            .ok_or_else(|| "no layer is picked".to_string())?;
         let settings = settings_ini::ini_settings(runner);
         let setting = settings
             .iter()
             .find(|s| s.key == key)
-            .ok_or_else(|| format!("\"{key}\" isn't a setting this layer ships"))?;
-        if !matches!(
-            setting.when,
-            settings_ini::When::Now | settings_ini::When::Reset
-        ) {
-            return Err(format!(
-                "\"{key}\" needs a relaunch to apply — not a valid sweep setting"
-            ));
-        }
+            .ok_or_else(|| format!("{} doesn't have it", runner.display_name()))?;
         if !setting.choices.iter().any(|c| c.text == token) {
-            return Err(format!("\"{token}\" isn't one of {key}'s choices"));
+            return Err(format!("\"{token}\" isn't one of its choices"));
         }
-        // From what's saved, not from what's being edited: changes nobody has
-        // saved yet stay where they are.
-        let mut values = self.settings_values.clone();
-        let original = values.insert(key.to_string(), token.to_string());
-        settings_ini::save(runner, &path, &values).map_err(|e| format!("{e:#}"))?;
-        self.sweep_original
-            .get_or_insert_with(|| (key.to_string(), original));
-        self.settings_values = values;
-        self.settings_pending
-            .insert(key.to_string(), token.to_string());
-        Ok(())
+        Ok(input_macro::CreatorSettings {
+            runner,
+            values: [(key.to_string(), token.to_string())].into(),
+            registry: crate::run_record::RegistrySource {
+                kind: crate::run_record::RegistryKind::Vendored,
+                source_url: None,
+                fetched_at: None,
+            },
+            captured_at: String::new(),
+        })
     }
 
-    /// Every way a suite can end goes through here. Puts back the setting a
-    /// sweep was changing.
+    /// Every way a suite can end goes through here.
     fn end_suite(&mut self) {
         self.suite_queue.clear();
         self.suite_active = false;
         self.suite_total = 0;
         self.suite_kind = None;
         self.suite_waiting = false;
+        self.suite_close_by = None;
         self.suite_advance_due = false;
         self.pending_matrix_weather = None;
-        let Some((key, original)) = self.sweep_original.take() else {
-            return;
-        };
-        for values in [&mut self.settings_values, &mut self.settings_pending] {
-            match &original {
-                Some(value) => values.insert(key.clone(), value.clone()),
-                None => values.remove(&key),
-            };
+        self.sweep_pass = None;
+    }
+
+    /// What a message about a suite being over ends with while the game is
+    /// still open with settings that aren't the person's own.
+    fn settings_come_back(&self) -> &'static str {
+        if self
+            .pending_creator_run
+            .as_ref()
+            .is_some_and(|p| p.applied_ini.is_some())
+        {
+            " Your own settings come back when you close the game."
+        } else {
+            ""
         }
-        let (Some(runner), Some(path)) = (self.config.active_runner(), &self.settings_path) else {
-            return;
-        };
-        if let Err(e) = settings_ini::save(runner, path, &self.settings_values) {
+    }
+
+    /// Asks the game VIceBench launched to close, for the next scene of the
+    /// suite to start in a fresh one.
+    fn close_for_next(&mut self, name: &str) {
+        self.suite_waiting = true;
+        let asked = self
+            .monitor
+            .pid()
+            .and_then(crate::window_util::find_window_for_pid)
+            .is_some_and(crate::window_util::ask_to_close);
+        if asked {
+            self.suite_close_by = Some(Instant::now() + CLOSE_TIMEOUT);
             self.notify(
-                format!("Couldn't put {key} back to what it was before the sweep: {e:#}"),
-                MessageKind::Error,
+                format!("Closing the game. \"{name}\" is next and starts it again with its own settings."),
+                MessageKind::Info,
             );
+        } else {
+            self.ask_person_to_close(name);
         }
+    }
+
+    fn ask_person_to_close(&mut self, name: &str) {
+        self.suite_close_by = None;
+        self.notify(
+            format!("Close the game: \"{name}\" is next and needs different settings. The rest runs by itself."),
+            MessageKind::Warn,
+        );
     }
 
     /// [`Self::advance_suite_if_active`] once the last scene's replay has let
     /// go of the keys.
     pub(super) fn advance_suite_if_due(&mut self) {
+        if self.suite_close_by.is_some_and(|by| Instant::now() >= by) {
+            let next = self.suite_queue.front().map(|e| e.scene_name.clone());
+            if let Some(name) = next.filter(|_| self.monitor.is_attached()) {
+                self.ask_person_to_close(&name);
+            }
+            self.suite_close_by = None;
+        }
         if self.suite_advance_due && self.active_run.is_none() && !self.input.is_playing() {
             self.suite_advance_due = false;
             self.advance_suite_if_active();
@@ -314,7 +317,10 @@ impl App {
             self.stop_benchmark(false);
         }
         self.abandon_relaunch();
-        self.notify(format!("{what} cancelled."), MessageKind::Info);
+        self.notify(
+            format!("{what} cancelled.{}", self.settings_come_back()),
+            MessageKind::Info,
+        );
     }
 
     /// Advances to the next queued scene, if any — but doesn't start it
@@ -326,6 +332,27 @@ impl App {
     pub(super) fn advance_suite_if_active(&mut self) {
         if !self.suite_active {
             return;
+        }
+        // A sweep pass brings its value along the way an imported scene brings
+        // its settings: the layers only read them when they start.
+        while let Some((name, (key, value))) = self
+            .suite_queue
+            .front()
+            .and_then(|next| Some((next.scene_name.clone(), next.sweep_setting.clone()?)))
+        {
+            match self.sweep_picture(&key, &value) {
+                Ok(picture) => {
+                    self.sweep_pass = Some(picture);
+                    break;
+                }
+                Err(e) => {
+                    self.suite_queue.pop_front();
+                    self.notify(
+                        format!("Sweep pass for \"{name}\" skipped: couldn't set {key} to \"{value}\", {e}."),
+                        MessageKind::Warn,
+                    );
+                }
+            }
         }
         // The game is open with settings (or a layer) the next scene can't
         // use. It carries on once the game has closed and they're put back.
@@ -340,16 +367,13 @@ impl App {
                 .is_none_or(|(_, scene)| self.session_fits(scene));
             if !fits {
                 if !self.suite_waiting && self.monitor.is_attached() {
-                    self.suite_waiting = true;
-                    self.notify(
-                        format!("Close the game: \"{name}\" is next and needs different settings. The rest runs by itself."),
-                        MessageKind::Warn,
-                    );
+                    self.close_for_next(&name);
                 }
                 return;
             }
         }
         self.suite_waiting = false;
+        self.suite_close_by = None;
         let Some(entry) = self.suite_queue.pop_front() else {
             let kind = self.suite_kind.take();
             self.end_suite();
@@ -370,12 +394,16 @@ impl App {
                     MessageKind::Info,
                 ),
                 Some(SuiteKind::Sweep(key)) => self.notify(
-                    format!("Settings sweep complete — every \"{key}\" value recorded in History."),
+                    format!(
+                        "Settings sweep complete — every \"{key}\" value recorded in History.{}",
+                        self.settings_come_back()
+                    ),
                     MessageKind::Info,
                 ),
                 Some(SuiteKind::WeatherSettingsMatrix(key)) => self.notify(
                     format!(
-                        "Weather × \"{key}\" matrix complete — every weather/value pass recorded in History."
+                        "Weather × \"{key}\" matrix complete — every weather/value pass recorded in History.{}",
+                        self.settings_come_back()
                     ),
                     MessageKind::Info,
                 ),
@@ -405,25 +433,6 @@ impl App {
         // stale value for `start_benchmark` to pick up on an unrelated later
         // pass.
         self.pending_matrix_weather = None;
-
-        // A sweep entry carries a (setting key, value) pair: apply it live,
-        // right now, with no checkpoint/teleport step — a sweep varies a
-        // setting, not a game-world position. A failure here (the setting
-        // vanished from the registry, the token stopped being valid) skips
-        // just this pass rather than aborting the whole sweep, the same way
-        // a deleted scene is skipped above.
-        if let Some((key, value)) = entry.sweep_setting.clone()
-            && let Err(e) = self.apply_sweep_setting(&key, &value)
-        {
-            self.notify(
-                format!(
-                    "Sweep pass for \"{name}\" skipped — couldn't apply {key}=\"{value}\": {e}"
-                ),
-                MessageKind::Warn,
-            );
-            self.advance_suite_if_active(); // recurse to try the next pass
-            return;
-        }
 
         // A matrix entry carries a weather override: apply it (frozen) through
         // the checkpoint path before the run, so each pass runs under its own

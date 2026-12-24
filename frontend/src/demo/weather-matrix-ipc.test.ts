@@ -50,18 +50,6 @@ describe('demo queue_weather_settings_matrix', () => {
     ).toThrow(/isn't a setting/);
   });
 
-  it('refuses a Start-only setting', () => {
-    expect(() =>
-      handleInvoke('queue_weather_settings_matrix', {
-        sceneName: SCENES[0].name,
-        settingKey: 'hdr',
-        values: ['on'],
-        weathers: ['am_clear'],
-        repetitions: 1,
-      }),
-    ).toThrow(/relaunch/);
-  });
-
   it('refuses an empty matrix (no weathers, values, or repetitions)', () => {
     expect(() =>
       handleInvoke('queue_weather_settings_matrix', {

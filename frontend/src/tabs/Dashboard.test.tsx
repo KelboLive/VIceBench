@@ -686,7 +686,7 @@ function makeSettingRow(overrides: Partial<import('../lib/api').SettingRow>): im
 }
 
 describe('Dashboard Automation panel', () => {
-  it('renders the Part-A run-builder panel, collapsed by default, with Now/Reset settings only', async () => {
+  it('renders the Part-A run-builder panel, collapsed by default, with every setting', async () => {
     await renderDashboard({
       scenes: [makeScene('Downtown Cruise')],
       settings: {
@@ -719,10 +719,8 @@ describe('Dashboard Automation panel', () => {
     const listbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
     if (listbox === null) throw new Error('sweep setting listbox not found');
     expect(within(listbox).getByRole('option', { name: 'Window mode' })).toBeInTheDocument();
-    // `state.settings.registry` is filtered to Now/Reset before it reaches
-    // the panel — a Start-only setting (HDR10) never shows up as a sweep or
-    // matrix candidate (the backend command refuses it too).
-    expect(within(listbox).queryByRole('option', { name: 'HDR10' })).not.toBeInTheDocument();
+    // Every value gets its own launch, so one that needs a restart will do.
+    expect(within(listbox).getByRole('option', { name: 'HDR10' })).toBeInTheDocument();
   });
 
   it('hides the Automation panel while a run or suite is active', async () => {

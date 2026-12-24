@@ -347,12 +347,6 @@ export function Dashboard(): ReactElement | null {
     setMatrixReps(Math.min(MATRIX_MAX_REPETITIONS, Math.max(1, Math.round(n))));
   };
 
-  // Only `Now`/`Reset` settings apply without a relaunch — a `Start`-only
-  // setting is never offered as a sweep/matrix candidate (the backend
-  // command refuses it too, so this is belt-and-suspenders against a stale
-  // list). Shared by both RunBuilderPanel modes that pick a setting.
-  const liveSettings = state.settings.registry.filter(s => s.when.kind !== 'start');
-
   return (
     <>
       {/* ── Persistent input errors (mirrors the Scenes tab's banners) ──── */}
@@ -568,7 +562,7 @@ export function Dashboard(): ReactElement | null {
               confirmRunThreshold={QUEUE_CONFIRM_RUN_THRESHOLD}
               confirmMinutesThreshold={QUEUE_CONFIRM_MINUTES_THRESHOLD}
               sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
-              liveSettings={liveSettings}
+              settings={state.settings.registry}
               weatherOptions={MATRIX_WEATHER_OPTIONS}
               maxRepetitions={MATRIX_MAX_REPETITIONS}
               mode={builderMode}
