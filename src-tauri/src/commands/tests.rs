@@ -5260,7 +5260,13 @@ fn a_location_that_could_not_be_reached_drops_the_scenes_old_height() {
     });
     let state =
         teleport_to_catalog_location_inner(&app, 101.0, 202.0, "place-1".to_string()).unwrap();
-    assert!(state.message.unwrap().text.contains("Teleporting needs"));
+    assert!(
+        state
+            .message
+            .unwrap()
+            .text
+            .contains("Teleporting there needs")
+    );
 
     let a = app.lock().unwrap();
     let state = a
