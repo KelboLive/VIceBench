@@ -232,7 +232,14 @@ pub enum PresentMonRecovery {
     /// fell back to window-caption polling for the rest of the run instead of
     /// silently losing all subsequent frame-time data.
     FellBackToCaption,
+    /// It runs but reports no frames, while the game's window title shows there
+    /// are some: frame timing comes from the title until the game is restarted.
+    Silent,
 }
+
+/// How long PresentMon may say nothing before the window's title is asked
+/// whether the game is drawing at all.
+const PRESENTMON_QUIET: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// Rolling-median hitch detector: a frame counts as a hitch when it
 /// exceeds the larger of an absolute floor (so a fast, perfectly smooth
@@ -377,6 +384,10 @@ pub struct Monitor {
     /// forever. Cleared when the target process detaches, so the next attach
     /// gets its own restart.
     presentmon_restart_used: bool,
+    /// When PresentMon last reported a frame, or started.
+    presentmon_heard_at: std::time::Instant,
+    /// The window's title changed its numbers this often since then.
+    frames_missed: u32,
     /// `true` once this attach has fallen back to window-caption timing
     /// after a mid-run PresentMon death (restart failed, or already used).
     /// Stops [`Self::ensure_frame_source`] from trying to restart PresentMon
@@ -434,6 +445,8 @@ impl Monitor {
             caption_marker: caption_marker.into(),
             presentmon_recovery: None,
             presentmon_restart_used: false,
+            presentmon_heard_at: std::time::Instant::now(),
+            frames_missed: 0,
             presentmon_disabled_for_run: false,
             caption_tracker: CaptionTracker::default(),
             caption_window_recovered: false,
@@ -611,6 +624,7 @@ impl Monitor {
             match PresentMonSession::start(exe, &self.presentmon_command_template, pid) {
                 Ok(session) => {
                     self.frame_source = Some(FrameSource::PresentMon(session));
+                    self.heard_from_presentmon();
                     return;
                 }
                 Err(e) => {
@@ -693,9 +707,11 @@ impl Monitor {
 
         let mut rows = Vec::new();
         let mut presentmon_died = false;
+        let mut presentmon_spoke = false;
         match &mut self.frame_source {
             Some(FrameSource::PresentMon(session)) => {
                 let samples = session.poll();
+                presentmon_spoke = !samples.is_empty();
                 // A single poll can flush several buffered PresentMon rows
                 // at once; stamping all of them with this poll's `t_ms`
                 // would collapse their real timing onto one instant.
@@ -753,10 +769,62 @@ impl Monitor {
             }
             None => {}
         }
-        if presentmon_died && let Some(pid) = self.process.pid() {
-            self.handle_presentmon_death(pid);
+        if let Some(pid) = self.process.pid() {
+            if presentmon_died {
+                self.handle_presentmon_death(pid);
+            } else if presentmon_spoke {
+                self.heard_from_presentmon();
+            } else {
+                self.check_silent_presentmon(pid);
+            }
         }
         rows
+    }
+
+    fn heard_from_presentmon(&mut self) {
+        self.presentmon_heard_at = std::time::Instant::now();
+        self.frames_missed = 0;
+        self.caption_tracker.reset();
+    }
+
+    /// PresentMon can run and report nothing: no permission to watch the game,
+    /// or a version whose output this can't read. A paused or loading game looks
+    /// the same, so the window's title decides: it only changes with new frames.
+    fn check_silent_presentmon(&mut self, pid: u32) {
+        if !matches!(self.frame_source, Some(FrameSource::PresentMon(_)))
+            || self.presentmon_heard_at.elapsed() < PRESENTMON_QUIET
+        {
+            return;
+        }
+        let Some(hwnd) = window_util::find_window_for_pid(pid) else {
+            return;
+        };
+        if window_util::window_title(hwnd)
+            .and_then(|title| self.caption_tracker.sample(&title, &self.caption_marker))
+            .is_some()
+        {
+            self.frames_missed += 1;
+        }
+        // The first is whatever the title happened to say already.
+        if self.frames_missed < 3 {
+            return;
+        }
+        let why = match &self.frame_source {
+            Some(FrameSource::PresentMon(session)) => session.last_words(),
+            _ => None,
+        };
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "metrics",
+            format!(
+                "PresentMon runs but reports no frames — using window-caption frame timing instead. It said: {}",
+                why.as_deref().unwrap_or("nothing")
+            ),
+        );
+        self.presentmon_disabled_for_run = true;
+        self.frame_source = Some(FrameSource::Caption { hwnd });
+        self.caption_tracker.reset();
+        self.presentmon_recovery = Some(PresentMonRecovery::Silent);
     }
 
     /// Called once `poll` notices the live PresentMon session's child process
@@ -774,6 +842,15 @@ impl Monitor {
     /// reviewing a run's data should never be left wondering why its
     /// frame-time trace changes character partway through with no note of why.
     fn handle_presentmon_death(&mut self, pid: u32) {
+        if let Some(FrameSource::PresentMon(session)) = &self.frame_source
+            && let Some(why) = session.last_words()
+        {
+            crate::error_log::record(
+                crate::error_log::LogLevel::Warn,
+                "metrics",
+                format!("PresentMon exited. It said: {why}"),
+            );
+        }
         let restart_result = if self.presentmon_restart_used {
             None
         } else {
@@ -786,6 +863,7 @@ impl Monitor {
         match restart_result {
             Some(Ok(session)) => {
                 self.frame_source = Some(FrameSource::PresentMon(session));
+                self.heard_from_presentmon();
                 self.presentmon_recovery = Some(PresentMonRecovery::Restarted);
                 crate::error_log::record(
                     crate::error_log::LogLevel::Warn,
@@ -845,8 +923,13 @@ fn stamp_batch_times(frame_times_ms: &[f64], latest_t_ms: u64) -> Vec<u64> {
 pub fn default_presentmon_template() -> String {
     // PresentMon 2.x's console build. If you're on PresentMon 1.x, change
     // this to the older single-dash flags (see App Settings' help text).
-    r#""{exe}" --process_id {pid} --output_file "{out}" --terminate_on_proc_exit --stop_existing_session"#.to_string()
+    r#""{exe}" --process_id {pid} --output_stdout --terminate_on_proc_exit --stop_existing_session"#
+        .to_string()
 }
+
+/// The template before [`default_presentmon_template`]'s, which saved settings
+/// still carry. Nothing it captures can be read while the game runs.
+pub(crate) const OLD_PRESENTMON_TEMPLATE: &str = r#""{exe}" --process_id {pid} --output_file "{out}" --terminate_on_proc_exit --stop_existing_session"#;
 
 #[cfg(test)]
 mod tests {

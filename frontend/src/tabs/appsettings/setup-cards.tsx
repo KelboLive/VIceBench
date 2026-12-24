@@ -272,7 +272,7 @@ export function PathsCard(props: {
         />
         <TextRow
           label="PresentMon template"
-          about="How PresentMon is launched; {exe}, {pid} and {out} are filled in automatically."
+          about="How PresentMon is launched; {exe} and {pid} are filled in automatically. It has to write its CSV to stdout."
           value={draft.presentmon_template}
           onInput={v => patch({ presentmon_template: v })}
         />

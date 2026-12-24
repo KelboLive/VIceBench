@@ -128,6 +128,7 @@ export interface AppConfig {
   mid_recording_idle_trim_s: number;
   hud: HudConfig;
   onboarding_dismissed: boolean;
+  clashing_hotkeys_moved: boolean;
 }
 
 export interface AppState {

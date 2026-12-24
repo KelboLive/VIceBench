@@ -661,7 +661,7 @@ impl Engine {
             .map(key_name);
         let message = match (raw, &resolved) {
             (Some(name), None) => Some(format!(
-                "\"{name}\" can't open the in-game menu — pick another key, such as F11."
+                "\"{name}\" can't open the in-game menu — pick another key, such as BackSlash."
             )),
             _ => None,
         };

@@ -60,7 +60,7 @@ between runs is the game build or settings.
 
 1. Launch your layer and get to wherever the scene should start.
 2. On the **Scenes** tab, click **Start recording** (or use the recording
-   hotkey — `Insert` by default, editable in App settings), then drive or walk
+   hotkey — `/` by default, editable in App settings), then drive or walk
    the route you want benchmarked.
 3. Click **Stop**, give it a name, and save. **Preview** replays the take
    once into the game before you commit to saving it.
@@ -153,7 +153,7 @@ carries its in-game ID), so a scene can start with exactly the item you name —
 or **Give now**/**Spawn now** drops it in-game to confirm it's right before you
 build the rest of the scene — no capture-and-hope.
 
-ViceBenchNatives also adds the **in-game menu**: **F11** opens VIceBench's own
+ViceBenchNatives also adds the **in-game menu**: **\\** opens VIceBench's own
 menu over the game — record a scene, travel to any of 1,899 mapped Leonida
 places (teleport to the ground there, or be driven), and set up vehicle,
 weapon, weather, wanted level and god mode — without ever alt-tabbing out.

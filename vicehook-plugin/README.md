@@ -117,7 +117,7 @@ that, or the separate `kerosene-addon/` reads it from Kerosene's spawner.
 
 ## The in-game menu
 
-F11 (changeable in App settings) opens VIceBench's own menu over the game:
+`\` (changeable in App settings) opens VIceBench's own menu over the game:
 
 - **Record**: walkthroughs, drives, camera routes and orbits, each with
   preview, save as a scene and discard. A camera route's timeline stays on

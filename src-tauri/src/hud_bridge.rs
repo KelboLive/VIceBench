@@ -242,6 +242,10 @@ fn key_cap(name: &str) -> String {
         "PageUp" => "PgUp".to_string(),
         "PageDown" => "PgDn".to_string(),
         "Delete" => "Del".to_string(),
+        "BackSlash" => "\\".to_string(),
+        "Slash" => "/".to_string(),
+        "Dot" => ".".to_string(),
+        "Comma" => ",".to_string(),
         _ => name
             .strip_prefix("Key")
             .or_else(|| name.strip_prefix("Num"))
@@ -827,7 +831,7 @@ mod tests {
             "{state}"
         );
         assert!(state.starts_with("hidden=0\n"), "{state}");
-        assert!(state.contains("menu_key=122\nmenu_label=F11\n"), "{state}");
+        assert!(state.contains("menu_key=220\nmenu_label=\\\n"), "{state}");
     }
 
     #[test]

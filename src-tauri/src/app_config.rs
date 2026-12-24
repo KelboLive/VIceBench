@@ -123,7 +123,7 @@ pub struct AppConfig {
     /// Global key that starts/stops a recording without vicebench
     /// needing focus — `None` to disable. Must be a key name this
     /// crate's macro format understands (the same names shown when a
-    /// scene's recorded events are inspected), e.g. "Insert".
+    /// scene's recorded events are inspected), e.g. "Slash".
     pub recording_hotkey: Option<String>,
     /// Global key that shows/hides the HUD overlay without vicebench
     /// needing focus — `None` to disable. Same key-name rules as
@@ -135,8 +135,7 @@ pub struct AppConfig {
     /// Key that opens and closes the in-game menu the ViceBenchNatives plugin
     /// draws (`vicehook-plugin/hud.h`), `None` for no menu. Pressed during a
     /// recording it stops the recording, so none of the menu's own keys can
-    /// end up in it. F11 by default: the game's own layers and trainers
-    /// between them use the rest of the F row.
+    /// end up in it.
     pub game_menu_hotkey: Option<String>,
     /// Global key that adds a camera waypoint to the freecam flythrough
     /// currently being authored (see [`crate::input_macro::CamWaypoint`]),
@@ -218,6 +217,10 @@ pub struct AppConfig {
     /// benchmark), or once all four are satisfied on their own. Never
     /// re-shown after that, even if e.g. history is later cleared.
     pub onboarding_dismissed: bool,
+    /// Whether [`Self::move_clashing_hotkeys`] has been through these settings.
+    /// Its own default is `false`: settings from before it existed say nothing.
+    #[serde(default)]
+    pub clashing_hotkeys_moved: bool,
 }
 
 impl Default for AppConfig {
@@ -245,20 +248,19 @@ impl Default for AppConfig {
             // trainer-overlay default (same reasoning the two hotkeys below
             // already gave for staying off by default), so the shipped
             // default was fighting the exact thing it was meant to avoid.
-            // Insert is rarely bound by trainers or mod menus.
-            recording_hotkey: Some("Insert".to_string()),
+            // Not Insert either, which it was next: that's ViceHook's own key
+            // for reloading every plugin.
+            recording_hotkey: Some("Slash".to_string()),
             hud_hotkey: None,
-            game_menu_hotkey: Some("F11".to_string()),
-            // Home/End: the same low-conflict cluster "Insert" (the
-            // recording hotkey, just above) sits in — rarely bound by
-            // trainers or mod menus, and physically grouped together so the
-            // whole freecam-authoring trio (start/stop recording, add a
-            // stop, undo a stop) lives in one easy-to-remember spot.
-            cam_waypoint_hotkey: Some("Home".to_string()),
+            // Kerosene and the layers use the whole F row between them: F11, the
+            // default before, is Kerosene's Noclip.
+            game_menu_hotkey: Some("BackSlash".to_string()),
+            // Next to the recording key. Home, the default before, opens
+            // Kerosene's Spooner under the larp layers.
+            cam_waypoint_hotkey: Some("Dot".to_string()),
             undo_cam_waypoint_hotkey: Some("End".to_string()),
             // PageUp/PageDown/Delete: the rest of the same physical block
-            // Insert/Home/End already live in, keeping the whole freecam
-            // hotkey set in one easy-to-remember cluster.
+            // End already lives in.
             cam_waypoint_leg_increase_hotkey: Some("PageUp".to_string()),
             cam_waypoint_leg_decrease_hotkey: Some("PageDown".to_string()),
             freecam_overlay_detail_hotkey: Some("Delete".to_string()),
@@ -271,6 +273,7 @@ impl Default for AppConfig {
             mid_recording_idle_trim_s: 0.0,
             hud: HudConfig::default(),
             onboarding_dismissed: false,
+            clashing_hotkeys_moved: true,
         }
     }
 }
@@ -547,6 +550,30 @@ impl AppConfig {
         Ok(())
     }
 
+    /// Three default keys turned out to be other mods' own, so one press did two
+    /// things: opening the menu switched Kerosene's noclip on. Settings saved
+    /// with those defaults move to the new ones, once. After that any key goes,
+    /// those included.
+    fn move_clashing_hotkeys(&mut self) {
+        if std::mem::replace(&mut self.clashing_hotkeys_moved, true) {
+            return;
+        }
+        let new = Self::default();
+        for (key, old, new) in [
+            (&mut self.game_menu_hotkey, "F11", new.game_menu_hotkey),
+            (&mut self.recording_hotkey, "Insert", new.recording_hotkey),
+            (
+                &mut self.cam_waypoint_hotkey,
+                "Home",
+                new.cam_waypoint_hotkey,
+            ),
+        ] {
+            if key.as_deref() == Some(old) {
+                *key = new;
+            }
+        }
+    }
+
     /// Clamps every duration to a finite, in-range value. `save_app_config`
     /// assigns the whole frontend-supplied config and `load` reads a
     /// hand-editable JSON file, so a stray negative/NaN/huge value would
@@ -554,6 +581,10 @@ impl AppConfig {
     /// those — and poison the global state lock, killing the telemetry thread
     /// and bricking the app until restart.
     pub fn sanitize(&mut self) {
+        self.move_clashing_hotkeys();
+        if self.presentmon_template == metrics::OLD_PRESENTMON_TEMPLATE {
+            self.presentmon_template = metrics::default_presentmon_template();
+        }
         self.benchmark_duration_s = clamp_secs(self.benchmark_duration_s, 1.0, 86400.0, 120.0);
         self.pre_roll_s = clamp_secs(self.pre_roll_s, 0.0, 300.0, 3.0);
         // `0.0` means "no settle wait — start right away" and stays 0; NaN/inf
@@ -703,6 +734,39 @@ mod tests {
         assert!(config.pre_roll_s >= 0.0);
         assert!(config.benchmark_duration_s.is_finite());
         assert!(config.pre_roll_s.is_finite());
+    }
+
+    /// Saved settings carry the template that could never be read live. One the
+    /// person wrote themselves is left alone.
+    #[test]
+    fn sanitize_replaces_the_old_presentmon_template() {
+        let mut config = AppConfig {
+            presentmon_template: metrics::OLD_PRESENTMON_TEMPLATE.to_string(),
+            ..Default::default()
+        };
+        config.sanitize();
+        assert!(config.presentmon_template.contains("--output_stdout"));
+        config.presentmon_template = "mine {out}".to_string();
+        config.sanitize();
+        assert_eq!(config.presentmon_template, "mine {out}");
+    }
+
+    #[test]
+    fn keys_that_clash_with_other_mods_move_once() {
+        let mut config: AppConfig = serde_json::from_str(
+            r#"{"game_menu_hotkey":"F11","recording_hotkey":"F8","cam_waypoint_hotkey":"Home"}"#,
+        )
+        .unwrap();
+        config.sanitize();
+        assert_eq!(config.game_menu_hotkey.as_deref(), Some("BackSlash"));
+        assert_eq!(config.recording_hotkey.as_deref(), Some("F8"));
+        assert_eq!(config.cam_waypoint_hotkey.as_deref(), Some("Dot"));
+        // Chosen again on purpose: left alone.
+        config.game_menu_hotkey = Some("F11".to_string());
+        let mut again: AppConfig =
+            serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        again.sanitize();
+        assert_eq!(again.game_menu_hotkey.as_deref(), Some("F11"));
     }
 
     #[test]

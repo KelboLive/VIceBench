@@ -216,7 +216,7 @@ jobs:
           copy /b vicehook-plugin\ViceBenchNatives.asi src-tauri\bundled-plugins\ || exit /b 1
           copy /b kerosene-addon\ViceBenchControl.asi src-tauri\bundled-plugins\ || exit /b 1
           rem Without a plugin the app would still build: say so loudly instead.
-          echo VICEBENCH_REQUIRE_PLUGINS=1>>"%GITHUB_ENV%"
+          (echo VICEBENCH_REQUIRE_PLUGINS=1)>>"%GITHUB_ENV%"
 
       - name: Check Rust formatting
         working-directory: src-tauri
@@ -307,6 +307,29 @@ jobs:
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           if (-not $setup) { Write-Host '::error::no NSIS setup exe found under src-tauri/target/release/bundle/nsis/'; exit 1 }
           node tools/smoke-app.mjs src-tauri/target/release/vicebench.exe $setup.FullName
+
+      - name: TEMP PresentMon output check
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          $pm = "$env:RUNNER_TEMP\pm.exe"
+          Invoke-WebRequest https://github.com/GameTechDev/PresentMon/releases/download/v2.6.0/PresentMon-2.6.0-x64.exe -OutFile $pm
+          $page = "$env:RUNNER_TEMP\draw.html"
+          Set-Content $page '<canvas id=c width=800 height=600></canvas><script>const g=c.getContext("webgl");let i=0;(function f(){g.clearColor(i++%60/60,0,0,1);g.clear(16384);requestAnimationFrame(f)})()</script>'
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          $app = Start-Process $edge -ArgumentList "--no-first-run --user-data-dir=$env:RUNNER_TEMP\edge --ignore-gpu-blocklist --use-angle=d3d11-warp --app=file:///$($page -replace '\\','/')" -PassThru
+          Start-Sleep 6
+          Start-Sleep 4
+          function Peek($path) {
+            try { $f = [IO.File]::Open($path,'Open','Read','ReadWrite,Delete'); $r = New-Object IO.StreamReader($f); $t = $r.ReadToEnd(); $r.Close(); $n = ($t -split "`n").Count; "readable, $($t.Length) bytes, $n lines"; ($t -split "`n") | Select-Object -First 3 } catch { "NOT READABLE: $($_.Exception.InnerException.Message)" }
+          }
+          $a = "$env:RUNNER_TEMP\a.csv"; $b = "$env:RUNNER_TEMP\b.csv"
+          $p = Start-Process $pm -ArgumentList "--output_file `"$a`" --stop_existing_session --timed 20" -PassThru -RedirectStandardError "$env:RUNNER_TEMP\a.err"
+          Start-Sleep 10; Write-Host '== --output_file, while running (exists:' (Test-Path $a) ')'; Peek $a; Get-Content "$env:RUNNER_TEMP\a.err"
+          Stop-Process $p -Force; Start-Sleep 1
+          $p = Start-Process $pm -ArgumentList "--output_stdout --stop_existing_session --timed 20" -PassThru -RedirectStandardOutput $b -RedirectStandardError "$env:RUNNER_TEMP\b.err"
+          Start-Sleep 10; Write-Host '== --output_stdout, while running'; Peek $b; Get-Content "$env:RUNNER_TEMP\b.err"
+          Stop-Process $p -Force; Stop-Process $app -Force
 
       # The shipped-binary half of the rehearsal harness: launches a stub
       # process under the configured target name with a fake VODKA world, then

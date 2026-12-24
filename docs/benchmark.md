@@ -161,12 +161,12 @@ how hard the camera and traffic AI work) is the same every time.
 
 A few things exist specifically to cut down on recording mistakes:
 
-- **A global hotkey** (App settings — "Recording hotkey", default `Insert`)
+- **A global hotkey** (App settings — "Recording hotkey", default `/`)
   starts or stops recording from anywhere, without
   switching focus back to VIceBench. You never have to alt-tab out of
   a drive, or out of a fight in a Mayhem recording, just to hit Stop.
   The hotkey press itself is swallowed and never ends up in the scene.
-- **The in-game menu** (ViceBenchNatives, `F11` by default) records from
+- **The in-game menu** (ViceBenchNatives, `\` by default) records from
   inside the game too: its **Record** tab starts a walkthrough, drive,
   camera route or orbit, previews it, and saves it as a scene — no alt-tab
   at any point. See "The in-game menu" below.
@@ -284,8 +284,10 @@ PresentMon exe and command template themselves live under Paths →
   Intel's PresentMon executable and it captures true per-frame times
   straight from the system. The command template is editable because
   PresentMon's CLI flags differ between its 1.x and 2.x releases — check
-  the version you've installed against its own `--help` if the default
-  template doesn't produce a CSV. **App settings → Companion plugins** can
+  the version you've installed against its own `--help` if no frames arrive.
+  It has to write its CSV to standard output (`--output_stdout`): the file 2.x
+  writes itself can't be read until the game closes. If PresentMon runs but
+  reports nothing, VIceBench goes back to the window caption and says so. **App settings → Companion plugins** can
   install it for you: a PresentMon row downloads the pinned v2.6.0 console
   build, verifies it against a pinned checksum before writing anything, and
   fills in the exe path automatically — no more hand-installing it yourself.
@@ -719,7 +721,7 @@ working in-game versus an educated guess worth testing once yourself.
 
 ## The in-game menu (optional): record, travel and set up without leaving the game
 
-With ViceBenchNatives in place, **F11** (changeable in App settings) opens
+With ViceBenchNatives in place, **\\** (changeable in App settings) opens
 VIceBench's own menu over the game, drawn by the plugin itself — so building
 a scene never needs an alt-tab. Three tabs:
 
@@ -933,7 +935,7 @@ instead, because that repeats more exactly.
 route waypoints. **Start Freecam Scene** on the Scenes tab takes over the
 camera with a scripted one (the game-side calls are verified against the
 pinned Kerosene SDK): fly or walk to a spot, then **Add camera waypoint**
-(default hotkey `Home`) to mark it. No timed input is recorded — just an ordered list of
+(default hotkey `.`) to mark it. No timed input is recorded — just an ordered list of
 places, in the order you add them. Added a stop in the wrong spot? The
 **undo-waypoint hotkey** (default `End`) removes the most recently added one
 without alt-tabbing out of the game; to edit the stop list in more detail,
@@ -959,7 +961,7 @@ open the pending scene's card, where every stop lists with:
 
 Both hotkeys are off only if cleared in
 App settings — they ship on by default, in the same rarely-trainer-bound
-cluster the recording hotkey's `Insert` default sits in. On playback the
+cluster the recording hotkey's `/` default sits in. On playback the
 camera glides smoothly between the remaining stops in order while the game
 world keeps simulating; only your character is frozen/hidden, AI and traffic
 are untouched. A saved freecam scene gets a **Fly** button that plays the

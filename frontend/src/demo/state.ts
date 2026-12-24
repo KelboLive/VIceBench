@@ -508,7 +508,7 @@ export function buildState(): AppState {
     attached: true,
     frame_source: 'PresentMon',
     frame_time_column_missing: false,
-    hotkey_label: 'Insert',
+    hotkey_label: 'Slash',
     // Derived from CONFIG.hud_hotkey (null by default, mirroring the Rust
     // default) — see hudHotkeyLabel().
     hud_hotkey_label: hudHotkeyLabel(),
