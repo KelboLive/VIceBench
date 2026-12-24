@@ -47,6 +47,12 @@ pub struct Found {
 fn layer_at(dir: &Path) -> Option<Found> {
     LayerId::all()
         .into_iter()
+        .filter(|layer| {
+            // One from layers.json can say nothing about its files, and would
+            // be found in every folder there is.
+            let marker = &layer.descriptor().marker;
+            !marker.required.is_empty() || !marker.any_of.is_empty()
+        })
         .find(|layer| layer.has_root_marker(dir))
         .map(|layer| Found {
             layer,
