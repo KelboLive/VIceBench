@@ -5,6 +5,7 @@
  * toast stack. Tab navigation is frontend-owned — only one tab renders at a
  * time, so the mockup's `.view` show/hide is not needed.
  */
+import { useLayoutEffect, useRef } from 'react';
 import { StoreProvider, useLive, useStore, type TabId } from './state';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OnboardingBanner } from './components/OnboardingBanner';
@@ -199,8 +200,13 @@ function Topbar() {
 }
 
 function Shell() {
+  // Every tab opens at its top. A jump to one of its cards scrolls after this.
+  const mainRef = useRef<HTMLElement>(null);
   const { tab, ready, detected, layerName, state, focusAppSettings, bootstrapError, retryBootstrap } =
     useStore();
+  useLayoutEffect(() => {
+    if (mainRef.current !== null) mainRef.current.scrollTop = 0;
+  }, [tab]);
   // The layer SetupHint points at: the one in effect when there is one, so the
   // jump lands on that layer's folder row; card-only (no row) when none is
   // detected yet, where all three layer rows sit side by side to pick from.
@@ -235,7 +241,7 @@ function Shell() {
         {/* Only one tab renders at a time, so <main> doubles as the active
             tabpanel (mockup: each `.view` is a `role="tabpanel"` labelled by
             its tab button). */}
-        <main role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        <main ref={mainRef} role="tabpanel" aria-labelledby={`tab-${tab}`}>
           {/* Bootstrap failure: every tab returns null while `!ready`, so this
               is the only thing that can render here — surface the error + Retry
               instead of a silent blank. Quiet (no animation), role=alert. */}

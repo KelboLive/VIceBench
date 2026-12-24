@@ -628,6 +628,12 @@ pub fn save_app_config(
         a.history = Arc::new(history);
         a.scenes = scenes;
         match loaded {
+            // Still the same file: edits to it that aren't saved yet stay.
+            Some(Ok(_))
+                if a.settings_seen.as_ref().map(|(path, _)| path) == a.settings_path.as_ref() =>
+            {
+                a.follow_settings_file(true);
+            }
             Some(Ok(values)) => {
                 a.settings_values = values;
                 a.settings_pending = a.settings_values.clone();
