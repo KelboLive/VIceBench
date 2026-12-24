@@ -242,7 +242,12 @@ mod tests {
         };
         let end = drive(&road(), &options, &Control::for_test(), &mut car);
         assert_eq!(end, End::Completed);
-        assert_eq!(car.sent[4..], [0.0, 150.0], "{:?}", car.sent);
+        // Back to the start. How far it gets after that is up to the machine.
+        assert!(
+            car.sent.starts_with(&[150.0, 300.0, 450.0, 600.0, 0.0]),
+            "{:?}",
+            car.sent
+        );
     }
 
     #[test]

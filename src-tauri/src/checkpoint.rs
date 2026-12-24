@@ -402,10 +402,12 @@ mod tests {
         };
 
         let (vehicle, unavailable) = resolve_checkpoint_vehicle(&state, Some(addon_dir.clone()));
-        assert_eq!(
-            vehicle,
-            Some((addon_dir, 0x96F79E5E3405B7E9, 1.0, 2.0, 3.0, 0.5))
-        );
+        let (dir, key, x, y, z, heading) = vehicle.expect("a vehicle to spawn");
+        assert_eq!((dir, key), (addon_dir, 0x96F79E5E3405B7E9));
+        // In front of the player, facing the way they face.
+        assert!((x - (1.0 - VEHICLE_AHEAD * 0.5_f32.sin())).abs() < 0.001);
+        assert!((y - (2.0 + VEHICLE_AHEAD * 0.5_f32.cos())).abs() < 0.001);
+        assert_eq!((z, heading), (3.0, 0.5));
         assert!(
             unavailable.is_none(),
             "a captured key never needs a name lookup, so nothing can fail"

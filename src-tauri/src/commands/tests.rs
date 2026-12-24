@@ -687,13 +687,13 @@ fn capture_wanted_level_reads_stars_onto_the_pending_scene() {
 /// the scene list, and only then queues — so a fresh install can run the suite
 /// without the user recording the three scenes by hand. The first pack scene
 /// carries a starting checkpoint, so the suite arms the gate and stays active
-/// instead of giving up on a blind start (the monitor is never attached in a
-/// test binary). An empty/absent pack degrades to the refusal warn instead.
+/// instead of giving up on a blind start. An empty/absent pack degrades to the refusal warn instead.
 #[test]
 fn queue_reference_suite_installs_a_missing_pack_before_queueing() {
     let scenes_dir = tempfile::tempdir().unwrap();
     let pack_dir = tempfile::tempdir().unwrap();
     let app = hermetic_app();
+    app.lock().unwrap().monitor.set_attached_for_test(true);
     {
         let mut guard = app.lock().unwrap();
         guard.config.scenes_dir = scenes_dir.path().to_path_buf();
@@ -1847,6 +1847,7 @@ fn run_ab_session_refuses_while_a_suite_is_active() {
 #[test]
 fn run_ab_session_queues_the_repetitions_as_an_ab_suite() {
     let app = hermetic_app();
+    app.lock().unwrap().monitor.set_attached_for_test(true);
     let (id, _dir) = seed_ab_session(&app, 3);
     let state = run_ab_session_inner(&app).unwrap();
     {
@@ -3189,7 +3190,7 @@ fn drive_scene_reports_when_no_plugin_folder_is_configured() {
         .expect("a drive with no plugin folder must report an error");
     assert_eq!(msg.kind, crate::app::MessageKind::Error);
     assert!(
-        msg.text.contains("plugin folder"),
+        msg.text.contains("companion plugin"),
         "unexpected message: {}",
         msg.text
     );
@@ -3414,6 +3415,7 @@ fn queue_matrix_suite_refuses_an_empty_matrix() {
 #[test]
 fn queue_matrix_suite_queues_the_scene_across_conditions() {
     let app = hermetic_app();
+    app.lock().unwrap().monitor.set_attached_for_test(true);
     add_scene_with_state(&app, "Matrix Scene");
     set_plugin_dir(&app);
     let weathers = vec!["am_clear".to_string(), "am_rain".to_string()];
@@ -3597,6 +3599,7 @@ fn queue_custom_suite_refuses_a_zero_repetition_count() {
 #[test]
 fn queue_custom_suite_queues_scenes_in_order_with_repetitions() {
     let app = hermetic_app();
+    app.lock().unwrap().monitor.set_attached_for_test(true);
     add_scene_with_checkpoint(&app, "Scene A");
     add_scene_with_checkpoint(&app, "Scene B");
     queue_custom_suite_inner(
@@ -3821,6 +3824,7 @@ fn queue_settings_sweep_refuses_a_value_outside_the_choices() {
 #[test]
 fn queue_settings_sweep_queues_the_scene_across_values() {
     let app = hermetic_app();
+    app.lock().unwrap().monitor.set_attached_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     let ini_path = dir.path().join("settings.ini");
     set_sweep_runner(&app, &ini_path);
@@ -4131,6 +4135,7 @@ fn queue_weather_settings_matrix_refuses_an_empty_matrix() {
 #[test]
 fn queue_weather_settings_matrix_queues_the_scene_across_both_axes() {
     let app = hermetic_app();
+    app.lock().unwrap().monitor.set_attached_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     let ini_path = dir.path().join("settings.ini");
     setup_weather_settings_matrix_scene(&app, "Wx Scene", &ini_path);

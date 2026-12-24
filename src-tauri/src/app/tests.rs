@@ -402,7 +402,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     let root = dir.path().join("lmb");
     let title = root.join("data").join("abcd1234");
     std::fs::create_dir_all(title.join("saves")).unwrap();
-    std::fs::write(title.join("settings.ini"), "hdr=off\r\n").unwrap();
+    std::fs::write(title.join("settings.ini"), "frame_rate=30\r\n").unwrap();
     std::fs::write(title.join("saves").join("slot1.bin"), "save").unwrap();
 
     let mut app = epoch_app();
@@ -413,7 +413,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     // test keeps exercising the data-root copy itself (the window has its
     // own tests — see `a_zero_cold_launch_settle_starts_right_away`).
     app.config.cold_launch_settle_s = 0.0;
-    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("frame_rate", "60")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
 
@@ -439,7 +439,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     // The copy carries the creator's picture and the runner's saves...
     assert_eq!(
         std::fs::read_to_string(dest.join("data").join("abcd1234").join("settings.ini")).unwrap(),
-        "hdr=on\r\n"
+        "frame_rate=60\r\n"
     );
     assert_eq!(
         std::fs::read_to_string(
@@ -454,7 +454,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     // ...while the install is untouched.
     assert_eq!(
         std::fs::read_to_string(title.join("settings.ini")).unwrap(),
-        "hdr=off\r\n"
+        "frame_rate=30\r\n"
     );
 
     // The launch carries -DataRoot pointing at the copy.
@@ -527,7 +527,7 @@ fn relaunch_releases_the_lock_during_the_data_root_copy() {
     let mut app = epoch_app();
     app.config.runner = Some(LayerId::LARP_MORE_BETTER);
     app.config.set_root(LayerId::LARP_MORE_BETTER, root.clone());
-    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("frame_rate", "60")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
     // Arms WaitGameClose — cheap, no I/O (the game isn't attached, so the
@@ -2084,6 +2084,7 @@ fn a_sweep_completion_notifies_the_settings_sweep_line() {
 #[test]
 fn queue_settings_sweep_builds_the_queue_and_applies_the_first_value() {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     let dir = tempfile::tempdir().unwrap();
     let ini_path = dir.path().join("settings.ini");
     app.config.runner = Some(crate::runner::LayerId::VODKA);
@@ -3080,4 +3081,21 @@ fn write_wire_vectors_fixture() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../frontend/src/test-vectors/appstate-vectors.json");
     std::fs::write(path, wire_vectors_json()).unwrap();
+}
+
+/// With no scene picked, Start measures whatever the person does. Two of those
+/// are never the same scene to a comparison.
+#[test]
+fn start_without_a_scene_is_a_free_drive() {
+    let run = || {
+        let mut app = epoch_app();
+        app.monitor.set_attached_for_test(true);
+        assert!(app.begin_start(None).is_none(), "nothing to set up");
+        app.active_run.take().expect("a run")
+    };
+    let (first, second) = (run(), run());
+    assert_eq!(first.scene_name, "Free Drive");
+    assert!(!first.ends_with_scene);
+    assert_ne!(first.scene_macro_hash, second.scene_macro_hash);
+    assert_ne!(first.scene_fingerprint, second.scene_fingerprint);
 }

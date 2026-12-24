@@ -1408,12 +1408,14 @@ fn concurrent_lifecycle_mutations_never_panic_poison_or_lose_epoch_bumps() {
         }
     });
 
-    // T2: suite cancel + settle auto-start — no epoch bumps.
+    // T2: suite cancel + settle auto-start — the cancel bumps the epoch.
     let t2_app = Arc::clone(&app);
+    let t2_cancels = Arc::clone(&cancels);
     let t2 = thread::spawn(move || {
         for _ in 0..ITERATIONS {
             let mut guard = t2_app.lock().unwrap();
             guard.cancel_suite();
+            t2_cancels.fetch_add(1, Ordering::SeqCst);
             guard.settle_complete_start();
         }
     });

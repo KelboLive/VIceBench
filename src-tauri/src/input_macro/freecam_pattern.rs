@@ -131,7 +131,8 @@ mod tests {
                 p.y
             );
             assert!((p.z - (cz + height)).abs() < 0.001);
-            assert_eq!(p.pitch, 0.0, "orbit stays level");
+            let down = -(height / radius).atan().to_degrees();
+            assert!((p.pitch - down).abs() < 0.001, "it looks at the centre");
         }
     }
 
