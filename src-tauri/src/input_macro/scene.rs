@@ -134,6 +134,11 @@ pub struct SceneState {
         deserialize_with = "deserialize_vehicle_model_key"
     )]
     pub vehicle_model_key: Option<u64>,
+    /// The recording began at the wheel of [`Self::vehicle_model_key`], so a
+    /// run has to begin there too: the recorded keys would otherwise walk the
+    /// player around. Set from what the plugin reports, never by hand.
+    #[serde(skip_serializing_if = "is_false")]
+    pub seated: bool,
     /// The vehicle's display name, when the scene author picked one by name.
     /// This is the authoring alternative to a captured [`Self::vehicle_model_key`]:
     /// a name-only scene leaves the key `None` and the backend resolves it
@@ -165,6 +170,14 @@ pub struct SceneState {
     /// mode is currently on -- so it's a plain checkbox you set by hand,
     /// not something "Capture" can discover on its own.
     pub invincible: bool,
+}
+
+impl SceneState {
+    /// Picked from the location catalog and never stood on: a point on the
+    /// map, with no height to go to.
+    pub fn height_unknown(&self) -> bool {
+        self.z == 0.0 && self.location_catalog_id.is_some()
+    }
 }
 
 /// The scene creator's graphical settings, captured into the scene at save
@@ -396,6 +409,15 @@ pub struct Macro {
     /// [`Self::scene_state`] above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cam_ease_override: Option<f32>,
+    /// The model being driven when the recording began, for
+    /// [`Self::stamp_starting_position`].
+    #[serde(skip)]
+    pub start_vehicle: Option<u64>,
+    /// Came from someone else's file. Only then does a run borrow
+    /// [`Self::creator_settings`]: a scene of your own runs under whatever
+    /// settings you have now, or comparing settings would be impossible.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub imported: bool,
     /// Memoizes [`Self::content_hash`] — `commands.rs`'s `snapshot()` calls
     /// it for every scene on every single command dispatch (A/B fairness and
     /// the Compare view read it), so recomputing the blake3 hash of the
@@ -444,10 +466,17 @@ fn hash_opt_str(hasher: &mut blake3::Hasher, s: Option<&str>) {
 }
 
 impl Macro {
+    /// Whether anything has to be put in place in the game before this scene
+    /// means anything: a captured start, or one described in words.
+    pub fn needs_setup(&self) -> bool {
+        self.scene_state.is_some() || !self.starting_checkpoint.trim().is_empty()
+    }
+
     /// Stamps the recording's starting position from the position sampler's
     /// first waypoint, so a fresh recording carries where the player actually began
-    /// without a manual "Capture position" step. Fills only the position
-    /// (x/y/z/heading) — weather, vehicle and weapon stay at their defaults —
+    /// without a manual "Capture position" step. Fills the position
+    /// (x/y/z/heading) and the vehicle being driven, if any — weather and
+    /// weapon stay at their defaults —
     /// and only when the macro has no start state yet and the sampler produced
     /// at least one sample. A no-op otherwise: with no plugin dir there are no
     /// waypoints, so the recording simply stays position-less, exactly as before.
@@ -466,6 +495,8 @@ impl Macro {
             y: first.y,
             z: first.z,
             heading: first.heading,
+            vehicle_model_key: self.start_vehicle,
+            seated: self.start_vehicle.is_some(),
             ..SceneState::default()
         });
     }
@@ -590,6 +621,10 @@ impl Macro {
                         }
                         hash_opt_str(&mut hasher, s.weapon_name.as_deref());
                         hasher.update(&[s.invincible as u8]);
+                        // Only when set, so older scenes keep their identity.
+                        if s.seated {
+                            hasher.update(b"seated");
+                        }
                     }
                 }
                 // Free-text start description (an in-game save, a trainer

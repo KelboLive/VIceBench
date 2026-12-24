@@ -246,12 +246,56 @@ impl App {
         if !setting.choices.iter().any(|c| c.text == token) {
             return Err(format!("\"{token}\" isn't one of {key}'s choices"));
         }
-        let mut pending = self.settings_pending.clone();
-        pending.insert(key.to_string(), token.to_string());
-        settings_ini::save(runner, &path, &pending).map_err(|e| format!("{e:#}"))?;
-        self.settings_values = pending.clone();
-        self.settings_pending = pending;
+        // From what's saved, not from what's being edited: changes nobody has
+        // saved yet stay where they are.
+        let mut values = self.settings_values.clone();
+        let original = values.insert(key.to_string(), token.to_string());
+        settings_ini::save(runner, &path, &values).map_err(|e| format!("{e:#}"))?;
+        self.sweep_original
+            .get_or_insert_with(|| (key.to_string(), original));
+        self.settings_values = values;
+        self.settings_pending
+            .insert(key.to_string(), token.to_string());
         Ok(())
+    }
+
+    /// Every way a suite can end goes through here. Puts back the setting a
+    /// sweep was changing.
+    fn end_suite(&mut self) {
+        self.suite_queue.clear();
+        self.suite_active = false;
+        self.suite_total = 0;
+        self.suite_kind = None;
+        self.suite_waiting = false;
+        self.suite_advance_due = false;
+        self.pending_matrix_weather = None;
+        let Some((key, original)) = self.sweep_original.take() else {
+            return;
+        };
+        for values in [&mut self.settings_values, &mut self.settings_pending] {
+            match &original {
+                Some(value) => values.insert(key.clone(), value.clone()),
+                None => values.remove(&key),
+            };
+        }
+        let (Some(runner), Some(path)) = (self.config.active_runner(), &self.settings_path) else {
+            return;
+        };
+        if let Err(e) = settings_ini::save(runner, path, &self.settings_values) {
+            self.notify(
+                format!("Couldn't put {key} back to what it was before the sweep: {e:#}"),
+                MessageKind::Error,
+            );
+        }
+    }
+
+    /// [`Self::advance_suite_if_active`] once the last scene's replay has let
+    /// go of the keys.
+    pub(super) fn advance_suite_if_due(&mut self) {
+        if self.suite_advance_due && self.active_run.is_none() && !self.input.is_playing() {
+            self.suite_advance_due = false;
+            self.advance_suite_if_active();
+        }
     }
 
     /// Fully aborts an in-progress suite: clears the remaining queue and
@@ -260,35 +304,17 @@ impl App {
     /// button, which ends only the current scene and — mid-suite — lets
     /// the suite continue to the next one.
     pub fn cancel_suite(&mut self) {
-        self.suite_queue.clear();
-        self.suite_active = false;
-        self.suite_total = 0;
-        self.suite_kind = None;
-        self.checkpoint_confirm_pending = false;
-        self.checkpoint_settle_until = None;
+        let what = self
+            .suite_kind
+            .as_ref()
+            .map_or("Suite", SuiteKind::status_label);
+        self.end_suite();
+        self.drop_setup();
         if self.active_run.is_some() {
             self.stop_benchmark(false);
         }
-        // A creator-settings relaunch in flight: if the game hasn't been
-        // relaunched yet (WaitGameClose), nothing was applied — drop the
-        // record so no relaunch happens after the cancel. If the relaunch
-        // already happened, keep the record so the runner's settings are
-        // restored when the game exits (restoring while the game is live
-        // would let it overwrite the backup), but suppress the run start:
-        // the suite is cancelled, so the attach must not begin a benchmark.
-        if self
-            .pending_creator_run
-            .as_ref()
-            .is_some_and(|p| p.phase == CreatorRunPhase::WaitGameClose)
-        {
-            self.pending_creator_run = None;
-        } else if let Some(p) = self.pending_creator_run.as_mut()
-            && p.phase == CreatorRunPhase::WaitAttach
-        {
-            p.phase = CreatorRunPhase::Running;
-            p.restore_armed = true;
-        }
-        self.notify("Reference suite cancelled.", MessageKind::Info);
+        self.abandon_relaunch();
+        self.notify(format!("{what} cancelled."), MessageKind::Info);
     }
 
     /// Advances to the next queued scene, if any — but doesn't start it
@@ -301,16 +327,39 @@ impl App {
         if !self.suite_active {
             return;
         }
+        // The game is open with settings (or a layer) the next scene can't
+        // use. It carries on once the game has closed and they're put back.
+        if self.pending_creator_run.is_some()
+            && let Some(next) = self.suite_queue.front()
+        {
+            let name = next.scene_name.clone();
+            let fits = self
+                .scenes
+                .iter()
+                .find(|(_, m)| m.name == name)
+                .is_none_or(|(_, scene)| self.session_fits(scene));
+            if !fits {
+                if !self.suite_waiting && self.monitor.is_attached() {
+                    self.suite_waiting = true;
+                    self.notify(
+                        format!("Close the game: \"{name}\" is next and needs different settings. The rest runs by itself."),
+                        MessageKind::Warn,
+                    );
+                }
+                return;
+            }
+        }
+        self.suite_waiting = false;
         let Some(entry) = self.suite_queue.pop_front() else {
-            self.suite_active = false;
-            self.suite_total = 0;
+            let kind = self.suite_kind.take();
+            self.end_suite();
             // An A/B suite ends with the session's verdict rather than the
             // reference-suite line: compute it from the runs tagged with the
             // session and notify its summary. When the verdict isn't ready
             // instead of pretending a call exists. A run matrix / custom
             // queue ends with its own completion line; a plain reference
             // suite (or no kind recorded) falls back to the reference line.
-            match self.suite_kind.take() {
+            match kind {
                 Some(SuiteKind::AbTest(test_id)) => self.notify_ab_suite_verdict(&test_id),
                 Some(SuiteKind::Matrix) => self.notify(
                     "Run matrix complete — every pass recorded in History.",
@@ -405,43 +454,12 @@ impl App {
                 self.advance_suite_if_active(); // recurse to try the next pass
                 return;
             }
-            // Split path (B-1): arm the gate and stash the plugin I/O (with the
-            // weather patched in) as a plan; the telemetry thread applies it
-            // with the lock released.
-            let apply = self.checkpoint_prepare_with_weather(Some(weather));
-            // Mark the upcoming unlocked teleport as in-flight right away —
-            // same guard the manual Start path sets under its own lock — so a
-            // Confirm landing during the stash window (before the telemetry
-            // thread picks the plan up) is refused instead of starting a
-            // benchmark the teleport would then corrupt mid-run.
-            if let Some(apply) = &apply {
-                self.mark_checkpoint_apply_in_flight(apply.epoch);
-            }
-            self.pending_checkpoint_apply = apply;
-            return;
         }
-
-        let needs_checkpoint = self
-            .scenes
-            .get(i)
-            .is_some_and(|(_, m)| !m.starting_checkpoint.trim().is_empty());
-        if needs_checkpoint {
-            // Split path (B-1): arm the gate and stash the plugin I/O as a
-            // plan; the telemetry thread applies it with the lock released.
-            let apply = self.checkpoint_prepare();
-            // Mark the upcoming unlocked teleport as in-flight right away —
-            // same guard the manual Start path sets under its own lock — so a
-            // Confirm landing during the stash window (before the telemetry
-            // thread picks the plan up) is refused instead of starting a
-            // benchmark the teleport would then corrupt mid-run.
-            if let Some(apply) = &apply {
-                self.mark_checkpoint_apply_in_flight(apply.epoch);
-            }
-            self.pending_checkpoint_apply = apply;
-            return;
+        let apply = self.begin_start(entry.weather.as_deref());
+        self.stash_setup(apply);
+        if !self.checkpoint_confirm_pending {
+            self.fail_suite_if_start_failed();
         }
-        self.start_benchmark();
-        self.fail_suite_if_start_failed();
     }
 
     /// Call right after a Start that might be mid-suite — clears the
@@ -449,14 +467,9 @@ impl App {
     /// through its remaining scenes pointlessly after e.g. the game
     /// process disappeared partway through.
     pub fn fail_suite_if_start_failed(&mut self) {
-        // A creator-settings start doesn't produce a run immediately — the
-        // relaunch is in flight (see `PendingCreatorRun`) — so a pending
-        // record means the Start is still progressing, not failed.
-        if self.suite_active && self.active_run.is_none() && self.pending_creator_run.is_none() {
-            self.suite_queue.clear();
-            self.suite_active = false;
-            self.suite_total = 0;
-            self.suite_kind = None;
+        // A start that has to launch the game first is on its way, not failed.
+        if self.suite_active && self.active_run.is_none() && !self.relaunching() {
+            self.end_suite();
         }
     }
 

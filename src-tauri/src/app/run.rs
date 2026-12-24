@@ -4,6 +4,8 @@
 
 use super::*;
 
+use crate::checkpoint::CheckpointApply;
+
 impl App {
     /// Phase 5: create the collector staging metrics directory for a run that
     /// is about to start. A third-party probe writes `metrics/*.jsonl` here
@@ -43,103 +45,279 @@ impl App {
         // is nothing next to the benchmark itself.
         let scene = scene.clone();
 
-        // A scene-layer relaunch already in flight owns the settings file (or
-        // the throwaway copy) and the watcher; starting another run now would
-        // measure under the wrong label. Let it finish (close the game) first.
-        if self.pending_creator_run.is_some() || self.relaunch_transition_in_flight {
+        // A run already being set up owns the settings file and the game.
+        if self.relaunching() {
             self.notify(
-                "A scene-layer relaunch is still in flight — close the game (or let the run finish) before starting another one.",
+                "The game is still being launched for the last run. Let that finish, or cancel it, before starting another one.",
                 MessageKind::Warn,
             );
             return;
         }
+        if !self.ab_allows(&scene) {
+            return;
+        }
+
+        // The session VIceBench launched for an earlier run is still open.
+        if self.pending_creator_run.is_some() {
+            if self.session_fits(&scene) {
+                let pending = self.pending_creator_run.as_mut().expect("checked above");
+                pending.scene = scene;
+                // The settings in effect are read again and the run starts.
+                pending.phase = CreatorRunPhase::WaitAttach;
+                pending.cold_launch = false;
+                pending.setup_done = true;
+                pending.explained = false;
+            } else {
+                self.notify(
+                    "The game is still running with another scene's settings. Close it first: yours come back when it exits.",
+                    MessageKind::Warn,
+                );
+            }
+            return;
+        }
 
         let active = self.config.active_runner();
-        // The layer this scene was recorded on (the scene dictates the layer):
-        // `created_on` when present, else the picture's layer for legacy
-        // scenes, else `None` (no signal — run against the layer in effect).
-        let scene_layer = scene.layer();
-        // The picture only applies when it was captured on the scene's own
-        // layer — settings map 1:1 onto the same layer only (see
-        // [`crate::input_macro::CreatorSettings`]).
-        let picture =
-            scene_layer.and_then(|l| scene.creator_settings.clone().filter(|c| c.runner == l));
-        // Relaunch when the scene names a layer other than the one in effect,
-        // or carries a picture for the layer in effect (the creator flow).
-        let relaunch = scene_layer.is_some() && (picture.is_some() || scene_layer != active);
+        let picture = self.borrowed_settings(&scene);
+        let layer = scene.layer().or(active);
+        let relaunch = picture.is_some() || layer != active;
+        if !relaunch && self.monitor.is_attached() {
+            // The settings in effect are captured fresh, not from the cached
+            // ones, so a hand-edited settings.ini is recorded as it is.
+            let settings = active.map(|r| {
+                settings_ini::capture_effective(
+                    r,
+                    self.config.resolve_settings_ini_path().as_deref(),
+                    self.config.active_root(),
+                )
+                .map_err(|e| format!("{e:#}"))
+            });
+            self.begin_run(scene, active, settings, false);
+            return;
+        }
 
-        if relaunch {
-            let layer = scene_layer.expect("relaunch implies a scene layer");
-            let Some(root) = self.resolve_layer_root(layer) else {
-                let name = layer.display_name();
-                self.notify(
+        let Some(layer) = layer else {
+            self.notify(
+                format!(
+                    "No process named \"{}\" found yet. Launch the game first.",
+                    self.config.target_exe
+                ),
+                MessageKind::Warn,
+            );
+            return;
+        };
+        let Some(root) = self.resolve_layer_root(layer) else {
+            let name = layer.display_name();
+            let (message, kind) = if relaunch {
+                (
                     format!(
-                        "Scene \"{}\" was recorded on {}, which isn't set up here — point ViceBench at your {} folder in App settings → Paths to run it.",
-                        scene.name, name, name
+                        "\"{}\" was recorded on {name}, which isn't set up here. Point VIceBench at your {name} folder in App settings to run it.",
+                        scene.name
                     ),
                     MessageKind::Error,
-                );
-                return;
+                )
+            } else {
+                (
+                    format!(
+                        "The game isn't running, and VIceBench can't launch it: point it at your {name} folder in App settings."
+                    ),
+                    MessageKind::Warn,
+                )
             };
-            // A relaunch leaves the A/B session's pinned environment (and, for
-            // a picture run, the pinned settings), so it's refused rather than
-            // silently unfair.
-            if self.active_ab.is_some() {
-                self.notify(
-                    "A/B session pins the environment for a fair comparison — a scene-layer relaunch would change it mid-session. Stop the A/B session first.",
-                    MessageKind::Error,
-                );
-                return;
+            self.notify(message, kind);
+            return;
+        };
+        // A relaunch leaves the A/B session's pinned environment, so it's
+        // refused rather than silently unfair.
+        if relaunch && self.active_ab.is_some() {
+            self.notify(
+                "This A/B session pins the settings and the build, and this scene would relaunch the game with others. Stop the session first.",
+                MessageKind::Error,
+            );
+            return;
+        }
+        self.begin_layer_run(scene, layer, root, picture);
+    }
+
+    /// The settings a run of `scene` borrows from whoever made it: only for a
+    /// scene that came from someone else, only on its own layer (settings map
+    /// 1:1 onto the same layer only), never while a sweep is setting its own,
+    /// and not when they're what's in effect anyway.
+    fn borrowed_settings(
+        &self,
+        scene: &input_macro::Macro,
+    ) -> Option<input_macro::CreatorSettings> {
+        if !scene.imported || self.sweeping() {
+            return None;
+        }
+        let picture = scene
+            .creator_settings
+            .clone()
+            .filter(|c| Some(c.runner) == scene.layer())?;
+        let root = self.config.root_for(picture.runner);
+        let ini = self
+            .config
+            .settings_ini_override
+            .clone()
+            .or_else(|| root.and_then(|r| picture.runner.resolve_settings_ini(r)));
+        let mine = settings_ini::capture_effective(picture.runner, ini.as_deref(), root).ok();
+        let same = mine.is_some_and(|mine| {
+            picture
+                .values
+                .iter()
+                .all(|(key, value)| mine.values.get(key).is_none_or(|v| v == value))
+        });
+        (!same).then_some(picture)
+    }
+
+    fn sweeping(&self) -> bool {
+        matches!(
+            self.suite_kind,
+            Some(SuiteKind::Sweep(_) | SuiteKind::WeatherSettingsMatrix(_))
+        )
+    }
+
+    /// Whether the game session VIceBench launched earlier will do for
+    /// `scene`: still open, the same layer, and the same settings.
+    pub(super) fn session_fits(&self, scene: &input_macro::Macro) -> bool {
+        let Some(session) = &self.pending_creator_run else {
+            return false;
+        };
+        let layer = scene.layer().or(self.config.active_runner());
+        let settings = match (self.borrowed_settings(scene), &session.creator) {
+            (None, None) => true,
+            (Some(wanted), Some(have)) => wanted.values == have.values,
+            // The borrowed ones are already in the file: told apart from a
+            // scene that wants your own only by what it asked for.
+            (None, Some(have)) => {
+                !self.sweeping()
+                    && scene.imported
+                    && scene
+                        .creator_settings
+                        .as_ref()
+                        .is_some_and(|c| c.values == have.values)
             }
-            self.begin_layer_run(scene, layer, root, picture, active != Some(layer));
-            return;
-        }
+            (Some(_), None) => false,
+        };
+        self.monitor.is_attached() && layer == Some(session.runner) && settings
+    }
 
-        // No relaunch (the scene's layer matches the one in effect): when
-        // nothing is attached, launch it ourselves instead of asking the user
-        // to — the same `begin_layer_run` machinery the layer-mismatch path
-        // above uses, which already launches straight through when nothing
-        // was running (no close-prompt). Only a genuinely unresolvable active
-        // layer (fresh install, nothing configured/autodetectable) falls
-        // through to the warning below.
-        if !self.monitor.is_attached() {
-            let Some(layer) = active else {
-                self.notify(
-                    format!(
-                        "No process named \"{}\" found yet. Launch the game first.",
-                        self.config.target_exe
-                    ),
-                    MessageKind::Warn,
-                );
-                return;
-            };
-            let Some(root) = self.resolve_layer_root(layer) else {
-                let name = layer.display_name();
-                self.notify(
-                    format!(
-                        "No process named \"{}\" found yet, and {} isn't set up here — point ViceBench at your {} folder in App settings → Paths to launch it automatically.",
-                        self.config.target_exe, name, name
-                    ),
-                    MessageKind::Warn,
-                );
-                return;
-            };
-            // `relaunch` being false and `scene_layer` matching (or being
-            // unset) means `picture` is always `None` here (see `relaunch`'s
-            // definition above) — nothing to apply, just launch the layer in
-            // effect with its own settings.
-            self.begin_layer_run(scene, layer, root, None, false);
-            return;
+    /// Starts the selected scene's run, doing first things first: the game has
+    /// to be up, on the right layer and with the right settings, before the
+    /// scene can be put in place in it. Returns the setting up to do, for the
+    /// caller to carry out off the lock, when the game is ready for that now.
+    /// Otherwise the start is on its way or has said why it isn't.
+    pub fn begin_start(&mut self, weather: Option<&str>) -> Option<CheckpointApply> {
+        let scene = self
+            .selected_scene
+            .and_then(|i| self.scenes.get(i))
+            .map(|(_, scene)| scene.clone());
+        if let Some(scene) = scene
+            && (weather.is_some() || scene.needs_setup())
+            && self.game_ready_for(&scene)
+        {
+            return self.checkpoint_prepare_with_weather(weather);
         }
+        self.start_benchmark();
+        None
+    }
 
-        // A/B fairness enforcement. This check lives HERE — not in the Start
-        // command — so every start path is covered identically: the manual
-        // Start, the checkpoint Confirm gate, the settle auto-start, and the
-        // suite's between-scenes advance. A session pins one scene; anything
-        // that would make the comparison unfair blocks the start (scene
-        // mismatch, Settings-axis settings drift outside the target setting),
-        // while warn-level drift (hardware, driver, Build-axis settings) is
-        // flagged but allowed through — the verdict re-checks it anyway.
+    fn game_ready_for(&self, scene: &input_macro::Macro) -> bool {
+        if self.pending_creator_run.is_some() || self.relaunching() {
+            return !self.relaunching() && self.session_fits(scene);
+        }
+        let active = self.config.active_runner();
+        self.monitor.is_attached()
+            && self.borrowed_settings(scene).is_none()
+            && (scene.layer().is_none() || scene.layer() == active)
+    }
+
+    /// Performs the scene in the game and starts measuring. `false`, having
+    /// said why, when it can't.
+    pub(super) fn begin_run(
+        &mut self,
+        scene: input_macro::Macro,
+        runner: Option<LayerId>,
+        settings: Option<Result<EffectiveSettings, String>>,
+        ran_with_creator_settings: bool,
+    ) -> bool {
+        let window = self
+            .monitor
+            .pid()
+            .and_then(crate::window_util::find_window_for_pid);
+        let target_duration = self.config.benchmark_duration();
+        let repeat = self.config.loop_scene_to_fill_duration;
+        let lead_in = self.config.pre_roll();
+        if let Err(e) = self.input.perform(
+            &scene,
+            lead_in,
+            repeat.then_some(target_duration),
+            window,
+            self.config.freecam_ease,
+        ) {
+            self.notify(format!("The run couldn't start: {e:#}"), MessageKind::Error);
+            return false;
+        }
+        let effective_settings = settings.and_then(|settings| {
+            settings
+                .map_err(|e| {
+                    self.notify(
+                        format!("Couldn't record the settings this run was measured under: {e}"),
+                        MessageKind::Warn,
+                    );
+                })
+                .ok()
+        });
+        // A probe needs somewhere to write its metrics while the run is in
+        // flight: the run's own folder doesn't exist until it's saved.
+        let collector_staging = self.create_collector_staging();
+        let now = Instant::now();
+        // A scene that only stands somewhere has nothing to end with.
+        let moves = !scene.events.is_empty()
+            || !scene.cam_waypoints.is_empty()
+            || !scene.waypoints.is_empty();
+        self.active_run = Some(ActiveRun {
+            scene_macro_hash: scene.content_hash(),
+            scene_fingerprint: scene.scene_fingerprint(),
+            scene_name: scene.name,
+            scene_starting_checkpoint: scene.starting_checkpoint,
+            scene_requires_mods: scene.requires_mods,
+            runner,
+            effective_settings,
+            ran_with_creator_settings,
+            matrix_weather: self.pending_matrix_weather.take(),
+            background_stats: None,
+            collector_staging,
+            started_at: now.checked_add(lead_in).unwrap_or(now),
+            target_duration,
+            samples: Vec::new(),
+            hitches: Vec::new(),
+            cached_low_pcts: (0.0, 0.0),
+            cached_low_pcts_at: 0,
+            hitch_detector: metrics::HitchDetector::new(
+                self.config.hitch_floor_ms,
+                self.config.hitch_multiplier,
+            ),
+            ends_with_scene: moves && !repeat,
+            seen_attached: false,
+            gone_since: None,
+        });
+        self.notify(
+            if ran_with_creator_settings {
+                "Benchmark started with the scene's own settings."
+            } else {
+                "Benchmark started."
+            },
+            MessageKind::Info,
+        );
+        true
+    }
+
+    /// Whether an active A/B session lets this scene run. It pins one scene
+    /// and, on the Settings axis, everything but the setting under test: any
+    /// other start would make the comparison unfair and is refused. A drift
+    /// that only casts doubt (hardware, driver, a Build session's settings) is
+    /// said and let through, and the verdict checks it again.
+    fn ab_allows(&mut self, scene: &input_macro::Macro) -> bool {
         if let Some(ab) = self.active_ab.clone() {
             match self.ab_store.load_result(&ab.test_id) {
                 Ok(None) => {
@@ -185,7 +363,7 @@ impl App {
                             ),
                             MessageKind::Error,
                         );
-                        return;
+                        return false;
                     } else {
                         match test.axis {
                             AbAxis::Settings => {
@@ -202,7 +380,7 @@ impl App {
                                         ),
                                         MessageKind::Error,
                                     );
-                                    return;
+                                    return false;
                                 }
                             }
                             AbAxis::Build => {
@@ -237,79 +415,7 @@ impl App {
                 }
             }
         }
-
-        let pid = self.monitor.pid();
-        let hwnd = pid.and_then(crate::window_util::find_window_for_pid);
-        let target_duration = self.config.benchmark_duration();
-        let loop_for = self
-            .config
-            .loop_scene_to_fill_duration
-            .then_some(target_duration);
-
-        if let Err(e) = self
-            .input
-            .play(scene.clone(), self.config.pre_roll(), loop_for, hwnd)
-        {
-            // The player thread couldn't be spawned: report it and don't
-            // start a run that would never receive any input.
-            self.notify(
-                format!("Could not start playback: {e:#}"),
-                MessageKind::Error,
-            );
-            return;
-        }
-        // Capture the settings in effect at START (not stop), so a mid-run
-        // settings save can't misattribute the run's reproducibility record.
-        // A fresh resolve (small I/O, like the scene hash above) rather than
-        // the cached path, so a hand-edited settings.ini is captured as-is.
-        let runner = self.config.active_runner();
-        let effective_settings = match runner {
-            Some(r) => {
-                let ini_path = self.config.resolve_settings_ini_path();
-                let runner_root = self.config.active_root().map(|p| p.to_path_buf());
-                let captured =
-                    settings_ini::capture_effective(r, ini_path.as_deref(), runner_root.as_deref());
-                match captured {
-                    Ok(eff) => Some(eff),
-                    Err(e) => {
-                        self.notify(
-                            format!("Could not capture the settings in effect for reproducibility: {e:#}"),
-                            MessageKind::Warn,
-                        );
-                        None
-                    }
-                }
-            }
-            None => None,
-        };
-        // Phase 5: create the collector staging metrics directory so a
-        // third-party probe has a known place to write `metrics/*.jsonl` while
-        // the run is in flight (the final run folder doesn't exist until save).
-        let collector_staging = self.create_collector_staging();
-        self.active_run = Some(ActiveRun {
-            scene_name: scene.name.clone(),
-            scene_starting_checkpoint: scene.starting_checkpoint.clone(),
-            scene_requires_mods: scene.requires_mods.clone(),
-            scene_macro_hash: scene.content_hash(),
-            scene_fingerprint: scene.scene_fingerprint(),
-            runner,
-            effective_settings,
-            ran_with_creator_settings: false,
-            matrix_weather: self.pending_matrix_weather.take(),
-            background_stats: None,
-            collector_staging,
-            started_at: Instant::now(),
-            target_duration,
-            samples: Vec::new(),
-            hitches: Vec::new(),
-            cached_low_pcts: (0.0, 0.0),
-            cached_low_pcts_at: 0,
-            hitch_detector: metrics::HitchDetector::new(
-                self.config.hitch_floor_ms,
-                self.config.hitch_multiplier,
-            ),
-        });
-        self.notify("Benchmark started.", MessageKind::Info);
+        true
     }
 
     /// Resolves the scene layer's install folder, giving it one auto-detect try
@@ -338,36 +444,18 @@ impl App {
         Some(found)
     }
 
-    /// Begins a scene-layer run: arms the `WaitGameClose` phase and returns —
-    /// cheap and lock-safe either way. If a game is still running, the person
-    /// is asked to close it (ViceBench never closes it itself); if it's
-    /// already closed, the phase is armed silently and the very next relaunch
-    /// tick ([`Self::take_relaunch_transition`] / [`relaunch`]) sees
-    /// `WaitGameClose` with nothing to wait for and proceeds straight to the
-    /// apply + relaunch, UNLOCKED — same as the "ask to close it, then it
-    /// exits" path converges on. This used to call straight into
-    /// `apply_and_relaunch` here when the game was already closed, which ran
-    /// the data-root copy / settings swap and the process spawn synchronously
-    /// inside whatever lock hold reached `start_benchmark` (H-Critical of the
-    /// relaunch-lock audit); unifying both cases onto the poll-driven path
-    /// means `start_benchmark` itself never does slow I/O. `watcher_switch` is
-    /// true when the scene's layer differs from the active pick, so the
-    /// process watcher must be pointed at the scene layer's exe + caption
-    /// marker for the run and restored afterwards — decided fresh at the
-    /// actual relaunch (the pick may change while this phase waits), so it's
-    /// not threaded through here.
+    /// Has the game launched for a run. Only arms it: the next relaunch tick
+    /// ([`Self::take_relaunch_transition`]) does the work with the lock
+    /// released, at once when the game is closed, or as soon as the person has
+    /// closed it. VIceBench never closes it for them.
     fn begin_layer_run(
         &mut self,
         scene: input_macro::Macro,
         runner: LayerId,
         root: PathBuf,
         creator: Option<input_macro::CreatorSettings>,
-        _watcher_switch: bool,
     ) {
-        let currently_attached = self.monitor.is_attached();
-        // Only needed for the "still running" notify below; grabbed before
-        // `scene` moves into the pending record so that doesn't need a full
-        // clone (it can carry a long recorded-input list).
+        let open = self.monitor.is_attached();
         let scene_name = scene.name.clone();
         self.pending_creator_run = Some(PendingCreatorRun {
             scene,
@@ -378,31 +466,25 @@ impl App {
             applied_ini: None,
             data_root: None,
             restore_armed: false,
-            // Not switched yet — the relaunch (driven from poll) decides and
-            // records it, since the pick may still change while this waits.
+            // Decided at the relaunch: the pick can still change until then.
             watcher_switched: false,
-            cold_launch: !currently_attached,
+            cold_launch: !open,
             cold_launch_settle_until: None,
+            launched_at: None,
+            setup_done: false,
+            explained: false,
         });
-        if currently_attached {
-            // A game is running: ask the user to close it; the relaunch
-            // happens once it's gone. The running game is the layer in
-            // effect (that's what the watcher points at), which may differ
-            // from the scene's.
+        if open {
             let running = self.config.active_runner().unwrap_or(runner);
             self.notify(
                 format!(
-                    "Close {} — ViceBench will relaunch {} for \"{}\" as soon as it exits.",
+                    "Close {} — VIceBench will relaunch {} for \"{scene_name}\" as soon as it exits.",
                     running.display_name(),
                     runner.display_name(),
-                    scene_name
                 ),
                 MessageKind::Info,
             );
         }
-        // Already closed: silent — the relaunch tick's own "Relaunching..."
-        // notify (see `commit_relaunch_outcome`) is the one true toast, same
-        // as it already was for the "game exits" path.
     }
 
     /// Ends the active run. With `save`, the heavy completion work (build
@@ -433,8 +515,12 @@ impl App {
                 "Benchmark stopped (not saved) — PresentMon ran, but its output didn't include a frame-time column \
                  this version understands. Check the PresentMon command template in App settings."
                     .to_string()
+            } else if !save {
+                "Benchmark stopped. Nothing was saved.".to_string()
+            } else if run.elapsed().is_zero() {
+                "Benchmark stopped before it started measuring. Nothing was saved.".to_string()
             } else {
-                "Benchmark stopped (not saved — no frame data was captured).".to_string()
+                "Benchmark stopped. No frames were captured, so nothing was saved.".to_string()
             };
             self.notify(message, MessageKind::Warn);
             self.advance_suite_if_active();
@@ -569,8 +655,9 @@ impl App {
             }
             Err(e) => self.notify(format!("Couldn't save the run: {e:#}"), MessageKind::Error),
         }
-        if self.active_run.is_none() && !self.input.is_playing() {
-            self.advance_suite_if_active();
-        }
+        // A saved run can be quicker than its replay is at letting go of the
+        // keys, so this may have to wait for the next tick.
+        self.suite_advance_due = self.suite_active && self.active_run.is_none();
+        self.advance_suite_if_due();
     }
 }

@@ -230,6 +230,9 @@ fn apply_relaunch(
             // Armed on the first `WaitAttach` tick that sees the process
             // attached (see `App::take_relaunch_transition`), not here.
             cold_launch_settle_until: None,
+            launched_at: Some(std::time::Instant::now()),
+            setup_done: false,
+            explained: false,
         },
         watcher_switch,
     }
@@ -315,7 +318,7 @@ fn restore_layer_run(pending: &PendingCreatorRun) -> Option<(String, MessageKind
     {
         return Some((
             format!(
-                "Couldn't restore your settings.ini after the run: {e:#} — restart ViceBench so crash recovery runs."
+                "Couldn't restore your settings.ini after the run: {e:#} — restart VIceBench so crash recovery runs."
             ),
             MessageKind::Error,
         ));

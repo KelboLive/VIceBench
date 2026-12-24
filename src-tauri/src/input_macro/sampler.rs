@@ -52,6 +52,19 @@ const STOP_POLL_SLICE: Duration = Duration::from_millis(50);
 /// sampler after ~15 s instead of for the whole recording.
 const MAX_CONSECUTIVE_FAILURES: usize = 3;
 
+/// Where the player is, and the model they're driving if they are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Standing {
+    pub at: (f32, f32, f32, f32),
+    pub vehicle: Option<u64>,
+}
+
+impl From<(f32, f32, f32, f32)> for Standing {
+    fn from(at: (f32, f32, f32, f32)) -> Self {
+        Self { at, vehicle: None }
+    }
+}
+
 /// Buffers world-space waypoints while a recording runs. Shared state is all
 /// `Arc`s so the [`super::Engine`] and the hotkey listener thread can both
 /// drive the same sampler (the listener closure holds a clone).
@@ -68,6 +81,8 @@ pub struct PositionSampler {
     plugin_dir: Arc<Mutex<Option<PathBuf>>>,
     /// Buffered waypoint samples, taken (and emptied) by [`Self::stop`].
     samples: Arc<Mutex<Vec<Waypoint>>>,
+    /// What was being driven at the first sample.
+    vehicle: Arc<Mutex<Option<u64>>>,
     /// Set by [`Self::stop`] so the current sampling thread winds down.
     stop: Arc<AtomicBool>,
     /// Bumped by every [`Self::start`] AND [`Self::stop`]. The sampling thread
@@ -86,6 +101,7 @@ impl Default for PositionSampler {
         Self {
             plugin_dir: Arc::new(Mutex::new(None)),
             samples: Arc::new(Mutex::new(Vec::new())),
+            vehicle: Arc::new(Mutex::new(None)),
             stop: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(AtomicU64::new(0)),
             started: Arc::new(Mutex::new(None)),
@@ -115,7 +131,9 @@ impl PositionSampler {
         self.stop.store(false, Ordering::Relaxed);
         *self.samples.lock().unwrap_or_else(|e| e.into_inner()) = Vec::new();
         *self.started.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        *self.vehicle.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let samples = self.samples.clone();
+        let vehicle = self.vehicle.clone();
         let stop = self.stop.clone();
         let generation = self.generation.clone();
         let started = self.started.clone();
@@ -124,6 +142,7 @@ impl PositionSampler {
         let _ = thread::Builder::new()
             .name("vicebench-position-sampler".into())
             .spawn(move || {
+                let samples_seen = samples.clone();
                 sampling_loop(
                     dir,
                     samples,
@@ -131,7 +150,18 @@ impl PositionSampler {
                     generation,
                     my_generation,
                     started,
-                    vicehook_plugin::get_position,
+                    |dir| {
+                        let standing = vicehook_plugin::get_standing(dir)?;
+                        // Only the first one matters: where the run starts.
+                        if samples_seen
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .is_empty()
+                        {
+                            *vehicle.lock().unwrap_or_else(|e| e.into_inner()) = standing.vehicle;
+                        }
+                        Ok(standing.at)
+                    },
                 );
             });
     }
@@ -141,13 +171,19 @@ impl PositionSampler {
     /// thread, so a stuck plugin can't block the caller for the plugin's full
     /// timeout; the thread stands down on its own via the stop flag / generation
     /// checks. Safe to call when the sampler was never started.
-    pub fn stop(&self) -> Vec<Waypoint> {
+    pub fn stop(&self) -> (Vec<Waypoint>, Option<u64>) {
         self.stop.store(true, Ordering::Relaxed);
         // Bump the generation so a winding-down thread can't push into a future
         // run's buffer even if a new start() resets `stop` before it notices.
         self.generation.fetch_add(1, Ordering::AcqRel);
         *self.started.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        std::mem::take(&mut *self.samples.lock().unwrap_or_else(|e| e.into_inner()))
+        (
+            std::mem::take(&mut *self.samples.lock().unwrap_or_else(|e| e.into_inner())),
+            self.vehicle
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take(),
+        )
     }
 
     /// Test-only seam: buffers one waypoint as if the plugin had answered with
@@ -398,6 +434,6 @@ mod tests {
         let sampler = PositionSampler::default();
         sampler.start();
         let waypoints = sampler.stop();
-        assert!(waypoints.is_empty());
+        assert!(waypoints.0.is_empty());
     }
 }

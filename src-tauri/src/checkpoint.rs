@@ -2,7 +2,10 @@
 //! and applying its captured starting state into the game through the
 //! companion plugins — the blocking, lock-free half of a checkpointed start.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 /// Resolves a checkpointed scene's vehicle to a model key and pairs it with
 /// the Kerosene addon folder — the pure half of [`crate::app::App::checkpoint_prepare`]'s
@@ -16,6 +19,8 @@ use std::path::{Path, PathBuf};
 /// same way — the spawn can't happen, and the bare-plugin scene-state step
 /// is unaffected either way. The two outputs are mutually exclusive: a
 /// spawnable `vehicle` and a `vehicle_unavailable` reason never coexist.
+const VEHICLE_AHEAD: f32 = 5.0;
+
 /// A resolved vehicle ready to spawn: (addon_dir, model_key, x, y, z, heading).
 pub(crate) type VehicleSpawn = (PathBuf, u64, f32, f32, f32, f32);
 
@@ -23,6 +28,10 @@ pub(crate) fn resolve_checkpoint_vehicle(
     state: &crate::input_macro::SceneState,
     addon_dir: Option<PathBuf>,
 ) -> (Option<VehicleSpawn>, Option<String>) {
+    // The companion plugin puts the player in this one itself.
+    if state.seated && state.vehicle_model_key.is_some() {
+        return (None, None);
+    }
     let mut vehicle_unavailable: Option<String> = None;
     let mut resolved_key = state.vehicle_model_key;
     if resolved_key.is_none()
@@ -50,7 +59,11 @@ pub(crate) fn resolve_checkpoint_vehicle(
                         .to_string(),
                 );
             }
-            addon_dir.map(|dir| (dir, key, state.x, state.y, state.z, state.heading))
+            // In front of the player, not on top of them. A heading of 0 is
+            // north, growing to the west.
+            let x = state.x - VEHICLE_AHEAD * state.heading.sin();
+            let y = state.y + VEHICLE_AHEAD * state.heading.cos();
+            addon_dir.map(|dir| (dir, key, x, y, state.z, state.heading))
         }
         None => None,
     };
@@ -72,6 +85,9 @@ pub(crate) fn vehicle_needs_kerosene(
     state: &crate::input_macro::SceneState,
     addon_dir: Option<&Path>,
 ) -> bool {
+    if state.seated {
+        return false;
+    }
     let has_vehicle = state.vehicle_model_key.is_some()
         || state
             .vehicle_name
@@ -153,6 +169,39 @@ pub struct CheckpointApply {
     /// no weapon. Mutually exclusive with an armed weapon: when it's `Some`,
     /// `scene_state.weapon_hash` stays `None`.
     pub weapon_unavailable: Option<String>,
+    /// The game was only just launched: it may still be loading, with nobody
+    /// in it to put in place (see [`wait_for_game`]).
+    pub wait_for_game: bool,
+}
+
+/// How long a game that's up gets to have a player in it.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Waits until the companion plugin can see the player, which is when the game
+/// has finished loading. `wanted` is asked now and then whether anyone is still
+/// waiting for this.
+pub fn wait_for_game(apply: &CheckpointApply, wanted: impl Fn() -> bool) -> Result<(), String> {
+    let Some(dir) = apply
+        .vicehook_dir
+        .as_deref()
+        .filter(|_| apply.wait_for_game)
+    else {
+        return Ok(());
+    };
+    let started = Instant::now();
+    loop {
+        match crate::vicehook_plugin::get_position(dir) {
+            Ok(_) => return Ok(()),
+            Err(_) if !wanted() => return Err("called off".to_string()),
+            Err(e) if started.elapsed() > LOAD_TIMEOUT => {
+                return Err(format!(
+                    "the game is open, but there was no sign of the player for {} minutes: {e:#}",
+                    LOAD_TIMEOUT.as_secs() / 60
+                ));
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(500)),
+        }
+    }
 }
 
 /// Replays a checkpointed scene's captured starting state into the game:
@@ -264,7 +313,13 @@ fn verify_scene_landed(dir: &Path, scene: &crate::input_macro::SceneState) -> Re
     let expected = (scene.x, scene.y, scene.z, scene.heading);
     match crate::vicehook_plugin::get_position(dir) {
         Ok(actual) => {
-            if position_landed(&expected, &actual) {
+            // A map position has no height, and lands on whatever is there.
+            let landed = if scene.height_unknown() {
+                (expected.0 - actual.0).hypot(expected.1 - actual.1) <= POSITION_TOLERANCE
+            } else {
+                position_landed(&expected, &actual)
+            };
+            if landed {
                 Ok(())
             } else {
                 let d = position_distance(&expected, &actual);

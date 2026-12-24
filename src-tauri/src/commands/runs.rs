@@ -21,6 +21,11 @@ fn ensure_can_queue(app: &App, action: &str) -> Result<(), String> {
             "A checkpoint scene is still being set up — give it a moment, then try the {action} again."
         ));
     }
+    if app.relaunching() {
+        return Err(format!(
+            "The game is still being launched for another run. Let that finish, or cancel it, then try the {action} again."
+        ));
+    }
     if app.suite_active {
         return Err(
             "A suite is already running — cancel it first, or wait for it to finish.".to_string(),
@@ -44,7 +49,6 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
     // the plugin I/O to run outside the lock.
     enum Plan {
         Busy,
-        Begin,
         // Boxed: CheckpointApply carries a whole scene state, and the other
         // variants are trivial; this enum is short-lived control flow, so
         // boxing keeps it small at no real cost.
@@ -78,24 +82,14 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
             );
             Plan::Busy
         } else {
-            let checkpoint = guard
-                .selected_scene
-                .and_then(|i| guard.scenes.get(i))
-                .map(|(_, m)| m.starting_checkpoint.clone())
-                .unwrap_or_default();
-            if checkpoint.trim().is_empty() {
-                guard.start_benchmark();
-                Plan::Begin
-            } else {
-                let apply = guard.checkpoint_prepare();
-                // Mark the upcoming unlocked teleport as in-flight so a Confirm
-                // landing during the round-trip is refused instead of starting a
-                // benchmark the teleport would then corrupt mid-run.
-                if let Some(apply) = &apply {
-                    guard.mark_checkpoint_apply_in_flight(apply.epoch);
-                }
-                Plan::Checkpoint(apply.map(Box::new))
+            let apply = guard.begin_start(None);
+            // Mark the upcoming unlocked teleport as in-flight so a Confirm
+            // landing during the round-trip is refused instead of starting a
+            // benchmark the teleport would then corrupt mid-run.
+            if let Some(apply) = &apply {
+                guard.mark_checkpoint_apply_in_flight(apply.epoch);
             }
+            Plan::Checkpoint(apply.map(Box::new))
         }
     };
     match plan {
@@ -109,7 +103,7 @@ pub(crate) fn request_start_benchmark_inner(app: &SharedApp) -> Result<AppState,
             mutate(app, |a| a.checkpoint_finish(apply.epoch, result))
         }
         // Nothing further to do; phase 1 already released the lock.
-        Plan::Busy | Plan::Begin | Plan::Checkpoint(None) => snapshot_only(app),
+        Plan::Busy | Plan::Checkpoint(None) => snapshot_only(app),
     }
 }
 
@@ -160,12 +154,7 @@ pub(crate) fn confirm_checkpoint_inner(app: &SharedApp) -> Result<AppState, Stri
         // confirmed it" (see `crate::location_confirmations`'s module docs);
         // `settle_complete_start`, the auto-confirm path, never calls this.
         a.promote_selected_scene_location();
-        a.checkpoint_confirm_pending = false;
-        // A stray confirm during a settle window starts now; drop the deadline
-        // so the telemetry thread's auto-start doesn't fire a second time.
-        a.checkpoint_settle_until = None;
-        a.start_benchmark();
-        a.fail_suite_if_start_failed();
+        a.setup_complete_start();
     })
 }
 
@@ -176,28 +165,11 @@ pub fn confirm_checkpoint(app: State<'_, SharedApp>) -> Result<AppState, String>
 
 pub(crate) fn cancel_checkpoint_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, |a| {
-        // Bump the checkpoint epoch so any in-flight attempt's `checkpoint_finish`
-        // (which runs after the unlocked plugin round-trip) sees its stamp as
-        // stale and drops the result instead of recording one for a checkpoint
-        // the user just backed out of.
-        a.checkpoint_gen += 1;
-        // A cancel landing between prepare and apply must not leave a stale
-        // plan that the telemetry thread still applies — drop it either way.
-        // Dropping an actual stash also retires its in-flight marker: that
-        // plan's round-trip will never happen, so nothing will clear the flag
-        // later (a stuck marker would refuse every future Confirm). When the
-        // telemetry thread already took the plan, the marker stays until its
-        // `checkpoint_finish` clears it.
-        if a.pending_checkpoint_apply.take().is_some() {
-            a.checkpoint_apply_in_flight = false;
-            a.checkpoint_apply_epoch = None;
-        }
-        // Backing out also cancels any settle window a verified apply armed.
-        a.checkpoint_settle_until = None;
+        a.drop_setup();
         if a.suite_active {
             a.cancel_suite();
         } else {
-            a.checkpoint_confirm_pending = false;
+            a.abandon_relaunch();
         }
     })
 }

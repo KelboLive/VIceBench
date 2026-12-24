@@ -1263,7 +1263,9 @@ pub(crate) fn jump_cam_waypoint_to_inner(
             // per-index waypoint commands above.
         });
     };
-    if let Err(e) = crate::vicehook_plugin::freecam_set(&dir, pose) {
+    if let Err(e) =
+        crate::vicehook_plugin::freecam_set(&dir, pose, crate::vicehook_plugin::CamMove::Cut)
+    {
         return mutate(app, |a| {
             a.notify(
                 format!("Couldn't jump the camera to that stop: {e:#}"),
@@ -1889,10 +1891,11 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
         match vehicle {
             Some(Ok(key)) => {
                 if let Some(pending) = &mut a.pending_macro {
-                    pending
-                        .scene_state
-                        .get_or_insert_with(Default::default)
-                        .vehicle_model_key = Some(key);
+                    let state = pending.scene_state.get_or_insert_with(Default::default);
+                    // Not over the one the recording was driven in.
+                    if !state.seated {
+                        state.vehicle_model_key = Some(key);
+                    }
                 }
                 messages.push(("Vehicle captured.".to_string(), MessageKind::Info));
             }
@@ -2213,7 +2216,9 @@ pub(crate) fn import_scene_inner(
 ) -> Result<AppState, String> {
     mutate(app, |a| {
         match Macro::load(path) {
-            Ok(scene) => {
+            Ok(mut scene) => {
+                // Whoever made it had their own settings: runs borrow those.
+                scene.imported = true;
                 // An empty/whitespace name would save as the hidden
                 // ".vmacro.json" (sanitize_filename of "" is "") and show up
                 // as a nameless ghost in the list — reject it like

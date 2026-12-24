@@ -101,14 +101,33 @@ impl App {
         if let Some(outcome) = relaunch_outcome {
             self.commit_relaunch_outcome(outcome);
         }
-        let mut pending = None;
-        if let Some(run) = &mut self.active_run {
-            run.ingest(rows);
-            if run.is_finished() {
-                pending = self.stop_benchmark(true);
-            }
+        self.advance_suite_if_due();
+        let attached = self.monitor.is_attached();
+        let performing = self.input.is_playing();
+        let run = self.active_run.as_mut()?;
+        run.ingest(rows);
+        // Before the time that's up: a scene that broke off, or a game that
+        // crashed, on the last tick is still not a finished run.
+        if self.input.playback_failed() {
+            let why = self.input.playback_error().unwrap_or_default();
+            self.stop_benchmark(false);
+            self.notify(format!("The run was stopped. {why}"), MessageKind::Error);
+            return None;
         }
-        pending
+        if run.game_gone(attached) {
+            let name = run.scene_name.clone();
+            self.stop_benchmark(false);
+            self.notify(
+                format!("The game closed during \"{name}\", so that run wasn't saved."),
+                MessageKind::Error,
+            );
+            return None;
+        }
+        let run = self.active_run.as_ref()?;
+        if run.is_finished() || (run.ends_with_scene && !performing) {
+            return self.stop_benchmark(true);
+        }
+        None
     }
 
     /// Polls the monitor once and feeds whatever it produced into the

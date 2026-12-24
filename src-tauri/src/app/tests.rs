@@ -284,6 +284,7 @@ fn settle_complete_start_is_a_noop_when_the_gate_isnt_armed() {
 fn creator_scene(runner: LayerId, values: &[(&str, &str)]) -> crate::input_macro::Macro {
     crate::input_macro::Macro {
         name: "Creator Scene".to_string(),
+        imported: true,
         creator_settings: Some(crate::input_macro::CreatorSettings {
             runner,
             values: values
@@ -740,8 +741,8 @@ fn start_benchmark_cold_launches_the_active_layer_when_nothing_is_attached() {
     app.poll_creator_relaunch();
     let run = app.active_run.as_ref().unwrap();
     assert_eq!(run.runner, Some(LayerId::VODKA));
-    let pending = app.pending_creator_run.as_ref().unwrap();
-    assert_eq!(pending.phase, CreatorRunPhase::Running);
+    // Nothing was changed for it, so nothing waits for the game to close.
+    assert!(app.pending_creator_run.is_none());
 }
 
 /// `0.0` cold-launch settle starts the run the moment it attaches — same as
@@ -960,7 +961,7 @@ fn a_creator_run_is_refused_during_an_ab_session() {
     app.start_benchmark();
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Error);
-    assert!(text.contains("A/B session pins the environment"), "{text}");
+    assert!(text.contains("A/B session pins the settings"), "{text}");
     assert!(app.pending_creator_run.is_none());
     assert!(app.active_run.is_none());
     assert!(crate::launch::capture_spawns_take().is_empty());
@@ -1000,12 +1001,15 @@ fn start_benchmark_is_guarded_while_a_relaunch_is_in_flight() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
 
     app.start_benchmark();
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
-    assert!(text.contains("still in flight"), "{text}");
+    assert!(text.contains("still being launched"), "{text}");
     // Nothing changed: the pending relaunch is untouched, no run started.
     let pending = app.pending_creator_run.as_ref().unwrap();
     assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
@@ -1078,6 +1082,9 @@ fn cancel_suite_handles_each_relaunch_phase() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
     app.cancel_suite();
     assert!(app.pending_creator_run.is_none());
@@ -1099,6 +1106,9 @@ fn cancel_suite_handles_each_relaunch_phase() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
     app.cancel_suite();
     let pending = app.pending_creator_run.as_ref().unwrap();
@@ -1279,6 +1289,9 @@ fn fail_suite_if_start_failed_keeps_the_suite_when_a_relaunch_is_pending() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
 
     app.fail_suite_if_start_failed();
@@ -2091,6 +2104,7 @@ fn wire_scene_state() -> crate::input_macro::SceneState {
         clear_wanted_level: true,
         captured_wanted_level: Some(3),
         vehicle_model_key: Some(0x96F79E5E3405B7E9),
+        seated: false,
         vehicle_name: None,
         weapon_hash: Some(0x1234ABCD),
         weapon_name: None,

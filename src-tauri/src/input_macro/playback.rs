@@ -15,6 +15,10 @@ use super::scene::{MacroEventKind, TimedEvent};
 /// instead of vanishing silently. Every step first checks `my_gen` against
 /// `current_gen`: a superseded thread returns WITHOUT touching `active`, so a
 /// stale thread can never clobber the new thread's state or inject its events.
+///
+/// Whatever is still pressed when a pass ends, or the replay does, is let go:
+/// a replay stopped halfway round a corner would otherwise leave the car
+/// accelerating with nobody at the keyboard.
 // Eight parameters: the four shared playback flags/generations plus the two
 // side-effect callbacks. Bundling them into a struct would just move the same
 // fields the tests already construct, so the allow is narrower than the
@@ -30,6 +34,7 @@ pub(crate) fn player_loop(
     mut inject: impl FnMut(EventType),
     mut skip: impl FnMut(&MacroEventKind),
 ) {
+    let mut held: Vec<EventType> = Vec::new(); // what lets go of each
     let session_start = Instant::now();
     'looping: loop {
         // Each event's deadline is absolute against the start of this pass
@@ -41,6 +46,7 @@ pub(crate) fn player_loop(
         let pass_start = Instant::now();
         for event in events {
             if current_gen.load(Ordering::Relaxed) != my_gen {
+                held.drain(..).rev().for_each(&mut inject);
                 return;
             }
             if stop.load(Ordering::Relaxed) {
@@ -62,10 +68,18 @@ pub(crate) fn player_loop(
             // Re-check after the sleep: a newer `play()` that landed during
             // it must not let this event through.
             if current_gen.load(Ordering::Relaxed) != my_gen {
+                held.drain(..).rev().for_each(&mut inject);
                 return;
             }
             match from_kind(&event.kind) {
-                Some(event_type) => inject(event_type),
+                Some(event_type) => {
+                    match event_type {
+                        EventType::KeyPress(key) => hold(&mut held, EventType::KeyRelease(key)),
+                        EventType::ButtonPress(b) => hold(&mut held, EventType::ButtonRelease(b)),
+                        _ => held.retain(|release| *release != event_type),
+                    }
+                    inject(event_type);
+                }
                 // An unmappable kind (a key/button name this build's `rdev`
                 // doesn't know — a scene recorded with a different version, or
                 // hand-edited) is skipped rather than failing the whole macro,
@@ -74,12 +88,21 @@ pub(crate) fn player_loop(
                 None => skip(&event.kind),
             }
         }
+        held.drain(..).rev().for_each(&mut inject);
         if loop_for.is_none() || events.is_empty() {
             break;
         }
     }
+    held.drain(..).rev().for_each(&mut inject);
     if current_gen.load(Ordering::Relaxed) == my_gen {
         active.store(false, Ordering::Relaxed);
+    }
+}
+
+/// A held key repeats its press; one release is enough.
+fn hold(held: &mut Vec<EventType>, release: EventType) {
+    if !held.contains(&release) {
+        held.push(release);
     }
 }
 
@@ -199,7 +222,7 @@ mod tests {
             },
             |_| {},
         );
-        assert_eq!(count.get(), 3);
+        assert_eq!(count.get(), 4, "three presses, and letting go once");
         assert!(!active.load(Ordering::Relaxed));
     }
 
@@ -240,9 +263,38 @@ mod tests {
                 skipped.set(skipped.get() + 1);
             },
         );
-        assert_eq!(count.get(), 1, "the mappable event must still inject");
+        assert_eq!(count.get(), 2, "the mappable key is pressed and let go");
         assert_eq!(skipped.get(), 1, "the unmappable event must be reported");
         assert!(!active.load(Ordering::Relaxed));
+    }
+
+    /// Stopped with W down and the mouse button already up again.
+    #[test]
+    fn whatever_is_still_pressed_is_let_go() {
+        let stop = AtomicBool::new(false);
+        let kinds = [
+            (0, MacroEventKind::KeyDown("KeyW".to_string())),
+            (0, MacroEventKind::MouseDown("Left".to_string())),
+            (0, MacroEventKind::MouseUp("Left".to_string())),
+            (60_000, MacroEventKind::KeyUp("KeyW".to_string())),
+        ];
+        let events = kinds.map(|(t_ms, kind)| TimedEvent { t_ms, kind });
+        let mut sent = Vec::new();
+        player_loop(
+            &events,
+            None,
+            &stop,
+            0,
+            &AtomicU64::new(0),
+            &AtomicBool::new(true),
+            |event| {
+                sent.push(event);
+                stop.store(sent.len() >= 3, Ordering::Relaxed);
+            },
+            |_| {},
+        );
+        assert_eq!(sent.len(), 4, "{sent:?}");
+        assert_eq!(sent[3], rdev::EventType::KeyRelease(rdev::Key::KeyW));
     }
 
     /// The stop flag halts injection before any event fires, and the thread
@@ -339,7 +391,7 @@ mod tests {
             },
             |_| {},
         );
-        assert_eq!(count.get(), 3);
+        assert_eq!(count.get(), 4, "three presses, and letting go once");
 
         // Descending timestamps: the old `t_ms -= offset` would underflow.
         let unsorted = vec![ev(500), ev(100)];

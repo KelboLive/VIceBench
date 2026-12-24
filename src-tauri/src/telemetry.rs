@@ -451,20 +451,28 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 }
             }
 
-            // Phase 2 (UNLOCKED): the blocking plugin round-trip — same
-            // three-phase split as `request_start_benchmark`, so up to ~33 s
-            // of plugin I/O no longer freezes telemetry and every command
-            // (B-1). Phase 3 (locked): record the outcome for the confirm row.
+            // Setting a scene up takes seconds, and minutes when the game is
+            // still loading. On a thread of its own, so the numbers on screen
+            // and every other tick carry on meanwhile.
             if let Some(apply) = checkpoint_apply {
-                let result = apply_checkpoint(&apply);
-                let mut app = app.lock().unwrap_or_else(|e| {
-                    warn_poisoned();
-                    e.into_inner()
-                });
-                // Only record if this attempt's epoch is still current — a
-                // Cancel (or a newer Start) during the unlocked round-trip
-                // bumped `checkpoint_gen` past the epoch the apply carries.
-                app.checkpoint_finish(apply.epoch, result);
+                let shared = app.clone();
+                let epoch = apply.epoch;
+                let carry_out = move || {
+                    let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
+                    let result =
+                        crate::checkpoint::wait_for_game(&apply, || lock().checkpoint_gen == epoch)
+                            .and_then(|()| apply_checkpoint(&apply));
+                    // Dropped there when it was called off in the meantime.
+                    lock().checkpoint_finish(epoch, result);
+                };
+                if let Err(e) = std::thread::Builder::new()
+                    .name("vicebench-scene-setup".into())
+                    .spawn(carry_out)
+                {
+                    app.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .checkpoint_finish(epoch, Err(format!("couldn't start a thread: {e}")));
+                }
             }
 
             // Collect hitches from the active run, keeping the cursor in

@@ -23,6 +23,7 @@ use rdev::{Event, EventType};
 
 mod codec;
 mod compiler;
+mod control;
 mod drive;
 mod freecam;
 mod freecam_pattern;
@@ -32,20 +33,20 @@ mod scene;
 mod timeline;
 
 pub(crate) use compiler::{CompileOptions, compile};
-pub(crate) use drive::drive_loop;
-pub use drive::{DriveOptions, DriveStatus};
-pub(crate) use freecam::fly_loop;
-pub use freecam::{FlyOptions, FlyStatus};
+pub use drive::DriveOptions;
+pub use freecam::FlyOptions;
 pub use freecam_pattern::{
     DEFAULT_ORBIT_HEIGHT, DEFAULT_ORBIT_POINT_COUNT, DEFAULT_ORBIT_RADIUS, generate_orbit,
 };
 pub(crate) use sampler::PositionSampler;
+pub use sampler::Standing;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{
     CamWaypoint, CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, Waypoint,
 };
 
 use codec::{key_from_name, key_name, to_kind};
+use control::{Control, End};
 use playback::player_loop;
 use timeline::{trim_leading_idle, trim_mid_idle};
 
@@ -81,13 +82,14 @@ fn stop_if_recording(
     let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
     // Scout waypoints sampled while this recording ran (empty when the plugin
     // isn't loaded — sampling is best-effort metadata).
-    let waypoints = sampler.stop();
+    let (waypoints, start_vehicle) = sampler.stop();
     *hotkey_stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(Macro {
         name: String::new(),
         created_at: chrono::Local::now().to_rfc3339(),
         duration_ms,
         events,
         waypoints,
+        start_vehicle,
         ..Macro::default()
     });
     true
@@ -246,6 +248,8 @@ pub struct Engine {
     /// flythroughs reusing it; both need the same plugin dir, so one field
     /// serves both rather than a second copy of the same config value.
     drive_plugin_dir: Arc<Mutex<Option<PathBuf>>>,
+    /// See [`Self::playback_failed`].
+    playback_failed: Arc<AtomicBool>,
 }
 
 impl Engine {
@@ -316,7 +320,14 @@ impl Engine {
         // same channel `rdev::listen`'s own failure below uses) surfaces
         // "recording unavailable" in the UI instead of crashing the whole app
         // at startup over one lost thread.
-        if let Err(spawn_err) = std::thread::Builder::new()
+        //
+        // One listener for the whole process: rdev keeps its callback in a
+        // plain global, so a second `listen` frees the first one's while it
+        // may be running. Tests make an `Engine` each and need none.
+        static LISTENING: AtomicBool = AtomicBool::new(false);
+        if cfg!(test) || LISTENING.swap(true, Ordering::AcqRel) {
+            // No keys to hear, or somebody is listening already.
+        } else if let Err(spawn_err) = std::thread::Builder::new()
             .name("vicebench-input-listener".into())
             .spawn(move || {
                 let callback = move |event: Event| {
@@ -456,6 +467,7 @@ impl Engine {
             mid_idle_trim_ms,
             sampler,
             drive_plugin_dir: Arc::new(Mutex::new(None)),
+            playback_failed: Arc::default(),
         }
     }
 
@@ -883,13 +895,14 @@ impl Engine {
         // plugin isn't loaded — sampling is best-effort metadata). Stopped after
         // the recorder lock is released, and never joined, so a stuck plugin
         // can't hold the lock for its full timeout.
-        let waypoints = self.sampler.stop();
+        let (waypoints, start_vehicle) = self.sampler.stop();
         Macro {
             name,
             created_at: chrono::Local::now().to_rfc3339(),
             duration_ms,
             events,
             waypoints,
+            start_vehicle,
             ..Macro::default()
         }
     }
@@ -952,17 +965,100 @@ impl Engine {
         self.playback_stop.store(true, Ordering::Relaxed);
     }
 
+    /// Hands `body` the game on a thread of its own, once `lead_in` has passed
+    /// and the game's window is in front. Whatever was driving before stands
+    /// down first. `Err` only when the thread can't be made.
+    fn spawn_driver(
+        &self,
+        name: &str,
+        lead_in: Duration,
+        window: Option<isize>,
+        body: impl FnOnce(&Control) -> End + Send + 'static,
+    ) -> Result<()> {
+        // The generation goes up before the flags change, so a thread still on
+        // its way out sees it has been replaced and leaves them alone.
+        let mine = self.playback_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        self.playback_stop.store(false, Ordering::Relaxed);
+        self.playback_active.store(true, Ordering::Relaxed);
+        self.playback_failed.store(false, Ordering::Relaxed);
+        *self
+            .playback_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        let control = Control {
+            stop: self.playback_stop.clone(),
+            current: self.playback_gen.clone(),
+            mine,
+        };
+        let active = self.playback_active.clone();
+        let failed = self.playback_failed.clone();
+        let error = self.playback_error.clone();
+        let spawned = std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || {
+                let end = control.wait(lead_in).unwrap_or_else(|| {
+                    if let Some(window) = window {
+                        crate::window_util::bring_to_foreground(window);
+                    }
+                    body(&control)
+                });
+                if let End::Failed(why) = &end {
+                    error
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get_or_insert_with(|| why.clone());
+                    failed.store(true, Ordering::Relaxed);
+                }
+                if control.ended() != Some(End::Superseded) {
+                    active.store(false, Ordering::Relaxed);
+                }
+            });
+        if let Err(e) = spawned {
+            self.playback_active.store(false, Ordering::Relaxed);
+            return Err(e).context("the thread that drives the game couldn't be started");
+        }
+        Ok(())
+    }
+
+    /// Whether the last playback, flight or drive ended because it couldn't go
+    /// on: a run measured without it says nothing about its scene.
+    pub fn playback_failed(&self) -> bool {
+        self.playback_failed.load(Ordering::Relaxed)
+    }
+
+    /// Performs a scene for a benchmark, whichever kind it is: recorded input
+    /// is replayed, a camera route is flown, and a route with nothing recorded
+    /// on it is driven. One with none of those is a spot to stand on.
+    pub fn perform(
+        &self,
+        scene: &Macro,
+        lead_in: Duration,
+        loop_for: Option<Duration>,
+        window: Option<isize>,
+        default_ease: f32,
+    ) -> Result<()> {
+        if !scene.events.is_empty() {
+            self.play(scene.clone(), lead_in, loop_for, window)
+        } else if !scene.cam_waypoints.is_empty() {
+            let options = FlyOptions {
+                loop_for,
+                ease: Some(scene.cam_ease_override.unwrap_or(default_ease)),
+            };
+            self.fly_after(lead_in, window, scene.cam_waypoints.clone(), options)
+        } else if !scene.waypoints.is_empty() {
+            let options = DriveOptions { loop_for };
+            self.drive_after(lead_in, window, scene.waypoints.clone(), options)
+        } else {
+            self.play(scene.clone(), lead_in, None, window)
+        }
+    }
+
     /// Plays the macro back on its own thread. `target_hwnd`, if given, is
     /// brought to the foreground right after `pre_roll` so the injected
     /// input lands on the game rather than this tool. If `loop_for` is
     /// longer than one playthrough, the macro repeats until that much
     /// total time has elapsed (looping a short lap to fill a longer
     /// benchmark duration); otherwise it plays exactly once.
-    ///
-    /// Returns `Err` only if the player thread itself can't be spawned (an
-    /// OS-level resource failure); on that path `playback_active` is reset
-    /// to `false` before returning, so the UI never shows a playback that
-    /// isn't running.
     pub fn play(
         &self,
         macro_: Macro,
@@ -970,303 +1066,145 @@ impl Engine {
         loop_for: Option<Duration>,
         target_hwnd: Option<isize>,
     ) -> Result<()> {
-        // Bump the generation BEFORE touching stop/active or spawning: any
-        // previous player thread still inside its exit latency sees itself
-        // superseded on its next check and stands down without touching shared
-        // state. Doing this first (rather than after the flag writes) shrinks
-        // the window in which a stale thread could read `stop=true`, pass its
-        // gen check, and then write `active=false` on top of this call's
-        // `active=true` — the old "stop flag reset by the new play()" race.
-        let my_gen = self.playback_gen.fetch_add(1, Ordering::Relaxed) + 1;
-        self.playback_stop.store(false, Ordering::Relaxed);
-        self.playback_active.store(true, Ordering::Relaxed);
-        let stop = self.playback_stop.clone();
-        let active = self.playback_active.clone();
-        let gen_shared = self.playback_gen.clone();
         let events = macro_.events;
-        let playback_error_cb = self.playback_error.clone();
-        // Clear any error from a previous playback so this run starts clean.
-        *self
-            .playback_error
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-
-        match std::thread::Builder::new()
-            .name("vicebench-input-player".into())
-            .spawn(move || {
-                // `checked_add`, not `+`: a hand-edited config or a caller bug
-                // could pass a `pre_roll` long enough to overflow `Instant`,
-                // which `+` panics on. An absurd pre-roll is treated as "no
-                // wait" and the replay starts immediately.
-                let deadline = Instant::now().checked_add(pre_roll);
-                while deadline.is_some_and(|d| Instant::now() < d) {
-                    if gen_shared.load(Ordering::Relaxed) != my_gen {
-                        return; // superseded during pre-roll: do nothing
-                    }
-                    if stop.load(Ordering::Relaxed) {
-                        // Re-check the generation before writing `active`: a
-                        // newer `play()` that landed between the stop read and
-                        // this write owns `active` now, and a stale `false` here
-                        // would clobber it. (Residual: a new `play()` landing in
-                        // the gap between this re-check and the store still wins
-                        // `active=true` last only if it runs first — eliminating
-                        // that last few-instruction window needs a lock around
-                        // the flag pair, which isn't worth it for a UI flag.)
-                        if gen_shared.load(Ordering::Relaxed) == my_gen {
-                            active.store(false, Ordering::Relaxed);
-                        }
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                if gen_shared.load(Ordering::Relaxed) != my_gen {
-                    return;
-                }
-                if let Some(hwnd) = target_hwnd {
-                    crate::window_util::bring_to_foreground(hwnd);
-                }
+        let active = self.playback_active.clone();
+        let warning = self.playback_error.clone();
+        self.spawn_driver(
+            "vicebench-input-player",
+            pre_roll,
+            target_hwnd,
+            move |control| {
+                let mut failure = None;
                 player_loop(
                     &events,
                     loop_for,
-                    &stop,
-                    my_gen,
-                    &gen_shared,
+                    &control.stop,
+                    control.mine,
+                    &control.current,
                     &active,
                     |event_type| {
-                        if let Err(e) = rdev::simulate(&event_type) {
-                            // Record only the first failure: a systemic problem
-                            // (no admin rights, secure input) fails every event,
-                            // so one message is enough and we don't lock per event.
-                            let mut slot =
-                                playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
-                            if slot.is_none() {
-                                *slot = Some(format!(
-                                    "Playback injection failed: {e:?} — the macro is replaying but its inputs aren't reaching the game. On Windows this usually means ViceBench needs to run as Administrator, or the game is blocking synthetic input."
-                                ));
-                            }
+                        if failure.is_none() && let Err(e) = rdev::simulate(&event_type) {
+                            failure = Some(format!(
+                                "The scene's keys aren't reaching the game ({e:?}). VIceBench usually needs to run as administrator for that."
+                            ));
+                            // No point pressing the rest.
+                            control.stop.store(true, Ordering::Relaxed);
                         }
                     },
                     |kind| {
-                        // Same first-only rule as the injection failure above:
-                        // one message is enough to diagnose the drop (the kind
-                        // names the unrecognized key/button), and a looping pass
-                        // would otherwise lock the slot on every repetition.
-                        let mut slot =
-                            playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
-                        if slot.is_none() {
-                            *slot = Some(format!(
-                                "Playback skipped an event this build can't map to input ({kind:?}) — the replay runs, but that input never reaches the game. This usually means the scene was recorded with a different ViceBench/rdev version, or hand-edited; re-record it."
+                        // The first is enough to say what's wrong.
+                        warning
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .get_or_insert_with(|| format!(
+                                "Part of this scene ({kind:?}) can't be replayed here. It was probably recorded with a different version: record it again."
                             ));
-                        }
                     },
                 );
-            }) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                // No thread exists to clear `active` when the replay ends, so
-                // undo the `active=true` write above before reporting the
-                // failure — otherwise the UI would show a playback running
-                // forever.
-                self.playback_active.store(false, Ordering::Relaxed);
-                Err(e).context("failed to spawn the input player thread")
-            }
-        }
+                failure.map_or(End::Completed, End::Failed)
+            },
+        )
     }
 
-    /// Drives the game along a waypoint route in closed loop (Phase 3b):
-    /// polls the companion plugin's `get_position` at a control rate and
-    /// injects throttle/steer input through the same `SendInput` path
-    /// [`Self::play`] uses, steering toward each waypoint until the route is
-    /// traversed. Shares the playback stop/active/generation flags, so
-    /// [`Self::is_playing`] covers drives and [`Self::stop_playback`] ends
-    /// them.
-    ///
-    /// Returns `Err` if no plugin dir is set (a drive needs position feedback
-    /// to steer by) or the drive thread can't be spawned; on the spawn-
-    /// failure path `playback_active` is reset before returning, same as
-    /// [`Self::play`]. A drive that ends short of the route (timeout, plugin
-    /// silence) surfaces through [`Self::playback_error`], like a playback's
-    /// injection failures do.
+    fn plugin_dir_for(&self, what: &str) -> Result<PathBuf> {
+        self.drive_plugin_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .ok_or_else(|| {
+                anyhow!("{what} needs the companion plugin: set its folder in App settings")
+            })
+    }
+
+    /// Sends the car the player is driving along a route, with the game's own
+    /// driver at the wheel. Shares the playback flags, so [`Self::is_playing`]
+    /// covers it and [`Self::stop_playback`] ends it. A drive that ends short
+    /// of its route says why through [`Self::playback_error`].
     pub fn drive(&self, waypoints: Vec<Waypoint>, options: DriveOptions) -> Result<()> {
-        let dir = self
-            .drive_plugin_dir
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let Some(dir) = dir else {
-            return Err(anyhow!(
-                "no ViceHook plugin folder configured — closed-loop drives need the plugin's get_position feedback to steer by"
-            ));
-        };
-        // Same generation-first ordering as `play()`: any previous driver
-        // thread still winding down sees itself superseded on its next check
-        // and stands down without touching shared state.
-        let my_gen = self.playback_gen.fetch_add(1, Ordering::Relaxed) + 1;
-        self.playback_stop.store(false, Ordering::Relaxed);
-        self.playback_active.store(true, Ordering::Relaxed);
-        let stop = self.playback_stop.clone();
-        let active = self.playback_active.clone();
-        let gen_shared = self.playback_gen.clone();
-        let playback_error_cb = self.playback_error.clone();
-        // Clear any error from a previous playback/drive so this run starts
-        // clean.
-        *self
-            .playback_error
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-
-        match std::thread::Builder::new()
-            .name("vicebench-route-driver".into())
-            .spawn(move || {
-                let outcome = drive_loop(
-                    &waypoints,
-                    &options,
-                    &stop,
-                    my_gen,
-                    &gen_shared,
-                    &active,
-                    || crate::vicehook_plugin::get_position(&dir),
-                    |event_type| {
-                        if let Err(e) = rdev::simulate(&event_type) {
-                            // First-only rule, same as playback's injection
-                            // failure: a systemic problem fails every event,
-                            // so one message is enough.
-                            let mut slot =
-                                playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
-                            if slot.is_none() {
-                                *slot = Some(format!(
-                                    "Drive injection failed: {e:?} — the route drive is running but its inputs aren't reaching the game. On Windows this usually means ViceBench needs to run as Administrator, or the game is blocking synthetic input."
-                                ));
-                            }
-                        }
-                    },
-                );
-                // Surface a short-of-route finish through the same error slot
-                // playback uses, so a drive that timed out or lost plugin
-                // feedback doesn't look like a clean run. `Stopped` is a
-                // deliberate press and `Superseded` is the newer driver's
-                // business — neither is an error.
-                let message = match outcome.status {
-                    DriveStatus::Completed | DriveStatus::Stopped | DriveStatus::Superseded => None,
-                    DriveStatus::TimedOut => Some(format!(
-                        "Route drive timed out — reached {} of {} waypoints.",
-                        outcome.reached, outcome.total
-                    )),
-                    DriveStatus::Failed(reason) => Some(format!(
-                        "Route drive failed after {} of {} waypoints: {reason}",
-                        outcome.reached, outcome.total
-                    )),
-                };
-                if let Some(message) = message {
-                    let mut slot = playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
-                    if slot.is_none() {
-                        *slot = Some(message);
-                    }
-                }
-            }) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                self.playback_active.store(false, Ordering::Relaxed);
-                Err(e).context("failed to spawn the route driver thread")
-            }
-        }
+        self.drive_after(Duration::ZERO, None, waypoints, options)
     }
 
-    /// Starts a freecam flythrough: flies the scripted camera through a
-    /// scene's captured [`CamWaypoint`]s in order (Stage D). Open-loop —
-    /// unlike [`Self::drive`], there's no position feedback to poll, so this
-    /// only needs the plugin dir to send `freecam_start`/`freecam_set`/
-    /// `freecam_stop`, not to read anything back.
-    pub fn fly(&self, waypoints: Vec<CamWaypoint>, options: FlyOptions) -> Result<()> {
-        let dir = self
-            .drive_plugin_dir
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let Some(dir) = dir else {
-            return Err(anyhow!(
-                "no ViceHook plugin folder configured — a freecam flythrough needs the plugin to drive the camera"
-            ));
-        };
-        // Same generation-first ordering as `play()`/`drive()`: any previous
-        // driver thread still winding down sees itself superseded on its
-        // next check and stands down without touching shared state.
-        let my_gen = self.playback_gen.fetch_add(1, Ordering::Relaxed) + 1;
-        self.playback_stop.store(false, Ordering::Relaxed);
-        self.playback_active.store(true, Ordering::Relaxed);
-        let stop = self.playback_stop.clone();
-        let active = self.playback_active.clone();
-        let gen_shared = self.playback_gen.clone();
-        let playback_error_cb = self.playback_error.clone();
-        // Clear any error from a previous playback/drive/flythrough so this
-        // run starts clean.
-        *self
-            .playback_error
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-
-        let to_pose = |wp: &CamWaypoint| crate::vicehook_plugin::CamPose {
-            x: wp.x,
-            y: wp.y,
-            z: wp.z,
-            pitch: wp.pitch,
-            yaw: wp.yaw,
-        };
-
-        match std::thread::Builder::new()
-            .name("vicebench-freecam-flythrough".into())
-            .spawn(move || {
-                let start_dir = dir.clone();
-                let set_dir = dir.clone();
-                let stop_dir = dir;
-                // Copied out before the closures below move anything, so
-                // borrowing `options` by reference for `fly_loop` itself
-                // (right after) and moving `options.ease` into the start_cam
-                // closure don't conflict — `f32`/`Option<f32>` are both
-                // trivially `Copy`.
-                let ease = options.ease;
-                let outcome = fly_loop(
-                    &waypoints,
-                    &options,
-                    &stop,
-                    my_gen,
-                    &gen_shared,
-                    &active,
-                    move |wp| {
-                        crate::vicehook_plugin::freecam_start(&start_dir, Some(to_pose(wp)), ease)
-                    },
-                    move |wp| crate::vicehook_plugin::freecam_set(&set_dir, to_pose(wp)),
-                    move || crate::vicehook_plugin::freecam_stop(&stop_dir),
-                );
-                // Surface a short-of-flythrough finish through the same error
-                // slot playback/drive use, so a flythrough that timed out or
-                // lost the plugin doesn't look like a clean run. `Stopped` is
-                // a deliberate press and `Superseded` is the newer driver's
-                // business — neither is an error.
-                let message = match outcome.status {
-                    FlyStatus::Completed | FlyStatus::Stopped | FlyStatus::Superseded => None,
-                    FlyStatus::TimedOut => Some(format!(
-                        "Freecam flythrough timed out — reached {} of {} waypoints.",
-                        outcome.reached, outcome.total
-                    )),
-                    FlyStatus::Failed(reason) => Some(format!(
-                        "Freecam flythrough failed after {} of {} waypoints: {reason}",
-                        outcome.reached, outcome.total
-                    )),
-                };
-                if let Some(message) = message {
-                    let mut slot = playback_error_cb.lock().unwrap_or_else(|p| p.into_inner());
-                    if slot.is_none() {
-                        *slot = Some(message);
-                    }
-                }
-            }) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                self.playback_active.store(false, Ordering::Relaxed);
-                Err(e).context("failed to spawn the freecam flythrough thread")
+    fn drive_after(
+        &self,
+        lead_in: Duration,
+        window: Option<isize>,
+        waypoints: Vec<Waypoint>,
+        options: DriveOptions,
+    ) -> Result<()> {
+        struct Car(PathBuf);
+        impl drive::Wheel for Car {
+            fn go(&mut self, to: &Waypoint, speed: f32) -> Result<()> {
+                crate::vicehook_plugin::drive_to(&self.0, (to.x, to.y, to.z), speed)
+            }
+            fn progress(&mut self) -> Result<crate::vicehook_plugin::DriveProgress> {
+                crate::vicehook_plugin::drive_progress(&self.0)
+            }
+            fn stop(&mut self) -> Result<()> {
+                crate::vicehook_plugin::drive_stop(&self.0)
             }
         }
+        let mut car = Car(self.plugin_dir_for("Driving a route")?);
+        self.spawn_driver("vicebench-route-driver", lead_in, window, move |control| {
+            told(
+                "The drive stopped",
+                drive::drive(&waypoints, &options, control, &mut car),
+            )
+        })
+    }
+
+    /// Flies the scripted camera through a scene's stops, in order. Shares the
+    /// playback flags like [`Self::drive`].
+    pub fn fly(&self, waypoints: Vec<CamWaypoint>, options: FlyOptions) -> Result<()> {
+        self.fly_after(Duration::ZERO, None, waypoints, options)
+    }
+
+    fn fly_after(
+        &self,
+        lead_in: Duration,
+        window: Option<isize>,
+        stops: Vec<CamWaypoint>,
+        options: FlyOptions,
+    ) -> Result<()> {
+        use crate::vicehook_plugin as plugin;
+        struct Cam(PathBuf, Option<f32>);
+        fn pose(at: &CamWaypoint) -> plugin::CamPose {
+            plugin::CamPose {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+                pitch: at.pitch,
+                yaw: at.yaw,
+            }
+        }
+        impl freecam::Camera for Cam {
+            fn start(&mut self, at: &CamWaypoint) -> Result<()> {
+                // One left over (being authored, or after a crash) would
+                // refuse this one.
+                let _ = plugin::freecam_stop(&self.0);
+                plugin::freecam_start(&self.0, Some(pose(at)), self.1)
+            }
+            fn send(&mut self, to: &CamWaypoint, how: plugin::CamMove) -> Result<()> {
+                plugin::freecam_set(&self.0, pose(to), how)
+            }
+            fn stop(&mut self) -> Result<()> {
+                plugin::freecam_stop(&self.0)
+            }
+        }
+        let mut camera = Cam(self.plugin_dir_for("Flying a camera route")?, options.ease);
+        self.spawn_driver("vicebench-camera", lead_in, window, move |control| {
+            told(
+                "The flight stopped",
+                freecam::fly(&stops, &options, control, &mut camera),
+            )
+        })
+    }
+}
+
+/// The same end, with what stopped in front of why.
+fn told(what: &str, end: End) -> End {
+    match end {
+        End::Failed(why) => End::Failed(format!("{what}: {why}.")),
+        end => end,
     }
 }
 

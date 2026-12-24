@@ -1,452 +1,315 @@
-//! Open-loop freecam flythrough playback (Stage D): walks a scene's captured
-//! camera waypoints ([`super::scene::CamWaypoint`]) in order, driving the
-//! companion plugin's scripted camera (`freecam_start`/`freecam_set`/
-//! `freecam_stop`) from stop to stop.
-//!
-//! Unlike [`super::drive::drive_loop`] (closed-loop: reads where the vehicle
-//! actually is and corrects toward the next waypoint, because physics can
-//! drift), this is open-loop and exact — a freecam's pose is entirely
-//! authored by vicebench itself, nothing else ever moves it, so there is no
-//! drift to correct for. Each waypoint is simply sent in turn, with the loop
-//! waiting out the gap to the next one before sending it; the plugin's own
-//! per-frame easing (see `vice_bench_natives.cpp`'s `tickFreecam`) turns that
-//! sparse stream of setpoints into smooth, continuous motion in-game.
-//!
-//! Same generation/stop/supersede protocol as [`super::drive::drive_loop`]
-//! and [`super::playback::player_loop`]: a superseded thread stands down
-//! without touching the plugin (the newer driver owns it), and a stop is
-//! noticed promptly via sliced sleeps.
+//! Flies a camera scene: sends the companion plugin's scripted camera from
+//! stop to stop. The plugin moves it evenly along each leg
+//! (`vicehook-plugin/freecam.h`), so all this has to get right is when each
+//! leg starts. Every leg is timed from the start of the flight rather than
+//! from the one before it, so the time commands take never adds up.
 
-use std::{
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
-    thread,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
+use super::control::{Control, End};
 use super::scene::CamWaypoint;
+use crate::vicehook_plugin::CamMove;
 
-/// How much of a wait is taken per slice, so a stop signal is noticed
-/// promptly even mid-wait (same pattern as `drive.rs`'s `sleep_tick`).
-const STOP_POLL_SLICE: Duration = Duration::from_millis(25);
+/// A leg is never quicker or slower than this, whatever its timestamps say.
+const MIN_LEG: Duration = Duration::from_millis(500);
+const MAX_LEG: Duration = Duration::from_secs(30);
+/// The camera follows its path a moment behind: this lets it arrive before
+/// the picture goes back to the player.
+const ARRIVE: Duration = Duration::from_millis(700);
+/// Commands in a row the plugin can miss before the flight is called off.
+const MAX_FAILURES: usize = 3;
 
-/// Tunables for one flythrough. All fields have sensible defaults
-/// ([`Default::default`]); callers override what they need.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct FlyOptions {
-    /// Wall-clock budget for the whole flythrough; exceeding it ends the
-    /// flythrough [`FlyStatus::TimedOut`] instead of hanging on a stop that
-    /// never sends (a plugin round-trip wedged, say).
-    pub max_duration: Duration,
-    /// Consecutive plugin-call failures tolerated before the flythrough
-    /// gives up (the plugin isn't answering). Mirrors
-    /// [`super::drive::DriveOptions::max_consecutive_failures`].
-    pub max_consecutive_failures: usize,
-    /// The shortest a leg between two waypoints is ever waited out, even if
-    /// their captured `t_ms` gap is smaller (or zero, e.g. two waypoints
-    /// authored back-to-back by a generator). Keeps the plugin's per-frame
-    /// easing enough time to actually arrive before the next setpoint lands
-    /// on top of it.
-    pub min_leg: Duration,
-    /// The longest a leg is ever waited out, even if the captured `t_ms` gap
-    /// is larger — guards against an absurd wait from a stray timestamp,
-    /// same spirit as [`super::drive::DriveOptions::max_duration`] guarding
-    /// the whole drive rather than one tick.
-    pub max_leg: Duration,
-    /// How much of the remaining distance the native plugin's camera closes
-    /// per rendered frame for this one flythrough — forwarded verbatim to
-    /// `vicehook_plugin::freecam_start`'s own `ease` field. `None` leaves
-    /// the plugin's built-in default in place, which is what every
-    /// flythrough did before this setting existed.
+    /// Keep flying the route until this much time has passed. `None` flies it
+    /// once.
+    pub loop_for: Option<Duration>,
+    /// How closely the camera follows its path. `None` is the plugin's own.
     pub ease: Option<f32>,
 }
 
-impl Default for FlyOptions {
-    fn default() -> Self {
-        Self {
-            // A flythrough is a tour, not a race; ten minutes is generous —
-            // same figure `DriveOptions::default` uses for the same reason.
-            max_duration: Duration::from_secs(600),
-            max_consecutive_failures: 5,
-            min_leg: Duration::from_millis(500),
-            max_leg: Duration::from_secs(30),
-            ease: None,
-        }
+/// The plugin's camera, or a test's.
+pub(crate) trait Camera {
+    fn start(&mut self, at: &CamWaypoint) -> anyhow::Result<()>;
+    fn send(&mut self, to: &CamWaypoint, how: CamMove) -> anyhow::Result<()>;
+    fn stop(&mut self) -> anyhow::Result<()>;
+}
+
+fn leg(from: &CamWaypoint, to: &CamWaypoint) -> Duration {
+    Duration::from_millis(to.t_ms.saturating_sub(from.t_ms)).clamp(MIN_LEG, MAX_LEG)
+}
+
+fn apart(a: &CamWaypoint, b: &CamWaypoint) -> f32 {
+    ((a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2)).sqrt()
+}
+
+/// Whether the last stop is about a leg away from the first, as an orbit's
+/// is: then a repeat carries straight on instead of cutting back.
+fn closes(stops: &[CamWaypoint]) -> bool {
+    let longest = stops
+        .windows(2)
+        .map(|w| apart(&w[0], &w[1]))
+        .fold(0.0, f32::max);
+    match stops {
+        [first, _, .., last] => apart(last, first) <= longest * 1.5,
+        _ => false,
     }
 }
 
-/// How a flythrough ended, plus how far along the route it got. `Completed`
-/// means every waypoint was sent; the others carry the reason it stopped
-/// short. Mirrors [`super::drive::DriveStatus`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum FlyStatus {
-    Completed,
-    TimedOut,
-    Stopped,
-    /// A newer flythrough/player/drive superseded this one; it stands down
-    /// without touching the plugin (same policy as `drive_loop`/
-    /// `player_loop`) — the newer owner's `freecam_start` would otherwise
-    /// race this thread's leftover `freecam_set`/`freecam_stop` calls.
-    Superseded,
-    Failed(String),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct FlyOutcome {
-    pub status: FlyStatus,
-    /// Waypoints sent before the flythrough ended.
-    pub reached: usize,
-    /// Waypoints the flythrough carried.
-    pub total: usize,
-}
-
-/// Sleeps one leg's wait in slices, so a stop signal interrupts promptly.
-fn sleep_leg(duration: Duration, stop: &AtomicBool) {
-    let mut waited = Duration::ZERO;
-    while waited < duration && !stop.load(Ordering::Relaxed) {
-        let slice = STOP_POLL_SLICE.min(duration - waited);
-        thread::sleep(slice);
-        waited += slice;
-    }
-}
-
-/// Runs one flythrough. Takes injected `start_cam`/`set_cam`/`stop_cam`
-/// closures (mirroring `drive_loop`'s injected `fetch`/`inject`) so tests can
-/// run the loop against a fake plugin without a live one. `current_gen`/
-/// `my_gen`/`active`/`stop` are the same shared playback flags
-/// `play()`/`drive()` already use — freecam flythroughs are one more kind of
-/// "driver", subject to the same single-driver-at-a-time rule.
-///
-/// Ends [`FlyStatus::Completed`] after the last waypoint is sent (followed by
-/// `stop_cam`), [`FlyStatus::TimedOut`] past `max_duration`,
-/// [`FlyStatus::Failed`] after `max_consecutive_failures` consecutive plugin
-/// failures, [`FlyStatus::Stopped`] when `stop` is set mid-leg, and
-/// [`FlyStatus::Superseded`] when `current_gen` no longer matches `my_gen`.
-/// `stop_cam` is called on every exit except `Superseded` (the newer driver
-/// owns the camera) and a `start_cam` failure (nothing to stop yet).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn fly_loop(
-    waypoints: &[CamWaypoint],
+pub(crate) fn fly(
+    stops: &[CamWaypoint],
     options: &FlyOptions,
-    stop: &AtomicBool,
-    my_gen: u64,
-    current_gen: &AtomicU64,
-    active: &AtomicBool,
-    mut start_cam: impl FnMut(&CamWaypoint) -> anyhow::Result<()>,
-    mut set_cam: impl FnMut(&CamWaypoint) -> anyhow::Result<()>,
-    mut stop_cam: impl FnMut() -> anyhow::Result<()>,
-) -> FlyOutcome {
-    let total = waypoints.len();
-    if total == 0 {
-        return FlyOutcome {
-            status: FlyStatus::Failed("flythrough carries no camera waypoints to fly to".into()),
-            reached: 0,
-            total,
-        };
-    }
-    let start = Instant::now();
-    let mut failures = 0usize;
-
-    // Finish is shared by every exit path below except Superseded — called
-    // once, from one place, so `stop_cam`'s own failure can't be missed on
-    // any exit.
-    let finish = |status: FlyStatus,
-                  reached: usize,
-                  stop_cam: &mut dyn FnMut() -> anyhow::Result<()>|
-     -> FlyOutcome {
-        if let Err(e) = stop_cam() {
-            // A failed stop doesn't change the reported status — the
-            // flythrough itself finished (or failed) for its own reason, and
-            // the camera being stuck active is a secondary problem the
-            // caller still learns about, same spirit as `drive_loop` not
-            // letting a release failure mask the drive's real outcome.
-            return FlyOutcome {
-                status: FlyStatus::Failed(format!(
-                    "{status:?}, then freecam_stop itself failed: {e:#}"
-                )),
-                reached,
-                total,
-            };
-        }
-        FlyOutcome {
-            status,
-            reached,
-            total,
-        }
+    control: &Control,
+    camera: &mut impl Camera,
+) -> End {
+    let Some(first) = stops.first() else {
+        return End::Failed("the scene has no camera stops to fly to".into());
     };
-
-    if current_gen.load(Ordering::Relaxed) != my_gen {
-        return FlyOutcome {
-            status: FlyStatus::Superseded,
-            reached: 0,
-            total,
-        };
+    if let Some(end) = control.ended() {
+        return end;
     }
-    if let Err(e) = start_cam(&waypoints[0]) {
-        return FlyOutcome {
-            status: FlyStatus::Failed(format!("freecam_start failed: {e:#}")),
-            reached: 0,
-            total,
-        };
+    if let Err(e) = camera.start(first) {
+        return End::Failed(format!("the camera didn't start: {e:#}"));
     }
+    let end = follow(stops, options, control, camera);
+    if end == End::Superseded {
+        return end;
+    }
+    // Not being able to put the player back matters more than how it ended.
+    match camera.stop() {
+        Err(e) if !matches!(end, End::Failed(_)) => End::Failed(format!(
+            "the camera wasn't given back ({e:#}). Press F10 in the game"
+        )),
+        _ => end,
+    }
+}
 
-    let mut idx = 0usize;
-    let status = loop {
-        if current_gen.load(Ordering::Relaxed) != my_gen {
-            // Superseded: stand down without calling `stop_cam` or touching
-            // `active` — the newer driver owns the camera (see this
-            // function's own doc comment, and `drive_loop`'s identical rule).
-            return FlyOutcome {
-                status: FlyStatus::Superseded,
-                reached: idx + 1,
-                total,
-            };
-        }
-        if stop.load(Ordering::Relaxed) {
-            break FlyStatus::Stopped;
-        }
-        if start.elapsed() >= options.max_duration {
-            break FlyStatus::TimedOut;
-        }
-        if idx + 1 >= total {
-            break FlyStatus::Completed;
-        }
-        let gap_ms = waypoints[idx + 1].t_ms.saturating_sub(waypoints[idx].t_ms);
-        let leg = Duration::from_millis(gap_ms).clamp(options.min_leg, options.max_leg);
-        sleep_leg(leg, stop);
-        if stop.load(Ordering::Relaxed) {
-            break FlyStatus::Stopped;
-        }
-        match set_cam(&waypoints[idx + 1]) {
+fn follow(
+    stops: &[CamWaypoint],
+    options: &FlyOptions,
+    control: &Control,
+    camera: &mut impl Camera,
+) -> End {
+    let first = &stops[0];
+    let mut due = Instant::now();
+    let until = options.loop_for.and_then(|d| due.checked_add(d));
+    let over = || until.is_some_and(|t| Instant::now() >= t);
+    let mut failures = 0;
+    let mut send = |to: &CamWaypoint, how: CamMove| -> Option<End> {
+        match camera.send(to, how) {
             Ok(()) => {
                 failures = 0;
-                idx += 1;
+                None
             }
-            Err(_) => {
+            Err(e) if format!("{e:#}").contains("not active") => Some(End::Failed(
+                "the camera was given back in the game".to_string(),
+            )),
+            Err(e) => {
                 failures += 1;
-                if failures >= options.max_consecutive_failures {
-                    break FlyStatus::Failed(format!(
-                        "freecam_set stopped answering after {failures} tries — the companion plugin isn't responding"
-                    ));
-                }
+                (failures >= MAX_FAILURES)
+                    .then(|| End::Failed(format!("the plugin stopped answering: {e:#}")))
             }
         }
     };
-    // Mirror `drive_loop`'s final write: only this generation's thread clears
-    // `active`, so a stale thread can never clobber a newer driver's flag.
-    if current_gen.load(Ordering::Relaxed) == my_gen {
-        active.store(false, Ordering::Relaxed);
+    loop {
+        let mut legs: Vec<(&CamWaypoint, Duration)> = stops
+            .windows(2)
+            .map(|w| (&w[1], leg(&w[0], &w[1])))
+            .collect();
+        let back = until.is_some() && closes(stops);
+        if back && let Some(&(_, last)) = legs.last() {
+            legs.push((first, last));
+        }
+        for (to, over_time) in legs {
+            if over() {
+                return End::Completed;
+            }
+            if let Some(end) = control.ended() {
+                return end;
+            }
+            // Commands that had to time out put the flight behind: carry on
+            // from here rather than rushing to catch up.
+            let now = Instant::now();
+            due = due.max(now.checked_sub(MIN_LEG).unwrap_or(now)) + over_time;
+            if let Some(end) = send(to, CamMove::Glide(over_time)) {
+                return end;
+            }
+            if let Some(end) = control.wait_until(until.map_or(due, |t| due.min(t))) {
+                return end;
+            }
+        }
+        let Some(until) = until else {
+            return control.wait(ARRIVE).unwrap_or(End::Completed);
+        };
+        if stops.len() == 1 {
+            return control.wait_until(until).unwrap_or(End::Completed);
+        }
+        if over() {
+            return End::Completed;
+        }
+        if !back && let Some(end) = send(first, CamMove::Cut) {
+            return end;
+        }
     }
-    finish(status, idx + 1, &mut stop_cam)
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use std::sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64},
-    };
+    use std::sync::atomic::Ordering;
 
     use super::*;
 
-    fn waypoint(t_ms: u64, x: f32) -> CamWaypoint {
-        CamWaypoint {
-            t_ms,
-            x,
-            y: 0.0,
-            z: 0.0,
-            pitch: 0.0,
-            yaw: 0.0,
-            leg_ms_override: None,
-            label: None,
+    #[derive(Default)]
+    struct Fake {
+        log: Vec<String>,
+        fails: Option<&'static str>,
+        fails_to_start: bool,
+        stop_after: Option<(usize, Control)>,
+    }
+
+    impl Camera for Fake {
+        fn start(&mut self, at: &CamWaypoint) -> anyhow::Result<()> {
+            if self.fails_to_start {
+                anyhow::bail!("no camera");
+            }
+            self.log.push(format!("start {}", at.x));
+            Ok(())
+        }
+        fn send(&mut self, to: &CamWaypoint, how: CamMove) -> anyhow::Result<()> {
+            if let Some(why) = self.fails {
+                anyhow::bail!(why);
+            }
+            self.log.push(match how {
+                CamMove::Glide(over) => format!("{} in {}", to.x, over.as_millis()),
+                CamMove::Cut => format!("cut {}", to.x),
+            });
+            if let Some((n, control)) = &self.stop_after
+                && self.log.len() > *n
+            {
+                control.stop.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        }
+        fn stop(&mut self) -> anyhow::Result<()> {
+            self.log.push("stop".to_string());
+            Ok(())
         }
     }
 
-    /// A completed flythrough sends every waypoint in order (start + each
-    /// `set_cam`), then stops the camera exactly once.
-    #[test]
-    fn completes_and_sends_every_waypoint_in_order() {
-        let waypoints = vec![waypoint(0, 1.0), waypoint(10, 2.0), waypoint(20, 3.0)];
-        let options = FlyOptions {
-            min_leg: Duration::from_millis(1),
-            max_leg: Duration::from_millis(1),
-            ..FlyOptions::default()
-        };
-        let stop = AtomicBool::new(false);
-        let current_gen = AtomicU64::new(1);
-        let active = AtomicBool::new(true);
-        let started: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-        let sets: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-        let stops = Arc::new(Mutex::new(0usize));
-
-        let started_cb = started.clone();
-        let sets_cb = sets.clone();
-        let stops_cb = stops.clone();
-        let outcome = fly_loop(
-            &waypoints,
-            &options,
-            &stop,
-            1,
-            &current_gen,
-            &active,
-            move |wp| {
-                started_cb.lock().unwrap().push(wp.x);
-                Ok(())
-            },
-            move |wp| {
-                sets_cb.lock().unwrap().push(wp.x);
-                Ok(())
-            },
-            move || {
-                *stops_cb.lock().unwrap() += 1;
-                Ok(())
-            },
-        );
-
-        assert_eq!(outcome.status, FlyStatus::Completed);
-        assert_eq!(outcome.reached, 3);
-        assert_eq!(outcome.total, 3);
-        assert_eq!(*started.lock().unwrap(), vec![1.0]);
-        assert_eq!(*sets.lock().unwrap(), vec![2.0, 3.0]);
-        assert_eq!(*stops.lock().unwrap(), 1);
-        assert!(!active.load(Ordering::Relaxed));
+    fn stop_at(t_ms: u64, x: f32, y: f32) -> CamWaypoint {
+        CamWaypoint {
+            t_ms,
+            x,
+            y,
+            ..CamWaypoint::default()
+        }
     }
 
-    /// Setting `stop` mid-flight ends the flythrough early but still stops
-    /// the camera (it must never leave the player's ped frozen/hidden with
-    /// nothing to restore it).
-    #[test]
-    fn stop_ends_the_flythrough_and_still_stops_the_camera() {
-        let waypoints = vec![
-            waypoint(0, 1.0),
-            waypoint(10_000, 2.0),
-            waypoint(20_000, 3.0),
-        ];
-        let options = FlyOptions {
-            min_leg: Duration::from_millis(50),
-            max_leg: Duration::from_secs(30),
-            ..FlyOptions::default()
-        };
-        let stop = Arc::new(AtomicBool::new(false));
-        let current_gen = AtomicU64::new(1);
-        let active = AtomicBool::new(true);
-        let stops = Arc::new(Mutex::new(0usize));
-
-        let stop_setter = stop.clone();
-        let stops_cb = stops.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(10));
-            stop_setter.store(true, Ordering::Relaxed);
-        });
-        let outcome = fly_loop(
-            &waypoints,
-            &options,
-            &stop,
-            1,
-            &current_gen,
-            &active,
-            |_| Ok(()),
-            |_| Ok(()),
-            move || {
-                *stops_cb.lock().unwrap() += 1;
-                Ok(())
-            },
-        );
-
-        assert_eq!(outcome.status, FlyStatus::Stopped);
-        assert_eq!(*stops.lock().unwrap(), 1);
-        assert!(!active.load(Ordering::Relaxed));
+    fn line() -> Vec<CamWaypoint> {
+        vec![
+            stop_at(0, 1.0, 0.0),
+            stop_at(500, 2.0, 0.0),
+            stop_at(1100, 3.0, 0.0),
+        ]
     }
 
-    /// A superseded flythrough (a newer driver claimed the generation) stands
-    /// down without touching the plugin at all — no `stop_cam` call, the
-    /// newer driver owns the camera.
     #[test]
-    fn superseded_never_calls_stop_cam() {
-        let waypoints = vec![waypoint(0, 1.0), waypoint(10_000, 2.0)];
-        let options = FlyOptions {
-            min_leg: Duration::from_millis(50),
-            ..FlyOptions::default()
-        };
-        let stop = AtomicBool::new(false);
-        let current_gen = Arc::new(AtomicU64::new(1));
-        let active = AtomicBool::new(true);
-        let stops = Arc::new(Mutex::new(0usize));
-
-        let current_gen_bumper = current_gen.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(10));
-            current_gen_bumper.fetch_add(1, Ordering::Relaxed);
-        });
-        let stops_cb = stops.clone();
-        let outcome = fly_loop(
-            &waypoints,
-            &options,
-            &stop,
-            1,
-            &current_gen,
-            &active,
-            |_| Ok(()),
-            |_| Ok(()),
-            move || {
-                *stops_cb.lock().unwrap() += 1;
-                Ok(())
-            },
-        );
-
-        assert_eq!(outcome.status, FlyStatus::Superseded);
-        assert_eq!(*stops.lock().unwrap(), 0);
-    }
-
-    /// No waypoints at all is a clean, immediate failure rather than a panic
-    /// on `waypoints[0]`.
-    #[test]
-    fn empty_waypoints_fails_cleanly() {
-        let stop = AtomicBool::new(false);
-        let current_gen = AtomicU64::new(1);
-        let active = AtomicBool::new(true);
-        let outcome = fly_loop(
-            &[],
+    fn flies_every_leg_on_time_then_gives_the_camera_back() {
+        let mut camera = Fake::default();
+        let began = Instant::now();
+        let end = fly(
+            &line(),
             &FlyOptions::default(),
-            &stop,
-            1,
-            &current_gen,
-            &active,
-            |_| Ok(()),
-            |_| Ok(()),
-            || Ok(()),
+            &Control::for_test(),
+            &mut camera,
         );
-        assert!(matches!(outcome.status, FlyStatus::Failed(_)));
-        assert_eq!(outcome.reached, 0);
-        assert_eq!(outcome.total, 0);
+        assert_eq!(end, End::Completed);
+        assert_eq!(camera.log, ["start 1", "2 in 500", "3 in 600", "stop"]);
+        assert!(began.elapsed() >= Duration::from_millis(1100) + ARRIVE);
     }
 
-    /// Consecutive `set_cam` failures past the tolerance end the flythrough
-    /// as `Failed` rather than looping forever.
     #[test]
-    fn repeated_set_cam_failures_end_the_flythrough() {
-        let waypoints = vec![waypoint(0, 1.0), waypoint(1, 2.0), waypoint(2, 3.0)];
+    fn a_line_cuts_back_to_repeat_and_ends_on_time() {
+        let mut camera = Fake::default();
         let options = FlyOptions {
-            min_leg: Duration::from_millis(1),
-            max_leg: Duration::from_millis(1),
-            max_consecutive_failures: 2,
+            loop_for: Some(Duration::from_millis(1400)),
             ..FlyOptions::default()
         };
-        let stop = AtomicBool::new(false);
-        let current_gen = AtomicU64::new(1);
-        let active = AtomicBool::new(true);
-        let outcome = fly_loop(
-            &waypoints,
-            &options,
-            &stop,
-            1,
-            &current_gen,
-            &active,
-            |_| Ok(()),
-            |_| Err(anyhow::anyhow!("plugin unreachable")),
-            || Ok(()),
+        let began = Instant::now();
+        let end = fly(&line(), &options, &Control::for_test(), &mut camera);
+        assert_eq!(end, End::Completed);
+        assert_eq!(
+            camera.log,
+            [
+                "start 1", "2 in 500", "3 in 600", "cut 1", "2 in 500", "stop"
+            ]
         );
-        assert!(matches!(outcome.status, FlyStatus::Failed(_)));
+        assert!(began.elapsed() < Duration::from_millis(1700));
+    }
+
+    /// An orbit's last stop is one step from its first.
+    #[test]
+    fn an_orbit_carries_straight_on() {
+        let orbit = [
+            stop_at(0, 1.0, 0.0),
+            stop_at(500, 0.0, 1.0),
+            stop_at(1000, -1.0, 0.0),
+            stop_at(1500, 0.0, -1.0),
+        ];
+        assert!(closes(&orbit));
+        assert!(!closes(&line()));
+        let mut camera = Fake::default();
+        let options = FlyOptions {
+            loop_for: Some(Duration::from_millis(1800)),
+            ..FlyOptions::default()
+        };
+        fly(&orbit, &options, &Control::for_test(), &mut camera);
+        assert_eq!(camera.log[4], "1 in 500", "{:?}", camera.log);
+    }
+
+    #[test]
+    fn stopping_gives_the_camera_back_but_being_replaced_does_not() {
+        let control = Control::for_test();
+        let mut camera = Fake {
+            stop_after: Some((1, control.clone())),
+            ..Fake::default()
+        };
+        let end = fly(&line(), &FlyOptions::default(), &control, &mut camera);
+        assert_eq!(end, End::Stopped);
+        assert_eq!(camera.log.last().unwrap(), "stop");
+
+        let mut control = Control::for_test();
+        control.mine = 7;
+        let mut camera = Fake::default();
+        let end = fly(&line(), &FlyOptions::default(), &control, &mut camera);
+        assert_eq!(end, End::Superseded);
+        assert!(camera.log.is_empty());
+    }
+
+    #[test]
+    fn failures_say_what_went_wrong() {
+        let mut camera = Fake {
+            fails: Some("freecam not active -- freecam_start first"),
+            ..Fake::default()
+        };
+        let options = FlyOptions::default();
+        let end = fly(&line(), &options, &Control::for_test(), &mut camera);
+        assert_eq!(
+            end,
+            End::Failed("the camera was given back in the game".into())
+        );
+        let mut camera = Fake {
+            fails_to_start: true,
+            ..Fake::default()
+        };
+        let end = fly(&line(), &options, &Control::for_test(), &mut camera);
+        assert!(matches!(end, End::Failed(why) if why.contains("no camera")));
+        assert!(camera.log.is_empty(), "nothing to give back");
+        assert!(matches!(
+            fly(&[], &options, &Control::for_test(), &mut camera),
+            End::Failed(_)
+        ));
     }
 }

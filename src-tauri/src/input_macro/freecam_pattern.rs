@@ -37,15 +37,8 @@ pub const DEFAULT_ORBIT_POINT_COUNT: u32 = 12;
 /// `height` world units up from the center's own z, each stop facing inward
 /// toward the center -- a classic establishing-shot pan around a subject.
 ///
-/// The look-at-center yaw assumes the same heading convention
-/// `add_cam_waypoint_inner` already relies on for a captured stop's yaw
-/// (`ENTITY::GET_ENTITY_HEADING`, converted degrees, the plugin's own
-/// `freecam_set`/`freecam_start` convention) -- but unlike that captured
-/// value (read straight from the game), this one is *computed* from plain
-/// trigonometry against that same convention, which hasn't been confirmed
-/// against the game's actual axis/rotation direction. If a generated orbit
-/// faces outward instead of inward once tried in-game, the fix is a sign
-/// flip or a 90-degree offset here, not a rethink of the approach.
+/// The game's yaw is 0 facing north (+y) and grows counter-clockwise, so a
+/// yaw looks along (-sin, cos): what Kerosene's freecam flies by in game.
 ///
 /// Total: `point_count` of `0` returns an empty list rather than panicking
 /// (an empty flythrough is a caller error the pending-scene refusal in
@@ -73,14 +66,14 @@ pub fn generate_orbit(
             let x = center_x + radius * angle.cos();
             let y = center_y + radius * angle.sin();
             let z = center_z + height;
-            // Face back toward the center -- see the confidence note above.
-            let yaw = (center_y - y).atan2(center_x - x).to_degrees();
+            // Face back toward the center.
+            let yaw = (x - center_x).atan2(center_y - y).to_degrees();
             CamWaypoint {
                 t_ms: (i as u64) * leg_ms,
                 x,
                 y,
                 z,
-                pitch: 0.0,
+                pitch: -height.atan2(radius).to_degrees(),
                 yaw,
                 leg_ms_override: None,
                 label: None,
@@ -150,6 +143,18 @@ mod tests {
             gaps.iter().all(|&g| g == DEFAULT_ORBIT_LEG_MS),
             "every leg should take the same default duration: {gaps:?}"
         );
+    }
+
+    #[test]
+    fn generate_orbit_looks_at_its_center_from_every_stop() {
+        for p in generate_orbit(100.0, -50.0, 20.0, 15.0, 3.0, 8, None) {
+            let (yaw, pitch) = (p.yaw.to_radians(), p.pitch.to_radians());
+            let reach = 15.0 / pitch.cos();
+            assert!((p.x - yaw.sin() * pitch.cos() * reach - 100.0).abs() < 0.01);
+            assert!((p.y + yaw.cos() * pitch.cos() * reach + 50.0).abs() < 0.01);
+            // Level with the player, whose height is their middle.
+            assert!((p.z + pitch.tan() * 15.0 - 20.0).abs() < 0.01);
+        }
     }
 
     #[test]

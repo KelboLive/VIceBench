@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 /// checkpointed advance path to prepare a plugin plan.
 fn suite_app() -> App {
     let mut app = checkpointed_epoch_app();
+    app.monitor.set_attached_for_test(true);
     let mut scenes: Vec<(PathBuf, Macro)> = Vec::new();
     for (i, tpl) in SCENE_TEMPLATES.iter().enumerate() {
         let mut scene = Macro {
@@ -72,6 +73,7 @@ fn suite_app() -> App {
 /// or attempting a plugin apply it has no state for.
 fn custom_queue_app() -> App {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.scenes = vec![
         (
             PathBuf::from("scene-a.vmacro.json"),

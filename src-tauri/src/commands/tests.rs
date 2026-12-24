@@ -151,6 +151,8 @@ fn delete_scene_reports_a_failed_file_removal() {
             waypoints: vec![],
             cam_waypoints: vec![],
             cam_ease_override: None,
+            start_vehicle: None,
+            imported: false,
             content_hash_cache: Default::default(),
             fingerprint_cache: Default::default(),
         },
