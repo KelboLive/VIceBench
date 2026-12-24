@@ -14,14 +14,14 @@ describe('SetupHint', () => {
     expect(screen.getByText('VODKA')).toBeInTheDocument();
     expect(document.querySelector('.setup-hint')).not.toBeNull();
     expect(
-      screen.getByText(/Point VIceBench at your/).closest('.setup-hint'),
+      screen.getByText(/VIceBench is looking for your/).closest('.setup-hint'),
     ).not.toBeNull();
   });
 
   it('the CTA opens App settings when clicked', () => {
     const onOpenApp = vi.fn();
     render(<SetupHint layerName="VODKA" onOpenApp={onOpenApp} />);
-    const cta = screen.getByRole('button', { name: /Open App settings/ });
+    const cta = screen.getByRole('button', { name: /Choose the folder/ });
     expect(cta).toHaveClass('hint-cta');
     cta.click();
     expect(onOpenApp).toHaveBeenCalledTimes(1);

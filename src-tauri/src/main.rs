@@ -22,6 +22,13 @@ fn main() {
     // panic, so even startup failures are captured.
     std::panic::set_hook(Box::new(vicebench::error_log::record_panic));
 
+    // Before anything reads or repairs a file: a second copy would undo what the
+    // first one is in the middle of.
+    if !vicebench::only_one::claim() {
+        vicebench::only_one::show_the_other();
+        return;
+    }
+
     // The runtime layer registry must exist before `App::new()` loads the
     // config: a persisted config naming a runtime-registered layer has to
     // deserialize (see `vicebench::runtime_registry`). `App::new()` drains
@@ -152,8 +159,12 @@ fn main() {
             // registry on an interval and toasts when the active runner's
             // registry has updates (see `vicebench::layer_freshness`).
             vicebench::layer_freshness::spawn(state.clone());
+            vicebench::layer_finder::spawn(app.handle().clone(), state.clone());
             // Reads the plugin's file, so not on this thread.
-            std::thread::spawn(move || vicebench::plugin_install::warn_if_outdated(&state));
+            std::thread::spawn(move || {
+                vicebench::presentmon::clear_leftovers();
+                vicebench::plugin_install::warn_if_outdated(&state);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

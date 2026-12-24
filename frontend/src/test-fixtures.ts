@@ -69,6 +69,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       target_exe: '',
       settings_ini_override: null,
       presentmon_exe: null,
+      window_title_only: false,
       presentmon_template: '',
       hitch_floor_ms: 2,
       hitch_multiplier: 2,
@@ -97,7 +98,10 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       auto_apply_additive: false,
       auto_detect_vram_adapter: true,
       onboarding_dismissed: false,
+      clashing_hotkeys_moved: true,
+      last_layer: null,
     },
+    setup_waiting: false,
     hardware: {
       cpu_name: 'Test CPU',
       logical_cores: 8,

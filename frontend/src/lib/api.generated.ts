@@ -100,6 +100,7 @@ export interface AppConfig {
   target_exe: string;
   settings_ini_override: string | null;
   presentmon_exe: string | null;
+  window_title_only: boolean;
   presentmon_template: string;
   hitch_floor_ms: number;
   hitch_multiplier: number;
@@ -128,10 +129,13 @@ export interface AppConfig {
   mid_recording_idle_trim_s: number;
   hud: HudConfig;
   onboarding_dismissed: boolean;
+  clashing_hotkeys_moved: boolean;
+  last_layer: Runner | null;
 }
 
 export interface AppState {
   config: AppConfig;
+  setup_waiting: boolean;
   hardware: HardwareInfo;
   runner: RunnerInfo;
   scenes: SceneRow[];

@@ -33,7 +33,7 @@ Launch VIceBench and open the **App settings** tab:
   blank and set **settings.ini override** instead. A runtime layer auto-detects
   through its `layers.json` install markers, or you can point
   **settings.ini override** at its file.
-- **Target exe** — defaults per runner (`game_scarlett_master.exe` under
+- **Target exe** — defaults per runner (`vodka.exe` under
   VODKA, `larp.exe` under larp-more-better and LARPCity); change it if your
   build names the executable differently.
 - **Your hardware** — a CPU/GPU/RAM snapshot with the driver auto-read from
@@ -60,7 +60,7 @@ between runs is the game build or settings.
 
 1. Launch your layer and get to wherever the scene should start.
 2. On the **Scenes** tab, click **Start recording** (or use the recording
-   hotkey — `Insert` by default, editable in App settings), then drive or walk
+   hotkey — `/` by default, editable in App settings), then drive or walk
    the route you want benchmarked.
 3. Click **Stop**, give it a name, and save. **Preview** replays the take
    once into the game before you commit to saving it.
@@ -153,7 +153,7 @@ carries its in-game ID), so a scene can start with exactly the item you name —
 or **Give now**/**Spawn now** drops it in-game to confirm it's right before you
 build the rest of the scene — no capture-and-hope.
 
-ViceBenchNatives also adds the **in-game menu**: **F11** opens VIceBench's own
+ViceBenchNatives also adds the **in-game menu**: **\\** opens VIceBench's own
 menu over the game — record a scene, travel to any of 1,899 mapped Leonida
 places (teleport to the ground there, or be driven), and set up vehicle,
 weapon, weather, wanted level and god mode — without ever alt-tabbing out.

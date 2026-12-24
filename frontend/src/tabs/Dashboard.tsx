@@ -428,6 +428,7 @@ export function Dashboard(): ReactElement | null {
           rather than competing with it. */}
       <DetectionBar
         detected={detected}
+        settingsFile={state.settings.path?.split(/[\\/]/).pop() ?? 'settings.ini'}
         layerName={layerName}
         runnerValue={runnerValue}
         buildLabel={state.build_label}

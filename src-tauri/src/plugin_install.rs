@@ -1,11 +1,13 @@
 //! One-click acquisition of the two optional companion plugins.
 //!
-//! The plugins (`vicehook-plugin/` and `kerosene-addon/`) ship as prebuilt
-//! `.asi` files attached to every GitHub release (see
-//! `.github/workflows/build-plugins.yml`). This module finds the game
-//! folder, checks whether each plugin is already in place, and downloads +
-//! installs a missing one straight from the latest release — no browsing
-//! releases, no manual copying.
+//! The app carries the plugins built from its own commit (see `build.rs`), so
+//! what it installs is always what it was made to work with. This module finds
+//! the game folder, checks whether each plugin in it is that one, and puts it
+//! there when it isn't.
+//!
+//! A build made without them downloads the latest release's instead (see
+//! `.github/workflows/build-plugins.yml`), and only installs them if they're
+//! the ones it was made for. The rest of this text is about that download.
 //!
 //! Network work is deliberately kept off the Tauri main thread: the command
 //! in `commands/settings.rs` runs it through `spawn_blocking`, and every failure
@@ -74,6 +76,23 @@ const PINNED_SHA256: &[(&str, &str)] = &[
 /// reject signatures made with the new one, so the two must change in lockstep.
 const PLUGIN_SIGNING_PUBLIC_KEY: &str =
     "1428e3eb8fd764ec9ea784b90a6bbb391d670b87a99ea4ed16f8d731038b3339";
+
+/// The plugin this app carries, or `None` in a build made without them.
+fn bundled(asset: &str) -> Option<&'static [u8]> {
+    let bytes: &'static [u8] = match asset {
+        NATIVES_ASSET => include_bytes!(concat!(env!("OUT_DIR"), "/ViceBenchNatives.asi")),
+        CONTROL_ASSET => include_bytes!(concat!(env!("OUT_DIR"), "/ViceBenchControl.asi")),
+        _ => &[],
+    };
+    (!bytes.is_empty()).then_some(bytes)
+}
+
+/// The checksum of the one build of `asset` this version works with.
+fn expected_sha256(asset: &str) -> Option<String> {
+    bundled(asset)
+        .map(sha256_hex)
+        .or_else(|| pinned_sha256(asset).map(str::to_string))
+}
 
 /// The pinned checksum for one asset, if it has one.
 fn pinned_sha256(asset: &str) -> Option<&'static str> {
@@ -156,8 +175,8 @@ fn verify_signature_with_key(
     })
 }
 
-/// Whether the file at `path` matches `asset`'s pinned checksum: `None` when
-/// the file doesn't exist or this asset has no pin (nothing to compare);
+/// Whether the file at `path` is the build of `asset` this version works with:
+/// `None` when the file doesn't exist or there's nothing to compare it to;
 /// `Some(true)`/`Some(false)` once a file is actually read. A read failure
 /// (permissions, a lock) with a file present reads as `Some(false)` — unknown
 /// health is treated as unhealthy for a status indicator, never as healthy.
@@ -165,7 +184,7 @@ fn verify_installed(path: &Path, asset: &str) -> Option<bool> {
     if !path.is_file() {
         return None;
     }
-    let expected = pinned_sha256(asset)?;
+    let expected = expected_sha256(asset)?;
     let matches = std::fs::read(path).is_ok_and(|bytes| sha256_hex(&bytes) == expected);
     Some(matches)
 }
@@ -244,70 +263,198 @@ pub struct InstallOutcome {
 /// any runtime layer that opts into the same launcher shape), not a hard-coded
 /// layer id.
 fn launcher_config_for(app: &App, layer: LayerId) -> Option<config_snapshot::LauncherConfig> {
+    if layer.descriptor().settings_layout != SettingsLayout::LauncherConfigJson {
+        return None;
+    }
     let root = app.config.root_for(layer)?;
-    config_snapshot::read(&root.join(contracts::LAUNCHER_CONFIG_JSON))
+    config_snapshot::read(&layer.launcher_config_path(root))
 }
 
-/// Every registered layer whose shape keeps a `launcher-config.json`, in
-/// registry order (built-ins first, then runtime layers).
-fn launcher_config_layers() -> impl Iterator<Item = LayerId> {
-    LayerId::all()
+/// The folder of the layer's own program, when it's in the install folder or its
+/// `bin`. Known without the game having to run. A layer that runs the title as
+/// a program of its own, like VODKA, doesn't have one there.
+fn program_dir(app: &App, layer: LayerId) -> Option<PathBuf> {
+    if layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson {
+        return None;
+    }
+    let root = app.config.root_for(layer)?;
+    let program = layer.default_target_exe();
+    [root.join(contracts::BIN_DIR), root.to_path_buf()]
         .into_iter()
-        .filter(|layer| layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson)
+        .find(|dir| dir.join(program).is_file())
+}
+
+/// The layer that loads mods from this folder by itself, if one does.
+fn loads_itself(mods_dir: &Path) -> Option<LayerId> {
+    LayerId::all().into_iter().find(|layer| {
+        layer
+            .descriptor()
+            .mods_folder
+            .and_then(crate::runner::filled_in)
+            .is_some_and(|dir| dir == mods_dir)
+    })
+}
+
+/// Whether mods in this folder load without Kerosene's loader.
+pub(crate) fn needs_no_loader(mods_dir: &Path) -> bool {
+    loads_itself(mods_dir).is_some()
+}
+
+/// Switches loading mods on, for a layer that leaves it off until it's told to.
+/// The rest of its settings file stays as it is.
+pub(crate) fn switch_mods_on(mods_dir: &Path) -> Result<(), String> {
+    let Some((file, line)) = loads_itself(mods_dir).and_then(|l| l.descriptor().mods_switch) else {
+        return Ok(());
+    };
+    let Some(file) = crate::runner::filled_in(file) else {
+        return Ok(());
+    };
+    let was = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Couldn't read {}: {e}", file.display())),
+    };
+    let key = line.split('=').next().unwrap_or(line);
+    let is_it = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == key);
+    if was.lines().any(|l| l.trim() == line) {
+        return Ok(());
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    }
+    let mut lines: Vec<&str> = was.lines().filter(|l| !is_it(l)).collect();
+    lines.push(line);
+    crate::store_util::write_atomic(&file, (lines.join("\r\n") + "\r\n").as_bytes())
+        .map_err(|e| format!("Couldn't write {}: {e:#}", file.display()))
+}
+
+/// Whether larp-more-better's own mod runtime, VISE, is installed in `bin`. It
+/// brings ViceHook itself, in the same `xinput1_4.dll` Kerosene's loader uses.
+pub(crate) fn has_vise(bin: &Path) -> bool {
+    ["xinput1_4.dll", "vise_core.dll", "vise-bundle.json"]
+        .iter()
+        .all(|file| bin.join(file).is_file())
+}
+
+/// Where plugins load from when the layer's program is in `dir`. VISE has a
+/// folder of its own. Without it Kerosene's loader does it, which looks for
+/// ViceHook in the install folder's `mods` first and in the one beside the
+/// program after that, and loads the plugins beside the one it finds.
+fn mods_dir_for(dir: &Path) -> PathBuf {
+    if has_vise(dir) {
+        return dir.join("plugins");
+    }
+    let above = dir
+        .ends_with(contracts::BIN_DIR)
+        .then(|| dir.parent().map(|root| root.join("mods")))
+        .flatten();
+    match above {
+        Some(mods) if mods.join("ViceHook.dll").is_file() => mods,
+        _ => dir.join("mods"),
+    }
 }
 
 /// Finds the game folder, in order of confidence:
 ///
-/// 1. the running game process's own folder (the monitor's exe path) - the
-///    title runs from its game folder, whichever layer is driving it;
-/// 2. a launcher-config layer's `launcher-config.json` `paths.gameDir` - the
-///    launcher's own record of where the title lives.
+/// 1. the running game's own folder, whichever layer is driving it;
+/// 2. the `paths.gameDir` in the launcher config of the layer in effect, if it
+///    keeps one;
+/// 3. the folder of that layer's own program.
 ///
-/// `None` when neither resolves (game never launched, no launcher config yet)
-/// - the person can still set the plugin dirs by hand in Paths.
+/// Only ever the layer in effect: another one's folder is the wrong place for
+/// its plugins. `None` until there's something to go by, and starting the game
+/// once is always enough.
 fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     if let Some(exe) = app.monitor.exe_path()
         && let Some(dir) = exe.parent()
     {
         return Some((dir.to_path_buf(), "running process"));
     }
-    for layer in launcher_config_layers() {
-        if let Some(config) = launcher_config_for(app, layer)
-            && let Some(dir) = config.game_dir
-        {
-            return Some((dir, "launcher config"));
-        }
+    let layer = app.config.active_runner()?;
+    if let Some(dir) = launcher_config_for(app, layer).and_then(|config| config.game_dir) {
+        return Some((dir, "launcher config"));
     }
-    None
+    Some((program_dir(app, layer)?, "install folder"))
 }
 
-/// Where the native mods folder actually is for the layer in effect - the
-/// folder the `.asi` plugins (and Kerosene) must be installed into, because
-/// that's where the layer loads them from.
+/// The folder the layer in effect loads native mods from, where the `.asi`
+/// plugins and Kerosene go:
 ///
-/// Two install shapes are known from the descriptor, not the layer's name:
+/// - a layer that loads mods by itself says where from;
+/// - with the layer's own program in its install folder, see [`mods_dir_for`];
+/// - with a `launcher-config.json`, `mods` beside the `paths.larpExe` in it
+///   (VODKA only looks there, never in the game's folder);
+/// - otherwise `mods` in the folder the game runs from.
 ///
-/// - A `LauncherConfigJson` layer (VODKA, or a runtime layer using that
-///   layout) loads `mods\` from the folder *beside* its own executable,
-///   recorded as `paths.larpExe` in `launcher-config.json` (VODKA's
-///   `apps/larp/src/mods.rs` `mod_dirs()` only ever looks at `LARP_MODS_DIR`
-///   and the exe-adjacent `mods`, never the game folder) - so this resolves
-///   to `larp_exe.parent()/mods`.
-/// - Every other layer loads from the game folder's `mods`, which
-///   [`detect_game_dir`] resolves from the running process or a
-///   launcher-config root.
-///
-/// Returns `(folder, source)`; `None` when no game folder can be located.
+/// Returns `(folder, source)`.
 pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
-    for layer in launcher_config_layers() {
-        if let Some(config) = launcher_config_for(app, layer)
-            && let Some(exe) = config.larp_exe
-            && let Some(dir) = exe.parent()
-        {
-            return Some((dir.join("mods"), "launcher config"));
-        }
+    app.config
+        .active_runner()
+        .and_then(|layer| mods_dir_of(app, layer))
+        .or_else(|| detect_game_dir(app).map(|(dir, source)| (dir.join("mods"), source)))
+}
+
+/// The folder `layer` loads native mods from, as far as that's known without it
+/// running.
+fn mods_dir_of(app: &App, layer: LayerId) -> Option<(PathBuf, &'static str)> {
+    if let Some(dir) = layer
+        .descriptor()
+        .mods_folder
+        .and_then(crate::runner::filled_in)
+    {
+        return Some((dir, "layer"));
     }
-    detect_game_dir(app).map(|(dir, source)| (dir.join("mods"), source))
+    if let Some(dir) = program_dir(app, layer) {
+        return Some((mods_dir_for(&dir), "install folder"));
+    }
+    if let Some(exe) = launcher_config_for(app, layer).and_then(|config| config.larp_exe) {
+        return Some((exe.parent()?.join("mods"), "launcher config"));
+    }
+    // Its launcher hasn't saved a config yet.
+    let root = app.config.root_for(layer)?;
+    root.join(layer.default_target_exe())
+        .is_file()
+        .then(|| (root.join("mods"), "install folder"))
+}
+
+/// Kerosene's folder for ViceBenchControl's own files (its README:
+/// `mods\Kerosene\addons\<id>\`).
+fn control_data_dir(mods_dir: &Path) -> PathBuf {
+    mods_dir
+        .join("Kerosene")
+        .join("addons")
+        .join("io.github.vicebench.control")
+}
+
+/// After another layer is picked: talks to the plugins in that one's folder, and
+/// not on to the last one's. A folder that isn't any layer's was set by hand,
+/// and stays.
+pub fn follow_layer(app: &mut App) {
+    let Some(active) = app.config.active_runner() else {
+        return;
+    };
+    let Some((now, _)) = mods_dir_of(app, active) else {
+        return;
+    };
+    let others: Vec<PathBuf> = LayerId::all()
+        .into_iter()
+        .filter(|layer| *layer != active)
+        .filter_map(|layer| mods_dir_of(app, layer))
+        .map(|(dir, _)| dir)
+        .filter(|dir| *dir != now)
+        .collect();
+    if let Some(dir) = &app.config.vicehook_plugin_dir
+        && others.contains(dir)
+    {
+        app.config.vicehook_plugin_dir = Some(now.clone());
+        app.input.set_scout_plugin_dir(Some(now.clone()));
+    }
+    if let Some(dir) = &app.config.kerosene_addon_dir
+        && others.iter().any(|other| control_data_dir(other) == *dir)
+    {
+        app.config.kerosene_addon_dir = Some(control_data_dir(&now));
+    }
 }
 
 /// The lightweight half of the plugin-status probe: everything that only
@@ -412,7 +559,8 @@ pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
     }
 }
 
-/// Downloads + installs one plugin into the layer's native mods folder
+/// Installs one plugin, the app's own or else a downloaded one, into the
+/// layer's native mods folder
 /// (resolved by [`native_mods_dir`] - beside the launcher's executable for a
 /// launcher-config layer, the game folder's `mods` otherwise).
 ///
@@ -420,7 +568,21 @@ pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
 /// failure is a `String` the command surfaces directly. Blocking network +
 /// file I/O — the command runs this through `spawn_blocking`.
 pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcome, String> {
-    let asi_path = mods_dir.join(plugin.asset());
+    switch_mods_on(mods_dir)?;
+    if let Some(bytes) = bundled(plugin.asset()) {
+        // In place already. A running game holds on to the file, so writing it
+        // again could only fail.
+        if std::fs::read(mods_dir.join(plugin.asset())).is_ok_and(|there| there == bytes) {
+            return Ok(installed(plugin, mods_dir, None));
+        }
+        write_plugin(plugin.asset(), mods_dir, bytes, |on_disk| {
+            if on_disk != bytes {
+                anyhow::bail!("the file came out different from what was written. Try again");
+            }
+            Ok(())
+        })?;
+        return Ok(installed(plugin, mods_dir, None));
+    }
 
     // 1. Find the asset on the latest release.
     let (url, tag) = latest_asset_url(plugin.asset())?;
@@ -471,6 +633,14 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
         }
     };
 
+    // A genuine plugin can still be another version's. Installing that would
+    // only bring back the message that it needs updating.
+    if expected_sha256(asset).is_some_and(|expected| sha256_hex(&bytes) != expected) {
+        return Err(format!(
+            "The latest release's {asset} is made for another version of VIceBench than this one, so nothing was installed. Update VIceBench and try again."
+        ));
+    }
+
     // 4. Write it into the mods folder (created if the game never made one),
     // through store_util's shared tmp + rename helper so an interrupted
     // write (crash, disk full, power loss) can never leave a truncated
@@ -482,9 +652,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
     // pin — so a write that silently corrupted the data (a flaky disk, a race
     // with antivirus) is caught here instead of shipping a broken file under
     // the real name.
-    std::fs::create_dir_all(mods_dir)
-        .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
-    crate::store_util::write_atomic_verified(&asi_path, &bytes, |on_disk| {
+    write_plugin(asset, mods_dir, &bytes, |on_disk| {
         match signature_hex.as_deref() {
             Some(hex) => verify_plugin_signature(on_disk, hex, asset).map_err(anyhow::Error::msg),
             None => {
@@ -498,25 +666,51 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
                 Ok(())
             }
         }
-    })
-    .map_err(|e| {
+    })?;
+
+    // 5. Build the toast + the config fill-in.
+    Ok(installed(plugin, mods_dir, tag.as_deref()))
+}
+
+fn write_plugin(
+    asset: &str,
+    mods_dir: &Path,
+    bytes: &[u8],
+    verify: impl FnOnce(&[u8]) -> anyhow::Result<()>,
+) -> Result<(), String> {
+    std::fs::create_dir_all(mods_dir)
+        .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
+    let asi_path = mods_dir.join(asset);
+    crate::store_util::write_atomic_verified(&asi_path, bytes, verify).map_err(|e| {
         format!(
             "Couldn't install {asset} into {}: {e:#} - if the game is running, close it first so the file isn't locked.",
             asi_path.display()
         )
-    })?;
+    })
+}
 
-    // 5. Build the toast + the config fill-in.
+/// What to say, and which folder to remember, once `plugin` is in place.
+fn installed(plugin: CompanionPlugin, mods_dir: &Path, tag: Option<&str>) -> InstallOutcome {
     let from = match &tag {
         Some(tag) => format!(" from {tag}"),
         None => String::new(),
     };
-    let outcome = match plugin {
+    match plugin {
         CompanionPlugin::Natives => InstallOutcome {
-            message: format!(
-                "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
-                mods_dir.display()
-            ),
+            message: {
+                let mut message = format!(
+                    "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
+                    mods_dir.display()
+                );
+                // Only certain beside the layer's own program: under VISE, or with ViceHook
+                // somewhere else, it may be fine.
+                if mods_dir.ends_with("bin/mods") && !mods_dir.join("ViceHook.dll").is_file() {
+                    message.push_str(
+                        " It needs ViceHook to load, and there's none beside it: install Kerosene below, which brings it.",
+                    );
+                }
+                message
+            },
             vicehook_plugin_dir: Some(mods_dir.to_path_buf()),
             kerosene_addon_dir: None,
         },
@@ -537,16 +731,10 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
                 // Kerosene's addon data folder for ViceBenchControl (its own
                 // README: `mods\Kerosene\addons\<id>\`), rooted at the same
                 // native mods folder the `.asi` landed in.
-                kerosene_addon_dir: Some(
-                    mods_dir
-                        .join("Kerosene")
-                        .join("addons")
-                        .join("io.github.vicebench.control"),
-                ),
+                kerosene_addon_dir: Some(control_data_dir(mods_dir)),
             }
         }
-    };
-    Ok(outcome)
+    }
 }
 
 /// Finds the latest release's asset URL, preferring the GitHub API (which
@@ -736,6 +924,25 @@ mod tests {
             Some(path.to_str().unwrap()),
             "the resolved path must survive the split"
         );
+    }
+
+    /// Installing always leaves the plugin that this version calls healthy.
+    /// v0.16.0 didn't: it installed the release's plugin and went on asking
+    /// for an update. Only a build that carries the plugins can check that
+    /// without a network, and CI's always does.
+    #[test]
+    fn what_gets_installed_is_what_is_expected() {
+        let dir = tempfile::tempdir().unwrap();
+        for plugin in [CompanionPlugin::Natives, CompanionPlugin::Control] {
+            if bundled(plugin.asset()).is_none() {
+                continue;
+            }
+            let path = dir.path().join(plugin.asset());
+            std::fs::write(&path, b"another version's").unwrap();
+            assert_eq!(verify_installed(&path, plugin.asset()), Some(false));
+            install(plugin, dir.path()).unwrap();
+            assert_eq!(verify_installed(&path, plugin.asset()), Some(true));
+        }
     }
 
     #[test]
@@ -1006,6 +1213,113 @@ mod tests {
 
         assert_eq!(detect_game_dir(&app), None);
         assert_eq!(native_mods_dir(&app), None);
+    }
+
+    #[test]
+    fn a_layers_own_mods_folder_needs_no_loader_only_its_switch() {
+        let home = tempfile::tempdir().unwrap();
+        crate::runner::set_localappdata_for_test(home.path());
+        crate::runtime_registry::inject_standard_test_layers();
+        let mods = home.path().join("own").join("mods");
+        assert!(needs_no_loader(&mods));
+        assert!(!needs_no_loader(home.path()));
+        let file = home.path().join("own").join("own-settings.txt");
+        switch_mods_on(&mods).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "OWN_MODS=1\r\n");
+        std::fs::write(&file, "A=2\r\nOWN_MODS=0\r\nB=3\r\n").unwrap();
+        switch_mods_on(&mods).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "A=2\r\nB=3\r\nOWN_MODS=1\r\n"
+        );
+    }
+
+    #[test]
+    fn the_plugin_folders_follow_the_layer_unless_set_by_hand() {
+        let (larp, vodka) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let bin = larp.path().join(contracts::BIN_DIR);
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join(contracts::LARP_EXE), "").unwrap();
+        let exe = vodka.path().join("vodka.exe");
+        std::fs::write(
+            vodka.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            serde_json::json!({ "paths": { "larpExe": exe } }).to_string(),
+        )
+        .unwrap();
+        let (in_larp, in_vodka) = (bin.join("mods"), vodka.path().join("mods"));
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::VODKA, vodka.path().to_path_buf());
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, larp.path().to_path_buf());
+        app.config.vicehook_plugin_dir = Some(in_larp.clone());
+        app.config.kerosene_addon_dir = Some(control_data_dir(&in_larp));
+        app.config.runner = Some(LayerId::VODKA);
+        follow_layer(&mut app);
+        assert_eq!(app.config.vicehook_plugin_dir, Some(in_vodka.clone()));
+        assert_eq!(
+            app.config.kerosene_addon_dir,
+            Some(control_data_dir(&in_vodka))
+        );
+        let mine = larp.path().join("mine");
+        app.config.vicehook_plugin_dir = Some(mine.clone());
+        app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+        follow_layer(&mut app);
+        assert_eq!(app.config.vicehook_plugin_dir, Some(mine));
+    }
+
+    /// A layer VIceBench doesn't know gets its plugins in its own folder, with
+    /// VODKA installed as well, or none until the game has run.
+    #[test]
+    fn another_layer_never_gets_vodkas_folder() {
+        crate::runtime_registry::inject_standard_test_layers();
+        let layer = LayerId::all()
+            .into_iter()
+            .find(|layer| layer.descriptor().id == "runtime_scan")
+            .unwrap();
+        let (vodka, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(
+            vodka.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            r#"{"paths":{"gameDir":"C:\\Game","larpExe":"C:\\Vodka\\vodka.exe"}}"#,
+        )
+        .unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::VODKA, vodka.path().to_path_buf());
+        app.config.set_root(layer, other.path().to_path_buf());
+        app.config.runner = Some(layer);
+        assert_eq!(native_mods_dir(&app), None);
+        std::fs::write(other.path().join(layer.default_target_exe()), "").unwrap();
+        assert_eq!(native_mods_dir(&app).unwrap().0, other.path().join("mods"));
+    }
+
+    /// larp-more-better's folder is known without the game running, and the
+    /// plugins go wherever its loader will find them.
+    #[test]
+    fn larp_more_better_is_found_while_the_game_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join(contracts::LARP_EXE), b"").unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, dir.path().to_path_buf());
+
+        assert_eq!(detect_game_dir(&app), Some((bin.clone(), "install folder")));
+        let mods = |app: &App| native_mods_dir(app).unwrap().0;
+        assert_eq!(mods(&app), bin.join("mods"));
+
+        // Kerosene installed by hand, the way its own guide says.
+        let root_mods = dir.path().join("mods");
+        std::fs::create_dir_all(&root_mods).unwrap();
+        std::fs::write(root_mods.join("ViceHook.dll"), b"").unwrap();
+        assert_eq!(mods(&app), root_mods);
+
+        for file in ["xinput1_4.dll", "vise_core.dll", "vise-bundle.json"] {
+            std::fs::write(bin.join(file), b"").unwrap();
+        }
+        assert_eq!(mods(&app), bin.join("plugins"));
     }
 
     /// A runtime layer from `layers.json` is part of [`LayerId::all`], so the

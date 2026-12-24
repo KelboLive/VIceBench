@@ -633,7 +633,7 @@ impl App {
                 if runner.descriptor().settings_layout
                     == crate::runner::SettingsLayout::LauncherConfigJson =>
             {
-                run_root.map(|r| r.join(crate::runner::contracts::LAUNCHER_CONFIG_JSON))
+                run_root.map(|r| runner.launcher_config_path(r))
             }
             _ => None,
         };

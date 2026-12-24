@@ -36,18 +36,26 @@ pub(crate) fn write_atomic_verified(
     bytes: &[u8],
     verify: impl FnOnce(&[u8]) -> Result<()>,
 ) -> Result<()> {
+    // One at a time: two saves of the same file would otherwise write into each
+    // other's temp file.
+    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let mut tmp_os = path.as_os_str().to_os_string();
     tmp_os.push(".tmp");
     let tmp = PathBuf::from(tmp_os);
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    let on_disk = std::fs::read(&tmp)
-        .with_context(|| format!("re-reading {} after writing it", tmp.display()))?;
-    if let Err(e) = verify(&on_disk) {
+    let write = || {
+        std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+        let on_disk = std::fs::read(&tmp)
+            .with_context(|| format!("re-reading {} after writing it", tmp.display()))?;
+        verify(&on_disk)?;
+        std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))
+    };
+    let result = write();
+    if result.is_err() {
+        // Full disk or a file in use: leave nothing half done behind.
         let _ = std::fs::remove_file(&tmp);
-        return Err(e);
     }
-    std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))?;
-    Ok(())
+    result
 }
 
 /// Reads every `<root>/*/<filename>` as one JSON value of type `T`. Returns
@@ -252,5 +260,27 @@ mod tests {
             stuck.exists(),
             "the un-removable path must be left in place, not silently dropped"
         );
+    }
+
+    /// Two saves at once end with one of them whole, and no leftovers.
+    #[test]
+    fn saves_at_the_same_time_dont_mix() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thing.json");
+        std::thread::scope(|scope| {
+            for n in 0..4u8 {
+                let path = &path;
+                scope.spawn(move || {
+                    for _ in 0..25 {
+                        // Windows refuses to replace a file that's being replaced.
+                        let _ = write_atomic(path, &vec![b'a' + n; 20_000]);
+                    }
+                });
+            }
+        });
+        let saved = std::fs::read(&path).unwrap();
+        assert_eq!(saved.len(), 20_000);
+        assert!(saved.iter().all(|b| *b == saved[0]));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

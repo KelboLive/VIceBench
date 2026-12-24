@@ -9,6 +9,14 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
+- **VIctory, foxhound, Ocean Drive and darner** can be picked in the Runner list as
+  additional layers. VIceBench measures them and installs the plugins where they load mods. Start the game yourself: launching
+  them and editing their settings isn't there yet.
+- **VIceBench finds the game by itself.** Start it once, from wherever you unzipped it, and the
+  folder, the program to watch and the settings file are set. It also looks where the launcher
+  registered itself, and through Downloads, Desktop and your drives. A folder that moved is found again.
+- **Install everything** puts Kerosene and both plugins in place with one click, in the right
+  order. With the game open, it finishes when you close the game.
 - **Recorded drives start at the wheel.** A drive remembers the vehicle it was recorded in.
   Every run puts you back in one like it, at the exact start, mended and standing still.
 - **Camera routes, orbits and generated routes run as benchmarks.** They could be previewed,
@@ -19,6 +27,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **Hotkeys have a card of their own** in App settings: click one and press a key. It tells you when a
+  key does two things, and shows keys as they're printed on the keyboard.
 - **Your own scenes run under your current settings, in the game that's open.** Every run of
   a scene you had saved used to ask you to close the game, and put its old settings back.
   Only imported scenes bring settings along now.
@@ -34,6 +44,34 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Settings no longer reset over one unknown layer.** A settings file, run or scene that named a
+  layer VIceBench doesn't know couldn't be read at all. Damaged settings are kept in a copy.
+- **PresentMon's readings no longer fill the disk.** Every frame went to a temporary file for as long
+  as the game was open.
+- **The frame source stays the way you set it**, and going back to PresentMon works.
+- Long runs no longer use more and more CPU for the live 1% low.
+- Opening VIceBench twice shows the one that's already open. Two copies overwrote each other's
+  settings and both answered every hotkey.
+- Two saves at the same moment can't damage a file or undo each other.
+- Vehicles spawned from the in-game menu are cleared away by the game once you've left them.
+- **Current VODKA releases work again.** VIceBench looked for the program, launcher and config file
+  of older ones, so it couldn't find VODKA, start it or see it running.
+- **Plugins only go to the layer in effect.** A custom layer could get them in VODKA's folder, and
+  after switching layers VIceBench kept talking to the last one's.
+- **Opening the in-game menu no longer switches noclip on.** F11 is Kerosene's Noclip key too.
+  The menu opens with **\\** now. Recording moved from Insert (ViceHook's key for reloading
+  plugins) to **/**, and adding a camera stop from Home (Kerosene's Spooner) to **.** Keys you
+  chose yourself stay as they are.
+- **Live stats and benchmarks work with PresentMon installed.** PresentMon keeps the file it
+  writes locked until the game closes, so no frames arrived. VIceBench reads them another way
+  now, and falls back to the game's window title if PresentMon reports nothing.
+- **Kerosene and the plugins install on larp-more-better and LARPCity while the game is
+  closed.** It said the game folder wasn't found. With VISE installed they go where VISE loads
+  them from, and VISE's own files are left alone.
+- PresentMon no longer opens an empty console window during a run.
+- **Updating the in-game plugin works.** VIceBench downloaded the plugin of the latest release,
+  which could be another version's, and then went on saying it needs updating. It carries its
+  own now, and doesn't need the internet to install it.
 - **larp-more-better 0.7 and newer works again.** It has its own launcher and keeps its
   settings in `lmb.toml` now, and runs a different program on AMD Zen 5 processors. VIceBench
   finds it, reads and changes those settings, launches it and sees it running. Everything

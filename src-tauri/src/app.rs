@@ -226,7 +226,10 @@ impl ActiveRun {
             }
             self.samples.push(row);
         }
-        if self.samples.len().saturating_sub(self.cached_low_pcts_at) >= LOW_PCT_RECOMPUTE_EVERY {
+        // It sorts every sample so far: less often as there are more, or a long
+        // run would spend more and more of the CPU it's measuring.
+        let every = LOW_PCT_RECOMPUTE_EVERY.max(self.samples.len() / 100);
+        if self.samples.len().saturating_sub(self.cached_low_pcts_at) >= every {
             self.cached_low_pcts = crate::run_record::live_fps_percentile_lows(&self.samples);
             self.cached_low_pcts_at = self.samples.len();
         }
@@ -765,6 +768,9 @@ pub struct App {
     /// refuse while this is set, so a run can't begin (or a config fill-in
     /// land) mid-install; cleared on every install exit path.
     pub plugin_install_in_flight: bool,
+    /// An install found the game's files in use. It's finished once the game is
+    /// closed (see [`crate::layer_finder`]).
+    pub setup_waiting: bool,
 
     /// Optional free-text tag for the next saved run (e.g. "v0.4.0
     /// release", "shader-branch #214") — shown in History alongside
@@ -895,10 +901,7 @@ impl App {
         if config.presentmon_exe.is_none() {
             config.presentmon_exe = presentmon::find_presentmon();
         }
-        monitor.set_presentmon(
-            config.presentmon_exe.clone(),
-            config.presentmon_template.clone(),
-        );
+        monitor.set_presentmon(config.presentmon(), config.presentmon_template.clone());
 
         let input = input_macro::Engine::new();
         // Sweep `-DataRoot` throwaway copies a crashed/killed previous session
@@ -1074,6 +1077,7 @@ impl App {
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
+            setup_waiting: false,
             build_label: String::new(),
             driver_label,
             driver_label_is_manual: false,
@@ -1175,6 +1179,7 @@ pub(crate) fn epoch_app() -> App {
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,
+        setup_waiting: false,
         build_label: String::new(),
         driver_label: String::new(),
         driver_label_is_manual: false,

@@ -124,6 +124,19 @@ inline bool seat(const Entity& player, uint64_t model, const Vector3& at, float 
     return true;
 }
 
+// The last vehicle put down from the menu. The game never clears away one that a
+// script made, and a street full of them would end up in the benchmark: when the
+// next one comes, this is the game's again, to remove once nobody's near.
+inline Entity g_spawned;
+
+inline void releaseSpawned() {
+    if (g_spawned.valid() && !(g_spawned == g_sceneCar) && ENTITY::DOES_ENTITY_EXIST(g_spawned)) {
+        Entity ref = g_spawned;
+        ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&ref));
+    }
+    g_spawned = Entity{};
+}
+
 // Puts a vehicle down in front of the player.
 inline bool spawnAhead(const Entity& player, uint64_t model, std::string& why) {
     if (!loadModel(model, why)) return false;
@@ -136,7 +149,10 @@ inline bool spawnAhead(const Entity& player, uint64_t model, std::string& why) {
     // is a roof or a bridge.
     at.z = (landing::groundAt(at.x, at.y, &ground) && std::fabs(ground - standing) < 3.0f ? ground : standing) + 0.8f;
     Vehicle made;
-    return makeVehicle(model, at, ENTITY::GET_ENTITY_HEADING(from), made, why);
+    if (!makeVehicle(model, at, ENTITY::GET_ENTITY_HEADING(from), made, why)) return false;
+    releaseSpawned();
+    g_spawned = made;
+    return true;
 }
 
 }  // namespace actions

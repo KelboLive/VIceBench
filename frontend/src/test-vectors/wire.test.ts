@@ -435,6 +435,7 @@ const appConfigShape: AppConfig = {
   target_exe: '',
   settings_ini_override: null,
   presentmon_exe: null,
+  window_title_only: false,
   presentmon_template: '',
   hitch_floor_ms: 0,
   hitch_multiplier: 0,
@@ -448,7 +449,7 @@ const appConfigShape: AppConfig = {
   auto_detect_vram_adapter: true,
   recording_hotkey: null,
   hud_hotkey: null,
-  game_menu_hotkey: 'F11',
+  game_menu_hotkey: 'BackSlash',
   cam_waypoint_hotkey: null,
   undo_cam_waypoint_hotkey: null,
   cam_waypoint_leg_increase_hotkey: null,
@@ -463,6 +464,8 @@ const appConfigShape: AppConfig = {
   mid_recording_idle_trim_s: 0,
   hud: hudConfigShape,
   onboarding_dismissed: false,
+  clashing_hotkeys_moved: true,
+  last_layer: null,
 };
 
 const stepFocusShape: StepFocus = { card: '', row: null };
@@ -529,6 +532,7 @@ const graphicsShape: GraphicsConfig = {
 
 const appStateShape: AppState = {
   config: appConfigShape,
+  setup_waiting: false,
   hardware: hardwareShape,
   runner: runnerInfoShape,
   scenes: [sceneRowShape],

@@ -52,6 +52,7 @@
  * (`.as-strip`, `.as-tier`, `.as-steps`, icon-headed `h3.with-icon`)
  * — no native `<select>`, no jarring motion.
  */
+import { runnerChoice } from '../lib/runners';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
@@ -79,7 +80,7 @@ import {
   RunnerCard,
   ThirdPartyCreditsCard,
 } from './appsettings/setup-cards';
-import { FrameTimingCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
+import { FrameTimingCard, HotkeysCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
 import { TierGroup } from './appsettings/tier-group';
 import { CpuIcon, GitBranchIcon, RocketIcon } from './appsettings/icons';
 
@@ -228,12 +229,23 @@ export function AppSettings() {
       });
   }, [pushToast]);
 
+  const layerRoots = state && JSON.stringify(state.config.layer_roots);
+  const setupWaiting = state?.setup_waiting ?? false;
   useEffect(() => {
+    if (layerRoots === null) return;
     refreshPluginStatus();
     refreshKeroseneStatus();
     refreshPresentMonStatus();
     refreshContractReport();
-  }, [refreshPluginStatus, refreshKeroseneStatus, refreshPresentMonStatus, refreshContractReport]);
+  }, [
+    refreshPluginStatus,
+    refreshKeroseneStatus,
+    refreshPresentMonStatus,
+    refreshContractReport,
+    // The folder was found, or an install that waited for the game is done.
+    layerRoots,
+    setupWaiting,
+  ]);
 
   // GPU adapter list for the VRAM adapter picker (loaded once).
   useEffect(() => {
@@ -347,7 +359,7 @@ export function AppSettings() {
   );
 
   /**
-   * Installs BOTH companion plugins in one click (the bundled fast path).
+   * Installs Kerosene and both companion plugins in one click.
    * Same guard pattern and draft merge as `installPlugin`; the backend's
    * summary notify (0/1/2 failures → Info/Warn/Error) arrives as a telemetry
    * toast, so no extra toast is pushed here — only command-level `Err`
@@ -369,12 +381,13 @@ export function AppSettings() {
             : prev,
         );
         refreshPluginStatus();
+        refreshKeroseneStatus();
         return fresh;
       }, 'install_all_companion_plugins');
     } finally {
       setInstalling(null);
     }
-  }, [run, busyRef, refreshPluginStatus]);
+  }, [run, busyRef, refreshPluginStatus, refreshKeroseneStatus]);
 
   /**
    * Downloads + installs Kerosene (the pinned larp zip) into the native mods
@@ -410,7 +423,9 @@ export function AppSettings() {
       await run(async () => {
         const fresh = await api.installPresentmon();
         setDraft(prev =>
-          prev ? { ...prev, presentmon_exe: fresh.config.presentmon_exe } : prev,
+          prev
+            ? { ...prev, presentmon_exe: fresh.config.presentmon_exe, window_title_only: false }
+            : prev,
         );
         refreshPresentMonStatus();
         return fresh;
@@ -430,7 +445,7 @@ export function AppSettings() {
 
   const runnerOptions: DDOption[] = [
     { value: '', label: 'Auto-detect' },
-    ...state.runner.options.map(o => ({ value: o.id, label: o.display_name })),
+    ...state.runner.options.map(runnerChoice),
   ];
 
   // The quick-glance strip's "Runner" value: the pinned pick's display name,
@@ -460,7 +475,7 @@ export function AppSettings() {
   // "PresentMon" with no exe set is a no-op (the about text points at the
   // Paths card).
   const frameSource: FrameSourceKind =
-    draft.presentmon_exe !== null && draft.presentmon_exe.trim() !== '' ? 'PresentMon' : 'WindowCaption';
+    !draft.window_title_only && draft.presentmon_exe !== null && draft.presentmon_exe.trim() !== '' ? 'PresentMon' : 'WindowCaption';
 
   const pickFolderInto = (set: (value: string) => void) => {
     void api
@@ -579,6 +594,7 @@ export function AppSettings() {
         onToggle={() => toggleTier('daily')}
       >
         <RunDefaultsCard draft={draft} patch={patch} />
+        <HotkeysCard draft={draft} patch={patch} />
         <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
         <HardwareCard
           hw={hw}
@@ -610,6 +626,7 @@ export function AppSettings() {
           presentMonStatus={presentMonStatus}
           presentMonStatusFailed={presentMonStatusFailed}
           installing={installing}
+          setupWaiting={state.setup_waiting}
           installingKerosene={installingKerosene}
           installingPresentMon={installingPresentMon}
           busy={busy}
@@ -624,10 +641,11 @@ export function AppSettings() {
         <RunnerCard
           pick={state.runner.pick}
           options={runnerOptions}
-          layerNames={state.runner.options.map(o => o.display_name)}
           autoName={autoName}
           busy={busy}
           onPick={runner => void run(() => api.setRunnerPick(runner))}
+          addNewSettings={draft.auto_apply_additive}
+          onAddNewSettings={on => patch({ auto_apply_additive: on })}
         />
       </TierGroup>
 
@@ -647,7 +665,7 @@ export function AppSettings() {
         {state.config.onboarding_dismissed && (
           <GettingStartedCard busy={busy} onReopen={() => void reopenOnboarding()} />
         )}
-        <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} adapterOptions={adapterOptions} />
+        <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} presentMonPath={presentMonStatus?.installed ? presentMonStatus.exe_path : null} adapterOptions={adapterOptions} />
         <ContractCard
           report={contractReport}
           failed={contractFailed}

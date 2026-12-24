@@ -167,12 +167,14 @@ impl ProcessWatch {
 /// Whether a process called `name` is the one `wanted` stands for: that name,
 /// or what larp-more-better calls the same program built for one processor.
 pub(crate) fn is_exe(name: &str, wanted: &str) -> bool {
-    use crate::runner::contracts::{LARP_EXE, LARP_EXE_VARIANTS};
+    use crate::runner::contracts::{LARP_EXE, LARP_EXE_VARIANTS, TITLE_EXE, VODKA_EXE};
     name.eq_ignore_ascii_case(wanted)
         || (wanted.eq_ignore_ascii_case(LARP_EXE)
             && LARP_EXE_VARIANTS
                 .iter()
                 .any(|variant| name.eq_ignore_ascii_case(variant)))
+        // An older VODKA ran the title as a program of its own.
+        || (wanted.eq_ignore_ascii_case(VODKA_EXE) && name.eq_ignore_ascii_case(TITLE_EXE))
 }
 
 /// Picks which process to watch out of every PID matching `exe_name`.
@@ -242,10 +244,7 @@ mod tests {
         assert!(super::is_exe("LARP.exe", "larp.exe"));
         assert!(super::is_exe("larp-znver5.exe", "larp.exe"));
         assert!(!super::is_exe("larp-launcher.exe", "larp.exe"));
-        assert!(!super::is_exe(
-            "larp-znver5.exe",
-            "game_scarlett_master.exe"
-        ));
+        assert!(!super::is_exe("larp-znver5.exe", "vodka.exe"));
     }
 
     /// A name no real process will ever have, so detached scans deterministically

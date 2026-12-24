@@ -3,9 +3,9 @@
 //! `layers.json` (see [`crate::runtime_registry`]). All run the game's story
 //! mode through the same title, but they differ in where they install, where
 //! their `settings.ini` lives, what their window caption's stats marker looks
-//! like, and which process actually runs the title (VODKA runs it as its own
-//! `game_scarlett_master.exe`; larp-more-better and LARPCity map it in-process
-//! into `larp.exe`, so that's the process to watch). Everything that differs
+//! like, and which process runs the title (VODKA maps it into `vodka.exe`,
+//! larp-more-better and LARPCity into `larp.exe`, so that's the process to
+//! watch). Everything that differs
 //! per layer is one per-layer descriptor in the registry, so the rest of the
 //! app never branches on the layer by name.
 //!
@@ -53,8 +53,11 @@ pub(crate) mod contracts {
     // case-insensitively against running processes by
     // [`crate::process_util::ProcessWatch`].
 
-    /// VODKA runs the title as its own process.
-    pub const VODKA_TARGET_EXE: &str = "game_scarlett_master.exe";
+    /// VODKA loads the title into its own process.
+    pub const VODKA_TARGET_EXE: &str = VODKA_EXE;
+    /// The title's own executable. A layer loads it into its own process, so it
+    /// says where the game is and not what to watch.
+    pub const TITLE_EXE: &str = "game_scarlett_master.exe";
     /// Both larp layers map the title in-process into this executable, so it
     /// is both the process to watch and the `bin\` install marker
     /// ([`crate::runner::LayerId::has_root_marker`]).
@@ -78,15 +81,17 @@ pub(crate) mod contracts {
     // The files that identify each layer's install folder
     // ([`crate::runner::LayerId::has_root_marker`]).
 
-    /// VODKA's marker: its launcher executable beside its own
-    /// `launcher-config.json`. Both are required — larp-more-better also
-    /// ships a `larp-launcher.exe` at its root but never the config file, so
-    /// the config is what makes a folder unambiguously VODKA's.
+    /// VODKA's marker: its program, or its launcher.
     pub const VODKA_EXE: &str = "vodka.exe";
-    pub const VODKA_LAUNCHER_EXE: &str = "larp-launcher.exe";
-    /// larp-more-better's launcher since 0.7. The same name as VODKA's, and
-    /// the same argument starts the game.
-    pub const LMB_LAUNCHER_EXE: &str = VODKA_LAUNCHER_EXE;
+    pub const VODKA_LAUNCHER_EXE: &str = "vodka-launcher.exe";
+    /// What [`VODKA_LAUNCHER_EXE`] was called before.
+    pub const VODKA_OLD_LAUNCHER_EXE: &str = "larp-launcher.exe";
+    /// Where VODKA's launcher keeps its config, under `%APPDATA%`. Older ones
+    /// had it beside the launcher.
+    pub const VODKA_CONFIG_DIR: &str = "app.skuza.vodka";
+    /// larp-more-better's launcher since 0.7. The same argument as VODKA's starts
+    /// the game.
+    pub const LMB_LAUNCHER_EXE: &str = "larp-launcher.exe";
     /// The `bin\` subfolder both larp layers run their executable from.
     pub const BIN_DIR: &str = "bin";
     /// What larp-more-better calls [`LARP_EXE`] in the builds it ships for
@@ -249,6 +254,16 @@ impl<'de> Deserialize<'de> for LayerId {
     }
 }
 
+/// Reads a layer that may be one this VIceBench doesn't know, from another
+/// `layers.json` or a newer version, as none. For files that hold much more
+/// than the layer: they shouldn't become unreadable over it.
+pub(crate) fn known_layer<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> Result<Option<LayerId>, D::Error> {
+    let id = Option::<String>::deserialize(from)?;
+    Ok(id.and_then(|id| serde_json::from_value(serde_json::Value::String(id)).ok()))
+}
+
 impl LayerId {
     /// VODKA — the layer ViceBench was built for.
     pub const VODKA: LayerId = LayerId("vodka");
@@ -383,6 +398,25 @@ pub struct LayerDescriptor {
     /// (any `OutputSize` target) is the same for all three layers — this
     /// flag is what actually varies per layer, not a parser quirk.
     pub output_size_is_file_setting: bool,
+    /// The folder this layer loads native mods from by itself, wherever it's
+    /// installed. `%LOCALAPPDATA%` at the start is filled in. `None` when they
+    /// load from beside its program, with Kerosene's loader.
+    pub mods_folder: Option<&'static str>,
+    /// A settings file and the `KEY=value` line in it that this layer needs
+    /// before it loads any mods.
+    pub mods_switch: Option<(&'static str, &'static str)>,
+}
+
+/// Fills in `%LOCALAPPDATA%` at the start of a path in a layer's description.
+pub(crate) fn filled_in(path: &str) -> Option<PathBuf> {
+    match path.strip_prefix("%LOCALAPPDATA%") {
+        Some(rest) => Some(
+            rest.split(['\\', '/'])
+                .filter(|part| !part.is_empty())
+                .fold(local_appdata_dir()?, |dir, part| dir.join(part)),
+        ),
+        None => Some(PathBuf::from(path)),
+    }
 }
 
 /// The install-folder marker as data. Each path is a segment list relative
@@ -417,13 +451,13 @@ pub struct LaunchSpec {
 const VODKA: LayerDescriptor = LayerDescriptor {
     id: "vodka",
     display_name: "VODKA",
-    blurb: "Runs the title as its own game process; VIceBench watches that process.",
+    blurb: "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
     target_exe: contracts::VODKA_TARGET_EXE,
     caption_marker: contracts::LARP_CAPTION_MARKER,
     install_folders: contracts::VODKA_INSTALL_FOLDERS,
     local_appdata_folders: &[],
     marker: MarkerSpec {
-        required: &[&[contracts::LAUNCHER_CONFIG_JSON]],
+        required: &[],
         any_of: &[&[contracts::VODKA_EXE], &[contracts::VODKA_LAUNCHER_EXE]],
         forbidden: &[],
     },
@@ -440,6 +474,8 @@ const VODKA: LayerDescriptor = LayerDescriptor {
     snapshot_key: "vodka",
     settings_layout: SettingsLayout::LauncherConfigJson,
     output_size_is_file_setting: false,
+    mods_folder: None,
+    mods_switch: None,
 };
 
 const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
@@ -472,6 +508,8 @@ const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
     snapshot_key: "larp_more_better",
     settings_layout: SettingsLayout::TitleIdScan,
     output_size_is_file_setting: true,
+    mods_folder: None,
+    mods_switch: None,
 };
 
 const LARP_CITY: LayerDescriptor = LayerDescriptor {
@@ -504,6 +542,8 @@ const LARP_CITY: LayerDescriptor = LayerDescriptor {
     snapshot_key: "larp_city",
     settings_layout: SettingsLayout::BundledOrLocalAppdata,
     output_size_is_file_setting: true,
+    mods_folder: None,
+    mods_switch: None,
 };
 
 /// Every registered layer, in [`LayerId::ALL`] order. The single table
@@ -572,6 +612,25 @@ impl LayerId {
                 .forbidden
                 .iter()
                 .all(|path| !join_segments(dir, path).is_file())
+    }
+
+    /// Where this layer's launcher keeps its config: in the install folder, or
+    /// for VODKA in its launcher's own folder under `%APPDATA%`.
+    pub fn launcher_config_path(self, root: &Path) -> PathBuf {
+        let beside = root.join(contracts::LAUNCHER_CONFIG_JSON);
+        if self == Self::VODKA
+            && !beside.is_file()
+            && let Some(own) = vodka_config_path()
+        {
+            return own;
+        }
+        beside
+    }
+
+    /// Whether VIceBench is made for this layer, and not only told about it by a
+    /// `layers.json`.
+    pub fn is_integrated(self) -> bool {
+        Self::ALL.contains(&self)
     }
 
     /// The process ViceBench watches by default: the title's own
@@ -662,7 +721,7 @@ impl LayerId {
     pub fn resolve_settings_ini(self, root: &Path) -> Option<PathBuf> {
         match self.descriptor().settings_layout {
             SettingsLayout::LauncherConfigJson => {
-                let launcher_config = root.join(contracts::LAUNCHER_CONFIG_JSON);
+                let launcher_config = self.launcher_config_path(root);
                 let data_dir = config_snapshot::read(&launcher_config)?.data_dir?;
                 Some(config_snapshot::settings_ini_path(&data_dir))
             }
@@ -731,6 +790,19 @@ impl LayerId {
             }
         }
     }
+}
+
+/// The config of VODKA's launcher under `%APPDATA%`, if it's there.
+pub(crate) fn vodka_config_path() -> Option<PathBuf> {
+    // A test has its own folder or none, never this machine's.
+    #[cfg(test)]
+    let appdata = tests::TEST_LOCALAPPDATA.with(|d| d.borrow().clone());
+    #[cfg(not(test))]
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    let path = appdata?
+        .join(contracts::VODKA_CONFIG_DIR)
+        .join(contracts::LAUNCHER_CONFIG_JSON);
+    path.is_file().then_some(path)
 }
 
 /// `%LOCALAPPDATA%` as the two larp layers see it. Production reads the real
@@ -834,14 +906,10 @@ mod tests {
         assert_ne!(blurbs[1], blurbs[2]);
     }
 
-    /// VODKA runs the title as its own process; both larp layers map it
-    /// in-process into `larp.exe`, so that's the process to watch.
+    /// Every layer loads the title into its own process.
     #[test]
     fn default_target_exe_points_at_the_watched_process() {
-        assert_eq!(
-            LayerId::VODKA.default_target_exe(),
-            "game_scarlett_master.exe"
-        );
+        assert_eq!(LayerId::VODKA.default_target_exe(), "vodka.exe");
         assert_eq!(LayerId::LARP_MORE_BETTER.default_target_exe(), "larp.exe");
         assert_eq!(LayerId::LARP_CITY.default_target_exe(), "larp.exe");
     }
@@ -866,12 +934,12 @@ mod tests {
     /// upstream layer actually ships today.
     #[test]
     fn contract_values_are_pinned() {
-        assert_eq!(contracts::VODKA_TARGET_EXE, "game_scarlett_master.exe");
+        assert_eq!(contracts::TITLE_EXE, "game_scarlett_master.exe");
         assert_eq!(contracts::LARP_EXE, "larp.exe");
         assert_eq!(contracts::LARP_CAPTION_MARKER, "| larp ");
         assert_eq!(contracts::LARPCITY_CAPTION_MARKER, "| LarpCity ");
         assert_eq!(contracts::VODKA_EXE, "vodka.exe");
-        assert_eq!(contracts::VODKA_LAUNCHER_EXE, "larp-launcher.exe");
+        assert_eq!(contracts::VODKA_LAUNCHER_EXE, "vodka-launcher.exe");
         assert_eq!(contracts::VODKA_LAUNCH_ARG, "--play");
         assert_eq!(contracts::LAUNCH_SCRIPT, "launch.ps1");
         assert_eq!(contracts::POWERSHELL_EXE, "powershell.exe");
@@ -1145,63 +1213,50 @@ mod tests {
         assert_ne!(lists[1], lists[2]);
     }
 
-    /// VODKA's folder is its launcher executable beside its own
-    /// `launcher-config.json`; the config file is what separates it from
-    /// larp-more-better, which also carries a `larp-launcher.exe` at its root.
+    /// VODKA's folder is the one with its program or its launcher. Neither name
+    /// is anything else's, and the launcher's config isn't in it anymore.
     #[test]
-    fn vodka_matches_on_its_launcher_beside_its_config() {
-        let root = TempRoot::new("vodka");
-        assert!(
-            !LayerId::VODKA.has_root_marker(root.path()),
-            "an empty folder is not VODKA"
-        );
+    fn vodka_matches_on_its_own_programs() {
+        for exe in [contracts::VODKA_EXE, contracts::VODKA_LAUNCHER_EXE] {
+            let root = TempRoot::new("vodka");
+            assert!(!LayerId::VODKA.has_root_marker(root.path()));
+            std::fs::write(root.path().join(exe), b"").unwrap();
+            assert!(LayerId::VODKA.has_root_marker(root.path()), "{exe}");
+            assert!(!LayerId::LARP_MORE_BETTER.has_root_marker(root.path()));
+            assert!(!LayerId::LARP_CITY.has_root_marker(root.path()));
+        }
+        let larp = TempRoot::new("larp-launcher");
+        std::fs::write(larp.path().join(contracts::LMB_LAUNCHER_EXE), b"").unwrap();
+        assert!(!LayerId::VODKA.has_root_marker(larp.path()));
+    }
 
-        let empty_config = TempRoot::new("vodka-config-only");
-        std::fs::write(
-            empty_config.path().join(contracts::LAUNCHER_CONFIG_JSON),
-            b"{}",
-        )
-        .unwrap();
-        assert!(
-            !LayerId::VODKA.has_root_marker(empty_config.path()),
-            "the config alone (no launcher executable) is not VODKA"
+    /// The config of a current VODKA is under `%APPDATA%`; one beside an older
+    /// launcher still counts, and first.
+    #[test]
+    fn vodkas_config_is_found_where_its_launcher_keeps_it() {
+        let (home, root) = (TempRoot::new("appdata"), TempRoot::new("vodka-install"));
+        super::set_localappdata_for_test(home.path());
+        let write = |file: &Path, data: &str| {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let json = serde_json::json!({ "paths": { "dataDir": root.path().join(data) } });
+            std::fs::write(file, json.to_string()).unwrap();
+        };
+        let ini = |data: &str| config_snapshot::settings_ini_path(&root.path().join(data));
+        write(
+            &home
+                .path()
+                .join(contracts::VODKA_CONFIG_DIR)
+                .join(contracts::LAUNCHER_CONFIG_JSON),
+            "current",
         );
-
-        let launcher_only = TempRoot::new("vodka-launcher-only");
-        std::fs::write(
-            launcher_only.path().join(contracts::VODKA_LAUNCHER_EXE),
-            b"",
-        )
-        .unwrap();
-        assert!(
-            !LayerId::VODKA.has_root_marker(launcher_only.path()),
-            "larp-launcher.exe alone is larp-more-better's shape, not VODKA's"
+        assert_eq!(
+            LayerId::VODKA.resolve_settings_ini(root.path()),
+            Some(ini("current"))
         );
-
-        let vodka_exe_only = TempRoot::new("vodka-exe-only");
-        std::fs::write(vodka_exe_only.path().join(contracts::VODKA_EXE), b"").unwrap();
-        assert!(
-            !LayerId::VODKA.has_root_marker(vodka_exe_only.path()),
-            "vodka.exe without the launcher config is not the VODKA install root"
-        );
-
-        std::fs::write(root.path().join(contracts::VODKA_LAUNCHER_EXE), b"").unwrap();
-        std::fs::write(root.path().join(contracts::LAUNCHER_CONFIG_JSON), b"{}").unwrap();
-        assert!(
-            LayerId::VODKA.has_root_marker(root.path()),
-            "the launcher beside its config marks VODKA"
-        );
-
-        let with_vodka_exe = TempRoot::new("vodka-exe");
-        std::fs::write(with_vodka_exe.path().join(contracts::VODKA_EXE), b"").unwrap();
-        std::fs::write(
-            with_vodka_exe.path().join(contracts::LAUNCHER_CONFIG_JSON),
-            b"{}",
-        )
-        .unwrap();
-        assert!(
-            LayerId::VODKA.has_root_marker(with_vodka_exe.path()),
-            "vodka.exe beside the config also marks VODKA"
+        write(&root.path().join(contracts::LAUNCHER_CONFIG_JSON), "older");
+        assert_eq!(
+            LayerId::VODKA.resolve_settings_ini(root.path()),
+            Some(ini("older"))
         );
     }
 

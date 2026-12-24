@@ -17,8 +17,8 @@ Which layer is benchmarked is picked automatically: whichever layer's install
 folder is found first wins (VODKA checked first, so an existing VODKA setup
 keeps working untouched), and a manual pick — in **App settings → Runner**
 or the top-bar layer picker — always wins and is remembered. The layer set is
-open: VODKA, larp-more-better and LARPCity are built in, and any other layer is
-added by describing it in `layers.json` — bundled in the app or dropped next to
+open: VODKA, larp-more-better and LARPCity are built in, VIctory, foxhound, Ocean
+Drive and darner come described in `layers.json`, and any other layer is added by describing it in `layers.json` — bundled in the app or dropped next to
 the exe to replace the bundled list. Each entry just says where the layer
 installs, where its `settings.ini` lives, which process runs the game, and how
 to read its on-screen stats — so supporting a new layer means describing it, not
@@ -95,7 +95,7 @@ GPU, driver, settings) varies.
 **Recording and replay**
 - Record a scene by playing it once; every key press, mouse move and click is captured
   with its timing and replayed exactly the same way later.
-- A global hotkey starts/stops recording (`Insert` by default) without needing this window
+- A global hotkey starts/stops recording (`/` by default) without needing this window
   focused, so you can record from inside the game.
 - Mid-recording idle trimming: collapse a long pause with no new input (e.g. time spent
   navigating a trainer's menu) out of the recording, without touching genuine quiet
@@ -111,7 +111,7 @@ GPU, driver, settings) varies.
   back an identical one.
 
 **In-game menu (with ViceBenchNatives)**
-- **F11** (changeable in App settings) opens VIceBench's own menu over the
+- **\\** (changeable in App settings) opens VIceBench's own menu over the
   game, drawn by the `ViceBenchNatives` plugin — so building a scene never
   needs an alt-tab. **Record** walkthroughs, drives, camera routes and orbits,
   each with preview, save-as-scene and discard, and a camera route's timeline
@@ -149,7 +149,7 @@ GPU, driver, settings) varies.
 
 **Free camera (flythroughs)**
 - **Start Freecam Scene** takes over the camera: fly or walk to a spot, then mark it as
-  a camera waypoint with a global hotkey (`Home` by default) — no timed input is recorded,
+  a camera waypoint with a global hotkey (`.` by default) — no timed input is recorded,
   just an ordered list of places. The pending scene's card is a **waypoint editor**: every
   stop lists, so you can remove or reorder them, type or nudge the last leg's travel time
   (`PageUp`/`PageDown`), and undo the last stop (`End`) without alt-tabbing out. The HUD

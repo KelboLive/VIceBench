@@ -59,11 +59,12 @@ export const CONFIG: AppConfig = {
   layer_roots: { vodka: 'C:\\Games\\VODKA' },
   vicehook_plugin_dir: 'C:\\Games\\VODKA\\mods\\vicehook-plugin',
   kerosene_addon_dir: 'C:\\Games\\VODKA\\mods\\Kerosene\\addons\\io.github.vicebench.control',
-  target_exe: 'game_scarlett_master.exe',
+  target_exe: 'vodka.exe',
   settings_ini_override: null,
   presentmon_exe: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
+  window_title_only: false,
   presentmon_template:
-    '"{exe}" --process_id {pid} --output_file "{out}" --terminate_on_proc_exit --stop_existing_session',
+    '"{exe}" --process_id {pid} --output_stdout --terminate_on_proc_exit --stop_existing_session',
   hitch_floor_ms: 8,
   hitch_multiplier: 2.0,
   benchmark_duration_s: 120,
@@ -80,16 +81,16 @@ export const CONFIG: AppConfig = {
   // Mirrors `AppConfig::default()` — the largest-VRAM adapter is auto-picked
   // out of the box on multi-GPU machines.
   auto_detect_vram_adapter: true,
-  recording_hotkey: 'Insert',
+  recording_hotkey: 'Slash',
   // Mirrors `AppConfig::default()` — the HUD-toggle hotkey ships disabled
   // until the person picks a key in App settings.
   hud_hotkey: null,
-  game_menu_hotkey: 'F11',
+  game_menu_hotkey: 'BackSlash',
   // Mirrors `AppConfig::default()` — Home/End ship on, in the same
   // low-conflict cluster "Insert" (the recording hotkey, above) sits in,
   // since freecam authoring needs some way to add/undo a stop out of the
   // box.
-  cam_waypoint_hotkey: 'Home',
+  cam_waypoint_hotkey: 'Dot',
   undo_cam_waypoint_hotkey: 'End',
   // Mirrors `AppConfig::default()` — PageUp/PageDown/Delete round out the
   // same low-conflict freecam-authoring cluster (Insert/Home/End, above).
@@ -128,6 +129,8 @@ export const CONFIG: AppConfig = {
   // dismissable); `dismiss_onboarding` flips this. The real backend persists
   // the dismissal — here it only lives for the session.
   onboarding_dismissed: false,
+  clashing_hotkeys_moved: true,
+  last_layer: null,
 };
 
 export const RUNNER_INFO: RunnerInfo = {
@@ -137,7 +140,7 @@ export const RUNNER_INFO: RunnerInfo = {
     {
       id: 'vodka',
       display_name: 'VODKA',
-      blurb: 'Runs the title as its own game process; VIceBench watches that process.',
+      blurb: 'Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.',
     },
     {
       id: 'larpmorebetter',
@@ -164,7 +167,7 @@ export const CONTRACT_CHECK: ContractCheckReport = {
   rows: [
     {
       check: 'Install folder marker',
-      expected: 'launcher-config.json + vodka.exe or larp-launcher.exe',
+      expected: 'vodka.exe or vodka-launcher.exe',
       ok: true,
       detail: 'C:\\Games\\VODKA',
     },
@@ -176,9 +179,9 @@ export const CONTRACT_CHECK: ContractCheckReport = {
     },
     {
       check: 'Launcher executable',
-      expected: 'larp-launcher.exe',
+      expected: 'vodka-launcher.exe',
       ok: true,
-      detail: 'C:\\Games\\VODKA\\larp-launcher.exe',
+      detail: 'C:\\Games\\VODKA\\vodka-launcher.exe',
     },
     {
       check: 'settings.ini location',

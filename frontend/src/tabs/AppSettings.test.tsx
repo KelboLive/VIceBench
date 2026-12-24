@@ -186,18 +186,6 @@ describe('AppSettings runner card', () => {
     expect(apiMock.setRunnerPick).toHaveBeenCalledWith('vodka');
     expect(trigger.textContent).toContain('VODKA');
   });
-
-  it('keeps the built-in auto-detect copy when only the three built-ins are registered', async () => {
-    const options = [
-      { id: 'vodka', display_name: 'VODKA', blurb: '' },
-      { id: 'larpmorebetter', display_name: 'larp-more-better', blurb: '' },
-      { id: 'larpcity', display_name: 'LARPCity', blurb: '' },
-    ];
-    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options } });
-    expect(
-      screen.getByText(/Auto-detect picks VODKA, larp-more-better, or LARPCity from the folder you point at\./),
-    ).toBeInTheDocument();
-  });
 });
 
 describe('AppSettings paths card', () => {
@@ -269,12 +257,6 @@ describe('AppSettings paths card', () => {
       config,
       runner: { pick: null, auto: 'vodka', options },
     });
-    // The Runner card's copy lists the runtime layer too, not just built-ins.
-    expect(
-      screen.getByText(
-        /Auto-detect picks VODKA, larp-more-better, LARPCity, or Runtime Generic from the folder you point at\./,
-      ),
-    ).toBeInTheDocument();
     const row = kvRow('Runtime Generic folder');
     expect(row).toHaveAttribute('data-focus-row', 'layer:runtime_generic');
     const input = row.querySelector('input');
@@ -318,7 +300,7 @@ describe('AppSettings daily/advanced split', () => {
     expect(kvRow('Benchmark duration')).not.toBeNull();
     expect(kvRow('Loop the scene to fill the duration')).not.toBeNull();
     expect(kvRow('Auto-confirm checkpoint')).not.toBeNull();
-    expect(kvRow('Recording hotkey')).not.toBeNull();
+    expect(kvRow('Record a scene')).not.toBeNull();
   });
 
   it('collapses the frame-timing tuning panel until opened', async () => {
@@ -382,17 +364,21 @@ describe('AppSettings tier grouping', () => {
 });
 
 describe('AppSettings frame source', () => {
-  it('mirrors the draft and clears the exe when Window caption is picked', async () => {
+  it('goes from PresentMon to the window title and back without losing the path', async () => {
     await renderAppSettings({
       config: { ...makeAppState().config, presentmon_exe: 'C:/PresentMon.exe' },
     });
     const trigger = screen.getByRole('button', { name: 'Frame source' });
-    expect(trigger.textContent).toContain('PresentMon (per-present)');
+    expect(trigger.textContent).toContain('PresentMon (every frame)');
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('option', { name: 'Window caption (coarse)' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Window title (coarse)' }));
     await flush();
-    // The draft exe cleared → the picker flips immediately (draft-driven).
-    expect(trigger.textContent).toContain('Window caption (coarse)');
+    expect(trigger.textContent).toContain('Window title (coarse)');
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: 'PresentMon (every frame)' }));
+    await flush();
+    expect(trigger.textContent).toContain('PresentMon (every frame)');
+    expect(kvRow('PresentMon exe').querySelector('input')).toHaveValue('C:/PresentMon.exe');
     expect(apiMock.saveAppConfig).not.toHaveBeenCalled();
   });
 });
@@ -551,7 +537,7 @@ describe('AppSettings companion plugins', () => {
     });
     apiMock.installAllCompanionPlugins.mockResolvedValue(fresh);
     await renderAppSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Install both plugins' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Install everything' }));
     await flush();
     expect(apiMock.installAllCompanionPlugins).toHaveBeenCalledTimes(1);
     // The backend's plugin-dir fill-ins show up in the Paths rows immediately.
@@ -781,13 +767,14 @@ describe('AppSettings save', () => {
     });
     apiMock.saveAppConfig.mockResolvedValue(fresh);
     await renderAppSettings({
+      config: { ...makeAppState().config, recording_hotkey: 'Slash' },
       runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS },
     });
-    // Edit the draft: a path and a whitespace-only hotkey (disables on save).
+    // Edit the draft: a path and a hotkey that's turned off.
     fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
       target: { value: 'C:/saved/vodka' },
     });
-    fireEvent.change(screen.getByPlaceholderText('e.g. Insert'), { target: { value: '  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off Record a scene' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save App Settings' }));
     await flush();
     expect(apiMock.saveAppConfig).toHaveBeenCalledTimes(1);
@@ -796,7 +783,7 @@ describe('AppSettings save', () => {
         layer_roots: expect.objectContaining({ vodka: 'C:/saved/vodka' }),
         // The runner pick comes from the store, not the draft copy.
         runner: 'vodka',
-        // Whitespace-only hotkey text disables it (null on the wire).
+        // Off is null on the wire.
         recording_hotkey: null,
       }),
     );
@@ -834,10 +821,10 @@ describe('AppSettings save bar visibility', () => {
 
 describe('AppSettings internal deep-links', () => {
   it('the runner card links to the Paths card when no layer is detected', async () => {
-    // Default fixture: runner.auto null → "No layer detected yet" branch.
+    // Default fixture: runner.auto null → "Still looking" branch.
     await renderAppSettings();
     expect(
-      screen.getByText(/No layer detected yet — point VIceBench at a folder in/),
+      screen.getByText(/Still looking\. Start the game and it’s found right away, or choose its folder in/),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Paths' }));
     await flush();
@@ -920,5 +907,29 @@ describe('AppSettings command failures', () => {
     expect(screen.getByText('file picker boom')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();
     errorSpy.mockRestore();
+  });
+});
+
+describe('AppSettings hotkeys', () => {
+  it('takes the next key pressed, and says when it does two things', async () => {
+    await renderAppSettings({
+      config: { ...makeAppState().config, recording_hotkey: 'Slash', hud_hotkey: null },
+    });
+    const hud = screen.getByRole('button', { name: 'Show the HUD: off' });
+    fireEvent.click(hud);
+    // On its own, not a hotkey: keeps waiting.
+    fireEvent.keyDown(hud, { code: 'ShiftLeft', key: 'Shift' });
+    expect(hud).toHaveTextContent('Press a key…');
+    fireEvent.keyDown(hud, { code: 'Slash', key: '/' });
+    expect(hud).toHaveTextContent('/');
+    expect(screen.getByText(/Also used for Record a scene\./)).toBeInTheDocument();
+    fireEvent.click(hud);
+    fireEvent.keyDown(hud, { code: 'F9', key: 'F9' });
+    expect(hud).toHaveTextContent('F9');
+    expect(screen.queryByText(/Also used for/)).toBeNull();
+    // Escape changes nothing.
+    fireEvent.click(hud);
+    fireEvent.keyDown(hud, { code: 'Escape', key: 'Escape' });
+    expect(hud).toHaveTextContent('F9');
   });
 });

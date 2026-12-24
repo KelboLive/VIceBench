@@ -236,20 +236,6 @@ pub(crate) fn virtual_key(name: &str) -> Option<u32> {
     })
 }
 
-/// A key's name the way a keyboard prints it.
-fn key_cap(name: &str) -> String {
-    match name {
-        "PageUp" => "PgUp".to_string(),
-        "PageDown" => "PgDn".to_string(),
-        "Delete" => "Del".to_string(),
-        _ => name
-            .strip_prefix("Key")
-            .or_else(|| name.strip_prefix("Num"))
-            .unwrap_or(name)
-            .to_string(),
-    }
-}
-
 /// `|` and line breaks are the catalog's own punctuation.
 fn plain(text: &str) -> String {
     text.replace(['|', '\r', '\n'], " ")
@@ -364,7 +350,7 @@ impl Bridge {
             out,
             "menu_key={}\nmenu_label={}\n",
             virtual_key(menu).unwrap_or(0),
-            key_cap(menu)
+            crate::input_macro::key_cap(menu)
         );
         for (name, label) in [
             ("record", app.input.hotkey_label()),
@@ -376,7 +362,11 @@ impl Bridge {
                 app.input.cam_waypoint_leg_decrease_hotkey_label(),
             ),
         ] {
-            let _ = writeln!(out, "{name}={}", key_cap(&label.unwrap_or_default()));
+            let _ = writeln!(
+                out,
+                "{name}={}",
+                crate::input_macro::key_cap(&label.unwrap_or_default())
+            );
         }
         out
     }
@@ -827,7 +817,7 @@ mod tests {
             "{state}"
         );
         assert!(state.starts_with("hidden=0\n"), "{state}");
-        assert!(state.contains("menu_key=122\nmenu_label=F11\n"), "{state}");
+        assert!(state.contains("menu_key=220\nmenu_label=\\\n"), "{state}");
     }
 
     #[test]
@@ -860,6 +850,6 @@ mod tests {
         assert_eq!(virtual_key("Num5"), Some(0x35));
         assert_eq!(virtual_key("Insert"), Some(0x2D));
         assert_eq!(virtual_key("nonsense"), None);
-        assert_eq!(key_cap("PageUp"), "PgUp");
+        assert_eq!(crate::input_macro::key_cap("PageUp"), "PgUp");
     }
 }

@@ -7,7 +7,7 @@
 //! the moment that process exits. Each layer is started the way its own
 //! launcher/scripts expect:
 //!
-//! - **VODKA** — `larp-launcher.exe --play` (its saved launcher config).
+//! - **VODKA** — `vodka-launcher.exe --play` (its saved launcher config).
 //! - **larp-more-better** — `powershell -File bin\launch.ps1 -DataRoot <copy>`
 //!   so the game reads the throwaway copy's `data\` (settings + saves). From
 //!   0.7 on, `larp-launcher.exe --play`, and the settings file is swapped the
@@ -53,7 +53,15 @@ pub fn launch_command(
     let spec = &runner.descriptor().launch;
     match (spec.launcher, spec.script) {
         (Some(launcher), None) => Ok(LaunchCommand {
-            program: root.join(launcher),
+            program: {
+                let old = root.join(contracts::VODKA_OLD_LAUNCHER_EXE);
+                let current = root.join(launcher);
+                if runner == LayerId::VODKA && !current.is_file() && old.is_file() {
+                    old
+                } else {
+                    current
+                }
+            },
             args: spec.launcher_args.iter().map(|a| a.to_string()).collect(),
             cwd: Some(root.to_path_buf()),
         }),
@@ -252,7 +260,7 @@ mod tests {
     fn vodka_launches_its_launcher_with_play() {
         let root = Path::new(r"D:\VODKA");
         let cmd = launch_command(LayerId::VODKA, root, None).unwrap();
-        assert_eq!(cmd.program, root.join("larp-launcher.exe"));
+        assert_eq!(cmd.program, root.join("vodka-launcher.exe"));
         assert_eq!(cmd.args, ["--play"]);
         assert_eq!(cmd.cwd.as_deref(), Some(root));
     }
