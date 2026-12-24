@@ -21,8 +21,6 @@ every release is tagged `vX.Y.Z` and published on
   or flies the camera along it, in a preview and in a benchmark. Nothing to record, and the
   game doesn't have to be open. A flight measures the ground once, the first time, and then
   clears every hill and building on the way.
-- **VIctory, foxhound, Ocean Drive and darner** are in the Runner list. VIceBench finds them,
-  measures them and installs the plugins where they load mods. Start the game yourself: launching
 - **VIctory, foxhound, Ocean Drive and darner** can be picked in the Runner list as
   additional layers. VIceBench measures them and installs the plugins where they load mods. Start the game yourself: launching
   them and editing their settings isn't there yet.

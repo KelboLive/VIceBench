@@ -662,8 +662,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (reserved == nullptr && freecam::active()) {
             freecam::stop(PLAYER::PLAYER_PED_ID());
         }
-        // The game's drive task outlives this plugin: hand the wheel back.
+        // The game's drive and walk tasks outlive this plugin: hand over control.
         if (reserved == nullptr) autodrive::end("plugin unloaded");
+        if (reserved == nullptr) autowalk::end("plugin unloaded");
         keyboardHandlerUnregister(hud::onKey);
         scriptUnregister(module);
     }
