@@ -17,6 +17,12 @@ name: Build companion plugins
 # PINNED_SHA256 to the bytes this reproducible build produced and commits the
 # change back, so the next release's app build carries matching pins and the
 # release-time hard-fail below stays a backstop rather than the normal path.
+# The commit-back push authenticates with the PLUGIN_PIN_PAT secret — a
+# fine-grained PAT for an account that bypasses the require-build-check
+# ruleset on main (github-actions[bot] cannot be a bypass actor; GitHub does
+# not allow it, the Actions identity is not branch-specific). Without the
+# secret the push is rejected (GH013) and the step warns; the release-time
+# backstop still catches the drift.
 # It runs on push-to-main and on a build-only dispatch from main (empty
 # release_tag — a manual "sync now" lever for drift a source change didn't
 # cause); release-attach dispatch and release runs never sync, so they verify
@@ -146,6 +152,8 @@ jobs:
         # it a failed build would still run this step (and then fail loudly on the
         # missing .asi rather than skipping cleanly).
         if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag == ''))
+        env:
+          PLUGIN_PIN_PAT: ${{ secrets.PLUGIN_PIN_PAT }}
         shell: pwsh
         run: |
           $path = 'src-tauri/src/plugin_install.rs'
@@ -188,7 +196,26 @@ jobs:
           # Push HEAD to main explicitly (works whether checkout left a
           # detached HEAD or a branch). No --force: a concurrent push to main
           # fails this step loudly instead of silently overwriting it.
-          git push origin HEAD:refs/heads/main
+          #
+          # Auth: the require-build-check ruleset gates pushes to main, and
+          # github-actions[bot] cannot be a bypass actor (GitHub does not
+          # allow it — the Actions identity is not branch-specific). So when
+          # the PLUGIN_PIN_PAT secret is set — a fine-grained PAT for an
+          # account that IS a bypass actor (e.g. the repo owner), Contents:
+          # read/write on this repo only — the push authenticates with it.
+          # The token is read from the step env (masked in logs) and passed
+          # as an http.extraheader, so it never appears in a URL or the
+          # echoed command. Without the secret, fall back to GITHUB_TOKEN,
+          # which the ruleset rejects (GH013): the failure stays loud and the
+          # release-time checksum backstop still catches the drift.
+          $pat = $env:PLUGIN_PIN_PAT
+          if ($pat) {
+            $pair = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$pat"))
+            git -c "http.extraheader=AUTHORIZATION: basic $pair" push origin HEAD:refs/heads/main
+          } else {
+            Write-Host '::warning::PLUGIN_PIN_PAT is not set — pushing with GITHUB_TOKEN, which the require-build-check ruleset rejects (GH013). Add a fine-grained PAT secret (Contents: read/write, this repo only) for a bypass actor to restore auto-sync.'
+            git push origin HEAD:refs/heads/main
+          }
 
       # Runs after the upload (and after the auto-sync on main, so main's pins
       # already match the build) so a mismatch still leaves the artifacts for
