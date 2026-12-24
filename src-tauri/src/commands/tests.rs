@@ -1832,7 +1832,7 @@ fn run_ab_session_refuses_without_an_active_ab_tag() {
         Err(e) => e,
         Ok(_) => panic!("expected a no-active-ab refusal"),
     };
-    assert!(err.contains("Pick an option first"), "{err}");
+    assert!(err.contains("Pick a side first"), "{err}");
     assert!(!app.lock().unwrap().suite_active);
 }
 

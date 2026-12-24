@@ -1061,7 +1061,7 @@ fn a_creator_run_is_refused_during_an_ab_session() {
     app.start_benchmark();
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Error);
-    assert!(text.contains("it wouldn't be fair"), "{text}");
+    assert!(text.contains("than your test uses"), "{text}");
     assert!(app.pending_creator_run.is_none());
     assert!(app.active_run.is_none());
     assert!(crate::launch::capture_spawns_take().is_empty());
@@ -1965,7 +1965,7 @@ fn a_custom_suite_completion_notifies_the_run_queue_line() {
     );
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Info);
-    assert!(text.contains("Run queue complete"), "{text}");
+    assert!(text.contains("All done"), "{text}");
 }
 
 /// Queues an ordered list of (scene, repetitions) pairs: each scene repeats

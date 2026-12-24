@@ -524,7 +524,7 @@ mod suite_kind_label_tests {
         }
         assert_eq!(
             cases.len(),
-            6,
+            4,
             "update this test when adding a SuiteKind variant"
         );
     }
