@@ -1224,7 +1224,10 @@ impl Engine {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .ok_or_else(|| {
-                anyhow!("{what} needs the companion plugin: set its folder in App settings")
+                anyhow!(crate::plugin_install::needs_plugin(
+                    what,
+                    crate::plugin_install::VICEBENCH_PLUGIN
+                ))
             })
     }
 
