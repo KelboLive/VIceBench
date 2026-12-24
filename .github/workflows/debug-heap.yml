@@ -1,0 +1,49 @@
+name: Debug heap crash (temporary)
+on:
+  push:
+    branches: [debug-heap-crash]
+permissions:
+  contents: read
+jobs:
+  hunt:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v5
+      - run: New-Item -ItemType Directory -Force ../frontend/dist | Out-Null; Set-Content ../frontend/dist/index.html '<html></html>'
+      - name: Build the tests
+        run: |
+          $json = cargo test --lib --locked --no-run --message-format=json
+          $exe = $json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable -and $_.profile.test } | Select-Object -Last 1 -ExpandProperty executable
+          Copy-Item $exe ./hunt.exe
+          $pdb = [IO.Path]::ChangeExtension($exe, 'pdb'); if (Test-Path $pdb) { Copy-Item $pdb . }
+          Get-ChildItem hunt.exe, *.pdb
+      - name: How often, plainly
+        continue-on-error: true
+        run: |
+          $bad = 0
+          1..12 | ForEach-Object {
+            & ./hunt.exe -q *> run.txt; $code = $LASTEXITCODE
+            if ($code -ne 0) { $bad++; "run $_ exit $('0x{0:X8}' -f $code)"; Get-Content run.txt -Tail 15 }
+          }
+          "$bad of 12 runs failed"; exit 0
+      - name: Under page heap and a debugger
+        continue-on-error: true
+        run: |
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\hunt.exe'
+          New-Item -Force $k | Out-Null
+          Set-ItemProperty $k GlobalFlag 0x02000000 -Type DWord
+          Set-ItemProperty $k PageHeapFlags 3 -Type DWord
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          "cdb present: $(Test-Path $cdb)"
+          1..6 | ForEach-Object {
+            "=== pass $_"
+            & $cdb -g -G -y "$pwd" -c ".lines;!analyze -v;~*k 30;q" ./hunt.exe -q *> dbg.txt
+            Select-String -Path dbg.txt -Pattern 'code c|VERIFIER STOP|Access violation|second chance|test result' | Select-Object -First 8
+            if (Select-String -Path dbg.txt -Pattern 'Access violation|VERIFIER STOP|c0000374' -Quiet) { Get-Content dbg.txt | Select-Object -Last 260; break }
+          }
+          exit 0
