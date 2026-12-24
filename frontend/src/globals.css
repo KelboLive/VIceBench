@@ -690,6 +690,20 @@ body::before {
   color: var(--muted);
 }
 
+button.pill.pill-link {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.pill.pill-link:hover { filter: brightness(1.25); text-decoration: underline; }
+
+/* The plugin a link elsewhere asked for. */
+.as-row.focus-row {
+  background: var(--sel);
+  border-radius: 14px;
+  box-shadow: 0 0 0 10px var(--sel);
+}
+
 /* ---------- banner ---------- */
 .banner {
   border-radius: 18px;

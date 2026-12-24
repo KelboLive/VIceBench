@@ -56,6 +56,16 @@ describe('Toasts', () => {
     expect(screen.getByText('Leaving.')).toHaveClass('toast', 'warn', 'out');
   });
 
+  it('offers to install the plugin a message asks for', () => {
+    store.toasts = [
+      { id: 5, text: 'Capturing a vehicle needs Kerosene. Install it in App settings.', kind: 'Warn', out: false, action: null },
+    ];
+    render(<Toasts />);
+    fireEvent.click(screen.getByRole('button', { name: /^Install:/ }));
+    expect(store.focusAppSettings).toHaveBeenCalledWith('plugins', 'plugin-kerosene');
+    expect(store.dismissToast).toHaveBeenCalledWith(5);
+  });
+
   it('clicking a toast dismisses it by id', () => {
     store.toasts = [{ id: 3, text: 'Click me.', kind: 'Info', out: false }];
     render(<Toasts />);

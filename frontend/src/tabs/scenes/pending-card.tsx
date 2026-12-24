@@ -17,9 +17,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactElement } from 'react';
 import type { PendingSummary, SceneState } from '../../lib/api';
 import { fmtClock } from '../../lib/format';
-import { FOCUS_CARDS, FOCUS_ROWS } from '../../lib/focus';
 import { Pill } from '../../components/Pill';
-import { SettingsLink } from '../../components/SettingsLink';
+import { PluginLink } from '../../components/PluginLink';
 import { Disclosure } from '../../components/Disclosure';
 import { Tooltip } from '../../components/Tooltip';
 import {
@@ -786,20 +785,13 @@ export function PendingCard(props: {
           next to the buttons and deep-links to the exact row to fill. */}
       {!hasVicehook && (
         <p className="meta-fine mt-8">
-          Capture Position, Capture Weapon and Capture Wanted Level need the ViceBenchNatives plugin dir —{' '}
-          <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.natives}>
-            set it in App settings
-          </SettingsLink>
-          .
+          Capture Position, Capture Weapon and Capture Wanted Level need the VIceBench plugin.{' '}
+          <PluginLink plugin="plugin-natives">Install it</PluginLink>
         </p>
       )}
       {!hasKerosene && (
         <p className="meta-fine mt-8">
-          Capture Vehicle needs a Kerosene addon dir —{' '}
-          <SettingsLink card={FOCUS_CARDS.paths} row={FOCUS_ROWS.kerosene}>
-            set it in App settings
-          </SettingsLink>
-          .
+          Capture Vehicle needs Kerosene. <PluginLink plugin="plugin-kerosene">Install it</PluginLink>
         </p>
       )}
 

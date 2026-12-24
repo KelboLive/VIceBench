@@ -39,6 +39,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **A missing plugin is one click from installed.** Every tag, warning and message about one takes you
+  to it in App settings, with Install everything ready.
 - **A calmer Dashboard.** The frame rate and its lows, the runner, the scene and the run clock
   are shown once, at the top. One status strip replaces two.
 - **Everything that runs unattended is under Automation:** the weather runs (Run Matrix before) and

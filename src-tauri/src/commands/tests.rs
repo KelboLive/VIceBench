@@ -581,19 +581,18 @@ fn capture_scene_state_warns_per_part_when_the_dirs_are_unset() {
     // Weapon + vehicle + wanted level warns, each with its exact unset-dir text.
     assert!(
         msg.text
-            .contains("Can't capture weapon — no ViceHook plugin folder configured"),
+            .contains("Capturing a weapon needs the VIceBench plugin"),
+        "unexpected message: {}",
+        msg.text
+    );
+    assert!(
+        msg.text.contains("Capturing a vehicle needs Kerosene"),
         "unexpected message: {}",
         msg.text
     );
     assert!(
         msg.text
-            .contains("Can't capture vehicle — no Kerosene addon folder configured"),
-        "unexpected message: {}",
-        msg.text
-    );
-    assert!(
-        msg.text
-            .contains("Can't capture wanted level — no ViceHook plugin folder configured"),
+            .contains("Capturing the wanted level needs the VIceBench plugin"),
         "unexpected message: {}",
         msg.text
     );
@@ -667,7 +666,7 @@ fn capture_wanted_level_warns_with_no_plugin_dir_configured() {
     assert_eq!(msg.kind, crate::app::MessageKind::Warn);
     assert!(
         msg.text
-            .contains("Can't capture wanted level — no ViceHook plugin folder configured"),
+            .contains("Capturing the wanted level needs the VIceBench plugin"),
         "unexpected message: {}",
         msg.text
     );
@@ -1042,7 +1041,7 @@ fn generate_freecam_orbit_warns_when_the_plugin_dir_is_unset() {
             .message
             .expect("must report the refusal")
             .text
-            .contains("Can't generate a freecam orbit — no ViceHook plugin folder configured"),
+            .contains("An orbit needs the VIceBench plugin"),
     );
     assert!(app.lock().unwrap().pending_macro.is_none());
 }
@@ -3221,7 +3220,7 @@ fn drive_scene_reports_when_no_plugin_folder_is_configured() {
         .expect("a drive with no plugin folder must report an error");
     assert_eq!(msg.kind, crate::app::MessageKind::Error);
     assert!(
-        msg.text.contains("companion plugin"),
+        msg.text.contains("needs the VIceBench plugin"),
         "unexpected message: {}",
         msg.text
     );
@@ -3372,7 +3371,7 @@ fn queue_matrix_suite_refuses_without_a_plugin_folder() {
         Err(e) => e,
         Ok(_) => panic!("expected a plugin-gate refusal"),
     };
-    assert!(err.contains("plugin folder"), "{err}");
+    assert!(err.contains("needs the VIceBench plugin"), "{err}");
     assert!(!app.lock().unwrap().suite_active);
 }
 
@@ -3970,7 +3969,7 @@ fn queue_weather_settings_matrix_refuses_without_a_plugin_folder() {
         Err(e) => e,
         Ok(_) => panic!("expected a plugin-gate refusal"),
     };
-    assert!(err.contains("plugin folder"), "{err}");
+    assert!(err.contains("needs the VIceBench plugin"), "{err}");
 }
 
 /// The scene gate: a scene that's gone can't be matrixed.
@@ -4678,10 +4677,7 @@ fn give_weapon_by_name_warns_with_no_plugin_dir_configured() {
     let app = hermetic_app();
     let state = give_weapon_by_name_inner(&app, "Duke 1922".to_string()).unwrap();
     let msg = state.message.expect("should warn about the missing dir");
-    assert!(
-        msg.text
-            .contains("no ViceBenchNatives plugin folder configured")
-    );
+    assert!(msg.text.contains("needs the VIceBench plugin"));
 }
 
 #[test]
@@ -4743,7 +4739,7 @@ fn spawn_vehicle_by_name_warns_with_no_plugin_dirs_configured() {
     let app = hermetic_app();
     let state = spawn_vehicle_by_name_inner(&app, "tempesta".to_string()).unwrap();
     let msg = state.message.expect("should warn about the missing dirs");
-    assert!(msg.text.contains("Can't spawn a vehicle"));
+    assert!(msg.text.contains("Spawning a vehicle needs Kerosene"));
 }
 
 #[test]
@@ -5264,7 +5260,13 @@ fn a_location_that_could_not_be_reached_drops_the_scenes_old_height() {
     });
     let state =
         teleport_to_catalog_location_inner(&app, 101.0, 202.0, "place-1".to_string()).unwrap();
-    assert!(state.message.unwrap().text.contains("Can't teleport"));
+    assert!(
+        state
+            .message
+            .unwrap()
+            .text
+            .contains("Teleporting there needs")
+    );
 
     let a = app.lock().unwrap();
     let state = a

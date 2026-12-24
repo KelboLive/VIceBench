@@ -304,7 +304,12 @@ export function AppSettings() {
     card.classList.add('focus-flash');
     if (focus.row !== null) {
       const row = card.querySelector<HTMLElement>(`[data-focus-row="${focus.row}"]`);
-      row?.querySelector('input')?.focus();
+      if (focus.card === FOCUS_CARDS.plugins && row !== null) {
+        // Marked until another one is, and the button that installs it ready.
+        card.querySelectorAll('.focus-row').forEach(other => other.classList.remove('focus-row'));
+        row.classList.add('focus-row');
+        (card.querySelector<HTMLElement>('[data-install-all]') ?? row.querySelector('button'))?.focus({ preventScroll: true });
+      } else row?.querySelector('input')?.focus();
     }
     clearFocus();
   }, [focus, clearFocus, focusHidden, focusInAdvancedPaths, advancedPaths]);

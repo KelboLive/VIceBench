@@ -10,7 +10,7 @@
  * dialog (`QUEUE_CONFIRM_RUN_THRESHOLD` / `QUEUE_CONFIRM_MINUTES_THRESHOLD`)
  * is shared by every mode.
  */
-import type { Dispatch, ReactElement, SetStateAction } from 'react';
+import type { Dispatch, ReactElement, ReactNode, SetStateAction } from 'react';
 import { api, type AppState, type SettingRow } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 
@@ -72,6 +72,7 @@ export function RunBuilderPanel({
   referenceTotal,
   missingScenes,
   onRecordScenes,
+  pluginHint = null,
 }: {
   busy: boolean;
   run: (fn: () => Promise<AppState>, override?: string) => Promise<boolean>;
@@ -111,6 +112,8 @@ export function RunBuilderPanel({
   /** Reference scenes not saved yet: starting installs the bundled pack first. */
   missingScenes: string[];
   onRecordScenes: () => void;
+  /** Shown with the modes that need the plugin, when it's missing. */
+  pluginHint?: ReactNode;
 }): ReactElement {
   const sweepSetting = settings.find(s => s.key === sweepSettingKey) ?? null;
   const wxSetting = settings.find(s => s.key === wxSettingKey) ?? null;
@@ -552,6 +555,8 @@ export function RunBuilderPanel({
         </div>
       )}
 
+      {(mode === 'weather' || mode === 'weather-setting') && pluginHint}
+
       {/* ── Reference scenes ───────────────────────────────────────────── */}
       {mode === 'reference' && (
         <p className="desc mt-12">
@@ -583,7 +588,7 @@ export function RunBuilderPanel({
           {mode === 'sweep' &&
             'VIceBench closes and starts the game for each value, and puts your own settings back. Cancel anytime from the status strip above.'}
           {mode === 'weather' &&
-            'Each run sets its weather and holds it. Needs the plugins, and a scene with a saved start. Cancel anytime from the status strip above.'}
+            'Each run sets its weather and holds it. Needs a scene with a saved start. Cancel anytime from the status strip above.'}
           {mode === 'reference' && 'Runs them back to back, unattended. Cancel anytime from the status strip above.'}
           {mode === 'weather-setting' &&
             'VIceBench closes and starts the game for each value, and runs every weather in it. Your own settings come back after. Cancel anytime from the status strip above.'}

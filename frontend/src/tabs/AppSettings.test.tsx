@@ -848,6 +848,25 @@ describe('AppSettings internal deep-links', () => {
     expect(card).toHaveClass('focus-flash');
   });
 
+  it('marks the plugin a link asked for, with Install everything ready', async () => {
+    function Jump() {
+      const { focusAppSettings } = useStore();
+      return <button onClick={() => focusAppSettings('plugins', 'plugin-kerosene')}>jump</button>;
+    }
+    render(
+      <StoreProvider>
+        <Jump />
+        <AppSettings />
+      </StoreProvider>,
+    );
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'jump' }));
+    await flush();
+    expect(kvRow('Kerosene')).toHaveClass('focus-row');
+    expect(kvRow('ViceBenchNatives')).not.toHaveClass('focus-row');
+    expect(screen.getByRole('button', { name: 'Install everything' })).toHaveFocus();
+  });
+
   it('opens Advanced paths for a link to a plugin folder', async () => {
     function Jump() {
       const { focusAppSettings } = useStore();

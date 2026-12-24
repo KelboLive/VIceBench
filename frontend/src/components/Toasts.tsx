@@ -1,5 +1,6 @@
 import type { MessageKind } from '../lib/api';
 import { FOCUS_CARDS } from '../lib/focus';
+import { pluginToInstall } from '../lib/plugins';
 import { useStore } from '../state';
 
 const KIND_CLASS: Record<MessageKind, string> = {
@@ -29,9 +30,17 @@ const KIND_CLASS: Record<MessageKind, string> = {
  */
 export function Toasts() {
   const { toasts, dismissToast, focusAppSettings } = useStore();
+  /** A message about a missing plugin always has the way to install it. */
+  const actionOf = (t: (typeof toasts)[number]) => {
+    if (t.action) return t.action;
+    const plugin = pluginToInstall(t.text);
+    return plugin === null ? null : { label: 'Install', onClick: () => focusAppSettings(FOCUS_CARDS.plugins, plugin) };
+  };
   return (
     <div id="toasts" role="status" aria-live="polite">
-      {toasts.map(t => (
+      {toasts.map(t => {
+        const action = actionOf(t);
+        return (
         <div
           key={t.id}
           className={`toast ${KIND_CLASS[t.kind]}${t.out ? ' out' : ''}`}
@@ -67,25 +76,26 @@ export function Toasts() {
               Details
             </button>
           )}
-          {t.action && (
+          {action && (
             <button
               type="button"
               className="toast-details"
-              aria-label={`${t.action.label}: ${t.text}`}
+              aria-label={`${action.label}: ${t.text}`}
               onClick={e => {
                 e.stopPropagation();
-                t.action?.onClick();
+                action.onClick();
                 dismissToast(t.id);
               }}
               onKeyDown={e => {
                 if (e.key !== 'Escape') e.stopPropagation();
               }}
             >
-              {t.action.label}
+              {action.label}
             </button>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

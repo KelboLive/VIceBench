@@ -136,6 +136,7 @@ export function PluginsCard(props: {
             <button
               type="button"
               className="btn"
+              data-install-all
               disabled={busy || installing !== null || pluginStatus?.game_dir === null}
               onClick={props.onInstallAll}
             >
@@ -157,7 +158,7 @@ export function PluginsCard(props: {
         // update, or damaged. The same download puts either right.
         const outdated = status?.installed === true && status.verified === false;
         return (
-          <div className="kv as-row" key={row.id}>
+          <div className="kv as-row" key={row.id} data-focus-row={FOCUS_PLUGIN_ROWS[row.id]}>
             <span className="key">{row.name}</span>
             <span className="val">
               <span className="row">

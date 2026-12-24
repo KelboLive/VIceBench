@@ -6,6 +6,7 @@
  * Takes the Scenes tab's place while it's open. All the geometry is in
  * geo.ts; the backend turns the result into a scene (`scene_plan.rs`).
  */
+import { PluginLink } from '../../../components/PluginLink';
 import {
   useCallback,
   useEffect,
@@ -592,6 +593,11 @@ export function Planner(props: {
             Save and try it
           </button>
         </div>
+        {!props.hasVicehook && (
+          <p className="meta-fine mt-8">
+            Trying it needs the VIceBench plugin. <PluginLink plugin="plugin-natives">Install it</PluginLink>
+          </p>
+        )}
       </section>
 
       <div

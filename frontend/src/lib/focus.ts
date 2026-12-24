@@ -31,13 +31,16 @@ export const FOCUS_ROWS = {
 
 /** Rows inside the Companion plugins card that can be deep-linked to. */
 export const FOCUS_PLUGIN_ROWS = {
-  kerosene: 'kerosene',
+  natives: 'plugin-natives',
+  control: 'plugin-control',
+  kerosene: 'plugin-kerosene',
   presentmon: 'presentmon',
 } as const;
 
 export type FocusCard = (typeof FOCUS_CARDS)[keyof typeof FOCUS_CARDS];
 export type FocusRow =
   | (typeof FOCUS_ROWS)[keyof typeof FOCUS_ROWS]
+  | (typeof FOCUS_PLUGIN_ROWS)[keyof typeof FOCUS_PLUGIN_ROWS]
   /** Dynamic folder row for a runtime-registered layer (`layerRow`). */
   | `layer:${string}`;
 

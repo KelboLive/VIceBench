@@ -16,6 +16,7 @@ import { useState, type ReactElement } from 'react';
 import type { AutoApply, CreatorRunPhase, SuiteStatus } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Disclosure } from '../../components/Disclosure';
+import { PluginLink } from '../../components/PluginLink';
 import { WarnBanner } from '../../components/WarnBanner';
 import { HUD_TIP } from './meta';
 
@@ -148,10 +149,10 @@ export function RunCard({
           (contrast: a missing layer is a hard refusal). */}
       {vehicleNeedsKerosene && (
         <WarnBanner className="mt-12">
-          <b>Vehicle needs Kerosene</b> — this scene spawns a vehicle, but no
-          Kerosene addon folder is configured. The vehicle step will fail
-          until you set one in App settings → Paths (or install Kerosene);
-          the rest of the scene still runs.
+          <span>
+            <b>Vehicle needs Kerosene.</b> The rest of the scene still runs.{' '}
+            <PluginLink plugin="plugin-kerosene">Install it</PluginLink>
+          </span>
         </WarnBanner>
       )}
 
