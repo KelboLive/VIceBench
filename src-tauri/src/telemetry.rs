@@ -85,7 +85,7 @@ pub struct Telemetry {
     pub suite: SuiteStatus,
     /// The graphics settings the game launches with, projected from the
     /// cached settings.ini overrides (see [`crate::app::App::settings_values`],
-    /// refreshed on every save — no file I/O in the pump). The HUD renders
+    /// kept up with the file). The HUD renders
     /// these as two pills: upscaler + mode, frame generation + generator.
     /// `None` means the key isn't in settings.ini — the game's own default
     /// (its own TAAU upscaler, no frame generation). This is the *configured*
@@ -397,7 +397,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // auto-stop it if finished, and take any checkpoint plan a suite
             // advance just armed — same relative order the old monolithic
             // `poll_monitor` + immediate take had.
-            let (run_save, pending_apply) = {
+            let (run_save, pending_apply, settings_changed) = {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
@@ -414,8 +414,11 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 if let Some(apply) = &apply {
                     app.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
-                (run_save, apply)
+                (run_save, apply, std::mem::take(&mut app.settings_changed))
             };
+            if settings_changed {
+                let _ = handle.emit("app-state-changed", ());
+            }
             samples.extend(extract.rows);
 
             // The auto-stop inside poll_monitor may have handed back a finished

@@ -331,8 +331,8 @@ which need more repetitions before their numbers mean anything.
 
 ### Comparing builds
 
-The first checked run in the list — which is sorted newest-first, so
-that's the most recently started checked run — is the baseline; the
+The earliest of the checked runs is the baseline, so a later one reads as
+better or worse than what came before it; the
 **Baseline** pill on its column is informational only, there's no
 click-to-change. Every other run's numeric metrics (Avg FPS, 1% low,
 hitches, duration) show as a value plus a percent delta, colored green

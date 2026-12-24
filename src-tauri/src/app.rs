@@ -92,6 +92,8 @@ pub struct ActiveRun {
     /// relaunched the layer itself, instead of running with the runner's own
     /// settings. Carried onto the [`RunRecord`] at stop.
     pub ran_with_creator_settings: bool,
+    /// The same picture as the editor has it: only what isn't at its default.
+    pub settings_snapshot: settings_ini::Values,
     /// The weather this run was taken under, when it's a pass of a run
     /// matrix or a weather × settings matrix — taken from
     /// [`App::pending_matrix_weather`] at start and carried onto the
@@ -162,6 +164,7 @@ impl ActiveRun {
             runner: None,
             effective_settings: None,
             ran_with_creator_settings: false,
+            settings_snapshot: settings_ini::Values::new(),
             matrix_weather: None,
             background_stats: None,
             collector_staging: None,
@@ -721,6 +724,12 @@ pub struct App {
     pub sweep_pass: Option<input_macro::CreatorSettings>,
     /// By when the game should have closed for the next scene of a suite.
     pub suite_close_by: Option<Instant>,
+    /// What the settings file looked like when it was last read, and when it
+    /// was last looked at. See [`App::follow_settings_file`].
+    pub settings_seen: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    pub settings_looked_at: Option<Instant>,
+    /// It has changed since the frontend was last told.
+    pub settings_changed: bool,
     /// Settings were saved with the game open. It doesn't know them yet.
     pub settings_saved_in_game: bool,
     /// The suite is waiting for the game to close: the next scene can't run in
@@ -1055,6 +1064,9 @@ impl App {
             suite_kind: None,
             sweep_pass: None,
             suite_close_by: None,
+            settings_seen: None,
+            settings_looked_at: None,
+            settings_changed: false,
             settings_saved_in_game: false,
             suite_waiting: false,
             suite_advance_due: false,
@@ -1153,6 +1165,9 @@ pub(crate) fn epoch_app() -> App {
         suite_kind: None,
         sweep_pass: None,
         suite_close_by: None,
+        settings_seen: None,
+        settings_looked_at: None,
+        settings_changed: false,
         settings_saved_in_game: false,
         suite_waiting: false,
         suite_advance_due: false,

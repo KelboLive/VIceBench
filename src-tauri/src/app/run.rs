@@ -47,6 +47,7 @@ impl App {
     }
 
     pub fn start_benchmark(&mut self) {
+        self.follow_settings_file(true);
         let scene = self.scene_to_run();
 
         // A run already being set up owns the settings file and the game.
@@ -189,6 +190,51 @@ impl App {
         (!same).then_some(picture)
     }
 
+    /// Keeps up with changes made to the settings file elsewhere: in the
+    /// game's own menu, a launcher, an editor. Edits nobody has saved yet stay.
+    /// Looks at most once a second, unless `now`.
+    pub(crate) fn follow_settings_file(&mut self, now: bool) {
+        let recently = self
+            .settings_looked_at
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1));
+        if (recently && !now) || self.settings_borrowed() {
+            return;
+        }
+        self.settings_looked_at = Some(Instant::now());
+        let (Some(runner), Some(path)) = (self.config.active_runner(), self.settings_path.clone())
+        else {
+            return;
+        };
+        let written = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let seen = Some((path.clone(), written));
+        if self.settings_seen == seen {
+            return;
+        }
+        // In the middle of being written, perhaps. It's looked at again.
+        let Ok(fresh) = settings_ini::load(runner, &path) else {
+            return;
+        };
+        self.settings_seen = seen;
+        if fresh == self.settings_values {
+            return;
+        }
+        let was = std::mem::replace(&mut self.settings_values, fresh);
+        let keys: std::collections::BTreeSet<String> = was
+            .keys()
+            .chain(self.settings_values.keys())
+            .cloned()
+            .collect();
+        for key in keys {
+            if self.settings_pending.get(&key) == was.get(&key) {
+                match self.settings_values.get(&key).cloned() {
+                    Some(value) => self.settings_pending.insert(key, value),
+                    None => self.settings_pending.remove(&key),
+                };
+            }
+        }
+        self.settings_changed = true;
+    }
+
     /// Whether the settings file holds another run's settings right now. What's
     /// written to it then is lost when the person's own come back.
     pub(crate) fn settings_borrowed(&self) -> bool {
@@ -278,6 +324,13 @@ impl App {
             Some(Err(why)) => (None, Some(why)),
             None => (None, None),
         };
+        // From the file this run is using, which isn't always the person's.
+        let settings_snapshot = effective_settings
+            .as_ref()
+            .and_then(|used| used.settings_ini_path.as_deref())
+            .zip(runner)
+            .and_then(|(ini, runner)| settings_ini::load(runner, ini.as_ref()).ok())
+            .unwrap_or_else(|| self.settings_values.clone());
         // A probe needs somewhere to write its metrics while the run is in
         // flight: the run's own folder doesn't exist until it's saved.
         let collector_staging = self.create_collector_staging();
@@ -303,6 +356,7 @@ impl App {
             runner,
             effective_settings,
             ran_with_creator_settings,
+            settings_snapshot,
             matrix_weather: self.pending_matrix_weather.take(),
             background_stats: None,
             collector_staging,
@@ -623,7 +677,7 @@ impl App {
             driver_version: (!self.driver_label.trim().is_empty())
                 .then(|| self.driver_label.trim().to_string()),
             hardware: self.hardware.clone(),
-            settings_snapshot: self.settings_values.clone(),
+            settings_snapshot: run.settings_snapshot,
             effective_settings: run.effective_settings,
             ran_with_creator_settings: run.ran_with_creator_settings,
             launch_summary: None,

@@ -3156,3 +3156,28 @@ fn start_without_a_scene_is_a_free_drive() {
     assert_ne!(first.scene_macro_hash, second.scene_macro_hash);
     assert_ne!(first.scene_fingerprint, second.scene_fingerprint);
 }
+
+/// The game's own menu writes the same file. What it changed shows up here,
+/// and a save doesn't undo it. Neither does it lose an edit not saved yet.
+#[test]
+fn changes_made_in_the_game_are_followed_and_kept() {
+    force_vendored_registry();
+    let dir = tempfile::tempdir().unwrap();
+    let ini = dir.path().join("settings.ini");
+    std::fs::write(&ini, "hdr=on\r\ndisplay_mode=windowed\r\n").unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.settings_path = Some(ini.clone());
+    app.follow_settings_file(true);
+    assert_eq!(app.settings_pending["display_mode"], "windowed");
+
+    app.settings_pending.insert("hdr".into(), "off".into()); // being edited
+    std::fs::write(&ini, "hdr=on\r\ndisplay_mode=borderless\r\n").unwrap();
+    app.settings_seen = None; // file times can be too coarse for a test
+    app.settings_changed = false;
+    app.follow_settings_file(true);
+    assert!(app.settings_changed);
+    assert_eq!(app.settings_values["display_mode"], "borderless");
+    assert_eq!(app.settings_pending["display_mode"], "borderless");
+    assert_eq!(app.settings_pending["hdr"], "off");
+}

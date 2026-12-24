@@ -102,7 +102,7 @@ export function CompareCard({
   checked,
   runnerName,
 }: {
-  /** The checked runs, in history order; the first is the baseline. */
+  /** The checked runs, oldest first; the first is the baseline. */
   checked: RunRecord[];
   /** Resolve a record's runner to its display name. */
   runnerName: (record: RunRecord) => string;

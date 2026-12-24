@@ -96,8 +96,8 @@ describe('CreatePicker card selection', () => {
 
   it('switching to the orbit card shows only its steps + button', async () => {
     await renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: /Auto-generate a walkthrough/ }));
-    expect(screen.getByText('Auto-generate a walkthrough', { selector: 'h5' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Orbit a spot/ }));
+    expect(screen.getByText('Orbit a spot', { selector: 'h5' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '↻ Generate Orbit Here' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '● Start Recording' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '◆ Start Freecam Scene' })).not.toBeInTheDocument();
@@ -135,14 +135,14 @@ describe('CreatePicker action buttons', () => {
 
   it('orbit card: Generate Orbit Here calls onGenerateOrbit(null) when pacing is left blank', async () => {
     const props = await renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: /Auto-generate a walkthrough/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Orbit a spot/ }));
     fireEvent.click(screen.getByRole('button', { name: '↻ Generate Orbit Here' }));
     expect(props.onGenerateOrbit).toHaveBeenCalledWith(null);
   });
 
   it('orbit card: a pacing value in seconds is converted to milliseconds', async () => {
     const props = await renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: /Auto-generate a walkthrough/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Orbit a spot/ }));
     fireEvent.change(screen.getByTitle(/How long each step of the orbit takes to glide through/), {
       target: { value: '2.5' },
     });

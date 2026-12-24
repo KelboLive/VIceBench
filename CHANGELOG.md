@@ -45,6 +45,8 @@ every release is tagged `vX.Y.Z` and published on
   from earlier versions don't show what they say: run them again.
 - Settings saved with the game open were recorded as the ones a run was measured under. The
   app now says the game has to be restarted, and leaves them out of the record until it is.
+- Settings changed in the game's own menu weren't noticed: Game Settings showed the old
+  ones, saving there undid the change, and runs and A/B sessions were stamped with them.
 - "None (Free Drive)" was offered as a scene, but wouldn't start.
 - Stopping a replay left the keys it was holding down.
 - A flight that couldn't start left the app thinking one was still under way.

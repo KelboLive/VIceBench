@@ -30,6 +30,7 @@ impl App {
     /// so there's no lock to hold open in the first place).
     pub fn poll_monitor_extract(&mut self) -> PollExtract {
         let rows = self.monitor.poll();
+        self.follow_settings_file(false);
         // A PresentMon child that died mid-run is handled by the monitor
         // itself (one supervised restart, then a fallback to window-caption
         // timing — see `Monitor::handle_presentmon_death`) so the run doesn't

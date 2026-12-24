@@ -199,6 +199,8 @@ pub(crate) fn save_settings_inner(app: &SharedApp) -> Result<AppState, String> {
             );
             return Ok(snapshot(&guard));
         }
+        // What changed in the file since goes along instead of being undone.
+        guard.follow_settings_file(true);
         let Some(path) = guard.settings_path.clone() else {
             guard.notify(
                 "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
