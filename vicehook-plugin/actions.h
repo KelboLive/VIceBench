@@ -44,7 +44,7 @@ inline void setInvincible(const Entity& player, bool on) {
 // only on the command fiber. The model natives take 64-bit keys here, which
 // natives.h's 32-bit Hash would cut in half.
 inline bool spawnAhead(const Entity& player, uint64_t model, std::string& why) {
-    constexpr uint64_t kRequest = 0x9DB903CF05D701C5ull, kLoaded = 0x622A2E49ED7C4747ull, kDone = 0xD742B065B5269106ull;
+    static constexpr uint64_t kRequest = 0x9DB903CF05D701C5ull, kLoaded = 0x622A2E49ED7C4747ull, kDone = 0xD742B065B5269106ull;
     const auto loaded = [model] { return (vh::invoke<uint64_t>(kLoaded, model) & 0xFF) != 0; };
     for (int waited = 0; !loaded() && waited < 5000; waited += 50) {
         vh::invoke<void>(kRequest, model, FALSE);
