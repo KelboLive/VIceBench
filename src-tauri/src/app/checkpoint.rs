@@ -128,6 +128,8 @@ impl App {
             && vehicle_unavailable.is_none()
             && weapon_unavailable.is_none()
         {
+            self.scene_state_auto_apply_result =
+                Some(Err("the companion plugin's folder isn't set".to_string()));
             self.arm_auto_confirm_settle();
             return None;
         }

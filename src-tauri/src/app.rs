@@ -1171,10 +1171,11 @@ pub(crate) fn epoch_app() -> App {
 
 /// `epoch_app` with a selected scene carrying a captured starting state
 /// and a plugin folder configured — the minimum for `checkpoint_prepare`
-/// to have something to attempt.
+/// to have something to attempt — with the game open.
 #[cfg(test)]
 pub(crate) fn checkpointed_epoch_app() -> App {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
     let scene = crate::input_macro::Macro {
         scene_state: Some(crate::input_macro::SceneState::default()),

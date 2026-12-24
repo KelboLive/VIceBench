@@ -35,12 +35,9 @@ use crate::vicehook_plugin;
 
 use super::scene::Waypoint;
 
-/// Cadence of the sampler's `get_position` polls. The plugin checks for a
-/// command every ~15 frames (~4 Hz at 60 fps), so polling faster just queues
-/// commands the plugin won't answer any sooner; the `get_position` round-trip
-/// itself waits for the plugin's next check, which naturally rate-limits to
-/// ~4 Hz. This interval only spaces out the polls so the loop isn't busy.
-const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
+/// How often to ask where the player is. Often enough for the shape of a
+/// route, seldom enough that an hour's recording stays a small file.
+const SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
 
 /// How long each sleep between polls is sliced, so a stop signal (or a newer
 /// generation) is noticed promptly even mid-wait.

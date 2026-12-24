@@ -774,6 +774,95 @@ fn a_zero_cold_launch_settle_starts_right_away() {
     assert!(app.active_run.is_some());
 }
 
+/// Your own scene carries your settings from the day you recorded it. Running
+/// it again is about the settings you have now, in the game that's open.
+#[test]
+fn your_own_scene_runs_in_the_open_game_with_your_current_settings() {
+    force_vendored_registry();
+    let dir = tempfile::tempdir().unwrap();
+    let ini = dir.path().join("settings.ini");
+    std::fs::write(&ini, "hdr=off\r\n").unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config
+        .set_root(LayerId::VODKA, dir.path().to_path_buf());
+    app.config.settings_ini_override = Some(ini);
+    let mut scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
+    scene.imported = false;
+    scene.created_on = Some(LayerId::VODKA);
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+    app.monitor.set_attached_for_test(true);
+
+    app.start_benchmark();
+    let run = app.active_run.as_ref().unwrap();
+    assert!(!run.ran_with_creator_settings);
+    assert_eq!(
+        run.effective_settings.as_ref().unwrap().values["hdr"],
+        "off"
+    );
+    assert!(app.pending_creator_run.is_none());
+}
+
+/// Two scenes with the same borrowed settings share a session. One that wants
+/// your own has to wait for it to close, and a suite then carries on alone.
+#[test]
+fn a_borrowed_session_is_reused_and_a_suite_waits_out_a_different_one() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
+    let dir = tempfile::tempdir().unwrap();
+    let ini = dir.path().join("settings.ini");
+    std::fs::write(&ini, "hdr=off\r\n").unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config
+        .set_root(LayerId::VODKA, dir.path().to_path_buf());
+    app.config.settings_ini_override = Some(ini.clone());
+    app.config.cold_launch_settle_s = 0.0;
+    let own = crate::input_macro::Macro {
+        name: "Mine".to_string(),
+        ..Default::default()
+    };
+    app.scenes = vec![
+        (
+            std::path::PathBuf::new(),
+            creator_scene(LayerId::VODKA, &[("hdr", "on")]),
+        ),
+        (std::path::PathBuf::new(), own),
+    ];
+    app.queue_custom_suite(vec![("Creator Scene".into(), 2), ("Mine".into(), 1)]);
+    app.poll_creator_relaunch();
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    assert!(app.active_run.as_ref().unwrap().ran_with_creator_settings);
+
+    // The same settings: the same session.
+    app.stop_benchmark(false);
+    app.poll_creator_relaunch();
+    assert!(app.active_run.as_ref().unwrap().ran_with_creator_settings);
+    assert_eq!(crate::launch::capture_spawns_take().len(), 1);
+    crate::launch::capture_spawns_begin();
+
+    // Your own settings: not in this one.
+    app.stop_benchmark(false);
+    assert!(app.active_run.is_none() && app.suite_active && app.suite_waiting);
+    let (text, _, _) = app.message.as_ref().unwrap();
+    assert!(text.contains("Close the game"), "{text}");
+    app.poll_creator_relaunch();
+    assert!(app.suite_waiting, "still open");
+
+    app.monitor.set_attached_for_test(false);
+    app.poll_creator_relaunch(); // puts the settings back, and carries on
+    assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
+    app.poll_creator_relaunch();
+    assert_eq!(crate::launch::capture_spawns_take().len(), 1);
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    let run = app.active_run.as_ref().unwrap();
+    assert_eq!(run.scene_name, "Mine");
+    assert!(!run.ran_with_creator_settings);
+}
+
 /// `active_runner()` genuinely resolving to nothing (fresh install, no pick,
 /// no roots, nothing autodetectable) must keep today's plain warning —
 /// `start_benchmark` must not attempt a layer it can't resolve.
@@ -1425,6 +1514,7 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
 fn queue_ab_suite_queues_the_repetitions_and_marks_the_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
     let scene = crate::input_macro::Macro {
         name: "Downtown Drive".to_string(),
@@ -1682,6 +1772,7 @@ fn a_matrix_entry_applies_its_weather_through_the_checkpoint_path() {
 #[test]
 fn a_matrix_entry_skips_a_pass_it_cannot_apply_and_continues() {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
     // First scene has NO captured state → its weather can't be applied.
     app.scenes.push((
@@ -1882,6 +1973,7 @@ fn a_custom_suite_completion_notifies_the_run_queue_line() {
 #[test]
 fn queue_custom_suite_builds_the_queue_in_order_with_repetitions() {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.scenes = vec![
         (
             std::path::PathBuf::new(),

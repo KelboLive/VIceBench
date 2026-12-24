@@ -612,16 +612,17 @@ fn snapshot(app: &App) -> AppState {
             category: m.category.clone(),
             requires_mods: m.requires_mods.clone(),
             starting_checkpoint: m.starting_checkpoint.clone(),
-            duration_s: m.duration_ms as f64 / 1000.0,
+            duration_s: m.length_ms() as f64 / 1000.0,
             event_count: m.events.len(),
             content_hash: m.content_hash(),
             scene_state: m.scene_state.clone(),
-            creator_settings: m.creator_settings.clone(),
+            // Only what a run would borrow: see `Macro::imported`.
+            creator_settings: m.creator_settings.clone().filter(|_| m.imported),
             recorded_at: scene_recorded_at(path, m),
             layer: m.layer(),
             reference: m.reference,
             waypoint_count: m.waypoints.len(),
-            waypoints: m.waypoints.iter().map(route_waypoint_row).collect(),
+            waypoints: route_outline(&m.waypoints),
             cam_waypoint_count: m.cam_waypoints.len(),
             vehicle_needs_kerosene: m
                 .scene_state
@@ -897,8 +898,22 @@ pub(crate) fn pending_summary(m: &Macro) -> PendingSummary {
         cam_waypoint_count: m.cam_waypoints.len(),
         last_cam_waypoint_leg_ms: scenes::last_leg_ms(&m.cam_waypoints),
         cam_waypoints: m.cam_waypoints.iter().map(cam_waypoint_row).collect(),
-        waypoints: m.waypoints.iter().map(route_waypoint_row).collect(),
+        waypoints: route_outline(&m.waypoints),
     }
+}
+
+/// Enough of a route to draw it. A long drive has thousands of points, and
+/// every scene's go along with every answer the window gets.
+fn route_outline(points: &[crate::input_macro::Waypoint]) -> Vec<RouteWaypointRow> {
+    const MOST: usize = 120;
+    let step = points.len().div_ceil(MOST).max(1);
+    let last = points.len().saturating_sub(1);
+    points
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| i % step == 0 || *i == last)
+        .map(|(_, w)| route_waypoint_row(w))
+        .collect()
 }
 
 /// One camera stop, projected for the wire (see [`CamWaypointRow`]).

@@ -244,7 +244,7 @@ describe('Dashboard checkpoint gate', () => {
       scenes: [makeScene('Downtown Cruise', 'Police station')],
     });
     expect(
-      screen.getByText('This scene expects you to start at: Police station — in position?'),
+      screen.getByText('This scene starts at: Police station. In position?'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Yes, Start' }));
     await flush();
@@ -266,7 +266,7 @@ describe('Dashboard checkpoint gate', () => {
       scenes: [makeScene('Downtown Cruise', 'Police station')],
     });
     expect(
-      screen.getByText('Landed at Police station — starting in 3s…'),
+      screen.getByText('Starting in 3s…'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Yes, Start' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -306,7 +306,7 @@ describe('Dashboard checkpoint gate', () => {
     });
     expect(
       screen.getByText(
-        'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.',
+        'The scene is in place.',
       ),
     ).toBeInTheDocument();
   });

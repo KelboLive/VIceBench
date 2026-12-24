@@ -1780,34 +1780,6 @@ kbd {
   animation: pulse 1.2s infinite;
 }
 
-/* density sparkline inside scene rows */
-.scene-item .dens {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 22px;
-  flex: none;
-  padding: 0 2px;
-}
-
-.scene-item .dens i {
-  width: 3px;
-  border-radius: 2px 2px 0 0;
-  background: linear-gradient(180deg, rgba(79, 232, 211, 0.5), rgba(79, 232, 211, 0.1));
-}
-
-.scene-item .dens i.peak {
-  background: linear-gradient(180deg, var(--accent), rgba(79, 232, 211, 0.25));
-}
-
-.scene-item.selected .dens i { background: linear-gradient(180deg, rgba(79, 232, 211, 0.65), rgba(79, 232, 211, 0.14)); }
-.scene-item.selected .dens i.peak { background: linear-gradient(180deg, var(--accent), rgba(79, 232, 211, 0.3)); }
-
-/* very narrow windows: drop the decorative density sparkline so badge + actions stay on one line */
-@media (max-width: 520px) {
-  .scene-item .dens { display: none; }
-}
-
 .dur-badge {
   font-size: 15px;
   color: var(--text);

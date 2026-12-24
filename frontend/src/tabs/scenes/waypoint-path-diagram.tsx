@@ -62,23 +62,23 @@ function layout(points: WaypointPoint[]): Point[] {
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
-  const spanX = Math.max(maxX - minX, MIN_SPAN);
-  const spanY = Math.max(maxY - minY, MIN_SPAN);
   // Center the (possibly widened) span on the actual midpoint, so a
   // near-zero-size bounding box still lands its dot(s) in the middle of the
   // canvas rather than in a corner.
   const midX = (minX + maxX) / 2;
   const midY = (minY + maxY) / 2;
-  const left = midX - spanX / 2;
-  const top = midY - spanY / 2;
   const innerW = WIDTH - 2 * PAD;
   const innerH = HEIGHT - 2 * PAD;
-  // World Y grows however the game's coordinate system grows; flipped here
-  // (innerH - …) purely so "up" in the diagram reads as "up" on-screen for a
-  // top-down view, matching how a map is usually drawn.
+  // One scale for both directions, so an orbit is round and a corner is as
+  // sharp as it was.
+  const scale = Math.min(
+    innerW / Math.max(maxX - minX, MIN_SPAN),
+    innerH / Math.max(maxY - minY, MIN_SPAN),
+  );
+  // World Y grows to the north, and north is up on a map.
   return points.map(p => ({
-    cx: PAD + ((p.x - left) / spanX) * innerW,
-    cy: PAD + innerH - ((p.y - top) / spanY) * innerH,
+    cx: WIDTH / 2 + (p.x - midX) * scale,
+    cy: HEIGHT / 2 - (p.y - midY) * scale,
   }));
 }
 
@@ -98,15 +98,11 @@ function zFactors(points: WaypointPoint[]): number[] {
 /** The direction tick's far endpoint, in screen space, for a point already
  * laid out at `center` with a world-space direction in degrees.
  *
- * Assumed convention: 0° faces world +Y, increasing clockwise — the same
- * heading/yaw convention the companion plugin and the closed-loop drive math
- * use elsewhere in this app (see `input_macro::drive`'s turn-and-step test
- * harness). The same y-flip `layout` applies to position (so "up" reads as
- * up on-screen) is applied here too, so a tick visually points the way its
- * own dot's path segment would, not its mirror image. */
+ * 0° faces world +Y (north) and angles grow counter-clockwise, as the game
+ * has them. The y-flip `layout` applies to positions applies here too. */
 function tickEndpoint(center: Point, directionDeg: number): Point {
   const rad = (directionDeg * Math.PI) / 180;
-  const dx = Math.sin(rad);
+  const dx = -Math.sin(rad);
   const dy = Math.cos(rad);
   return { cx: center.cx + dx * TICK_LENGTH, cy: center.cy - dy * TICK_LENGTH };
 }

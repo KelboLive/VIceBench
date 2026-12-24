@@ -1,16 +1,16 @@
 /**
- * One saved-scene row: name (+ inline rename editor), metadata pills, the
- * placeholder density strip, duration badge and the Select/Rename/Delete
+ * One saved-scene row: name (+ inline rename editor), metadata pills,
+ * duration badge and the Select/Rename/Delete
  * buttons. Split out of `Scenes.tsx` so the tab file owns the rename state and
  * the row owns its own layout; pure presentational, every action arrives as a
  * callback prop.
  */
-import { useMemo, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import type { SceneRow } from '../../lib/api';
 import { fmtClock, fmtRecordedDate } from '../../lib/format';
 import { Pill } from '../../components/Pill';
 import { Tooltip } from '../../components/Tooltip';
-import { densBars } from './helpers';
+import { sceneKind } from './helpers';
 import { WaypointPathDiagram } from './waypoint-path-diagram';
 import type { WaypointPoint } from './waypoint-path-diagram';
 
@@ -63,12 +63,6 @@ export function SceneItem({
   onCancelRename: () => void;
   onRenameDraft: (value: string) => void;
 }): ReactElement {
-  // The strip is a pure deterministic function of the scene name, so memoize
-  // it: a row re-renders on every selection/busy/rename-draft change, and the
-  // 26-bar hash loop is wasted work each time. Keyed on the name, which is the
-  // only input.
-  const bars = useMemo(() => densBars(scene.name), [scene.name]);
-  const peak = Math.max(...bars);
   const recorded = fmtRecordedDate(scene.recorded_at);
   return (
     <div className={selected ? 'scene-item selected' : 'scene-item'}>
@@ -101,8 +95,8 @@ export function SceneItem({
           )}
         </div>
         <div className="meta">
-          {scene.event_count} events
-          {recorded !== null && <> · recorded {recorded}</>}
+          {sceneKind(scene)}
+          {recorded !== null && <> · {scene.event_count > 0 ? 'recorded' : 'made'} {recorded}</>}
         </div>
         {(scene.starting_checkpoint !== '' ||
           scene.requires_mods.length > 0 ||
@@ -137,22 +131,26 @@ export function SceneItem({
                 </Tooltip>
               ))}
             {scene.creator_settings !== null && (
-              <Tooltip content="This scene carries the creator's graphical settings — running it applies them for that run only, then your own settings are restored.">
+              <Tooltip content="Whoever made this scene saved their graphics settings with it. A run uses those, relaunching the game if it has to, and puts yours back afterwards.">
                 <Pill tone="accent">Creator settings</Pill>
               </Tooltip>
             )}
             {scene.waypoint_count > 0 && (
               <Tooltip
-                content={`${scene.waypoint_count} world-space positions were sampled along this route, so it can be driven as well as previewed. Replay still uses the timed input; the waypoints describe the path it traced.`}
+                content={
+                  scene.event_count > 0
+                    ? `The path was followed while you recorded (${scene.waypoint_count} points). A benchmark replays your own keys; Drive route has the game drive it instead.`
+                    : `A route of ${scene.waypoint_count} points. The game drives it, in a benchmark too.`
+                }
               >
-                <Pill tone="accent">Drivable route · {scene.waypoint_count} waypoints</Pill>
+                <Pill tone="accent">Drivable route</Pill>
               </Tooltip>
             )}
             {scene.cam_waypoint_count > 0 && (
               <Tooltip
-                content={`${scene.cam_waypoint_count} camera stops were captured for this freecam flythrough — on Fly the camera glides smoothly between them in order, with the game world running normally.`}
+                content="The camera glides from stop to stop while the world carries on as normal, in a benchmark and when you press Fly."
               >
-                <Pill tone="accent">Freecam · {scene.cam_waypoint_count} waypoints</Pill>
+                <Pill tone="accent">Camera route · {scene.cam_waypoint_count} stops</Pill>
               </Tooltip>
             )}
           </div>
@@ -164,21 +162,12 @@ export function SceneItem({
                 (wp): WaypointPoint => ({ x: wp.x, y: wp.y, z: wp.z, direction: wp.heading_deg }),
               )}
               highlightIndex={null}
-              ariaLabel={`Top-down path of ${scene.waypoints.length} route waypoint${
-                scene.waypoints.length === 1 ? '' : 's'
-              }`}
+              ariaLabel="The route from above"
             />
           </div>
         )}
       </div>
       <span className="spacer" />
-      <Tooltip content={`event density over ${fmtClock(scene.duration_s)}`}>
-        <div className="dens">
-          {bars.map((b, i) => (
-            <i key={i} className={b === peak ? 'peak' : undefined} style={{ height: `${b}%` }} />
-          ))}
-        </div>
-      </Tooltip>
       <span className="dur-badge">{fmtClock(scene.duration_s)}</span>
       {selected && <span className="chip">Selected</span>}
       {!selected && (
@@ -187,14 +176,14 @@ export function SceneItem({
         </button>
       )}
       {scene.waypoint_count > 0 && (
-        <Tooltip content="Steer this scene's route waypoints in closed loop using the companion plugin's position feedback — traverses the route without replaying timed input. Stop ends the drive.">
+        <Tooltip content="The game drives the car you're in along this route. Stop, or any driving key, ends it.">
           <button type="button" className="btn small ghost" disabled={busy} onClick={onDrive}>
             Drive route
           </button>
         </Tooltip>
       )}
       {scene.cam_waypoint_count > 0 && (
-        <Tooltip content="Flies the camera through this scene's captured waypoints, in order, with the game world running normally. Stop ends the flythrough.">
+        <Tooltip content="Fly the camera along this route once. Stop ends it, and so does F10 in the game.">
           <button type="button" className="btn small ghost" disabled={busy} onClick={onFly}>
             Fly
           </button>

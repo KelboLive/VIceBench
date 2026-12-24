@@ -466,6 +466,17 @@ fn hash_opt_str(hasher: &mut blake3::Hasher, s: Option<&str>) {
 }
 
 impl Macro {
+    /// How long one pass takes: the recording, or the flight, or the route as
+    /// it was driven.
+    pub fn length_ms(&self) -> u64 {
+        if self.duration_ms > 0 {
+            return self.duration_ms;
+        }
+        let flight = self.cam_waypoints.last().map(|w| w.t_ms);
+        let route = self.waypoints.last().map(|w| w.t_ms);
+        flight.or(route).unwrap_or(0)
+    }
+
     /// Whether anything has to be put in place in the game before this scene
     /// means anything: a captured start, or one described in words.
     pub fn needs_setup(&self) -> bool {
