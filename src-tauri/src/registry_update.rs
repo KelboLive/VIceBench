@@ -119,6 +119,12 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
+/// A host that has moved often sends people to its home page, which would
+/// otherwise read as a settings list with nothing in it.
+fn looks_like_a_web_page(text: &str) -> bool {
+    text.trim_start().starts_with('<')
+}
+
 /// Fetches one runner's upstream `settings.rs`, returning the URL it came
 /// from and the raw text. Status hints mirror `fetchUpstream` in
 /// `tools/vendor-sources.mjs` (404: slug/path/ref; 403/451: host refusing).
@@ -141,6 +147,12 @@ pub fn fetch_upstream(runner: LayerId) -> Result<(String, String)> {
         .body_mut()
         .read_to_string()
         .with_context(|| format!("reading the response from {url}"))?;
+    if looks_like_a_web_page(&text) {
+        bail!(
+            "{url} answers with a web page instead of the settings list: {} has probably moved its code",
+            runner.display_name()
+        );
+    }
     Ok((url, text))
 }
 
@@ -208,6 +220,10 @@ pub struct RunnerOverride {
 /// form), the `size`/`c`/`field`/`untested`/`picture`/`fov` helpers and
 /// LARPCity's `RENAMED_KEYS` are read; everything else (headers, enums,
 /// test modules, const-assert blocks) is skipped.
+///
+/// What each controller button does is left out. It's how one person likes to
+/// play, it changes no frame, and a file's lines for it are kept as they are,
+/// like any other this editor doesn't manage.
 pub fn parse_settings(text: &str) -> Result<ParsedRegistry> {
     let toks = tokenize(text)?;
     let mut p = Parser {
@@ -216,6 +232,8 @@ pub fn parse_settings(text: &str) -> Result<ParsedRegistry> {
     };
     p.parse_file()
 }
+
+const CONTROLLER_PAGE: &str = "controller";
 
 /// The parsed result: settings + renamed keys, ready to become a
 /// [`RunnerOverride`] once provenance is attached.
@@ -644,7 +662,10 @@ impl<'a> Parser<'a> {
                     .get(self.pos + 1)
                     .is_some_and(|t| matches!(t, Tok::Punct("{")))
             {
-                out.push(self.parse_setting_literal(choice_consts)?);
+                let setting = self.parse_setting_literal(choice_consts)?;
+                if setting.page != CONTROLLER_PAGE {
+                    out.push(setting);
+                }
             } else if self.at_ident("untested") || self.at_ident("picture") || self.at_ident("fov")
             {
                 out.push(self.parse_helper_entry(choice_consts)?);
@@ -698,6 +719,7 @@ impl<'a> Parser<'a> {
                     page = Some(match self.next()? {
                         Tok::Ident("Picture") => "picture".to_string(),
                         Tok::Ident("Untested") => "untested".to_string(),
+                        Tok::Ident("Controller") => CONTROLLER_PAGE.to_string(),
                         other => bail!("off-shape Page variant: {other:?}"),
                     });
                 }
@@ -1573,10 +1595,50 @@ mod tests {
     // flags the vendored methods compute. Any drift here means the parser
     // misreads the file shape, and the check would fail safe to vendored.
 
+    /// VODKA's list has a page of what the controller's buttons do. The
+    /// graphics settings around it still have to come through.
+    #[test]
+    fn controller_options_are_left_out() {
+        let setting = |key: &str, page: &str, target: &str| {
+            format!(
+                "Setting {{ key: \"{key}\", page: Page::{page}, label: \"L\", about: \"A\", \
+                 target: {target}, choices: SWITCH, when: When::Now, env: None }},"
+            )
+        };
+        let text = format!(
+            "const SWITCH: &[Choice] = &[c(\"off\", 0.0), c(\"on\", 1.0)];
+             pub const SETTINGS: &[Setting] = &[ {} {} {} ];",
+            setting("hdr", "Picture", "field(0x10, Kind::Bool)"),
+            setting(
+                "controller_light_bar",
+                "Controller",
+                "Target::Controller(ControllerOption::LightBar)"
+            ),
+            setting("map_msaa", "Untested", "field(0x14, Kind::Bool)"),
+        );
+        let keys: Vec<_> = parse_settings(&text)
+            .unwrap()
+            .settings
+            .into_iter()
+            .map(|s| s.key)
+            .collect();
+        assert_eq!(keys, ["hdr", "map_msaa"]);
+    }
+
+    #[test]
+    fn a_web_page_is_not_a_settings_list() {
+        assert!(looks_like_a_web_page("\n<!DOCTYPE html><html>"));
+        assert!(!looks_like_a_web_page("//! The title's graphics settings"));
+    }
+
     #[test]
     fn parser_matches_the_vendored_vodka_registry() {
         let parsed = vendored_registry(LayerId::VODKA).expect("the vendored vodka file must parse");
-        let vendored = vodka::SETTINGS;
+        // All but the controller's page: see `controller_options_are_left_out`.
+        let vendored: Vec<_> = vodka::SETTINGS
+            .iter()
+            .filter(|v| v.page != vodka::Page::Controller)
+            .collect();
         assert_eq!(parsed.settings.len(), vendored.len(), "setting count");
         assert!(parsed.renamed_keys.is_empty(), "vodka has no renamed keys");
         for (v, p) in vendored.iter().zip(&parsed.settings) {

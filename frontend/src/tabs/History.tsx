@@ -251,7 +251,8 @@ export function History(): ReactElement | null {
   };
 
   // ── Compare selection (frontend-only, over the current history) ─────────
-  const checked = history.filter(r => selected.has(r.id));
+  // Oldest first: the earlier run is what a later one is measured against.
+  const checked = history.filter(r => selected.has(r.id)).reverse();
 
   /** Per-scene compare shortcut: check the scene's last two runs (history is
    *  newest-first, so the group arrives newest-first too) and anchor to the

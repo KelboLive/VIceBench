@@ -109,21 +109,21 @@ describe('WaypointPathDiagram', () => {
       expect(container.querySelectorAll('line')).toHaveLength(2);
     });
 
-    it('points a 0° tick straight up and a 90° tick to the right', () => {
+    it('points a 0° tick straight up and a 90° tick to the left, as the game turns', () => {
       const points = [point(50, 50, { direction: 0 }), point(50, 50, { direction: 90 })];
       const { container } = render(
         <WaypointPathDiagram points={points} highlightIndex={null} ariaLabel="2 points" />,
       );
       const lines = [...container.querySelectorAll('line')];
       const north = lines[0];
-      const east = lines[1];
+      const west = lines[1];
       // Same origin (both points coincide); 0° should move the endpoint up
-      // (smaller y) with no horizontal change, 90° should move it right
-      // (larger x) with no vertical change.
+      // (smaller y) with no horizontal change, 90° should move it left
+      // (smaller x) with no vertical change.
       expect(Number(north.getAttribute('x1'))).toBeCloseTo(Number(north.getAttribute('x2')), 1);
       expect(Number(north.getAttribute('y2'))).toBeLessThan(Number(north.getAttribute('y1')));
-      expect(Number(east.getAttribute('x2'))).toBeGreaterThan(Number(east.getAttribute('x1')));
-      expect(Number(east.getAttribute('y1'))).toBeCloseTo(Number(east.getAttribute('y2')), 1);
+      expect(Number(west.getAttribute('x2'))).toBeLessThan(Number(west.getAttribute('x1')));
+      expect(Number(west.getAttribute('y1'))).toBeCloseTo(Number(west.getAttribute('y2')), 1);
     });
 
     it('a 180° tick points opposite a 0° tick', () => {

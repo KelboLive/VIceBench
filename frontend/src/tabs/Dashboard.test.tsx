@@ -244,7 +244,7 @@ describe('Dashboard checkpoint gate', () => {
       scenes: [makeScene('Downtown Cruise', 'Police station')],
     });
     expect(
-      screen.getByText('This scene expects you to start at: Police station — in position?'),
+      screen.getByText('This scene starts at: Police station. In position?'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Yes, Start' }));
     await flush();
@@ -266,7 +266,7 @@ describe('Dashboard checkpoint gate', () => {
       scenes: [makeScene('Downtown Cruise', 'Police station')],
     });
     expect(
-      screen.getByText('Landed at Police station — starting in 3s…'),
+      screen.getByText('Starting in 3s…'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Yes, Start' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -306,7 +306,7 @@ describe('Dashboard checkpoint gate', () => {
     });
     expect(
       screen.getByText(
-        'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.',
+        'The scene is in place.',
       ),
     ).toBeInTheDocument();
   });
@@ -686,7 +686,7 @@ function makeSettingRow(overrides: Partial<import('../lib/api').SettingRow>): im
 }
 
 describe('Dashboard Automation panel', () => {
-  it('renders the Part-A run-builder panel, collapsed by default, with Now/Reset settings only', async () => {
+  it('renders the Part-A run-builder panel, collapsed by default, with every setting', async () => {
     await renderDashboard({
       scenes: [makeScene('Downtown Cruise')],
       settings: {
@@ -719,10 +719,8 @@ describe('Dashboard Automation panel', () => {
     const listbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
     if (listbox === null) throw new Error('sweep setting listbox not found');
     expect(within(listbox).getByRole('option', { name: 'Window mode' })).toBeInTheDocument();
-    // `state.settings.registry` is filtered to Now/Reset before it reaches
-    // the panel — a Start-only setting (HDR10) never shows up as a sweep or
-    // matrix candidate (the backend command refuses it too).
-    expect(within(listbox).queryByRole('option', { name: 'HDR10' })).not.toBeInTheDocument();
+    // Every value gets its own launch, so one that needs a restart will do.
+    expect(within(listbox).getByRole('option', { name: 'HDR10' })).toBeInTheDocument();
   });
 
   it('hides the Automation panel while a run or suite is active', async () => {

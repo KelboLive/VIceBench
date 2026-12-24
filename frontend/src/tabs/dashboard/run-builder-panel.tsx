@@ -1,7 +1,7 @@
 /**
  * The "Build a run" panel: one scene picker shared by three automation modes
  * — Repeat (queue a scene N times, or several scenes back to back),
- * Setting sweep (replay one scene once per value of a live setting), and
+ * Setting sweep (replay one scene once per value of a setting), and
  * Weather × setting (cross a setting's values with weather conditions).
  * Consolidates what used to be three separate builder cards
  * (`queue-builder.tsx`, `sweep-builder.tsx`, `weather-matrix-builder.tsx`),
@@ -53,7 +53,7 @@ export function RunBuilderPanel({
   confirmRunThreshold,
   confirmMinutesThreshold,
   sceneOptions,
-  liveSettings,
+  settings,
   weatherOptions,
   maxRepetitions,
   mode,
@@ -84,9 +84,8 @@ export function RunBuilderPanel({
   confirmMinutesThreshold: number;
   /** Every recorded scene — the same list Scenes/History show. */
   sceneOptions: DDOption[];
-  /** Every registry setting that applies live (`Now`/`Reset`) — a
-   *  `Start`-only setting is never offered, in sweep or weather mode. */
-  liveSettings: SettingRow[];
+  /** Every setting in the layer's file. Each value gets its own launch. */
+  settings: SettingRow[];
   /** Weather conditions the weather mode can vary. */
   weatherOptions: { id: string; label: string }[];
   maxRepetitions: number;
@@ -110,8 +109,8 @@ export function RunBuilderPanel({
   wxReps: number;
   setWxReps: (n: number) => void;
 }): ReactElement {
-  const sweepSetting = liveSettings.find(s => s.key === sweepSettingKey) ?? null;
-  const wxSetting = liveSettings.find(s => s.key === wxSettingKey) ?? null;
+  const sweepSetting = settings.find(s => s.key === sweepSettingKey) ?? null;
+  const wxSetting = settings.find(s => s.key === wxSettingKey) ?? null;
 
   // ── Repeat (run-queue) ────────────────────────────────────────────────
   const totalQueueRuns = queueDraft.reduce((sum, e) => sum + e.repetitions, 0);
@@ -191,7 +190,7 @@ export function RunBuilderPanel({
       return;
     }
     requestConfirm(
-      `This will queue ${totalRuns} run${totalRuns === 1 ? '' : 's'} — about ${fmtEstimate(totalRuns, effDuration)} unattended at ${effDuration} min/run. Start it?`,
+      `This will queue ${totalRuns} run${totalRuns === 1 ? '' : 's'} — about ${fmtEstimate(totalRuns, effDuration)} at ${effDuration} min/run, plus the time the game takes to start for each. Start it?`,
       startSweep,
       'Start Sweep',
     );
@@ -229,7 +228,7 @@ export function RunBuilderPanel({
     requestConfirm(
       `This will queue ${wxRunCount} runs (${wxWeathers.length} weather × ${wxValues.length} value${
         wxValues.length === 1 ? '' : 's'
-      } × ${wxReps} repetition${wxReps === 1 ? '' : 's'}) — about ${fmtEstimate(wxRunCount, effDuration)} unattended at ${effDuration} min/run. Start it?`,
+      } × ${wxReps} repetition${wxReps === 1 ? '' : 's'}) — about ${fmtEstimate(wxRunCount, effDuration)} at ${effDuration} min/run, plus the time the game takes to start for each value. Start it?`,
       startWx,
       'Start Matrix',
     );
@@ -381,7 +380,7 @@ export function RunBuilderPanel({
                 value={sweepSettingKey}
                 options={[
                   { value: '', label: 'Pick a setting…' },
-                  ...liveSettings.map(s => ({ value: s.key, label: s.label })),
+                  ...settings.map(s => ({ value: s.key, label: s.label })),
                 ]}
                 ariaLabel="Setting to sweep"
                 onChange={onSweepSettingKeyChange}
@@ -391,8 +390,8 @@ export function RunBuilderPanel({
 
           {sweepSetting === null ? (
             <p className="desc mt-12">
-              Pick a scene and a setting above — only settings that apply without a relaunch (live or
-              at the next frame reset) are offered here.
+              Pick a scene and a setting above. The game starts again for every value, because it
+              only reads its settings when it starts.
             </p>
           ) : (
             <div
@@ -432,7 +431,7 @@ export function RunBuilderPanel({
                 value={wxSettingKey}
                 options={[
                   { value: '', label: 'Pick a setting…' },
-                  ...liveSettings.map(s => ({ value: s.key, label: s.label })),
+                  ...settings.map(s => ({ value: s.key, label: s.label })),
                 ]}
                 ariaLabel="Setting to matrix"
                 onChange={onWxSettingKeyChange}
@@ -442,8 +441,8 @@ export function RunBuilderPanel({
 
           {wxSetting === null ? (
             <p className="desc mt-12">
-              Pick a scene and a setting above — only settings that apply without a relaunch are
-              offered here, same as the Settings Sweep.
+              Pick a scene and a setting above. The game starts again for every value, because it
+              only reads its settings when it starts.
             </p>
           ) : (
             <div
@@ -529,9 +528,9 @@ export function RunBuilderPanel({
           {mode === 'repeat' &&
             'Runs every entry back to back, in order, unattended — cancel anytime from the status strip above.'}
           {mode === 'sweep' &&
-            "Runs the scene once per checked value, applying it live before each pass — cancel anytime from the status strip above."}
+            'VIceBench closes and starts the game for each value, and puts your own settings back. Cancel anytime from the status strip above.'}
           {mode === 'weather' &&
-            'Runs the scene once per (weather, value) pair, applying the weather frozen and the setting live before each pass — cancel anytime from the status strip above.'}
+            'VIceBench closes and starts the game for each value, and runs every weather in it. Your own settings come back after. Cancel anytime from the status strip above.'}
         </span>
       </div>
     </>

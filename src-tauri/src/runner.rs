@@ -84,8 +84,14 @@ pub(crate) mod contracts {
     /// the config is what makes a folder unambiguously VODKA's.
     pub const VODKA_EXE: &str = "vodka.exe";
     pub const VODKA_LAUNCHER_EXE: &str = "larp-launcher.exe";
+    /// larp-more-better's launcher since 0.7. The same name as VODKA's, and
+    /// the same argument starts the game.
+    pub const LMB_LAUNCHER_EXE: &str = VODKA_LAUNCHER_EXE;
     /// The `bin\` subfolder both larp layers run their executable from.
     pub const BIN_DIR: &str = "bin";
+    /// What larp-more-better calls [`LARP_EXE`] in the builds it ships for
+    /// particular processors. Its launcher picks one of them to run.
+    pub const LARP_EXE_VARIANTS: &[&str] = &["larp-znver5.exe", "larp-alderlake.exe"];
     /// larp-more-better's launcher ships this F10 options template; LARPCity
     /// never does, which is what separates the two layers that share
     /// [`LARP_EXE`].
@@ -176,6 +182,8 @@ pub(crate) mod contracts {
     pub const VODKA_INSTALL_FOLDERS: &[&str] = &["VODKA", "Games\\VODKA", "Program Files\\VODKA"];
     pub const LARP_MORE_BETTER_INSTALL_FOLDERS: &[&str] = &[
         "larp-more-better",
+        "LarpMoreBetter",
+        "Games\\LarpMoreBetter",
         "Games\\larp-more-better",
         "Program Files\\larp-more-better",
     ];
@@ -427,7 +435,7 @@ const VODKA: LayerDescriptor = LayerDescriptor {
     },
     registry_repo: "skuza/vodka",
     registry_ref: "main",
-    registry_host: Some("git.vodka.build"),
+    registry_host: Some("git.gtahub.st"),
     settings_source: include_str!("vendor/settings_registry.rs"),
     snapshot_key: "vodka",
     settings_layout: SettingsLayout::LauncherConfigJson,
@@ -443,12 +451,13 @@ const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
     install_folders: contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
     local_appdata_folders: &[contracts::LOCALAPPDATA_LARP_MORE_BETTER_DIR],
     marker: MarkerSpec {
-        required: &[
-            &[contracts::BIN_DIR, contracts::LARP_EXE],
+        required: &[&[contracts::BIN_DIR, contracts::LARP_EXE]],
+        any_of: &[
             &[contracts::BIN_DIR, contracts::SETTINGS_TEMPLATE_INI],
+            &[crate::lmb_toml::FILE],
+            &[contracts::LMB_LAUNCHER_EXE],
         ],
-        any_of: &[],
-        forbidden: &[],
+        forbidden: &[&[contracts::LAUNCHER_CONFIG_JSON]],
     },
     launch: LaunchSpec {
         launcher: None,
@@ -476,7 +485,11 @@ const LARP_CITY: LayerDescriptor = LayerDescriptor {
     marker: MarkerSpec {
         required: &[&[contracts::BIN_DIR, contracts::LARP_EXE]],
         any_of: &[],
-        forbidden: &[&[contracts::BIN_DIR, contracts::SETTINGS_TEMPLATE_INI]],
+        forbidden: &[
+            &[contracts::BIN_DIR, contracts::SETTINGS_TEMPLATE_INI],
+            &[crate::lmb_toml::FILE],
+            &[contracts::LMB_LAUNCHER_EXE],
+        ],
     },
     launch: LaunchSpec {
         launcher: None,
@@ -517,6 +530,18 @@ impl LayerId {
 
     /// One line on what this layer is, for the runner picker's help
     /// text — enough to make the choice without reading the docs.
+    /// Whether the install at `root` is a larp-more-better from 0.7 on. It has
+    /// a launcher of its own, which keeps every setting in one file in the
+    /// install folder. An older one next to it keeps working as it did, until
+    /// that launcher has been opened and taken the settings over.
+    pub fn keeps_lmb_toml(self, root: &Path) -> bool {
+        self.descriptor().settings_layout == SettingsLayout::TitleIdScan
+            && (root.join(crate::lmb_toml::FILE).is_file()
+                || (root.join(contracts::LMB_LAUNCHER_EXE).is_file()
+                    && !join_segments(root, &[contracts::BIN_DIR, contracts::LAUNCH_SCRIPT])
+                        .is_file()))
+    }
+
     pub fn blurb(self) -> &'static str {
         self.descriptor().blurb
     }
@@ -631,12 +656,18 @@ impl LayerId {
     ///   Windows default is `%LOCALAPPDATA%\larp\data`. Whichever of the
     ///   two actually has a `settings.ini` wins; with neither yet, the
     ///   root-relative one is the default (saving creates it).
+    ///
+    ///   Since 0.7 it's `lmb.toml` in the install folder instead: see
+    ///   [`Self::keeps_lmb_toml`].
     pub fn resolve_settings_ini(self, root: &Path) -> Option<PathBuf> {
         match self.descriptor().settings_layout {
             SettingsLayout::LauncherConfigJson => {
                 let launcher_config = root.join(contracts::LAUNCHER_CONFIG_JSON);
                 let data_dir = config_snapshot::read(&launcher_config)?.data_dir?;
                 Some(config_snapshot::settings_ini_path(&data_dir))
+            }
+            SettingsLayout::TitleIdScan if self.keeps_lmb_toml(root) => {
+                Some(root.join(crate::lmb_toml::FILE))
             }
             SettingsLayout::TitleIdScan => {
                 // The game writes settings.ini under `data\<title-id>\`,
@@ -868,6 +899,8 @@ mod tests {
             contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
             [
                 "larp-more-better",
+                "LarpMoreBetter",
+                "Games\\LarpMoreBetter",
                 "Games\\larp-more-better",
                 "Program Files\\larp-more-better"
             ]

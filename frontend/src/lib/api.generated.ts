@@ -275,7 +275,7 @@ export interface ContractCheckRow {
   detail: string;
 }
 
-export type CreatorRunPhase = 'WaitGameClose' | 'WaitAttach' | 'Running';
+export type CreatorRunPhase = 'WaitGameClose' | 'WaitAttach' | 'SettingUp' | 'Running';
 
 export interface CreatorSettings {
   runner: Runner;

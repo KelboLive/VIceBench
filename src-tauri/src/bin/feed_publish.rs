@@ -16,9 +16,10 @@
 //!   feed_publish <output-dir>
 //!
 //! Writes `<output-dir>/index.json` and `<output-dir>/<layer-id>.json` per
-//! registered layer. Exits non-zero if any layer fails to fetch or parse —
-//! a partial feed is worse than no feed, since the app would silently lose
-//! freshness data for the failed layer.
+//! registered layer. A layer that can't be fetched or read is left out of the
+//! index, with a warning on the run, and the app asks that layer's own source
+//! instead. One project moving its code used to stop the feed for all of them.
+//! Exits non-zero when none could be read.
 
 use std::path::Path;
 
@@ -42,8 +43,15 @@ fn run() -> anyhow::Result<()> {
     let mut rows = Vec::new();
 
     for layer in LayerId::ALL {
-        let (url, text) = registry_update::fetch_upstream(layer)?;
-        let parsed = registry_update::parse_settings(&text)?;
+        let read = registry_update::fetch_upstream(layer)
+            .and_then(|(url, text)| Ok((url, registry_update::parse_settings(&text)?)));
+        let (url, parsed) = match read {
+            Ok(read) => read,
+            Err(e) => {
+                println!("::warning::{} left out: {e:#}", layer.display_name());
+                continue;
+            }
+        };
         let source = registry_feed::layer_source(layer);
         let count = parsed.settings.len();
         let file = format!("{}.json", layer.descriptor().id);
@@ -71,6 +79,9 @@ fn run() -> anyhow::Result<()> {
         println!("published {file} ({count} settings) from {url}");
     }
 
+    if rows.is_empty() {
+        anyhow::bail!("no layer's settings could be read");
+    }
     let index = registry_feed::IndexFeed {
         version: registry_feed::FEED_VERSION,
         generated_at,

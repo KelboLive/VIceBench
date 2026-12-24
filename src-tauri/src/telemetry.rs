@@ -85,7 +85,7 @@ pub struct Telemetry {
     pub suite: SuiteStatus,
     /// The graphics settings the game launches with, projected from the
     /// cached settings.ini overrides (see [`crate::app::App::settings_values`],
-    /// refreshed on every save — no file I/O in the pump). The HUD renders
+    /// kept up with the file). The HUD renders
     /// these as two pills: upscaler + mode, frame generation + generator.
     /// `None` means the key isn't in settings.ini — the game's own default
     /// (its own TAAU upscaler, no frame generation). This is the *configured*
@@ -397,7 +397,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // auto-stop it if finished, and take any checkpoint plan a suite
             // advance just armed — same relative order the old monolithic
             // `poll_monitor` + immediate take had.
-            let (run_save, pending_apply) = {
+            let (run_save, pending_apply, settings_changed) = {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
@@ -414,8 +414,11 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 if let Some(apply) = &apply {
                     app.mark_checkpoint_apply_in_flight(apply.epoch);
                 }
-                (run_save, apply)
+                (run_save, apply, std::mem::take(&mut app.settings_changed))
             };
+            if settings_changed {
+                let _ = handle.emit("app-state-changed", ());
+            }
             samples.extend(extract.rows);
 
             // The auto-stop inside poll_monitor may have handed back a finished
@@ -451,20 +454,28 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 }
             }
 
-            // Phase 2 (UNLOCKED): the blocking plugin round-trip — same
-            // three-phase split as `request_start_benchmark`, so up to ~33 s
-            // of plugin I/O no longer freezes telemetry and every command
-            // (B-1). Phase 3 (locked): record the outcome for the confirm row.
+            // Setting a scene up takes seconds, and minutes when the game is
+            // still loading. On a thread of its own, so the numbers on screen
+            // and every other tick carry on meanwhile.
             if let Some(apply) = checkpoint_apply {
-                let result = apply_checkpoint(&apply);
-                let mut app = app.lock().unwrap_or_else(|e| {
-                    warn_poisoned();
-                    e.into_inner()
-                });
-                // Only record if this attempt's epoch is still current — a
-                // Cancel (or a newer Start) during the unlocked round-trip
-                // bumped `checkpoint_gen` past the epoch the apply carries.
-                app.checkpoint_finish(apply.epoch, result);
+                let shared = app.clone();
+                let epoch = apply.epoch;
+                let carry_out = move || {
+                    let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
+                    let result =
+                        crate::checkpoint::wait_for_game(&apply, || lock().checkpoint_gen == epoch)
+                            .and_then(|()| apply_checkpoint(&apply));
+                    // Dropped there when it was called off in the meantime.
+                    lock().checkpoint_finish(epoch, result);
+                };
+                if let Err(e) = std::thread::Builder::new()
+                    .name("vicebench-scene-setup".into())
+                    .spawn(carry_out)
+                {
+                    app.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .checkpoint_finish(epoch, Err(format!("couldn't start a thread: {e}")));
+                }
             }
 
             // Collect hitches from the active run, keeping the cursor in

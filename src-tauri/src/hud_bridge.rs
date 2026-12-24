@@ -330,7 +330,7 @@ impl Bridge {
         // From the moment a run is being set up, not only once it measures.
         let hidden = app.active_run.is_some()
             || app.suite_active
-            || app.pending_creator_run.is_some()
+            || app.relaunching()
             || app.checkpoint_apply_in_flight
             || app.checkpoint_settle_until.is_some();
         let mut out = format!(
@@ -468,7 +468,9 @@ impl Bridge {
             state.weapon_hash = Some(hash);
         }
         let vehicle = self.setup.vehicle.take()?;
-        if can_spawn {
+        if state.seated {
+            None // it's the one they recorded the drive in
+        } else if can_spawn {
             state.vehicle_model_key = Some(vehicle);
             None
         } else {

@@ -6,7 +6,7 @@
  * (`finishRun`, which needs the demo state, lives in demoState.ts instead).
  */
 
-import type { Hitch, RunStatus, Snapshot } from '../lib/api';
+import type { Hitch, RunStatus, SceneRow, Snapshot } from '../lib/api';
 import { SAMPLE_MS, SIM_SAMPLE_CAP } from './constants';
 import { CONFIG, SCENES } from './data';
 import { clamp, mulberry32, round1, round2 } from './rng';
@@ -110,6 +110,21 @@ function nextSample(g: GenState, t: number): { sample: Snapshot; hitch: Hitch | 
 }
 
 /** Start (or continue) a run on the given scene, `elapsedS` seconds in. */
+/** A run with no scene selected: whatever the person does themselves. */
+export const FREE_DRIVE = -1;
+
+export function sceneOf(index: number): SceneRow | undefined {
+  if (index !== FREE_DRIVE) return SCENES[index];
+  return {
+    ...SCENES[0],
+    name: 'Free Drive',
+    category: '',
+    starting_checkpoint: '',
+    requires_mods: [],
+    scene_state: null,
+  };
+}
+
 export function startRun(sceneIndex: number, elapsedS: number, seed: number): void {
   const rng = mulberry32(seed);
   const samples: Snapshot[] = [];
@@ -213,7 +228,7 @@ export function runStatusOf(s: Sim | null): RunStatus | null {
   // suite is currently running) — fall back rather than crash, the same way
   // `suiteStatus()`'s `SCENES[demo.selectedScene]?.name ?? null` already does
   // for the analogous suite-side lookup.
-  const scene = SCENES[s.sceneIndex];
+  const scene = sceneOf(s.sceneIndex);
   const elapsedS = (Date.now() - s.runStartedAt) / 1000;
   // Live percentile lows over the run's samples so far — the same formula the
   // end-of-run Stats uses (series.ts `percentileLow`), mirroring the backend's

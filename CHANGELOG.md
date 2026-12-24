@@ -5,6 +5,59 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [Unreleased]
+
+### Added
+
+- **Recorded drives start at the wheel.** A drive remembers the vehicle it was recorded in.
+  Every run puts you back in one like it, at the exact start, mended and standing still.
+- **Camera routes, orbits and generated routes run as benchmarks.** They could be previewed,
+  but a benchmark of one measured a camera standing still.
+- **Looking around is recorded as mouse movement**, which is what the game reads. Recordings
+  made before this only have cursor positions: record them again if they turn the camera.
+- App settings says when the plugin in the game is from another version, and updates it.
+
+### Changed
+
+- **Your own scenes run under your current settings, in the game that's open.** Every run of
+  a scene you had saved used to ask you to close the game, and put its old settings back.
+  Only imported scenes bring settings along now.
+- **The game is ready before anything happens in it.** VIceBench launches it, waits for it
+  to load, puts the scene in place, then measures. A suite can start from a closed game,
+  waits when a scene needs other settings, and survives a crash.
+- **Orbits and camera routes glide** at an even speed that doesn't depend on the frame rate,
+  and orbits look at what they circle.
+- **Drive route** hands the car to the game's own driver.
+- The lead-in before a run is no longer measured, so averages can be slightly lower than in
+  earlier versions.
+- VODKA's settings list is read from its new address. Its controller options are left out.
+
+### Fixed
+
+- **larp-more-better 0.7 and newer works again.** It has its own launcher and keeps its
+  settings in `lmb.toml` now, and runs a different program on AMD Zen 5 processors. VIceBench
+  finds it, reads and changes those settings, launches it and sees it running. Everything
+  else in `lmb.toml` stays as it is. Older versions keep working.
+- A captured start was only applied when the scene also had a starting checkpoint written
+  down.
+- A game launched by VIceBench had to be closed before every further run, and stopped a
+  suite after its first scene.
+- A run whose game crashed was saved as a finished one.
+- **Settings sweeps measured the same setting every time.** They changed settings.ini with
+  the game open, and the layers only read it when they start. Every value now gets its own
+  launch, which also means any setting can be swept. Sweep and weather × setting results
+  from earlier versions don't show what they say: run them again.
+- Settings saved with the game open were recorded as the ones a run was measured under. The
+  app now says the game has to be restarted, and leaves them out of the record until it is.
+- Settings changed in the game's own menu weren't noticed: Game Settings showed the old
+  ones, saving there undid the change, and runs and A/B sessions were stamped with them.
+- "None (Free Drive)" was offered as a scene, but wouldn't start.
+- Stopping a replay left the keys it was holding down.
+- A flight that couldn't start left the app thinking one was still under way.
+- The end of a run could hang on a late batch from PresentMon.
+- Route drawings were stretched, and their direction marks mirrored. The activity bars on
+  scenes were made up, and are gone.
+
 ## [0.16.0] - 2026-12-23
 
 The stay-in-the-game release. VIceBench's own menu opens inside the game — press **F11** —

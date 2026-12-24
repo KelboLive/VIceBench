@@ -5,6 +5,10 @@
 
 use super::*;
 
+/// How long a launched game gets to come up. Launchers can have an update to
+/// do first.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
 impl App {
     // ── Scene-layer relaunch ──────────────────────────────────────────────
     //
@@ -66,10 +70,20 @@ impl App {
             }
             CreatorRunPhase::WaitAttach => {
                 if !attached {
-                    // Not up yet (slow launch, or a failed one) — never treated
-                    // as "the game exited": restore only arms after the first
-                    // attach.
-                    return None;
+                    let pending = self.pending_creator_run.as_ref()?;
+                    // Up once and gone again, or never coming up at all.
+                    // Until then it's a slow launch, not an exit.
+                    let gave_up = pending
+                        .launched_at
+                        .is_some_and(|at| at.elapsed() > LAUNCH_TIMEOUT);
+                    if !pending.restore_armed && !gave_up {
+                        return None;
+                    }
+                    return self.game_went_away();
+                }
+                // It's up: from here on, it closing is an exit.
+                if let Some(pending) = self.pending_creator_run.as_mut() {
+                    pending.restore_armed = true;
                 }
                 // A cold boot (nothing was attached when this relaunch was
                 // armed) gets a longer settle window before the run actually
@@ -87,8 +101,27 @@ impl App {
                         return None;
                     }
                 }
+                let pending = self.pending_creator_run.as_mut()?;
+                let weather = self.pending_matrix_weather.clone();
+                if !pending.setup_done && (pending.scene.needs_setup() || weather.is_some()) {
+                    pending.phase = CreatorRunPhase::SettingUp;
+                    let state = pending.scene.scene_state.clone();
+                    let mut apply = self.prepare_setup(state, weather.as_deref());
+                    if let Some(apply) = &mut apply {
+                        apply.wait_for_game = true;
+                    }
+                    self.stash_setup(apply);
+                    return None;
+                }
                 let pending = self.pending_creator_run.take()?;
                 relaunch::RelaunchTransition::CompleteStart { pending }
+            }
+            CreatorRunPhase::SettingUp => {
+                if attached {
+                    return None; // waiting for the gate
+                }
+                self.drop_setup();
+                return self.game_went_away();
             }
             CreatorRunPhase::Running => {
                 if attached
@@ -106,6 +139,55 @@ impl App {
         };
         self.relaunch_transition_in_flight = true;
         Some(transition)
+    }
+
+    /// The game closed before the run it was launched for could start. Puts
+    /// back what was changed, if anything was.
+    fn game_went_away(&mut self) -> Option<relaunch::RelaunchTransition> {
+        let pending = self.pending_creator_run.take()?;
+        if pending.has_to_restore() {
+            self.relaunch_transition_in_flight = true;
+            return Some(relaunch::RelaunchTransition::Restore { pending });
+        }
+        self.explain_unstarted(&pending, "");
+        self.advance_suite_if_active();
+        None
+    }
+
+    fn explain_unstarted(&mut self, pending: &PendingCreatorRun, detail: &str) {
+        let what = if pending.restore_armed {
+            format!(
+                "The game closed before \"{}\" could run.",
+                pending.scene.name
+            )
+        } else {
+            format!(
+                "{} didn't come up in {} minutes, so \"{}\" didn't run.",
+                pending.runner.display_name(),
+                LAUNCH_TIMEOUT.as_secs() / 60,
+                pending.scene.name
+            )
+        };
+        self.notify(format!("{what}{detail}"), MessageKind::Error);
+    }
+
+    /// Calls off a run that hasn't started: nothing more happens to the game,
+    /// and whatever was changed for it is put back when it closes.
+    pub(crate) fn abandon_relaunch(&mut self) {
+        let Some(pending) = self.pending_creator_run.as_mut() else {
+            return;
+        };
+        match pending.phase {
+            CreatorRunPhase::Running => {}
+            // Nothing was changed yet, or there's nothing to put back.
+            CreatorRunPhase::WaitGameClose => self.pending_creator_run = None,
+            _ if !pending.has_to_restore() => self.pending_creator_run = None,
+            _ => {
+                pending.phase = CreatorRunPhase::Running;
+                pending.restore_armed = true;
+                pending.explained = true;
+            }
+        }
     }
 
     /// Locked: applies the outcome [`relaunch::apply_relaunch_transition`]
@@ -164,6 +246,7 @@ impl App {
                     self.restore_watcher();
                 }
                 self.notify(message, MessageKind::Error);
+                self.fail_suite_if_start_failed();
             }
             relaunch::RelaunchOutcome::CompleteStartReady {
                 pending,
@@ -172,160 +255,61 @@ impl App {
                 self.finish_complete_layer_start(pending, effective_settings);
             }
             relaunch::RelaunchOutcome::Restored { pending, warn } => {
-                // Same "last write wins" message-slot behavior the old
-                // monolithic `poll_creator_relaunch` had: a restore failure's
-                // warn/error is overwritten by the unconditional "Run ended"
-                // below — the slot is one-shot by design (see the module
-                // docs), not a log; `notify` still durably logs non-Info
-                // messages either way.
-                if let Some((text, kind)) = warn {
-                    self.notify(text, kind);
-                }
                 if pending.watcher_switched {
                     self.restore_watcher();
                 }
-                let detail = if pending.creator.is_some() {
-                    if pending.runner.descriptor().launch.data_root {
-                        "the temporary settings copy was removed."
-                    } else {
-                        "your settings.ini was restored."
-                    }
+                let detail = if warn.is_some() {
+                    ""
+                } else if pending.creator.is_none() {
+                    " VIceBench is watching your own layer again."
+                } else if pending.data_root.is_some() {
+                    " The temporary copy of your settings is gone."
                 } else {
-                    "the layer in effect was restored."
+                    " Your own settings are back."
                 };
-                self.notify(format!("Run ended — {detail}"), MessageKind::Info);
+                match warn {
+                    // There's one place for messages, and this one matters
+                    // more than how the run ended.
+                    Some((text, kind)) => self.notify(text, kind),
+                    None if pending.explained => {
+                        self.notify(format!("The game closed.{detail}"), MessageKind::Info)
+                    }
+                    None => self.explain_unstarted(&pending, detail),
+                }
+                // A suite waiting for this session to end, or whose game went
+                // away before its scene could start, carries on. One that's
+                // still measuring notices the game is gone by itself.
+                if self.active_run.is_none() {
+                    self.advance_suite_if_active();
+                }
             }
         }
     }
 
     /// The locked second half of [`relaunch::RelaunchOutcome::CompleteStartReady`]:
-    /// replays the scene (spawning the playback thread — not slow I/O, so this
-    /// stays locked, same as every other Start path) and, on success, builds
-    /// the active run from the settings-in-effect [`relaunch::apply_relaunch_transition`]
-    /// already captured unlocked. On a playback failure the pending record
-    /// stays (restore armed) so the runner's settings and the watcher still
-    /// come back when the game exits — mirrors the old `complete_layer_start`
-    /// exactly, just fed a pre-computed `effective_settings` instead of
-    /// capturing it here under the lock.
+    /// starts the run in the game that just came up. The record stays while
+    /// there's something to put back when the game closes, whether the run
+    /// started or not.
     fn finish_complete_layer_start(
         &mut self,
-        pending: PendingCreatorRun,
+        mut pending: PendingCreatorRun,
         effective_settings: Result<EffectiveSettings, String>,
     ) {
-        let PendingCreatorRun {
-            scene,
-            runner,
-            root,
-            creator,
-            applied_ini,
-            data_root,
-            watcher_switched,
-            cold_launch,
-            ..
-        } = pending;
-
-        // Replay the scene now that the relaunched game is detected — the
-        // benchmark measures the scripted drive, not idle gameplay. The window
-        // is still loading (the process only just came up), so the handle is
-        // usually None here; these layers take focus on launch and the pre-roll
-        // gives the window a moment to settle before the first event.
-        let pid = self.monitor.pid();
-        let hwnd = pid.and_then(crate::window_util::find_window_for_pid);
-        let target_duration = self.config.benchmark_duration();
-        let loop_for = self
-            .config
-            .loop_scene_to_fill_duration
-            .then_some(target_duration);
-        if let Err(e) = self
-            .input
-            .play(scene.clone(), self.config.pre_roll(), loop_for, hwnd)
-        {
-            // Playback couldn't start, but the game is already running. Don't
-            // measure a run that would never receive any input; keep the
-            // pending record (restore armed) so the runner's settings and the
-            // watcher still come back when the game exits.
-            self.notify(
-                format!("Could not start playback: {e:#}"),
-                MessageKind::Error,
-            );
-            self.pending_creator_run = Some(PendingCreatorRun {
-                scene,
-                runner,
-                root,
-                creator,
-                phase: CreatorRunPhase::Running,
-                applied_ini,
-                data_root,
-                restore_armed: true,
-                watcher_switched,
-                cold_launch,
-                // Done its job — settle already elapsed to reach this point,
-                // and `Running` never re-checks it.
-                cold_launch_settle_until: None,
-            });
-            return;
-        }
-
-        let effective_settings = match effective_settings {
-            Ok(eff) => Some(eff),
-            Err(e) => {
-                self.notify(
-                    format!("Could not capture the settings in effect for reproducibility: {e:#}"),
-                    MessageKind::Warn,
-                );
-                None
-            }
-        };
-
-        self.active_run = Some(ActiveRun {
-            scene_name: scene.name.clone(),
-            scene_starting_checkpoint: scene.starting_checkpoint.clone(),
-            scene_requires_mods: scene.requires_mods.clone(),
-            scene_macro_hash: scene.content_hash(),
-            scene_fingerprint: scene.scene_fingerprint(),
-            runner: Some(runner),
-            effective_settings,
-            ran_with_creator_settings: creator.is_some(),
-            matrix_weather: self.pending_matrix_weather.take(),
-            background_stats: None,
-            collector_staging: self.create_collector_staging(),
-            started_at: Instant::now(),
-            target_duration,
-            samples: Vec::new(),
-            hitches: Vec::new(),
-            cached_low_pcts: (0.0, 0.0),
-            cached_low_pcts_at: 0,
-            hitch_detector: metrics::HitchDetector::new(
-                self.config.hitch_floor_ms,
-                self.config.hitch_multiplier,
-            ),
-        });
-
-        // Keep the pending record (Running phase, restore armed) so the exit
-        // hook restores the runner's settings and the watcher when the game
-        // exits.
-        let ran_with_creator = creator.is_some();
-        self.pending_creator_run = Some(PendingCreatorRun {
-            scene,
-            runner,
-            root,
-            creator,
-            phase: CreatorRunPhase::Running,
-            applied_ini,
-            data_root,
-            restore_armed: true,
-            watcher_switched,
-            cold_launch,
-            cold_launch_settle_until: None,
-        });
-        self.notify(
-            if ran_with_creator {
-                "Benchmark started (creator's settings applied)."
-            } else {
-                "Benchmark started."
-            },
-            MessageKind::Info,
+        let started = self.begin_run(
+            pending.scene.clone(),
+            Some(pending.runner),
+            Some(effective_settings),
+            pending.creator.is_some() && self.sweep_pass.is_none(),
         );
+        if pending.has_to_restore() {
+            pending.phase = CreatorRunPhase::Running;
+            pending.restore_armed = true;
+            pending.explained = true;
+            self.pending_creator_run = Some(pending);
+        }
+        if !started {
+            self.fail_suite_if_start_failed();
+        }
     }
 
     /// Convenience, fully-synchronous wrapper around
@@ -346,39 +330,34 @@ impl App {
         }
     }
 
-    /// Escape hatch for a scene-layer relaunch that hasn't produced a run yet —
-    /// the manual counterpart of [`App::cancel_suite`]'s relaunch handling.
-    /// Without it, a relaunch that never attaches (a failed or abandoned
-    /// launch) wedges the app: the settings stay swapped, the watcher stays
-    /// switched, Start stays refused, and the only escape is a restart.
-    /// WaitGameClose hasn't applied anything yet, so the record is simply
-    /// dropped and nothing changes; WaitAttach keeps the record so the
-    /// runner's settings and the watcher still come back when the game exits
-    /// (or immediately, on the next poll, if it never attaches), with the run
-    /// start suppressed. The game itself is never closed by ViceBench.
+    /// Calls off a run whose game is still being launched or set up, and the
+    /// suite it's part of. Without this, a launch that never comes up would
+    /// leave the settings swapped and Start refused. The game itself is left
+    /// alone.
     pub fn cancel_relaunch(&mut self) {
-        match self.pending_creator_run.as_ref().map(|p| p.phase) {
-            Some(CreatorRunPhase::WaitGameClose) => {
-                self.pending_creator_run = None;
-                self.notify(
-                    "Relaunch cancelled — the game is still running; nothing was changed.",
-                    MessageKind::Info,
-                );
-            }
-            Some(CreatorRunPhase::WaitAttach) => {
-                if let Some(p) = self.pending_creator_run.as_mut() {
-                    p.phase = CreatorRunPhase::Running;
-                    p.restore_armed = true;
-                }
-                self.notify(
-                    "Relaunch cancelled — the run won't start; your settings come back when the game exits.",
-                    MessageKind::Info,
-                );
-            }
-            _ => {
-                self.notify("No relaunch in progress.", MessageKind::Warn);
-            }
+        let Some(pending) = self
+            .pending_creator_run
+            .as_ref()
+            .filter(|p| p.phase != CreatorRunPhase::Running)
+        else {
+            self.notify("No relaunch in progress.", MessageKind::Warn);
+            return;
+        };
+        let restores = pending.phase != CreatorRunPhase::WaitGameClose && pending.has_to_restore();
+        self.drop_setup();
+        if self.suite_active {
+            self.cancel_suite();
+        } else {
+            self.abandon_relaunch();
         }
+        self.notify(
+            if restores {
+                "Relaunch cancelled. Your settings come back when the game exits."
+            } else {
+                "Relaunch cancelled. Nothing was changed."
+            },
+            MessageKind::Info,
+        );
     }
 
     /// Locked, cheap: decides whether the one-shot startup crash recovery
@@ -403,6 +382,11 @@ impl App {
             return None;
         }
         self.startup_swap_recovered = true;
+        // The one set by hand is where a swap goes when there is one.
+        let by_hand = self.config.settings_ini_override.clone().map(|ini| {
+            let runner = self.config.active_runner().unwrap_or(LayerId::VODKA);
+            relaunch::SwapRecoverySite { runner, ini }
+        });
         Some(
             LayerId::all()
                 .into_iter()
@@ -410,6 +394,7 @@ impl App {
                     self.settings_ini_for(runner)
                         .map(|ini| relaunch::SwapRecoverySite { runner, ini })
                 })
+                .chain(by_hand)
                 .collect(),
         )
     }

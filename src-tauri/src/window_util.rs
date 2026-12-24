@@ -8,9 +8,10 @@
 //! available.
 
 use windows::Win32::{
-    Foundation::{HWND, LPARAM},
+    Foundation::{HWND, LPARAM, WPARAM},
     UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+        PostMessageW, SetForegroundWindow, WM_CLOSE,
     },
 };
 use windows::core::BOOL;
@@ -46,14 +47,17 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // `window_pid` is a live `u32` out-parameter; `GetWindowThreadProcessId`
     // only writes through it.
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut window_pid)) };
-    if window_pid == state.pid {
+    // SAFETY: the same handle. Hidden helper windows (input methods, driver
+    // overlays) belong to the process too, but aren't the game's.
+    let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
+    if window_pid == state.pid && visible {
         state.found = Some(hwnd.0 as isize);
         return BOOL(0); // Stop enumerating: found it.
     }
     BOOL(1)
 }
 
-/// The first top-level window owned by this process, if any. Picks the
+/// The first top-level window on screen owned by this process, if any. Picks the
 /// main render window on a title with exactly one; a title that opens
 /// secondary windows may need a more specific match in a future version.
 pub fn find_window_for_pid(pid: u32) -> Option<isize> {
@@ -109,6 +113,15 @@ pub fn bring_to_foreground(hwnd: isize) {
     unsafe {
         let _ = SetForegroundWindow(hwnd);
     }
+}
+
+/// Asks a window to close, the way its own close button does. Whether it could
+/// be asked, not whether it will.
+pub fn ask_to_close(hwnd: isize) -> bool {
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: only posts a message carrying no pointers. A stale handle fails
+    // the call.
+    unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
 }
 
 /// Parses a layer's live caption suffix after its stats marker — VODKA's

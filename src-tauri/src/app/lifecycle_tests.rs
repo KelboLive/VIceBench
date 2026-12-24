@@ -26,7 +26,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use super::{ActiveRun, App, CreatorRunPhase, SuiteEntry, SuiteKind};
+use super::{ActiveRun, App, SuiteEntry, SuiteKind};
 use super::{checkpointed_epoch_app, epoch_app};
 use crate::input_macro::{Macro, SceneState};
 use crate::metrics::Snapshot;
@@ -72,6 +72,7 @@ fn suite_app() -> App {
 /// or attempting a plugin apply it has no state for.
 fn custom_queue_app() -> App {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.scenes = vec![
         (
             PathBuf::from("scene-a.vmacro.json"),
@@ -407,63 +408,121 @@ fn confirm_during_the_settle_window_starts_now_and_drops_the_deadline() {
     // Confirm disarmed the gate and dropped the deadline — no double-start.
     assert!(!guard.checkpoint_confirm_pending);
     assert!(guard.checkpoint_settle_until.is_none());
-    // The monitor isn't attached, so the start created no run.
-    assert!(guard.active_run.is_none());
+    assert!(guard.active_run.is_some());
 }
 
 // ── Suite progression ────────────────────────────────────────────────────
 
-/// The full checkpointed suite progression: queue → first scene arms the
-/// gate (with a prepared plugin plan) → a verified apply arms the settle
-/// window → the window expires into an auto-start. The monitor isn't
-/// attached, so the auto-start arms the cold-launch relaunch instead of
-/// warning: the suite stays active with its queue intact — a pending
-/// relaunch means the Start is still progressing, not failed (see
-/// `fail_suite_if_start_failed`). The run itself begins once the launched
-/// game attaches and settles (see
-/// `start_benchmark_cold_launches_the_active_layer_when_nothing_is_attached`).
+/// A suite of two scenes started with the game closed, all the way: launch
+/// it, wait for it, only then put the first scene in place, measure it, and
+/// run the second in the same session.
 #[test]
-fn suite_progression_checkpointed_scene_arms_the_gate_then_settle_auto_launches() {
-    let mut app = suite_app();
-    // Hermetic: a runner + root in effect, so the auto-start resolves the
-    // layer on any machine — autodetecting a real install would make the
-    // outcome machine-dependent (see commands/tests.rs).
+fn a_suite_launches_the_game_then_sets_up_then_runs_scene_after_scene() {
+    crate::launch::capture_spawns_begin();
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("vodka");
-    std::fs::create_dir_all(&root).unwrap();
+    let mut app = suite_app();
+    app.monitor.set_attached_for_test(false);
     app.config.runner = Some(crate::runner::LayerId::VODKA);
-    app.config.set_root(crate::runner::LayerId::VODKA, root);
+    app.config
+        .set_root(crate::runner::LayerId::VODKA, dir.path().to_path_buf());
+    app.config.cold_launch_settle_s = 0.0;
+    app.scenes.truncate(2);
     app.queue_reference_suite();
 
-    // The first scene armed the gate instead of starting blind.
-    assert!(app.suite_active);
-    assert_eq!(app.suite_queue.len(), 2);
-    assert_eq!(app.selected_scene, Some(0));
-    assert!(app.checkpoint_confirm_pending);
-    let apply = app
-        .pending_checkpoint_apply
-        .take()
-        .expect("the suite prepared a plugin plan for the checkpointed scene");
-
-    // The telemetry thread applies it with the lock released, then re-locks.
-    app.checkpoint_finish(apply.epoch, Ok(()));
-    assert!(app.checkpoint_settle_until.is_some());
-
-    // The settle window expires → auto-start. Nothing is attached, so the
-    // start arms the cold-launch relaunch instead of warning "launch the
-    // game first": the suite stays active with its queue intact.
-    app.checkpoint_settle_until = Some(Instant::now() - Duration::from_secs(1));
-    app.settle_complete_start();
+    // Nothing is put in place in a game that isn't there.
     assert!(!app.checkpoint_confirm_pending);
-    assert!(app.checkpoint_settle_until.is_none());
-    assert!(app.suite_active);
-    assert_eq!(app.suite_queue.len(), 2);
-    let pending = app
-        .pending_creator_run
-        .as_ref()
-        .expect("the auto-start should arm the cold-launch relaunch");
-    assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
-    assert!(pending.cold_launch);
+    app.poll_creator_relaunch();
+    assert_eq!(crate::launch::capture_spawns_take().len(), 1);
+    assert!(!app.checkpoint_confirm_pending);
+
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    assert!(app.checkpoint_confirm_pending);
+    assert!(app.active_run.is_none());
+    let apply = app.pending_checkpoint_apply.take().unwrap();
+    assert!(apply.wait_for_game, "it may still be loading");
+    app.checkpoint_finish(apply.epoch, Ok(()));
+    app.settle_complete_start();
+    assert!(app.active_run.is_none(), "the settings are read first");
+    app.poll_creator_relaunch();
+    let run = app.active_run.as_ref().unwrap();
+    assert_eq!(run.scene_name, SCENE_TEMPLATES[0].name);
+    // Nothing was changed for this launch, so nothing waits for its end.
+    assert!(app.pending_creator_run.is_none());
+
+    // The first run ends and the second starts in the game that's open.
+    app.stop_benchmark(false);
+    let run = app.active_run.as_ref().unwrap();
+    assert_eq!(run.scene_name, SCENE_TEMPLATES[1].name);
+    app.stop_benchmark(false);
+    assert!(!app.suite_active);
+}
+
+/// The game closing while it's being set up doesn't leave the gate armed for a
+/// game that's gone.
+#[test]
+fn the_game_closing_during_setup_calls_the_run_off() {
+    crate::launch::capture_spawns_begin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = checkpointed_epoch_app();
+    app.monitor.set_attached_for_test(false);
+    app.config.runner = Some(crate::runner::LayerId::VODKA);
+    app.config
+        .set_root(crate::runner::LayerId::VODKA, dir.path().to_path_buf());
+    app.config.cold_launch_settle_s = 0.0;
+    assert!(app.begin_start(None).is_none());
+    app.poll_creator_relaunch();
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    assert!(app.checkpoint_confirm_pending);
+
+    app.monitor.set_attached_for_test(false);
+    app.poll_creator_relaunch();
+    assert!(!app.checkpoint_confirm_pending);
+    assert!(app.pending_checkpoint_apply.is_none());
+    assert!(!app.checkpoint_apply_in_flight);
+    assert!(app.pending_creator_run.is_none());
+    let (text, _, _) = app.message.as_ref().unwrap();
+    assert!(text.contains("closed before"), "{text}");
+}
+
+/// What was captured counts, whether or not anyone wrote a line about it.
+#[test]
+fn a_captured_start_is_set_up_without_a_description() {
+    let mut app = checkpointed_epoch_app();
+    assert!(app.scenes[0].1.starting_checkpoint.is_empty());
+    assert!(app.begin_start(None).is_some());
+    assert!(app.checkpoint_confirm_pending);
+}
+
+/// A crash mid-run isn't a finished run.
+#[test]
+fn a_game_that_closes_mid_run_is_not_saved() {
+    let mut app = epoch_app();
+    let mut run = running_run("Mayhem", vec![sample(0)]);
+    run.seen_attached = true;
+    app.active_run = Some(run);
+    // One missed look isn't an exit.
+    assert!(app.poll_monitor_commit(Vec::new(), None, None).is_none());
+    assert!(app.active_run.is_some());
+    app.active_run.as_mut().unwrap().gone_since = Some(Instant::now() - Duration::from_secs(2));
+    assert!(app.poll_monitor_commit(Vec::new(), None, None).is_none());
+    assert!(app.active_run.is_none());
+    let (text, _, _) = app.message.as_ref().unwrap();
+    assert!(text.contains("closed during \"Mayhem\""), "{text}");
+}
+
+/// The lead-in is the player standing still.
+#[test]
+fn nothing_is_measured_during_the_lead_in() {
+    let mut run = running_run("Mayhem", Vec::new());
+    run.started_at = Instant::now() + Duration::from_secs(60);
+    run.ingest(vec![sample(0)]);
+    assert!(run.samples.is_empty());
+    assert!(run.elapsed().is_zero());
+    run.started_at = Instant::now();
+    run.ingest(vec![sample(1)]);
+    assert_eq!(run.samples.len(), 1);
 }
 
 /// The suite's stash-window race: between the advance arming the gate and the
@@ -636,6 +695,7 @@ fn cancel_suite_discards_the_queue_and_stops_an_unsaved_run() {
     app.suite_queue
         .push_back(SuiteEntry::plain("Crowded City Walkthrough"));
     app.suite_active = true;
+    app.suite_kind = Some(SuiteKind::Reference);
     app.active_run = Some(running_run("Fast Highway Driving", vec![sample(0)]));
     app.checkpoint_confirm_pending = true;
     app.checkpoint_settle_until = Some(Instant::now() + Duration::from_secs(5));
@@ -1297,12 +1357,14 @@ fn concurrent_lifecycle_mutations_never_panic_poison_or_lose_epoch_bumps() {
         }
     });
 
-    // T2: suite cancel + settle auto-start — no epoch bumps.
+    // T2: suite cancel + settle auto-start — the cancel bumps the epoch.
     let t2_app = Arc::clone(&app);
+    let t2_cancels = Arc::clone(&cancels);
     let t2 = thread::spawn(move || {
         for _ in 0..ITERATIONS {
             let mut guard = t2_app.lock().unwrap();
             guard.cancel_suite();
+            t2_cancels.fetch_add(1, Ordering::SeqCst);
             guard.settle_complete_start();
         }
     });

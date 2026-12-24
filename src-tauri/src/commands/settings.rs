@@ -168,12 +168,39 @@ pub fn hud_closed(app: State<'_, SharedApp>) -> Result<AppState, String> {
 
 // ── Game settings ───────────────────────────────────────────────────────
 
+/// The layers read the file when they start and not again. Until then the game
+/// runs on the settings it has.
+fn notify_settings_saved(app: &mut crate::app::App, runner: LayerId) {
+    let open = app.monitor.is_attached();
+    app.settings_saved_in_game = open;
+    let name = runner.display_name();
+    app.notify(
+        if open {
+            format!(
+                "Saved. {name} reads its settings when it starts, so restart the game to use them."
+            )
+        } else {
+            format!("Saved. {name} uses them the next time it starts.")
+        },
+        MessageKind::Info,
+    );
+}
+
 pub(crate) fn save_settings_inner(app: &SharedApp) -> Result<AppState, String> {
     // Phase 1 (locked): validate and snapshot the write target. The ini write
     // itself is real file I/O, so it runs OFF the lock (phase 2) — a slow disk
     // must not freeze telemetry and every other command.
     let plan = {
         let mut guard = crate::commands::lock_app(app);
+        if guard.settings_borrowed() {
+            guard.notify(
+                "Not saved: the game is open with a run's own settings, and yours come back when it closes. Save again then.",
+                MessageKind::Warn,
+            );
+            return Ok(snapshot(&guard));
+        }
+        // What changed in the file since goes along instead of being undone.
+        guard.follow_settings_file(true);
         let Some(path) = guard.settings_path.clone() else {
             guard.notify(
                 "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
@@ -197,13 +224,7 @@ pub(crate) fn save_settings_inner(app: &SharedApp) -> Result<AppState, String> {
     mutate(app, move |a| match result {
         Ok(()) => {
             a.settings_values = pending;
-            a.notify(
-                format!(
-                    "Saved. Changes marked \u{201c}needs restart\u{201d} apply next time {} launches.",
-                    runner.display_name()
-                ),
-                MessageKind::Info,
-            );
+            notify_settings_saved(a, runner);
         }
         Err(e) => a.notify(
             format!("Couldn't save your game settings: {e:#}"),
@@ -324,6 +345,13 @@ pub(crate) fn write_settings_raw_inner(app: &SharedApp, text: String) -> Result<
     // `save_settings_inner` — the blocking ini write runs OFF the lock.
     let plan = {
         let mut guard = crate::commands::lock_app(app);
+        if guard.settings_borrowed() {
+            guard.notify(
+                "Not saved: the game is open with a run's own settings, and yours come back when it closes. Save again then.",
+                MessageKind::Warn,
+            );
+            return Ok(snapshot(&guard));
+        }
         let Some(path) = guard.settings_path.clone() else {
             guard.notify(
                 "Can't save game settings — no settings.ini found. Point VIceBench at your layer folder first.",
@@ -346,10 +374,7 @@ pub(crate) fn write_settings_raw_inner(app: &SharedApp, text: String) -> Result<
     // Phase 3 (locked): apply the outcome.
     mutate(app, move |a| match result {
         Ok(()) => {
-            a.notify(
-                format!("Saved {}'s settings.ini.", runner.display_name()),
-                MessageKind::Info,
-            );
+            notify_settings_saved(a, runner);
         }
         Err(e) => a.notify(
             format!("Couldn't save your game settings: {e:#}"),
@@ -603,6 +628,12 @@ pub fn save_app_config(
         a.history = Arc::new(history);
         a.scenes = scenes;
         match loaded {
+            // Still the same file: edits to it that aren't saved yet stay.
+            Some(Ok(_))
+                if a.settings_seen.as_ref().map(|(path, _)| path) == a.settings_path.as_ref() =>
+            {
+                a.follow_settings_file(true);
+            }
             Some(Ok(values)) => {
                 a.settings_values = values;
                 a.settings_pending = a.settings_values.clone();

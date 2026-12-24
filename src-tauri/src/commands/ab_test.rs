@@ -25,7 +25,8 @@ pub(crate) fn create_ab_test_inner(
     // current state. The store save is real file I/O, so it runs OFF the lock
     // (phase 2) — a slow disk must not freeze telemetry and every other command.
     let (test, store) = {
-        let guard = crate::commands::lock_app(app);
+        let mut guard = crate::commands::lock_app(app);
+        guard.follow_settings_file(true);
 
         let Some((_, scene)) = guard.scenes.get(scene_index) else {
             return Err(

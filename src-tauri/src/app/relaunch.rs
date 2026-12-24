@@ -187,7 +187,7 @@ fn apply_relaunch(
                 Ok((ini, data_root)) => (Some(ini), data_root),
                 Err(e) => {
                     return RelaunchOutcome::RelaunchFailed {
-                        message: format!("Couldn't apply the creator's settings: {e:#}"),
+                        message: format!("Couldn't write the settings for this run: {e:#}"),
                         watcher_switch,
                     };
                 }
@@ -201,7 +201,7 @@ fn apply_relaunch(
             // Defensive: `launch_command` has no fallible arm today, so this
             // never actually fires, but if it ever does, the picture (if
             // applied) must not be left behind with no run to restore it.
-            undo_applied_picture(runner, applied_ini.as_deref(), data_root.as_deref());
+            undo_applied_picture(applied_ini.as_deref(), data_root.as_deref());
             return RelaunchOutcome::RelaunchFailed {
                 message: format!("Couldn't build the launch command: {e:#}"),
                 watcher_switch,
@@ -209,7 +209,7 @@ fn apply_relaunch(
         }
     };
     if let Err(e) = crate::launch::spawn_detached(&cmd) {
-        undo_applied_picture(runner, applied_ini.as_deref(), data_root.as_deref());
+        undo_applied_picture(applied_ini.as_deref(), data_root.as_deref());
         return RelaunchOutcome::RelaunchFailed {
             message: format!("Couldn't start {}: {e:#}", runner.display_name()),
             watcher_switch,
@@ -230,6 +230,9 @@ fn apply_relaunch(
             // Armed on the first `WaitAttach` tick that sees the process
             // attached (see `App::take_relaunch_transition`), not here.
             cold_launch_settle_until: None,
+            launched_at: Some(std::time::Instant::now()),
+            setup_done: false,
+            explained: false,
         },
         watcher_switch,
     }
@@ -249,7 +252,7 @@ fn apply_creator_picture(
     creator: &CreatorSettings,
     settings_ini_override: Option<&Path>,
 ) -> anyhow::Result<(PathBuf, Option<PathBuf>)> {
-    if runner.descriptor().launch.data_root {
+    if runner.descriptor().launch.data_root && !runner.keeps_lmb_toml(root) {
         let dest = crate::launch::data_root_dest();
         match settings_apply::prepare_data_root_copy(runner, root, &dest, &creator.values) {
             Ok(ini) => Ok((ini, Some(dest))),
@@ -281,11 +284,9 @@ fn apply_creator_picture(
 /// is what reaches the user (the message slot is one-shot; see
 /// `App::commit_relaunch_outcome`'s doc comment), and a swap that somehow
 /// can't be undone is still covered by the startup crash recovery.
-fn undo_applied_picture(runner: LayerId, applied_ini: Option<&Path>, data_root: Option<&Path>) {
-    if runner.descriptor().launch.data_root {
-        if let Some(dest) = data_root {
-            let _ = std::fs::remove_dir_all(dest);
-        }
+fn undo_applied_picture(applied_ini: Option<&Path>, data_root: Option<&Path>) {
+    if let Some(dest) = data_root {
+        let _ = std::fs::remove_dir_all(dest);
     } else if let Some(ini) = applied_ini {
         let _ = settings_apply::end_swap(ini);
     }
@@ -298,10 +299,8 @@ fn undo_applied_picture(runner: LayerId, applied_ini: Option<&Path>, data_root: 
 /// to notify; best-effort either way, since the startup crash recovery is the
 /// backstop for the settings half.
 fn restore_layer_run(pending: &PendingCreatorRun) -> Option<(String, MessageKind)> {
-    if pending.runner.descriptor().launch.data_root {
-        if let Some(dest) = &pending.data_root
-            && let Err(e) = std::fs::remove_dir_all(dest)
-        {
+    if let Some(dest) = &pending.data_root {
+        if let Err(e) = std::fs::remove_dir_all(dest) {
             return Some((
                 format!(
                     "Couldn't remove the temporary settings copy {}: {e:#}",
@@ -315,7 +314,7 @@ fn restore_layer_run(pending: &PendingCreatorRun) -> Option<(String, MessageKind
     {
         return Some((
             format!(
-                "Couldn't restore your settings.ini after the run: {e:#} — restart ViceBench so crash recovery runs."
+                "Couldn't put your settings back after the run: {e:#} — restart VIceBench so crash recovery runs."
             ),
             MessageKind::Error,
         ));

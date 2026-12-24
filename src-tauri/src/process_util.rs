@@ -132,7 +132,7 @@ impl ProcessWatch {
                         // Case-insensitive compare without lowercasing both
                         // sides — the old code allocated two strings per
                         // scan (one for the target, one per process).
-                        .is_some_and(|n| n.eq_ignore_ascii_case(&self.exe_name))
+                        .is_some_and(|n| is_exe(n, &self.exe_name))
                 })
                 .map(|(pid, _)| *pid)
                 .collect();
@@ -162,6 +162,17 @@ impl ProcessWatch {
         let pid = self.pid?;
         self.sys.process(pid)?.exe().map(|p| p.to_path_buf())
     }
+}
+
+/// Whether a process called `name` is the one `wanted` stands for: that name,
+/// or what larp-more-better calls the same program built for one processor.
+pub(crate) fn is_exe(name: &str, wanted: &str) -> bool {
+    use crate::runner::contracts::{LARP_EXE, LARP_EXE_VARIANTS};
+    name.eq_ignore_ascii_case(wanted)
+        || (wanted.eq_ignore_ascii_case(LARP_EXE)
+            && LARP_EXE_VARIANTS
+                .iter()
+                .any(|variant| name.eq_ignore_ascii_case(variant)))
 }
 
 /// Picks which process to watch out of every PID matching `exe_name`.
@@ -225,6 +236,17 @@ mod tests {
         DETACHED_SCAN_INTERVAL, ProcessSample, ProcessWatch, SystemWatch, pick_deterministic,
     };
     use sysinfo::Pid;
+
+    #[test]
+    fn a_build_for_one_processor_is_the_same_program() {
+        assert!(super::is_exe("LARP.exe", "larp.exe"));
+        assert!(super::is_exe("larp-znver5.exe", "larp.exe"));
+        assert!(!super::is_exe("larp-launcher.exe", "larp.exe"));
+        assert!(!super::is_exe(
+            "larp-znver5.exe",
+            "game_scarlett_master.exe"
+        ));
+    }
 
     /// A name no real process will ever have, so detached scans deterministically
     /// find nothing.

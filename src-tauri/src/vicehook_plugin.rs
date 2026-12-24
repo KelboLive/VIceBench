@@ -25,7 +25,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use crate::input_macro::SceneState;
+use crate::input_macro::{SceneState, Standing};
 
 const COMMAND_FILE: &str = "vicebench-command.json";
 const RESULT_FILE: &str = "vicebench-result.json";
@@ -43,6 +43,8 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 // also has to find the height, or bring the player back (see landing.h).
 const TELEPORT_TIMEOUT: Duration = Duration::from_secs(10);
 const GROUND_TELEPORT_TIMEOUT: Duration = Duration::from_secs(25);
+// Up to 5 s for the model to load, on top of two landings.
+const SEAT_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Serializes command round-trips. The plugin protocol uses fixed filenames
 /// (`vicebench-command.json` / `vicebench-result.json`), so two concurrent
@@ -108,6 +110,11 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                         .get("message")
                         .and_then(Value::as_str)
                         .unwrap_or("the plugin reported failure");
+                    if message.starts_with("unknown action") {
+                        bail!(
+                            "the plugin in the game is older than this version of VIceBench. Update it in App settings and restart the game"
+                        );
+                    }
                     bail!("{message}");
                 }
                 _ => bail!("the plugin returned a result without a boolean \"ok\" flag"),
@@ -241,6 +248,87 @@ pub fn get_position(plugin_dir: &Path) -> Result<(f32, f32, f32, f32)> {
     position_from(&value)
 }
 
+/// [`get_position`], and the model being driven when the player is at the
+/// wheel. A plugin older than that answer reads as nobody driving.
+pub fn get_standing(plugin_dir: &Path) -> Result<Standing> {
+    let value = send_command(
+        plugin_dir,
+        &json!({"action": "get_position"}),
+        DEFAULT_TIMEOUT,
+    )?;
+    Ok(Standing {
+        at: position_from(&value)?,
+        vehicle: value
+            .get("vehicle")
+            .and_then(Value::as_str)
+            .and_then(|key| key.parse().ok()),
+    })
+}
+
+/// Puts the player at the wheel of a `model` at an exact spot: the start a
+/// recorded drive needs.
+fn seat_in_vehicle(plugin_dir: &Path, model: u64, state: &SceneState) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({
+            "action": "seat_in_vehicle",
+            "model": model.to_string(),
+            "x": state.x, "y": state.y, "z": state.z, "heading": state.heading,
+        }),
+        SEAT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+/// Sends the car the player is driving to a point, by road, with the game's
+/// own driver at the wheel. Returns once it's on its way.
+pub fn drive_to(plugin_dir: &Path, to: (f32, f32, f32), speed: f32) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({"action": "drive_to_coord", "x": to.0, "y": to.1, "z": to.2, "speed": speed}),
+        DEFAULT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+/// How a [`drive_to`] is getting on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriveProgress {
+    pub active: bool,
+    /// Metres left.
+    pub remaining: f32,
+    /// How it's going, or how the last one ended ("arrived").
+    pub status: String,
+}
+
+pub fn drive_progress(plugin_dir: &Path) -> Result<DriveProgress> {
+    let value = send_command(plugin_dir, &json!({"action": "get_drive"}), DEFAULT_TIMEOUT)?;
+    Ok(DriveProgress {
+        active: value
+            .get("active")
+            .and_then(Value::as_bool)
+            .context("result had no \"active\"")?,
+        remaining: value
+            .get("remaining")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0) as f32,
+        status: value
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+    })
+}
+
+pub fn drive_stop(plugin_dir: &Path) -> Result<()> {
+    send_command(
+        plugin_dir,
+        &json!({"action": "drive_stop"}),
+        DEFAULT_TIMEOUT,
+    )?;
+    Ok(())
+}
+
 /// The `(x, y, z, heading)` a plugin answer carries, for every action that
 /// reports where the player is.
 fn position_from(value: &Value) -> Result<(f32, f32, f32, f32)> {
@@ -298,14 +386,12 @@ fn set_invincible(plugin_dir: &Path, on: bool) -> Result<()> {
 
 /// Detaches the rendered camera into a scripted one, leaving the rest of the
 /// game simulating untouched (see the plugin's own doc comment on
-/// `g_freecamHandle` for why that's true). `start` is the camera's first
+/// `freecam.h` for how). `start` is the camera's first
 /// pose; `None` tells the plugin to start from wherever the player currently
 /// is, which is the common case — a freecam recording usually starts "right
-/// here", not at an authored coordinate. `ease` sets how much of the
-/// remaining distance the camera closes per frame for this one flythrough
-/// (see the plugin's `easeTowards`); `None` resets it to the plugin's own
-/// built-in default, so a start with no ease behaves exactly as every
-/// flythrough always has. Authoring (no scripted movement happens until
+/// here", not at an authored coordinate. `ease` is how closely the camera
+/// follows its path (see the plugin's `freecam.h`); `None` leaves that to the
+/// plugin. Authoring (no scripted movement happens until
 /// `freecam_set` is actually called) always passes `None` here — ease only
 /// matters once the camera is actually being driven between waypoints.
 pub fn freecam_start(plugin_dir: &Path, start: Option<CamPose>, ease: Option<f32>) -> Result<()> {
@@ -324,22 +410,28 @@ pub fn freecam_start(plugin_dir: &Path, start: Option<CamPose>, ease: Option<f32
     Ok(())
 }
 
-/// Moves the freecam toward a new pose. Fire-and-forget by design: the
-/// plugin eases toward this target every rendered frame on its own (see its
-/// doc comment), so the caller doesn't need to wait for the camera to
-/// arrive before sending the next one — a steady stream of these, at
-/// whatever cadence the caller can manage, is what makes the motion
-/// continuous rather than a slideshow.
-pub fn freecam_set(plugin_dir: &Path, pose: CamPose) -> Result<()> {
-    send_command(
-        plugin_dir,
-        &json!({
-            "action": "freecam_set",
-            "x": pose.x, "y": pose.y, "z": pose.z,
-            "pitch": pose.pitch, "yaw": pose.yaw,
-        }),
-        DEFAULT_TIMEOUT,
-    )?;
+/// How the camera gets to its next pose.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CamMove {
+    /// Even speed all the way, arriving after this long.
+    Glide(Duration),
+    /// There at once.
+    Cut,
+}
+
+/// Sends the freecam on to a new pose. Returns as soon as the plugin has it,
+/// not when the camera gets there.
+pub fn freecam_set(plugin_dir: &Path, pose: CamPose, how: CamMove) -> Result<()> {
+    let mut command = json!({
+        "action": "freecam_set",
+        "x": pose.x, "y": pose.y, "z": pose.z,
+        "pitch": pose.pitch, "yaw": pose.yaw,
+    });
+    match how {
+        CamMove::Glide(over) => command["ms"] = json!(over.as_millis() as u64),
+        CamMove::Cut => command["cut"] = json!(true),
+    }
+    send_command(plugin_dir, &command, DEFAULT_TIMEOUT)?;
     Ok(())
 }
 
@@ -393,7 +485,9 @@ pub struct CamPose {
 /// function -- callers check `Option::is_some` first and fall back to the
 /// manual "in position?" confirmation otherwise.
 pub fn apply_scene_state(plugin_dir: &Path, state: &SceneState) -> Result<()> {
-    if state.z == 0.0 && state.location_catalog_id.is_some() {
+    if let (true, Some(model)) = (state.seated, state.vehicle_model_key) {
+        seat_in_vehicle(plugin_dir, model, state).context("getting in the vehicle")?;
+    } else if state.height_unknown() {
         // Picked from the catalog and never stood on: there's no height to
         // go to, only a point on the map.
         teleport_to_ground(plugin_dir, state.x, state.y).context("teleport")?;
@@ -898,6 +992,7 @@ mod tests {
                 pitch: 15.0,
                 yaw: -45.0,
             },
+            CamMove::Glide(Duration::from_millis(1500)),
         )
         .unwrap();
         freecam_stop(dir.path()).unwrap();
@@ -910,6 +1005,7 @@ mod tests {
         );
         assert_eq!(set.get("z").and_then(Value::as_f64), Some(6.0));
         assert_eq!(set.get("pitch").and_then(Value::as_f64), Some(15.0));
+        assert_eq!(set.get("ms").and_then(Value::as_u64), Some(1500));
         let stop: Value = serde_json::from_str(&recorded[1]).unwrap();
         assert_eq!(
             stop.get("action").and_then(Value::as_str),

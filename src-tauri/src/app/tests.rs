@@ -284,6 +284,7 @@ fn settle_complete_start_is_a_noop_when_the_gate_isnt_armed() {
 fn creator_scene(runner: LayerId, values: &[(&str, &str)]) -> crate::input_macro::Macro {
     crate::input_macro::Macro {
         name: "Creator Scene".to_string(),
+        imported: true,
         creator_settings: Some(crate::input_macro::CreatorSettings {
             runner,
             values: values
@@ -401,7 +402,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     let root = dir.path().join("lmb");
     let title = root.join("data").join("abcd1234");
     std::fs::create_dir_all(title.join("saves")).unwrap();
-    std::fs::write(title.join("settings.ini"), "hdr=off\r\n").unwrap();
+    std::fs::write(title.join("settings.ini"), "frame_rate=30\r\n").unwrap();
     std::fs::write(title.join("saves").join("slot1.bin"), "save").unwrap();
 
     let mut app = epoch_app();
@@ -412,7 +413,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     // test keeps exercising the data-root copy itself (the window has its
     // own tests — see `a_zero_cold_launch_settle_starts_right_away`).
     app.config.cold_launch_settle_s = 0.0;
-    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("frame_rate", "60")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
 
@@ -438,7 +439,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     // The copy carries the creator's picture and the runner's saves...
     assert_eq!(
         std::fs::read_to_string(dest.join("data").join("abcd1234").join("settings.ini")).unwrap(),
-        "hdr=on\r\n"
+        "frame_rate=60\r\n"
     );
     assert_eq!(
         std::fs::read_to_string(
@@ -453,7 +454,7 @@ fn creator_run_launches_larp_more_better_from_a_dataroot_copy() {
     // ...while the install is untouched.
     assert_eq!(
         std::fs::read_to_string(title.join("settings.ini")).unwrap(),
-        "hdr=off\r\n"
+        "frame_rate=30\r\n"
     );
 
     // The launch carries -DataRoot pointing at the copy.
@@ -526,7 +527,7 @@ fn relaunch_releases_the_lock_during_the_data_root_copy() {
     let mut app = epoch_app();
     app.config.runner = Some(LayerId::LARP_MORE_BETTER);
     app.config.set_root(LayerId::LARP_MORE_BETTER, root.clone());
-    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("hdr", "on")]);
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("frame_rate", "60")]);
     app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
     app.selected_scene = Some(0);
     // Arms WaitGameClose — cheap, no I/O (the game isn't attached, so the
@@ -740,8 +741,8 @@ fn start_benchmark_cold_launches_the_active_layer_when_nothing_is_attached() {
     app.poll_creator_relaunch();
     let run = app.active_run.as_ref().unwrap();
     assert_eq!(run.runner, Some(LayerId::VODKA));
-    let pending = app.pending_creator_run.as_ref().unwrap();
-    assert_eq!(pending.phase, CreatorRunPhase::Running);
+    // Nothing was changed for it, so nothing waits for the game to close.
+    assert!(app.pending_creator_run.is_none());
 }
 
 /// `0.0` cold-launch settle starts the run the moment it attaches — same as
@@ -771,6 +772,95 @@ fn a_zero_cold_launch_settle_starts_right_away() {
     app.monitor.set_attached_for_test(true);
     app.poll_creator_relaunch(); // WaitAttach -> Running, no settle wait
     assert!(app.active_run.is_some());
+}
+
+/// Your own scene carries your settings from the day you recorded it. Running
+/// it again is about the settings you have now, in the game that's open.
+#[test]
+fn your_own_scene_runs_in_the_open_game_with_your_current_settings() {
+    force_vendored_registry();
+    let dir = tempfile::tempdir().unwrap();
+    let ini = dir.path().join("settings.ini");
+    std::fs::write(&ini, "hdr=off\r\n").unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config
+        .set_root(LayerId::VODKA, dir.path().to_path_buf());
+    app.config.settings_ini_override = Some(ini);
+    let mut scene = creator_scene(LayerId::VODKA, &[("hdr", "on")]);
+    scene.imported = false;
+    scene.created_on = Some(LayerId::VODKA);
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+    app.monitor.set_attached_for_test(true);
+
+    app.start_benchmark();
+    let run = app.active_run.as_ref().unwrap();
+    assert!(!run.ran_with_creator_settings);
+    assert_eq!(
+        run.effective_settings.as_ref().unwrap().values["hdr"],
+        "off"
+    );
+    assert!(app.pending_creator_run.is_none());
+}
+
+/// Two scenes with the same borrowed settings share a session. One that wants
+/// your own has to wait for it to close, and a suite then carries on alone.
+#[test]
+fn a_borrowed_session_is_reused_and_a_suite_waits_out_a_different_one() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
+    let dir = tempfile::tempdir().unwrap();
+    let ini = dir.path().join("settings.ini");
+    std::fs::write(&ini, "hdr=off\r\n").unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config
+        .set_root(LayerId::VODKA, dir.path().to_path_buf());
+    app.config.settings_ini_override = Some(ini.clone());
+    app.config.cold_launch_settle_s = 0.0;
+    let own = crate::input_macro::Macro {
+        name: "Mine".to_string(),
+        ..Default::default()
+    };
+    app.scenes = vec![
+        (
+            std::path::PathBuf::new(),
+            creator_scene(LayerId::VODKA, &[("hdr", "on")]),
+        ),
+        (std::path::PathBuf::new(), own),
+    ];
+    app.queue_custom_suite(vec![("Creator Scene".into(), 2), ("Mine".into(), 1)]);
+    app.poll_creator_relaunch();
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    assert!(app.active_run.as_ref().unwrap().ran_with_creator_settings);
+
+    // The same settings: the same session.
+    app.stop_benchmark(false);
+    app.poll_creator_relaunch();
+    assert!(app.active_run.as_ref().unwrap().ran_with_creator_settings);
+    assert_eq!(crate::launch::capture_spawns_take().len(), 1);
+    crate::launch::capture_spawns_begin();
+
+    // Your own settings: not in this one.
+    app.stop_benchmark(false);
+    assert!(app.active_run.is_none() && app.suite_active && app.suite_waiting);
+    let (text, _, _) = app.message.as_ref().unwrap();
+    assert!(text.contains("Close the game"), "{text}");
+    app.poll_creator_relaunch();
+    assert!(app.suite_waiting, "still open");
+
+    app.monitor.set_attached_for_test(false);
+    app.poll_creator_relaunch(); // puts the settings back, and carries on
+    assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=off\r\n");
+    app.poll_creator_relaunch();
+    assert_eq!(crate::launch::capture_spawns_take().len(), 1);
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    let run = app.active_run.as_ref().unwrap();
+    assert_eq!(run.scene_name, "Mine");
+    assert!(!run.ran_with_creator_settings);
 }
 
 /// `active_runner()` genuinely resolving to nothing (fresh install, no pick,
@@ -960,7 +1050,7 @@ fn a_creator_run_is_refused_during_an_ab_session() {
     app.start_benchmark();
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Error);
-    assert!(text.contains("A/B session pins the environment"), "{text}");
+    assert!(text.contains("A/B session pins the settings"), "{text}");
     assert!(app.pending_creator_run.is_none());
     assert!(app.active_run.is_none());
     assert!(crate::launch::capture_spawns_take().is_empty());
@@ -1000,12 +1090,15 @@ fn start_benchmark_is_guarded_while_a_relaunch_is_in_flight() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
 
     app.start_benchmark();
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
-    assert!(text.contains("still in flight"), "{text}");
+    assert!(text.contains("still being launched"), "{text}");
     // Nothing changed: the pending relaunch is untouched, no run started.
     let pending = app.pending_creator_run.as_ref().unwrap();
     assert_eq!(pending.phase, CreatorRunPhase::WaitGameClose);
@@ -1078,6 +1171,9 @@ fn cancel_suite_handles_each_relaunch_phase() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
     app.cancel_suite();
     assert!(app.pending_creator_run.is_none());
@@ -1099,6 +1195,9 @@ fn cancel_suite_handles_each_relaunch_phase() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
     app.cancel_suite();
     let pending = app.pending_creator_run.as_ref().unwrap();
@@ -1279,6 +1378,9 @@ fn fail_suite_if_start_failed_keeps_the_suite_when_a_relaunch_is_pending() {
         watcher_switched: false,
         cold_launch: false,
         cold_launch_settle_until: None,
+        launched_at: None,
+        setup_done: false,
+        explained: false,
     });
 
     app.fail_suite_if_start_failed();
@@ -1412,6 +1514,7 @@ fn verdict_run(test: &AbTest, arm_id: &str, avg_fps: f64, id: &str) -> RunRecord
 fn queue_ab_suite_queues_the_repetitions_and_marks_the_session() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
     let scene = crate::input_macro::Macro {
         name: "Downtown Drive".to_string(),
@@ -1669,6 +1772,7 @@ fn a_matrix_entry_applies_its_weather_through_the_checkpoint_path() {
 #[test]
 fn a_matrix_entry_skips_a_pass_it_cannot_apply_and_continues() {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
     // First scene has NO captured state → its weather can't be applied.
     app.scenes.push((
@@ -1869,6 +1973,7 @@ fn a_custom_suite_completion_notifies_the_run_queue_line() {
 #[test]
 fn queue_custom_suite_builds_the_queue_in_order_with_repetitions() {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.scenes = vec![
         (
             std::path::PathBuf::new(),
@@ -1971,54 +2076,112 @@ fn a_sweep_completion_notifies_the_settings_sweep_line() {
     assert!(text.contains("display_mode"), "{text}");
 }
 
-/// Queues one scene across a set of values of one `Now`/`Reset` setting: the
-/// first value is popped, applied live (written to settings.ini — the same
-/// path the Game Settings UI uses), and the scene's starting checkpoint arms
-/// the confirm gate (no teleport happens here, unlike the matrix — the sweep
-/// only varies the setting).
+/// The layers read settings.ini when they start and not again. So every pass
+/// of a sweep gets its own launch with its value, and the person's settings
+/// come back in between and after.
 #[test]
-fn queue_settings_sweep_builds_the_queue_and_applies_the_first_value() {
-    let mut app = epoch_app();
+fn every_pass_of_a_sweep_starts_the_game_with_its_value() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
     let dir = tempfile::tempdir().unwrap();
-    let ini_path = dir.path().join("settings.ini");
-    app.config.runner = Some(crate::runner::LayerId::VODKA);
-    app.settings_path = Some(ini_path.clone());
+    let ini = dir.path().join("settings.ini");
+    let mine = "display_mode=borderless\r\nhdr=off\r\n";
+    std::fs::write(&ini, mine).unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.config
+        .set_root(LayerId::VODKA, dir.path().to_path_buf());
+    app.config.settings_ini_override = Some(ini.clone());
+    app.config.cold_launch_settle_s = 0.0;
+    app.settings_path = Some(ini.clone());
     app.scenes = vec![(
         std::path::PathBuf::new(),
         crate::input_macro::Macro {
             name: "Sweep Scene".to_string(),
-            starting_checkpoint: "A bookmark".to_string(),
             ..Default::default()
         },
     )];
 
+    // The second value is the person's own. It gets a fresh launch all the
+    // same, or the two wouldn't compare.
     app.queue_settings_sweep(
         "Sweep Scene".to_string(),
         "display_mode".to_string(),
         vec!["windowed".to_string(), "borderless".to_string()],
     );
-
-    assert!(app.suite_active);
-    assert_eq!(
-        app.suite_kind,
-        Some(SuiteKind::Sweep("display_mode".to_string()))
-    );
     assert_eq!(app.suite_total, 2, "one pass per swept value");
-    // The first value (rep 1) is popped and advanced, applying it live and
-    // arming the checkpoint gate; the remaining queue holds the second value.
     assert_eq!(app.suite_queue.len(), 1);
-    assert_eq!(
-        app.suite_queue[0].sweep_setting,
-        Some(("display_mode".to_string(), "borderless".to_string()))
+
+    for value in ["windowed", "borderless"] {
+        app.poll_creator_relaunch(); // launches it
+        let file = std::fs::read_to_string(&ini).unwrap();
+        assert!(file.contains(&format!("display_mode={value}")), "{file}");
+        assert!(file.contains("hdr=off"), "the rest stays: {file}");
+        assert!(app.settings_borrowed());
+
+        app.monitor.set_attached_for_test(true);
+        app.poll_creator_relaunch();
+        let run = app.active_run.as_ref().expect("the pass runs");
+        assert_eq!(
+            run.effective_settings.as_ref().unwrap().values["display_mode"],
+            value
+        );
+        assert!(!run.ran_with_creator_settings, "it isn't the scene's");
+
+        app.stop_benchmark(false);
+        assert_eq!(app.suite_waiting, value == "windowed");
+        app.monitor.set_attached_for_test(false);
+        app.poll_creator_relaunch(); // puts the settings back
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), mine);
+    }
+    assert!(!app.suite_active);
+    assert!(app.sweep_pass.is_none());
+    assert_eq!(crate::launch::capture_spawns_take().len(), 2);
+}
+
+/// Without a folder to launch from, a sweep says what's missing.
+#[test]
+fn a_sweep_that_cant_launch_the_game_says_so() {
+    let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
+    app.config.runner = Some(LayerId::VODKA);
+    app.scenes = vec![(
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: "Sweep Scene".to_string(),
+            ..Default::default()
+        },
+    )];
+    app.queue_settings_sweep(
+        "Sweep Scene".to_string(),
+        "display_mode".to_string(),
+        vec!["windowed".to_string()],
     );
-    assert!(app.checkpoint_confirm_pending);
-    assert_eq!(
-        app.settings_pending.get("display_mode").map(String::as_str),
-        Some("windowed"),
-        "the first value is staged as pending"
+    assert!(!app.suite_active);
+    assert!(app.active_run.is_none());
+    let (text, _, _) = app.message.as_ref().unwrap();
+    assert!(text.contains("folder in App settings"), "{text}");
+}
+
+/// Settings saved with the game open aren't the ones it's running on, so they
+/// can't go into the record as if they were.
+#[test]
+fn settings_saved_with_the_game_open_arent_recorded_for_it() {
+    let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
+    app.config.runner = Some(LayerId::VODKA);
+    app.settings_saved_in_game = true;
+    app.start_benchmark();
+    assert!(
+        app.active_run
+            .as_ref()
+            .unwrap()
+            .effective_settings
+            .is_none()
     );
-    let saved = std::fs::read_to_string(&ini_path).unwrap();
-    assert!(saved.contains("display_mode=windowed"), "{saved}");
+    let (text, kind, _) = app.message.as_ref().unwrap();
+    assert_eq!(*kind, MessageKind::Warn);
+    assert!(text.contains("Restart it"), "{text}");
 }
 
 /// An empty sweep (no values) is a no-op that says why, mirroring the run
@@ -2091,6 +2254,7 @@ fn wire_scene_state() -> crate::input_macro::SceneState {
         clear_wanted_level: true,
         captured_wanted_level: Some(3),
         vehicle_model_key: Some(0x96F79E5E3405B7E9),
+        seated: false,
         vehicle_name: None,
         weapon_hash: Some(0x1234ABCD),
         weapon_name: None,
@@ -2974,4 +3138,96 @@ fn write_wire_vectors_fixture() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../frontend/src/test-vectors/appstate-vectors.json");
     std::fs::write(path, wire_vectors_json()).unwrap();
+}
+
+/// With no scene picked, Start measures whatever the person does. Two of those
+/// are never the same scene to a comparison.
+#[test]
+fn start_without_a_scene_is_a_free_drive() {
+    let run = || {
+        let mut app = epoch_app();
+        app.monitor.set_attached_for_test(true);
+        assert!(app.begin_start(None).is_none(), "nothing to set up");
+        app.active_run.take().expect("a run")
+    };
+    let (first, second) = (run(), run());
+    assert_eq!(first.scene_name, "Free Drive");
+    assert!(!first.ends_with_scene);
+    assert_ne!(first.scene_macro_hash, second.scene_macro_hash);
+    assert_ne!(first.scene_fingerprint, second.scene_fingerprint);
+}
+
+/// The game's own menu writes the same file. What it changed shows up here,
+/// and a save doesn't undo it. Neither does it lose an edit not saved yet.
+#[test]
+fn changes_made_in_the_game_are_followed_and_kept() {
+    force_vendored_registry();
+    let dir = tempfile::tempdir().unwrap();
+    let ini = dir.path().join("settings.ini");
+    std::fs::write(&ini, "hdr=on\r\ndisplay_mode=windowed\r\n").unwrap();
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::VODKA);
+    app.settings_path = Some(ini.clone());
+    app.follow_settings_file(true);
+    assert_eq!(app.settings_pending["display_mode"], "windowed");
+
+    app.settings_pending.insert("hdr".into(), "off".into()); // being edited
+    std::fs::write(&ini, "hdr=on\r\ndisplay_mode=borderless\r\n").unwrap();
+    app.settings_seen = None; // file times can be too coarse for a test
+    app.settings_changed = false;
+    app.follow_settings_file(true);
+    assert!(app.settings_changed);
+    assert_eq!(app.settings_values["display_mode"], "borderless");
+    assert_eq!(app.settings_pending["display_mode"], "borderless");
+    assert_eq!(app.settings_pending["hdr"], "off");
+}
+
+/// larp-more-better from 0.7 on: its launcher starts it, whichever build that
+/// picks, and its settings are swapped in the one file it keeps them in.
+#[test]
+fn a_new_larp_more_better_is_launched_with_its_lmb_toml_swapped() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::write(root.join("bin").join("larp.exe"), "").unwrap();
+    std::fs::write(root.join("larp-launcher.exe"), "").unwrap();
+    let toml = root.join("lmb.toml");
+    let mine = "[meta]\nversion = 1\n[display]\nframe_rate = 30\n[ui]\nvolume = 3\n";
+    std::fs::write(&toml, mine).unwrap();
+    assert!(LayerId::LARP_MORE_BETTER.has_root_marker(root));
+    assert!(!LayerId::LARP_CITY.has_root_marker(root));
+
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+    app.config
+        .set_root(LayerId::LARP_MORE_BETTER, root.to_path_buf());
+    app.config.cold_launch_settle_s = 0.0;
+    app.settings_path = app.config.resolve_settings_ini_path();
+    assert_eq!(app.settings_path.as_deref(), Some(toml.as_path()));
+    app.follow_settings_file(true);
+    assert_eq!(app.settings_values["frame_rate"], "30");
+
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("frame_rate", "60")]);
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+    app.start_benchmark();
+    app.poll_creator_relaunch();
+    let spawns = crate::launch::capture_spawns_take();
+    assert_eq!(spawns[0].program, root.join("larp-launcher.exe"));
+    assert_eq!(spawns[0].args, ["--play"]);
+    assert_eq!(
+        std::fs::read_to_string(&toml).unwrap(),
+        mine.replace("= 30", "= 60")
+    );
+
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    let run = app.active_run.as_ref().unwrap();
+    let used = run.effective_settings.as_ref().unwrap();
+    assert_eq!(used.values["frame_rate"], "60");
+    app.monitor.set_attached_for_test(false);
+    app.poll_creator_relaunch();
+    assert_eq!(std::fs::read_to_string(&toml).unwrap(), mine);
 }

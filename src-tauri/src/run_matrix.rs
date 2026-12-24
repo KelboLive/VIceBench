@@ -53,7 +53,7 @@ pub fn generate_matrix(
 
 /// One queued pass of a weather × settings matrix: the scene to replay, the
 /// weather to apply (frozen, via the checkpoint path), and the one setting
-/// value to apply live before it starts.
+/// value the game is launched with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WeatherSettingsEntry {
     pub scene_name: String,
@@ -62,11 +62,10 @@ pub struct WeatherSettingsEntry {
 }
 
 /// Crosses `weathers` × `values` × `repetitions` for a single scene into the
-/// queue a weather-settings-matrix suite runs, in a stable order: weather
-/// outermost, then value, then `repetitions` back-to-back runs of that pair —
-/// the same weather-major convention [`generate_matrix`] uses, with the
-/// setting value as the second axis. Deterministic, like [`generate_matrix`];
-/// duplicated weather/value entries are kept as-is (no de-duplication).
+/// queue a weather-settings-matrix suite runs, in a stable order: value
+/// outermost, because a new value takes a new launch of the game and new
+/// weather doesn't, then weather, then `repetitions` back-to-back runs of that
+/// pair. Duplicated weather/value entries are kept as-is (no de-duplication).
 ///
 /// Empty `weathers`, empty `values`, or zero `repetitions` produce an empty
 /// matrix — the caller reports "nothing to queue" rather than starting a
@@ -78,8 +77,8 @@ pub fn generate_weather_settings_matrix(
     repetitions: usize,
 ) -> Vec<WeatherSettingsEntry> {
     let mut entries = Vec::new();
-    for weather in weathers {
-        for value in values {
+    for value in values {
+        for weather in weathers {
             for _ in 0..repetitions {
                 entries.push(WeatherSettingsEntry {
                     scene_name: scene_name.to_string(),
@@ -171,11 +170,10 @@ mod tests {
 
     // ── Weather × settings matrix ────────────────────────────────────────
 
-    /// The cross product is weather-major, then value-minor, then a full
-    /// repetition block — matching `generate_matrix`'s weather-major
-    /// convention with the setting value as the second axis.
+    /// Every pass with one value comes before the next value: that takes a new
+    /// launch of the game, and new weather doesn't.
     #[test]
-    fn weather_settings_matrix_is_weather_major_then_value_minor() {
+    fn weather_settings_matrix_changes_the_value_as_seldom_as_it_can() {
         let weathers = [w("am_clear"), w("am_rain")];
         let values = [w("low"), w("high")];
         let entries = generate_weather_settings_matrix("Downtown Drive", &weathers, &values, 2);
@@ -190,10 +188,10 @@ mod tests {
             vec![
                 ("am_clear", "low"),
                 ("am_clear", "low"),
-                ("am_clear", "high"),
-                ("am_clear", "high"),
                 ("am_rain", "low"),
                 ("am_rain", "low"),
+                ("am_clear", "high"),
+                ("am_clear", "high"),
                 ("am_rain", "high"),
                 ("am_rain", "high"),
             ]

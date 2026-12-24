@@ -411,6 +411,8 @@ pub struct Monitor {
     start: std::time::Instant,
     min_interval: std::time::Duration,
     last_sample_at: std::time::Instant,
+    /// The newest timestamp given out.
+    last_stamp: u64,
 }
 
 impl Monitor {
@@ -438,6 +440,7 @@ impl Monitor {
             start: now,
             min_interval: std::time::Duration::from_millis(50),
             last_sample_at: now - std::time::Duration::from_secs(1),
+            last_stamp: 0,
         }
     }
 
@@ -697,7 +700,13 @@ impl Monitor {
                 // at once; stamping all of them with this poll's `t_ms`
                 // would collapse their real timing onto one instant.
                 let frame_times: Vec<f64> = samples.iter().map(|s| s.frame_ms).collect();
-                let stamped = stamp_batch_times(&frame_times, t_ms);
+                // Never before the last one: they're one timeline, and a flush
+                // that comes late would otherwise overlap the one before.
+                let mut stamped = stamp_batch_times(&frame_times, t_ms);
+                for at in &mut stamped {
+                    *at = (*at).max(self.last_stamp);
+                }
+                self.last_stamp = stamped.last().copied().unwrap_or(self.last_stamp);
                 for (sample, t_ms) in samples.into_iter().zip(stamped) {
                     rows.push(Snapshot {
                         t_ms,

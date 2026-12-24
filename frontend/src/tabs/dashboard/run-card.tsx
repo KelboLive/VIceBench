@@ -246,12 +246,12 @@ export function RunCard({
             {autoApply !== null && (
               <div style={{ marginBottom: 6, color: autoApply.applied ? 'var(--good)' : undefined }}>
                 {autoApply.applied
-                  ? 'Starting state applied automatically (position, weather, wanted level) — just double-check it landed right.'
+                  ? 'The scene is in place.'
                   : settleRemaining !== null
                     ? // Auto-confirm converged onto the settle path even though the
                       // apply failed — "set it up manually" would contradict the
                       // countdown, so say the run starts anyway.
-                      `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — the run starts automatically anyway; adjust the scene afterwards if it landed wrong.`
+                      `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — the run starts anyway.`
                     : `Couldn't auto-apply the starting state (${autoApply.error ?? 'unknown error'}) — set it up manually.`}
               </div>
             )}
@@ -261,8 +261,12 @@ export function RunCard({
                   ? `${suiteHeading}, scene ${suite.total - suite.remaining} of ${suite.total} (${suite.current_scene ?? ''}): `
                   : ''}
                 {settleRemaining !== null
-                  ? `Landed at ${startingCheckpoint} — starting in ${Math.max(1, Math.ceil(settleRemaining))}s…`
-                  : `This scene expects you to start at: ${startingCheckpoint} — in position?`}
+                  ? `Starting in ${Math.max(1, Math.ceil(settleRemaining))}s…`
+                  : startingCheckpoint.trim() === ''
+                    ? autoApply === null
+                      ? 'Putting the scene in place in the game…'
+                      : 'In position?'
+                    : `This scene starts at: ${startingCheckpoint}. In position?`}
               </span>
               {settleRemaining !== null ? (
                 // Auto-confirm path: the run starts on its own when the settle
@@ -288,7 +292,7 @@ export function RunCard({
       )}
 
       {/* ── Scene-layer relaunch gap (mirrors the backend toasts) ─────── */}
-      {creatorRelaunch !== null && creatorRelaunch !== 'Running' && (
+      {creatorRelaunch !== null && creatorRelaunch !== 'Running' && creatorRelaunch !== 'SettingUp' && (
         <div className="banner warn mt-12">
           <div style={{ flex: 1, minWidth: 0 }}>
             {creatorRelaunch === 'WaitGameClose'

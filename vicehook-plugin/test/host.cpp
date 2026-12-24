@@ -127,7 +127,7 @@ const std::map<uint64_t, std::function<void()>>& natives() {
         {0x5D9D3FC0230C96F5ull, [] { ret(uint64_t(g.water && g.water(v(0).x, v(0).y, ptr(2)))); }},  // GET_WATER_HEIGHT_NO_WAVES
         {0xAD4630A3414E9FF6ull, [] { float z; ret(uint64_t(groundLoaded(mover().at.x, mover().at.y, &z))); }},
         {0x9D5FCC36F5C8DF0Eull, [] {}},                                                         // REQUEST_COLLISION_AT_COORD
-        {0x6DEF2C9A2589560Cull, [] { ret(uint64_t(0x1234)); }},                                  // GET_ENTITY_MODEL
+        {0x6DEF2C9A2589560Cull, [] { ret(g.carModel); }},                                         // GET_ENTITY_MODEL
         {0x2FAB58182347222Aull, [] { ptr(1)[2] = -0.5f; ptr(2)[2] = 1.0f; }},                    // GET_MODEL_DIMENSIONS
         {0xE2DA35F466854298ull, [] { ret(uint64_t(g.inCar)); }},                                 // IS_PED_IN_ANY_VEHICLE
         {0xE5D157829F6B52FEull, [] { ret(g.inCar ? g.car.id : Entity{}); }},                     // GET_VEHICLE_PED_IS_USING
@@ -174,7 +174,14 @@ void callNative() {
     else if (name == "GET_ENTITY_HEADING") ret(body(0) ? body(0)->heading : 0.0f);
     else if (name == "FREEZE_ENTITY_POSITION") { if (Body* b = body(0)) b->frozen = n(2) != 0; }
     else if (name == "GET_HASH_KEY") ret(uint64_t(0xC1EA4));
-    else if (name == "CREATE_CAMERA_WITH_PARAMS") ret(uint64_t(7));
+    else if (name == "SET_PED_INTO_VEHICLE") g.inCar = true;
+    else if (name == "CREATE_CAMERA") ret(uint64_t(int64_t(g.camHandle)));
+    else if (name == "SET_CAM_COORD") g.cam = v(1);
+    else if (name == "SET_CAM_ROT") g.camRot = v(1);
+    else if (name == "SET_FOCUS_POS_AND_VEL") g.focus = v(0);
+    else if (name == "IS_GAMEPLAY_CAM_RENDERING") ret(uint64_t(g.gameCamOn));
+    else if (name == "GET_GAMEPLAY_CAM_COORD") ret(g.gameCam);
+    else if (name == "GET_GAMEPLAY_CAM_ROT") ret(g.gameCamRot);
     else {
         std::vector<double> args;
         for (size_t i = 0; i < g_cells.size(); ++i) args.push_back(static_cast<double>(static_cast<int64_t>(g_cells[i])));
@@ -402,9 +409,10 @@ static void imagePart(int texture, float sx, float sy, float sw, float sh, float
     d.part[0] = sx, d.part[1] = sy, d.part[2] = sw, d.part[3] = sh;
 }
 void showNotification(const char*) {}
-BOOL spawnVehicle(uint64_t model, Vector3, float, Vehicle* out) {
+BOOL spawnVehicle(uint64_t model, Vector3 at, float, Vehicle* out) {
     ++g.spawned;
-    g.spawnedModel = model;
+    g.spawnedModel = g.carModel = model;
+    g.car.at = at;
     *out = g.car.id;
     scriptWait(0);
     return TRUE;

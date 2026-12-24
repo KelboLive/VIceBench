@@ -1,13 +1,9 @@
 /**
  * Pure display helpers for the Scenes tab, split out of `Scenes.tsx` so the
  * sibling card/row components can import them without a circular dependency
- * back into the tab file. `Scenes.tsx` re-exports `densBars` and
- * `vehicleKeyHex` so the existing unit tests keep importing them from there.
+ * back into the tab file. `Scenes.tsx` re-exports `vehicleKeyHex` so the existing unit tests keep importing them from there.
  */
-import type { SceneState } from '../../lib/api';
-
-/** Number of placeholder density bars per scene row. */
-const DENS_BARS = 26;
+import type { SceneRow, SceneState } from '../../lib/api';
 
 /**
  * Format a captured vehicle model key (decimal string) as hex for display.
@@ -38,24 +34,14 @@ export function wantedLevelStars(level: number): string {
   return '★'.repeat(filled) + '☆'.repeat(MAX_WANTED_STARS - filled);
 }
 
-/**
- * Deterministic placeholder density strip. `SceneRow` carries no per-event
- * timestamps, so the bars are derived from a hash of the scene name — stable
- * across renders, different per scene. Heights are percentages of the 22px
- * `.dens` container.
- */
-export function densBars(seed: string): number[] {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  }
-  const bars: number[] = [];
-  for (let i = 0; i < DENS_BARS; i++) {
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    h ^= h >>> 13;
-    bars.push(16 + (Math.abs(h) % 85));
-  }
-  return bars;
+/** What a benchmark of this scene does: replay, fly, drive or stand still. */
+export function sceneKind(
+  scene: Pick<SceneRow, 'event_count' | 'cam_waypoint_count' | 'waypoint_count'>,
+): string {
+  if (scene.event_count > 0) return `${scene.event_count.toLocaleString('en-US')} inputs`;
+  if (scene.cam_waypoint_count > 0) return 'Camera flight';
+  if (scene.waypoint_count > 0) return 'Driven by the game';
+  return 'Stands still';
 }
 
 /**

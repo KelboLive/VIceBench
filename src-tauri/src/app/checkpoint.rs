@@ -38,6 +38,41 @@ impl App {
         &mut self,
         weather: Option<&str>,
     ) -> Option<CheckpointApply> {
+        let state = self
+            .selected_scene
+            .and_then(|i| self.scenes.get(i))
+            .and_then(|(_, m)| m.scene_state.clone());
+        self.prepare_setup(state, weather)
+    }
+
+    /// Hands a prepared setup to the telemetry thread, which carries it out off
+    /// the lock. It counts as in flight from now on, so a Confirm before the
+    /// thread gets to it can't start a run the teleport would land in.
+    pub(super) fn stash_setup(&mut self, apply: Option<CheckpointApply>) {
+        if let Some(apply) = &apply {
+            self.mark_checkpoint_apply_in_flight(apply.epoch);
+        }
+        self.pending_checkpoint_apply = apply;
+    }
+
+    /// Calls off a setup, wherever it has got to. One that's being carried out
+    /// right now finishes, and its result is dropped.
+    pub(crate) fn drop_setup(&mut self) {
+        self.checkpoint_gen += 1;
+        if self.pending_checkpoint_apply.take().is_some() {
+            self.checkpoint_apply_in_flight = false;
+            self.checkpoint_apply_epoch = None;
+        }
+        self.checkpoint_settle_until = None;
+        self.checkpoint_confirm_pending = false;
+    }
+
+    /// Arms the gate for a scene whose captured start is `state`.
+    pub(super) fn prepare_setup(
+        &mut self,
+        state: Option<crate::input_macro::SceneState>,
+        weather: Option<&str>,
+    ) -> Option<CheckpointApply> {
         self.checkpoint_confirm_pending = true;
         self.scene_state_auto_apply_result = None;
         // A fresh attempt supersedes any settle window a previous one armed.
@@ -48,11 +83,7 @@ impl App {
         // makes a double-Start keep only the latest attempt's outcome: the
         // superseded attempt carries the OLD epoch, which no longer matches.
         self.checkpoint_gen += 1;
-        let mut state = match self
-            .selected_scene
-            .and_then(|i| self.scenes.get(i))
-            .and_then(|(_, m)| m.scene_state.clone())
-        {
+        let mut state = match state {
             Some(state) => state,
             // No captured state at all — nothing to attempt.
             None => {
@@ -97,6 +128,8 @@ impl App {
             && vehicle_unavailable.is_none()
             && weapon_unavailable.is_none()
         {
+            self.scene_state_auto_apply_result =
+                Some(Err("the companion plugin's folder isn't set".to_string()));
             self.arm_auto_confirm_settle();
             return None;
         }
@@ -107,6 +140,7 @@ impl App {
             vehicle,
             vehicle_unavailable,
             weapon_unavailable,
+            wait_for_game: false,
         })
     }
 
@@ -235,12 +269,25 @@ impl App {
             // (the gate stays armed, so the next tick retries once it's done).
             return;
         }
+        self.setup_complete_start();
+    }
+
+    /// The gate is done with, by hand or by itself: start the run. For a game
+    /// that was launched for it, the relaunch lifecycle has the scene and takes
+    /// it from here.
+    pub(crate) fn setup_complete_start(&mut self) {
         self.checkpoint_settle_until = None;
         self.checkpoint_confirm_pending = false;
-        // `start_benchmark` raises its own "Benchmark started." toast, so no
-        // separate notify here — the countdown banner disappearing and the run
-        // appearing is the feedback.
-        self.start_benchmark();
-        self.fail_suite_if_start_failed();
+        match self.pending_creator_run.as_mut() {
+            Some(pending) if pending.phase == CreatorRunPhase::SettingUp => {
+                pending.phase = CreatorRunPhase::WaitAttach;
+                pending.cold_launch = false;
+                pending.setup_done = true;
+            }
+            _ => {
+                self.start_benchmark();
+                self.fail_suite_if_start_failed();
+            }
+        }
     }
 }

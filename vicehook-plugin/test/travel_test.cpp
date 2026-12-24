@@ -119,6 +119,29 @@ TEST(a_stuck_car_is_asked_again_and_then_given_up_on) {
     CHECK(has(command(R"({"action":"get_drive"})"), "isn't moving"));
 }
 
+static const char* kSeat = R"({"action":"seat_in_vehicle","model":"10880000000000000001","x":600,"y":5,"z":88,"heading":1.5})";
+
+TEST(a_recorded_drive_starts_at_the_wheel) {
+    hillAt(87.5f);
+    CHECK(has(command(kSeat), "\"ok\":true"));
+    CHECK(world().spawnedModel == 10880000000000000001ull);
+    CHECK(world().inCar);
+    CHECK(std::fabs(world().car.at.x - 600) < 1 && std::fabs(world().car.at.z - 88) < 0.5f);
+    CHECK(std::fabs(world().car.heading - 1.5f) < 0.01f);
+    CHECK(!world().car.frozen);
+    // The next run: the same car, taken back to the start.
+    world().car.at.x = 900;
+    CHECK(has(command(kSeat), "\"ok\":true"));
+    CHECK(world().spawned == 1);
+    CHECK(std::fabs(world().car.at.x - 600) < 1);
+}
+
+TEST(the_position_says_what_is_being_driven) {
+    CHECK(!has(command(R"({"action":"get_position"})"), "vehicle"));
+    sitInCar();
+    CHECK(has(command(R"({"action":"get_position"})"), "\"vehicle\":\"4660\""));
+}
+
 TEST(the_camera_keeps_moving_during_a_teleport) {
     hillAt(640);
     command(R"({"action":"show_toast","text":"hello"})");

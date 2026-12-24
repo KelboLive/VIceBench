@@ -151,9 +151,11 @@ fn main() {
             // Background freshness pass: re-checks every layer's upstream
             // registry on an interval and toasts when the active runner's
             // registry has updates (see `vicebench::layer_freshness`).
-            vicebench::layer_freshness::spawn(state);
+            vicebench::layer_freshness::spawn(state.clone());
+            // Reads the plugin's file, so not on this thread.
+            std::thread::spawn(move || vicebench::plugin_install::warn_if_outdated(&state));
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running ViceBench");
+        .expect("error while running VIceBench");
 }

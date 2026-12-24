@@ -47,7 +47,7 @@ import { history, setHistory } from './history';
 import { computeSegments } from './series';
 import { isValidAbId, makeAbId, makeWatchId, toLocalRfc3339 } from './runid';
 import { clamp, round1 } from './rng';
-import { advanceSamples, runStatusOf, sim, startRun } from './sim';
+import { FREE_DRIVE, advanceSamples, runStatusOf, sceneOf, sim, startRun } from './sim';
 import {
   advanceSuite,
   armCheckpointGate,
@@ -140,7 +140,7 @@ function emitBatch(): void {
     demo.autoApply = null;
     const idx = demo.selectedScene;
     if (idx !== null && idx >= 0 && idx < SCENES.length) {
-      startRun(idx, 0, 5000 + idx);
+      startRun(idx, 0, 5001 + idx);
       notify('Benchmark started.', 'Info');
     }
   }
@@ -1014,13 +1014,10 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         notify('A benchmark or replay is already running — let it finish first.', 'Warn');
         return buildState();
       }
-      const idx = demo.selectedScene;
-      if (idx === null || idx < 0 || idx >= SCENES.length) {
-        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
-        return buildState();
-      }
-      if (SCENES[idx].starting_checkpoint.trim() === '') {
-        startRun(idx, 0, 5000 + idx);
+      const picked = demo.selectedScene ?? FREE_DRIVE;
+      const idx = SCENES[picked] === undefined ? FREE_DRIVE : picked;
+      if ((sceneOf(idx)?.starting_checkpoint ?? '').trim() === '') {
+        startRun(idx, 0, 5001 + idx);
         notify('Benchmark started.', 'Info');
       } else {
         // Every demo scene declares a checkpoint — arm the "in position?"
@@ -1041,12 +1038,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // A stray confirm during a settle window starts now; drop the deadline so
       // the pump's auto-start doesn't fire a second time.
       demo.checkpointSettleUntil = 0;
-      const idx = demo.selectedScene;
-      if (idx === null || idx < 0 || idx >= SCENES.length) {
-        notify("Pick a scene first (Scenes tab) — it's the scripted drive the benchmark replays.", 'Warn');
-        return buildState();
-      }
-      startRun(idx, 0, 5000 + idx);
+      const picked = demo.selectedScene ?? FREE_DRIVE;
+      const idx = SCENES[picked] === undefined ? FREE_DRIVE : picked;
+      startRun(idx, 0, 5001 + idx);
       notify('Benchmark started.', 'Info');
       return buildState();
     }
@@ -1198,7 +1192,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
     }
     case 'queue_settings_sweep': {
       // Settings sweep (MVP): the scene replayed once per checked value of
-      // one `Now`/`Reset` setting. The demo has no live game process to
+      // one setting. The demo has no live game process to
       // apply a setting to, so (like the run matrix) it queues the scene N
       // times and toasts that the real backend applies each pass's value;
       // the gates mirror `queue_settings_sweep_inner`'s.
@@ -1223,11 +1217,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       if (!setting) {
         throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
       }
-      if (setting.when.kind === 'start') {
-        throw new Error(
-          `"${settingKey}" needs a relaunch to take effect — pick a setting that applies live.`,
-        );
-      }
       const values = Array.isArray(args.values) ? (args.values as string[]) : [];
       if (values.length === 0) {
         throw new Error('A settings sweep needs at least one value to sweep across.');
@@ -1243,7 +1232,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.suiteIsSweep = true;
       demo.suiteActive = true;
       notify(
-        `Settings sweep queued — ${values.length} pass(es) of "${settingKey}". Demo mode can't apply it live; the backend applies each pass's value before it starts.`,
+        `Settings sweep queued — ${values.length} pass(es) of "${settingKey}". The app starts the game with each value; the demo has no game to start.`,
         'Info',
       );
       advanceSuite();
@@ -1276,11 +1265,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       if (!setting) {
         throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
       }
-      if (setting.when.kind === 'start') {
-        throw new Error(
-          `"${settingKey}" needs a relaunch to take effect — pick a setting that applies live.`,
-        );
-      }
       const values = Array.isArray(args.values) ? (args.values as string[]) : [];
       if (values.length === 0) {
         throw new Error('A weather × settings matrix needs at least one value to sweep across.');
@@ -1305,7 +1289,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.weatherMatrixSettingKey = settingKey;
       demo.suiteActive = true;
       notify(
-        `Weather × settings matrix queued — ${passes} passes (${weathers.length} weather × ${values.length} values × ${repetitions} repetitions) of "${settingKey}". Demo mode can't set weather or apply it live; the backend applies both per pass.`,
+        `Weather × settings matrix queued — ${passes} passes (${weathers.length} weather × ${values.length} values × ${repetitions} repetitions) of "${settingKey}". The app starts the game with each value; the demo has no game to start.`,
         'Info',
       );
       advanceSuite();
@@ -1600,7 +1584,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // it still equals values afterwards and the tab is not dirty.
       SETTINGS_STATE.values = { ...SETTINGS_STATE.pending };
       const layer = RUNNER_INFO.options.find((o) => o.id === CONFIG.runner)?.display_name ?? 'the game';
-      notify(`Saved. Changes marked “needs restart” apply next time ${layer} launches.`, 'Info');
+      notify(`Saved. ${layer} reads its settings when it starts, so restart the game to use them.`, 'Info');
       return buildState();
     }
     case 'read_settings_raw': {

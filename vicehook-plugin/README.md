@@ -13,7 +13,7 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Seventeen actions today:
+Eighteen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
@@ -28,9 +28,10 @@ Seventeen actions today:
 {"action": "give_weapon", "weapon_hash": 1664383979}
 {"action": "set_invincible", "on": true}
 {"action": "freecam_start"}
-{"action": "freecam_set", "x": 123.4, "y": -987.6, "z": 12.0, "pitch": 0.0, "yaw": 90.0}
+{"action": "freecam_set", "x": 123.4, "y": -987.6, "z": 12.0, "pitch": 0.0, "yaw": 90.0, "ms": 3000}
 {"action": "freecam_stop"}
 {"action": "show_toast", "text": "Waypoint 3 added"}
+{"action": "seat_in_vehicle", "model": "10880000000000000001", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.57}
 {"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
 {"action": "drive_stop"}
 {"action": "get_drive"}
@@ -54,25 +55,20 @@ later via ViceHook's own `giveWeapon` helper, not a raw native call.
 letting vicebench capture a specific starting level instead of only an
 on/off "clear wanted level" toggle.
 
-`freecam_start` detaches the rendered camera into a scripted one, with no
-fields needed (it starts from wherever the player currently is) or an
-explicit `x`/`y`/`z`/`pitch`/`yaw` start pose for an authored flythrough, plus
-an optional `ease` (0.02-0.6, default 0.18 when omitted) setting how much of
-the remaining distance the camera eases per frame for this one flythrough —
-vicebench's own global or per-scene setting, not something to tune here.
-`freecam_set` moves it — degrees for `pitch`/`yaw`, no roll (freecam never
-tilts the horizon), heading always taking the short way around the 0/360
-seam. Sent at any cadence; the plugin eases toward each new target every
-rendered frame on its own, so sparse setpoints (vicebench's command polling
-is ~4/second) still look smooth. None of this pauses the
-world — every other ped, vehicle, and the AI driving them keeps simulating
-exactly as in normal play; only the player's own ped is frozen, hidden, and
-made non-collidable for the duration. There's no native in this SDK to
-disable player input outright (confirmed against the pinned header), so
-input itself isn't blocked — a weapon-fire or action key bound to the ped
-could still fire while freecam is active, which is worth knowing before
-recording a flythrough near anything that reacts to being shot at.
-`freecam_stop` restores it and hands the camera back.
+`freecam_start` hands the picture to a scripted camera: from an explicit
+`x`/`y`/`z`/`pitch`/`yaw`, or from where the player is when there's none. The
+optional `ease` (0.02-0.6, default 0.18) is how closely the camera follows its
+path, and so how much it rounds off the corners between stops.
+`freecam_set` sends it on: `ms` is how long to take getting there, at an even
+speed, and `"cut": true` puts it there at once. Angles are degrees, there's no
+roll, and turning always goes the short way round. Movement goes by the clock,
+so a flight is the same at 30 fps as at 144. The world loads around the camera
+as it goes. Nothing is paused: every other ped, vehicle and driver carries on,
+and only the player's own ped is frozen, hidden and non-collidable. There's no
+native here to switch the player's input off, so a weapon or action key could
+still reach the ped. `freecam_stop` puts everything back, god mode included.
+The camera is in `freecam.h`; its type, units and world loading follow
+Kerosene's Detached Freecam (MIT), which was checked in game.
 Also recoverable in-game with **F10**, independent of vicebench's own
 process — the one safety net that still works if vicebench hangs or
 crashes mid-session, since everything else here depends on vicebench
@@ -100,10 +96,15 @@ the nearest road node anyway. `speed` is metres a second (default 15),
 lights) and `stop_range` how close counts as there (default 15 m). The
 driving itself is in `auto_drive.h`.
 
-Vehicle spawning isn't here — a bare ViceHook plugin has no way to turn
-a vehicle name (or an already-spawned vehicle's model) into a model key
-spawning needs. That lives in the separate `kerosene-addon/`, which can
-do it because it's built against Kerosene's own addon API instead.
+`seat_in_vehicle` puts the player at the wheel of a vehicle at an exact spot,
+which is where a recorded drive has to start: its keys mean nothing on foot.
+`model` is the vehicle's 64-bit key as a string, the one `get_position` answers
+as `vehicle` while the player is driving. If they're already driving that
+model it's used again, mended and stopped, so runs in a row start from the same
+car. Otherwise one is made there, and the last scene's is cleared away.
+
+Turning a vehicle's *name* into its key isn't here: the app's own catalog does
+that, or the separate `kerosene-addon/` reads it from Kerosene's spawner.
 
 ## The in-game menu
 
@@ -149,7 +150,7 @@ comment next to each call in `vice_bench_natives.cpp`):
 `GET_HASH_KEY`, `VI_RAISE_PLAYER_WANTED_LEVEL`, `GET_PLAYER_WANTED_LEVEL`
 are **inferred-medium**;
 `GET_ENTITY_HEADING`, `SET_ENTITY_CAN_BE_DAMAGED`, `GET_CURRENT_PED_WEAPON`,
-`SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA_WITH_PARAMS`,
+`SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA`,
 `IS_PED_IN_ANY_VEHICLE`, `GET_VEHICLE_PED_IS_USING`,
 `TASK_VEHICLE_DRIVE_TO_COORD`
 are **corroborated**; `_SET_ENTITY_COORDS_AND_HEADING` and

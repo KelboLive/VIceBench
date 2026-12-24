@@ -44,7 +44,7 @@ import { ScenesList, type ScenesListRow } from './scenes/scenes-list';
 import { CatalogPickerModal, type CatalogPickerItem } from './scenes/catalog-picker';
 import { LocationPickerModal } from './scenes/location-picker';
 
-export { densBars, vehicleKeyHex } from './scenes/helpers';
+export { vehicleKeyHex } from './scenes/helpers';
 
 /**
  * The install folder a layer's root slot points at (null when unset) —

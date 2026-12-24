@@ -300,9 +300,6 @@ export function GameSettings() {
     rows: visible.filter(row => groupOf(row) === def.id),
   }));
 
-  // Restart banner: visible "start" settings whose pending differs from file.
-  const restartDirty = visible.filter(row => row.when.kind === 'start' && isDirty(row.key)).length;
-
   // ── Raw ini preview: the pending map as raw tokens, never display-formatted ──
   const pendingMap: Array<[string, string]> = Object.entries(pending);
   const iniText =
@@ -374,14 +371,11 @@ export function GameSettings() {
         freshness={freshness}
       />
 
-      {/* ── Restart banner (typed editor only) ─────────────────────────── */}
-      {hasRegistry && restartDirty > 0 && (
+      {/* ── The game only reads the file when it starts ─────────────────── */}
+      {(dirty || rawDirty) && state.attached && (
         <WarnBanner>
-          <b>
-            {restartDirty} change{restartDirty === 1 ? '' : 's'} need{restartDirty === 1 ? 's' : ''}
-          </b>{' '}
-          a Runner restart — {restartDirty === 1 ? 'it' : 'they'} take{restartDirty === 1 ? 's' : ''}{' '}
-          effect on the next launch.
+          <b>The game is open.</b> It reads these settings when it starts, so restart it after saving
+          to use them.
         </WarnBanner>
       )}
 

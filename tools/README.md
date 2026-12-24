@@ -99,7 +99,7 @@ ref (via CLI flags or by editing the map) each time you check.
 ```powershell
 node tools/check-vendor-sync.mjs                       # all three, refs from the config map
 node tools/check-vendor-sync.mjs settings_registry     # one file
-node tools/check-vendor-sync.mjs --repo skuza/vodka --host git.vodka.build --path crates/larp-game/src/settings.rs --ref main --local src-tauri/src/vendor/settings_registry.rs   # ad-hoc target
+node tools/check-vendor-sync.mjs --repo skuza/vodka --host git.gtahub.st --path crates/larp-game/src/settings.rs --ref main --local src-tauri/src/vendor/settings_registry.rs   # ad-hoc target
 node tools/check-vendor-sync.mjs --url https://git.larpcity.xyz/larpcity/larp/raw/commit/<sha>/crates/larp-game/src/settings.rs --local src-tauri/src/vendor/larp_settings_registry.rs   # pin a commit on the Gitea mirror
 ```
 

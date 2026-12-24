@@ -92,6 +92,8 @@ pub struct ActiveRun {
     /// relaunched the layer itself, instead of running with the runner's own
     /// settings. Carried onto the [`RunRecord`] at stop.
     pub ran_with_creator_settings: bool,
+    /// The same picture as the editor has it: only what isn't at its default.
+    pub settings_snapshot: settings_ini::Values,
     /// The weather this run was taken under, when it's a pass of a run
     /// matrix or a weather × settings matrix — taken from
     /// [`App::pending_matrix_weather`] at start and carried onto the
@@ -109,11 +111,20 @@ pub struct ActiveRun {
     /// when the staging dir couldn't be created (the run proceeds without
     /// collector support). Merged into the run folder's `metrics/` at save.
     pub collector_staging: Option<PathBuf>,
+    /// When measuring starts: the end of the lead-in, so in the future at
+    /// first.
     pub started_at: Instant,
     pub target_duration: Duration,
     pub samples: Vec<Snapshot>,
     pub hitches: Vec<Hitch>,
     hitch_detector: metrics::HitchDetector,
+    /// End with the scene instead of waiting out the target duration: the
+    /// scene isn't repeated to fill it.
+    ends_with_scene: bool,
+    /// Whether the game has been seen running during this run, and since when
+    /// it's been gone.
+    seen_attached: bool,
+    gone_since: Option<Instant>,
     /// The live 1%/0.1% low FPS, recomputed every
     /// [`LOW_PCT_RECOMPUTE_EVERY`] samples rather than on every `ingest`
     /// call — at the pump's ~20 Hz sample rate a full re-sort every tick is
@@ -153,6 +164,7 @@ impl ActiveRun {
             runner: None,
             effective_settings: None,
             ran_with_creator_settings: false,
+            settings_snapshot: settings_ini::Values::new(),
             matrix_weather: None,
             background_stats: None,
             collector_staging: None,
@@ -163,6 +175,9 @@ impl ActiveRun {
             samples,
             hitches: Vec::new(),
             hitch_detector: metrics::HitchDetector::new(33.3, 2.0),
+            ends_with_scene: false,
+            seen_attached: false,
+            gone_since: None,
         }
     }
 
@@ -187,7 +202,24 @@ impl ActiveRun {
         self.elapsed() >= self.target_duration
     }
 
+    /// Whether the game has closed under the run. It takes a moment to be
+    /// sure: one missed look at the process list isn't an exit.
+    fn game_gone(&mut self, attached: bool) -> bool {
+        if attached {
+            self.seen_attached = true;
+            self.gone_since = None;
+            return false;
+        }
+        self.seen_attached
+            && self.gone_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(1)
+    }
+
+    /// Nothing counts before `started_at`: the lead-in is the player standing
+    /// still, which would flatter every scene.
     pub fn ingest(&mut self, rows: Vec<Snapshot>) {
+        if Instant::now() < self.started_at {
+            return;
+        }
         for row in rows {
             if let Some(hitch) = self.hitch_detector.observe(row.t_ms, row.frame_ms) {
                 self.hitches.push(hitch);
@@ -221,6 +253,9 @@ pub enum CreatorRunPhase {
     /// is just a slow (or failed) launch, never "the game exited" — restore
     /// only arms after the first attach.
     WaitAttach,
+    /// The game is up and the scene is being put in place: the "in position?"
+    /// gate is armed, and confirming it (by hand or by itself) starts the run.
+    SettingUp,
     /// The relaunched game is up and the run is active (or was stopped). The
     /// pending record now exists only so the runner's settings and the watcher
     /// can be restored the moment the game process exits.
@@ -280,6 +315,23 @@ pub struct PendingCreatorRun {
     /// the tick `WaitAttach` first sees the process attached, `None` before
     /// that (or whenever `cold_launch` is false: no settle applies).
     pub cold_launch_settle_until: Option<Instant>,
+    /// When the game was launched, so a launch that never comes up is given
+    /// up on. `None` until then.
+    pub launched_at: Option<Instant>,
+    /// The scene has been put in place since the game came up (or the game was
+    /// already right for it), so attaching is all that's left to wait for.
+    pub setup_done: bool,
+    /// A run has been measured in this session, or the reason there won't be
+    /// one has been told. Otherwise the game closing has to say so.
+    pub explained: bool,
+}
+
+impl PendingCreatorRun {
+    /// Whether something has to be put back once the game closes. When not,
+    /// the record is of no more use as soon as the game is up.
+    fn has_to_restore(&self) -> bool {
+        self.creator.is_some() || self.watcher_switched
+    }
 }
 
 /// The heavy, unlocked half of finishing a run: everything [`App::stop_benchmark`]
@@ -667,6 +719,25 @@ pub struct App {
     /// computation instead of the reference-suite line). Cleared when the
     /// suite ends or is cancelled.
     pub suite_kind: Option<SuiteKind>,
+    /// The settings of the sweep pass that's running or next, and only that
+    /// one value of them. The game is launched with it.
+    pub sweep_pass: Option<input_macro::CreatorSettings>,
+    /// By when the game should have closed for the next scene of a suite.
+    pub suite_close_by: Option<Instant>,
+    /// What the settings file looked like when it was last read, and when it
+    /// was last looked at. See [`App::follow_settings_file`].
+    pub settings_seen: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    pub settings_looked_at: Option<Instant>,
+    /// It has changed since the frontend was last told.
+    pub settings_changed: bool,
+    /// Settings were saved with the game open. It doesn't know them yet.
+    pub settings_saved_in_game: bool,
+    /// The suite is waiting for the game to close: the next scene can't run in
+    /// the session that's open.
+    pub suite_waiting: bool,
+    /// A scene ended while its replay was still winding down: advance as soon
+    /// as it has.
+    pub suite_advance_due: bool,
 
     /// The weather a matrix/weather-settings-matrix pass is about to apply
     /// (or just applied), staged by [`Self::advance_suite_if_active`] right
@@ -762,6 +833,16 @@ pub struct App {
 }
 
 impl App {
+    /// A relaunch on its way to a run, as opposed to one that only waits for
+    /// the game to close so it can put things back.
+    pub(crate) fn relaunching(&self) -> bool {
+        self.relaunch_transition_in_flight
+            || self
+                .pending_creator_run
+                .as_ref()
+                .is_some_and(|p| p.phase != CreatorRunPhase::Running)
+    }
+
     /// True when ANY run-affecting work is in flight: an active benchmark, a
     /// replay/recording, an active suite, a pending creator run, or a
     /// checkpoint apply. The auto-apply gate ([`crate::layer_freshness`]) uses
@@ -981,6 +1062,14 @@ impl App {
             suite_active: false,
             suite_total: 0,
             suite_kind: None,
+            sweep_pass: None,
+            suite_close_by: None,
+            settings_seen: None,
+            settings_looked_at: None,
+            settings_changed: false,
+            settings_saved_in_game: false,
+            suite_waiting: false,
+            suite_advance_due: false,
             pending_matrix_weather: None,
             hud_enabled: false,
             plugin_overlay_on: false,
@@ -1074,6 +1163,14 @@ pub(crate) fn epoch_app() -> App {
         suite_active: false,
         suite_total: 0,
         suite_kind: None,
+        sweep_pass: None,
+        suite_close_by: None,
+        settings_seen: None,
+        settings_looked_at: None,
+        settings_changed: false,
+        settings_saved_in_game: false,
+        suite_waiting: false,
+        suite_advance_due: false,
         pending_matrix_weather: None,
         hud_enabled: false,
         plugin_overlay_on: false,
@@ -1097,10 +1194,11 @@ pub(crate) fn epoch_app() -> App {
 
 /// `epoch_app` with a selected scene carrying a captured starting state
 /// and a plugin folder configured — the minimum for `checkpoint_prepare`
-/// to have something to attempt.
+/// to have something to attempt — with the game open.
 #[cfg(test)]
 pub(crate) fn checkpointed_epoch_app() -> App {
     let mut app = epoch_app();
+    app.monitor.set_attached_for_test(true);
     app.config.vicehook_plugin_dir = Some(std::path::PathBuf::from("vicehook"));
     let scene = crate::input_macro::Macro {
         scene_state: Some(crate::input_macro::SceneState::default()),

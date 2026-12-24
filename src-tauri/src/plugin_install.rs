@@ -47,20 +47,12 @@ const CONTROL_ASSET: &str = "ViceBenchControl.asi";
 ///
 /// Reproducibility: both plugins build with `/Brepro` (see each build.bat)
 /// against a pinned ViceHook SDK commit, so rebuilding the same sources yields
-/// identical bytes. build-plugins.yml verifies the built hashes against these
-/// pins on every release/dispatch run and fails loudly on a mismatch, so drift
-/// is caught at build time instead of at install time.
-///
-/// Convergence caveat: after a build-flag or toolchain change (e.g. the first
-/// `/Brepro` build), the new release's hashes differ from the pins below until
-/// they are updated to the hashes the failed run prints. Until then, installs
-/// from that release fail the checksum check — a safe failure, never wrong
-/// bytes. Update the pins, then re-run build-plugins.yml (workflow_dispatch
-/// with `release_tag` set) to re-attach the release assets.
+/// identical bytes. build-plugins.yml rewrites these pins on main when a
+/// plugin's bytes change, and a release fails when they don't match.
 const PINNED_SHA256: &[(&str, &str)] = &[
     (
         NATIVES_ASSET,
-        "027a626a4a27a1f3d28c20c459f70c5747292836fa66a5c32be31bd191b9fe10",
+        "aa66731b63c25dbf6d3b20e019cc737526d2cf2e05905486814e20298a81e20e",
     ),
     (
         CONTROL_ASSET,
@@ -407,6 +399,19 @@ pub fn verify_status(pending: PendingPluginStatus) -> CompanionPluginStatus {
     }
 }
 
+/// Says so once, at startup, when the plugin in the game's folder isn't the
+/// one this version was built with. Updating VIceBench doesn't touch the game,
+/// so without this the old one would stay and scenes would fail to set up.
+pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
+    let pending = status_paths(&crate::commands::lock_app(app));
+    if verify_status(pending).natives.verified == Some(false) {
+        crate::commands::lock_app(app).notify(
+            "The plugin in your game is from another version of VIceBench. Close the game and update it in App settings.",
+            crate::app::MessageKind::Warn,
+        );
+    }
+}
+
 /// Downloads + installs one plugin into the layer's native mods folder
 /// (resolved by [`native_mods_dir`] - beside the launcher's executable for a
 /// launcher-config layer, the game folder's `mods` otherwise).
@@ -452,7 +457,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
         Ok(None) | Err(_) => {
             let expected = pinned_sha256(asset).ok_or_else(|| {
                 format!(
-                    "{asset} carries no signature on this release and ViceBench has no pinned checksum for it — there is nothing to verify against, so nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases"
+                    "{asset} carries no signature on this release and VIceBench has no pinned checksum for it — there is nothing to verify against, so nothing was installed. Try again, or download it manually from https://github.com/{REPO}/releases"
                 )
             })?;
             let actual = sha256_hex(&bytes);
