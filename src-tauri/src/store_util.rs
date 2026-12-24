@@ -36,12 +36,12 @@ pub(crate) fn write_atomic_verified(
     bytes: &[u8],
     verify: impl FnOnce(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    // A name of its own: two saves of the same file at once would otherwise write
-    // into each other's.
-    static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let save = SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // One at a time: two saves of the same file would otherwise write into each
+    // other's temp file.
+    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(format!(".{}-{save}.tmp", std::process::id()));
+    tmp_os.push(".tmp");
     let tmp = PathBuf::from(tmp_os);
     let write = || {
         std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
