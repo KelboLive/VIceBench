@@ -79,7 +79,7 @@ GPU, driver, settings) varies.
   installing your first scene, and running your first benchmark — with an
   "N of M done" progress readout. Every step jumps straight to the exact card
   or row it needs, and the strip never blocks the app.
-- A **Contract check** (App settings → Contract check) — VIceBench checks your
+- A **Layer check** (App settings → Layer check) — VIceBench checks your
   install folder against what it expects for your layer (the folder marker, the
   launcher it would spawn, and where `settings.ini` resolves), so a layer that has
   changed shows up as visible warnings instead of silently misbehaving. The
@@ -235,7 +235,7 @@ GPU, driver, settings) varies.
   summary. It's only reliable when GPU usage is being reported (NVIDIA cards); on
   AMD/Intel, or if GPU readings drop out mid-run, it honestly says "Unknown" rather
   than guessing from CPU usage alone.
-- **Auto-confirm checkpoints** (App settings toggle) skips the manual "in position?"
+- **Start without asking “In position?”** (App settings toggle) skips the manual "in position?"
   step once a scene's starting state is captured, so a whole batch of scenes runs
   unattended.
 - Stutter ("hitch") detection is configurable — set a minimum length in milliseconds
@@ -331,7 +331,7 @@ GPU, driver, settings) varies.
   monospace box, saved back exactly as-is (formatting and line endings preserved).
   The upstream settings list stays available, so applying one switches the tab to the
   typed editor.
-- **Checking for settings updates** (Game settings → **Advanced — runtime registry**):
+- **Checking for settings updates** (Game settings → **New settings from the layer**):
   check the layer's upstream settings list, review the full diff (added/removed/changed
   settings, renamed keys, before/after descriptions), and Apply only what you reviewed —
   nothing fetched ever changes what the app writes without that explicit action. The

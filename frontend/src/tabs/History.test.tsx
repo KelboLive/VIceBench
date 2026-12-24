@@ -185,7 +185,8 @@ describe('History — regression watch', () => {
     apiMock.setBaseline.mockResolvedValue(makeAppState({ history: [runRecord()] }));
     await renderHistory({ history: [runRecord()] });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More for Downtown Cruise/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Watch for slowdowns from here' }));
     await flush();
 
     expect(apiMock.setBaseline).toHaveBeenCalledTimes(1);
@@ -201,7 +202,8 @@ describe('History — regression watch', () => {
     });
 
     // Declining the confirm dialog leaves the existing watch alone.
-    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More for Downtown Cruise/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Watch for slowdowns from here' }));
     await flush();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(apiMock.setBaseline).not.toHaveBeenCalled();
@@ -211,7 +213,8 @@ describe('History — regression watch', () => {
     expect(apiMock.setBaseline).not.toHaveBeenCalled();
 
     // Accepting replaces it.
-    fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More for Downtown Cruise/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Watch for slowdowns from here' }));
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Re-pin' }));
     await flush();
@@ -780,7 +783,8 @@ describe('History — detail panel raw-data export', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export this run' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'As a table (CSV)…' }));
     await flush();
 
     expect(apiMock.exportTextFileDialog).toHaveBeenCalledTimes(2);
@@ -811,7 +815,8 @@ describe('History — detail panel raw-data export', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export this run' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Everything (JSON)…' }));
     await flush();
 
     expect(apiMock.exportTextFileDialog).toHaveBeenCalledTimes(1);
@@ -836,7 +841,8 @@ describe('History — detail panel raw-data export', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export this run' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Everything (JSON)…' }));
     await flush();
 
     expect(screen.getByText('disk full')).toBeTruthy();
@@ -870,7 +876,7 @@ describe('History — per-scene compare shortcut', () => {
     // The Compare panel rendered with the newest run as baseline, and the
     // view anchored to it.
     expect(screen.getByText('Baseline')).toBeInTheDocument();
-    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(1));
     scrollSpy.mockRestore();
   });
 
@@ -902,13 +908,26 @@ describe('History — share comparison report', () => {
 
   it('has no "Share this comparison" button when fewer than two runs are checked', async () => {
     await renderHistory({ history: sceneRuns });
-    fireEvent.click(screen.getByRole('button', { name: 'Compare builds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     expect(screen.queryByRole('button', { name: 'Share this comparison' })).not.toBeInTheDocument();
+  });
+
+  it('offers to compare as soon as two are ticked, and shows it', async () => {
+    await renderHistory({ history: sceneRuns });
+    const boxes = screen.getAllByRole('checkbox', { name: 'Compare Downtown Cruise' });
+    fireEvent.click(boxes[0]);
+    expect(screen.getByText('Tick one more to compare')).toBeInTheDocument();
+    fireEvent.click(boxes[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Compare 2 runs' }));
+    expect(screen.getByText('Baseline')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(boxes[0]).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: /^Compare \d/ })).toBeNull();
   });
 
   it('opens a shareable report for 3 checked runs via the existing Compare checkboxes', async () => {
     await renderHistory({ history: sceneRuns });
-    fireEvent.click(screen.getByRole('button', { name: 'Compare builds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
 
     const boxes = screen.getAllByRole('checkbox', { name: 'Compare Downtown Cruise' });
     fireEvent.click(boxes[0]);

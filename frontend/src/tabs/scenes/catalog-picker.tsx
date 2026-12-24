@@ -24,6 +24,8 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { PluginLink } from '../../components/PluginLink';
+import type { PluginRow } from '../../lib/plugins';
 import { Modal } from '../../components/Modal';
 
 /** One row's data, normalized from either `VehicleCatalogEntry` or
@@ -64,7 +66,8 @@ export function CatalogPickerModal(props: {
   onGiveNow?: (name: string) => void;
   giveNowLabel?: string;
   giveNowDisabled?: boolean;
-  giveNowDisabledReason?: string | null;
+  /** The plugin that has to be installed for it. */
+  giveNowNeeds?: PluginRow | null;
 }): ReactElement {
   const { rows } = props;
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -162,6 +165,14 @@ export function CatalogPickerModal(props: {
           </span>
         </div>
 
+        {props.giveNowNeeds != null && (
+          <p className="meta-fine mt-8">
+            “{props.giveNowLabel}” needs{' '}
+            {props.giveNowNeeds === 'plugin-kerosene' ? 'Kerosene' : 'the VIceBench plugin'}.{' '}
+            <PluginLink plugin={props.giveNowNeeds}>Install it</PluginLink>
+          </p>
+        )}
+
         <input
           ref={searchRef}
           type="text"
@@ -254,7 +265,6 @@ export function CatalogPickerModal(props: {
                             type="button"
                             className="btn small ghost"
                             disabled={props.giveNowDisabled}
-                            title={props.giveNowDisabled ? (props.giveNowDisabledReason ?? undefined) : undefined}
                             onClick={() => props.onGiveNow?.(row.name)}
                           >
                             {props.giveNowLabel}

@@ -5,6 +5,22 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [Unreleased]
+
+### Changed
+
+- **A finished run says how it went**: "Downtown Drive: 95 fps. 4% faster than last time.", with
+  **See it** to open it. It used to say which folder it was saved to.
+- **Comparing runs is where you look for it.** Tick two or more in History and **Compare 2 runs**
+  appears; it used to be behind a tab further down.
+- **History shows twice as many runs.** Watching and deleting one moved behind "…".
+- **Plain names** for what used to be technical: Layer check, New settings from the layer, and every
+  timing setting. The top bar says whether the game is running.
+- **Recording a scene** is explained in three short steps, for the in-game menu.
+- **Game settings** says what each setting does in a few words that fit. The info button is only
+  there when there is more to read.
+- Every remaining mention of a missing plugin has a link that installs it.
+
 ## [0.17.0] - 2026-12-24
 
 The easier-to-use, self-updating release. VIceBench updates itself: the sidebar says when a new

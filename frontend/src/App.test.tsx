@@ -123,7 +123,7 @@ describe('App shell', () => {
     render(<App />);
     await flush();
     // The fixture is not attached to a window.
-    expect(screen.getByText('Window Not Found')).toBeInTheDocument();
+    expect(screen.getByText('Game not running')).toBeInTheDocument();
   });
 
   it('switches tabs and swaps the panel', async () => {

@@ -85,8 +85,8 @@ The integration test constructs `App` directly; this script proves the
 a rehearsal `vicebench-config.json` beside it (the build dir is never touched,
 so no stale config can leak into a later run), stands up the same fake world,
 launches the stub under the target name, then launches the app and checks —
-via Windows UI Automation — that the tree contains **"Monitor Attached —
-Window Found"**. That text only renders once the bootstrap IPC round-trip
+via Windows UI Automation — that the tree contains **"Game
+running"**. That text only renders once the bootstrap IPC round-trip
 succeeded *and* the telemetry thread attached to the stub process, so finding
 it proves the whole chain: config load → process watch → window-caption
 source → frontend. Like `smoke-app.mjs`, it uses only Node plus PowerShell

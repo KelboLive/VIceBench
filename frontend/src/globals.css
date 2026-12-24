@@ -1568,11 +1568,8 @@ td.num { color: #fff; font-weight: 600; }
 .words.bad { color: var(--bad); font-weight: 600; }
 .words.same { color: var(--text); font-weight: 600; }
 .hr-row-actions { display: flex; gap: 4px; flex: none; }
-/* Narrow: what you can do goes under the run instead of squeezing it. */
-@media (max-width: 1180px) {
-  .hr-row { flex-wrap: wrap; }
-  .hr-row-scene { flex: 1 1 260px; }
-  .hr-row-actions { flex: 1 0 100%; justify-content: flex-end; }
+@media (max-width: 1280px) {
+  .hr-row { gap: 14px; padding: 11px 16px; }
   .hr-row-spark { display: none; }
 }
 
@@ -2518,10 +2515,8 @@ input[type="number"] {
   .kv { grid-template-columns: 1fr; gap: 8px; align-items: start; padding: 12px 13px; }
   .search-wrap input { min-width: 0; width: 100%; }
   /* topbar wraps: status drops to its own line, tabs scroll instead of overflowing */
-  .topbar { flex-wrap: wrap; row-gap: 8px; }
   .tabs { overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .status { margin-left: 0; width: 100%; }
   /* scene rows wrap: name gets its own line, actions flow below instead of clipping */
   .scene-item { flex-wrap: wrap; row-gap: 9px; }
   .scene-item .spacer { display: none; }
@@ -3129,4 +3124,20 @@ input[type="number"] {
 @media (max-width: 980px) {
   .rp { grid-template-columns: 1fr; height: auto; }
   .rp-map { height: 70vh; order: -1; }
+}
+
+
+/* ---------- numbered steps ---------- */
+ol.steps { list-style: decimal; }
+.steps b, .steps kbd { white-space: nowrap; }
+
+.hr-icons { display: inline-flex; gap: 2px; flex: none; }
+/* Small window: what a setting does goes under its name. */
+@media (max-width: 1080px) {
+  .gs-row-top { display: grid; grid-template-columns: 1fr auto auto 190px; }
+  .gs-row-top .key { grid-column: 1; }
+  .gs-row-top .gs-short { grid-column: 1; grid-row: 2; }
+  .gs-row-top .pill { grid-column: 2; grid-row: 1 / 3; }
+  .gs-row-top .gs-info { grid-column: 3; grid-row: 1 / 3; }
+  .gs-row-top .val { grid-column: 4; grid-row: 1 / 3; }
 }

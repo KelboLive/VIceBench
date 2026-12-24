@@ -307,7 +307,7 @@ describe('AppSettings daily/advanced split', () => {
     // Duration, looping, the checkpoint gate and the hotkey live in the daily card.
     expect(kvRow('Benchmark duration')).not.toBeNull();
     expect(kvRow('Loop the scene to fill the duration')).not.toBeNull();
-    expect(kvRow('Auto-confirm checkpoint')).not.toBeNull();
+    expect(kvRow('Start without asking “In position?”')).not.toBeNull();
     expect(kvRow('Record a scene')).not.toBeNull();
   });
 
@@ -351,7 +351,7 @@ describe('AppSettings tier grouping', () => {
     const tier = tierHead('Advanced').closest('.as-tier');
     if (!tier) throw new Error('no "Advanced" tier');
     expect(within(tier as HTMLElement).getByText('Frame timing and stutters')).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('Contract check')).toBeInTheDocument();
+    expect(within(tier as HTMLElement).getByText('Layer check')).toBeInTheDocument();
     expect(within(tier as HTMLElement).getByText('Error log')).toBeInTheDocument();
   });
 
@@ -376,7 +376,7 @@ describe('AppSettings frame source', () => {
     await renderAppSettings({
       config: { ...makeAppState().config, presentmon_exe: 'C:/PresentMon.exe' },
     });
-    const trigger = screen.getByRole('button', { name: 'Frame source' });
+    const trigger = screen.getByRole('button', { name: 'Frame times from' });
     expect(trigger.textContent).toContain('PresentMon (every frame)');
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('option', { name: 'Window title (coarse)' }));
@@ -394,8 +394,8 @@ describe('AppSettings frame source', () => {
 describe('AppSettings numeric fields', () => {
   it('clamps on commit and reverts empty or invalid drafts', async () => {
     await renderAppSettings();
-    const multInput = kvRow('Stutter multiplier').querySelector('input');
-    if (!multInput) throw new Error('no input in the Stutter multiplier row');
+    const multInput = kvRow('A stutter is').querySelector('input');
+    if (!multInput) throw new Error('no input in the stutter row');
     expect(multInput).toHaveValue(2);
     // Below the minimum clamps up on commit.
     fireEvent.change(multInput, { target: { value: '0.5' } });
@@ -438,7 +438,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
     expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
       'Auto-detect',
     );
-    expect(screen.getByText(/Auto-picks the adapter with the most VRAM/)).toBeInTheDocument();
+    expect(screen.getByText(/takes the one with the most/)).toBeInTheDocument();
   });
 
   it('picking an adapter turns auto-detect off and pins the index', async () => {
@@ -451,7 +451,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
     expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
       'Intel UHD Graphics',
     );
-    expect(screen.getByText(/Auto-pick is off/)).toBeInTheDocument();
+    expect(screen.queryByText(/takes the one with the most/)).toBeNull();
     await saved();
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
       expect.objectContaining({ vram_adapter_index: 1, auto_detect_vram_adapter: false }),
@@ -468,7 +468,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'GPU for VRAM readings' }));
     fireEvent.click(within(kvRow('GPU for VRAM readings')).getByRole('option', { name: 'Auto-detect' }));
-    expect(screen.getByText(/Auto-picks the adapter with the most VRAM/)).toBeInTheDocument();
+    expect(screen.getByText(/takes the one with the most/)).toBeInTheDocument();
     await saved();
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
       expect.objectContaining({ vram_adapter_index: 0, auto_detect_vram_adapter: true }),
@@ -586,8 +586,8 @@ describe('AppSettings companion plugins', () => {
 describe('AppSettings contract check', () => {
   it('renders one row per probe with the headline pill', async () => {
     await renderAppSettings();
-    expect(screen.getByText('Contract check')).toBeInTheDocument();
-    expect(screen.getByText('All Checks Passed')).toBeInTheDocument();
+    expect(screen.getByText('Layer check')).toBeInTheDocument();
+    expect(screen.getByText("Everything's in place")).toBeInTheDocument();
     expect(screen.getByText('Install folder marker')).toBeInTheDocument();
     expect(screen.getByText(/Layer in effect: VODKA — C:\/games\/VODKA/)).toBeInTheDocument();
   });
@@ -607,7 +607,7 @@ describe('AppSettings contract check', () => {
       }),
     );
     await renderAppSettings();
-    expect(screen.getByText('Drift Or Missing Files')).toBeInTheDocument();
+    expect(screen.getByText("Something's missing")).toBeInTheDocument();
     const row = kvRow('Launcher executable');
     expect(within(row).getByText('Failed')).toBeInTheDocument();
     expect(within(row).getByText('Expects: larp-launcher.exe')).toBeInTheDocument();
@@ -616,7 +616,7 @@ describe('AppSettings contract check', () => {
 
   it('re-checks on demand', async () => {
     await renderAppSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Re-check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await flush();
     expect(apiMock.checkContracts).toHaveBeenCalledTimes(2);
   });

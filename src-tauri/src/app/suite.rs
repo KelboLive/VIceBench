@@ -448,18 +448,24 @@ impl App {
             // `ab_test_id`/`arm_id`, just staged here since the checkpoint
             // apply/teleport below happens before Start is called.
             self.pending_matrix_weather = Some(weather.to_string());
-            let can_apply = self.config.vicehook_plugin_dir.is_some()
-                && self
-                    .scenes
-                    .get(i)
-                    .is_some_and(|(_, m)| m.scene_state.is_some());
-            if !can_apply {
-                self.notify(
-                    format!(
-                        "Matrix pass for \"{name}\" skipped — needs the companion plugin and a captured scene state to apply \"{weather}\"."
-                    ),
-                    MessageKind::Warn,
-                );
+            let has_state = self
+                .scenes
+                .get(i)
+                .is_some_and(|(_, m)| m.scene_state.is_some());
+            let missing = if self.config.vicehook_plugin_dir.is_none() {
+                Some(crate::plugin_install::needs_plugin(
+                    &format!("Skipped \"{name}\" in {weather}: changing the weather"),
+                    crate::plugin_install::VICEBENCH_PLUGIN,
+                ))
+            } else if !has_state {
+                Some(format!(
+                    "Skipped \"{name}\" in {weather}: the scene was saved without where it starts."
+                ))
+            } else {
+                None
+            };
+            if let Some(why) = missing {
+                self.notify(why, MessageKind::Warn);
                 self.advance_suite_if_active(); // recurse to try the next pass
                 return;
             }

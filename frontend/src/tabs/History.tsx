@@ -60,7 +60,7 @@ import { EyeIcon, FilmIcon, ListCheckIcon, RepeatIcon } from './history/icons';
 export { buildLabel, driftCallLabel, driftCallTone, settingsDiffer } from './history/helpers';
 
 export function History(): ReactElement | null {
-  const { state, sparkMode, refresh, pushToast } = useStore();
+  const { state, sparkMode, refresh, pushToast, runToShow, showRun } = useStore();
 
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   const { busy, run } = useCommandRunner('History command');
@@ -111,6 +111,17 @@ export function History(): ReactElement | null {
       cancelled = true;
     };
   }, [detailId, pushToast]);
+
+  // "See it" on a run that just finished: open it, and go to it.
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!runToShow) return;
+    setDetailId(runToShow);
+    showRun(null);
+  }, [runToShow, showRun]);
+  useEffect(() => {
+    if (detail !== null) detailRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [detail]);
 
   // If the open run vanished from history (deleted elsewhere), close the panel
   // and drop its compare selection — ids that no longer exist in the loaded
@@ -255,6 +266,12 @@ export function History(): ReactElement | null {
   // Oldest first: the earlier run is what a later one is measured against.
   const checked = history.filter(r => selected.has(r.id)).reverse();
 
+  const showComparison = () => {
+    setAnalysisMode('compare');
+    // Once it's drawn: what's above it can still change height.
+    setTimeout(() => compareRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+  };
+
   /** Per-scene compare shortcut: check the scene's last two runs (history is
    *  newest-first, so the group arrives newest-first too) and anchor to the
    *  Compare panel, so the comparison is visible without hunting for
@@ -262,8 +279,7 @@ export function History(): ReactElement | null {
    *  selection — it's a quick action with a defined outcome. */
   const compareScene = (group: RunRecord[]) => {
     setSelected(new Set(group.slice(0, 2).map(r => r.id)));
-    setAnalysisMode('compare');
-    compareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showComparison();
   };
 
   const detailRecord = detail?.record ?? null;
@@ -329,7 +345,7 @@ export function History(): ReactElement | null {
         </div>
       </div>
 
-      <p className="desc mb-12">Check two or more runs to compare them side by side.</p>
+      <p className="desc mb-12">Tick two or more runs to compare them.</p>
 
       {/* ── Filter bar: search / scene / date-range, client-side over
             state.history ─────────────────────────────────────────────── */}
@@ -357,6 +373,7 @@ export function History(): ReactElement | null {
             the table rather than folded into the analysis switcher below,
             since it's tied to whichever run row opened it, not a standing
             analysis view ──────────────────────────────────────────────── */}
+      <div ref={detailRef}>
       {detailId !== null && (
         <DetailPanel
           detail={detail}
@@ -373,6 +390,7 @@ export function History(): ReactElement | null {
           sparkMode={sparkMode}
         />
       )}
+      </div>
 
       {sharing && detail !== null && (
         <ReportModal
@@ -410,6 +428,23 @@ export function History(): ReactElement | null {
         onModeChange={setAnalysisMode}
         compareAnchorRef={compareRef}
       />
+
+      {/* What to do with the ticked runs, in reach wherever the list is. */}
+      {checked.length > 0 && (
+        <div className="save-pill sticky" role="status">
+          <span className="change-count">
+            {checked.length === 1 ? 'Tick one more to compare' : `${checked.length} runs ticked`}
+          </span>
+          <button type="button" className="btn ghost" onClick={() => setSelected(new Set())}>
+            Clear
+          </button>
+          {checked.length > 1 && (
+            <button type="button" className="btn primary" onClick={showComparison}>
+              Compare {checked.length} runs
+            </button>
+          )}
+        </div>
+      )}
 
       {confirmDialog}
     </>

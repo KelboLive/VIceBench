@@ -383,24 +383,32 @@ describe('StoreProvider proactive Watch drift toast', () => {
     return makeAppState({ history: [run], watches, drift });
   }
 
-  it('an unwatched run produces no toast', async () => {
+  it('an unwatched run just says how it went', async () => {
     renderProvider();
     await flushBootstrap();
     apiMock.getState.mockResolvedValue(stateFor('LikelyReal', { watched: false }));
     await act(async () => {
       listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-2' }) });
     });
-    expect(screen.queryAllByTestId('toast')).toHaveLength(0);
+    const toasts = screen.getAllByTestId('toast');
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toHaveTextContent(/^Downtown Drive: \d+ fps\./);
+    fireEvent.click(screen.getByText('See it'));
+    expect(screen.getByTestId('tab')).toHaveTextContent('history');
   });
 
-  it('a watched run within the noise band produces no toast', async () => {
+  it('a watched run within the noise band just says how it went', async () => {
     renderProvider();
     await flushBootstrap();
     apiMock.getState.mockResolvedValue(stateFor('WithinNoise'));
     await act(async () => {
       listenerFor('telemetry')({ payload: makeTelemetry({ finished_run_id: 'run-2' }) });
     });
-    expect(screen.queryAllByTestId('toast')).toHaveLength(0);
+    const toasts = screen.getAllByTestId('toast');
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toHaveTextContent(/^Downtown Drive: \d+ fps\./);
+    fireEvent.click(screen.getByText('See it'));
+    expect(screen.getByTestId('tab')).toHaveTextContent('history');
   });
 
   it('a watched run outside the noise band produces exactly one toast naming the scene and direction', async () => {

@@ -78,7 +78,7 @@ and the HUD's Gpu tile show the live values, and the fields ride through
 every CSV/JSON export. AMD and Intel cards don't have a telemetry source yet
 — the format is generic, so one can be added later without a format change.
 
-The **Contract check** card checks the install folder against what VIceBench
+The **Layer check** card checks the install folder against what VIceBench
 expects for your layer (the process name, the on-screen stats marker, and
 where `settings.ini` lives), so a layer that has changed shows up as visible
 warnings instead of silently misbehaving. Everything else on that tab has its
@@ -274,8 +274,8 @@ A cold boot gets a longer settle window than a checkpoint teleport does
 before the measured run actually starts, once the game is detected: a fresh
 engine still has shader/asset/engine init to finish that a checkpoint apply
 (already inside a warm, running game) doesn't need to wait out. This is
-**Cold-launch settle** (App settings → Frame timing & hitches,
-`cold_launch_settle_s`, default **20 s** — compare **Checkpoint settle**'s
+**Wait after launching the game** (App settings → Frame timing & hitches,
+`cold_launch_settle_s`, default **20 s** — compare **Wait at the starting spot**'s
 default of 5 s), and it's measured from the moment the launched game is
 first detected, not from when you clicked Start. `0` skips the wait and
 starts right away.
@@ -828,7 +828,7 @@ reproduce the creator's run 1:1 instead of approximating it.
 ## Keeping the settings registry current
 
 The settings lists ship built in (see [Vendored code](../README.md#vendored-code)),
-but they can also update in-app — **Game settings → Advanced — runtime registry**:
+but they can also update in-app — **Game settings → New settings from the layer**:
 
 1. **Check** fetches the active runner's upstream `crates/larp-game/src/settings.rs`,
    parses it strictly (unexpected input is rejected safely, falling back to the
@@ -868,7 +868,7 @@ no built-in copy and has no applied override — has no typed options to render.
 a monospace box, with the same path shown above it, saved back exactly as-is
 (formatting and line endings preserved, no key validation). The search box,
 restart banner, and typed save/reset controls are hidden in that mode;
-**Advanced — runtime registry** stays available, so applying an upstream
+**New settings from the layer** stays available, so applying an upstream
 settings list switches the tab to the typed editor on the next refresh.
 
 ## Getting the reference scenes without recording them yourself

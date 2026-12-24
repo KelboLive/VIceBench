@@ -75,7 +75,6 @@ export function finishRun(s: Sim, save: boolean): void {
     }
     history.unshift({ record, samples: s.samples, hitches: s.hitches });
     if (history.length > 8) history.pop();
-    notify(`Run saved to ${CONFIG.output_dir}\\${record.id}`, 'Info');
     pendingFinishedRunId = record.id;
   } else {
     // The backend's `stop_benchmark(false)` path (suite cancel) — the run

@@ -10,7 +10,7 @@ import type { SettingRow } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Pill } from '../../components/Pill';
 import { dispVal } from '../../lib/format';
-import { inShort } from './meta';
+import { inShort, saysMore } from './meta';
 
 export function SettingRowCard(props: {
   row: SettingRow;
@@ -35,7 +35,7 @@ export function SettingRowCard(props: {
         <span className="key">{row.label}</span>
         <span className="gs-short">{inShort(row)}</span>
         {props.value !== '' && <Pill tone="accent">Changed</Pill>}
-        <button
+        {saysMore(row) && <button
           type="button"
           className="gs-info"
           aria-label={`More about ${row.label}`}
@@ -47,7 +47,7 @@ export function SettingRowCard(props: {
             <circle cx="10" cy="10" r="8" />
             <path d="M10 9v5M10 6v.1" />
           </svg>
-        </button>
+        </button>}
         <span className="val">
           <Dropdown
             value={props.value}
@@ -63,7 +63,7 @@ export function SettingRowCard(props: {
           {row.about}
           {row.env !== null && (
             <span className="env-line">
-              Overridable via <span className="env-name">{row.env}</span>
+              Its environment variable is <span className="env-name">{row.env}</span>
             </span>
           )}
         </span>

@@ -418,7 +418,7 @@ pub fn spawn(app: Arc<Mutex<App>>) {
                             let mut guard = app.lock().unwrap_or_else(|e| e.into_inner());
                             guard.notify(
                                 format!(
-                                    "{}'s upstream registry has updates — review them under Game settings → Advanced — runtime registry.",
+                                    "{} has new settings. Look them over under Game settings, New settings from the layer.",
                                     runner.display_name()
                                 ),
                                 MessageKind::Info,

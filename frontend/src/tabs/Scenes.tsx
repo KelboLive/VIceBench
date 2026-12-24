@@ -40,6 +40,7 @@ import { Disclosure } from '../components/Disclosure';
 import { EmptyNote } from '../components/EmptyNote';
 import { Menu } from '../components/Menu';
 import { FOCUS_CARDS, layerRow } from '../lib/focus';
+import { keyCap } from '../lib/keys';
 import { PendingCard } from './scenes/pending-card';
 import { CreatePicker } from './scenes/create-picker';
 import { ScenesList, type ScenesListRow } from './scenes/scenes-list';
@@ -285,7 +286,8 @@ export function Scenes() {
   ];
   const templateValue = state.selected_template === null ? '' : String(state.selected_template);
 
-  const hotkeys = state.hotkey_label === null ? [] : state.hotkey_label.split(' + ');
+  const hotkeys = state.hotkey_label === null ? [] : state.hotkey_label.split(' + ').map(keyCap);
+  const menuKey = state.config.game_menu_hotkey;
   const camWaypointHotkeys =
     state.cam_waypoint_hotkey_label === null ? [] : state.cam_waypoint_hotkey_label.split(' + ');
   const undoCamWaypointHotkeys =
@@ -541,6 +543,7 @@ export function Scenes() {
           onSelectTemplate={index => void run(() => api.selectTemplate(index))}
           tpl={showTemplatePicker ? tpl : null}
           hotkeys={hotkeys}
+          menuKey={menuKey === null ? null : keyCap(menuKey)}
           camWaypointHotkeys={camWaypointHotkeys}
           undoCamWaypointHotkeys={undoCamWaypointHotkeys}
           busy={busy}
@@ -674,9 +677,9 @@ export function Scenes() {
           onGiveNow={name => void run(() => api.spawnVehicleByName(name))}
           giveNowLabel="Spawn now"
           giveNowDisabled={!hasVicehook || !hasKerosene}
-          giveNowDisabledReason={
+          giveNowNeeds={
             !hasVicehook || !hasKerosene
-              ? 'Needs both the ViceBenchNatives plugin dir (to find the player) and the Kerosene addon dir (to spawn) — set them in App settings.'
+              ? hasVicehook ? 'plugin-kerosene' : 'plugin-natives'
               : null
           }
         />
@@ -692,8 +695,8 @@ export function Scenes() {
           onGiveNow={name => void run(() => api.giveWeaponByName(name))}
           giveNowLabel="Give now"
           giveNowDisabled={!hasVicehook}
-          giveNowDisabledReason={
-            !hasVicehook ? 'Needs the ViceBenchNatives plugin dir — set it in App settings.' : null
+          giveNowNeeds={
+            !hasVicehook ? 'plugin-natives' : null
           }
         />
       )}

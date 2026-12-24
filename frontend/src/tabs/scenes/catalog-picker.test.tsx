@@ -17,6 +17,9 @@ const ROWS: CatalogPickerItem[] = [
   { key: '2:emerus', name: 'emerus', label: 'Emerus', category: 'Super', meta: null, resolvable: false },
 ];
 
+const focusAppSettings = vi.hoisted(() => vi.fn());
+vi.mock('../../state', () => ({ useStore: () => ({ focusAppSettings }) }));
+
 function renderPicker(overrides?: Partial<Parameters<typeof CatalogPickerModal>[0]>) {
   const onClose = vi.fn();
   const onUseForScene = vi.fn();
@@ -31,7 +34,7 @@ function renderPicker(overrides?: Partial<Parameters<typeof CatalogPickerModal>[
       onGiveNow={onGiveNow}
       giveNowLabel="Spawn now"
       giveNowDisabled={false}
-      giveNowDisabledReason={null}
+      giveNowNeeds={null}
       {...overrides}
     />,
   );
@@ -114,12 +117,13 @@ describe('CatalogPickerModal', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('disables "Spawn now" with a reason when a precondition is unmet', () => {
-    renderPicker({ giveNowDisabled: true, giveNowDisabledReason: 'Needs the Kerosene addon dir.' });
+  it('disables "Spawn now" without its plugin, one click from installing it', () => {
+    renderPicker({ giveNowDisabled: true, giveNowNeeds: 'plugin-kerosene' });
     const tempestaRow = screen.getByText('Tempesta').closest('[role="option"]') as HTMLElement;
     const button = within(tempestaRow).getByText('Spawn now');
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', 'Needs the Kerosene addon dir.');
+    fireEvent.click(screen.getByRole('button', { name: 'Install it' }));
+    expect(focusAppSettings).toHaveBeenCalledWith('plugins', 'plugin-kerosene');
   });
 
   it('ArrowDown then Enter selects the next row and uses it for the scene', () => {
