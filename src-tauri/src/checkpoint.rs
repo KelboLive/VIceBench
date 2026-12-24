@@ -172,6 +172,26 @@ pub struct CheckpointApply {
     /// The game was only just launched: it may still be loading, with nobody
     /// in it to put in place (see [`wait_for_game`]).
     pub wait_for_game: bool,
+    /// A flight planned on the map that still needs its heights: the scene's
+    /// name and its stops.
+    pub survey: Option<(String, Vec<crate::input_macro::CamWaypoint>)>,
+}
+
+/// Everything a start does in the game before the measuring begins, off the
+/// lock. A flight's heights come first: measuring them moves the player.
+pub fn set_up(
+    app: &std::sync::Mutex<crate::app::App>,
+    apply: &CheckpointApply,
+) -> Result<(), String> {
+    let lock = || app.lock().unwrap_or_else(|e| e.into_inner());
+    let wanted = || lock().checkpoint_gen == apply.epoch;
+    wait_for_game(apply, wanted)?;
+    if let (Some((name, stops)), Some(dir)) = (&apply.survey, &apply.vicehook_dir) {
+        let found = crate::ground_survey::survey(dir, stops, wanted)
+            .map_err(|e| format!("couldn't measure the ground for this flight: {e:#}"))?;
+        lock().keep_heights(name, &found);
+    }
+    apply_checkpoint(apply)
 }
 
 /// How long a game that's up gets to have a player in it.
@@ -275,6 +295,8 @@ pub fn apply_checkpoint(apply: &CheckpointApply) -> Result<(), String> {
 /// exactly at the captured spot; 2.0 units of slack absorbs f32 round-trip
 /// noise and a nudge from the game's own physics on the first frame.
 const POSITION_TOLERANCE: f32 = 2.0;
+/// The plugin looks for a road up to 120 m away.
+const ROAD_TOLERANCE: f32 = 125.0;
 /// Heading slack in radians (~8.6°): the game's heading can drift slightly
 /// between the teleport and the read-back, and a capture a hair off still reads
 /// as "facing the right way".
@@ -313,9 +335,15 @@ fn verify_scene_landed(dir: &Path, scene: &crate::input_macro::SceneState) -> Re
     let expected = (scene.x, scene.y, scene.z, scene.heading);
     match crate::vicehook_plugin::get_position(dir) {
         Ok(actual) => {
-            // A map position has no height, and lands on whatever is there.
+            // A map position has no height, and lands on whatever is there. A
+            // drive planned on the map starts on the nearest road.
             let landed = if scene.height_unknown() {
-                (expected.0 - actual.0).hypot(expected.1 - actual.1) <= POSITION_TOLERANCE
+                let slack = if scene.seated {
+                    ROAD_TOLERANCE
+                } else {
+                    POSITION_TOLERANCE
+                };
+                (expected.0 - actual.0).hypot(expected.1 - actual.1) <= slack
             } else {
                 position_landed(&expected, &actual)
             };

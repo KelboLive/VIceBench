@@ -22,6 +22,9 @@ export interface SceneState {
    * Cleared whenever the position is re-captured by hand.
    */
   location_catalog_id: string | null;
+  /** x and y were clicked on the map: there's no height, and the game finds
+   * the road or the ground there. */
+  from_map?: boolean;
   /** A weather type id from the game's own weather list; empty leaves it alone. */
   weather: string;
   weather_frozen: boolean;

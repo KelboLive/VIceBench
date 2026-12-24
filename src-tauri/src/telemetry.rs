@@ -31,7 +31,6 @@ use tauri::{AppHandle, Emitter};
 use crate::{
     app::{App, CreatorRunPhase, MessageKind, OnboardingStep, relaunch},
     background_load::BackgroundWatch,
-    checkpoint::apply_checkpoint,
     metrics::{Hitch, Snapshot},
 };
 
@@ -462,9 +461,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 let epoch = apply.epoch;
                 let carry_out = move || {
                     let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
-                    let result =
-                        crate::checkpoint::wait_for_game(&apply, || lock().checkpoint_gen == epoch)
-                            .and_then(|()| apply_checkpoint(&apply));
+                    let result = crate::checkpoint::set_up(&shared, &apply);
                     // Dropped there when it was called off in the meantime.
                     lock().checkpoint_finish(epoch, result);
                 };

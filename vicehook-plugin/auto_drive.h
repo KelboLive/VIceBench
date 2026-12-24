@@ -14,6 +14,7 @@
 // Everything here runs on the drawing fiber, once a frame, and never waits.
 #pragma once
 
+#include "landing.h"
 #include "main.h"
 #include "natives.h"
 
@@ -79,29 +80,36 @@ inline bool isRoadVehicle(const Entity& v) {
     return !boat && !train;
 }
 
-// The road node nearest the target. Tried at the target's height and at the
-// car's, because map positions often have no height.
-inline Vector3 roadNear(const Vector3& to, float carZ) {
-    if (!nativeExists(0x34DBCCABDC3002B3ull)) return to;
-    Vector3 best = to;
+// The road node nearest `to`, and which way the road runs there (radians).
+// Tried at the target's height and at the car's, because map positions often
+// have no height. False when there's none close enough.
+inline bool nodeNear(const Vector3& to, float carZ, Vector3* node, float* heading) {
+    if (!nativeExists(0x34DBCCABDC3002B3ull)) return false;
     float bestDistance = kSnapMax;
     for (const float z : {to.z, carZ}) {
         alignas(16) float pos[8] = {};
-        alignas(16) float heading[4] = {};
+        alignas(16) float way[4] = {};
         const Vector3 probe{to.x, to.y, z};
-        if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(probe, reinterpret_cast<Any>(pos), reinterpret_cast<Any>(heading),
+        if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(probe, reinterpret_cast<Any>(pos), reinterpret_cast<Any>(way),
                                                              1, 3.0f, FALSE)) {
             continue;
         }
         if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2])) continue;
-        const Vector3 node{pos[0], pos[1], pos[2]};
-        const float d = flat(node, to);
-        if (d < bestDistance) {
-            bestDistance = d;
-            best = node;
-        }
+        const Vector3 found{pos[0], pos[1], pos[2]};
+        const float d = flat(found, to);
+        if (d >= bestDistance) continue;
+        bestDistance = d;
+        *node = found;
+        *heading = !std::isfinite(way[0]) ? 0.0f : std::fabs(way[0]) > 6.3f ? way[0] * 0.0174533f : way[0];
     }
-    return best;
+    return bestDistance < kSnapMax;
+}
+
+inline Vector3 roadNear(const Vector3& to, float carZ) {
+    Vector3 node = to;
+    float ignored = 0.0f;
+    nodeNear(to, carZ, &node, &ignored);
+    return node;
 }
 
 inline float cruise() { return g.slow ? std::min(g.speed, kSlowSpeed) : g.speed; }
@@ -227,6 +235,34 @@ inline void tick(bool inputOurs = false) {
     if (++g.retries > kMaxRetries) return end("the car isn't moving (no road route?)");
     g.stillSince = now;
     giveTask(player);
+}
+
+// Where a drive planned on a map starts: `x`, `y` on a road, with no height.
+// Takes the player there so the roads load, then gives the spot on the road
+// and the way along it nearest to `heading`. Waits, so only on the command
+// fiber.
+inline bool roadStart(const Entity& mover, float x, float y, float heading, Vector3* at, float* way, std::string& why) {
+    const landing::Result there = landing::land(mover, Vector3{x, y, 0.0f}, true, &heading, false);
+    if (!there.ok) {
+        why = there.message;
+        return false;
+    }
+    Vector3 node{};
+    float runs = 0.0f;
+    for (int waited = 0; !nodeNear(Vector3{x, y, there.at.z}, there.at.z, &node, &runs); waited += 100) {
+        if (waited >= 3000) {
+            why = "there's no road near the start";
+            return false;
+        }
+        WAIT(100);
+    }
+    constexpr float kPi = 3.14159265f;
+    if (std::fabs(std::remainder(runs - heading, 2 * kPi)) > kPi / 2) runs = std::remainder(runs + kPi, 2 * kPi);
+    float ground = 0.0f;  // the highest surface: a bridge over the road isn't the road
+    const bool level = landing::groundAt(node.x, node.y, &ground) && std::fabs(ground - node.z) < 2.0f;
+    *at = Vector3{node.x, node.y, (level ? ground : node.z) + 1.0f};
+    *way = runs;
+    return true;
 }
 
 }  // namespace autodrive

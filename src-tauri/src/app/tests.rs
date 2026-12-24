@@ -2244,6 +2244,7 @@ fn wire_hitch(t_ms: u64) -> crate::metrics::Hitch {
 
 fn wire_scene_state() -> crate::input_macro::SceneState {
     crate::input_macro::SceneState {
+        from_map: false,
         x: 123.5,
         y: -240.25,
         z: 15.75,
@@ -2286,6 +2287,8 @@ fn wire_creator_settings() -> crate::input_macro::CreatorSettings {
 
 fn wire_scene_row() -> crate::commands::SceneRow {
     crate::commands::SceneRow {
+        on_foot: false,
+        needs_heights: false,
         name: "Mayhem".to_string(),
         category: "Mayhem (CPU-heavy, riot+explosives)".to_string(),
         requires_mods: Vec::new(),

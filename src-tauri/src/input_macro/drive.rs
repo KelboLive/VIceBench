@@ -1,6 +1,7 @@
 //! Drives a route: hands the player's car to the game's own driver
 //! (`vicehook-plugin/auto_drive.h`), which follows the roads from one point of
-//! the route to the next.
+//! the route to the next. A route on foot goes the same way, with the player
+//! walked by the game's own path-finding (`vicehook-plugin/auto_walk.h`).
 //!
 //! The points are the ones recorded a few times a second while someone drove,
 //! or a list from a route pack. Only one every [`SPACING`] metres is used:
@@ -11,13 +12,29 @@
 use std::time::{Duration, Instant};
 
 use super::control::{Control, End};
-use super::scene::Waypoint;
+use super::scene::{SceneState, Waypoint};
 use crate::vicehook_plugin::DriveProgress;
 
-const SPACING: f32 = 150.0;
-/// Metres before a point where the next one takes over. The driver eases off
-/// at 80.
-const HAND_OVER: f32 = 100.0;
+/// How finely a route is followed.
+struct Gait {
+    /// Metres between the points used.
+    spacing: f32,
+    /// Metres before a point where the next one takes over.
+    hand_over: f32,
+    /// Metres a second, slowest and fastest.
+    pace: (f32, f32),
+}
+/// The driver eases off 80 m before a point.
+const DRIVING: Gait = Gait {
+    spacing: 150.0,
+    hand_over: 100.0,
+    pace: (8.0, 45.0),
+};
+const WALKING: Gait = Gait {
+    spacing: 20.0,
+    hand_over: 5.0,
+    pace: (1.0, 7.0),
+};
 const CHECK: Duration = Duration::from_millis(250);
 const MAX_FAILURES: usize = 3;
 /// Metres a second, when the route doesn't say how fast it was driven.
@@ -28,6 +45,16 @@ pub struct DriveOptions {
     /// Keep going round the route until this much time has passed. `None`
     /// drives it once.
     pub loop_for: Option<Duration>,
+    pub on_foot: bool,
+    /// Put the player at the start of the route first. A benchmark has done
+    /// that already.
+    pub start: Option<SceneState>,
+}
+
+impl DriveOptions {
+    fn gait(&self) -> &'static Gait {
+        if self.on_foot { &WALKING } else { &DRIVING }
+    }
 }
 
 /// The game's driver, or a test's.
@@ -43,13 +70,13 @@ fn apart(a: &Waypoint, b: &Waypoint) -> f32 {
 }
 
 /// The points to send the car to, in order.
-fn errands(route: &[Waypoint]) -> Vec<&Waypoint> {
+fn errands<'a>(route: &'a [Waypoint], gait: &Gait) -> Vec<&'a Waypoint> {
     let (Some(mut from), Some(last)) = (route.first(), route.last()) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for at in route {
-        if apart(from, at) >= SPACING {
+        if apart(from, at) >= gait.spacing {
             out.push(at);
             from = at;
         }
@@ -57,7 +84,7 @@ fn errands(route: &[Waypoint]) -> Vec<&Waypoint> {
     // The end always counts. One just short of it would only be in the way.
     if out
         .last()
-        .is_some_and(|at: &&Waypoint| apart(at, last) < HAND_OVER)
+        .is_some_and(|at: &&Waypoint| apart(at, last) < gait.hand_over)
     {
         out.pop();
     }
@@ -66,13 +93,13 @@ fn errands(route: &[Waypoint]) -> Vec<&Waypoint> {
 }
 
 /// How fast it was driven when it was recorded.
-fn pace(route: &[Waypoint]) -> f32 {
+fn pace(route: &[Waypoint], gait: &Gait) -> f32 {
     let metres: f32 = route.windows(2).map(|w| apart(&w[0], &w[1])).sum();
     match (route.first(), route.last()) {
         (Some(a), Some(b)) if b.t_ms > a.t_ms => {
-            (metres / ((b.t_ms - a.t_ms) as f32 / 1000.0)).clamp(8.0, 45.0)
+            (metres / ((b.t_ms - a.t_ms) as f32 / 1000.0)).clamp(gait.pace.0, gait.pace.1)
         }
-        _ => DEFAULT_SPEED,
+        _ => DEFAULT_SPEED.min(gait.pace.1),
     }
 }
 
@@ -100,9 +127,10 @@ fn follow(
     wheel: &mut impl Wheel,
 ) -> End {
     let until = options.loop_for.and_then(|d| Instant::now().checked_add(d));
-    let speed = pace(route);
-    let mut errands = errands(route);
-    if until.is_some() && apart(&route[0], errands[errands.len() - 1]) > HAND_OVER {
+    let gait = options.gait();
+    let speed = pace(route, gait);
+    let mut errands = errands(route, gait);
+    if until.is_some() && apart(&route[0], errands[errands.len() - 1]) > gait.hand_over {
         errands.push(&route[0]); // and round again
     }
     let mut skipped = 0;
@@ -144,7 +172,7 @@ fn follow(
                     if !p.active && p.status != "arrived" {
                         return End::Failed(p.status);
                     }
-                    if !p.active || (!last && p.remaining < HAND_OVER) {
+                    if !p.active || (!last && p.remaining < gait.hand_over) {
                         break;
                     }
                 }
@@ -239,6 +267,7 @@ mod tests {
         let mut car = Fake::default();
         let options = DriveOptions {
             loop_for: Some(Duration::from_secs(4)),
+            ..DriveOptions::default()
         };
         let end = drive(&road(), &options, &Control::for_test(), &mut car);
         assert_eq!(end, End::Completed);
@@ -266,8 +295,24 @@ mod tests {
     }
 
     #[test]
+    fn a_walk_keeps_to_its_corners() {
+        // 30 m along and 30 m up, 1.5 m/s.
+        let route = [
+            at(0, 0.0, 0.0),
+            at(20_000, 30.0, 0.0),
+            at(40_000, 30.0, 30.0),
+        ];
+        assert!((pace(&route, &WALKING) - 1.5).abs() < 0.01);
+        assert_eq!(errands(&route, &WALKING).len(), 2);
+        assert_eq!(errands(&route, &DRIVING).len(), 1);
+    }
+
+    #[test]
     fn a_route_without_times_or_length_is_fine() {
-        assert_eq!(pace(&[at(0, 0.0, 0.0), at(0, 500.0, 0.0)]), DEFAULT_SPEED);
+        assert_eq!(
+            pace(&[at(0, 0.0, 0.0), at(0, 500.0, 0.0)], &DRIVING),
+            DEFAULT_SPEED
+        );
         let mut car = Fake::default();
         let spot = [at(0, 0.0, 0.0), at(0, 5.0, 0.0)];
         let options = DriveOptions::default();

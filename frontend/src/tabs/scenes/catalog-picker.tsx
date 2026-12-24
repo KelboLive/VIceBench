@@ -60,10 +60,11 @@ export function CatalogPickerModal(props: {
   rows: CatalogPickerItem[] | null;
   onClose: () => void;
   onUseForScene: (name: string) => void;
-  onGiveNow: (name: string) => void;
-  giveNowLabel: string;
-  giveNowDisabled: boolean;
-  giveNowDisabledReason: string | null;
+  /** Leave out where there's nothing to try in the game. */
+  onGiveNow?: (name: string) => void;
+  giveNowLabel?: string;
+  giveNowDisabled?: boolean;
+  giveNowDisabledReason?: string | null;
 }): ReactElement {
   const { rows } = props;
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -248,15 +249,17 @@ export function CatalogPickerModal(props: {
                     </div>
                     {row.resolvable && (
                       <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                        <button
-                          type="button"
-                          className="btn small ghost"
-                          disabled={props.giveNowDisabled}
-                          title={props.giveNowDisabled ? (props.giveNowDisabledReason ?? undefined) : undefined}
-                          onClick={() => props.onGiveNow(row.name)}
-                        >
-                          {props.giveNowLabel}
-                        </button>
+                        {props.onGiveNow !== undefined && (
+                          <button
+                            type="button"
+                            className="btn small ghost"
+                            disabled={props.giveNowDisabled}
+                            title={props.giveNowDisabled ? (props.giveNowDisabledReason ?? undefined) : undefined}
+                            onClick={() => props.onGiveNow?.(row.name)}
+                          >
+                            {props.giveNowLabel}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn small ghost"

@@ -6,6 +6,8 @@ import { defineConfig } from 'vitest/config'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // The map picture is shared with the in-game menu (src-tauri/hud-assets).
+  server: { fs: { allow: ['..'] } },
   build: {
     rollupOptions: {
       input: {

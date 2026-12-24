@@ -1100,6 +1100,8 @@ impl Engine {
     ) -> Result<()> {
         if !scene.events.is_empty() {
             self.play(scene.clone(), lead_in, loop_for, window)
+        } else if scene.needs_heights() {
+            anyhow::bail!("the heights of this flight couldn't be measured in the game")
         } else if !scene.cam_waypoints.is_empty() {
             let options = FlyOptions {
                 loop_for,
@@ -1107,7 +1109,11 @@ impl Engine {
             };
             self.fly_after(lead_in, window, scene.cam_waypoints.clone(), options)
         } else if !scene.waypoints.is_empty() {
-            let options = DriveOptions { loop_for };
+            let options = DriveOptions {
+                loop_for,
+                on_foot: scene.on_foot,
+                start: None,
+            };
             self.drive_after(lead_in, window, scene.waypoints.clone(), options)
         } else {
             self.play(scene.clone(), lead_in, None, window)
@@ -1197,23 +1203,52 @@ impl Engine {
         waypoints: Vec<Waypoint>,
         options: DriveOptions,
     ) -> Result<()> {
-        struct Car(PathBuf);
-        impl drive::Wheel for Car {
+        use crate::vicehook_plugin as plugin;
+        struct Player {
+            dir: PathBuf,
+            on_foot: bool,
+        }
+        impl drive::Wheel for Player {
             fn go(&mut self, to: &Waypoint, speed: f32) -> Result<()> {
-                crate::vicehook_plugin::drive_to(&self.0, (to.x, to.y, to.z), speed)
+                if self.on_foot {
+                    plugin::walk_to(&self.dir, (to.x, to.y), speed)
+                } else {
+                    plugin::drive_to(&self.dir, (to.x, to.y, to.z), speed)
+                }
             }
-            fn progress(&mut self) -> Result<crate::vicehook_plugin::DriveProgress> {
-                crate::vicehook_plugin::drive_progress(&self.0)
+            fn progress(&mut self) -> Result<plugin::DriveProgress> {
+                if self.on_foot {
+                    plugin::walk_progress(&self.dir)
+                } else {
+                    plugin::drive_progress(&self.dir)
+                }
             }
             fn stop(&mut self) -> Result<()> {
-                crate::vicehook_plugin::drive_stop(&self.0)
+                if self.on_foot {
+                    plugin::walk_stop(&self.dir)
+                } else {
+                    plugin::drive_stop(&self.dir)
+                }
             }
         }
-        let mut car = Car(self.plugin_dir_for("Driving a route")?);
+        let what = if options.on_foot {
+            "The walk stopped"
+        } else {
+            "The drive stopped"
+        };
+        let mut player = Player {
+            dir: self.plugin_dir_for("Following a route")?,
+            on_foot: options.on_foot,
+        };
         self.spawn_driver("vicebench-route-driver", lead_in, window, move |control| {
+            if let Some(start) = &options.start
+                && let Err(e) = plugin::apply_scene_state(&player.dir, start)
+            {
+                return End::Failed(format!("Couldn't get to the start of the route: {e:#}."));
+            }
             told(
-                "The drive stopped",
-                drive::drive(&waypoints, &options, control, &mut car),
+                what,
+                drive::drive(&waypoints, &options, control, &mut player),
             )
         })
     }
@@ -1224,12 +1259,37 @@ impl Engine {
         self.fly_after(Duration::ZERO, None, waypoints, options)
     }
 
+    /// [`Self::fly`] for a flight planned on the map and never flown: measures
+    /// its heights first and hands them to `keep`.
+    pub fn measure_and_fly(
+        &self,
+        stops: Vec<CamWaypoint>,
+        options: FlyOptions,
+        keep: impl FnOnce(&[CamWaypoint]) + Send + 'static,
+    ) -> Result<()> {
+        self.fly_with(Duration::ZERO, None, options, move |dir, control| {
+            let found = crate::ground_survey::survey(dir, &stops, || control.ended().is_none())?;
+            keep(&found);
+            Ok(found)
+        })
+    }
+
     fn fly_after(
         &self,
         lead_in: Duration,
         window: Option<isize>,
         stops: Vec<CamWaypoint>,
         options: FlyOptions,
+    ) -> Result<()> {
+        self.fly_with(lead_in, window, options, move |_, _| Ok(stops))
+    }
+
+    fn fly_with(
+        &self,
+        lead_in: Duration,
+        window: Option<isize>,
+        options: FlyOptions,
+        stops: impl FnOnce(&std::path::Path, &Control) -> Result<Vec<CamWaypoint>> + Send + 'static,
     ) -> Result<()> {
         use crate::vicehook_plugin as plugin;
         struct Cam(PathBuf, Option<f32>);
@@ -1258,6 +1318,15 @@ impl Engine {
         }
         let mut camera = Cam(self.plugin_dir_for("Flying a camera route")?, options.ease);
         self.spawn_driver("vicebench-camera", lead_in, window, move |control| {
+            let stops = match stops(&camera.0, control) {
+                Ok(stops) => stops,
+                Err(_) if control.ended().is_some() => return End::Stopped,
+                Err(e) => {
+                    return End::Failed(format!(
+                        "Couldn't measure the ground for this flight: {e:#}."
+                    ));
+                }
+            };
             told(
                 "The flight stopped",
                 freecam::fly(&stops, &options, control, &mut camera),

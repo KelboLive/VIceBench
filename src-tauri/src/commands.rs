@@ -265,6 +265,11 @@ pub struct SceneRow {
     /// "Drive" when this is non-zero — same count-not-array reasoning as
     /// [`Self::waypoint_count`].
     pub cam_waypoint_count: usize,
+    /// The route is walked, not driven.
+    pub on_foot: bool,
+    /// A flight planned on the map that hasn't been flown yet: its first
+    /// flight measures the ground under it.
+    pub needs_heights: bool,
     /// Whether this scene's captured state carries a vehicle that can only be
     /// spawned through the Kerosene addon, and no addon folder is configured
     /// (see [`crate::checkpoint::vehicle_needs_kerosene`]). `true` is the one
@@ -624,6 +629,8 @@ fn snapshot(app: &App) -> AppState {
             waypoint_count: m.waypoints.len(),
             waypoints: route_outline(&m.waypoints),
             cam_waypoint_count: m.cam_waypoints.len(),
+            on_foot: m.on_foot,
+            needs_heights: m.needs_heights(),
             vehicle_needs_kerosene: m
                 .scene_state
                 .as_ref()

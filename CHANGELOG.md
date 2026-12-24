@@ -9,6 +9,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
+- **Plan a scene on the map.** Click a route in the Scenes tab and the game drives it, walks it
+  or flies the camera along it, in a preview and in a benchmark. Nothing to record, and the
+  game doesn't have to be open. A flight measures the ground once, the first time, and then
+  clears every hill and building on the way.
 - **Recorded drives start at the wheel.** A drive remembers the vehicle it was recorded in.
   Every run puts you back in one like it, at the exact start, mended and standing still.
 - **Camera routes, orbits and generated routes run as benchmarks.** They could be previewed,

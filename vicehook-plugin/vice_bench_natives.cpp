@@ -29,6 +29,7 @@
 #include "natives.h"
 #include "actions.h"
 #include "auto_drive.h"
+#include "auto_walk.h"
 #include "freecam.h"
 #include "hud.h"
 #include "landing.h"
@@ -262,6 +263,16 @@ void writeDriveResult(const std::string& path, bool active, float remaining, con
     rename(tmp.c_str(), path.c_str());
 }
 
+void writeSurveyResult(const std::string& path, float z, float top) {
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "{\"ok\":true,\"z\":%.2f,\"top\":%.2f}\n", z, top);
+    fclose(f);
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+
 bool readPose(const std::string& json, freecam::Pose& out) {
     std::string x, y, z, pitch, yaw;
     if (!readField(json, "x", x) || !readField(json, "y", y) || !readField(json, "z", z)) return false;
@@ -292,7 +303,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // doesn't gate on the ped at all).
     const bool pedFree =
         (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast" ||
-         action == "drive_stop" || action == "get_drive");
+         action == "drive_stop" || action == "get_drive" || action == "walk_stop" || action == "get_walk");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
     if (!pedFree && !player.valid()) {
         writeResult(resultPath, false, "no player ped yet");
@@ -317,9 +328,13 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         const bool hasHeading = readField(json, "heading", hs);
         if (hasHeading) heading = static_cast<float>(atof(hs.c_str()));
         autodrive::end("teleported away");
+        autowalk::end("teleported away");
+        // "on_foot": without the vehicle, for a scene that walks.
+        std::string footStr;
+        const bool onFoot = readField(json, "on_foot", footStr) && footStr == "true";
         // Never a jump under a flying camera's frozen ped into a vehicle.
         const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
-        const Entity& mover = seekGround && !freecam::active() && vehicle.valid() ? vehicle : player;
+        const Entity& mover = seekGround && !onFoot && !freecam::active() && vehicle.valid() ? vehicle : player;
         const landing::Result landed = landing::land(mover, pos, seekGround, hasHeading ? &heading : nullptr, freecam::active());
         if (!landed.ok) {
             writeResult(resultPath, false, landed.message);
@@ -365,9 +380,12 @@ void runCommand(const std::string& json, const std::string& resultPath) {
                             car.valid() ? actions::modelOf(car) : 0);
     } else if (action == "seat_in_vehicle") {
         std::string model, xs, ys, zs, hs, why;
-        if (!readField(json, "model", model) || !readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs) ||
-            !readField(json, "heading", hs)) {
-            writeResult(resultPath, false, "seat_in_vehicle needs model, x, y, z, heading");
+        // "road": x and y came off a map. Start on the road there.
+        std::string roadStr;
+        const bool onRoad = readField(json, "road", roadStr) && roadStr == "true";
+        if (!readField(json, "model", model) || !readField(json, "x", xs) || !readField(json, "y", ys) ||
+            (!readField(json, "z", zs) && !onRoad) || !readField(json, "heading", hs)) {
+            writeResult(resultPath, false, "seat_in_vehicle needs model, x, y, z, heading (or road instead of z)");
             return;
         }
         if (freecam::active()) {
@@ -375,8 +393,12 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             return;
         }
         autodrive::end("moved to a scene's start");
-        const Vector3 at{static_cast<float>(atof(xs.c_str())), static_cast<float>(atof(ys.c_str())), static_cast<float>(atof(zs.c_str()))};
-        const bool ok = actions::seat(player, strtoull(model.c_str(), nullptr, 10), at, static_cast<float>(atof(hs.c_str())), why);
+        autowalk::end("moved to a scene's start");
+        Vector3 at{static_cast<float>(atof(xs.c_str())), static_cast<float>(atof(ys.c_str())), static_cast<float>(atof(zs.c_str()))};
+        float heading = static_cast<float>(atof(hs.c_str()));
+        const Entity mine = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+        const bool ok = (!onRoad || autodrive::roadStart(mine.valid() ? mine : player, at.x, at.y, heading, &at, &heading, why)) &&
+                        actions::seat(player, strtoull(model.c_str(), nullptr, 10), at, heading, why);
         writeResult(resultPath, ok, ok ? "at the wheel" : why);
     } else if (action == "set_overlay") {
         std::string onStr;
@@ -447,6 +469,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         const int style = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : autodrive::kStyleCalm;
         const float range = readField(json, "stop_range", rangeStr) ? static_cast<float>(atof(rangeStr.c_str())) : autodrive::kDefaultStopRange;
         std::string why;
+        autowalk::end("driving instead");
         const bool ok = autodrive::start(player, dest, speed, style, range, why);
         writeResult(resultPath, ok, ok ? "driving there" : why);
     } else if (action == "drive_stop") {
@@ -455,6 +478,56 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         writeResult(resultPath, true, was ? "stopped driving" : "wasn't driving");
     } else if (action == "get_drive") {
         writeDriveResult(resultPath, autodrive::active(), autodrive::remaining(), autodrive::g.last);
+    } else if (action == "walk_to_coord") {
+        // drive_to_coord on foot: the answer means "on the way".
+        std::string xs, ys, speedStr, why;
+        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+            writeResult(resultPath, false, "walk_to_coord needs x, y");
+            return;
+        }
+        autodrive::end("walking instead");
+        const Vector3 dest{static_cast<float>(atof(xs.c_str())), static_cast<float>(atof(ys.c_str())), 0.0f};
+        const bool ok = autowalk::start(player, dest, readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : 1.5f, why);
+        writeResult(resultPath, ok, ok ? "walking there" : why);
+    } else if (action == "walk_stop") {
+        const bool was = autowalk::active();
+        autowalk::end("stopped");
+        writeResult(resultPath, true, was ? "stopped walking" : "wasn't walking");
+    } else if (action == "get_walk") {
+        writeDriveResult(resultPath, autowalk::active(), autowalk::remaining(), autowalk::g.last);
+    } else if (action == "survey_ground") {
+        // How high the ground is at x, y, and the highest thing standing
+        // within "reach" metres along the line dx, dy: what a camera route
+        // drawn on a map has to clear. Takes the player there to look.
+        std::string xs, ys, dxs, dys, reachStr;
+        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+            writeResult(resultPath, false, "survey_ground needs x, y");
+            return;
+        }
+        if (freecam::active()) {
+            writeResult(resultPath, false, "not while the camera is detached");
+            return;
+        }
+        const float x = static_cast<float>(atof(xs.c_str())), y = static_cast<float>(atof(ys.c_str()));
+        const float dx = readField(json, "dx", dxs) ? static_cast<float>(atof(dxs.c_str())) : 0.0f;
+        const float dy = readField(json, "dy", dys) ? static_cast<float>(atof(dys.c_str())) : 0.0f;
+        const float reach = std::min(readField(json, "reach", reachStr) ? static_cast<float>(atof(reachStr.c_str())) : 0.0f, 200.0f);
+        autodrive::end("teleported away");
+        autowalk::end("teleported away");
+        const landing::Result there = landing::land(player, Vector3{x, y, 0.0f}, true, nullptr, false);
+        if (!there.ok) {
+            writeResult(resultPath, false, there.message);
+            return;
+        }
+        float ground = 0.0f;
+        const float z = !there.water && landing::groundAt(x, y, &ground) ? ground : there.at.z;
+        float top = z;
+        constexpr float kStep = 6.0f;
+        for (float along = -reach; along <= reach; along += kStep) {
+            float h = 0.0f;
+            if (landing::groundAt(x + dx * along, y + dy * along, &h)) top = std::max(top, h);
+        }
+        writeSurveyResult(resultPath, z, top);
     } else if (action == "freecam_start") {
         if (freecam::active()) {
             writeResult(resultPath, false, "freecam already active -- freecam_stop first");
@@ -528,7 +601,9 @@ void uiMain() {
         drawToasts();  // over the menu
         freecam::tick();
         // Keys the menu has, or a preview presses, aren't the person steering.
-        autodrive::tick(freecam::active() || hud::m.view != hud::View::Closed || hudlink::g_state.playing);
+        const bool inputOurs = freecam::active() || hud::m.view != hud::View::Closed || hudlink::g_state.playing;
+        autodrive::tick(inputOurs);
+        autowalk::tick(inputOurs);
         WAIT(0);
     }
 }

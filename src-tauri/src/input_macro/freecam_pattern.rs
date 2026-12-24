@@ -69,6 +69,7 @@ pub fn generate_orbit(
             // Face back toward the center.
             let yaw = (x - center_x).atan2(center_y - y).to_degrees();
             CamWaypoint {
+                above_ground: None,
                 t_ms: (i as u64) * leg_ms,
                 x,
                 y,

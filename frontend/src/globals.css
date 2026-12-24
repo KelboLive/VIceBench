@@ -2863,3 +2863,153 @@ input[type="number"] {
 @media (max-width: 860px) {
   .sc-choices { grid-template-columns: 1fr; }
 }
+
+/* ---------- route planner (tabs/scenes/planner) ----------
+   Takes the Scenes tab's place: the route on the left, the map on the right,
+   both as tall as the window allows. */
+.rp {
+  display: grid;
+  grid-template-columns: minmax(330px, 400px) minmax(0, 1fr);
+  gap: 26px;
+  height: calc(100vh - var(--rp-above, 190px));
+  min-height: 560px;
+}
+.rp-panel { display: flex; flex-direction: column; min-height: 0; }
+/* Everything but the name and the buttons, which stay in reach. */
+.rp-scroll { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -14px; padding: 2px 14px; }
+.rp-top { margin: 0 0 12px -11px; }
+.rp-kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.5fr;
+  flex: none;
+  padding: 4px;
+  border-radius: 24px;
+  background: var(--fill);
+}
+.rp-kinds button {
+  height: 40px;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+.rp-kinds button:hover { color: var(--text); }
+.rp-kinds button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.rp-length { display: flex; align-items: baseline; gap: 12px; flex: none; margin: 16px 0 4px; }
+.rp-length b { font-size: 34px; line-height: 44px; font-weight: 600; letter-spacing: -0.02em; color: var(--warn); }
+.rp-length span { font-size: 15px; color: var(--muted); }
+
+.rp-points { list-style: none; margin: 4px -10px 0; padding: 2px 0; flex: 1 0 auto; }
+.rp-points li { display: flex; align-items: center; border-radius: 18px; padding-right: 6px; }
+.rp-points li:not(.rp-empty):hover { background: var(--fill); }
+.rp-points li.sel { background: var(--sel); box-shadow: var(--sel-ring); }
+.rp-points li.rp-empty { padding: 8px 10px; font-size: 15px; line-height: 1.55; color: var(--muted); }
+.rp-point { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 8px 10px; text-align: left; cursor: pointer; }
+.rp-where { min-width: 0; }
+.rp-where b, .rp-where small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-where b { font-size: 15px; font-weight: 600; }
+.rp-where small { font-size: 13.5px; color: var(--muted); }
+.rp-dot, .rp-pin > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--warn);
+  color: #2a1a08;
+}
+.rp-dot.start, .rp-pin.start > span { background: var(--accent); color: var(--bg); }
+.rp-dot.finish, .rp-pin.finish > span { background: #fff3d6; }
+.rp-remove { width: 38px; height: 38px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--muted); cursor: pointer; }
+.rp-remove:hover { background: var(--fill-hover); color: var(--bad); }
+.rp-remove svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+.rp-choices { flex: none; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.rp-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; font-size: 15px; }
+.rp-choice > span { color: var(--muted); }
+.rp-choice .dd { width: 208px; min-width: 0; }
+.rp-choice .dd-btn { width: 100%; min-width: 0; }
+.rp-pick {
+  width: 208px;
+  padding: 9px 16px;
+  border-radius: 14px;
+  background: var(--fill);
+  text-align: left;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rp-pick:hover { background: var(--fill-hover); }
+.rp-switch { cursor: pointer; text-align: left; }
+.rp-switch i { position: relative; width: 48px; height: 28px; border-radius: 14px; background: var(--fill-hover); transition: background 0.15s; }
+.rp-switch i::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: transform 0.15s; }
+.rp-switch[aria-checked="true"] i { background: var(--accent); }
+.rp-switch[aria-checked="true"] i::after { transform: translateX(20px); background: var(--bg); }
+.rp-note { flex: none; margin: 8px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.rp-name { flex: none; margin-top: 12px; }
+.rp-actions { display: flex; gap: 10px; flex: none; margin-top: 14px; }
+.rp-actions .btn { flex: 1; white-space: nowrap; padding-inline: 14px; }
+
+.rp-map { position: relative; overflow: hidden; border-radius: 30px; background: #140e25; cursor: crosshair; touch-action: none; user-select: none; }
+.rp-map > img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.rp-map > svg:not(.rp-marker) { position: absolute; inset: 0; pointer-events: none; }
+.rp-map polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.rp-map .under { stroke: rgba(20, 14, 37, 0.85); stroke-width: 12; }
+.rp-map .over { stroke: var(--warn); stroke-width: 5.5; }
+.rp-map .over.loose { stroke-dasharray: 1 11; }
+.rp-map .over.back { stroke: #c79a4e; stroke-dasharray: 1 11; }
+.rp-pin { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; display: grid; place-items: center; cursor: grab; }
+.rp-pin:active { cursor: grabbing; }
+.rp-pin > span { box-shadow: 0 0 0 4px rgba(20, 14, 37, 0.85); }
+.rp-pin.sel > span { width: 34px; height: 34px; box-shadow: 0 0 0 4px rgba(20, 14, 37, 0.85), 0 0 0 6.5px #fff; }
+.rp-marker { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; transform: rotate(var(--turn)); pointer-events: none; }
+.rp-marker path { fill: #fff; stroke: #140e25; stroke-width: 2; stroke-linejoin: round; }
+
+.rp-tools { position: absolute; right: 18px; top: 18px; display: grid; gap: 8px; cursor: default; }
+.rp-tools button { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(20, 14, 37, 0.92); color: var(--text); cursor: pointer; }
+.rp-tools button:hover:not(:disabled) { background: #33264f; }
+.rp-tools button:disabled { color: #6f6485; cursor: default; }
+.rp-tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.rp-tools svg .solid { fill: currentColor; }
+.rp-say { position: absolute; left: 18px; top: 18px; right: 84px; pointer-events: none; }
+.rp-say > div { width: fit-content; max-width: 560px; padding: 12px 18px; border-radius: 20px; background: rgba(20, 14, 37, 0.95); color: var(--warn); font-size: 15px; font-weight: 600; line-height: 1.45; }
+.rp-foot {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 44px 22px 16px;
+  font-size: 14px;
+  pointer-events: none;
+  background: linear-gradient(0deg, rgba(20, 14, 37, 0.95) 45%, rgba(20, 14, 37, 0));
+}
+.rp-foot small { margin-left: auto; font-size: 13px; color: var(--muted); }
+.rp button:focus-visible, .rp-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.sc-map {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 22px 24px;
+  border-radius: 22px;
+  text-align: left;
+  cursor: pointer;
+  background: linear-gradient(90deg, rgba(33, 24, 54, 0.97) 35%, rgba(33, 24, 54, 0.45)), var(--map) 62% 48% / 1500px auto;
+}
+.sc-map:hover { box-shadow: var(--sel-ring); }
+.sc-map h4 { margin: 0 0 4px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+.sc-map p { margin: 0; max-width: 52ch; font-size: 15px; line-height: 1.5; color: var(--muted); }
+.sc-map .btn { margin-left: auto; flex: none; }
+
+@media (max-width: 980px) {
+  .rp { grid-template-columns: 1fr; height: auto; }
+  .rp-map { height: 70vh; order: -1; }
+}
