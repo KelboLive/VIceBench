@@ -127,6 +127,7 @@ impl App {
         }
         self.settings_path = self.config.resolve_settings_ini_path();
         self.refresh_game_scan();
+        crate::plugin_install::follow_layer(self);
     }
 
     /// Publish a history snapshot that was read from disk. Split out of
