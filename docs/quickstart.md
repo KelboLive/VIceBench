@@ -96,10 +96,8 @@ mid-run. Scenes that captured their starting state can skip the manual "in
 position?" gate entirely with the **auto-confirm checkpoints** toggle (App
 settings) — the run begins on its own once the captured state settles.
 
-Want several scenes to run back-to-back unattended? The **run queue** (the
-Dashboard's "Automation" panel, Repeat mode) lets you pick scenes, a
-repetition count each, and an order, then runs the whole list unattended —
-handy for an overnight sweep. Forgot a hotkey? The **keyboard shortcuts** button at
+Want to know what a setting costs, or run several scenes unattended? The **Tests**
+tab asks what you want to find out and makes the runs for you. Forgot a hotkey? The **keyboard shortcuts** button at
 the bottom of the nav rail — or the `?` key — lists every global hotkey
 currently bound.
 
@@ -121,7 +119,7 @@ build, date, driver and key stats (Avg FPS, 1% low, hitch count):
 - **Watch** — pin a run as its scene's regression baseline; later runs of
   that scene get a drift verdict against it in the Regression watch card,
   so regressions read against a pinned reference instead of by feel.
-- **Share report** — export any run (or an A/B session's verdict) as a
+- **Share report** — export any run (or a test's result) as a
   shareable PNG or standalone HTML report.
 - **Import run…** / **Import folder of runs…** / **Export all as CSV…** —
   share runs with other people or pull whole batches in. **Export CSV** /

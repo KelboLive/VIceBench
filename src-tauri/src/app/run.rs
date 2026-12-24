@@ -120,7 +120,7 @@ impl App {
             let (message, kind) = if self.sweep_pass.is_some() {
                 (
                     format!(
-                        "A sweep starts the game again for every value, and VIceBench can't: point it at your {name} folder in App settings."
+                        "Testing a setting starts the game again for every value, and VIceBench can't: point it at your {name} folder in App settings."
                     ),
                     MessageKind::Error,
                 )
@@ -147,7 +147,7 @@ impl App {
         // refused rather than silently unfair.
         if relaunch && self.active_ab.is_some() {
             self.notify(
-                "This A/B session pins the settings and the build, and this scene would relaunch the game with others. Stop the session first.",
+                "This scene would restart the game with other settings than your test uses. Stop the test first, under Tests.",
                 MessageKind::Error,
             );
             return;
@@ -363,6 +363,7 @@ impl App {
             ran_with_creator_settings,
             settings_snapshot,
             matrix_weather: self.pending_matrix_weather.take(),
+            counts_for: self.pending_counts_for.take(),
             background_stats: None,
             collector_staging,
             started_at: now.checked_add(lead_in).unwrap_or(now),
@@ -406,7 +407,10 @@ impl App {
                     // so the run proceeds unattributed instead of failing forever.
                     self.active_ab = None;
                     self.notify(
-                        format!("A/B session {} no longer exists — its tag was cleared; this run won't be attributed.", ab.test_id),
+                        format!(
+                            "The test {} was deleted, so this run doesn't count for it.",
+                            ab.test_id
+                        ),
                         MessageKind::Warn,
                     );
                 }
@@ -417,7 +421,7 @@ impl App {
                     // instead of claiming the session is gone.
                     self.active_ab = None;
                     self.notify(
-                        format!("{e} — its tag was cleared; this run won't be attributed."),
+                        format!("{e}. This run doesn't count for a test."),
                         MessageKind::Warn,
                     );
                 }
@@ -425,7 +429,7 @@ impl App {
                     if !test.arms.iter().any(|a| a.arm_id == ab.arm_id) {
                         self.active_ab = None;
                         self.notify(
-                            format!("Arm \"{}\" isn't part of A/B session {} — its tag was cleared; this run won't be attributed.", ab.arm_id, ab.test_id),
+                            format!("\"{}\" isn't part of the test {}, so this run doesn't count for it.", ab.arm_id, ab.test_id),
                             MessageKind::Warn,
                         );
                     } else if scene.name != test.scene_name
@@ -439,7 +443,7 @@ impl App {
                     {
                         self.notify(
                             format!(
-                                "A/B session pins the scene \"{}\" (starting checkpoint \"{}\"). Start that scene to keep the comparison fair — this one doesn't match.",
+                                "Your test is in the scene \"{}\" (from \"{}\"). Start that one, or stop the test under Tests.",
                                 test.scene_name, test.scene_starting_checkpoint
                             ),
                             MessageKind::Error,
@@ -456,7 +460,7 @@ impl App {
                                 if !diff.is_empty() {
                                     self.notify(
                                         format!(
-                                            "A/B session pins the settings — these differ outside the target setting: {}. Keep them pinned for a fair comparison.",
+                                            "Other settings changed since your test began, so it wouldn't be fair: {}. Change them back, or stop the test under Tests.",
                                             diff.join(", ")
                                         ),
                                         MessageKind::Error,
@@ -473,24 +477,30 @@ impl App {
                                 if !diff.is_empty() {
                                     self.notify(
                                         format!(
-                                            "Build-axis A/B: settings drifted since the session was created ({}). The run is recorded, but the verdict flags it.",
+                                            "Settings changed since your test began: {}. The run counts, and the result says so.",
                                             diff.join(", ")
                                         ),
                                         MessageKind::Warn,
                                     );
                                 }
                             }
-                            AbAxis::Custom => {}
+                            AbAxis::Custom | AbAxis::Weather => {}
                         }
                         if self.hardware.cpu_name != test.hardware.cpu_name
                             || self.hardware.gpu_name != test.hardware.gpu_name
                         {
-                            self.notify("A/B session: hardware differs from the machine the session was created on — the verdict flags this run.", MessageKind::Warn);
+                            self.notify(
+                                "Your test began on other hardware. The result says so.",
+                                MessageKind::Warn,
+                            );
                         }
                         let driver = (!self.driver_label.trim().is_empty())
                             .then(|| self.driver_label.trim().to_string());
                         if driver != test.driver_version {
-                            self.notify("A/B session: driver version differs from the one the session was created with — the verdict flags this run.", MessageKind::Warn);
+                            self.notify(
+                                "Your test began with another graphics driver. The result says so.",
+                                MessageKind::Warn,
+                            );
                         }
                     }
                 }
@@ -656,6 +666,7 @@ impl App {
             .is_some_and(crate::background_load::is_contaminated);
         let low_pct_history =
             run_record::low_pct_over_time(&run.samples, run_record::LOW_PCT_BUCKET_MS);
+        let counts_for = run.counts_for.as_ref().or(self.active_ab.as_ref());
         let record = RunRecord {
             id: run_record::make_run_id(&run.scene_name),
             scene_name: run.scene_name.clone(),
@@ -686,8 +697,8 @@ impl App {
             effective_settings: run.effective_settings,
             ran_with_creator_settings: run.ran_with_creator_settings,
             launch_summary: None,
-            ab_test_id: self.active_ab.as_ref().map(|ab| ab.test_id.clone()),
-            arm_id: self.active_ab.as_ref().map(|ab| ab.arm_id.clone()),
+            ab_test_id: counts_for.map(|ab| ab.test_id.clone()),
+            arm_id: counts_for.map(|ab| ab.arm_id.clone()),
             matrix_weather: run.matrix_weather.clone(),
             contaminated,
             background_stats: run.background_stats,

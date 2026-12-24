@@ -8,7 +8,7 @@ import type { AbAxis, VerdictCall } from '../../lib/api';
 
 /** What can be compared: the question a new comparison starts with. */
 export const COMPARE: { axis: AbAxis; title: string; about: string; options: [string, string] }[] = [
-  { axis: 'Settings', title: 'A setting', about: 'Is it worth its FPS?', options: ['Before', 'After'] },
+  { axis: 'Settings', title: 'A setting', about: 'You change it yourself: VIceBench doesn’t know this layer’s settings.', options: ['Before', 'After'] },
   { axis: 'Build', title: 'A version', about: 'Of the game, a layer or your driver.', options: ['Old version', 'New version'] },
   { axis: 'Custom', title: 'Something else', about: 'A mod, a config file, anything you change yourself.', options: ['Without', 'With'] },
 ];

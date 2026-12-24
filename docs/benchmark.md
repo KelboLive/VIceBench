@@ -225,17 +225,9 @@ than as a real performance difference.
 
 ## Running a benchmark
 
-The Dashboard opens with a status bar — settings.ini detected (or the
-missing layer folder), the active Runner, the build tag, the driver label
-and the selected scene — so a failed Start says what's missing all at once
-instead of one warning at a time. The frame source shows up in the hardware
-bar below it, next to the live CPU/GPU/RAM readings.
-
-On the **Dashboard** tab: pick a scene and a duration. The build tag and
-driver version are stamped onto every run's record; the driver version
-auto-detects from the OS (best-effort), and both can be overridden under the
-run card's **Advanced** disclosure — the status bar always shows the values
-in effect. The build tag is worth filling in, since it affects
+On the **Dashboard** tab: pick a scene and a length. The build and driver are
+kept with every run. The driver is read from the graphics card; both are under
+**App settings → Benchmarks**. The build is worth filling in, since it affects
 performance as much as the GPU itself does.
 Click **Start benchmark**. VIceBench brings
 the game window to the foreground, waits out the pre-roll, and then performs
@@ -274,7 +266,7 @@ A cold boot gets a longer settle window than a checkpoint teleport does
 before the measured run actually starts, once the game is detected: a fresh
 engine still has shader/asset/engine init to finish that a checkpoint apply
 (already inside a warm, running game) doesn't need to wait out. This is
-**Wait after launching the game** (App settings → Frame timing & hitches,
+**Wait after launching the game** (App settings → Troubleshooting → Frame timing and stutters,
 `cold_launch_settle_s`, default **20 s** — compare **Wait at the starting spot**'s
 default of 5 s), and it's measured from the moment the launched game is
 first detected, not from when you clicked Start. `0` skips the wait and
@@ -282,7 +274,7 @@ starts right away.
 
 ### Frame-time source
 
-Two options, selected in **App settings → Frame timing & hitches** (the
+Two options, selected in **App settings → Troubleshooting → Frame timing and stutters** (the
 PresentMon exe and command template themselves live under Paths →
 **Advanced paths**):
 
@@ -337,7 +329,7 @@ checks that scene's last two runs and jumps straight to the comparison panel,
 no checkbox hunting required. Below that, a **Repeatability** card reads
 run-to-run noise for every scene run two or more times: each scene's spread
 (how far its numbers vary from run to run) per metric, toned good/warn so a
-noisy scene stands out. It's the same noise check the A/B verdict uses,
+noisy scene stands out. It's the same noise check a test uses,
 surfaced per scene so you can see which scenes are stable enough to trust and
 which need more repetitions before their numbers mean anything.
 
@@ -375,7 +367,7 @@ ready to paste into release notes, a PR, or a community post.
 **Watch** on a run's row pins it as its scene's regression baseline. Later
 runs of that scene are verdicted against the pinned baseline — the History
 tab's **Regression watch** card lists each watch with its baseline and drift
-verdict, using the same noise-band math as the A/B verdict with one arm
+verdict, using the same noise-band math as a test's with one arm
 pinned: within noise, or a likely-real drop (a regression) / gain
 (improvement), or "not enough runs yet" — so regressions read against a
 pinned reference instead of being judged by feel. A baseline whose run was
@@ -398,7 +390,7 @@ That flag is used differently depending on where you're looking:
   their math outright — it's dropped from the noise-floor/drift comparison
   set entirely, with a count of how many were excluded so you know the
   comparison is still happening, just on fewer runs.
-- **A/B testing** excludes a contaminated run from its arm's aggregation the
+- **Tests** exclude a contaminated run from its arm's aggregation the
   same way, and calls it out in the fairness checklist.
 - **Compare** and **shareable reports** are different on purpose: a
   contaminated run checked into Compare, or included in a **Share report** /
@@ -426,7 +418,7 @@ run folder is meant to be portable:
   (`run.json` + its CSVs) into your own history — no account, server or
   zip step involved, just files — so it shows up in your run list and can
   be checked into Compare alongside your own runs.
-- **Share report** on a run's detail view (and **Share** on an A/B session's
+- **Share report** on a run's detail view (and **Share** on a test's
   verdict card) opens a shareable report laid out like the app itself —
   **Save as image** writes a PNG, **Save as HTML** writes a standalone HTML
   file whose frame-time chart stays interactive (a Flow/Bars/Dots view toggle
@@ -452,17 +444,43 @@ somewhere public. Still, remember the scene caveat above: an imported run
 is only a fair comparison if it used the *same scene file*, starting from
 the *same checkpoint*.
 
-## A/B testing: controlled experiments
+## Tests: finding something out
 
-Compare answers "how did these runs differ?" after the fact. A/B testing
-is the prospective version: you declare what you're testing before you
-collect anything, and the app enforces fairness while you collect it. The
-**A/B testing** tab is where sessions live.
+Compare answers "how did these runs differ?" after the fact. The **Tests** tab
+is the prospective version: you say what you want to find out before anything
+runs, and the app keeps it fair.
+
+### The ones VIceBench does by itself
+
+- **What does a setting cost?** Pick a setting, two or more of its values and a
+  scene. The layers read `settings.ini` when they start and not again, so each
+  run gets its own launch: VIceBench writes the one value, starts the game, runs
+  the scene, closes the game and puts your file back. It goes through all the
+  values once before it does them again, so a PC that warms up is no harder on
+  the last one. If the game is open when you start, you're asked to close it
+  once. So is a game that doesn't close when it's asked to. Pick weather as well
+  and each kind gets a test of its own.
+- **How much does the weather matter?** The same scene in two or more kinds of
+  weather. Changing it needs the companion plugin and a scene that was saved with
+  where it starts. The plugin can't set the time of day or the traffic, so those
+  aren't offered.
+- **How steady are my results?** Any of your scenes, 3, 5 or 10 times each.
+- **How does my PC do?** Every reference scene once (see below).
+
+A test shows how far it is on the Dashboard. Cancel it, and what's done is kept:
+**Continue** makes only the runs that are missing. A result is a sentence, and
+**See it** has it in full.
+
+### The ones where you make the change
+
+**Did an update change anything?** and **Something I change myself** can't be done
+for you, so you make the change between runs and VIceBench keeps count. For a layer
+without a list of its settings, that goes for a setting too.
 
 A session pins one scene — by name, fingerprint, and starting checkpoint,
 not just the name — plus the machine's current settings, hardware, and
-driver version. It declares an **axis** (what varies between arms):
-**Build** (two builds, everything else pinned), **Settings** (one target
+driver version. It has an **axis** (what varies between arms):
+**Build** (two builds, everything else pinned), **Weather**, **Settings** (one target
 setting differs, everything else pinned), or **Custom** (a driver, a mod,
 a config tweak — no settings check). You label each arm and set how many
 runs per arm you intend to take.
@@ -505,8 +523,8 @@ several runs per arm — and between arms you change the environment (a build,
 a driver, a settings value) and restart the game. **Run N×** on the
 active-tagging card queues the session's remaining repetitions as a tracked
 suite in one click: the Dashboard heading names the queued option
-("A/B suite — option ⟨arm⟩"), the tagging card shows live suite progress
-with a **Cancel Suite** button, and the suite's completion notifies the
+("Comparison, ⟨arm⟩"), the tagging card shows live suite progress
+with a button to cancel, and the suite's completion notifies the
 session's verdict — or which arms are still short of runs — instead of the
 reference-suite line. When a suite finishes with an arm still short of runs,
 the tag moves to the next option that needs runs, so between arms the user
@@ -814,7 +832,7 @@ reproduce the creator's run 1:1 instead of approximating it.
   runner's settings are never permanently changed. A crash between apply and
   restore is recovered at startup; a relaunch whose game never comes back has
   a dedicated **Cancel** escape hatch that restores immediately.
-- **Fairness guards**: a creator-settings run is refused during an A/B session
+- **Fairness guards**: a creator-settings run is refused during a test
   (the session pins the settings for a fair comparison — swapping pictures
   mid-session would be silently unfair), and a scene recorded on another layer
   warns and proceeds with the runner's own settings rather than handing over
@@ -886,8 +904,8 @@ playing — this installs an existing recording, it doesn't create one).
 When the reference scenes are saved — either under their exact reference
 names (Fast Highway Driving, Mayhem, Crowded City Walkthrough), or
 marked as reference scenes by being recorded from a template or
-installed from a pack — **Reference scenes** in the Dashboard's
-"Automation" panel runs them back to back as one tracked batch instead of three manual
+installed from a pack — **How does my PC do?** on the
+**Tests** tab runs them back to back as one tracked batch instead of three manual
 Start/wait cycles. A scene flagged as reference runs even if it was
 renamed afterwards, so the suite doesn't hinge on exact names.
 
@@ -895,28 +913,14 @@ Between scenes — and before the first one — if the scene declares a
 starting checkpoint, the suite pauses on a confirmation ("in position?")
 rather than replaying input from wherever the previous scene left you.
 Get set up (teleport, riot mode, whatever that scene needs) and click
-**Yes, start**; **Cancel suite** aborts the rest of the batch. A scene
+**Yes, start**; **Cancel them all** aborts the rest of the batch. A scene
 with no checkpoint text starts immediately with no pause. With the
 **auto-confirm checkpoints** toggle on (App settings), scenes whose starting
 state was captured skip the pause entirely — the captured state is applied,
 settles, and the run begins on its own, so a suite of captured scenes runs
 unattended.
 
-## Run queue: an ordered sweep across scenes
-
-The reference suite above always runs the same three scenes; the **run
-queue** (the Dashboard's "Automation" panel, Repeat mode) runs whichever
-scenes and repetition counts you pick, in whatever order you set — an
-overnight sweep across a driver update, say. The panel's scene picker is
-shared by the modes that take one, so a scene is picked once and carries
-across them; add scenes to the queue, reorder them, set a repetition count
-per scene (up to 50), then **Start Queue**: each (scene, repetitions) pair
-runs back to back unattended, auto-advancing after every save, until the
-queue empties or you cancel. The suite-status strip shows which scene is up
-and how many are left, the same way the reference suite and A/B's Run N× do;
-cancelling discards the run in progress rather than saving it.
-
-## Scout mode, route drive, and the run matrix
+## Scout mode and route drive
 
 A scene can carry more than its input stream. While a recording runs, the
 companion plugin reports the player's position in the game world, and those
@@ -987,44 +991,6 @@ configurable recording hotkey above) restores the player if the app hangs
 mid-session.
 *The plugin's own behaviour is tested against a stand-in for the game, not in the
 game itself.*
-
-**Run matrix** — the "Automation" panel's Weather mode queues the scene you pick
-there across a set of weather conditions × repetitions as one tracked
-suite. Each pass sets its weather before the gate resolves, and the suite
-machinery runs every pass unattended — each pass lands in History, and the
-completion line reads "Run matrix complete". Matrix passes need the companion
-plugin folder configured and a scene with a captured starting state (the apply
-teleports first); a pass whose scene was deleted mid-suite is skipped with a
-warning rather than failing the suite. The matrix varies weather and
-repetitions only — the plugin has no time-of-day or traffic-density commands,
-so those axes aren't offered.
-
-**Weather × setting matrix** — the "Automation" panel's Weather × setting
-mode (with a scene and a setting selected) crosses that setting's values
-with a set of weather conditions and runs each combination a set number of
-times, as one tracked suite. The game is started once for each value, and every
-weather runs in it before the next one, unattended — each pass lands
-in History, and the completion line reads "Run matrix complete". Matrix passes
-need the companion plugin folder configured and a scene with a captured
-starting state (the apply teleports first); a pass whose scene was deleted
-mid-suite is skipped with a warning rather than failing the suite. The matrix
-varies the setting's values, weather and repetitions — the plugin has no
-time-of-day or traffic-density commands, so those axes aren't offered.
-
-## Settings sweep: what does one setting actually cost?
-
-The run matrix varies weather and repetitions; a **settings sweep** varies a
-single `settings.ini` value across a range. The "Automation" panel's
-**Setting sweep** mode runs the picked scene once per value of a setting: pick
-any setting in the layer's file, choose a set of its values, and **Start
-Sweep**. The layers read `settings.ini` when they start and not again, so each
-value gets its own launch: VIceBench writes that one value, starts the game,
-runs the scene, closes the game and puts your file back before the next one.
-If the game is open when you start, you're asked to close it once. So is a game
-that doesn't close when it's asked to. The runs land in
-History and roll up into a shareable **sweep report** sorted by the setting's
-value (numeric when every value is numeric), so you get a clean "what does
-this setting cost" curve without hand-editing `settings.ini` between runs.
 
 ## CPU/GPU-bound bottleneck verdict
 

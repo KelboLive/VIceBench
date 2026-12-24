@@ -1724,7 +1724,7 @@ fn create_ab_test_reports_a_failed_save_and_pins_no_session() {
         Ok(_) => panic!("expected a failed save to report an error, not Ok"),
     };
     assert!(
-        err.contains("Couldn't save the A/B session"),
+        err.contains("Couldn't save the test"),
         "unexpected error: {err}"
     );
     // A failed create must not pin an active session either.
@@ -1762,11 +1762,13 @@ fn seed_ab_session(app: &Arc<Mutex<App>>, repetitions: u32) -> (String, tempfile
         arms: vec![crate::ab_test::AbArm {
             arm_id: "a".to_string(),
             label: "Build A".to_string(),
+            value: None,
         }],
         control_arm_id: "a".to_string(),
         repetitions,
         created_at: "2026-12-17T12:00:00-05:00".to_string(),
         target_setting: None,
+        weather: None,
     };
     {
         let mut guard = app.lock().unwrap();
@@ -1852,7 +1854,7 @@ fn run_ab_session_refuses_when_the_tagged_session_is_gone() {
         Err(e) => e,
         Ok(_) => panic!("expected a missing-session refusal"),
     };
-    assert!(err.contains("doesn't exist"), "{err}");
+    assert!(err.contains("doesn't exist anymore"), "{err}");
     assert!(!app.lock().unwrap().suite_active);
 }
 
@@ -2644,11 +2646,13 @@ fn minimal_ab_test(id: &str) -> crate::ab_test::AbTest {
         arms: vec![crate::ab_test::AbArm {
             arm_id: "a".to_string(),
             label: "Build A".to_string(),
+            value: None,
         }],
         control_arm_id: "a".to_string(),
         repetitions: 1,
         created_at: "2026-12-17T12:00:00-05:00".to_string(),
         target_setting: None,
+        weather: None,
     }
 }
 
@@ -3289,219 +3293,6 @@ fn set_plugin_dir(app: &Arc<Mutex<App>>) {
         Some(std::path::PathBuf::from("C:/plugins/vicehook-plugin"));
 }
 
-/// The busy gate: a replay in flight means the matrix's first pass would start
-/// on top of whatever is already injecting input. Refused before anything is
-/// queued.
-#[test]
-fn queue_matrix_suite_refuses_while_a_replay_is_active() {
-    let app = hermetic_app();
-    add_scene_with_state(&app, "Matrix Scene");
-    set_plugin_dir(&app);
-    app.lock().unwrap().input.set_playback_active_for_test(true);
-    let err = match queue_matrix_suite_inner(
-        &app,
-        "Matrix Scene".to_string(),
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a busy-gate refusal"),
-    };
-    assert!(err.contains("already running"), "{err}");
-    assert!(
-        !app.lock().unwrap().suite_active,
-        "a refused queue must not activate a suite"
-    );
-}
-
-/// The checkpoint gate: a scene still being set up (the unlocked plugin
-/// round-trip in flight) must finish before a matrix is queued on top of it.
-#[test]
-fn queue_matrix_suite_refuses_while_a_checkpoint_is_in_flight() {
-    let app = hermetic_app();
-    add_scene_with_state(&app, "Matrix Scene");
-    set_plugin_dir(&app);
-    app.lock().unwrap().checkpoint_apply_in_flight = true;
-    let err = match queue_matrix_suite_inner(
-        &app,
-        "Matrix Scene".to_string(),
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a checkpoint-gate refusal"),
-    };
-    assert!(err.contains("checkpoint"), "{err}");
-    assert!(!app.lock().unwrap().suite_active);
-}
-
-/// A suite already running: queueing a matrix on top of it would interleave two
-/// queues. The command refuses and says to finish or cancel the first.
-#[test]
-fn queue_matrix_suite_refuses_while_a_suite_is_active() {
-    let app = hermetic_app();
-    add_scene_with_state(&app, "Matrix Scene");
-    set_plugin_dir(&app);
-    app.lock().unwrap().suite_active = true;
-    let err = match queue_matrix_suite_inner(
-        &app,
-        "Matrix Scene".to_string(),
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a suite-active refusal"),
-    };
-    assert!(err.contains("suite"), "{err}");
-}
-
-/// The plugin gate: the matrix needs the companion-plugin folder to set each
-/// pass's weather — there is no other way to vary conditions.
-#[test]
-fn queue_matrix_suite_refuses_without_a_plugin_folder() {
-    let app = hermetic_app();
-    add_scene_with_state(&app, "Matrix Scene");
-    // No plugin dir configured (the hermetic default).
-    let err = match queue_matrix_suite_inner(
-        &app,
-        "Matrix Scene".to_string(),
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a plugin-gate refusal"),
-    };
-    assert!(err.contains("needs the VIceBench plugin"), "{err}");
-    assert!(!app.lock().unwrap().suite_active);
-}
-
-/// The scene gate: a scene that's gone (deleted out from under the request)
-/// can't be matrixed.
-#[test]
-fn queue_matrix_suite_refuses_a_scene_that_is_gone() {
-    let app = hermetic_app();
-    set_plugin_dir(&app);
-    let err = match queue_matrix_suite_inner(
-        &app,
-        "No Such Scene".to_string(),
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a missing-scene refusal"),
-    };
-    assert!(err.contains("not found"), "{err}");
-}
-
-/// The captured-state gate: the matrix teleports to the captured position and
-/// applies the weather alongside it, so a scene with no captured state can't be
-/// matrixed — it would run unvaried and mislabel the run.
-#[test]
-fn queue_matrix_suite_refuses_a_scene_without_a_captured_state() {
-    let app = hermetic_app();
-    add_scene(&app, "No State Scene", vec![]); // no scene_state
-    set_plugin_dir(&app);
-    let err = match queue_matrix_suite_inner(
-        &app,
-        "No State Scene".to_string(),
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a no-captured-state refusal"),
-    };
-    assert!(err.contains("no captured scene state"), "{err}");
-}
-
-/// An empty matrix: no weather conditions or no repetitions means there is
-/// nothing to queue — the command refuses rather than starting a suite that
-/// runs nothing.
-#[test]
-fn queue_matrix_suite_refuses_an_empty_matrix() {
-    let app = hermetic_app();
-    add_scene_with_state(&app, "Matrix Scene");
-    set_plugin_dir(&app);
-    let err = match queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), vec![], 2) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an empty-weather refusal"),
-    };
-    assert!(err.contains("at least one weather"), "{err}");
-    // Zero repetitions is likewise empty.
-    let err = match queue_matrix_suite_inner(
-        &app,
-        "Matrix Scene".to_string(),
-        vec!["am_clear".to_string()],
-        0,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a zero-repetition refusal"),
-    };
-    assert!(err.contains("at least one weather"), "{err}");
-}
-
-/// The happy path: with a captured state and a plugin folder, the command queues
-/// the scene across weather × repetitions as one tracked matrix suite. The first
-/// pass is popped and arms the checkpoint gate with its weather patched in.
-#[test]
-fn queue_matrix_suite_queues_the_scene_across_conditions() {
-    let app = hermetic_app();
-    app.lock().unwrap().monitor.set_attached_for_test(true);
-    add_scene_with_state(&app, "Matrix Scene");
-    set_plugin_dir(&app);
-    let weathers = vec!["am_clear".to_string(), "am_rain".to_string()];
-    queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), weathers, 2).unwrap();
-    let guard = app.lock().unwrap();
-    assert!(guard.suite_active, "the matrix must activate a suite");
-    assert_eq!(
-        guard.suite_kind,
-        Some(crate::app::SuiteKind::Matrix),
-        "the suite must be marked as a matrix"
-    );
-    assert_eq!(
-        guard.suite_total, 4,
-        "2 weathers × 2 repetitions = 4 passes"
-    );
-    // The first pass is popped and arms the checkpoint gate (the scene has a
-    // captured state and a plugin, so the weather override prepares an apply).
-    assert_eq!(guard.suite_queue.len(), 3, "the first pass has started");
-    assert!(
-        guard.checkpoint_confirm_pending,
-        "the first pass arms the checkpoint gate"
-    );
-    // The stashed apply carries the FIRST weather, frozen so it can't drift.
-    let apply = guard
-        .pending_checkpoint_apply
-        .as_ref()
-        .expect("the first pass stashes the apply plan");
-    assert_eq!(
-        apply.scene_state.weather, "am_clear",
-        "the first pass carries the first weather"
-    );
-    assert!(
-        apply.scene_state.weather_frozen,
-        "the matrix weather is frozen"
-    );
-}
-
-/// There's no upper bound on `repetitions` at this command or in
-/// `generate_matrix` — flagged, not fixed (capping it is a product/UX call,
-/// not a bug fix). This pins the actual current behavior at a large-but-safe
-/// scale: it must still queue correctly (the right total, the right first
-/// pass) and not panic or overflow `suite_total`, rather than silently
-/// miscounting or blowing up.
-#[test]
-fn queue_matrix_suite_accepts_a_large_repetition_count_without_overflowing() {
-    let app = hermetic_app();
-    add_scene_with_state(&app, "Matrix Scene");
-    set_plugin_dir(&app);
-    let weathers = vec!["am_clear".to_string()];
-    queue_matrix_suite_inner(&app, "Matrix Scene".to_string(), weathers, 20_000).unwrap();
-    let guard = app.lock().unwrap();
-    assert_eq!(guard.suite_total, 20_000);
-    // The first pass popped, leaving the rest queued.
-    assert_eq!(guard.suite_queue.len(), 19_999);
-}
-
 // ── Run queue (queue-builder UI) ─────────────────────────────────────────
 
 /// Adds a scene carrying a starting checkpoint (but no captured scene state)
@@ -3687,468 +3478,161 @@ fn set_sweep_runner(app: &Arc<Mutex<App>>, ini_path: &std::path::Path) {
     guard.settings_path = Some(ini_path.to_path_buf());
 }
 
-/// The busy gate: a replay in flight means the sweep's first pass would start
-/// on top of whatever is already injecting input.
-#[test]
-fn queue_settings_sweep_refuses_while_a_replay_is_active() {
-    let app = hermetic_app();
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    app.lock().unwrap().input.set_playback_active_for_test(true);
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a busy-gate refusal"),
-    };
-    assert!(err.contains("already running"), "{err}");
-    assert!(
-        !app.lock().unwrap().suite_active,
-        "a refused queue must not activate a suite"
-    );
-}
+// ── Tests VIceBench does by itself ───────────────────────────────────────
 
-/// The checkpoint gate: a scene still being set up (the unlocked plugin
-/// round-trip in flight) must finish before a sweep is queued on top of it.
-#[test]
-fn queue_settings_sweep_refuses_while_a_checkpoint_is_in_flight() {
-    let app = hermetic_app();
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    app.lock().unwrap().checkpoint_apply_in_flight = true;
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a checkpoint-gate refusal"),
-    };
-    assert!(err.contains("checkpoint"), "{err}");
-    assert!(!app.lock().unwrap().suite_active);
-}
-
-/// A suite already running: queueing a sweep on top of it would interleave
-/// two queues. The command refuses and says to finish or cancel the first.
-#[test]
-fn queue_settings_sweep_refuses_while_a_suite_is_active() {
-    let app = hermetic_app();
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    app.lock().unwrap().suite_active = true;
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a suite-active refusal"),
-    };
-    assert!(err.contains("suite"), "{err}");
-}
-
-/// A scene that's gone (deleted out from under the request, or never
-/// recorded) can't be swept.
-#[test]
-fn queue_settings_sweep_refuses_a_scene_that_is_gone() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    set_sweep_runner(&app, &dir.path().join("settings.ini"));
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "No Such Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a missing-scene refusal"),
-    };
-    assert!(err.contains("not found"), "{err}");
-}
-
-/// A setting key the active registry doesn't know is refused.
-#[test]
-fn queue_settings_sweep_refuses_an_unknown_setting_key() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    set_sweep_runner(&app, &dir.path().join("settings.ini"));
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "no_such_setting".to_string(),
-        vec!["windowed".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an unknown-setting refusal"),
-    };
-    assert!(err.contains("isn't a setting"), "{err}");
-}
-
-/// An empty sweep (no values picked in the builder) is refused rather than
-/// starting a suite that runs nothing.
-#[test]
-fn queue_settings_sweep_refuses_empty_values() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    set_sweep_runner(&app, &dir.path().join("settings.ini"));
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec![],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an empty-values refusal"),
-    };
-    assert!(err.contains("at least one value"), "{err}");
-}
-
-/// A value that isn't one of the setting's choices is refused — it would
-/// write something the layer's menu never offers.
-#[test]
-fn queue_settings_sweep_refuses_a_value_outside_the_choices() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    set_sweep_runner(&app, &dir.path().join("settings.ini"));
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-    let err = match queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string(), "upside-down".to_string()],
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an out-of-choices refusal"),
-    };
-    assert!(err.contains("isn't one of"), "{err}");
-}
-
-/// The happy path: a scene swept across a set of a setting's values queues as
-/// one tracked suite, marked `Sweep`, and the first value is on its way.
-#[test]
-fn queue_settings_sweep_queues_the_scene_across_values() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    let ini_path = dir.path().join("settings.ini");
-    set_sweep_runner(&app, &ini_path);
-    add_scene_with_checkpoint(&app, "Sweep Scene");
-
-    queue_settings_sweep_inner(
-        &app,
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string(), "borderless".to_string()],
-    )
-    .unwrap();
-
-    let guard = app.lock().unwrap();
-    assert!(guard.suite_active, "the sweep must activate a suite");
-    assert_eq!(
-        guard.suite_kind,
-        Some(crate::app::SuiteKind::Sweep("display_mode".to_string())),
-        "the suite must be marked as a settings sweep"
-    );
-    assert_eq!(guard.suite_total, 2, "one pass per swept value");
-    assert_eq!(guard.suite_queue.len(), 1, "the first pass has started");
-    assert_eq!(
-        guard.suite_queue[0].sweep_setting,
-        Some(("display_mode".to_string(), "borderless".to_string()))
-    );
-    let pending = guard.pending_creator_run.as_ref().expect("a launch");
-    assert_eq!(
-        pending.creator.as_ref().unwrap().values["display_mode"],
-        "windowed",
-        "the first pass launches the game with its value"
-    );
-    assert!(guard.settings_pending.is_empty(), "nobody's edits");
-}
-
-// ── Weather × settings matrix ────────────────────────────────────────────
-
-/// A scene with both a captured scene state (for the weather axis) and the
-/// sweep runner pointed at an isolated settings.ini (for the setting axis) —
-/// every weather-settings-matrix happy-path/gate test needs both, since a
-/// pass needs to apply each.
-fn setup_weather_settings_matrix_scene(
+fn start(
     app: &Arc<Mutex<App>>,
-    name: &str,
-    ini_path: &std::path::Path,
-) {
-    add_scene_with_state(app, name);
-    set_plugin_dir(app);
-    set_sweep_runner(app, ini_path);
-}
-
-/// The busy gate: a replay in flight means the matrix's first pass would
-/// start on top of whatever is already injecting input.
-#[test]
-fn queue_weather_settings_matrix_refuses_while_a_replay_is_active() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    app.lock().unwrap().input.set_playback_active_for_test(true);
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
+    setting: Option<&str>,
+    values: &[&str],
+    weathers: &[&str],
+) -> Result<AppState, String> {
+    let owned = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    start_test_inner(
+        app,
+        "Test Scene".to_string(),
+        setting.map(str::to_string),
+        owned(values),
+        owned(weathers),
         2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a busy-gate refusal"),
-    };
-    assert!(err.contains("already running"), "{err}");
-    assert!(!app.lock().unwrap().suite_active);
-}
-
-/// The checkpoint gate: a scene still being set up must finish before a
-/// matrix is queued on top of it.
-#[test]
-fn queue_weather_settings_matrix_refuses_while_a_checkpoint_is_in_flight() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    app.lock().unwrap().checkpoint_apply_in_flight = true;
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a checkpoint-gate refusal"),
-    };
-    assert!(err.contains("checkpoint"), "{err}");
-}
-
-/// A suite already running: queueing a matrix on top of it would interleave
-/// two queues.
-#[test]
-fn queue_weather_settings_matrix_refuses_while_a_suite_is_active() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    app.lock().unwrap().suite_active = true;
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a suite-active refusal"),
-    };
-    assert!(err.contains("suite"), "{err}");
-}
-
-/// The plugin gate: the weather axis needs the companion plugin folder.
-#[test]
-fn queue_weather_settings_matrix_refuses_without_a_plugin_folder() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    add_scene_with_state(&app, "Wx Scene");
-    set_sweep_runner(&app, &dir.path().join("settings.ini"));
-    // No plugin dir configured.
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a plugin-gate refusal"),
-    };
-    assert!(err.contains("needs the VIceBench plugin"), "{err}");
-}
-
-/// The scene gate: a scene that's gone can't be matrixed.
-#[test]
-fn queue_weather_settings_matrix_refuses_a_scene_that_is_gone() {
-    let app = hermetic_app();
-    set_plugin_dir(&app);
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "No Such Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a missing-scene refusal"),
-    };
-    assert!(err.contains("not found"), "{err}");
-}
-
-/// The captured-state gate: the weather axis needs a captured scene state.
-#[test]
-fn queue_weather_settings_matrix_refuses_a_scene_without_a_captured_state() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    add_scene(&app, "No State Scene", vec![]); // no scene_state
-    set_plugin_dir(&app);
-    set_sweep_runner(&app, &dir.path().join("settings.ini"));
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "No State Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a no-captured-state refusal"),
-    };
-    assert!(err.contains("no captured scene state"), "{err}");
-}
-
-/// An unknown setting key is refused — the same check `queue_settings_sweep`
-/// does on its own axis.
-#[test]
-fn queue_weather_settings_matrix_refuses_an_unknown_setting_key() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "no_such_setting".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an unknown-setting refusal"),
-    };
-    assert!(err.contains("isn't a setting"), "{err}");
-}
-
-/// Empty values are refused rather than starting a suite that runs nothing.
-#[test]
-fn queue_weather_settings_matrix_refuses_empty_values() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec![],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an empty-values refusal"),
-    };
-    assert!(err.contains("at least one value"), "{err}");
-}
-
-/// A value outside the setting's choices is refused.
-#[test]
-fn queue_weather_settings_matrix_refuses_a_value_outside_the_choices() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["upside-down".to_string()],
-        vec!["am_clear".to_string()],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an out-of-choices refusal"),
-    };
-    assert!(err.contains("isn't one of"), "{err}");
-}
-
-/// Empty weathers (or zero repetitions) are refused the same way an empty
-/// plain matrix is.
-#[test]
-fn queue_weather_settings_matrix_refuses_an_empty_matrix() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &dir.path().join("settings.ini"));
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec![],
-        2,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected an empty-weather refusal"),
-    };
-    assert!(err.contains("at least one weather"), "{err}");
-    let err = match queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-        vec!["am_clear".to_string()],
-        0,
-    ) {
-        Err(e) => e,
-        Ok(_) => panic!("expected a zero-repetition refusal"),
-    };
-    assert!(err.contains("at least one weather"), "{err}");
-}
-
-/// The happy path: a scene matrixed across weather × values queues as one
-/// tracked suite, marked `WeatherSettingsMatrix`. The first pass launches the
-/// game with its value and has its weather staged for when it's up.
-#[test]
-fn queue_weather_settings_matrix_queues_the_scene_across_both_axes() {
-    let app = hermetic_app();
-    let dir = tempfile::tempdir().unwrap();
-    let ini_path = dir.path().join("settings.ini");
-    setup_weather_settings_matrix_scene(&app, "Wx Scene", &ini_path);
-
-    queue_weather_settings_matrix_inner(
-        &app,
-        "Wx Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string(), "borderless".to_string()],
-        vec!["am_clear".to_string(), "am_rain".to_string()],
-        1,
     )
-    .unwrap();
+}
 
+/// An app a test can start in, and where it keeps its tests.
+fn app_for_tests() -> (Arc<Mutex<App>>, tempfile::TempDir) {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    add_scene_with_state(&app, "Test Scene");
+    set_plugin_dir(&app);
+    set_sweep_runner(&app, &dir.path().join("settings.ini"));
+    app.lock().unwrap().ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
+    (app, dir)
+}
+
+#[test]
+fn a_test_is_refused_with_what_is_missing() {
+    let (app, _dir) = app_for_tests();
+    let why = |setting, values: &[&str], weathers: &[&str]| {
+        start(&app, setting, values, weathers)
+            .err()
+            .expect("it should be refused")
+    };
+    let mode = Some("display_mode");
+    assert!(why(mode, &["windowed"], &[]).contains("at least two"));
+    assert!(why(mode, &["windowed", "windowed"], &[]).contains("at least two"));
+    assert!(why(None, &[], &["am_rain"]).contains("at least two"));
+    assert!(why(Some("nope"), &["a", "b"], &[]).contains("no setting"));
+    assert!(why(mode, &["windowed", "nope"], &[]).contains("isn't one of"));
+
+    app.lock().unwrap().suite_active = true;
+    assert!(why(mode, &["windowed", "borderless"], &[]).contains("already running"));
+    app.lock().unwrap().suite_active = false;
+    app.lock().unwrap().input.set_playback_active_for_test(true);
+    assert!(why(mode, &["windowed", "borderless"], &[]).contains("already running"));
+    app.lock()
+        .unwrap()
+        .input
+        .set_playback_active_for_test(false);
+
+    // Weather takes the plugin and a scene that knows where it starts.
+    app.lock().unwrap().config.vicehook_plugin_dir = None;
+    assert!(why(None, &[], &["am_rain", "am_clear"]).contains("Install it in App settings."));
+    set_plugin_dir(&app);
+    app.lock().unwrap().scenes[0].1.scene_state = None;
+    assert!(why(None, &[], &["am_rain", "am_clear"]).contains("without where it starts"));
+    app.lock().unwrap().scenes.clear();
+    assert!(why(None, &[], &["am_rain", "am_clear"]).contains("no scene called"));
+    assert!(
+        app.lock().unwrap().ab_tests.is_empty(),
+        "nothing refused is saved"
+    );
+}
+
+#[test]
+fn a_weather_test_is_saved_and_queued() {
+    let (app, _dir) = app_for_tests();
+    start(&app, None, &[], &["am_rain", "am_clear"]).unwrap();
     let guard = app.lock().unwrap();
-    assert!(guard.suite_active, "the matrix must activate a suite");
+    let [test] = guard.ab_tests.as_slice() else {
+        panic!("one test");
+    };
+    assert_eq!(test.axis, crate::ab_test::AbAxis::Weather);
+    assert!(test.by_itself());
+    let names: Vec<&str> = test.arms.iter().map(|a| a.label.as_str()).collect();
+    assert_eq!(names, ["Rain", "Clear"]);
+    assert_eq!(guard.suite_total, 4);
+    // The first is on its way.
+    let next: Vec<_> = guard
+        .suite_queue
+        .iter()
+        .map(|e| {
+            (
+                e.weather.as_deref().unwrap(),
+                e.counts_for.as_ref().unwrap().arm_id.as_str(),
+            )
+        })
+        .collect();
     assert_eq!(
-        guard.suite_kind,
-        Some(crate::app::SuiteKind::WeatherSettingsMatrix(
-            "display_mode".to_string()
-        )),
-        "the suite must be marked as a weather x settings matrix"
+        next,
+        [
+            ("am_rain", "side-1"),
+            ("am_clear", "side-2"),
+            ("am_clear", "side-2")
+        ]
     );
-    assert_eq!(
-        guard.suite_total, 4,
-        "2 weathers x 2 values x 1 repetition = 4 passes"
+}
+
+/// One test for each weather, side by side: a value is only launched once.
+#[test]
+fn a_setting_in_two_weathers_makes_two_tests_and_launches_each_value_once() {
+    let (app, _dir) = app_for_tests();
+    let _ = start(
+        &app,
+        Some("display_mode"),
+        &["windowed", "borderless"],
+        &["am_rain", "am_clear"],
     );
-    assert_eq!(guard.suite_queue.len(), 3, "the first pass has started");
-    assert_eq!(guard.pending_matrix_weather.as_deref(), Some("am_clear"));
-    let pending = guard.pending_creator_run.as_ref().expect("a launch");
-    assert_eq!(
-        pending.creator.as_ref().unwrap().values["display_mode"],
-        "windowed",
-        "the first pass launches the game with its value"
+    let guard = app.lock().unwrap();
+    assert_eq!(guard.ab_tests.len(), 2);
+    let queue = crate::ab_test::passes(&guard.ab_tests, |t, _| t.repetitions as usize);
+    let values: Vec<&str> = queue
+        .iter()
+        .map(|e| e.sweep_setting.as_ref().unwrap().1.as_str())
+        .collect();
+    assert_eq!(values[..4], ["windowed"; 4]);
+    assert_eq!(values[4..], ["borderless"; 4]);
+    let ids: std::collections::BTreeSet<_> = queue
+        .iter()
+        .map(|e| e.counts_for.as_ref().unwrap().test_id.clone())
+        .collect();
+    assert_eq!(ids.len(), 2);
+}
+
+#[test]
+fn a_test_carries_on_with_the_runs_it_is_short_of() {
+    let (app, _dir) = app_for_tests();
+    start(&app, None, &[], &["am_rain", "am_clear"]).unwrap();
+    let id = app.lock().unwrap().ab_tests[0].id.clone();
+    assert!(
+        continue_test_inner(&app, id.clone()).is_err(),
+        "it's running"
     );
-    assert!(guard.settings_pending.is_empty(), "nobody's edits");
+    app.lock().unwrap().cancel_suite();
+    app.lock().unwrap().pending_checkpoint_apply = None;
+    continue_test_inner(&app, id.clone()).unwrap();
+    assert_eq!(app.lock().unwrap().suite_total, 4);
+    app.lock().unwrap().cancel_suite();
+    app.lock().unwrap().pending_checkpoint_apply = None;
+
+    assert!(
+        continue_test_inner(&app, "gone".to_string())
+            .err()
+            .unwrap()
+            .contains("deleted")
+    );
+    // Its runs couldn't be compared any more.
+    app.lock().unwrap().scenes[0].1.starting_checkpoint = "elsewhere".to_string();
+    let why = continue_test_inner(&app, id).err().unwrap();
+    assert!(why.contains("was changed since"), "{why}");
 }
 
 // ── Raw settings editor ─────────────────────────────────────────────────

@@ -164,13 +164,14 @@ describe('computeVerdict — sample-size gate', () => {
     },
     driver_version: 'GeForce 566.36',
     arms: [
-      { arm_id: 'a', label: 'Build A' },
-      { arm_id: 'b', label: 'Build B' },
+      { arm_id: 'a', label: 'Build A', value: null },
+      { arm_id: 'b', label: 'Build B', value: null },
     ],
     control_arm_id: 'a',
     repetitions: 2,
     created_at: '2026-12-17T12:00:00-05:00',
     target_setting: null,
+    weather: null,
   } as AbTest;
 
   const run = (id: string, armId: string, avgFps: number): RunRecord =>
@@ -306,13 +307,14 @@ describe('computeVerdict — scene identity strictness (Rust mirror: ab_test.rs)
     },
     driver_version: null,
     arms: [
-      { arm_id: 'a', label: 'Build A' },
-      { arm_id: 'b', label: 'Build B' },
+      { arm_id: 'a', label: 'Build A', value: null },
+      { arm_id: 'b', label: 'Build B', value: null },
     ],
     control_arm_id: 'a',
     repetitions: 1,
     created_at: '2026-12-17T12:00:00-05:00',
     target_setting: null,
+    weather: null,
   };
 
   const run = (id: string, armId: string, fingerprint: string): RunRecord =>
@@ -524,13 +526,14 @@ describe('computeVerdict — Welch fields on the delta (Rust mirror: ab_test.rs)
     },
     driver_version: 'GeForce 566.36',
     arms: [
-      { arm_id: 'a', label: 'Build A' },
-      { arm_id: 'b', label: 'Build B' },
+      { arm_id: 'a', label: 'Build A', value: null },
+      { arm_id: 'b', label: 'Build B', value: null },
     ],
     control_arm_id: 'a',
     repetitions: 2,
     created_at: '2026-12-17T12:00:00-05:00',
     target_setting: null,
+    weather: null,
   } as AbTest;
 
   const run = (id: string, armId: string, avgFps: number): RunRecord =>

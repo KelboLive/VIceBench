@@ -648,8 +648,7 @@ pub struct RunRecord {
     pub arm_id: Option<String>,
     /// The weather id this run was taken under, when it was a pass of a run
     /// matrix or a weather × settings matrix (see
-    /// [`crate::app::App::queue_matrix_suite`] /
-    /// [`crate::app::App::queue_weather_settings_matrix`]) — stamped from
+    /// [`crate::app::App::queue_test`]) — stamped from
     /// `App::pending_matrix_weather` at start, the same way `ab_test_id`/
     /// `arm_id` are stamped from `active_ab`. `None` for an ordinary run, a
     /// settings-only sweep pass, or a run taken before this field existed.

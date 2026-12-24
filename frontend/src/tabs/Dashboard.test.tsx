@@ -3,17 +3,17 @@
  * Dashboard — the live benchmark surface. The store is real (StoreProvider)
  * with the api module and the telemetry stream stubbed, like state.test.tsx
  * and RunnerPicker.test.tsx, so the tab is exercised against real store
- * semantics: the metabar readout, the start/stop/checkpoint/suite command
- * wiring, the duration + build-tag commit rules, the hitch severity split,
- * and the error toast when a command fails.
+ * semantics: what's shown before and during a run, the start/stop/checkpoint/
+ * suite command wiring, the duration's commit rules, and the error toast when a
+ * command fails.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import type { AppState, Hitch, SceneRow, Snapshot } from '../lib/api';
 import { Toasts } from '../components/Toasts';
 import { StoreProvider, useStore } from '../state';
-import { makeAppState, makeRunStatus, makeTemplate } from '../test-fixtures';
+import { makeAppState, makeRunRecord, makeRunStatus } from '../test-fixtures';
 import { Dashboard } from './Dashboard';
 
 const { apiMock, listenMock } = vi.hoisted(() => ({
@@ -21,8 +21,6 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     getState: vi.fn(),
     selectScene: vi.fn(),
     setBenchmarkDuration: vi.fn(),
-    setBuildLabel: vi.fn(),
-    setDriverLabel: vi.fn(),
     requestStartBenchmark: vi.fn(),
     stopBenchmark: vi.fn(),
     toggleHud: vi.fn(),
@@ -30,11 +28,6 @@ const { apiMock, listenMock } = vi.hoisted(() => ({
     cancelCheckpoint: vi.fn(),
     cancelSuite: vi.fn(),
     cancelRelaunch: vi.fn(),
-    queueReferenceSuite: vi.fn(),
-    queueMatrixSuite: vi.fn(),
-    queueCustomSuite: vi.fn(),
-    queueSettingsSweep: vi.fn(),
-    queueWeatherSettingsMatrix: vi.fn(),
   },
   listenMock: vi.fn(),
 }));
@@ -127,40 +120,41 @@ beforeEach(() => {
   listenMock.mockResolvedValue(() => {});
 });
 
-describe('Dashboard status', () => {
-  it('shows the scene and runner once, with the build and driver', async () => {
+describe('Dashboard before a run', () => {
+  it('shows what is next, the PC, and how it went last time', async () => {
+    const [last, before] = [
+      makeRunRecord({ id: '2', scene_name: 'Downtown Cruise', started_at: new Date().toISOString() }),
+      makeRunRecord({ id: '1', scene_name: 'Downtown Cruise' }),
+    ];
+    last.stats = { ...last.stats, avg_fps: 92, hitch_count: 1 };
+    before.stats = { ...before.stats, avg_fps: 88 };
     await renderDashboard({
       selected_scene: 0,
       scenes: [makeScene('Downtown Cruise')],
+      history: [makeRunRecord({ id: '3', scene_name: 'Another' }), last, before],
       runner: { pick: null, auto: 'vodka', options: [{ id: 'vodka', display_name: 'VODKA', blurb: '' }] },
-      build_label: 'v0.4.0',
-      driver_label: 'GeForce 581.29',
-      settings: { path: 'C:/layers/settings.ini', values: {}, pending: {}, registry: [], launch_only: [], has_registry: true },
+      driver_label: 'NVIDIA 581.29',
+      frame_source: 'PresentMon',
     });
-    expect(screen.getByText(/Downtown Cruise · VODKA · \d+ min/)).toBeInTheDocument();
-    expect(screen.queryByText('VODKA')).toBeNull();
-    expect(screen.getByText('Build v0.4.0')).toBeInTheDocument();
-    expect(screen.getByText('Driver GeForce 581.29')).toBeInTheDocument();
-    expect(screen.getByText('settings.ini detected')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Downtown Cruise' })).toBeInTheDocument();
+    expect(screen.getByText('On VODKA')).toBeInTheDocument();
+    expect(screen.getByText(/driver 581\.29\. Every frame is timed\./)).toBeInTheDocument();
+    expect(screen.getByText('Last time, today').parentElement).toHaveTextContent('92 fps, 5% faster than last time');
+    expect(screen.getByText(/1 stutter\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'See it' }));
+    expect(screen.getByTestId('tab')).toHaveTextContent('history');
   });
 
-  it('warns when no layer folder is detected', async () => {
+  it('is a free drive without a scene, and has no last time', async () => {
     await renderDashboard();
-    expect(screen.getByText(/^Free Drive/)).toBeInTheDocument();
-    expect(screen.getByText('No the game folder')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Free Drive' })).toBeInTheDocument();
+    expect(screen.queryByText(/Last time/)).toBeNull();
   });
 
-  it('tones the frame-source hero by source kind', async () => {
-    const cases: { source: AppState['frame_source']; label: string }[] = [
-      { source: 'PresentMon', label: 'PresentMon ready' },
-      { source: 'WindowCaption', label: 'Window title (coarse)' },
-      { source: null, label: 'Not attached' },
-    ];
-    for (const c of cases) {
-      const { unmount } = await renderDashboard({ frame_source: c.source });
-      expect(screen.getByText(c.label)).toBeInTheDocument();
-      unmount();
-    }
+  it('links to PresentMon when not every frame is timed', async () => {
+    await renderDashboard({ frame_source: 'WindowCaption' });
+    fireEvent.click(screen.getByRole('button', { name: 'Install PresentMon' }));
+    expect(screen.getByTestId('tab')).toHaveTextContent('app');
   });
 });
 
@@ -173,10 +167,10 @@ describe('Dashboard scene selection', () => {
     expect(apiMock.selectScene).toHaveBeenCalledWith(0);
   });
 
-  it('selecting "None (Free Drive)" clears the scene', async () => {
+  it('selecting "No scene: free drive" clears the scene', async () => {
     await renderDashboard({ selected_scene: 0, scenes: [makeScene('Downtown Cruise')] });
     fireEvent.click(screen.getByRole('button', { name: 'Scene to replay' }));
-    fireEvent.click(screen.getByRole('option', { name: 'None (Free Drive)' }));
+    fireEvent.click(screen.getByRole('option', { name: 'No scene: free drive' }));
     await flush();
     expect(apiMock.selectScene).toHaveBeenCalledWith(null);
   });
@@ -192,7 +186,7 @@ describe('Dashboard kerosene warning', () => {
     expect(screen.getByRole('button', { name: 'Install it' })).toBeInTheDocument();
     // Soft failure: the scene still runs, only the vehicle step fails — so
     // the warning never replaces or disables the Start button.
-    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start benchmark' })).toBeInTheDocument();
   });
 
   it('stays quiet when the scene needs no Kerosene', async () => {
@@ -215,24 +209,24 @@ describe('Dashboard run controls', () => {
       makeAppState({ run: makeRunStatus({ elapsed_s: 5, target_s: 30 }) }),
     );
     await renderDashboard();
-    fireEvent.click(screen.getByRole('button', { name: '▶ Start Benchmark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start benchmark' }));
     await flush();
     expect(apiMock.requestStartBenchmark).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: '■ Stop' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start benchmark' })).toBeNull();
   });
 
   it('shows the run clock and stops a running benchmark', async () => {
     await renderDashboard({ run: makeRunStatus({ elapsed_s: 12, target_s: 30 }) });
-    expect(screen.getByText('running · 12s / 30s')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '■ Stop' }));
+    expect(screen.getByText('18 seconds left')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await flush();
     expect(apiMock.stopBenchmark).toHaveBeenCalledTimes(1);
   });
 
   it('toggles the HUD overlay', async () => {
     await renderDashboard();
-    fireEvent.click(screen.getByRole('button', { name: '⧉ HUD Overlay' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HUD in the game' }));
     await flush();
     expect(apiMock.toggleHud).toHaveBeenCalledTimes(1);
   });
@@ -284,8 +278,8 @@ describe('Dashboard checkpoint gate', () => {
       selected_scene: 0,
       scenes: [makeScene('Mayhem Lap')],
     });
-    expect(screen.getByText(/Reference suite, scene 1 of 3 \(Mayhem Lap\):/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Suite' }));
+    expect(screen.getByText(/Reference scenes, run 1 of 3 \(Mayhem Lap\):/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel them all' }));
     await flush();
     expect(apiMock.cancelSuite).toHaveBeenCalledTimes(1);
   });
@@ -389,7 +383,7 @@ describe('Dashboard scene-layer relaunch banner', () => {
     expect(apiMock.cancelSuite).not.toHaveBeenCalled();
   });
 
-  it('hides the banner Cancel while a suite is active — Cancel Suite owns it', async () => {
+  it('hides the banner Cancel while a suite is active — Cancel them all owns it', async () => {
     // A suite-driven relaunch is cancelled through the suite row's Cancel
     // Suite (which handles the relaunch record too), so the banner doesn't
     // offer a second, conflicting escape hatch.
@@ -401,7 +395,7 @@ describe('Dashboard scene-layer relaunch banner', () => {
       suite: { active: true, remaining: 2, total: 3, current_scene: 'Downtown Cruise', suite_kind_label: null },
     });
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Cancel Suite' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel them all' })).toBeInTheDocument();
   });
 
   it('stays away once the run is live', async () => {
@@ -423,35 +417,16 @@ describe('Dashboard reference suite', () => {
     await renderDashboard({
       suite: { active: true, remaining: 2, total: 3, current_scene: 'Mayhem Lap', suite_kind_label: null },
     });
-    expect(
-      screen.getByText('Reference suite: scene 1 of 3 — running Mayhem Lap'),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Suite' }));
+    expect(screen.getByText('Reference scenes').parentElement).toHaveTextContent(
+      'Reference scenes, run 1 of 3: Mayhem Lap',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel them all' }));
     await flush();
     expect(apiMock.cancelSuite).toHaveBeenCalledTimes(1);
   });
-
-  it('has everything unattended under Automation, for the selected scene', async () => {
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
-      selected_scene: 0,
-      scenes: [makeScene('Downtown Cruise')],
-      templates: [makeTemplate('Mayhem')],
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Automation/ }));
-    expect(screen.getByRole('button', { name: 'Scene for this run' })).toHaveTextContent('Downtown Cruise');
-    // Order matters: the command's answer replaces this state with a default one.
-    fireEvent.click(screen.getByRole('tab', { name: 'Reference scenes' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Record them' }));
-    expect(screen.getByTestId('tab')).toHaveTextContent('scenes');
-    fireEvent.click(screen.getByRole('tab', { name: 'Weather' }));
-    fireEvent.click(screen.getByRole('button', { name: /Start Weather Runs/ }));
-    await flush();
-    expect(apiMock.queueMatrixSuite).toHaveBeenCalledWith('Downtown Cruise', ['am_clear', 'am_rain'], 2);
-  });
 });
 
-describe('Dashboard duration + labels', () => {
+describe('Dashboard duration', () => {
   it('commits the duration on blur only when edited, clamped to 1..60 min', async () => {
     // 120 s config → the field shows "2" minutes.
     await renderDashboard({ config: { ...makeAppState().config, benchmark_duration_s: 120 } });
@@ -498,56 +473,30 @@ describe('Dashboard duration + labels', () => {
     // The silent background commit is now visible.
     expect(screen.getByText('✓ saved')).toBeInTheDocument();
   });
-
-  it('commits the build tag only when it actually changed', async () => {
-    await renderDashboard();
-    // The build tag lives in the collapsed "Advanced" group — the metabar
-    // shows the value in effect, so the field starts out of the daily row.
-    // (Collapsed is CSS-only, so the test proves the state via aria-expanded
-    // and opens the group before interacting, like Scenes.test.tsx.)
-    const head = screen.getByRole('button', { name: 'Advanced — build tag & driver' });
-    expect(head).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(head);
-    expect(head).toHaveAttribute('aria-expanded', 'true');
-    const input = screen.getByPlaceholderText('optional, e.g. v0.4.0');
-
-    // Blur without editing must not rewrite the label.
-    fireEvent.focus(input);
-    fireEvent.blur(input);
-    await flush();
-    expect(apiMock.setBuildLabel).not.toHaveBeenCalled();
-
-    fireEvent.change(input, { target: { value: 'v9.9.9' } });
-    fireEvent.blur(input);
-    await flush();
-    expect(apiMock.setBuildLabel).toHaveBeenCalledWith('v9.9.9');
-    expect(screen.getByText('✓ saved')).toBeInTheDocument();
-  });
 });
 
-describe('Dashboard stats', () => {
-  it('splits hitches by severity against the median and shows the 1% low', async () => {
-    // Median frame time 10 ms, multiplier 2 → minor > 20 ms, severe > 30 ms.
+describe('Dashboard during a run', () => {
+  it('shows the frame rate, what the PC is doing, and what holds it back', async () => {
+    const busyGpu = { ...makeSample(45, 12), gpu: { ...makeSample(45, 12).gpu, util_percent: 99 } };
     await renderDashboard({
-      run_tail: {
-        samples: [makeSample(60, 10), makeSample(30, 10), makeSample(45, 12)],
-        hitches: [makeHitch(100, 25), makeHitch(200, 40)],
-      },
+      run: makeRunStatus({ elapsed_s: 5, target_s: 30, hitch_count: 2, low_1pct_fps: 31.2 }),
+      run_tail: { samples: Array.from({ length: 60 }, (_, i) => ({ ...busyGpu, t_ms: i * 100 })), hitches: [makeHitch(100, 25), makeHitch(200, 40)] },
     });
-    expect(screen.getByText('2 Flagged This Run')).toBeInTheDocument();
-    expect(screen.getByText('1 Minor')).toBeInTheDocument();
-    expect(screen.getByText('1 Severe')).toBeInTheDocument();
-    expect(screen.getByText('worst 40.0 ms')).toBeInTheDocument();
-    expect(screen.getByText('last 3 samples · ms')).toBeInTheDocument();
-    // Of 3 samples, the slowest 1% and 0.1% are both the single lowest one. In
-    // the hero, and nowhere else.
-    expect(screen.getAllByText('30.0')).toHaveLength(2);
+    expect(screen.getByText('45.0')).toBeInTheDocument();
+    expect(screen.getByText('31.2')).toBeInTheDocument();
+    expect(screen.getByText('Stutters').closest('.tile')).toHaveTextContent('2');
+    expect(screen.getByText('Graphics card').closest('.tile')).toHaveTextContent('99%');
+    expect(screen.getByText('Video memory').closest('.tile')).toHaveTextContent('6.0of 8 GB');
+    expect(screen.getByText('The graphics card is the limit right now.')).toBeInTheDocument();
+    // What's next can wait.
+    expect(screen.queryByText('Next benchmark')).toBeNull();
   });
 
-  it('shows the good pill and empty graph note with no hitches or samples', async () => {
-    await renderDashboard();
-    expect(screen.getByText('0 Flagged This Run')).toBeInTheDocument();
-    expect(screen.getByText('No frame samples yet — start a benchmark to draw the frame-time graph.')).toBeInTheDocument();
+  it('leaves out what it cannot read', async () => {
+    await renderDashboard({ run: makeRunStatus({ elapsed_s: 0, target_s: 30 }) });
+    expect(screen.getByText('Getting ready')).toBeInTheDocument();
+    expect(screen.queryByText('Graphics card')).toBeNull();
+    expect(screen.queryByText('Video memory')).toBeNull();
   });
 });
 
@@ -571,74 +520,14 @@ describe('Dashboard hook ordering across the bootstrap transition', () => {
       </StoreProvider>,
     );
     // First paint: still loading — every tab renders null while `state` is null.
-    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start benchmark' })).toBeNull();
     await act(async () => {
       resolveGetState(makeAppState());
       await Promise.resolve();
     });
     // Second paint, same component instance: must not throw, and the
     // now-reachable hooks' output renders normally.
-    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
-  });
-});
-
-function makeSettingRow(overrides: Partial<import('../lib/api').SettingRow>): import('../lib/api').SettingRow {
-  return {
-    key: 'display_mode',
-    label: 'Window mode',
-    about: '',
-    page: 'picture',
-    choices: [
-      { text: 'borderless', value: 1 },
-      { text: 'windowed', value: 0 },
-    ],
-    when: { kind: 'now', reason: null },
-    env: null,
-    ...overrides,
-  };
-}
-
-describe('Dashboard Automation panel', () => {
-  it('renders the Part-A run-builder panel, collapsed by default, with every setting', async () => {
-    await renderDashboard({
-      scenes: [makeScene('Downtown Cruise')],
-      settings: {
-        path: null,
-        values: {},
-        pending: {},
-        registry: [
-          makeSettingRow({ key: 'display_mode', label: 'Window mode' }),
-          makeSettingRow({
-            key: 'hdr',
-            label: 'HDR10',
-            when: { kind: 'start', reason: 'the title queries HDR capability once at startup' },
-          }),
-        ],
-        launch_only: [],
-        has_registry: true,
-      },
-    });
-    // Collapsed by default (CSS-only, like the run card's own "Advanced"
-    // group — see Dashboard duration + labels' build-tag test).
-    const head = screen.getByRole('button', { name: /Automation/ });
-    expect(head).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(head);
-    expect(head).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Scene for this run' })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Setting sweep' }));
-    const settingBtn = screen.getByRole('button', { name: 'Setting to sweep' });
-    fireEvent.click(settingBtn);
-    const listbox = document.getElementById(settingBtn.getAttribute('aria-controls') ?? '');
-    if (listbox === null) throw new Error('sweep setting listbox not found');
-    expect(within(listbox).getByRole('option', { name: 'Window mode' })).toBeInTheDocument();
-    // Every value gets its own launch, so one that needs a restart will do.
-    expect(within(listbox).getByRole('option', { name: 'HDR10' })).toBeInTheDocument();
-  });
-
-  it('hides the Automation panel while a run or suite is active', async () => {
-    await renderDashboard({ run: makeRunStatus({ elapsed_s: 5, target_s: 30 }) });
-    expect(screen.queryByRole('button', { name: /Automation/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start benchmark' })).toBeInTheDocument();
   });
 });
 
@@ -647,7 +536,7 @@ describe('Dashboard command failures', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.requestStartBenchmark.mockRejectedValue(new Error('boom'));
     await renderDashboard();
-    fireEvent.click(screen.getByRole('button', { name: '▶ Start Benchmark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start benchmark' }));
     await flush();
     expect(screen.getByText('boom')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();

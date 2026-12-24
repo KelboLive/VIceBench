@@ -306,7 +306,7 @@ describe('History — contamination surfacing', () => {
 
     const pill = screen.getByText('Contaminated');
     // The pill explains what contamination means for comparisons, via Tooltip.
-    expect(tipTextOf(pill)).toContain('excluded from A/B');
+    expect(tipTextOf(pill)).toContain('excluded from tests');
   });
 
   it('a clean run carries no contamination pill', async () => {

@@ -110,13 +110,13 @@ describe('App shell', () => {
     // The brand glyph is a child span; the div's text is "VIceBench".
     expect(document.querySelector('.brand')?.textContent).toBe('VIceBench');
     expect(screen.getAllByRole('tab')).toHaveLength(6);
-    for (const label of ['Dashboard', 'Scenes', 'History', 'A/B testing', 'Game settings', 'App settings']) {
+    for (const label of ['Dashboard', 'Scenes', 'History', 'Tests', 'Game settings', 'App settings']) {
       expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
     }
     expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-dashboard');
     // The dashboard tab's content is live.
-    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start benchmark' })).toBeInTheDocument();
   });
 
   it('reports the window status once bootstrapped', async () => {
@@ -134,7 +134,7 @@ describe('App shell', () => {
     expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-app');
     expect(screen.getByText('Your hardware')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start benchmark' })).toBeNull();
   });
 
   it('walks the tablist with arrow keys', async () => {
@@ -188,12 +188,12 @@ describe('App shell', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByText('Could not load VIceBench state — backend offline')).toBeInTheDocument();
     // Every tab renders null while !ready — no silent blank.
-    expect(screen.queryByRole('button', { name: '▶ Start Benchmark' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start benchmark' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await flush();
     expect(apiMock.getState).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start benchmark' })).toBeInTheDocument();
     errorSpy.mockRestore();
   });
 
@@ -205,7 +205,7 @@ describe('App shell', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByText('Something went wrong')).toBeInTheDocument();
     // The tab content (main) is a separate boundary — still live.
-    expect(screen.getByRole('button', { name: '▶ Start Benchmark' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start benchmark' })).toBeInTheDocument();
     // The rail (brand + tab nav) is its own boundary too, separate from the
     // topbar/onboarding area that threw — the redesign splits chrome and
     // navigation into independent regions, so a crash in one doesn't take

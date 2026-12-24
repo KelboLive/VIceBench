@@ -6,16 +6,19 @@ import { sceneIdentitiesMatch } from './verdict';
 const SAME = 3;
 
 /** The run before this one that it can be compared with: the same scene, and not
- * one that something else on the PC got in the way of. `history` is newest first. */
+ * one that something else on the PC got in the way of. A run for a test had something
+ * changed for it, so it's neither compared nor compared with; the test says what came
+ * out. `history` is newest first. */
 export function runBefore(record: RunRecord, history: RunRecord[]): RunRecord | null {
   const at = history.findIndex(r => r.id === record.id);
-  if (at < 0) return null;
+  if (at < 0 || record.ab_test_id !== null) return null;
   return (
     history
       .slice(at + 1)
       .find(
         r =>
           !r.contaminated &&
+          r.ab_test_id === null &&
           r.scene_name === record.scene_name &&
           sceneIdentitiesMatch(r.scene_macro_hash, r.scene_fingerprint, record.scene_macro_hash, record.scene_fingerprint),
       ) ?? null

@@ -21,7 +21,7 @@ import {
 } from 'react';
 import type { LocationCatalogEntry, ScenePlan, VehicleCatalogEntry } from '../../../lib/api';
 import { Dropdown } from '../../../components/Dropdown';
-import { MATRIX_WEATHER_OPTIONS } from '../../dashboard/meta';
+import { WEATHERS } from '../../../lib/weather';
 import { CatalogPickerModal, type CatalogPickerItem } from '../catalog-picker';
 import {
   MAP_HEIGHT,
@@ -539,7 +539,7 @@ export function Planner(props: {
             draft.weather,
             [
               { value: '', label: 'As it is' },
-              ...MATRIX_WEATHER_OPTIONS.map(w => ({ value: w.id, label: w.label })),
+              ...WEATHERS.map(w => ({ value: w.id, label: w.label })),
             ],
             v => change({ weather: v }),
           )}

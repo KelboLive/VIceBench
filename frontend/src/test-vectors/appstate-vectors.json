@@ -723,11 +723,13 @@
             "arms": [
               {
                 "arm_id": "build-a",
-                "label": "Build A"
+                "label": "Build A",
+                "value": null
               },
               {
                 "arm_id": "build-b",
-                "label": "Build B"
+                "label": "Build B",
+                "value": null
               }
             ],
             "axis": "Settings",
@@ -754,17 +756,20 @@
               "display_mode": "1",
               "hdr": "0"
             },
-            "target_setting": "hdr_peak_brightness"
+            "target_setting": "hdr_peak_brightness",
+            "weather": null
           },
           {
             "arms": [
               {
                 "arm_id": "build-a",
-                "label": "Build A"
+                "label": "Build A",
+                "value": null
               },
               {
                 "arm_id": "build-b",
-                "label": "Build B"
+                "label": "Build B",
+                "value": null
               }
             ],
             "axis": "Custom",
@@ -791,7 +796,8 @@
               "display_mode": "1",
               "hdr": "0"
             },
-            "target_setting": null
+            "target_setting": null,
+            "weather": null
           }
         ],
         "ab_tests_unreadable": 0,

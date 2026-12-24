@@ -33,6 +33,8 @@ pub enum AbAxis {
     /// One settings.ini setting differs (the target setting); everything
     /// else must stay pinned.
     Settings,
+    /// The weather differs. VIceBench sets it.
+    Weather,
     /// Anything else the person is testing (a driver, a mod, a config
     /// tweak) — no settings check beyond the pinned scene itself.
     Custom,
@@ -46,6 +48,10 @@ pub struct AbArm {
     pub arm_id: String,
     /// Human label shown in the verdict card ("Build A", "RT off", …).
     pub label: String,
+    /// What VIceBench sets for it by itself: the setting's value, or the
+    /// weather. `None` when the person makes the change.
+    #[serde(default)]
+    pub value: Option<String>,
 }
 
 /// A persisted A/B session. Everything fairness-relevant is stamped at
@@ -84,11 +90,56 @@ pub struct AbTest {
     /// Settings-axis only: the one setting allowed to differ between arms.
     #[serde(default)]
     pub target_setting: Option<String>,
+    /// The weather every run gets, when it isn't the scene's own.
+    #[serde(default)]
+    pub weather: Option<String>,
+}
+
+impl AbTest {
+    /// Whether VIceBench can do all of its runs without anyone's help.
+    pub fn by_itself(&self) -> bool {
+        self.arms.iter().all(|arm| arm.value.is_some())
+    }
+}
+
+/// The runs `tests` still need, `left` of each arm, as a queue. Tests that only
+/// differ in their weather go side by side: a new value takes a new launch of the
+/// game, and new weather doesn't.
+pub fn passes(
+    tests: &[AbTest],
+    left: impl Fn(&AbTest, &AbArm) -> usize,
+) -> std::collections::VecDeque<crate::app::SuiteEntry> {
+    let mut queue = std::collections::VecDeque::new();
+    let most = tests.iter().map(|t| t.arms.len()).max().unwrap_or(0);
+    for i in 0..most {
+        for test in tests {
+            let Some(arm) = test.arms.get(i) else {
+                continue;
+            };
+            let entry = crate::app::SuiteEntry {
+                scene_name: test.scene_name.clone(),
+                weather: match test.axis {
+                    AbAxis::Weather => arm.value.clone(),
+                    _ => test.weather.clone(),
+                },
+                sweep_setting: match test.axis {
+                    AbAxis::Settings => test.target_setting.clone().zip(arm.value.clone()),
+                    _ => None,
+                },
+                counts_for: Some(ActiveAb {
+                    test_id: test.id.clone(),
+                    arm_id: arm.arm_id.clone(),
+                }),
+            };
+            queue.extend(std::iter::repeat_n(entry, left(test, arm)));
+        }
+    }
+    queue
 }
 
 /// Which arm the next runs belong to. Lives on `App` and persists across
 /// runs until cleared or its test is deleted.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActiveAb {
     pub test_id: String,
     pub arm_id: String,
@@ -166,16 +217,16 @@ impl AbTestStore {
     pub fn load_result(&self, id: &str) -> Result<Option<AbTest>, String> {
         let dir = self
             .test_dir(id)
-            .map_err(|e| format!("A/B session {id} can't be located: {e:#}"))?;
+            .map_err(|e| format!("The test {id} can't be located: {e:#}"))?;
         let path = dir.join("ab.json");
         if !path.exists() {
             return Ok(None);
         }
         let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("A/B session {id}'s ab.json can't be read: {e}"))?;
+            .map_err(|e| format!("The test {id}'s ab.json can't be read: {e}"))?;
         serde_json::from_str(&text)
             .map(Some)
-            .map_err(|e| format!("A/B session {id}'s ab.json is corrupt: {e}"))
+            .map_err(|e| format!("The test {id}'s ab.json is corrupt: {e}"))
     }
 
     /// Test-only convenience: the session, or `None` if absent or corrupt.
@@ -544,6 +595,19 @@ pub(crate) fn welch_t_test(a: &[f64], b: &[f64], confidence: f64) -> Option<Welc
     })
 }
 
+/// How many runs each arm of `test` still needs. One that doesn't count (something
+/// else was busy on the PC, say) has to be made up for.
+pub fn runs_left(test: &AbTest, runs: &[RunRecord]) -> Vec<(String, usize)> {
+    compute_verdict(test, runs)
+        .arms
+        .into_iter()
+        .map(|arm| {
+            let left = (test.repetitions as usize).saturating_sub(arm.run_count);
+            (arm.arm_id, left)
+        })
+        .collect()
+}
+
 /// Computes the verdict for one session from all known runs. Runs tagged
 /// with this test id but replaying a different scene (or, on the Settings
 /// axis, differing outside the target setting), or flagged as contaminated
@@ -681,7 +745,7 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                     },
                 });
             }
-            AbAxis::Build => {
+            AbAxis::Build | AbAxis::Weather => {
                 let mut details: Vec<String> = Vec::new();
                 for r in &tagged {
                     let diff = settings_diff(&r.settings_snapshot, &test.settings_snapshot, None);
@@ -696,7 +760,7 @@ pub fn compute_verdict(test: &AbTest, runs: &[RunRecord]) -> AbVerdict {
                         "All runs match the pinned settings.".to_string()
                     } else {
                         format!(
-                            "Run(s) carry settings drift (warn-level on a Build axis): {}.",
+                            "Run(s) carry settings drift (only a warning here): {}.",
                             details.join("; ")
                         )
                     },
@@ -1087,16 +1151,19 @@ mod tests {
                 AbArm {
                     arm_id: "a".to_string(),
                     label: "Build A".to_string(),
+                    value: None,
                 },
                 AbArm {
                     arm_id: "b".to_string(),
                     label: "Build B".to_string(),
+                    value: None,
                 },
             ],
             control_arm_id: "a".to_string(),
             repetitions: 2,
             created_at: "2026-12-17T12:00:00-05:00".to_string(),
             target_setting: None,
+            weather: None,
         }
     }
 
@@ -1398,6 +1465,7 @@ mod tests {
         test.arms = vec![AbArm {
             arm_id: "a".to_string(),
             label: "Build A".to_string(),
+            value: None,
         }];
         let runs = vec![
             tagged_run(&test, "a", 60.0, 58.0, 62.0),
@@ -1420,10 +1488,12 @@ mod tests {
             AbArm {
                 arm_id: "a".to_string(),
                 label: "Variant".to_string(),
+                value: None,
             },
             AbArm {
                 arm_id: "b".to_string(),
                 label: "Variant".to_string(),
+                value: None,
             },
         ];
         let runs = vec![

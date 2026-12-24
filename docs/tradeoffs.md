@@ -117,7 +117,7 @@ chrome, driven by the `useConfirmDialog` hook
 - Delete a run — `frontend/src/tabs/History.tsx`
 - Re-pin a baseline watch — `frontend/src/tabs/History.tsx` (replaces the
   current watch; the runs it was built from stay untouched)
-- Delete an A/B session — `frontend/src/tabs/AbTest.tsx` (the tagged runs keep
+- Delete an A/B session — `frontend/src/tabs/Tests.tsx` (the tagged runs keep
   their tag, but the verdict can no longer be computed)
 
 Two softer guards use the same dialog even though they are recoverable:
@@ -186,14 +186,12 @@ gains a higher-rate position read, a proportional controller with a real
 handling model is the move — the injected-closure + generation seams are
 already in place for it.
 
-## Run matrix varies weather + repetitions (and settings values in the new matrix)
+## A test varies a setting or the weather, and nothing else
 
-**What it is.** The run matrix (`src-tauri/src/run_matrix.rs`,
-`queue_matrix_suite`) crosses one scene with a set of weather presets and a
-repetition count — not time of day, traffic density, or other conditions.
-The newer weather × setting matrix (`queue_weather_settings_matrix`, the
-"Automation" panel's Weather × setting mode) adds a third axis: one setting's
-values, crossed with weather and repetitions.
+**What it is.** A test VIceBench does by itself (`start_test` in
+`src-tauri/src/commands/ab_test.rs`) varies one setting's values or the weather, in
+one scene — not time of day, traffic density, or other conditions. A setting in
+several kinds of weather is one test per weather.
 
 **Why it is deliberate.** The companion plugin exposes no time-of-day or
 traffic-density commands, and `SceneState` carries no such fields, so those
@@ -202,14 +200,12 @@ silently don't vary. Weather is applied per pass through the checkpoint path
 (frozen, off the lock), which the plugin does support; the setting axis is
 applied the same way a live settings change is.
 
-**What it costs.** The matrix is narrower than the design doc's aspirational
-"time of day, weather, traffic density" — a build comparison can't yet isolate
-time-of-day lighting or traffic-load differences through the matrix.
+**What it costs.** A comparison can't yet isolate time-of-day lighting or
+traffic-load differences.
 
 **When to revisit.** When the plugin gains time-of-day / traffic commands (or
-`SceneState` grows those fields), widening the matrix axes is a small change —
-each suite entry carries its own conditions, so adding an axis is a generator
-change, not a rewiring.
+`SceneState` grows those fields), another axis is a small change: each run of a
+test carries its own conditions.
 
 ## No `SceneProvider` trait — one composition, flagged dependencies
 

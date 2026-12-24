@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { callTone } from './AbTest';
+import { callTone } from './abtest/meta';
 
 describe('callTone', () => {
   it('LikelyReal gets the accent tone', () => {

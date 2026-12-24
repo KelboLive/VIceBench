@@ -43,7 +43,7 @@ export function WatchCard({
       </h3>
       <p className="desc mt-0">
         A watch pins one saved run as the baseline for its scene. Later runs of the
-        same scene are compared against it — the verdict reuses the A/B noise band,
+        same scene are compared against it — the verdict reuses the noise band of tests,
         so a call needs at least 3 comparison runs.
       </p>
       {watchesUnreadable > 0 && (

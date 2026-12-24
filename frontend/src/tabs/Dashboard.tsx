@@ -1,203 +1,67 @@
 /**
- * The Dashboard tab: the live benchmark surface. Ports the egui
- * `ui/dashboard.rs` behavior onto the mockup's markup, tiered by how much a
- * glance should land on it:
+ * The Dashboard. Before a run it's what's next, one big Start, and how it went
+ * last time. During one it's the frame rate, how long is left, and what the PC is
+ * doing. Notices about a run on its way go on top of either.
  *
- * 1. The hero — scene, duration, live FPS/lows and the one primary Start
- *    (the tab's only solid accent-filled control).
- * 2. The status strip, then the stat tiles — still
- *    prominent, just not the thing.
- * 3. The frame-time graph and hitch timeline, at normal weight.
- * 4. "Automation" — everything that runs unattended (repeat, weather, settings
- *    sweep, weather × setting, the reference scenes), quiet, dashed, collapsed by default; one click away
- *    rather than competing with Start.
- *
- * This file owns the tab's STATE: the command runner (shared hook), the
- * run-card draft fields
- * (duration/build/driver) with their blur-commit + "✓ saved" flash, the
- * run-builder-panel drafts (one scene shared by its modes, plus each mode's
- * own draft), and the rolling-buffer series derivations (sparkline
- * series, 1% low, median frame time, hitch severity split). The bars/cards
- * live in `./dashboard/` so each one is a small presentational component
- * with explicit props:
- *
- * - `dashboard/meta.ts`              — hover tips carried over from egui
- * - `dashboard/status-hero.tsx`      — a toned status with its dot
- * - `dashboard/status-bar.tsx`       — what's detected, the hardware, the frame source
- * - `dashboard/run-card.tsx`         — scene / run controls + checkpoint/suite rows
- * - `dashboard/stat-tiles.tsx`       — the stat-tile grid
- * - `dashboard/hitches-card.tsx`     — the hitches card
- * - `dashboard/run-builder-panel.tsx` — the "Build a run" automation panel
- *
- * The components render the same DOM the monolith produced, so the
- * behavior-based tests (DOM queries) stay green.
+ * - `dashboard/run-notices.tsx` — those notices
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { api, type RunRecord } from '../lib/api';
 import { inWords, runBefore } from '../lib/in-words';
+import { daysAgo } from '../lib/test-words';
 import { useLive, useStore } from '../state';
-import { liveBottleneckVerdict } from '../lib/bottleneck';
+import { liveBottleneckVerdict, type TickClass } from '../lib/bottleneck';
+import { mbToGb } from '../lib/format';
 import { useCommandRunner } from '../lib/useCommandRunner';
-import { useConfirmDialog } from '../lib/useConfirmDialog';
+import { Dropdown } from '../components/Dropdown';
 import { FrameGraph } from '../components/FrameGraph';
 import { DonateLink } from '../components/DonateLink';
-import { Disclosure } from '../components/Disclosure';
 import { PluginLink } from '../components/PluginLink';
 import { SparkToggle } from '../components/SparkToggle';
-import { StatusBar } from './dashboard/status-bar';
-import { RunCard } from './dashboard/run-card';
-import { StatTiles } from './dashboard/stat-tiles';
-import { HitchesCard } from './dashboard/hitches-card';
-import { RunBuilderPanel, type BuilderMode, type QueueDraftEntry } from './dashboard/run-builder-panel';
-import {
-  LOW_1PCT_TIP,
-  LOW_01PCT_TIP,
-  RUNNER_TIP,
-  MATRIX_WEATHER_OPTIONS,
-  MATRIX_DEFAULT_WEATHERS,
-  MATRIX_DEFAULT_REPETITIONS,
-  MATRIX_MAX_REPETITIONS,
-} from './dashboard/meta';
+import { StatTile } from '../components/StatTile';
+import { RunNotices } from './dashboard/run-notices';
+import { CPU_TIP, GPU_TIP, HUD_TIP, LOW_1PCT_TIP, VRAM_TIP } from './dashboard/meta';
 
-/** Above either threshold, "Start Queue" asks for a second confirmation
- * instead of starting immediately — a queue this size can tie up the
- * machine, unattended, for a long stretch. A normal queue (a handful of
- * scenes at a couple of reps each) stays well under both and starts at
- * once. Minutes are estimated from the current per-run duration setting
- * (`effDuration`) since every queued run shares it. */
-const QUEUE_CONFIRM_RUN_THRESHOLD = 15;
-const QUEUE_CONFIRM_MINUTES_THRESHOLD = 30;
+/** Close to all of the video memory, and as good as all of it. */
+const VRAM_WARN = 0.9;
+const VRAM_BAD = 0.98;
+
+const LIMIT: Record<TickClass, string | null> = {
+  GpuBound: 'The graphics card is the limit right now.',
+  CpuBound: 'The processor is the limit right now.',
+  Balanced: 'Neither the graphics card nor the processor is at its limit right now.',
+  Unknown: null,
+};
+
+/** What held a finished run back, when one thing did for most of it. */
+function heldBack(run: RunRecord): string | null {
+  const b = run.stats.bottleneck;
+  if ((b?.gpu_bound_percent ?? 0) >= 50) return 'Your graphics card was the limit.';
+  if ((b?.cpu_bound_percent ?? 0) >= 50) return 'Your processor was the limit.';
+  return null;
+}
+
+/** "58 seconds left", "2 minutes left". */
+function timeLeft(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 90) return `${s} ${s === 1 ? 'second' : 'seconds'} left`;
+  return `${Math.round(s / 60)} minutes left`;
+}
 
 export function Dashboard(): ReactElement | null {
-  const { state, sparkMode, detected, layerName, setTab } = useStore();
-  // The telemetry-driven slice lives in its own context, so this tab re-renders
-  // on live batches without churning the command-driven tabs.
+  const { state, sparkMode, showRun } = useStore();
+  // The live slice is a context of its own, so its ten updates a second only
+  // reach the tabs that show it.
   const { live, samples, hitches } = useLive();
-  // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
-  // `commit` is the ungated blur-commit path; it must not flip `busy`, or the
-  // action buttons would re-render disabled and swallow the click that moved
-  // focus away from the field.
+  // `commit` is for fields: it doesn't disable the buttons, or the click that
+  // left the field would be lost.
   const { busy, run, commit } = useCommandRunner('Dashboard command', 'Dashboard commit');
-  const { requestConfirm, confirmDialog } = useConfirmDialog();
-  // Local edits for the run-card fields; `null` = not edited, so the server
-  // value shows through. Committed on blur (duration clamps to 1..=60 min).
+  /** The length as it's being typed; `null` shows the saved one. */
   const [durationMin, setDurationMin] = useState<number | null>(null);
-  const [buildLabel, setBuildLabel] = useState<string | null>(null);
-  const [driverLabel, setDriverLabel] = useState<string | null>(null);
-  /** Which blur-commit field just landed — drives the brief "✓ saved" flash so
-   * the silent background commit is visible. `null` = no flash pending. */
-  const [savedFlash, setSavedFlash] = useState<'duration' | 'build' | 'driver' | null>(null);
-  const flashTimer = useRef<number | null>(null);
-  // Purely presentational — the "Automation" cluster's own collapse state;
-  // collapsed by default so it stays quiet next to the hero's Start action.
-  const [automationOpen, setAutomationOpen] = useState(false);
-  // ── "Build a run" panel draft (RunBuilderPanel) ─────────────────────────
-  // One scene shared by the modes that take one, plus each mode's own draft — lives
-  // here (not in RunBuilderPanel) so it survives that component unmounting
-  // whenever a run/suite goes active (the panel is hidden then).
-  const [builderMode, setBuilderMode] = useState<BuilderMode>('repeat');
-  /** `null` until one is picked here: then it's the scene selected above. */
-  const [builderScene, setBuilderScene] = useState<string | null>(null);
-  // Repeat (run-queue): an ordered list of (scene, repetitions) picked before
-  // Start Queue is clicked.
-  const [queueDraft, setQueueDraft] = useState<QueueDraftEntry[]>([]);
-  // Settings sweep: the setting key and the set of that setting's values
-  // checked so far (the scene is `builderScene`, shared).
-  const [sweepSettingKey, setSweepSettingKey] = useState('');
-  const [sweepValues, setSweepValues] = useState<string[]>([]);
-  // Weather, alone or × a setting: the setting key, checked values, checked
-  // weathers and the repetition count.
-  const [wxSettingKey, setWxSettingKey] = useState('');
-  const [wxValues, setWxValues] = useState<string[]>([]);
-  const [wxWeathers, setWxWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
-  const [wxReps, setWxReps] = useState(MATRIX_DEFAULT_REPETITIONS);
-
-  // Clear the flash timer on unmount so it can't fire against a torn-down
-  // component; repeat flashes replace the pending timer instead of stacking.
-  useEffect(() => {
-    return () => {
-      if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
-    };
-  }, []);
-
-  const flashSaved = useCallback((field: 'duration' | 'build' | 'driver') => {
-    setSavedFlash(field);
-    if (flashTimer.current !== null) window.clearTimeout(flashTimer.current);
-    flashTimer.current = window.setTimeout(() => setSavedFlash(null), 1600);
-  }, []);
-
-  // ── Stat-tile series (from the rolling buffer) ─────────────────────────
-  // Memoized: the dashboard re-renders on every live batch (10 Hz), but these
-  // only need to be rebuilt when the underlying samples/hitches actually
-  // change — not on every unrelated re-render (e.g. a busy/draft state flip).
-  const fpsSeries = useMemo(() => samples.map(s => s.fps), [samples]);
-  const cpuSeries = useMemo(() => samples.map(s => s.cpu_process_percent), [samples]);
-  const vramSeries = useMemo(() => samples.map(s => s.vram_used_mb), [samples]);
-  const ramSeries = useMemo(() => samples.map(s => s.ram_system_used_mb), [samples]);
-  // NVIDIA-only (see `gpu_telemetry.rs`); `null` readings are dropped rather
-  // than plotted as 0, so a GPU with no utilization reading doesn't draw a
-  // misleading flat-zero sparkline.
-  const gpuUtilSeries = useMemo(
-    () => samples.map(s => s.gpu.util_percent).filter((v): v is number => v !== null),
-    [samples],
-  );
-
-  // CPU/GPU-bound verdict, over the same rolling buffer the sparklines read
-  // — see `lib/bottleneck.ts` for the windowed-majority + flip-resistance
-  // this computes.
-  const bottleneckVerdict = useMemo(() => liveBottleneckVerdict(samples), [samples]);
-
-  // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
-  // Computed over the rolling ≤600-sample buffer (all there is without a run),
-  // so this is the RECENT window, not the whole run — the whole-run figure is
-  // only available at run-end (Stats::compute → History).
-  const low1pct = useMemo(() => {
-    if (fpsSeries.length === 0) return 0;
-    const sorted = [...fpsSeries].sort((a, b) => a - b);
-    const n = Math.max(1, Math.ceil(sorted.length * 0.01));
-    let sum = 0;
-    for (let i = 0; i < n; i++) sum += sorted[i];
-    return sum / n;
-  }, [fpsSeries]);
-
-  // 0.1% low — same recent-window math as the 1% low above, just a sharper
-  // slice (the lowest 0.1% rather than 1%). Also client-computed over the
-  // rolling buffer, distinct from the hero's `runStatus.low_0_1pct_fps`
-  // (a whole-run backend figure, only present while a run is active).
-  const low01pct = useMemo(() => {
-    if (fpsSeries.length === 0) return 0;
-    const sorted = [...fpsSeries].sort((a, b) => a - b);
-    const n = Math.max(1, Math.ceil(sorted.length * 0.001));
-    let sum = 0;
-    for (let i = 0; i < n; i++) sum += sorted[i];
-    return sum / n;
-  }, [fpsSeries]);
-
-  // Median frame time — the hitch severity baseline (0 when no samples).
-  const median = useMemo(() => {
-    if (samples.length === 0) return 0;
-    const sorted = samples.map(s => s.frame_ms).sort((a, b) => a - b);
-    const mid = sorted.length >> 1;
-    return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  }, [samples]);
-
-  // Severity split must match HitchTimeline: severe > 1.5×mult×median,
-  // minor > mult×median (mult = the configured hitch multiplier). `state` may
-  // still be null here (the hooks above must run unconditionally, before the
-  // `state === null` early return below), so this falls back to the backend's
-  // own default multiplier — its value is never shown in that case anyway.
-  const mult = state?.config.hitch_multiplier ?? 2;
-  const { minorCount, severeCount, worstMs } = useMemo(() => {
-    let minor = 0;
-    let severe = 0;
-    let worst = 0;
-    for (const h of hitches) {
-      if (h.frame_ms > median * mult * 1.5) severe++;
-      else if (h.frame_ms > median * mult) minor++;
-      if (h.frame_ms > worst) worst = h.frame_ms;
-    }
-    return { minorCount: minor, severeCount: severe, worstMs: worst };
-  }, [hitches, median, mult]);
+  const [saved, setSaved] = useState(false);
+  const savedTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(savedTimer.current), []);
+  const bottleneck = useMemo(() => liveBottleneckVerdict(samples), [samples]);
 
   if (state === null) return null;
 
@@ -221,7 +85,7 @@ export function Dashboard(): ReactElement | null {
   const suite = live?.suite ?? state.suite;
   // The backend names the active suite kind directly (`SuiteKind::status_label`,
   // exhaustive on the Rust side) — no more guessing from a flag or two here.
-  const suiteLabel = suite.suite_kind_label ?? 'Reference suite';
+  const suiteLabel = suite.suite_kind_label ?? 'Reference scenes';
   // The label alone doesn't say WHICH A/B arm is running, so that part still
   // needs a lookup: an active suite whose current scene is the tagged A/B
   // session's pinned scene is that session's "Run N×" suite.
@@ -236,18 +100,11 @@ export function Dashboard(): ReactElement | null {
     suiteIsAb && activeAb !== null && activeAbTest !== null
       ? activeAbTest.arms.find(a => a.arm_id === activeAb.arm_id)?.label ?? activeAb.arm_id
       : null;
-  const suiteHeading = suiteArmName !== null ? `${suiteLabel} — option ${suiteArmName}` : suiteLabel;
-  const latest = live?.latest ?? null;
+  const suiteHeading = suiteArmName !== null ? `${suiteLabel}, ${suiteArmName}` : suiteLabel;
+  const latest = live?.latest ?? samples.at(-1) ?? null;
 
   const selectedScene = state.selected_scene === null ? null : state.scenes[state.selected_scene] ?? null;
 
-  // Canonical guidance: which template scenes haven't been recorded under their
-  // exact names yet. The suite itself runs scenes flagged as reference (saved
-  // from a template or installed from the pack) or whose names match exactly,
-  // and only refuses when there are none — so this list is a hint, not a gate.
-  const missingScenes = state.templates.map(t => t.name).filter(name => !state.scenes.some(s => s.name === name));
-
-  // ── Metabar values ─────────────────────────────────────────────────────
   const runnerValue =
     state.runner.options.find(o => o.id === state.runner.auto)?.display_name ?? '—';
   const sceneName = selectedScene?.name ?? null;
@@ -267,21 +124,18 @@ export function Dashboard(): ReactElement | null {
       : (state.runner.options.find(o => o.id === relaunchLayer)?.display_name ?? relaunchLayer);
 
   const sceneOptions = [
-    { value: '', label: 'None (Free Drive)' },
+    { value: '', label: 'No scene: free drive' },
     ...state.scenes.map((s, i) => ({ value: String(i), label: s.name })),
   ];
   const sceneValue = state.selected_scene === null ? '' : String(state.selected_scene);
 
   const effDuration = durationMin ?? Math.round(state.config.benchmark_duration_s / 60);
-  const effBuild = buildLabel ?? state.build_label;
-  const effDriver = driverLabel ?? state.driver_label;
 
-  /** The last run of the scene that's picked, in words. */
+  /** The last run of the scene that's picked. */
   const lastRun = sceneName === null ? null : (state.history.find(r => r.scene_name === sceneName) ?? null);
   const nameOf = (r: RunRecord) => state.runner.options.find(o => o.id === r.runner)?.display_name ?? 'VODKA';
-  const lastWords = lastRun === null ? null : inWords(lastRun, runBefore(lastRun, state.history), nameOf);
+  const words = lastRun === null ? null : inWords(lastRun, runBefore(lastRun, state.history), nameOf);
 
-  // ── Run-card callbacks ─────────────────────────────────────────────────
   const onSelectScene = (value: string) => {
     const index = value === '' ? null : Number(value);
     void run(() => api.selectScene(index));
@@ -305,156 +159,24 @@ export function Dashboard(): ReactElement | null {
       void commit(() => api.setBenchmarkDuration(clamped * 60)).then(ok => {
         if (ok) {
           setDurationMin(null);
-          flashSaved('duration');
+          setSaved(true);
+          window.clearTimeout(savedTimer.current);
+          savedTimer.current = window.setTimeout(() => setSaved(false), 1600);
         }
       });
     }
   };
 
-  const onBuildBlur = () => {
-    if (effBuild !== state.build_label) {
-      // Drop the draft once it lands so the field tracks the server
-      // value again — a stale draft would otherwise shadow a later
-      // config refresh (a finished run / pending re-sync).
-      void commit(() => api.setBuildLabel(effBuild)).then(ok => {
-        if (ok) {
-          setBuildLabel(null);
-          flashSaved('build');
-        }
-      });
-    }
-  };
-
-  const onDriverBlur = () => {
-    if (effDriver !== state.driver_label) {
-      // Drop the draft once it lands so the field tracks the server
-      // value again — a stale draft would otherwise shadow a later
-      // config refresh (a finished run / pending re-sync).
-      void commit(() => api.setDriverLabel(effDriver)).then(ok => {
-        if (ok) {
-          setDriverLabel(null);
-          flashSaved('driver');
-        }
-      });
-    }
-  };
+  const hw = state.hardware;
+  const vram = latest !== null && latest.vram_valid && latest.vram_budget_mb > 0 ? latest.vram_used_mb / latest.vram_budget_mb : null;
 
   return (
     <>
-      {/* ── Persistent input errors (mirrors the Scenes tab's banners) ──── */}
-      {/* Scene replay runs from here during benchmarks, so a listener or
-          playback failure has to be visible on this tab too — not just in
-          Scenes, where the user may not be looking. */}
+      {/* Replays run from here, so what's wrong with them has to show here too. */}
       {state.listener_error !== null && <div className="banner error">{state.listener_error}</div>}
       {state.playback_error !== null && <div className="banner error">{state.playback_error}</div>}
 
-      {/* ── Hero: the one thing a glance should land on first ──────────── */}
-      {/* The primary action, not just the live readout — scene + duration
-          up front and one big Start, so the daily "pick a scene, hit go"
-          path never has to look past this card. The accent-filled Start
-          button is the only solid accent fill on this tab (everywhere else
-          the accent stays a thin edge/text color) — it's the one thing this
-          glance should land on. Swaps for the running badge + Stop once a
-          run is live; hidden mid-checkpoint, where RunCard's own gate
-          (confirm/cancel) is the thing to look at instead. */}
-      <div className="hero">
-        <div>
-          <div className="hero-eyebrow" title={RUNNER_TIP}>
-            {sceneName ?? 'Free Drive'} · {runnerValue} · {effDuration} min
-          </div>
-          <div className="hero-num">
-            {latest === null ? '—' : latest.fps.toFixed(1)}
-            <small>fps{runStatus === null ? ' (latest)' : ' now'}</small>
-          </div>
-          <div className="hero-sub">
-            <div title={LOW_1PCT_TIP}>
-              1% low
-              <b>{(runStatus?.low_1pct_fps ?? low1pct).toFixed(1)}</b>
-            </div>
-            <div title={LOW_01PCT_TIP}>
-              0.1% low
-              <b>{(runStatus?.low_0_1pct_fps ?? low01pct).toFixed(1)}</b>
-            </div>
-            <div>
-              Frame time
-              <b>{latest === null ? '—' : `${latest.frame_ms.toFixed(1)} ms`}</b>
-            </div>
-            <div>
-              Stutters
-              <b>{hitches.length}</b>
-            </div>
-          </div>
-          {runStatus === null && lastRun !== null && (
-            <div className="hero-last">
-              Last run: {lastRun.stats.avg_fps.toFixed(1)} fps
-              {lastWords !== null && (
-                <>
-                  , <span className={`words ${lastWords.tone}`}>{lastWords.text.charAt(0).toLowerCase() + lastWords.text.slice(1)}</span>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        {runStatus !== null ? (
-          <span className="row" style={{ gap: 10 }}>
-            <span className="hero-live">
-              <span className="dot sm" />
-              {runStatus.elapsed_s === 0
-                ? 'getting ready'
-                : `running · ${Math.round(runStatus.elapsed_s)}s / ${Math.round(runStatus.target_s)}s`}
-            </span>
-            <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => api.stopBenchmark())}>
-              ■ Stop
-            </button>
-          </span>
-        ) : (
-          !checkpointPending && (
-            <button
-              type="button"
-              className="btn hero-start"
-              disabled={busy || launching}
-              onClick={() => {
-                // The backend decides start-vs-arm-checkpoint from the scene.
-                void run(() => api.requestStartBenchmark());
-              }}
-            >
-              {launching ? 'Launching the game…' : '▶ Start Benchmark'}
-            </button>
-          )
-        )}
-      </div>
-
-      {/* ── Status strip ───────────────────────────────────────────────── */}
-      {/* A small, quiet strip, not a full card — it's "is everything
-          attached right" readout, not an action, so it sits below the hero
-          rather than competing with it. */}
-      <StatusBar
-        detected={detected}
-        settingsFile={state.settings.path?.split(/[\\/]/).pop() ?? 'settings.ini'}
-        layerName={layerName}
-        hw={state.hardware}
-        buildLabel={state.build_label}
-        driverLabel={state.driver_label}
-        frameSource={state.frame_source}
-      />
-
-      {/* ── Scene / run controls ───────────────────────────────────────── */}
-      <RunCard
-        sceneValue={sceneValue}
-        sceneOptions={sceneOptions}
-        onSelectScene={onSelectScene}
-        effDuration={effDuration}
-        onDurationChange={onDurationChange}
-        onDurationBlur={onDurationBlur}
-        durationFlash={savedFlash === 'duration'}
-        effBuild={effBuild}
-        onBuildChange={setBuildLabel}
-        onBuildBlur={onBuildBlur}
-        buildFlash={savedFlash === 'build'}
-        effDriver={effDriver}
-        onDriverChange={setDriverLabel}
-        onDriverBlur={onDriverBlur}
-        driverFlash={savedFlash === 'driver'}
+      <RunNotices
         checkpointPending={checkpointPending}
         autoApply={autoApply}
         settleRemaining={settleRemaining}
@@ -468,126 +190,193 @@ export function Dashboard(): ReactElement | null {
         sceneName={sceneName}
         vehicleNeedsKerosene={vehicleNeedsKerosene}
         busy={busy}
-        onToggleHud={() => void run(() => api.toggleHud())}
         onConfirmCheckpoint={() => void run(() => api.confirmCheckpoint())}
-        onCancelCheckpoint={() =>
-          void run(() => (suite.active ? api.cancelSuite() : api.cancelCheckpoint()))
-        }
+        onCancelCheckpoint={() => void run(() => (suite.active ? api.cancelSuite() : api.cancelCheckpoint()))}
         onCancelSuite={() => void run(() => api.cancelSuite())}
         onCancelRelaunch={() => void run(() => api.cancelRelaunch())}
       />
 
-      {/* ── Stat tiles ──────────────────────────────────────────────────── */}
-      {/* Stays prominent, directly under the hero — the next thing worth a
-          glance, just not THE thing. */}
-      <StatTiles
-        latest={latest}
-        cpuSeries={cpuSeries}
-        vramSeries={vramSeries}
-        ramSeries={ramSeries}
-        gpuUtilSeries={gpuUtilSeries}
-        sparkMode={sparkMode}
-        bottleneckVerdict={bottleneckVerdict}
-      />
+      {runStatus === null ? (
+        <>
+          <div className="card next-run">
+            <div className="next-run-top">
+              <div>
+                <span className="muted">Next benchmark</span>
+                <h2>{sceneName ?? 'Free Drive'}</h2>
+                <span className="muted">
+                  {sceneName === null ? 'You drive, it measures' : `On ${relaunchLayerName}`}
+                </span>
+              </div>
+              {!checkpointPending && (
+                <button
+                  type="button"
+                  className="btn hero-start"
+                  disabled={busy || launching || suite.active}
+                  onClick={() => void run(() => api.requestStartBenchmark())}
+                >
+                  {launching ? 'Launching the game…' : 'Start benchmark'}
+                </button>
+              )}
+            </div>
+            <div className="next-run-choices">
+              <Dropdown
+                value={sceneValue}
+                options={sceneOptions}
+                buttonLabel="Change scene"
+                ariaLabel="Scene to replay"
+                onChange={onSelectScene}
+              />
+              <label className="next-run-length">
+                <input
+                  type="number"
+                  aria-label="Minutes"
+                  min={1}
+                  max={60}
+                  step={1}
+                  value={effDuration}
+                  onChange={e => {
+                    // Empty isn't 0: it goes back to the saved length.
+                    const raw = e.target.value.trim();
+                    onDurationChange(raw === '' ? null : Number(raw));
+                  }}
+                  onBlur={onDurationBlur}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') onDurationBlur();
+                  }}
+                />
+                <span className="muted">min</span>
+                {saved && <span className="save-flash">✓ saved</span>}
+              </label>
+              <span className="spacer" />
+              <label className="next-run-hud kv" title={HUD_TIP}>
+                HUD in the game
+                <input
+                  type="checkbox"
+                  checked={state.hud_enabled}
+                  disabled={busy}
+                  onChange={() => void run(() => api.toggleHud())}
+                />
+              </label>
+            </div>
+          </div>
 
-      {/* ── Frame Time card ─────────────────────────────────────────────── */}
-      <div className="card">
-        <div className="row mb-8">
-          <h3 className="m-0">Frame Time</h3>
-          <span className="meta-fine">
-            last {samples.length} samples · ms
-          </span>
-          <span className="spacer" />
-          <SparkToggle />
-        </div>
-        <FrameGraph samples={samples} mode={sparkMode} />
-      </div>
-
-      {/* ── Hitches card ────────────────────────────────────────────────── */}
-      <HitchesCard
-        hitches={hitches}
-        median={median}
-        mult={mult}
-        minorCount={minorCount}
-        severeCount={severeCount}
-        worstMs={worstMs}
-      />
-
-      {/* ── Automation (the Part-A "Build a run" panel) ─────────────────
-          Quiet by design: dashed border, no shadow, collapsed by default
-          (`card-plain`) — this is an occasional, deliberate action, not the
-          thing a glance should land on, so it sits well below the hero/stat
-          tiles/graphs instead of competing with them. Hidden whenever a run
-          or any suite is active: RunCard's own suite row already shows the live status strip
-          (current scene, position N of M, elapsed via the hero, Cancel) for
-          every suite kind, this one included. */}
-      {!checkpointPending && !suite.active && runStatus === null && (
-        <Disclosure
-          title="Automation"
-          subtitle="repeat a scene, try weathers or settings, run the reference scenes"
-          collapsed={!automationOpen}
-          onToggle={() => setAutomationOpen(v => !v)}
-          className="card-plain mt-12"
-        >
-          {/* Rendered only while open (not just CSS-hidden): a second
-              mounted "Scene" Dropdown over the same scene list would
-              otherwise collide with RunCard's own "Scene to replay"
-              picker's options for any `getByRole` query that doesn't scope
-              to a container — so its body only renders while open. */}
-          {automationOpen && (
-            <RunBuilderPanel
-              busy={busy}
-              run={run}
-              requestConfirm={requestConfirm}
-              effDuration={effDuration}
-              confirmRunThreshold={QUEUE_CONFIRM_RUN_THRESHOLD}
-              confirmMinutesThreshold={QUEUE_CONFIRM_MINUTES_THRESHOLD}
-              sceneOptions={state.scenes.map(s => ({ value: s.name, label: s.name }))}
-              settings={state.settings.registry}
-              weatherOptions={MATRIX_WEATHER_OPTIONS}
-              maxRepetitions={MATRIX_MAX_REPETITIONS}
-              mode={builderMode}
-              setMode={setBuilderMode}
-              scene={builderScene ?? sceneName ?? ''}
-              setScene={setBuilderScene}
-              queueDraft={queueDraft}
-              setQueueDraft={setQueueDraft}
-              sweepSettingKey={sweepSettingKey}
-              setSweepSettingKey={setSweepSettingKey}
-              sweepValues={sweepValues}
-              setSweepValues={setSweepValues}
-              wxSettingKey={wxSettingKey}
-              setWxSettingKey={setWxSettingKey}
-              wxValues={wxValues}
-              setWxValues={setWxValues}
-              wxWeathers={wxWeathers}
-              setWxWeathers={setWxWeathers}
-              wxReps={wxReps}
-              setWxReps={setWxReps}
-              referenceTotal={suite.total}
-              missingScenes={missingScenes}
-              onRecordScenes={() => setTab('scenes')}
-              pluginHint={
-                state.config.vicehook_plugin_dir === null && (
-                  <p className="desc mt-12">
-                    Changing the weather needs the VIceBench plugin.{' '}
-                    <PluginLink plugin="plugin-natives">Install it</PluginLink>
-                  </p>
-                )
-              }
-            />
+          {lastRun !== null && (
+            <div className="card last-run">
+              <div>
+                <span className="muted">Last time, {daysAgo(lastRun.started_at)}</span>
+                <b>
+                  {Math.round(lastRun.stats.avg_fps)} fps
+                  {words !== null && (
+                    <>
+                      , <span className={`words ${words.tone}`}>{words.text.charAt(0).toLowerCase() + words.text.slice(1)}</span>
+                    </>
+                  )}
+                </b>
+                <span className="muted">
+                  {[heldBack(lastRun), `${lastRun.stats.hitch_count} ${lastRun.stats.hitch_count === 1 ? 'stutter' : 'stutters'}.`]
+                    .filter(part => part !== null)
+                    .join(' ')}
+                </span>
+              </div>
+              <button type="button" className="btn" onClick={() => showRun(lastRun.id)}>
+                See it
+              </button>
+            </div>
           )}
-        </Disclosure>
+
+          <p className="this-pc">
+            {[
+              hw.cpu_name,
+              hw.gpu_name,
+              `${Math.round(mbToGb(hw.ram_total_mb))} GB`,
+              state.driver_label === '' ? '' : `driver ${state.driver_label.replace(/^NVIDIA /, '')}`,
+            ]
+              .filter(part => part !== '')
+              .join(', ')}
+            .{' '}
+            {state.frame_source === 'PresentMon' ? (
+              'Every frame is timed.'
+            ) : state.frame_source === 'WindowCaption' ? (
+              <>
+                Frames are only timed about once a second.{' '}
+                <PluginLink plugin="presentmon">Install PresentMon</PluginLink> to time every one.
+              </>
+            ) : null}
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="now">
+            <div>
+              <span className="muted">
+                {runStatus.scene_name}, on {runnerValue}
+              </span>
+              <div className="hero-num">
+                {latest === null ? '—' : latest.fps.toFixed(1)}
+                <small>fps</small>
+              </div>
+            </div>
+            <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => api.stopBenchmark())}>
+              Stop
+            </button>
+          </div>
+          <div className="now-time">
+            <div
+              className="abx-progress-track"
+              role="progressbar"
+              aria-label="Time"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(runStatus.progress * 100)}
+            >
+              <div className="abx-progress-fill" style={{ width: `${Math.min(100, runStatus.progress * 100)}%` }} />
+            </div>
+            <span className="muted">
+              {runStatus.elapsed_s === 0 ? 'Getting ready' : timeLeft(runStatus.target_s - runStatus.elapsed_s)}
+            </span>
+          </div>
+
+          <div className="statgrid now-tiles">
+            <StatTile label="1% low" value={runStatus.low_1pct_fps > 0 ? runStatus.low_1pct_fps.toFixed(1) : '—'} unit="fps" title={LOW_1PCT_TIP} />
+            <StatTile label="Stutters" value={String(runStatus.hitch_count)} />
+            {latest !== null && latest.gpu.util_percent !== null && (
+              <StatTile label="Graphics card" value={String(Math.round(latest.gpu.util_percent))} unit="%" title={GPU_TIP} />
+            )}
+            <StatTile
+              label="Processor"
+              value={latest === null ? '—' : latest.cpu_system_percent.toFixed(0)}
+              unit="%"
+              title={CPU_TIP}
+            />
+            {vram !== null && latest !== null && (
+              <StatTile
+                label="Video memory"
+                value={mbToGb(latest.vram_used_mb).toFixed(1)}
+                unit={`of ${Math.round(mbToGb(latest.vram_budget_mb))} GB`}
+                title={VRAM_TIP}
+                valueTone={vram >= VRAM_BAD ? 'bad' : vram >= VRAM_WARN ? 'warn' : 'normal'}
+              />
+            )}
+          </div>
+
+          <div className="card">
+            <div className="row mb-8">
+              <h3 className="m-0">Frame times</h3>
+              {hitches.length > 0 && <span className="meta-fine">The spikes are stutters</span>}
+              <span className="spacer" />
+              <SparkToggle />
+            </div>
+            <FrameGraph samples={samples} mode={sparkMode} />
+            {LIMIT[bottleneck] !== null && <p className="desc mb-0">{LIMIT[bottleneck]}</p>}
+          </div>
+        </>
       )}
 
-      {/* ── Footer ───────────────────────────────────────────────────── */}
       <div className="subbar">
         <span className="meta-fine">VIceBench is free — if it helps, fuel the next release.</span>
         <span className="spacer" />
         <DonateLink />
       </div>
-
-      {confirmDialog}
     </>
   );
 }

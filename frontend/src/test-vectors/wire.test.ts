@@ -268,7 +268,7 @@ const runRecordShape: RunRecord = {
   stats: statsShape,
 };
 
-const abArmShape: AbArm = { arm_id: '', label: '' };
+const abArmShape: AbArm = { arm_id: '', label: '', value: null };
 
 const abTestShape: AbTest = {
   id: '',
@@ -285,6 +285,7 @@ const abTestShape: AbTest = {
   repetitions: 0,
   created_at: '',
   target_setting: null,
+  weather: null,
 };
 
 const activeAbShape: ActiveAb = { test_id: '', arm_id: '' };

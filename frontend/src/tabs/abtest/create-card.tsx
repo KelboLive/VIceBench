@@ -85,7 +85,7 @@ export function CreateCard({
               />
               <p className="desc mt-6 mb-0">
                 {registryEmpty
-                  ? 'VIceBench doesn’t know this layer’s settings, so change it yourself between runs.'
+                  ? 'VIceBench doesn’t know this layer’s settings, so you change it yourself between runs.'
                   : 'Change it in Game settings between the two. Anything else that changes is pointed out.'}
               </p>
             </div>

@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 110 #[tauri::command]s in
+ * Scraped from the 109 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -43,6 +43,7 @@ export type { FrameSourceKind, MessageKind, Runner, SceneState };
 export interface AbArm {
   arm_id: string;
   label: string;
+  value: string | null;
 }
 
 export interface AbArmInput {
@@ -50,7 +51,7 @@ export interface AbArmInput {
   label: string;
 }
 
-export type AbAxis = 'Build' | 'Settings' | 'Custom';
+export type AbAxis = 'Build' | 'Settings' | 'Weather' | 'Custom';
 
 export interface AbTest {
   id: string;
@@ -67,6 +68,7 @@ export interface AbTest {
   repetitions: number;
   created_at: string;
   target_setting: string | null;
+  weather: string | null;
 }
 
 export interface AbVerdict {
@@ -810,6 +812,8 @@ export const api = {
   clearActiveAb: () => invoke<AppState>('clear_active_ab'),
   runAbSession: () => invoke<AppState>('run_ab_session'),
   abVerdict: (testId: string) => invoke<AbVerdict>('ab_verdict', { testId }),
+  startTest: (sceneName: string, settingKey: string | null, values: string[], weathers: string[], repetitions: number) => invoke<AppState>('start_test', { sceneName, settingKey, values, weathers, repetitions }),
+  continueTest: (testId: string) => invoke<AppState>('continue_test', { testId }),
   refreshHardware: () => invoke<AppState>('refresh_hardware'),
   listAdapters: () => invoke<AdapterRow[]>('list_adapters'),
   getState: () => invoke<AppState>('get_state'),
@@ -829,10 +833,7 @@ export const api = {
   cancelCheckpoint: () => invoke<AppState>('cancel_checkpoint'),
   stopBenchmark: () => invoke<AppState>('stop_benchmark'),
   queueReferenceSuite: () => invoke<AppState>('queue_reference_suite'),
-  queueMatrixSuite: (sceneName: string, weathers: string[], repetitions: number) => invoke<AppState>('queue_matrix_suite', { sceneName, weathers, repetitions }),
   queueCustomSuite: (sceneNames: string[], repetitions: number[]) => invoke<AppState>('queue_custom_suite', { sceneNames, repetitions }),
-  queueSettingsSweep: (sceneName: string, settingKey: string, values: string[]) => invoke<AppState>('queue_settings_sweep', { sceneName, settingKey, values }),
-  queueWeatherSettingsMatrix: (sceneName: string, settingKey: string, values: string[], weathers: string[], repetitions: number) => invoke<AppState>('queue_weather_settings_matrix', { sceneName, settingKey, values, weathers, repetitions }),
   cancelSuite: () => invoke<AppState>('cancel_suite'),
   cancelRelaunch: () => invoke<AppState>('cancel_relaunch'),
   setBuildLabel: (label: string) => invoke<AppState>('set_build_label', { label }),

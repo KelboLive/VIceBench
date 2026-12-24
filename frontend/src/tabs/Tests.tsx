@@ -1,35 +1,18 @@
 /**
- * The A/B testing tab: prospective, controlled experiments on top of the run
- * machinery. A session pins one scene (name + content hash + starting
- * checkpoint) and the machine's settings/hardware/driver at creation time,
- * declares what varies between arms (the axis), and labels each arm. Runs
- * started while a session is active get tagged with it; the verdict card
- * aggregates per-arm medians against a noise-band call, with a fairness
- * checklist. Ports the History tab's conventions onto the mockup's markup —
- * only existing globals.css classes, no new CSS.
+ * The Tests tab: what do you want to find out? A question, a few answers, and
+ * VIceBench makes the runs, then says what came out in a sentence. What it can't
+ * change itself (an update, a mod) the person changes between runs, and it keeps
+ * count.
  *
- * This file owns the tab's STATE: the create-form drafts, the open verdict
- * card and its loading, the "Copied" feedback timer, and the create/delete/
- * copy callbacks. The cards live in `./abtest/` so each one is a small
- * presentational component with explicit props:
- *
- * - `abtest/active-card.tsx`   — the active tagging card
- * - `abtest/sessions-card.tsx` — the sessions table
- * - `abtest/verdict-card.tsx`  — the verdict card
- * - `abtest/create-card.tsx`   — the new-session create form body, rendered
- *                                inside a `Disclosure` (collapsed by default,
- *                                same pattern as Dashboard's Automation
- *                                cluster) so it doesn't compete with the
- *                                Sessions table above it
- * - `abtest/meta.ts`           — axis constants + the tone helper (callTone
- *                                is re-exported below so the unit test keeps
- *                                importing it from here)
- *
- * The components render the same DOM the monolith produced, so the
- * behavior-based tests (DOM queries) stay green.
+ * - `abtest/questions.ts`    — the questions
+ * - `abtest/test-setup.tsx`  — setting up a test VIceBench does by itself
+ * - `abtest/create-card.tsx` — setting up one the person makes the changes for
+ * - `abtest/active-card.tsx` — that one, while it's going on
+ * - `abtest/tests-list.tsx`  — every test, with its result
+ * - `abtest/verdict-card.tsx` — a result in full
  */
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
-import { api, type AbAxis, type AbTest, type AbVerdict } from '../lib/api';
+import { api, type AbAxis, type AbTest, type AbVerdict, type AppState } from '../lib/api';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { useCopiedFeedback } from '../lib/useCopiedFeedback';
@@ -38,12 +21,13 @@ import type { DDOption } from '../components/Dropdown';
 import { AbReportCard } from '../components/AbReportCard';
 import { ReportModal } from '../components/ReportModal';
 import { ActiveCard } from './abtest/active-card';
-import { SessionsCard } from './abtest/sessions-card';
+import { TestsList } from './abtest/tests-list';
+import { TestSetup } from './abtest/test-setup';
+import { BY_HAND, QUESTIONS, type Question } from './abtest/questions';
 import { VerdictCard } from './abtest/verdict-card';
 import { CreateCard } from './abtest/create-card';
-import { COMPARE, defaultArms, type ArmDraft } from './abtest/meta';
-
-export { callTone } from './abtest/meta';
+import { defaultArms, type ArmDraft } from './abtest/meta';
+import { armName, byItself, nextArm, testWords } from '../lib/test-words';
 
 /** The next free arm id for a new option — a, b, c, … skipping ids already in
  * use, so "Add option" never starts from an empty id the user must fill in (and
@@ -58,11 +42,11 @@ function nextArmId(arms: ArmDraft[]): string {
   return `option-${used.size + 1}`;
 }
 
-export function AbTest(): ReactElement | null {
-  const { state, pushToast } = useStore();
+export function Tests(): ReactElement | null {
+  const { state, pushToast, setTab } = useStore();
 
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
-  const { busy, run } = useCommandRunner('A/B command');
+  const { busy, run } = useCommandRunner('Tests command');
   const { requestConfirm, confirmDialog } = useConfirmDialog();
 
   // ── Create form (frontend-local) ───────────────────────────────────────
@@ -73,9 +57,8 @@ export function AbTest(): ReactElement | null {
   const [arms, setArms] = useState<ArmDraft[]>(() => defaultArms('Build'));
   const [controlArmId, setControlArmId] = useState('a');
   const [repetitions, setRepetitions] = useState(3);
-  /** Where a new comparison is: not started, being asked what to compare, or
-   * being set up. */
-  const [creating, setCreating] = useState<'no' | 'ask' | 'setup'>('no');
+  /** The question being set up, or `null` while it's still being asked. */
+  const [question, setQuestion] = useState<Question | null>(null);
 
   // ── Verdict panel (frontend-local) ─────────────────────────────────────
   /** The session whose verdict card is open. */
@@ -153,6 +136,8 @@ export function AbTest(): ReactElement | null {
 
   const armLabel = (test: AbTest, armId: string): string =>
     test.arms.find(a => a.arm_id === armId)?.label ?? armId;
+  const settings = state.settings.registry;
+  const openTest = tests.find(t => t.id === verdictId);
 
   // The verdict only renders when it belongs to the currently open session —
   // switching sessions shows "Computing…" instead of the previous session's
@@ -203,31 +188,46 @@ export function AbTest(): ReactElement | null {
       // user's input in place to fix and resubmit.
       if (!ok) return;
       resetCreateForm();
-      setCreating('no');
+      setQuestion(null);
     });
   };
 
   const deleteSession = (id: string) => {
     requestConfirm(
-      'Delete this A/B session? Its tagged runs keep their tag, but the verdict can no longer be computed.',
+      'Delete this test? Its runs stay in History.',
       () => void run(() => api.deleteAbTest(id)),
     );
   };
 
   // ── Verdict copy ───────────────────────────────────────────────────────
   const copyVerdict = (v: AbVerdict) => {
-    const lines = [
-      `A/B — ${v.scene_name} (compare by ${v.axis}, baseline: ${armLabelFor(v, v.control_arm_id)})`,
-      v.summary,
-      ...v.deltas.map(d => d.summary),
-    ];
-    void copy(lines.join('\n'));
+    if (openTest === undefined) return;
+    const words = testWords(openTest, state.history, settings);
+    void copy(
+      [
+        words.title,
+        ...v.arms.map(a => `${armName(openTest, a.label)}: ${a.avg_fps_median.toFixed(1)} fps, 1% low ${a.low_1pct_median.toFixed(1)}`),
+        words.about,
+      ].join('\n'),
+    );
   };
 
-  /** Arm label for the verdict copy (the verdict carries arms + deltas). */
-  function armLabelFor(v: AbVerdict, armId: string): string {
-    return v.arms.find(a => a.arm_id === armId)?.label ?? armId;
-  }
+  /** Asks `next`, with the sides named to match when the person changes things. */
+  const ask = (next: Question) => {
+    const axis: AbAxis | undefined = BY_HAND[next] ?? (next === 'setting' && settings.length === 0 ? 'Settings' : undefined);
+    if (axis !== undefined) {
+      setAxis(axis);
+      setArms(defaultArms(axis));
+      setControlArmId('a');
+    }
+    setQuestion(next);
+  };
+
+  /** Starts it, and shows it running. */
+  const begin = (start: () => Promise<AppState>) =>
+    void run(start).then(ok => {
+      if (ok) setTab('dashboard');
+    });
 
   // ── Dropdown option lists ──────────────────────────────────────────────
   const sceneOptions: DDOption[] = [
@@ -245,49 +245,30 @@ export function AbTest(): ReactElement | null {
   return (
     <>
       <div className="page-head">
-        <h2>A/B testing</h2>
-        <span className="spacer" />
-        {(tests.length > 0 || creating === 'setup') && (
-          <button
-            type="button"
-            className={creating === 'no' ? 'btn primary' : 'btn'}
-            onClick={() => setCreating(creating === 'no' ? 'ask' : 'no')}
-          >
-            {creating === 'no' ? 'New comparison' : 'Close'}
-          </button>
-        )}
+        <h2>Tests</h2>
       </div>
 
-      {(creating === 'ask' || (creating === 'no' && tests.length === 0)) && (
+      {question === null ? (
         <div className="card">
-          <h3 className="m-0">What do you want to compare?</h3>
+          <h3 className="m-0">What do you want to find out?</h3>
           <div className="ask">
-            {COMPARE.map(choice => (
-              <button
-                key={choice.axis}
-                type="button"
-                onClick={() => {
-                  setAxis(choice.axis);
-                  setArms(defaultArms(choice.axis));
-                  setControlArmId('a');
-                  setCreating('setup');
-                }}
-              >
-                <b>{choice.title}</b>
-                <span>{choice.about}</span>
+            {QUESTIONS.map(q => (
+              <button key={q.id} type="button" onClick={() => ask(q.id)}>
+                <b>{q.title}</b>
+                <span>{q.about}</span>
               </button>
             ))}
           </div>
-          <p className="desc mt-12 mb-0">
-            You run the same scene a few times each way, and VIceBench tells you whether the difference
-            is real or just luck.
-          </p>
         </div>
-      )}
-
-      {creating === 'setup' && (
+      ) : question === 'version' || question === 'own' || (question === 'setting' && settings.length === 0) ? (
         <div className="card">
-          <h3>Compare {(COMPARE.find(c => c.axis === axis)?.title ?? '').toLowerCase()}</h3>
+          <div className="row">
+            <h3 className="m-0">{QUESTIONS.find(q => q.id === question)?.title}</h3>
+            <span className="spacer" />
+            <button type="button" className="btn ghost" onClick={() => setQuestion(null)}>
+              Ask something else
+            </button>
+          </div>
           <CreateCard
             sceneIndex={sceneIndex}
             onSceneIndex={setSceneIndex}
@@ -303,12 +284,22 @@ export function AbTest(): ReactElement | null {
             repetitions={repetitions}
             onRepetitions={setRepetitions}
             busy={busy}
-            registryEmpty={state.settings.registry.length === 0}
+            registryEmpty={settings.length === 0}
             sceneOptions={sceneOptions}
             settingOptions={settingOptions}
             onCreate={createSession}
           />
         </div>
+      ) : (
+        <TestSetup
+          key={question}
+          question={question}
+          state={state}
+          busy={busy || suite.active}
+          onStart={begin}
+          onBack={() => setQuestion(null)}
+          onRecordScenes={() => setTab('scenes')}
+        />
       )}
 
       {/* ── Active tagging ─────────────────────────────────────────────── */}
@@ -333,25 +324,29 @@ export function AbTest(): ReactElement | null {
         />
       )}
 
-      {/* ── Sessions ───────────────────────────────────────────────────── */}
-      {tests.length > 0 && (
-      <SessionsCard
-        tests={tests}
-        history={state.history}
-        activeAb={activeAb}
-        busy={busy}
-        verdictId={verdictId}
-        armLabel={armLabel}
-        onTagRuns={test => void run(() => api.setActiveAb(test.id, test.control_arm_id))}
-        onToggleVerdict={id => setVerdictId(prev => (prev === id ? null : id))}
-        onDeleteSession={deleteSession}
-      />
+      {question === null && tests.length > 0 && (
+        <TestsList
+          tests={tests}
+          history={state.history}
+          settings={settings}
+          activeAb={activeAb}
+          busy={busy || suite.active}
+          openId={verdictId}
+          onOpen={id => setVerdictId(prev => (prev === id ? null : id))}
+          onContinue={test => {
+            if (byItself(test)) begin(() => api.continueTest(test.id));
+            else void run(() => api.setActiveAb(test.id, nextArm(test, state.history)));
+          }}
+          onDelete={deleteSession}
+        />
       )}
 
       {/* ── Verdict card ───────────────────────────────────────────────── */}
-      {verdictId !== null && (
+      {question === null && openTest !== undefined && (
         <VerdictCard
           shownVerdict={shownVerdict}
+          words={testWords(openTest, state.history, settings)}
+          nameOf={label => armName(openTest, label)}
           copied={copied}
           onCopy={() => {
             if (shownVerdict !== null) copyVerdict(shownVerdict);
@@ -365,7 +360,7 @@ export function AbTest(): ReactElement | null {
         const shownTest = tests.find(t => t.id === shownVerdict.test_id);
         return shownTest === undefined ? null : (
           <ReportModal
-            title={`${shownVerdict.scene_name} — A/B shareable report`}
+            title={`${shownVerdict.scene_name} — shareable report`}
             baseName={`${shownVerdict.scene_name} comparison`}
             onClose={() => setSharingVerdict(false)}
           >

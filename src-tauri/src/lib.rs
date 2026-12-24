@@ -50,7 +50,6 @@ pub mod registry_feed;
 pub mod registry_update;
 pub mod repeatability;
 pub mod route_pack;
-pub mod run_matrix;
 pub mod run_record;
 pub mod runner;
 pub mod runtime_registry;

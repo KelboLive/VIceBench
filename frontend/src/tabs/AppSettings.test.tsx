@@ -26,6 +26,8 @@ import { AppSettings } from './AppSettings';
 const { apiMock, listenMock } = vi.hoisted(() => ({
   apiMock: {
     getState: vi.fn(),
+    setBuildLabel: vi.fn(),
+    setDriverLabel: vi.fn(),
     refreshHardware: vi.fn(),
     setRunnerPick: vi.fn(),
     pickFolder: vi.fn(),
@@ -111,7 +113,7 @@ async function flush() {
 }
 
 /** Render the tab inside a real store and flush the bootstrap fetch. */
-async function renderAppSettings(overrides?: Partial<AppState>) {
+async function renderAppSettings(overrides?: Partial<AppState>, page?: string) {
   apiMock.getState.mockResolvedValue(makeAppState(overrides));
   const result = render(
     <StoreProvider>
@@ -121,23 +123,24 @@ async function renderAppSettings(overrides?: Partial<AppState>) {
     </StoreProvider>,
   );
   await flush();
+  if (page !== undefined) openPage(page);
   return result;
 }
 
-/** The `.kv` row whose key cell carries the given label. */
-function kvRow(label: string): HTMLElement {
-  const key = screen.getByText(label, { selector: '.key' });
-  const row = key.closest('.kv');
-  if (!row) throw new Error(`no .kv row for ${label}`);
-  return row as HTMLElement;
+/** Opens one of the five pages. */
+function openPage(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }));
 }
 
-/** The TierGroup disclosure head whose title (exact `h3` text) matches. */
-function tierHead(title: string): HTMLElement {
-  const h3 = screen.getByText(title, { selector: '.group-head h3' });
-  const head = h3.closest('.group-head');
-  if (!head) throw new Error(`no tier head for ${title}`);
-  return head as HTMLElement;
+const PAGES = ['Benchmarks', 'HUD', 'Keys', 'Game and plugins', 'Troubleshooting'];
+
+/** The `.kv` row whose key cell carries the given label, with its page open. */
+function kvRow(label: string): HTMLElement {
+  const row = screen.getByText(label, { selector: '.key' }).closest<HTMLElement>('.kv');
+  if (!row) throw new Error(`no .kv row for ${label}`);
+  const page = row.closest<HTMLElement>('.as-page');
+  if (page?.hidden) openPage(PAGES[[...document.querySelectorAll('.as-page')].indexOf(page)]);
+  return row;
 }
 
 beforeEach(() => {
@@ -167,7 +170,7 @@ async function saved(times = 1) {
 describe('AppSettings hardware card', () => {
   it('renders the hardware snapshot and refreshes on demand', async () => {
     apiMock.refreshHardware.mockResolvedValue(makeAppState());
-    await renderAppSettings();
+    await renderAppSettings({}, 'Troubleshooting');
     expect(screen.getByText('Your hardware')).toBeInTheDocument();
     expect(screen.getByText('Test CPU')).toBeInTheDocument();
     expect(screen.getByText('Test GPU · 8 GB')).toBeInTheDocument();
@@ -183,7 +186,7 @@ describe('AppSettings runner card', () => {
     apiMock.setRunnerPick.mockResolvedValue(
       makeAppState({ runner: { pick: 'vodka', auto: 'vodka', options: RUNNER_OPTIONS } }),
     );
-    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } });
+    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } }, 'Game and plugins');
     const trigger = screen.getByRole('button', { name: 'Layer' });
     expect(trigger.textContent).toContain('Auto-detect');
     expect(screen.getByText('Detected: VODKA')).toBeInTheDocument();
@@ -291,7 +294,7 @@ describe('AppSettings paths card', () => {
 
 describe('AppSettings daily/advanced split', () => {
   it('keeps the daily path rows visible and collapses the rest under "Advanced paths"', async () => {
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     // The daily rows render outside the disclosure, so they're always reachable.
     expect(kvRow('VODKA folder')).not.toBeNull();
     expect(kvRow('Kerosene addon dir')).not.toBeNull();
@@ -301,18 +304,8 @@ describe('AppSettings daily/advanced split', () => {
     expect(head).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('splits the daily run knobs into their own "Run defaults" card', async () => {
-    await renderAppSettings();
-    expect(screen.getByText('Run defaults')).toBeInTheDocument();
-    // Duration, looping, the checkpoint gate and the hotkey live in the daily card.
-    expect(kvRow('Benchmark duration')).not.toBeNull();
-    expect(kvRow('Loop the scene to fill the duration')).not.toBeNull();
-    expect(kvRow('Start without asking “In position?”')).not.toBeNull();
-    expect(kvRow('Record a scene')).not.toBeNull();
-  });
-
   it('collapses the frame-timing tuning panel until opened', async () => {
-    await renderAppSettings();
+    await renderAppSettings({}, 'Troubleshooting');
     const head = screen.getByRole('button', { name: 'Frame timing and stutters' });
     expect(head).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(head);
@@ -320,54 +313,52 @@ describe('AppSettings daily/advanced split', () => {
   });
 });
 
-describe('AppSettings tier grouping', () => {
-  it('opens "Day to day" by default and collapses "Set up once" and "Advanced"', async () => {
+describe('AppSettings pages', () => {
+  const cards = () =>
+    [...document.querySelectorAll<HTMLElement>('.as-page:not([hidden]) h3')].map(h => h.textContent?.trim());
+
+  it('shows one kind of settings at a time', async () => {
     await renderAppSettings();
-    expect(tierHead('Day to day')).toHaveAttribute('aria-expanded', 'true');
-    expect(tierHead('Set up once')).toHaveAttribute('aria-expanded', 'false');
-    expect(tierHead('Advanced')).toHaveAttribute('aria-expanded', 'false');
+    expect(cards()).toEqual(['Every benchmark', 'Updates']);
+    openPage('HUD');
+    expect(cards()).toEqual(['HUD in the game']);
+    openPage('Game and plugins');
+    expect(cards()).toContain('Layer');
+    expect(screen.getByRole('button', { name: 'Game and plugins' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('groups Run defaults, HUD overlay and Your hardware under "Day to day"', async () => {
+  it('finds a setting on any of them by its name or what it does', async () => {
     await renderAppSettings();
-    const tier = tierHead('Day to day').closest('.as-tier');
-    if (!tier) throw new Error('no "Day to day" tier');
-    expect(within(tier as HTMLElement).getByText('Run defaults')).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('HUD overlay')).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('Your hardware')).toBeInTheDocument();
+    const find = screen.getByRole('textbox', { name: 'Find a setting' });
+    const found = () =>
+      [...document.querySelectorAll('.kv:not([data-miss]) .key')].filter(k => k.closest('.as-page > [data-miss]') === null);
+    fireEvent.change(find, { target: { value: 'Repeat SHORT' } });
+    expect(found().map(k => k.textContent)).toEqual(['Repeat short scenes']);
+    fireEvent.change(find, { target: { value: 'screen' } });
+    expect(found().map(k => k.textContent)).toContain('Corner');
+    fireEvent.change(find, { target: { value: 'qqq' } });
+    expect(found()).toEqual([]);
+    expect(document.querySelector('[data-nothing]')).not.toBeNull();
+    // A page's own button ends the search.
+    openPage('Keys');
+    expect(find).toHaveValue('');
+    expect(document.querySelector('[data-miss], [data-nothing]')).toBeNull();
+    expect(cards()).toEqual(['Hotkeys']);
   });
 
-  it('groups Paths, Companion plugins and Layer under "Set up once"', async () => {
-    await renderAppSettings();
-    const tier = tierHead('Set up once').closest('.as-tier');
-    if (!tier) throw new Error('no "Set up once" tier');
-    expect(within(tier as HTMLElement).getByText('Paths', { selector: 'h3' })).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('Companion plugins')).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('Layer', { selector: 'h3' })).toBeInTheDocument();
-  });
-
-  it('groups Frame timing, Contract check and Error log under "Advanced"', async () => {
-    await renderAppSettings();
-    const tier = tierHead('Advanced').closest('.as-tier');
-    if (!tier) throw new Error('no "Advanced" tier');
-    expect(within(tier as HTMLElement).getByText('Frame timing and stutters')).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('Layer check')).toBeInTheDocument();
-    expect(within(tier as HTMLElement).getByText('Error log')).toBeInTheDocument();
-  });
-
-  it('expands "Set up once" when a deep-link jumps to a card it holds', async () => {
-    apiMock.pluginStatus.mockResolvedValue(
-      makePluginStatus({ game_dir: null, game_dir_source: null }),
-    );
-    // A detected layer keeps the runner card's own link out, so the only
-    // "Paths" link available is the plugins card's — see the deep-link
-    // describe block below for the same setup.
-    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } });
-    const setupHead = tierHead('Set up once');
-    expect(setupHead).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(screen.getByRole('button', { name: 'Paths' }));
+  it('keeps the build and driver names when their field is left', async () => {
+    await renderAppSettings({ build_label: 'v1' });
+    const build = screen.getByRole('textbox', { name: 'Build' });
+    fireEvent.blur(build);
+    expect(apiMock.setBuildLabel).not.toHaveBeenCalled();
+    fireEvent.change(build, { target: { value: 'v2' } });
+    fireEvent.blur(build);
+    const driver = screen.getByRole('textbox', { name: 'Driver' });
+    fireEvent.change(driver, { target: { value: '581.29' } });
+    fireEvent.blur(driver);
     await flush();
-    expect(setupHead).toHaveAttribute('aria-expanded', 'true');
+    expect(apiMock.setBuildLabel).toHaveBeenCalledWith('v2');
+    expect(apiMock.setDriverLabel).toHaveBeenCalledWith('581.29');
   });
 });
 
@@ -375,7 +366,7 @@ describe('AppSettings frame source', () => {
   it('goes from PresentMon to the window title and back without losing the path', async () => {
     await renderAppSettings({
       config: { ...makeAppState().config, presentmon_exe: 'C:/PresentMon.exe' },
-    });
+    }, 'Troubleshooting');
     const trigger = screen.getByRole('button', { name: 'Frame times from' });
     expect(trigger.textContent).toContain('PresentMon (every frame)');
     fireEvent.click(trigger);
@@ -413,9 +404,9 @@ describe('AppSettings numeric fields', () => {
     await renderAppSettings({
       config: { ...makeAppState().config, benchmark_duration_s: 120 },
     });
-    const row = kvRow('Benchmark duration');
+    const row = kvRow('Length');
     const input = row.querySelector('input');
-    if (!input) throw new Error('no input in the Benchmark duration row');
+    if (!input) throw new Error('no input in the Length row');
     expect(input).toHaveValue(2);
     fireEvent.change(input, { target: { value: '3' } });
     fireEvent.blur(input);
@@ -434,7 +425,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
     apiMock.listAdapters.mockResolvedValue(adapters);
     await renderAppSettings({
       config: { ...makeAppState().config, auto_detect_vram_adapter: true, vram_adapter_index: 0 },
-    });
+    }, 'Troubleshooting');
     expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
       'Auto-detect',
     );
@@ -445,7 +436,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
     apiMock.listAdapters.mockResolvedValue(adapters);
     await renderAppSettings({
       config: { ...makeAppState().config, auto_detect_vram_adapter: true, vram_adapter_index: 0 },
-    });
+    }, 'Troubleshooting');
     fireEvent.click(screen.getByRole('button', { name: 'GPU for VRAM readings' }));
     fireEvent.click(within(kvRow('GPU for VRAM readings')).getByRole('option', { name: /Intel UHD Graphics/ }));
     expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
@@ -462,7 +453,7 @@ describe('AppSettings VRAM adapter auto-detect', () => {
     apiMock.listAdapters.mockResolvedValue(adapters);
     await renderAppSettings({
       config: { ...makeAppState().config, auto_detect_vram_adapter: false, vram_adapter_index: 1 },
-    });
+    }, 'Troubleshooting');
     expect(screen.getByRole('button', { name: 'GPU for VRAM readings' })).toHaveTextContent(
       'Intel UHD Graphics',
     );
@@ -498,7 +489,7 @@ describe('AppSettings companion plugins', () => {
           },
         }),
       );
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     expect(screen.getByText('C:/games/coming soon')).toBeInTheDocument();
     // Both plugin rows render; scope the assertions to the natives row.
     const nativesRow = kvRow('ViceBenchNatives');
@@ -522,7 +513,7 @@ describe('AppSettings companion plugins', () => {
         natives: { installed: true, asi_path: 'C:/mods/ViceBenchNatives.asi', verified: false },
       }),
     );
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     const row = kvRow('ViceBenchNatives');
     expect(within(row).getByText('Needs Updating')).toBeInTheDocument();
     fireEvent.click(within(row).getByRole('button', { name: 'Update' }));
@@ -544,7 +535,7 @@ describe('AppSettings companion plugins', () => {
       },
     });
     apiMock.installAllCompanionPlugins.mockResolvedValue(fresh);
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     fireEvent.click(screen.getByRole('button', { name: 'Install everything' }));
     await flush();
     expect(apiMock.installAllCompanionPlugins).toHaveBeenCalledTimes(1);
@@ -559,7 +550,7 @@ describe('AppSettings companion plugins', () => {
     apiMock.pluginStatus.mockResolvedValue(
       makePluginStatus({ game_dir: null, game_dir_source: null }),
     );
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     // Both rows report the missing folder; neither offers an install button.
     expect(screen.getAllByText('Game Folder Not Found')).toHaveLength(2);
     expect(screen.queryAllByRole('button', { name: 'Download & Install' })).toHaveLength(0);
@@ -567,7 +558,7 @@ describe('AppSettings companion plugins', () => {
 
   it("describes a launcher-config discovery generically instead of naming VODKA", async () => {
     apiMock.pluginStatus.mockResolvedValue(makePluginStatus({ game_dir_source: 'launcher config' }));
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     expect(screen.getByText("Found via the layer's launcher config.")).toBeInTheDocument();
     expect(screen.queryByText("Found via VODKA's launcher config.")).toBeNull();
   });
@@ -575,7 +566,7 @@ describe('AppSettings companion plugins', () => {
   it('surfaces a failed plugin_status fetch as an error toast instead of going silent', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.pluginStatus.mockRejectedValue(new Error('status check failed'));
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     await flush();
     expect(screen.getByText('status check failed')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();
@@ -584,11 +575,12 @@ describe('AppSettings companion plugins', () => {
 });
 
 describe('AppSettings contract check', () => {
-  it('renders one row per probe with the headline pill', async () => {
-    await renderAppSettings();
+  it('says in one line that everything is in place', async () => {
+    await renderAppSettings({}, 'Troubleshooting');
     expect(screen.getByText('Layer check')).toBeInTheDocument();
     expect(screen.getByText("Everything's in place")).toBeInTheDocument();
-    expect(screen.getByText('Install folder marker')).toBeInTheDocument();
+    // Nothing's wrong, so there's nothing to list.
+    expect(screen.queryByText('Install folder marker')).toBeNull();
     expect(screen.getByText(/Layer in effect: VODKA — C:\/games\/VODKA/)).toBeInTheDocument();
   });
 
@@ -606,7 +598,7 @@ describe('AppSettings contract check', () => {
         ],
       }),
     );
-    await renderAppSettings();
+    await renderAppSettings({}, 'Troubleshooting');
     expect(screen.getByText("Something's missing")).toBeInTheDocument();
     const row = kvRow('Launcher executable');
     expect(within(row).getByText('Failed')).toBeInTheDocument();
@@ -615,7 +607,7 @@ describe('AppSettings contract check', () => {
   });
 
   it('re-checks on demand', async () => {
-    await renderAppSettings();
+    await renderAppSettings({}, 'Troubleshooting');
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await flush();
     expect(apiMock.checkContracts).toHaveBeenCalledTimes(2);
@@ -631,7 +623,7 @@ describe('AppSettings contract check', () => {
         auto: 'runtime_generic',
         options: [{ id: 'runtime_generic', display_name: 'Runtime Generic', blurb: '' }],
       },
-    });
+    }, 'Troubleshooting');
     expect(
       screen.getByText(/Layer in effect: Runtime Generic — C:\/games\/Runtime/),
     ).toBeInTheDocument();
@@ -653,7 +645,7 @@ describe('AppSettings Kerosene', () => {
       )
       .mockResolvedValue(makeKeroseneStatus());
     apiMock.installKerosene.mockResolvedValue(makeAppState());
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     const keroseneRow = kvRow('Kerosene');
     expect(within(keroseneRow).getByText('Not Installed')).toBeInTheDocument();
     fireEvent.click(within(keroseneRow).getByRole('button', { name: 'Download & Install' }));
@@ -676,7 +668,7 @@ describe('AppSettings Kerosene', () => {
         dll_path: null,
       }),
     );
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     const keroseneRow = kvRow('Kerosene');
     expect(within(keroseneRow).getByText('Game Folder Not Found')).toBeInTheDocument();
     expect(within(keroseneRow).queryByRole('button', { name: 'Download & Install' })).toBeNull();
@@ -685,7 +677,7 @@ describe('AppSettings Kerosene', () => {
   it('surfaces a failed kerosene_status fetch as an error toast instead of going silent', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.keroseneStatus.mockRejectedValue(new Error('kerosene check failed'));
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     await flush();
     expect(screen.getByText('kerosene check failed')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();
@@ -703,7 +695,7 @@ describe('AppSettings PresentMon', () => {
       )
       .mockResolvedValue(makePresentMonStatus());
     apiMock.installPresentmon.mockResolvedValue(makeAppState());
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     const presentMonRow = kvRow('PresentMon');
     expect(within(presentMonRow).getByText('Not Installed')).toBeInTheDocument();
     fireEvent.click(within(presentMonRow).getByRole('button', { name: 'Download & Install' }));
@@ -719,7 +711,7 @@ describe('AppSettings PresentMon', () => {
   it('surfaces a failed presentmon_status fetch as an error toast instead of going silent', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiMock.presentmonStatus.mockRejectedValue(new Error('presentmon check failed'));
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     await flush();
     expect(screen.getByText('presentmon check failed')).toBeInTheDocument();
     expect(document.querySelector('.toast.error')).not.toBeNull();
@@ -743,7 +735,7 @@ describe('AppSettings HUD tiles', () => {
           ],
         },
       },
-    });
+    }, 'HUD');
     apiMock.saveAppConfig.mockImplementation(async (config: AppState['config']) => makeAppState({ config }));
     const order = () => screen.getAllByRole('button', { name: /^Move / }).map(b => b.getAttribute('aria-label')?.split(':')[0]);
     expect(order()).toEqual(['Move FPS', 'Move Frame time']);
@@ -787,6 +779,7 @@ describe('AppSettings save', () => {
     fireEvent.change(kvRow('VODKA folder').querySelector('input')!, {
       target: { value: 'C:/saved/vodka' },
     });
+    openPage('Keys');
     fireEvent.click(screen.getByRole('button', { name: 'Turn off Record a scene' }));
     await saved();
     expect(apiMock.saveAppConfig).toHaveBeenCalledWith(
@@ -853,7 +846,7 @@ describe('AppSettings saving by itself', () => {
 describe('AppSettings internal deep-links', () => {
   it('the runner card links to the Paths card when no layer is detected', async () => {
     // Default fixture: runner.auto null → "Still looking" branch.
-    await renderAppSettings();
+    await renderAppSettings({}, 'Game and plugins');
     expect(
       screen.getByText(/Still looking\. Start the game and it’s found right away, or choose its folder in/),
     ).toBeInTheDocument();
@@ -871,7 +864,7 @@ describe('AppSettings internal deep-links', () => {
     );
     // A detected layer keeps the runner card's link out, so the only "Paths"
     // link is the plugins card's.
-    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } });
+    await renderAppSettings({ runner: { pick: null, auto: 'vodka', options: RUNNER_OPTIONS } }, 'Game and plugins');
     fireEvent.click(screen.getByRole('button', { name: 'Paths' }));
     await flush();
     const card = document.querySelector('[data-focus-card="paths"]');
@@ -924,7 +917,7 @@ describe('AppSettings getting-started card', () => {
   // The card is the inverse of the banner's ✕: it only exists while the
   // banner is dismissed, and brings it back via reopen_onboarding.
   it('is hidden while the banner is still showing', async () => {
-    await renderAppSettings();
+    await renderAppSettings({}, 'Troubleshooting');
     expect(screen.queryByText('Getting started')).not.toBeInTheDocument();
   });
 
@@ -934,7 +927,7 @@ describe('AppSettings getting-started card', () => {
     );
     await renderAppSettings({
       config: { ...makeAppState().config, onboarding_dismissed: true },
-    });
+    }, 'Troubleshooting');
     expect(screen.getByText('Getting started')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show the checklist' }));
     await flush();
@@ -985,7 +978,7 @@ describe('AppSettings hotkeys', () => {
   it('takes the next key pressed, and says when it does two things', async () => {
     await renderAppSettings({
       config: { ...makeAppState().config, recording_hotkey: 'Slash', hud_hotkey: null },
-    });
+    }, 'Keys');
     const hud = screen.getByRole('button', { name: 'Show the HUD: off' });
     fireEvent.click(hud);
     // On its own, not a hotkey: keeps waiting.

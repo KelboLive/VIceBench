@@ -19,7 +19,7 @@ const browser = await puppeteer.launch({
 });
 // Everything that can throw runs inside this try, with the browser close
 // moved to `finally`, so a failure here (including the evaluate() that
-// throws when the HUD overlay card isn't found) can never leave the
+// throws when the HUD card isn't found) can never leave the
 // headless Chrome process orphaned.
 try {
   const page = await browser.newPage();
@@ -37,13 +37,17 @@ try {
 
   await page.click('#tab-app');
   await sleep(700);
+  await page.evaluate(() => {
+    [...document.querySelectorAll('.as-tabs button')].find((b) => b.textContent === 'HUD').click();
+  });
+  await sleep(300);
 
-  // Scroll the "HUD overlay" card into view within the scrolling <main>.
+  // Scroll the HUD card into view within the scrolling <main>.
   const info = await page.evaluate(() => {
     const h3s = [...document.querySelectorAll('h3')];
-    const hud = h3s.find((h) => h.textContent.trim() === 'HUD overlay');
+    const hud = h3s.find((h) => h.textContent.trim() === 'HUD in the game');
     const card = hud && hud.closest('.card');
-    if (!card) throw new Error('HUD overlay card not found in App settings');
+    if (!card) throw new Error('HUD card not found in App settings');
     card.scrollIntoView({ block: 'start' });
     const r = card.getBoundingClientRect();
     return { top: Math.round(r.top), height: Math.round(r.height) };
@@ -52,7 +56,7 @@ try {
   await sleep(500);
 
   await page.screenshot({ path: path.join(OUT, 'app-settings.png') });
-  console.log('captured app-settings (scrolled to HUD overlay)');
+  console.log('captured app-settings (HUD page)');
 } finally {
   await browser.close();
 }

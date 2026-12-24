@@ -1,48 +1,15 @@
 /**
- * App settings — the React port of the egui `ui/app_settings.rs` tab.
+ * The App settings tab, in five pages with a search over all of them. Nothing here
+ * has a Save button: changes save themselves (`appsettings/useAutosave.ts`), with a
+ * pill to undo the last one. The layer pick, the build and driver names and the
+ * installs are commands of their own.
  *
- * This file owns the tab's STATE: the local draft copy of `AppConfig`, the
- * save/runner/install callbacks, the mount-time status refreshes and the
- * deep-link scroll. The cards themselves live in `./appsettings/` so each one is
- * a small presentational component with explicit props:
+ * Every page stays mounted, so a search finds what's on the others, and a link
+ * from another tab (`lib/focus.ts`) can open the page its card is on.
  *
- * - `appsettings/setup-cards.tsx`  — hardware, runner, paths, contract check, error log
- * - `appsettings/behavior-cards.tsx` — companion plugins, frame timing, HUD overlay
- * - `appsettings/rows.tsx`         — the `.kv` row primitives (path / number / text)
- * - `appsettings/meta.ts`          — the static label/blurbs tables
- * - `appsettings/icons.tsx`        — the tab's hand-drawn inline svg icons
- * - `appsettings/tier-group.tsx`   — the collapsible tier wrapper below
- *
- * The quick-glance strip (GPU / driver / runner) sits above everything, then
- * the nine cards are grouped into three collapsible tiers (`TierGroup`, the
- * App-settings adaptation of GameSettings' `GroupCard` — same shared
- * `Disclosure` primitive, a quieter dashed chrome since each tier wraps
- * already-full `.card`s rather than bare rows):
- *
- * - "Day to day" (open by default) — Run defaults, HUD overlay, Your hardware.
- * - "Set up once" (collapsed) — Paths, Companion plugins, Runner.
- * - "Advanced" (collapsed) — Getting started (while dismissed), Frame timing
- *   & hitches (itself still collapsed by its own nested disclosure, as
- *   before this tier existed), Contract check, Error log.
- *
- * `CARD_TIER` maps each deep-link target in `lib/focus`'s `FOCUS_CARDS` to
- * its tier, so a jump from another tab expands the right tier before the
- * existing scroll/flash effect runs. Paths' own "Advanced paths" disclosure
- * and the Frame-timing panel's collapse are unrelated to tiering and unchanged.
- *
- * Changes save themselves (`appsettings/useAutosave.ts`), with a pill to undo
- * the last one. The runner pick is applied by its own command, `set_runner_pick`.
- *
- * The companion-plugins card isn't part of that:
- * `plugin_status` is local-only (refreshed on mount and after each install),
- * and `install_companion_plugin` downloads a plugin off the main thread.
- *
- * Visual language shared with the Dashboard/Scenes/HUD redesign: existing
- * globals.css classes (`.card`, `.kv`, `.path-wrap`, `.statgrid`, `.tile`,
- * `.btn`, `.subbar`, `.meta-fine`, `.dd` via the themed Dropdown) and the
- * shared `Pill` component, plus a small set of App-settings-scoped additions
- * (`.as-strip`, `.as-tier`, `.as-steps`, icon-headed `h3.with-icon`)
- * — no native `<select>`, no jarring motion.
+ * - `appsettings/behavior-cards.tsx` — how it runs and looks
+ * - `appsettings/setup-cards.tsx`    — where things are, and what's wrong
+ * - `appsettings/useSettingsSearch.ts` — the search
  */
 import { runnerChoice } from '../lib/runners';
 import { useAutosave } from './appsettings/useAutosave';
@@ -73,27 +40,23 @@ import {
 } from './appsettings/setup-cards';
 import { FrameTimingCard, HotkeysCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
 import { UpdatesCard } from './appsettings/UpdatesCard';
-import { TierGroup } from './appsettings/tier-group';
-import { CpuIcon, GitBranchIcon, RocketIcon } from './appsettings/icons';
+import { useSettingsSearch } from './appsettings/useSettingsSearch';
 
-/**
- * The three tiers the tab's cards are grouped into — daily-use controls
- * stay open by default, the rest starts collapsed. `CARD_TIER` maps each
- * deep-link target (`lib/focus`'s `FOCUS_CARDS`) to the tier that holds it,
- * so a jump from another tab (Runner, Paths, Plugins, the error log) expands
- * the right tier instead of scrolling to a card hidden under a collapsed one.
- */
-const TIER_DEFAULT_COLLAPSED: Record<string, boolean> = {
-  daily: false,
-  setup: true,
-  advanced: true,
-};
+const PAGES = [
+  { id: 'benchmarks', label: 'Benchmarks' },
+  { id: 'hud', label: 'HUD' },
+  { id: 'keys', label: 'Keys' },
+  { id: 'game', label: 'Game and plugins' },
+  { id: 'trouble', label: 'Troubleshooting' },
+] as const;
+type PageId = (typeof PAGES)[number]['id'];
 
-const CARD_TIER: Record<string, string> = {
-  [FOCUS_CARDS.paths]: 'setup',
-  [FOCUS_CARDS.runner]: 'setup',
-  [FOCUS_CARDS.plugins]: 'setup',
-  [FOCUS_CARDS.errorlog]: 'advanced',
+/** The page each card another tab links to is on. */
+const CARD_PAGE: Record<string, PageId> = {
+  [FOCUS_CARDS.paths]: 'game',
+  [FOCUS_CARDS.runner]: 'game',
+  [FOCUS_CARDS.plugins]: 'game',
+  [FOCUS_CARDS.errorlog]: 'trouble',
 };
 
 export function AppSettings() {
@@ -112,7 +75,7 @@ export function AppSettings() {
   // Busy-guarded command runner (shared hook — see lib/useCommandRunner).
   // `busyRef` is exposed so the install commands can pre-check the guard
   // before flipping their own `installing` indicator.
-  const { busy, run, busyRef } = useCommandRunner('App settings command');
+  const { busy, run, commit, busyRef } = useCommandRunner('App settings command');
 
   // Companion-plugin status card: local-only status (no network), refreshed
   // on mount and after each install. `installing` tracks which plugin's
@@ -141,15 +104,10 @@ export function AppSettings() {
   const [presentMonStatusFailed, setPresentMonStatusFailed] = useState(false);
   const [installingPresentMon, setInstallingPresentMon] = useState(false);
 
-  // Tier collapse state ("Day to day" / "Set up once" / "Advanced"):
-  // frontend-only, each tier starts at `TIER_DEFAULT_COLLAPSED`. Purely
-  // presentational — every card underneath keeps fetching/refreshing its own
-  // status whether or not its tier is open.
-  const [tierCollapsed, setTierCollapsed] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<PageId>('benchmarks');
+  const [query, setQuery] = useState('');
+  useSettingsSearch(page, query);
   const [advancedPaths, setAdvancedPaths] = useState(false);
-  const isTierCollapsed = (id: string) => tierCollapsed[id] ?? TIER_DEFAULT_COLLAPSED[id];
-  const toggleTier = (id: string) =>
-    setTierCollapsed(prev => ({ ...prev, [id]: !isTierCollapsed(id) }));
 
   const refreshKeroseneStatus = useCallback(() => {
     api
@@ -259,17 +217,18 @@ export function AppSettings() {
     };
   }, [pushToast]);
 
-  // A deep-linked card can live inside a collapsed tier — expand that tier
-  // first so the scroll/flash effect below lands on a card that's actually
-  // visible, instead of a display:none one.
-  const focusTier = focus === null ? undefined : CARD_TIER[focus.card];
-  const focusHidden = focusTier !== undefined && isTierCollapsed(focusTier);
+  // The page a linked card is on has to open before it can be scrolled to.
+  const focusPage = focus === null ? undefined : CARD_PAGE[focus.card];
+  const focusHidden = focusPage !== undefined && (open !== focusPage || query !== '');
   const focusInAdvancedPaths =
     focus !== null && focus.card === FOCUS_CARDS.paths && (focus.row === FOCUS_ROWS.natives || focus.row === FOCUS_ROWS.kerosene);
   useEffect(() => {
-    if (focusHidden && focusTier !== undefined) setTierCollapsed(prev => ({ ...prev, [focusTier]: false }));
+    if (focusHidden && focusPage !== undefined) {
+      setQuery('');
+      setOpen(focusPage);
+    }
     if (focusInAdvancedPaths) setAdvancedPaths(true);
-  }, [focusHidden, focusTier, focusInAdvancedPaths]);
+  }, [focusHidden, focusPage, focusInAdvancedPaths]);
 
   // Deep-link consumption: when a focus target is pending (some "in App
   // settings" reference was clicked, possibly from another tab), scroll to the
@@ -396,6 +355,9 @@ export function AppSettings() {
 
   if (state === null || draft === null) return null;
 
+  const searching = query.trim() !== '';
+  const shown = (id: PageId) => searching || open === id;
+
   const hw = state.hardware;
   const autoName =
     state.runner.auto !== null
@@ -406,14 +368,6 @@ export function AppSettings() {
     { value: '', label: 'Auto-detect' },
     ...state.runner.options.map(runnerChoice),
   ];
-
-  // The quick-glance strip's "Runner" value: the pinned pick's display name,
-  // falling back to the auto-detected layer, same precedence as RunnerCard's
-  // "Detected: …" copy.
-  const runnerStripValue =
-    (state.runner.pick !== null
-      ? state.runner.options.find(o => o.id === state.runner.pick)?.display_name
-      : undefined) ?? autoName ?? 'Not detected';
 
   // "Auto-detect" (value '') mirrors the runner picker's pattern: picking it
   // turns `auto_detect_vram_adapter` back on and clears the pinned index back
@@ -487,6 +441,7 @@ export function AppSettings() {
   return (
     <div
       ref={page}
+      className={searching ? 'as-searching' : undefined}
       onBlur={flush}
       onKeyDown={e => {
         if (e.key === 'Enter' && e.target instanceof HTMLInputElement) flush();
@@ -495,65 +450,68 @@ export function AppSettings() {
       <div className="page-head">
         <h2>App settings</h2>
         <span className="meta-fine">Changes save by themselves</span>
-      </div>
-
-      {/* ── Quick glance ─────────────────────────────────────────────
-          GPU / driver / runner at a glance, before the detail cards below. */}
-      <div className="as-strip">
-        <div className="as-strip-item">
-          <span className="as-strip-icon">
-            <CpuIcon />
-          </span>
-          <span className="as-strip-text">
-            <div className="label">GPU</div>
-            <div className="value">{hw.gpu_name}</div>
-          </span>
-        </div>
-        <div className="as-strip-item">
-          <span className="as-strip-icon">
-            <GitBranchIcon />
-          </span>
-          <span className="as-strip-text">
-            <div className="label">Driver</div>
-            <div className="value">{state.driver_label !== '' ? state.driver_label : 'Not detected'}</div>
-          </span>
-        </div>
-        <div className="as-strip-item">
-          <span className="as-strip-icon">
-            <RocketIcon />
-          </span>
-          <span className="as-strip-text">
-            <div className="label">Layer</div>
-            <div className="value">{runnerStripValue}</div>
-          </span>
-        </div>
-      </div>
-
-      {/* ── Day to day: the controls a benchmarking session actually touches ── */}
-      <TierGroup
-        title="Day to day"
-        subtitle="the controls you touch most runs"
-        collapsed={isTierCollapsed('daily')}
-        onToggle={() => toggleTier('daily')}
-      >
-        <RunDefaultsCard draft={draft} patch={patch} />
-        <HotkeysCard draft={draft} patch={patch} />
-        <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
-        <HardwareCard
-          hw={hw}
-          driverLabel={state.driver_label}
-          busy={busy}
-          onRefresh={() => void run(() => api.refreshHardware())}
+        <span className="spacer" />
+        <input
+          type="text"
+          className="as-find"
+          aria-label="Find a setting"
+          placeholder="Find a setting"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
         />
-      </TierGroup>
+      </div>
 
-      {/* ── Set up once: point VIceBench at the game, then forget it ───── */}
-      <TierGroup
-        title="Set up once"
-        subtitle="point VIceBench at the game once, then leave it"
-        collapsed={isTierCollapsed('setup')}
-        onToggle={() => toggleTier('setup')}
-      >
+      <div className="as-tabs" role="group" aria-label="Kinds of settings">
+        {PAGES.map(p => (
+          <button
+            key={p.id}
+            type="button"
+            aria-pressed={!searching && open === p.id}
+            onClick={() => {
+              setQuery('');
+              setOpen(p.id);
+            }}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
+      {searching && <p className="desc as-nothing">Nothing by that name. Try “key”, “HUD” or “folder”.</p>}
+
+      <div className="as-page" hidden={!shown('benchmarks')}>
+        <RunDefaultsCard
+          draft={draft}
+          patch={patch}
+          buildLabel={state.build_label}
+          onBuildLabel={label => void commit(() => api.setBuildLabel(label))}
+          driverLabel={state.driver_label}
+          onDriverLabel={label => void commit(() => api.setDriverLabel(label))}
+        />
+        <UpdatesCard
+          atStartup={draft.check_for_updates}
+          onAtStartup={on => patch({ check_for_updates: on })}
+        />
+      </div>
+
+      <div className="as-page" hidden={!shown('hud')}>
+        <HudCard draft={draft} patch={patch} moveTile={moveTile} setTileVisible={setTileVisible} />
+      </div>
+
+      <div className="as-page" hidden={!shown('keys')}>
+        <HotkeysCard draft={draft} patch={patch} />
+      </div>
+
+      <div className="as-page" hidden={!shown('game')}>
+        <RunnerCard
+          pick={state.runner.pick}
+          options={runnerOptions}
+          autoName={autoName}
+          busy={busy}
+          onPick={runner => void run(() => api.setRunnerPick(runner))}
+          addNewSettings={draft.auto_apply_additive}
+          onAddNewSettings={on => patch({ auto_apply_additive: on })}
+        />
         <PathsCard
           draft={draft}
           options={state.runner.options}
@@ -583,38 +541,9 @@ export function AppSettings() {
           onRetryKeroseneStatus={refreshKeroseneStatus}
           onRetryPresentMonStatus={refreshPresentMonStatus}
         />
-        <RunnerCard
-          pick={state.runner.pick}
-          options={runnerOptions}
-          autoName={autoName}
-          busy={busy}
-          onPick={runner => void run(() => api.setRunnerPick(runner))}
-          addNewSettings={draft.auto_apply_additive}
-          onAddNewSettings={on => patch({ auto_apply_additive: on })}
-        />
-        <UpdatesCard
-          atStartup={draft.check_for_updates}
-          onAtStartup={on => patch({ check_for_updates: on })}
-        />
-      </TierGroup>
+      </div>
 
-      {/* ── Advanced: the setup checklist, measurement tuning and diagnostics —
-          set once or checked only when something seems off. Frame timing
-          keeps its own nested disclosure (it was already one card collapsed
-          inside another before this tier existed). */}
-      <TierGroup
-        title="Advanced"
-        subtitle="tuning, diagnostics, and the setup checklist"
-        collapsed={isTierCollapsed('advanced')}
-        onToggle={() => toggleTier('advanced')}
-      >
-        {/* Only while the banner is dismissed: the ✕ hides it for good, so
-            this is the way back. Renders nowhere else, so it never competes
-            with the banner itself. */}
-        {state.config.onboarding_dismissed && (
-          <GettingStartedCard busy={busy} onReopen={() => void reopenOnboarding()} />
-        )}
-        <FrameTimingCard draft={draft} patch={patch} frameSource={frameSource} presentMonPath={presentMonStatus?.installed ? presentMonStatus.exe_path : null} adapterOptions={adapterOptions} />
+      <div className="as-page" hidden={!shown('trouble')}>
         <ContractCard
           report={contractReport}
           failed={contractFailed}
@@ -623,8 +552,24 @@ export function AppSettings() {
           onRecheck={refreshContractReport}
         />
         <ErrorLogCard busy={busy} onExport={() => void run(() => api.exportErrorLogDialog())} />
+        {state.config.onboarding_dismissed && (
+          <GettingStartedCard busy={busy} onReopen={() => void reopenOnboarding()} />
+        )}
+        <HardwareCard
+          hw={hw}
+          driverLabel={state.driver_label}
+          busy={busy}
+          onRefresh={() => void run(() => api.refreshHardware())}
+        />
+        <FrameTimingCard
+          draft={draft}
+          patch={patch}
+          frameSource={frameSource}
+          presentMonPath={presentMonStatus?.installed ? presentMonStatus.exe_path : null}
+          adapterOptions={adapterOptions}
+        />
         <ThirdPartyCreditsCard />
-      </TierGroup>
+      </div>
 
       {status !== 'idle' && (
         <div className="save-pill sticky" role="status">
