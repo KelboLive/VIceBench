@@ -247,9 +247,10 @@ GPU, driver, settings) varies.
   fine-print range, alongside (not replacing) the existing noise-band pass/fail call.
 
 **Creator settings and scene-dictated runs**
-- Every scene records the layer it was created on, and captures the creator's full
-  graphics settings at save — so a different runner can reproduce the creator's run 1:1.
-- Starting such a scene drives the whole run: close the game, apply the creator's
+- Every scene records the layer it was created on, and captures your full graphics
+  settings at save — so someone you share it with can reproduce your run 1:1. Your own
+  scenes always run under the settings you have now.
+- Starting a scene someone shared with you drives the whole run: close the game, apply the creator's
   settings, relaunch the layer under them, wait for the game to attach, and put your own
   `settings.ini` back the moment the game exits — your settings are never permanently
   changed, and the run records which settings it actually measured under.
@@ -307,11 +308,9 @@ GPU, driver, settings) varies.
   route right on the scene row (the same drawing the freecam waypoint editor uses), so you
   can see the route's shape at a glance instead of just a waypoint count. Every point keeps
   its heading, so the path reads as a direction, not just a scatter of dots.
-- **Drive route** — a scouted scene gets a **Drive route** button that drives the route
-  instead of replaying the input stream: it reads where the player actually is, steers
-  toward the next waypoint (turning only when it drifts off course, easing off the throttle
-  through sharp turns), and moves on once the waypoint is reached. It corrects itself as it
-  goes, so the route is actually driven rather than replayed blindly — no trainer, no DLL.
+- **Drive route** — a scouted scene gets a **Drive route** button: the game's own driver
+  takes your car along the route, by road, at the speed it was recorded at. Routes from a
+  pack or a generator are driven like that in a benchmark too.
 - **Route sources** — **Install Route Pack** copies bundled route files into your scene list
   alongside your own recordings, and a waypoint generator turns a known map waypoint list
   into a route scene. See `route-pack/README.md`.

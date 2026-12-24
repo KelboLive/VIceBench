@@ -224,12 +224,19 @@ run card's **Advanced** disclosure — the status bar always shows the values
 in effect. The build tag is worth filling in, since it affects
 performance as much as the GPU itself does.
 Click **Start benchmark**. VIceBench brings
-the game window to the foreground, waits out the pre-roll, plays the
-macro, and polls CPU/VRAM/RAM/frame-time several times a second for the
-whole run. Stopping early discards the run unless frame data was already
-captured.
+the game window to the foreground, waits out the pre-roll, and then performs
+the scene while it polls CPU/VRAM/RAM/frame-time several times a second:
+recorded input is replayed, a camera route or an orbit is flown, and a route
+with nothing recorded on it is driven by the game. Nothing is measured during
+the pre-roll. Stopping early keeps the run if frame data was already captured.
+If the game closes, or the scene breaks off, the run is stopped and not saved.
 
 ### Cold-launch auto-start: Start when the game isn't open yet
+
+VIceBench always gets the game ready first: it launches it if it's closed,
+waits for it to load, puts the scene in place in it, and only then measures. A
+suite does the same, and if the game closes partway it launches it again for
+the next scene.
 
 If nothing is attached when you click **Start benchmark** and the scene's
 layer matches your configured active layer, VIceBench doesn't just warn you
@@ -241,8 +248,8 @@ as soon as the game is detected"), and **Cancel** on that banner aborts it
 before the run starts.
 
 This is the *no-mismatch* case of the same relaunch machinery: when the
-scene instead names a different layer than the one in effect (or carries a
-creator's settings picture), VIceBench still has to ask you to close
+scene instead names a different layer than the one in effect (or is an imported
+one with settings of its own), VIceBench still has to ask you to close
 whatever's currently running first, since it can't swap layers out from
 under an attached game — that existing close-then-relaunch flow is unchanged
 and is covered in full under "Creator settings" below. Cold-launch auto-start
@@ -698,22 +705,23 @@ starts. The creator-settings picture reproduces *how the game was configured*
 when it was recorded — the full graphics settings, so a different runner can
 reproduce the creator's run 1:1 instead of approximating it.
 
-- **At save**, a scene captures the creator's full settings — every value
-  resolved to the file's literal value or the settings list's own default —
-  under the active layer, plus the runner, where the settings came from, and
-  the capture time. Machine-specific paths are deliberately dropped (they describe
-  where the creator's copy lived). Capture is best-effort: a settings.ini
-  that can't be read is announced but never blocks the save. The scene also
-  records the layer it was created on, shown as a "Creator settings: ⟨layer⟩"
-  pill on the scene card.
-- **At Start**, the scene dictates the layer: VIceBench asks you to close the
-  game, applies the creator's picture, relaunches the layer under it (VODKA
-  through its own launcher; larp-more-better and LARPCity through their launch
-  script — larp-more-better additionally through a throwaway `-DataRoot` copy
-  of your data folder, so your saves travel and the creator's don't, and the
-  install is never touched), waits for the game to attach, and starts the run
-  under the creator's picture. A persistent Dashboard banner tracks the
-  relaunch ("close the game" → "relaunch in progress" → run starts).
+- **At save**, a scene captures your full settings — every value resolved to
+  the file's literal value or the settings list's own default — along with the
+  layer and where the settings came from. Machine-specific paths are left out.
+  Capture is best-effort: a settings.ini that can't be read is announced but
+  never blocks the save.
+- **Your own scenes run under the settings you have now**, in the game that's
+  already open. That's what makes changing a setting and running the scene
+  again a comparison. What was captured is for other people.
+- **A scene you import brings its maker's settings along** (the "Creator
+  settings" pill). At Start, if yours are different, VIceBench asks you to
+  close the game, applies them, relaunches the layer under them (VODKA through
+  its own launcher; larp-more-better and LARPCity through their launch script —
+  larp-more-better additionally through a throwaway `-DataRoot` copy of your
+  data folder, so the install is never touched), waits for the game and starts
+  the run. The game stays open afterwards, and more scenes with the same
+  settings run in it. A scene that needs others waits for you to close it: a
+  suite says so and then carries on by itself.
 - **On exit**, your own `settings.ini` goes back exactly as it was — the
   runner's settings are never permanently changed. A crash between apply and
   restore is recovered at startup; a relaunch whose game never comes back has
@@ -835,15 +843,12 @@ can see the route's shape at a glance instead of just a count. Every point
 carries its heading, so the path reads as a direction, not a scatter of dots.
 
 **Drive route** — a scouted scene (one with waypoints) gets a **Drive route**
-button on the Scenes tab. Instead of replaying the input stream, it drives the
-route by itself: it reads where the player actually is, steers toward the next
-waypoint (turning only when it drifts off course, easing off the throttle
-through sharp turns so the vehicle coasts through), and moves on once the
-waypoint is close enough. This needs the companion plugin's position reports
-and the game window attached. Feedback corrects drift, so the route is
-*traversed*, not replayed blindly — but it is deliberately coarse, a tour
-rather than a race, and the plugin answers position about 4 times a second, so
-steering updates at that rate at best.
+button on the Scenes tab. The game's own driver takes the car you're in along
+the route, by road, at the speed it was recorded at. It needs the companion
+plugin and you in the driver's seat of a car. Stop ends it. A scene with a
+route and no recorded input, from a route pack or a generator, is driven the
+same way in a benchmark. A drive you recorded yourself is replayed key by key
+instead, because that repeats more exactly.
 
 **Route sources** — two producers feed the same drive:
 
@@ -897,9 +902,8 @@ hotkey (or warning that none is set) the moment a flythrough starts — and an
 F10 failsafe (a direct key check, independent of the app and not the
 configurable recording hotkey above) restores the player if the app hangs
 mid-session.
-*In-game behavior — easing smoothness, orbit yaw direction, on-screen message placement — is
-not verified in-game; only signature-correctness against the pinned SDK and a CI
-compile are.*
+*The plugin's own behaviour is tested against a stand-in for the game, not in the
+game itself.*
 
 **Run matrix** — **Run Matrix** on the Dashboard (with a scene selected) queues
 that scene across a set of weather conditions × repetitions as one tracked

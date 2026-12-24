@@ -5,6 +5,47 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [Unreleased]
+
+### Added
+
+- **Recorded drives start at the wheel.** A drive remembers the vehicle it was recorded in.
+  Every run puts you back in one like it, at the exact start, mended and standing still.
+- **Camera routes, orbits and generated routes run as benchmarks.** They could be previewed,
+  but a benchmark of one measured a camera standing still.
+- **Looking around is recorded as mouse movement**, which is what the game reads. Recordings
+  made before this only have cursor positions: record them again if they turn the camera.
+- App settings says when the plugin in the game is from another version, and updates it.
+
+### Changed
+
+- **Your own scenes run under your current settings, in the game that's open.** Every run of
+  a scene you had saved used to ask you to close the game, and put its old settings back.
+  Only imported scenes bring settings along now.
+- **The game is ready before anything happens in it.** VIceBench launches it, waits for it
+  to load, puts the scene in place, then measures. A suite can start from a closed game,
+  waits when a scene needs other settings, and survives a crash.
+- **Orbits and camera routes glide** at an even speed that doesn't depend on the frame rate,
+  and orbits look at what they circle.
+- **Drive route** hands the car to the game's own driver.
+- The lead-in before a run is no longer measured, so averages can be slightly lower than in
+  earlier versions.
+- VODKA's settings list is read from its new address. Its controller options are left out.
+
+### Fixed
+
+- A captured start was only applied when the scene also had a starting checkpoint written
+  down.
+- A game launched by VIceBench had to be closed before every further run, and stopped a
+  suite after its first scene.
+- A run whose game crashed was saved as a finished one.
+- A settings sweep left the last value in settings.ini, and saved changes you hadn't.
+- Stopping a replay left the keys it was holding down.
+- A flight that couldn't start left the app thinking one was still under way.
+- The end of a run could hang on a late batch from PresentMon.
+- Route drawings were stretched, and their direction marks mirrored. The activity bars on
+  scenes were made up, and are gone.
+
 ## [0.15.0] - 2026-12-23
 
 The automation-and-tiers release. The Dashboard's three separate run-builders fold into one
