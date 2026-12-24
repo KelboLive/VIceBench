@@ -15,6 +15,7 @@
         "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
+        "setup_waiting": false,
         "config": {
           "auto_apply_additive": false,
           "auto_confirm_checkpoint": false,
@@ -80,6 +81,7 @@
           "game_menu_hotkey": "BackSlash",
           "hud_hotkey": null,
           "kerosene_addon_dir": null,
+          "last_layer": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
           "mid_recording_idle_trim_s": 0.0,
@@ -222,6 +224,7 @@
         "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
+        "setup_waiting": false,
         "config": {
           "auto_apply_additive": false,
           "auto_confirm_checkpoint": false,
@@ -287,6 +290,7 @@
           "game_menu_hotkey": "BackSlash",
           "hud_hotkey": null,
           "kerosene_addon_dir": null,
+          "last_layer": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
           "mid_recording_idle_trim_s": 0.0,
@@ -799,6 +803,7 @@
         "cam_waypoint_leg_increase_hotkey_label": null,
         "checkpoint_pending": false,
         "checkpoint_settle_remaining_s": null,
+        "setup_waiting": false,
         "config": {
           "auto_apply_additive": false,
           "auto_confirm_checkpoint": false,
@@ -864,6 +869,7 @@
           "game_menu_hotkey": "BackSlash",
           "hud_hotkey": null,
           "kerosene_addon_dir": null,
+          "last_layer": null,
           "layer_roots": {},
           "loop_scene_to_fill_duration": true,
           "mid_recording_idle_trim_s": 0.0,

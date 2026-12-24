@@ -129,10 +129,12 @@ export interface AppConfig {
   hud: HudConfig;
   onboarding_dismissed: boolean;
   clashing_hotkeys_moved: boolean;
+  last_layer: Runner | null;
 }
 
 export interface AppState {
   config: AppConfig;
+  setup_waiting: boolean;
   hardware: HardwareInfo;
   runner: RunnerInfo;
   scenes: SceneRow[];

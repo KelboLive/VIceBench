@@ -1,0 +1,603 @@
+//! Finds the game's layers by itself, so nobody has to browse for a folder.
+//!
+//! [`LayerId::autodetect_root`] only guesses a few fixed spots. People unzip a
+//! layer into Downloads and run it from there, so a background thread looks
+//! further, in the order it's likely to be right:
+//!
+//! 1. the layer that's running, checked every few seconds: starting the game
+//!    once is always enough;
+//! 2. where larp-more-better's launcher registered itself with Windows, for the
+//!    graphics card and Game Mode settings;
+//! 3. the person's own folders and each drive, a few levels deep and for a
+//!    limited time.
+//!
+//! Only ever reads. A folder that's set and still there is never replaced.
+
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime},
+};
+
+use tauri::{AppHandle, Emitter};
+
+use crate::{
+    app::{App, MessageKind},
+    app_config::AppConfig,
+    commands::SharedApp,
+    process_util::is_exe,
+    runner::{LayerId, contracts},
+};
+
+/// How often to look at what's running.
+const LOOK: Duration = Duration::from_secs(3);
+/// How long until the disk is searched again, when there was nothing.
+const SEARCH_AGAIN: Duration = Duration::from_secs(120);
+/// The longest one search of the disk takes.
+const SEARCH_FOR: Duration = Duration::from_secs(15);
+
+/// A layer's install folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub layer: LayerId,
+    pub root: PathBuf,
+}
+
+/// The layer whose install folder `dir` is.
+fn layer_at(dir: &Path) -> Option<Found> {
+    LayerId::all()
+        .into_iter()
+        .find(|layer| layer.has_root_marker(dir))
+        .map(|layer| Found {
+            layer,
+            root: dir.to_path_buf(),
+        })
+}
+
+/// The layer a program belongs to: its folder, or one a little above it. The
+/// title's own program is the other way round, with VODKA in a folder inside
+/// or beside the game's.
+fn layer_of(exe: &Path) -> Option<Found> {
+    if let Some(found) = exe.ancestors().skip(1).take(3).find_map(layer_at) {
+        return Some(found);
+    }
+    let name = exe.file_name()?.to_str()?;
+    if !name.eq_ignore_ascii_case(contracts::VODKA_TARGET_EXE) {
+        return None;
+    }
+    let root = crate::game_scan::scan_layer_root(LayerId::VODKA, exe.parent()?)?;
+    Some(Found {
+        layer: LayerId::VODKA,
+        root,
+    })
+}
+
+/// Whether a running program could be a layer or its launcher.
+fn worth_a_look(name: &str) -> bool {
+    [contracts::VODKA_EXE, contracts::VODKA_LAUNCHER_EXE]
+        .iter()
+        .any(|exe| name.eq_ignore_ascii_case(exe))
+        || LayerId::all()
+            .into_iter()
+            .any(|layer| is_exe(name, layer.default_target_exe()))
+}
+
+/// The layer that's running, the game itself before a launcher, and whether the
+/// game is: a launcher can stay open without it.
+fn running() -> (Option<Found>, bool) {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+    );
+    let mut exes: Vec<&Path> = sys
+        .processes()
+        .values()
+        .filter_map(|process| process.exe())
+        .filter(|exe| {
+            exe.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(worth_a_look)
+        })
+        .collect();
+    exes.sort_by_key(|exe| (exe.ends_with(contracts::VODKA_LAUNCHER_EXE), *exe));
+    let game = exes
+        .first()
+        .is_some_and(|exe| !exe.ends_with(contracts::VODKA_LAUNCHER_EXE));
+    (exes.into_iter().find_map(layer_of), game)
+}
+
+/// Programs Windows was told about, the last one started first.
+#[cfg(windows)]
+fn registered() -> Vec<PathBuf> {
+    use registry::{subkeys, text, value_names};
+    const GAMES: &str = r"System\GameConfigStore\Children";
+    const GRAPHICS: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+    let mut games = subkeys(GAMES);
+    // The launcher rewrites its own entry each time it starts the game.
+    games.sort_by_key(|key| !key.starts_with("LmbLauncher"));
+    games
+        .iter()
+        .filter_map(|key| text(&format!(r"{GAMES}\{key}"), "MatchedExeFullPath"))
+        .chain(value_names(GRAPHICS))
+        .map(PathBuf::from)
+        .filter(|exe| {
+            exe.is_absolute()
+                && exe
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(worth_a_look)
+        })
+        .collect()
+}
+#[cfg(not(windows))]
+fn registered() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Reading the current user's part of the registry.
+#[cfg(windows)]
+mod registry {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
+        RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+    };
+    use windows::core::{HSTRING, PWSTR};
+
+    /// A path can be long, and a value's name can be a path.
+    const LONGEST: usize = 16_384;
+
+    struct Key(HKEY);
+    impl Drop for Key {
+        fn drop(&mut self) {
+            // SAFETY: opened by `open`, closed once.
+            unsafe {
+                let _ = RegCloseKey(self.0);
+            }
+        }
+    }
+
+    fn open(path: &str) -> Option<Key> {
+        let mut key = HKEY::default();
+        // SAFETY: `key` outlives the call.
+        unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(path),
+                None,
+                KEY_READ,
+                &raw mut key,
+            )
+        }
+        .is_ok()
+        .then_some(Key(key))
+    }
+
+    fn list(path: &str, next: impl Fn(&Key, u32, &mut [u16], &mut u32) -> bool) -> Vec<String> {
+        let Some(key) = open(path) else {
+            return Vec::new();
+        };
+        let mut name = vec![0u16; LONGEST];
+        let mut out = Vec::new();
+        for index in 0..4096 {
+            let mut length = LONGEST as u32;
+            if !next(&key, index, &mut name, &mut length) {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&name[..length as usize]));
+        }
+        out
+    }
+
+    pub fn subkeys(path: &str) -> Vec<String> {
+        list(path, |key, index, name, length| {
+            // SAFETY: `name` holds `length` characters.
+            unsafe {
+                RegEnumKeyExW(
+                    key.0,
+                    index,
+                    Some(PWSTR(name.as_mut_ptr())),
+                    length,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .is_ok()
+        })
+    }
+
+    pub fn value_names(path: &str) -> Vec<String> {
+        list(path, |key, index, name, length| {
+            // SAFETY: `name` holds `length` characters.
+            unsafe {
+                RegEnumValueW(
+                    key.0,
+                    index,
+                    Some(PWSTR(name.as_mut_ptr())),
+                    length,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .is_ok()
+        })
+    }
+
+    pub fn text(path: &str, value: &str) -> Option<String> {
+        let mut out = vec![0u16; LONGEST];
+        let mut bytes = (LONGEST * 2) as u32;
+        // SAFETY: `out` holds `bytes` bytes.
+        unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(path),
+                &HSTRING::from(value),
+                RRF_RT_REG_SZ,
+                None,
+                Some(out.as_mut_ptr().cast()),
+                Some(&raw mut bytes),
+            )
+        }
+        .ok()
+        .ok()?;
+        let end = out.iter().position(|c| *c == 0).unwrap_or(out.len());
+        Some(String::from_utf16_lossy(&out[..end]))
+    }
+}
+
+/// Where to search, and how many levels down. The person's own folders come
+/// first: that's where a download ends up.
+fn places() -> Vec<(PathBuf, usize)> {
+    let mut out = Vec::new();
+    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        for (folder, deep) in [
+            ("Downloads", 3),
+            ("Desktop", 3),
+            (r"OneDrive\Desktop", 3),
+            ("Documents", 3),
+            (r"OneDrive\Documents", 2),
+            ("", 2),
+        ] {
+            out.push((home.join(folder), deep));
+        }
+    }
+    out.extend(drives().into_iter().map(|drive| (drive, 4)));
+    out
+}
+
+/// The machine's own drives. Not a network's, or a disc's: those can be slow.
+#[cfg(windows)]
+fn drives() -> Vec<PathBuf> {
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    const FIXED: u32 = 3;
+    ('A'..='Z')
+        .map(|letter| format!("{letter}:\\"))
+        // SAFETY: only reads the string it's given.
+        .filter(|root| unsafe { GetDriveTypeW(&windows::core::HSTRING::from(root)) } == FIXED)
+        .map(PathBuf::from)
+        .collect()
+}
+#[cfg(not(windows))]
+fn drives() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Folders no layer is in, and that take long to go through.
+fn skipped(name: &str) -> bool {
+    const SKIP: &[&str] = &[
+        "Windows",
+        "ProgramData",
+        "AppData",
+        "Recovery",
+        "System Volume Information",
+        "WindowsApps",
+        "node_modules",
+    ];
+    name.starts_with(['$', '.']) || SKIP.iter().any(|skip| name.eq_ignore_ascii_case(skip))
+}
+
+/// Goes through `places`, the nearest folders first, for `time` at most.
+fn search(places: Vec<(PathBuf, usize)>, time: Duration) -> Vec<Found> {
+    let until = Instant::now() + time;
+    let mut out: Vec<Found> = Vec::new();
+    // One place after another, so a big drive doesn't hold up Downloads.
+    for (place, deep) in places {
+        let mut queue = VecDeque::from([(place, deep)]);
+        while let Some((dir, deep)) = queue.pop_front() {
+            if Instant::now() >= until {
+                return out;
+            }
+            if let Some(found) = layer_at(&dir) {
+                if !out.contains(&found) {
+                    out.push(found);
+                }
+                continue;
+            }
+            if deep == 0 {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            // Not through links: they can lead round in a circle.
+            queue.extend(
+                entries
+                    .flatten()
+                    .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                    .filter(|entry| !entry.file_name().to_str().is_some_and(skipped))
+                    .map(|entry| (entry.path(), deep - 1)),
+            );
+        }
+        // Its own folders had it: no need to go through every drive.
+        if !out.is_empty() {
+            break;
+        }
+    }
+    // Of several versions, the newest.
+    out.sort_by_key(|found| std::cmp::Reverse(age(&found.root)));
+    out
+}
+
+fn age(root: &Path) -> Option<SystemTime> {
+    [
+        root.join(contracts::BIN_DIR).join(contracts::LARP_EXE),
+        root.join(contracts::VODKA_LAUNCHER_EXE),
+        root.join(contracts::VODKA_EXE),
+    ]
+    .iter()
+    .find_map(|file| std::fs::metadata(file).and_then(|m| m.modified()).ok())
+}
+
+/// Whether a layer's folder is unknown, or isn't there anymore: moved, or
+/// deleted after an update.
+fn missing(config: &AppConfig, layer: LayerId) -> bool {
+    config.root_for(layer).is_none_or(|root| !root.is_dir())
+}
+
+/// Takes over what was found. Says what's new, if anything is.
+fn adopt(app: &mut App, found: &[Found], running: Option<&Found>) -> Option<String> {
+    // A run reads the layer it started with all the way through.
+    if app.active_run.is_some() || app.input.is_playing() || app.settings_borrowed() {
+        return None;
+    }
+    let mut news = Vec::new();
+    for Found { layer, root } in running.into_iter().chain(found) {
+        if missing(&app.config, *layer) {
+            app.config.set_root(*layer, root.clone());
+            news.push(format!("{} in {}", layer.display_name(), root.display()));
+        }
+    }
+    let was = app.config.active_runner();
+    if let Some(found) = running {
+        app.config.last_layer = Some(found.layer);
+    }
+    if news.is_empty() && app.config.active_runner() == was {
+        return None;
+    }
+    app.follow_layer();
+    Some(if news.is_empty() {
+        String::new()
+    } else {
+        format!("Found {}.", news.join(" and "))
+    })
+}
+
+/// Looks for layers for as long as VIceBench is open, and finishes an install
+/// that's waiting for the game to close.
+pub fn spawn(handle: AppHandle, app: SharedApp) {
+    std::thread::spawn(move || {
+        let mut searched: Option<Instant> = None;
+        loop {
+            let (config, playing, waiting) = {
+                let guard = crate::commands::lock_app(&app);
+                (
+                    guard.config.clone(),
+                    guard.monitor.exe_path(),
+                    guard.setup_waiting,
+                )
+            };
+            // Attached already: that's the program, without going through them all.
+            let (current, game_open) = match &playing {
+                Some(exe) => (layer_of(exe), true),
+                None => running(),
+            };
+            let lost = config
+                .active_runner()
+                .is_none_or(|layer| missing(&config, layer));
+            let mut found = Vec::new();
+            if searched.is_none() || lost {
+                found = registered()
+                    .iter()
+                    .filter_map(|exe| layer_of(exe))
+                    .collect();
+            }
+            let known = |layer: LayerId| {
+                !missing(&config, layer) || found.iter().any(|f: &Found| f.layer == layer)
+            };
+            let still_lost = match config.runner {
+                Some(picked) => !known(picked),
+                None => !LayerId::all().into_iter().any(known),
+            };
+            if current.is_none()
+                && still_lost
+                && searched.is_none_or(|at| at.elapsed() >= SEARCH_AGAIN)
+            {
+                found.extend(search(places(), SEARCH_FOR));
+                searched = Some(Instant::now());
+            } else if searched.is_none() && !still_lost {
+                searched = Some(Instant::now());
+            }
+
+            let (news, config) = {
+                let mut guard = crate::commands::lock_app(&app);
+                let news = adopt(&mut guard, &found, current.as_ref());
+                (news, guard.config.clone())
+            };
+            if let Some(news) = news {
+                // Off the lock, like every other write.
+                let saved = config.save();
+                let mut guard = crate::commands::lock_app(&app);
+                match saved {
+                    Err(e) => guard.notify(format!("{news} {e}"), MessageKind::Warn),
+                    Ok(()) if !news.is_empty() => guard.notify(news, MessageKind::Info),
+                    Ok(()) => {}
+                }
+                drop(guard);
+                let _ = handle.emit("app-state-changed", ());
+            }
+
+            if waiting && !game_open {
+                if let Err(e) = crate::commands::install_everything(&app) {
+                    crate::commands::lock_app(&app).notify(e, MessageKind::Error);
+                }
+                let _ = handle.emit("app-state-changed", ());
+            }
+            std::thread::sleep(LOOK);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn file(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+    }
+
+    /// larp-more-better the way its zip unpacks.
+    fn larp(root: &Path) {
+        file(&root.join("bin").join("larp.exe"));
+        file(&root.join("bin").join("larp-znver5.exe"));
+        file(&root.join("larp-launcher.exe"));
+        file(&root.join("lmb.toml"));
+    }
+
+    #[test]
+    fn finds_a_zip_unpacked_in_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir
+            .path()
+            .join("Downloads")
+            .join("LarpMoreBetter-0.8.1")
+            .join("LarpMoreBetter-0.8.1");
+        larp(&root);
+        let found = search(
+            vec![(dir.path().join("Downloads"), 3)],
+            Duration::from_secs(30),
+        );
+        assert_eq!(
+            found,
+            [Found {
+                layer: LayerId::LARP_MORE_BETTER,
+                root
+            }]
+        );
+    }
+
+    #[test]
+    fn doesnt_go_deeper_or_longer_than_it_should() {
+        let dir = tempfile::tempdir().unwrap();
+        larp(&dir.path().join("a").join("b").join("c"));
+        larp(&dir.path().join("node_modules").join("x"));
+        let place = |deep| vec![(dir.path().to_path_buf(), deep)];
+        assert!(search(place(2), Duration::from_secs(30)).is_empty());
+        assert_eq!(search(place(3), Duration::from_secs(30)).len(), 1);
+        assert!(search(place(3), Duration::ZERO).is_empty());
+    }
+
+    #[test]
+    fn a_program_leads_to_its_layer() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("larp");
+        larp(&root);
+        for exe in ["bin/larp-znver5.exe", "larp-launcher.exe"] {
+            let found = layer_of(&root.join(exe)).unwrap();
+            assert_eq!(
+                (found.layer, found.root),
+                (LayerId::LARP_MORE_BETTER, root.clone())
+            );
+        }
+        assert_eq!(layer_of(&dir.path().join("other").join("larp.exe")), None);
+        assert!(worth_a_look("LARP-znver5.exe") && worth_a_look("larp-launcher.exe"));
+        assert!(!worth_a_look("explorer.exe"));
+    }
+
+    #[test]
+    fn the_title_leads_to_vodka_inside_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let vodka = dir.path().join("VODKA");
+        file(&vodka.join("vodka.exe"));
+        file(&vodka.join("launcher-config.json"));
+        let found = layer_of(&dir.path().join(contracts::VODKA_TARGET_EXE)).unwrap();
+        assert_eq!((found.layer, found.root), (LayerId::VODKA, vodka));
+    }
+
+    #[test]
+    fn whats_found_is_used_right_away() {
+        let dir = tempfile::tempdir().unwrap();
+        larp(dir.path());
+        let mut app = crate::app::epoch_app();
+        app.config.layer_roots.clear();
+        let found = layer_at(dir.path()).unwrap();
+        let news = adopt(&mut app, std::slice::from_ref(&found), Some(&found)).unwrap();
+        assert!(news.starts_with("Found larp-more-better in "));
+        assert_eq!(app.config.active_runner(), Some(LayerId::LARP_MORE_BETTER));
+        // The program to watch follows the layer: VODKA's was the default.
+        assert_eq!(app.config.target_exe, "larp.exe");
+        assert_eq!(app.settings_path, Some(dir.path().join("lmb.toml")));
+        assert_eq!(
+            adopt(&mut app, std::slice::from_ref(&found), Some(&found)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_folder_thats_set_stays_unless_its_gone() {
+        let (mine, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        larp(other.path());
+        let found = layer_at(other.path()).unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, mine.path().to_path_buf());
+        adopt(&mut app, std::slice::from_ref(&found), None);
+        assert_eq!(
+            app.config.root_for(LayerId::LARP_MORE_BETTER),
+            Some(mine.path())
+        );
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, mine.path().join("gone"));
+        adopt(&mut app, std::slice::from_ref(&found), None);
+        assert_eq!(
+            app.config.root_for(LayerId::LARP_MORE_BETTER),
+            Some(other.path())
+        );
+    }
+
+    #[test]
+    fn auto_detect_goes_with_the_layer_that_runs() {
+        let (larp_dir, vodka) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        larp(larp_dir.path());
+        let found = layer_at(larp_dir.path()).unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::VODKA, vodka.path().to_path_buf());
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, larp_dir.path().to_path_buf());
+        assert_eq!(app.config.active_runner(), Some(LayerId::VODKA));
+        assert_eq!(adopt(&mut app, &[], Some(&found)).as_deref(), Some(""));
+        assert_eq!(app.config.active_runner(), Some(LayerId::LARP_MORE_BETTER));
+        // A pick by hand still wins.
+        app.config.runner = Some(LayerId::VODKA);
+        assert_eq!(adopt(&mut app, &[], Some(&found)), None);
+        assert_eq!(app.config.active_runner(), Some(LayerId::VODKA));
+    }
+}

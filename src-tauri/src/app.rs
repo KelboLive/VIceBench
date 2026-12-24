@@ -765,6 +765,9 @@ pub struct App {
     /// refuse while this is set, so a run can't begin (or a config fill-in
     /// land) mid-install; cleared on every install exit path.
     pub plugin_install_in_flight: bool,
+    /// An install found the game's files in use. It's finished once the game is
+    /// closed (see [`crate::layer_finder`]).
+    pub setup_waiting: bool,
 
     /// Optional free-text tag for the next saved run (e.g. "v0.4.0
     /// release", "shader-branch #214") — shown in History alongside
@@ -1074,6 +1077,7 @@ impl App {
             hud_enabled: false,
             plugin_overlay_on: false,
             plugin_install_in_flight: false,
+            setup_waiting: false,
             build_label: String::new(),
             driver_label,
             driver_label_is_manual: false,
@@ -1175,6 +1179,7 @@ pub(crate) fn epoch_app() -> App {
         hud_enabled: false,
         plugin_overlay_on: false,
         plugin_install_in_flight: false,
+        setup_waiting: false,
         build_label: String::new(),
         driver_label: String::new(),
         driver_label_is_manual: false,

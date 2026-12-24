@@ -1,6 +1,7 @@
 /**
  * Shown only while settings.ini hasn't been detected (no layer folder
- * configured). The CTA jumps to App settings, where the folder is set.
+ * known yet). It's being looked for in the background; the button is for
+ * someone who'd rather choose it.
  */
 export function SetupHint({ layerName, onOpenApp }: { layerName: string; onOpenApp: () => void }) {
   return (
@@ -11,10 +12,10 @@ export function SetupHint({ layerName, onOpenApp }: { layerName: string; onOpenA
         </svg>
       </span>
       <span className="hint-text">
-        Point VIceBench at your <b>{layerName}</b> folder in App settings to auto-detect settings.ini and build info.
+        VIceBench is looking for your <b>{layerName}</b> folder. Start the game and it’s found right away, or choose the folder yourself.
       </span>
       <button type="button" className="hint-cta" onClick={onOpenApp}>
-        Open App settings
+        Choose the folder
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 12h14M13 6l6 6-6 6" />
         </svg>

@@ -129,6 +129,7 @@ export const CONFIG: AppConfig = {
   // the dismissal — here it only lives for the session.
   onboarding_dismissed: false,
   clashing_hotkeys_moved: true,
+  last_layer: null,
 };
 
 export const RUNNER_INFO: RunnerInfo = {

@@ -33,6 +33,7 @@ pub mod input_macro;
 pub mod kerosene_addon_plugin;
 pub mod kerosene_install;
 pub mod launch;
+pub mod layer_finder;
 pub mod layer_freshness;
 pub mod lmb_toml;
 pub mod location_catalog;

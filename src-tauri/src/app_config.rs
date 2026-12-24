@@ -221,12 +221,17 @@ pub struct AppConfig {
     /// Its own default is `false`: settings from before it existed say nothing.
     #[serde(default)]
     pub clashing_hotkeys_moved: bool,
+    /// The layer the game last ran under. Auto-detect goes with it when more
+    /// than one is installed.
+    #[serde(default)]
+    pub last_layer: Option<LayerId>,
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
             runner: None,
+            last_layer: None,
             layer_roots: BTreeMap::new(),
             vicehook_plugin_dir: None,
             kerosene_addon_dir: None,
@@ -447,16 +452,24 @@ impl AppConfig {
         // A hand-edited config file could carry a negative/NaN/huge duration;
         // clamp before anything downstream feeds it to `Duration::from_secs_f64`.
         config.sanitize();
+        // The folder may only just have been found: watch its program, not the
+        // default one.
+        config.sync_target_exe_to_runner();
         (config, corrupt_warning)
     }
 
-    /// The layer in effect: the manual pick if there is one, otherwise
-    /// whichever layer's install folder is known or found first — VODKA
+    /// The layer in effect: the manual pick if there is one, then the one the
+    /// game last ran under, otherwise whichever layer's install folder is known or found first — VODKA
     /// checked first, so a machine with more than one keeps benchmarking
     /// VODKA until the person switches. `None` when no layer is installed
     /// (or picked) yet.
     pub fn active_runner(&self) -> Option<LayerId> {
         if let Some(runner) = self.runner {
+            return Some(runner);
+        }
+        if let Some(runner) = self.last_layer
+            && self.layer_roots.contains_key(runner.descriptor().id)
+        {
             return Some(runner);
         }
         if let Some(runner) = LayerId::all()

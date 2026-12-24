@@ -42,6 +42,8 @@ export function PluginsCard(props: {
   installing: 'natives' | 'control' | 'all' | null;
   installingKerosene: boolean;
   installingPresentMon: boolean;
+  /** An install is waiting for the game to close. */
+  setupWaiting: boolean;
   busy: boolean;
   onInstallPlugin: (plugin: 'natives' | 'control') => void;
   onInstallAll: () => void;
@@ -63,6 +65,10 @@ export function PluginsCard(props: {
     installingPresentMon,
     busy,
   } = props;
+  const allInPlace =
+    keroseneStatus?.installed === true &&
+    pluginStatus !== null &&
+    [pluginStatus.natives, pluginStatus.control].every(p => p.installed && p.verified !== false);
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.plugins}>
       <h3 className="with-icon">
@@ -70,9 +76,8 @@ export function PluginsCard(props: {
         Companion plugins
       </h3>
       <p className="desc mb-12">
-        Optional in-game automation plugins. VIceBench finds the game's
-        folder and installs the prebuilt .asi files straight from the latest
-        release — no browsing, no manual copying.
+        What VIceBench uses inside the game: the menu, teleporting, driving and scenes. One click
+        puts it all in the right folder.
       </p>
 
       <div className="kv as-row">
@@ -101,7 +106,7 @@ export function PluginsCard(props: {
                 : pluginStatus.game_dir_source === 'launcher config'
                   ? "Found via the layer's launcher config."
                   : "Found via the layer's install folder."
-              : <>Launch the game through the layer first, or set the plugin dirs by hand in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
+              : <>Still looking. Start the game and it’s found right away, or choose its folder in <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.</>}
         </span>
       </div>
 
@@ -118,20 +123,30 @@ export function PluginsCard(props: {
       )}
 
       <div className="kv as-row">
-        <span className="key">Install both</span>
+        <span className="key">Set up the game</span>
         <span className="val">
-          <button
-            type="button"
-            className="btn"
-            disabled={busy || installing !== null}
-            onClick={props.onInstallAll}
-          >
-            {installing === 'all' ? 'Installing…' : 'Install both plugins'}
-          </button>
+          {props.setupWaiting ? (
+            <Pill tone="warn">Waiting For The Game To Close</Pill>
+          ) : allInPlace ? (
+            <Pill tone="good" className="status-chip">
+              <CheckIcon />
+              All Set
+            </Pill>
+          ) : (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || installing !== null || pluginStatus?.game_dir === null}
+              onClick={props.onInstallAll}
+            >
+              {installing === 'all' ? 'Installing…' : 'Install everything'}
+            </button>
+          )}
         </span>
         <span className="about">
-          Downloads and installs ViceBenchNatives and ViceBenchControl in one click. A partial
-          failure still installs the other plugin and reports what went wrong.
+          {props.setupWaiting
+            ? 'The game is using some of these files. Close it, and the install finishes by itself.'
+            : 'Installs Kerosene and both plugins, whichever are missing or out of date. What’s already in place stays.'}
         </span>
       </div>
 
