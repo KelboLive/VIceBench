@@ -242,7 +242,7 @@ export function PluginsCard(props: {
           </span>
         </span>
         <span className="about">
-          The third-party mod loader vehicle spawning rides on (F4 menu). VIceBench
+          The third-party mod loader vehicle spawning rides on. VIceBench
           downloads the pinned release, verifies its SHA-256, and installs it beside
           the game — no browsing, no manual copying.
           {keroseneStatus?.asi_path ? (

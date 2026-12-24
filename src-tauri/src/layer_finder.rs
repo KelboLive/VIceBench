@@ -6,8 +6,8 @@
 //!
 //! 1. the layer that's running, checked every few seconds: starting the game
 //!    once is always enough;
-//! 2. where larp-more-better's launcher registered itself with Windows, for the
-//!    graphics card and Game Mode settings;
+//! 2. programs Windows has its own graphics card or Game Mode settings for, which
+//!    is any layer it noticed, or whose launcher asked for them;
 //! 3. the person's own folders and each drive, a few levels deep and for a
 //!    limited time.
 //!
@@ -26,7 +26,7 @@ use crate::{
     app_config::AppConfig,
     commands::SharedApp,
     process_util::is_exe,
-    runner::{LayerId, contracts},
+    runner::LayerId,
 };
 
 /// How often to look at what's running.
@@ -43,16 +43,43 @@ pub struct Found {
     pub root: PathBuf,
 }
 
+/// Whether a layer says which files are in its folder. One from layers.json may
+/// not, and would be found in every folder there is.
+fn can_tell(layer: LayerId) -> bool {
+    let marker = &layer.descriptor().marker;
+    !marker.required.is_empty() || !marker.any_of.is_empty()
+}
+
+/// The programs in a layer's folder that say it's that layer, its launcher
+/// among them.
+fn programs(layer: LayerId) -> impl Iterator<Item = &'static str> {
+    let layer = layer.descriptor();
+    layer
+        .marker
+        .required
+        .iter()
+        .chain(layer.marker.any_of)
+        .filter_map(|path| path.last().copied())
+        .chain(layer.launch.launcher)
+        .filter(|name| name.to_ascii_lowercase().ends_with(".exe"))
+}
+
+/// Whether this is the game running, and not just a launcher.
+fn is_game(exe: &Path) -> bool {
+    exe.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            LayerId::all()
+                .into_iter()
+                .any(|layer| is_exe(name, layer.default_target_exe()))
+        })
+}
+
 /// The layer whose install folder `dir` is.
 fn layer_at(dir: &Path) -> Option<Found> {
     LayerId::all()
         .into_iter()
-        .filter(|layer| {
-            // One from layers.json can say nothing about its files, and would
-            // be found in every folder there is.
-            let marker = &layer.descriptor().marker;
-            !marker.required.is_empty() || !marker.any_of.is_empty()
-        })
+        .filter(|layer| can_tell(*layer))
         .find(|layer| layer.has_root_marker(dir))
         .map(|layer| Found {
             layer,
@@ -61,31 +88,28 @@ fn layer_at(dir: &Path) -> Option<Found> {
 }
 
 /// The layer a program belongs to: its folder, or one a little above it. The
-/// title's own program is the other way round, with VODKA in a folder inside
-/// or beside the game's.
+/// title's own program is the other way round, for a layer that runs it as it
+/// is: that layer is in a folder inside or beside the game's.
 fn layer_of(exe: &Path) -> Option<Found> {
     if let Some(found) = exe.ancestors().skip(1).take(3).find_map(layer_at) {
         return Some(found);
     }
     let name = exe.file_name()?.to_str()?;
-    if !name.eq_ignore_ascii_case(contracts::VODKA_TARGET_EXE) {
-        return None;
-    }
-    let root = crate::game_scan::scan_layer_root(LayerId::VODKA, exe.parent()?)?;
-    Some(Found {
-        layer: LayerId::VODKA,
-        root,
-    })
+    LayerId::all()
+        .into_iter()
+        .filter(|layer| is_exe(name, layer.default_target_exe()) && can_tell(*layer))
+        .find_map(|layer| {
+            let root = crate::game_scan::scan_layer_root(layer, exe.parent()?)?;
+            Some(Found { layer, root })
+        })
 }
 
 /// Whether a running program could be a layer or its launcher.
 fn worth_a_look(name: &str) -> bool {
-    [contracts::VODKA_EXE, contracts::VODKA_LAUNCHER_EXE]
-        .iter()
-        .any(|exe| name.eq_ignore_ascii_case(exe))
-        || LayerId::all()
-            .into_iter()
-            .any(|layer| is_exe(name, layer.default_target_exe()))
+    LayerId::all().into_iter().any(|layer| {
+        is_exe(name, layer.default_target_exe())
+            || programs(layer).any(|exe| name.eq_ignore_ascii_case(exe))
+    })
 }
 
 /// The layer that's running, the game itself before a launcher, and whether the
@@ -108,10 +132,8 @@ fn running() -> (Option<Found>, bool) {
                 .is_some_and(worth_a_look)
         })
         .collect();
-    exes.sort_by_key(|exe| (exe.ends_with(contracts::VODKA_LAUNCHER_EXE), *exe));
-    let game = exes
-        .first()
-        .is_some_and(|exe| !exe.ends_with(contracts::VODKA_LAUNCHER_EXE));
+    exes.sort_by_key(|exe| (!is_game(exe), *exe));
+    let game = exes.first().is_some_and(|exe| is_game(exe));
     (exes.into_iter().find_map(layer_of), game)
 }
 
@@ -122,7 +144,8 @@ fn registered() -> Vec<PathBuf> {
     const GAMES: &str = r"System\GameConfigStore\Children";
     const GRAPHICS: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
     let mut games = subkeys(GAMES);
-    // The launcher rewrites its own entry each time it starts the game.
+    // larp-more-better's launcher rewrites its own entry with every start, so
+    // that one is the copy in use.
     games.sort_by_key(|key| !key.starts_with("LmbLauncher"));
     games
         .iter()
@@ -346,18 +369,19 @@ fn search(places: Vec<(PathBuf, usize)>, time: Duration) -> Vec<Found> {
         }
     }
     // Of several versions, the newest.
-    out.sort_by_key(|found| std::cmp::Reverse(age(&found.root)));
+    out.sort_by_key(|found| std::cmp::Reverse(age(found)));
     out
 }
 
-fn age(root: &Path) -> Option<SystemTime> {
-    [
-        root.join(contracts::BIN_DIR).join(contracts::LARP_EXE),
-        root.join(contracts::VODKA_LAUNCHER_EXE),
-        root.join(contracts::VODKA_EXE),
-    ]
-    .iter()
-    .find_map(|file| std::fs::metadata(file).and_then(|m| m.modified()).ok())
+fn age(found: &Found) -> Option<SystemTime> {
+    let marker = &found.layer.descriptor().marker;
+    // The program before a settings file, which changes whenever it's played.
+    let mut files: Vec<_> = marker.required.iter().chain(marker.any_of).collect();
+    files.sort_by_key(|path| !path.last().is_some_and(|name| name.ends_with(".exe")));
+    files
+        .into_iter()
+        .map(|path| found.root.join(path.iter().collect::<PathBuf>()))
+        .find_map(|file| std::fs::metadata(file).and_then(|m| m.modified()).ok())
 }
 
 /// Whether a layer's folder is unknown, or isn't there anymore: moved, or
@@ -473,6 +497,7 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::runner::contracts;
 
     fn file(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

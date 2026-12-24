@@ -1,11 +1,13 @@
 // The mouse, while the in-game menu is open.
 //
-// The larp layers hold the mouse for looking around: the pointer is clipped to
+// larp and the layers made from it hold the mouse for looking around: the pointer is clipped to
 // one pixel in the middle of the window and hidden. They have a key for letting
 // it go (F6), and so the menu uses that: it sends the window an F6 when it
 // opens and another when it closes. While the menu is open the clicks and the
 // wheel are taken out before the game sees them, since a click is also how the
-// layer takes the mouse back.
+// layer takes the mouse back. How other layers hold it isn't known, and F6 is
+// something else there (Kerosene's menu, under darner), so with those the menu
+// is for the keys and the controller only.
 //
 // Standing in front of the window's own procedure, the way to do that so a
 // reload of the plugin leaves nothing dangling (a few bytes of code that outlive
@@ -49,6 +51,21 @@ inline const wchar_t* const kProp = L"VIceBench.Menu.WndProcForwarder.1";
 inline UINT holdMessage() {
     static const UINT message = RegisterWindowMessageW(L"VIceBench.Menu.HoldMouse");
     return message;
+}
+
+// Whether the game runs in a layer whose mouse this knows, by its program's name
+// as Kerosene tells them (src/ui.cpp, layer()).
+inline bool knownLayer() {
+    static const bool known = [] {
+        wchar_t path[MAX_PATH] = {};
+        if (!GetModuleFileNameW(nullptr, path, MAX_PATH)) return false;
+        const wchar_t* name = wcsrchr(path, L'\\');
+        name = name ? name + 1 : path;
+        for (const wchar_t* one : {L"larp", L"vodka", L"minixs", L"bandaid"})
+            if (_wcsnicmp(name, one, wcslen(one)) == 0) return true;
+        return false;
+    }();
+    return known;
 }
 
 // The layer has it: clipped to a box of a pixel or so.
@@ -166,7 +183,7 @@ inline bool attach(HWND window) {
 }
 
 inline void open() {
-    if (g_open.load() || !attach(gameWindow())) return;
+    if (g_open.load() || !knownLayer() || !attach(gameWindow())) return;
     g_clicks = g_backs = g_wheel = 0;
     g_down = false;
     g_open = true;

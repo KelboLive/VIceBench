@@ -17,8 +17,8 @@ Which layer is benchmarked is picked automatically: whichever layer's install
 folder is found first wins (VODKA checked first, so an existing VODKA setup
 keeps working untouched), and a manual pick — in **App settings → Runner**
 or the top-bar layer picker — always wins and is remembered. The layer set is
-open: VODKA, larp-more-better and LARPCity are built in, and any other layer is
-added by describing it in `layers.json` — bundled in the app or dropped next to
+open: VODKA, larp-more-better and LARPCity are built in, VIctory, foxhound, Ocean
+Drive and darner come described in `layers.json`, and any other layer is added by describing it in `layers.json` — bundled in the app or dropped next to
 the exe to replace the bundled list. Each entry just says where the layer
 installs, where its `settings.ini` lives, which process runs the game, and how
 to read its on-screen stats — so supporting a new layer means describing it, not

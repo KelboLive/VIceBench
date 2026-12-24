@@ -383,6 +383,25 @@ pub struct LayerDescriptor {
     /// (any `OutputSize` target) is the same for all three layers — this
     /// flag is what actually varies per layer, not a parser quirk.
     pub output_size_is_file_setting: bool,
+    /// The folder this layer loads native mods from by itself, wherever it's
+    /// installed. `%LOCALAPPDATA%` at the start is filled in. `None` when they
+    /// load from beside its program, with Kerosene's loader.
+    pub mods_folder: Option<&'static str>,
+    /// A settings file and the `KEY=value` line in it that this layer needs
+    /// before it loads any mods.
+    pub mods_switch: Option<(&'static str, &'static str)>,
+}
+
+/// Fills in `%LOCALAPPDATA%` at the start of a path in a layer's description.
+pub(crate) fn filled_in(path: &str) -> Option<PathBuf> {
+    match path.strip_prefix("%LOCALAPPDATA%") {
+        Some(rest) => Some(
+            rest.split(['\\', '/'])
+                .filter(|part| !part.is_empty())
+                .fold(local_appdata_dir()?, |dir, part| dir.join(part)),
+        ),
+        None => Some(PathBuf::from(path)),
+    }
 }
 
 /// The install-folder marker as data. Each path is a segment list relative
@@ -440,6 +459,8 @@ const VODKA: LayerDescriptor = LayerDescriptor {
     snapshot_key: "vodka",
     settings_layout: SettingsLayout::LauncherConfigJson,
     output_size_is_file_setting: false,
+    mods_folder: None,
+    mods_switch: None,
 };
 
 const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
@@ -472,6 +493,8 @@ const LARP_MORE_BETTER: LayerDescriptor = LayerDescriptor {
     snapshot_key: "larp_more_better",
     settings_layout: SettingsLayout::TitleIdScan,
     output_size_is_file_setting: true,
+    mods_folder: None,
+    mods_switch: None,
 };
 
 const LARP_CITY: LayerDescriptor = LayerDescriptor {
@@ -504,6 +527,8 @@ const LARP_CITY: LayerDescriptor = LayerDescriptor {
     snapshot_key: "larp_city",
     settings_layout: SettingsLayout::BundledOrLocalAppdata,
     output_size_is_file_setting: true,
+    mods_folder: None,
+    mods_switch: None,
 };
 
 /// Every registered layer, in [`LayerId::ALL`] order. The single table

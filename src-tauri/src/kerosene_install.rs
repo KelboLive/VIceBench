@@ -31,7 +31,7 @@ use zip::ZipArchive;
 
 use crate::app::App;
 use crate::plugin_install;
-use crate::runner::contracts;
+use crate::runner::{LayerId, contracts};
 
 /// The Kerosene repo whose releases carry the mod menu.
 const KEROSENE_REPO: &str = "ACDevkit/Kerosene";
@@ -97,7 +97,8 @@ pub fn status(app: &App) -> KeroseneStatus {
                 mods_dir: Some(dir.display().to_string()),
                 installed: asi.is_file(),
                 asi_path: Some(asi.display().to_string()),
-                dll_installed: dll.as_ref().is_some_and(|p| p.is_file()),
+                dll_installed: plugin_install::needs_no_loader(&dir)
+                    || dll.as_ref().is_some_and(|p| p.is_file()),
                 dll_path: dll.map(|p| p.display().to_string()),
             }
         }
@@ -118,6 +119,8 @@ pub fn in_place(mods_dir: &Path) -> bool {
     };
     mods_dir.join(KEROSENE_ASI).is_file()
         && (plugin_install::has_vise(&loader)
+            || (plugin_install::needs_no_loader(mods_dir)
+                && mods_dir.join("ViceHook.dll").is_file())
             || (loader.join(KEROSENE_DLL).is_file() && mods_dir.join("ViceHook.dll").is_file()))
 }
 
@@ -157,12 +160,27 @@ pub fn install(mods_dir: &Path) -> Result<KeroseneInstallOutcome, String> {
             mods_dir.display()
         )
     })?;
-    let vise = plugin_install::has_vise(&dll_dir);
-    extract(&bytes, mods_dir, &dll_dir, vise)?;
-    if vise {
+    let brings = if plugin_install::needs_no_loader(mods_dir) {
+        Brings::NoLoader
+    } else if plugin_install::has_vise(&dll_dir) {
+        Brings::NeitherLoaderNorViceHook
+    } else {
+        Brings::Everything
+    };
+    extract(&bytes, mods_dir, &dll_dir, brings)?;
+    plugin_install::switch_mods_on(mods_dir)?;
+    if brings == Brings::NoLoader {
         return Ok(KeroseneInstallOutcome {
             message: format!(
-                "Installed Kerosene {KEROSENE_TAG} into {}. VISE loads it, so its own loader was left out. Restart the game and press F4 to open the menu.",
+                "Installed Kerosene {KEROSENE_TAG} into {}. Restart the game, and Kerosene says which key opens its menu.",
+                mods_dir.display()
+            ),
+        });
+    }
+    if brings == Brings::NeitherLoaderNorViceHook {
+        return Ok(KeroseneInstallOutcome {
+            message: format!(
+                "Installed Kerosene {KEROSENE_TAG} into {}. VISE loads it, so its own loader was left out. Restart the game, and Kerosene says which key opens its menu.",
                 mods_dir.display()
             ),
         });
@@ -170,11 +188,22 @@ pub fn install(mods_dir: &Path) -> Result<KeroseneInstallOutcome, String> {
 
     Ok(KeroseneInstallOutcome {
         message: format!(
-            "Installed Kerosene {KEROSENE_TAG} into {} (and {} beside the executable). Restart the game and press F4 to open the menu.",
+            "Installed Kerosene {KEROSENE_TAG} into {} (and {} beside the executable). Restart the game, and Kerosene says which key opens its menu.",
             mods_dir.display(),
             dll_dir.join(KEROSENE_DLL).display()
         ),
     })
+}
+
+/// What an install puts in place. The `mods` folder is the same in both of
+/// Kerosene's zips; only what loads it differs from layer to layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Brings {
+    Everything,
+    /// The layer loads mods by itself.
+    NoLoader,
+    /// VISE has its own of both.
+    NeitherLoaderNorViceHook,
 }
 
 /// Downloads the pinned larp zip to memory.
@@ -200,9 +229,9 @@ fn download() -> Result<Vec<u8>, String> {
 /// licenses) is skipped — VODKA only needs the DLL beside the executable and the
 /// mods folder beside it.
 ///
-/// Under VISE (`vise`) the loader and ViceHook stay out: it has both already, the
+/// Under VISE the loader and ViceHook stay out: it has both already, the
 /// loader in a file of the same name, and doesn't work with a second ViceHook.
-fn extract(bytes: &[u8], mods_dir: &Path, dll_dir: &Path, vise: bool) -> Result<(), String> {
+fn extract(bytes: &[u8], mods_dir: &Path, dll_dir: &Path, brings: Brings) -> Result<(), String> {
     let mut archive = ZipArchive::new(std::io::Cursor::new(bytes))
         .map_err(|e| format!("Couldn't read the Kerosene archive: {e}"))?;
     std::fs::create_dir_all(mods_dir)
@@ -218,7 +247,12 @@ fn extract(bytes: &[u8], mods_dir: &Path, dll_dir: &Path, vise: bool) -> Result<
             .map_err(|e| format!("Couldn't read a Kerosene archive entry name: {e}"))?
             .into_owned();
 
-        if vise && (name == BIN_DLL_ENTRY || name == VICEHOOK_ENTRY) {
+        let left_out = match brings {
+            Brings::Everything => false,
+            Brings::NoLoader => name == BIN_DLL_ENTRY,
+            Brings::NeitherLoaderNorViceHook => name == BIN_DLL_ENTRY || name == VICEHOOK_ENTRY,
+        };
+        if left_out {
             continue;
         }
         if name == BIN_DLL_ENTRY {
@@ -246,12 +280,15 @@ fn extract(bytes: &[u8], mods_dir: &Path, dll_dir: &Path, vise: bool) -> Result<
 }
 
 /// Where the loader goes: beside the layer's executable. That's the folder the
-/// mods folder is in, or its `bin` when larp-more-better's is in the install
+/// mods folder is in, or its `bin` when the mods folder is in the install
 /// folder itself.
 fn loader_dir(mods_dir: &Path) -> Option<PathBuf> {
     let beside = mods_dir.parent()?;
     let bin = beside.join(contracts::BIN_DIR);
-    Some(if bin.join(contracts::LARP_EXE).is_file() {
+    let program_in_bin = LayerId::all()
+        .into_iter()
+        .any(|layer| bin.join(layer.default_target_exe()).is_file());
+    Some(if program_in_bin {
         bin
     } else {
         beside.to_path_buf()
@@ -333,7 +370,7 @@ mod tests {
         std::fs::create_dir_all(&mods_dir).unwrap();
 
         let zip = build_test_zip();
-        extract(&zip, &mods_dir, &vodka_dir, false).unwrap();
+        extract(&zip, &mods_dir, &vodka_dir, Brings::Everything).unwrap();
 
         assert_eq!(
             std::fs::read(vodka_dir.join(KEROSENE_DLL)).unwrap(),
@@ -370,7 +407,13 @@ mod tests {
         let plugins = bin.join("plugins");
         std::fs::create_dir_all(&plugins).unwrap();
         std::fs::write(bin.join(KEROSENE_DLL), b"VISE").unwrap();
-        extract(&build_test_zip(), &plugins, &bin, true).unwrap();
+        extract(
+            &build_test_zip(),
+            &plugins,
+            &bin,
+            Brings::NeitherLoaderNorViceHook,
+        )
+        .unwrap();
         assert_eq!(std::fs::read(bin.join(KEROSENE_DLL)).unwrap(), b"VISE");
         assert!(plugins.join(KEROSENE_ASI).is_file());
         assert!(!plugins.join("ViceHook.dll").exists());
@@ -388,7 +431,7 @@ mod tests {
 
         std::fs::write(bin.join(KEROSENE_DLL), b"ANOTHER MOD").unwrap();
         for _ in 0..2 {
-            extract(&build_test_zip(), &mods, &bin, false).unwrap();
+            extract(&build_test_zip(), &mods, &bin, Brings::Everything).unwrap();
         }
         assert_eq!(std::fs::read(bin.join(KEROSENE_DLL)).unwrap(), b"DLL-BYTES");
         assert_eq!(
@@ -411,7 +454,7 @@ mod tests {
 
         let blocker = vodka_dir.join(format!("{KEROSENE_DLL}.tmp"));
         std::fs::create_dir_all(&blocker).unwrap();
-        let err = extract(&build_test_zip(), &mods_dir, &vodka_dir, false)
+        let err = extract(&build_test_zip(), &mods_dir, &vodka_dir, Brings::Everything)
             .unwrap_err()
             .to_string();
         assert!(err.contains("xinput1_4.dll"), "unexpected error: {err}");
@@ -422,7 +465,7 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&blocker).unwrap();
-        extract(&build_test_zip(), &mods_dir, &vodka_dir, false).unwrap();
+        extract(&build_test_zip(), &mods_dir, &vodka_dir, Brings::Everything).unwrap();
         assert_eq!(std::fs::read(&dll).unwrap(), b"DLL-BYTES");
         assert!(!blocker.exists(), "rename must consume the temp file");
     }
