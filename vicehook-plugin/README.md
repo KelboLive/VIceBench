@@ -35,6 +35,10 @@ Eighteen actions today:
 {"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
 {"action": "drive_stop"}
 {"action": "get_drive"}
+{"action": "walk_to_coord", "x": 123.4, "y": -987.6, "speed": 1.5}
+{"action": "get_walk"}
+{"action": "walk_stop"}
+{"action": "survey_ground", "x": 123.4, "y": -987.6, "dx": 1, "dy": 0, "reach": 50}
 ```
 
 `heading` is optional on teleport (radians). `"ground": true` means the
@@ -82,6 +86,11 @@ things like a camera waypoint being added without the player needing to
 alt-tab to the app window to check. `text` is plain, pre-formatted status
 text from vicebench itself, never raw player input, and must not contain
 a literal `"` (this plugin's command parser does no escaping).
+
+`walk_to_coord` is the same on foot, by the game's own path-finding, on the pavement when
+there's one beside the point. `survey_ground` takes the player to a spot and answers how high
+the ground is (`z`) and the highest thing within `reach` metres along the line `dx`, `dy`
+(`top`). `seat_in_vehicle` takes `"road": true` in place of `z` to start on the nearest road.
 
 `drive_to_coord` hands the player's *current* car to the game's own AI
 driver, which follows the roads there and stops. It fails clearly
