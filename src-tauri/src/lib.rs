@@ -34,6 +34,7 @@ pub mod kerosene_addon_plugin;
 pub mod kerosene_install;
 pub mod launch;
 pub mod layer_freshness;
+pub mod lmb_toml;
 pub mod location_catalog;
 pub mod location_confirmations;
 pub mod metrics;

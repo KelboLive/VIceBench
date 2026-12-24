@@ -3181,3 +3181,53 @@ fn changes_made_in_the_game_are_followed_and_kept() {
     assert_eq!(app.settings_pending["display_mode"], "borderless");
     assert_eq!(app.settings_pending["hdr"], "off");
 }
+
+/// larp-more-better from 0.7 on: its launcher starts it, whichever build that
+/// picks, and its settings are swapped in the one file it keeps them in.
+#[test]
+fn a_new_larp_more_better_is_launched_with_its_lmb_toml_swapped() {
+    force_vendored_registry();
+    crate::launch::capture_spawns_begin();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::write(root.join("bin").join("larp.exe"), "").unwrap();
+    std::fs::write(root.join("larp-launcher.exe"), "").unwrap();
+    let toml = root.join("lmb.toml");
+    let mine = "[meta]\nversion = 1\n[display]\nframe_rate = 30\n[ui]\nvolume = 3\n";
+    std::fs::write(&toml, mine).unwrap();
+    assert!(LayerId::LARP_MORE_BETTER.has_root_marker(root));
+    assert!(!LayerId::LARP_CITY.has_root_marker(root));
+
+    let mut app = epoch_app();
+    app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+    app.config
+        .set_root(LayerId::LARP_MORE_BETTER, root.to_path_buf());
+    app.config.cold_launch_settle_s = 0.0;
+    app.settings_path = app.config.resolve_settings_ini_path();
+    assert_eq!(app.settings_path.as_deref(), Some(toml.as_path()));
+    app.follow_settings_file(true);
+    assert_eq!(app.settings_values["frame_rate"], "30");
+
+    let scene = creator_scene(LayerId::LARP_MORE_BETTER, &[("frame_rate", "60")]);
+    app.scenes = vec![(std::path::PathBuf::from("scene.vmacro.json"), scene)];
+    app.selected_scene = Some(0);
+    app.start_benchmark();
+    app.poll_creator_relaunch();
+    let spawns = crate::launch::capture_spawns_take();
+    assert_eq!(spawns[0].program, root.join("larp-launcher.exe"));
+    assert_eq!(spawns[0].args, ["--play"]);
+    assert_eq!(
+        std::fs::read_to_string(&toml).unwrap(),
+        mine.replace("= 30", "= 60")
+    );
+
+    app.monitor.set_attached_for_test(true);
+    app.poll_creator_relaunch();
+    let run = app.active_run.as_ref().unwrap();
+    let used = run.effective_settings.as_ref().unwrap();
+    assert_eq!(used.values["frame_rate"], "60");
+    app.monitor.set_attached_for_test(false);
+    app.poll_creator_relaunch();
+    assert_eq!(std::fs::read_to_string(&toml).unwrap(), mine);
+}

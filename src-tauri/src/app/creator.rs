@@ -262,7 +262,7 @@ impl App {
                     ""
                 } else if pending.creator.is_none() {
                     " VIceBench is watching your own layer again."
-                } else if pending.runner.descriptor().launch.data_root {
+                } else if pending.data_root.is_some() {
                     " The temporary copy of your settings is gone."
                 } else {
                     " Your own settings are back."

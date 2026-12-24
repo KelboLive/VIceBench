@@ -43,7 +43,7 @@ const VICEBENCH_HELPER_EXES: &[&str] = &["msedgewebview2.exe", "PresentMon.exe"]
 /// helper processes ([`VICEBENCH_HELPER_EXES`]). Case-insensitive, matching
 /// how [`crate::process_util`] matches the watched process.
 fn is_background(name: &str, game_exe: &str, self_exe: &str) -> bool {
-    !name.eq_ignore_ascii_case(game_exe)
+    !crate::process_util::is_exe(name, game_exe)
         && !name.eq_ignore_ascii_case(self_exe)
         && !VICEBENCH_HELPER_EXES
             .iter()

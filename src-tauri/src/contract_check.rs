@@ -103,7 +103,12 @@ fn layer_rows(runner: LayerId, root: &std::path::Path) -> Vec<ContractCheckRow> 
             &root.join(contracts::LAUNCHER_CONFIG_JSON),
         ));
     }
-    if let Some(launcher) = descriptor.launch.launcher {
+    let launcher = if runner.keeps_lmb_toml(root) {
+        Some(contracts::LMB_LAUNCHER_EXE)
+    } else {
+        descriptor.launch.launcher
+    };
+    if let Some(launcher) = launcher {
         // The marker accepts either executable, but a run spawns
         // `larp-launcher.exe` (see [`crate::launch::launch_command`]) — a
         // folder carrying only `vodka.exe` passes the marker yet can't

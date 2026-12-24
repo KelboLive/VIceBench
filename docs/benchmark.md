@@ -787,11 +787,11 @@ reproduce the creator's run 1:1 instead of approximating it.
   settings" pill). At Start, if yours are different, VIceBench asks you to
   close the game, applies them, relaunches the layer under them (VODKA through
   its own launcher; larp-more-better and LARPCity through their launch script —
-  larp-more-better additionally through a throwaway `-DataRoot` copy of your
-  data folder, so the install is never touched), waits for the game and starts
+  larp-more-better before 0.7 through a throwaway `-DataRoot` copy of your
+  data folder, and since then through its own launcher and `lmb.toml`), waits for the game and starts
   the run. The game stays open afterwards, and more scenes with the same
   settings run in it. A scene that needs others waits for you to close it: a
-  suite says so and then carries on by itself.
+  suite asks the game to close, or you if it doesn't, and carries on by itself.
 - **On exit**, your own `settings.ini` goes back exactly as it was — the
   runner's settings are never permanently changed. A crash between apply and
   restore is recovered at startup; a relaunch whose game never comes back has

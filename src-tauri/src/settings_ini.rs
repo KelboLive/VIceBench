@@ -38,6 +38,7 @@ use std::{
 use anyhow::{Context, Result};
 
 use crate::{
+    lmb_toml,
     registry_update::{self, ParsedRegistry, SettingRecord},
     run_record::{EffectiveSettings, NO_DEFAULT_TEXT, RegistryKind, RegistrySource},
     runner::LayerId,
@@ -336,11 +337,16 @@ pub fn load(runner: LayerId, path: &Path) -> Result<Values> {
     };
     let settings = ini_settings(runner);
     let mut values = Values::new();
-    for (key, raw_value) in text
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .filter_map(parsed_entry)
-    {
+    let lmb = lmb_toml::is(path).then(|| lmb_toml::read(&text));
+    let entries: Vec<(&str, &str)> = match &lmb {
+        Some(lmb) => lmb.iter().map(|(k, v)| (&k[..], &v[..])).collect(),
+        None => text
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .filter_map(parsed_entry)
+            .collect(),
+    };
+    for (key, raw_value) in entries {
         let key = resolved_key(runner, key);
         let Some(setting) = settings.iter().find(|s| s.key == key) else {
             continue;
@@ -380,6 +386,16 @@ pub fn save(runner: LayerId, path: &Path, values: &Values) -> Result<()> {
     };
 
     let settings = ini_settings(runner);
+    if lmb_toml::is(path) {
+        // Of what's there, only what the editor can represent goes back to its
+        // default when it isn't in `values`.
+        let mut changes: std::collections::BTreeMap<String, Option<String>> = load(runner, path)?
+            .into_keys()
+            .map(|key| (key, None))
+            .collect();
+        changes.extend(values.iter().map(|(k, v)| (k.clone(), Some(v.clone()))));
+        return write_raw(path, &lmb_toml::change(&existing, &changes));
+    }
     let managed_keys: std::collections::HashSet<String> =
         settings.iter().map(|s| s.key.clone()).collect();
     let renamed_away: std::collections::HashSet<String> = active_registry(runner)
@@ -521,6 +537,13 @@ pub fn apply_creator(runner: LayerId, path: &Path, values: &Values) -> Result<()
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
 
+    if lmb_toml::is(path) {
+        let changes = values
+            .iter()
+            .map(|(k, v)| (k.clone(), (v != NO_DEFAULT_TEXT).then(|| v.clone())))
+            .collect();
+        return write_raw(path, &lmb_toml::change(&existing, &changes));
+    }
     let renamed_away: std::collections::HashSet<String> = active_registry(runner)
         .renamed_keys
         .iter()
@@ -629,6 +652,9 @@ fn read_raw_settings(runner: LayerId, ini_path: Option<&Path>) -> Result<BTreeMa
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
         };
+        if lmb_toml::is(path) {
+            return Ok(lmb_toml::read(&text));
+        }
         for (key, value) in text
             .trim_start_matches('\u{feff}')
             .lines()

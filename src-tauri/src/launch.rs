@@ -9,7 +9,9 @@
 //!
 //! - **VODKA** — `larp-launcher.exe --play` (its saved launcher config).
 //! - **larp-more-better** — `powershell -File bin\launch.ps1 -DataRoot <copy>`
-//!   so the game reads the throwaway copy's `data\` (settings + saves).
+//!   so the game reads the throwaway copy's `data\` (settings + saves). From
+//!   0.7 on, `larp-launcher.exe --play`, and the settings file is swapped the
+//!   way VODKA's is.
 //! - **LARPCity** — `powershell -File bin\launch.ps1` (its script reads the
 //!   fixed `data\` path the swap wrote into).
 
@@ -41,6 +43,13 @@ pub fn launch_command(
     root: &Path,
     data_root: Option<&Path>,
 ) -> Result<LaunchCommand> {
+    if runner.keeps_lmb_toml(root) {
+        return Ok(LaunchCommand {
+            program: root.join(contracts::LMB_LAUNCHER_EXE),
+            args: vec![contracts::VODKA_LAUNCH_ARG.to_string()],
+            cwd: Some(root.to_path_buf()),
+        });
+    }
     let spec = &runner.descriptor().launch;
     match (spec.launcher, spec.script) {
         (Some(launcher), None) => Ok(LaunchCommand {

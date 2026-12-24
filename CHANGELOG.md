@@ -34,6 +34,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **larp-more-better 0.7 and newer works again.** It has its own launcher and keeps its
+  settings in `lmb.toml` now, and runs a different program on AMD Zen 5 processors. VIceBench
+  finds it, reads and changes those settings, launches it and sees it running. Everything
+  else in `lmb.toml` stays as it is. Older versions keep working.
 - A captured start was only applied when the scene also had a starting checkpoint written
   down.
 - A game launched by VIceBench had to be closed before every further run, and stopped a
