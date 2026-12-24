@@ -382,24 +382,66 @@ fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
 ///
 /// Returns `(folder, source)`.
 pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
-    if let Some(layer) = app.config.active_runner() {
-        if let Some(dir) = layer
-            .descriptor()
-            .mods_folder
-            .and_then(crate::runner::filled_in)
-        {
-            return Some((dir, "layer"));
-        }
-        if let Some(dir) = program_dir(app, layer) {
-            return Some((mods_dir_for(&dir), "install folder"));
-        }
-        if let Some(exe) = launcher_config_for(app, layer).and_then(|config| config.larp_exe)
-            && let Some(dir) = exe.parent()
-        {
-            return Some((dir.join("mods"), "launcher config"));
-        }
+    app.config
+        .active_runner()
+        .and_then(|layer| mods_dir_of(app, layer))
+        .or_else(|| detect_game_dir(app).map(|(dir, source)| (dir.join("mods"), source)))
+}
+
+/// The folder `layer` loads native mods from, as far as that's known without it
+/// running.
+fn mods_dir_of(app: &App, layer: LayerId) -> Option<(PathBuf, &'static str)> {
+    if let Some(dir) = layer
+        .descriptor()
+        .mods_folder
+        .and_then(crate::runner::filled_in)
+    {
+        return Some((dir, "layer"));
     }
-    detect_game_dir(app).map(|(dir, source)| (dir.join("mods"), source))
+    if let Some(dir) = program_dir(app, layer) {
+        return Some((mods_dir_for(&dir), "install folder"));
+    }
+    let exe = launcher_config_for(app, layer)?.larp_exe?;
+    Some((exe.parent()?.join("mods"), "launcher config"))
+}
+
+/// Kerosene's folder for ViceBenchControl's own files (its README:
+/// `mods\Kerosene\addons\<id>\`).
+fn control_data_dir(mods_dir: &Path) -> PathBuf {
+    mods_dir
+        .join("Kerosene")
+        .join("addons")
+        .join("io.github.vicebench.control")
+}
+
+/// After another layer is picked: talks to the plugins in that one's folder, and
+/// not on to the last one's. A folder that isn't any layer's was set by hand,
+/// and stays.
+pub fn follow_layer(app: &mut App) {
+    let Some(active) = app.config.active_runner() else {
+        return;
+    };
+    let Some((now, _)) = mods_dir_of(app, active) else {
+        return;
+    };
+    let others: Vec<PathBuf> = LayerId::all()
+        .into_iter()
+        .filter(|layer| *layer != active)
+        .filter_map(|layer| mods_dir_of(app, layer))
+        .map(|(dir, _)| dir)
+        .filter(|dir| *dir != now)
+        .collect();
+    if let Some(dir) = &app.config.vicehook_plugin_dir
+        && others.contains(dir)
+    {
+        app.config.vicehook_plugin_dir = Some(now.clone());
+        app.input.set_scout_plugin_dir(Some(now.clone()));
+    }
+    if let Some(dir) = &app.config.kerosene_addon_dir
+        && others.iter().any(|other| control_data_dir(other) == *dir)
+    {
+        app.config.kerosene_addon_dir = Some(control_data_dir(&now));
+    }
 }
 
 /// The lightweight half of the plugin-status probe: everything that only
@@ -676,12 +718,7 @@ fn installed(plugin: CompanionPlugin, mods_dir: &Path, tag: Option<&str>) -> Ins
                 // Kerosene's addon data folder for ViceBenchControl (its own
                 // README: `mods\Kerosene\addons\<id>\`), rooted at the same
                 // native mods folder the `.asi` landed in.
-                kerosene_addon_dir: Some(
-                    mods_dir
-                        .join("Kerosene")
-                        .join("addons")
-                        .join("io.github.vicebench.control"),
-                ),
+                kerosene_addon_dir: Some(control_data_dir(mods_dir)),
             }
         }
     }
@@ -1182,6 +1219,40 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "A=2\r\nB=3\r\nOWN_MODS=1\r\n"
         );
+    }
+
+    #[test]
+    fn the_plugin_folders_follow_the_layer_unless_set_by_hand() {
+        let (larp, vodka) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let bin = larp.path().join(contracts::BIN_DIR);
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join(contracts::LARP_EXE), "").unwrap();
+        let exe = vodka.path().join("vodka.exe");
+        std::fs::write(
+            vodka.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            serde_json::json!({ "paths": { "larpExe": exe } }).to_string(),
+        )
+        .unwrap();
+        let (in_larp, in_vodka) = (bin.join("mods"), vodka.path().join("mods"));
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::VODKA, vodka.path().to_path_buf());
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, larp.path().to_path_buf());
+        app.config.vicehook_plugin_dir = Some(in_larp.clone());
+        app.config.kerosene_addon_dir = Some(control_data_dir(&in_larp));
+        app.config.runner = Some(LayerId::VODKA);
+        follow_layer(&mut app);
+        assert_eq!(app.config.vicehook_plugin_dir, Some(in_vodka.clone()));
+        assert_eq!(
+            app.config.kerosene_addon_dir,
+            Some(control_data_dir(&in_vodka))
+        );
+        let mine = larp.path().join("mine");
+        app.config.vicehook_plugin_dir = Some(mine.clone());
+        app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+        follow_layer(&mut app);
+        assert_eq!(app.config.vicehook_plugin_dir, Some(mine));
     }
 
     /// A layer VIceBench doesn't know gets its plugins in its own folder, with

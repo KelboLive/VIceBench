@@ -430,6 +430,7 @@ pub(crate) fn set_runner_pick_inner(
             // bounded probing, cache-only (no root written back), so the
             // onboarding "game found" step stays truthful for the new layer.
             guard.refresh_game_scan();
+            crate::plugin_install::follow_layer(&mut guard);
             if let Some(r) = guard.config.active_runner() {
                 guard.monitor.set_caption_marker(r.caption_marker());
             }
@@ -532,6 +533,7 @@ pub fn save_app_config(
             // cleared stays cleared) to keep the onboarding "game found" step
             // truthful.
             guard.refresh_game_scan();
+            crate::plugin_install::follow_layer(&mut guard);
             if let Some(runner) = guard.config.active_runner() {
                 guard.monitor.set_caption_marker(runner.caption_marker());
             }
