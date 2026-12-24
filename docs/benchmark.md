@@ -85,8 +85,10 @@ own explanation inline.
 
 ## Describing another layer in `layers.json`
 
-The three built-ins are built in; any other compatibility layer is described
-by data. Put a `layers.json` next to `vicebench.exe` (or edit the bundled
+VODKA, larp-more-better and LARPCity are built in. VIctory, foxhound, Ocean
+Drive and darner ship as data: VIceBench finds them, watches the right program
+and puts the plugins in the folder they load mods from, but it can't start them
+or edit their settings. Any other compatibility layer is described the same way. Put a `layers.json` next to `vicebench.exe` (or edit the bundled
 `src-tauri/layers.json` when building) as a JSON array of entries:
 
 ```json
@@ -114,7 +116,9 @@ by data. Put a `layers.json` next to `vicebench.exe` (or edit the bundled
     "registry_ref": "main",
     "registry_host": null,
     "settings_layout": "generic",
-    "output_size_is_file_setting": false
+    "output_size_is_file_setting": false,
+    "mods_folder": null,
+    "mods_switch": null
   }
 ]
 ```
@@ -127,6 +131,11 @@ default: `settings.ini` resolves at the install root), `launcher_config_json`,
 suffix the layer appends to its window title (empty means no caption frame
 source). `registry_repo` / `registry_ref` (plus optional `registry_host` for a
 non-GitHub host) enable the upstream registry check.
+
+`mods_folder` is for a layer that loads native mods by itself from a fixed
+folder, such as `%LOCALAPPDATA%\\my-layer\\mods`; without it they go beside the
+layer's program, with Kerosene's loader. `mods_switch` is a settings file and the
+`KEY=value` line the layer needs in it before it loads any.
 
 The override file replaces the bundled layer list when present and parseable
 (it is not merged); a corrupt or invalid file falls back to the bundled list

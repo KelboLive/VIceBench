@@ -9,6 +9,9 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
+- **VIctory, foxhound, Ocean Drive and darner** are in the Runner list. VIceBench finds them,
+  measures them and installs the plugins where they load mods. Start the game yourself: launching
+  them and editing their settings isn't there yet.
 - **VIceBench finds the game by itself.** Start it once, from wherever you unzipped it, and the
   folder, the program to watch and the settings file are set. It also looks where the launcher
   registered itself, and through Downloads, Desktop and your drives. A folder that moved is found again.

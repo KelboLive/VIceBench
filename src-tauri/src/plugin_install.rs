@@ -267,22 +267,59 @@ fn launcher_config_for(app: &App, layer: LayerId) -> Option<config_snapshot::Lau
     config_snapshot::read(&root.join(contracts::LAUNCHER_CONFIG_JSON))
 }
 
-/// Every registered layer whose shape keeps a `launcher-config.json`, in
-/// registry order (built-ins first, then runtime layers).
-fn launcher_config_layers() -> impl Iterator<Item = LayerId> {
-    LayerId::all()
-        .into_iter()
-        .filter(|layer| layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson)
-}
-
-/// The folder of the layer's own `larp.exe`, for a layer that keeps it in
-/// `bin\` of its install folder. Known without the game having to run.
-fn larp_bin(app: &App, layer: LayerId) -> Option<PathBuf> {
+/// The folder of the layer's own program, when it's in the install folder or its
+/// `bin`. Known without the game having to run. A layer that runs the title as
+/// a program of its own, like VODKA, doesn't have one there.
+fn program_dir(app: &App, layer: LayerId) -> Option<PathBuf> {
     if layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson {
         return None;
     }
-    let bin = app.config.root_for(layer)?.join(contracts::BIN_DIR);
-    bin.join(contracts::LARP_EXE).is_file().then_some(bin)
+    let root = app.config.root_for(layer)?;
+    let program = layer.default_target_exe();
+    [root.join(contracts::BIN_DIR), root.to_path_buf()]
+        .into_iter()
+        .find(|dir| dir.join(program).is_file())
+}
+
+/// The layer that loads mods from this folder by itself, if one does.
+fn loads_itself(mods_dir: &Path) -> Option<LayerId> {
+    LayerId::all().into_iter().find(|layer| {
+        layer
+            .descriptor()
+            .mods_folder
+            .and_then(crate::runner::filled_in)
+            .is_some_and(|dir| dir == mods_dir)
+    })
+}
+
+/// Whether mods in this folder load without Kerosene's loader.
+pub(crate) fn needs_no_loader(mods_dir: &Path) -> bool {
+    loads_itself(mods_dir).is_some()
+}
+
+/// Switches loading mods on, for a layer that leaves it off until it's told to.
+/// The rest of its settings file stays as it is.
+pub(crate) fn switch_mods_on(mods_dir: &Path) -> Result<(), String> {
+    let Some((file, line)) = loads_itself(mods_dir).and_then(|l| l.descriptor().mods_switch) else {
+        return Ok(());
+    };
+    let Some(file) = crate::runner::filled_in(file) else {
+        return Ok(());
+    };
+    let was = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Couldn't read {}: {e}", file.display())),
+    };
+    let key = line.split('=').next().unwrap_or(line);
+    let is_it = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == key);
+    if was.lines().any(|l| l.trim() == line) {
+        return Ok(());
+    }
+    let mut lines: Vec<&str> = was.lines().filter(|l| !is_it(l)).collect();
+    lines.push(line);
+    crate::store_util::write_atomic(&file, (lines.join("\r\n") + "\r\n").as_bytes())
+        .map_err(|e| format!("Couldn't write {}: {e:#}", file.display()))
 }
 
 /// Whether larp-more-better's own mod runtime, VISE, is installed in `bin`. It
@@ -293,78 +330,70 @@ pub(crate) fn has_vise(bin: &Path) -> bool {
         .all(|file| bin.join(file).is_file())
 }
 
-/// Where plugins load from under a layer with a `bin\larp.exe`. VISE has a
+/// Where plugins load from when the layer's program is in `dir`. VISE has a
 /// folder of its own. Without it Kerosene's loader does it, which looks for
-/// ViceHook in the install folder's `mods` first and in `bin\mods` after that,
-/// and loads the plugins beside the one it finds.
-fn larp_mods_dir(bin: &Path) -> PathBuf {
-    if has_vise(bin) {
-        return bin.join("plugins");
+/// ViceHook in the install folder's `mods` first and in the one beside the
+/// program after that, and loads the plugins beside the one it finds.
+fn mods_dir_for(dir: &Path) -> PathBuf {
+    if has_vise(dir) {
+        return dir.join("plugins");
     }
-    match bin.parent().map(|root| root.join("mods")) {
+    let above = dir
+        .ends_with(contracts::BIN_DIR)
+        .then(|| dir.parent().map(|root| root.join("mods")))
+        .flatten();
+    match above {
         Some(mods) if mods.join("ViceHook.dll").is_file() => mods,
-        _ => bin.join("mods"),
+        _ => dir.join("mods"),
     }
 }
 
 /// Finds the game folder, in order of confidence:
 ///
-/// 1. the running game process's own folder (the monitor's exe path) - the
-///    title runs from its game folder, whichever layer is driving it;
-/// 2. a launcher-config layer's `launcher-config.json` `paths.gameDir` - the
-///    launcher's own record of where the title lives;
-/// 3. the folder of the `larp.exe` in the install folder of the layer in effect.
+/// 1. the running game's own folder, whichever layer is driving it;
+/// 2. the `paths.gameDir` in the launcher config of the layer in effect, if it
+///    keeps one;
+/// 3. the folder of that layer's own program.
 ///
-/// `None` when none of them resolves (game never launched, no launcher config yet)
-/// - the person can still set the plugin dirs by hand in Paths.
+/// Only ever the layer in effect: another one's folder is the wrong place for
+/// its plugins. `None` until there's something to go by, and starting the game
+/// once is always enough.
 fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     if let Some(exe) = app.monitor.exe_path()
         && let Some(dir) = exe.parent()
     {
         return Some((dir.to_path_buf(), "running process"));
     }
-    for layer in launcher_config_layers() {
-        if let Some(config) = launcher_config_for(app, layer)
-            && let Some(dir) = config.game_dir
-        {
-            return Some((dir, "launcher config"));
-        }
+    let layer = app.config.active_runner()?;
+    if let Some(dir) = launcher_config_for(app, layer).and_then(|config| config.game_dir) {
+        return Some((dir, "launcher config"));
     }
-    let bin = larp_bin(app, app.config.active_runner()?)?;
-    Some((bin, "install folder"))
+    Some((program_dir(app, layer)?, "install folder"))
 }
 
-/// Where the native mods folder actually is for the layer in effect - the
-/// folder the `.asi` plugins (and Kerosene) must be installed into, because
-/// that's where the layer loads them from.
+/// The folder the layer in effect loads native mods from, where the `.asi`
+/// plugins and Kerosene go:
 ///
-/// Two install shapes are known from the descriptor, not the layer's name:
+/// - a layer that loads mods by itself says where from;
+/// - with the layer's own program in its install folder, see [`mods_dir_for`];
+/// - with a `launcher-config.json`, `mods` beside the `paths.larpExe` in it
+///   (VODKA only looks there, never in the game's folder);
+/// - otherwise `mods` in the folder the game runs from.
 ///
-/// - A `LauncherConfigJson` layer (VODKA, or a runtime layer using that
-///   layout) loads `mods\` from the folder *beside* its own executable,
-///   recorded as `paths.larpExe` in `launcher-config.json` (VODKA's
-///   `apps/larp/src/mods.rs` `mod_dirs()` only ever looks at `LARP_MODS_DIR`
-///   and the exe-adjacent `mods`, never the game folder) - so this resolves
-///   to `larp_exe.parent()/mods`.
-/// - A layer with its own `bin\larp.exe` (larp-more-better, LARPCity): see
-///   [`larp_mods_dir`]. When that's the layer in effect it comes first, so
-///   having VODKA installed as well doesn't send its plugins there.
-/// - Anything else loads from the game folder's `mods`, which
-///   [`detect_game_dir`] resolves from the running process or a
-///   launcher-config root.
-///
-/// Returns `(folder, source)`; `None` when no game folder can be located.
+/// Returns `(folder, source)`.
 pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
-    if let Some(bin) = app
-        .config
-        .active_runner()
-        .and_then(|layer| larp_bin(app, layer))
-    {
-        return Some((larp_mods_dir(&bin), "install folder"));
-    }
-    for layer in launcher_config_layers() {
-        if let Some(config) = launcher_config_for(app, layer)
-            && let Some(exe) = config.larp_exe
+    if let Some(layer) = app.config.active_runner() {
+        if let Some(dir) = layer
+            .descriptor()
+            .mods_folder
+            .and_then(crate::runner::filled_in)
+        {
+            return Some((dir, "layer"));
+        }
+        if let Some(dir) = program_dir(app, layer) {
+            return Some((mods_dir_for(&dir), "install folder"));
+        }
+        if let Some(exe) = launcher_config_for(app, layer).and_then(|config| config.larp_exe)
             && let Some(dir) = exe.parent()
         {
             return Some((dir.join("mods"), "launcher config"));
@@ -484,6 +513,7 @@ pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
 /// failure is a `String` the command surfaces directly. Blocking network +
 /// file I/O — the command runs this through `spawn_blocking`.
 pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcome, String> {
+    switch_mods_on(mods_dir)?;
     if let Some(bytes) = bundled(plugin.asset()) {
         // In place already. A running game holds on to the file, so writing it
         // again could only fail.
@@ -617,7 +647,7 @@ fn installed(plugin: CompanionPlugin, mods_dir: &Path, tag: Option<&str>) -> Ins
                     "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
                     mods_dir.display()
                 );
-                // Only certain for a larp layer: under VISE, or with ViceHook
+                // Only certain beside the layer's own program: under VISE, or with ViceHook
                 // somewhere else, it may be fine.
                 if mods_dir.ends_with("bin/mods") && !mods_dir.join("ViceHook.dll").is_file() {
                     message.push_str(
@@ -1133,6 +1163,50 @@ mod tests {
 
         assert_eq!(detect_game_dir(&app), None);
         assert_eq!(native_mods_dir(&app), None);
+    }
+
+    #[test]
+    fn a_layers_own_mods_folder_needs_no_loader_only_its_switch() {
+        let home = tempfile::tempdir().unwrap();
+        crate::runner::set_localappdata_for_test(home.path());
+        crate::runtime_registry::inject_standard_test_layers();
+        let mods = home.path().join("own").join("mods");
+        assert!(needs_no_loader(&mods));
+        assert!(!needs_no_loader(home.path()));
+        let file = home.path().join("own").join("own-settings.txt");
+        switch_mods_on(&mods).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "OWN_MODS=1\r\n");
+        std::fs::write(&file, "A=2\r\nOWN_MODS=0\r\nB=3\r\n").unwrap();
+        switch_mods_on(&mods).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "A=2\r\nB=3\r\nOWN_MODS=1\r\n"
+        );
+    }
+
+    /// A layer VIceBench doesn't know gets its plugins in its own folder, with
+    /// VODKA installed as well, or none until the game has run.
+    #[test]
+    fn another_layer_never_gets_vodkas_folder() {
+        crate::runtime_registry::inject_standard_test_layers();
+        let layer = LayerId::all()
+            .into_iter()
+            .find(|layer| layer.descriptor().id == "runtime_scan")
+            .unwrap();
+        let (vodka, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(
+            vodka.path().join(contracts::LAUNCHER_CONFIG_JSON),
+            r#"{"paths":{"gameDir":"C:\\Game","larpExe":"C:\\Vodka\\vodka.exe"}}"#,
+        )
+        .unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config
+            .set_root(LayerId::VODKA, vodka.path().to_path_buf());
+        app.config.set_root(layer, other.path().to_path_buf());
+        app.config.runner = Some(layer);
+        assert_eq!(native_mods_dir(&app), None);
+        std::fs::write(other.path().join(layer.default_target_exe()), "").unwrap();
+        assert_eq!(native_mods_dir(&app).unwrap().0, other.path().join("mods"));
     }
 
     /// larp-more-better's folder is known without the game running, and the

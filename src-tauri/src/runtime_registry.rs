@@ -9,8 +9,7 @@
 //! registry, in this order:
 //!
 //! 1. **Bundled** — `src-tauri/layers.json`, compiled into the binary via
-//!    `include_str!`. Empty by default: ViceBench bundles no arbitrary layers
-//!    of its own, but the file is the seam a future build fills in.
+//!    `include_str!`: the layers that need nothing beyond a description.
 //! 2. **User override** — a `layers.json` next to the executable (the same
 //!    portable derivation as `vicebench-config.json` and
 //!    `registry-overrides.json`). When present and parseable it *replaces* the
@@ -39,8 +38,7 @@ use std::path::{Path, PathBuf};
 
 use crate::runner::{LaunchSpec, LayerDescriptor, MarkerSpec, SettingsLayout};
 
-/// The bundled layer list, compiled into the binary. Empty by default — see
-/// the module doc for the override seam.
+/// The bundled layer list, compiled into the binary.
 const BUNDLED_LAYERS_JSON: &str = include_str!("../layers.json");
 
 /// The user override file's name, next to the exe.
@@ -191,6 +189,8 @@ pub(crate) fn inject_standard_test_layers() {
             registry_host: None,
             settings_layout: SettingsLayout::Generic,
             output_size_is_file_setting: true,
+            mods_folder: None,
+            mods_switch: None,
         },
         RuntimeLayerSpec {
             id: "runtime_scan".to_string(),
@@ -207,7 +207,16 @@ pub(crate) fn inject_standard_test_layers() {
             registry_host: None,
             settings_layout: SettingsLayout::TitleIdScan,
             output_size_is_file_setting: false,
+            mods_folder: None,
+            mods_switch: None,
         },
+        serde_json::from_str(
+            r#"{ "id": "runtime_own_mods", "display_name": "Runtime Own Mods", "target_exe": "own.exe",
+                 "marker": { "required": [["own.exe"]] },
+                 "mods_folder": "%LOCALAPPDATA%\\own\\mods",
+                 "mods_switch": ["%LOCALAPPDATA%\\own\\own-settings.txt", "OWN_MODS=1"] }"#,
+        )
+        .expect("a valid layer"),
     ];
     set_runtime_layers_for_test(specs.into_iter().map(|s| s.into_descriptor()).collect());
 }
@@ -216,8 +225,8 @@ pub(crate) fn inject_standard_test_layers() {
 
 /// Reads the bundled list and the optional override at `path`, returning
 /// the parsed specs plus any warning. The override *replaces* the bundled list
-/// when present; a corrupt/invalid file falls back to the bundled list (empty
-/// by default) with a warning, so a bad hand-edit never bricks the layer
+/// when present; a corrupt/invalid file falls back to the bundled list
+/// with a warning, so a bad hand-edit never bricks the layer
 /// picker. `path` is a parameter (not [`override_path`]) so tests can point
 /// it at a temp file without touching process-global state.
 fn load_specs(path: &Path) -> (Vec<RuntimeLayerSpec>, Vec<String>) {
@@ -294,6 +303,12 @@ struct RuntimeLayerSpec {
     /// Whether `Target::OutputSize` is an ordinary file setting.
     #[serde(default)]
     output_size_is_file_setting: bool,
+    /// Where the layer loads native mods from by itself, if it does.
+    #[serde(default)]
+    mods_folder: Option<String>,
+    /// The file and line that switch loading mods on, if it has to be.
+    #[serde(default)]
+    mods_switch: Option<(String, String)>,
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -358,6 +373,10 @@ impl RuntimeLayerSpec {
             snapshot_key: leak_str(snapshot_key),
             settings_layout: self.settings_layout,
             output_size_is_file_setting: self.output_size_is_file_setting,
+            mods_folder: self.mods_folder.map(leak_str),
+            mods_switch: self
+                .mods_switch
+                .map(|(file, line)| (leak_str(file), leak_str(line))),
         }
     }
 }
@@ -517,6 +536,8 @@ mod tests {
             registry_host: None,
             settings_layout: SettingsLayout::Generic,
             output_size_is_file_setting: false,
+            mods_folder: None,
+            mods_switch: None,
         }
     }
 
@@ -536,7 +557,7 @@ mod tests {
         assert_eq!(specs[0].id, "ov");
     }
 
-    /// A corrupt override falls back to the bundled list (empty) with a
+    /// A corrupt override falls back to the bundled list with a
     /// warning, so a bad hand-edit never bricks the picker.
     #[test]
     fn a_corrupt_override_falls_back_with_a_warning() {
@@ -544,19 +565,33 @@ mod tests {
         let path = dir.path().join("layers.json");
         std::fs::write(&path, "not json at all").unwrap();
         let (specs, warnings) = load_specs(&path);
-        assert!(specs.is_empty());
+        assert!(specs.iter().any(|spec| spec.id == "victory"));
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("couldn't be parsed"));
     }
 
-    /// A missing override falls back to the bundled list, which is empty by
-    /// default — no specs, no warning.
+    /// Every layer that ships as data is a valid one, says how to tell it, and
+    /// where its mods go.
     #[test]
-    fn a_missing_override_falls_back_to_the_empty_bundled_list() {
+    fn the_bundled_layers_are_complete() {
+        let specs = serde_json::from_str(BUNDLED_LAYERS_JSON).unwrap();
+        let (layers, warnings) = build_runtime(specs, Vec::new());
+        assert_eq!(warnings, Vec::<String>::new());
+        let ids: Vec<_> = layers.iter().map(|layer| layer.id).collect();
+        assert_eq!(ids, ["oceandrive", "foxhound", "victory", "darner"]);
+        for layer in layers {
+            assert!(!layer.marker.required.is_empty(), "{}", layer.id);
+            assert!(layer.mods_folder.is_some(), "{}", layer.id);
+        }
+    }
+
+    /// Without an override it's the bundled list, and nothing to warn about.
+    #[test]
+    fn a_missing_override_is_the_bundled_list() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("does-not-exist.json");
         let (specs, warnings) = load_specs(&path);
-        assert!(specs.is_empty());
+        assert_eq!(specs.len(), 4);
         assert!(warnings.is_empty());
     }
 

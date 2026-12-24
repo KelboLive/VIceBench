@@ -1,1 +1,89 @@
-[]
+[
+  {
+    "id": "oceandrive",
+    "display_name": "Ocean Drive",
+    "target_exe": "victory.exe",
+    "blurb": "Runs the title in victory.exe; VIceBench watches victory.exe.",
+    "install_folders": [
+      "Ocean Drive",
+      "Games\\Ocean Drive"
+    ],
+    "marker": {
+      "required": [
+        [
+          "OceanDrive.exe"
+        ]
+      ],
+      "forbidden": []
+    },
+    "mods_folder": "%LOCALAPPDATA%\\victory\\mods"
+  },
+  {
+    "id": "foxhound",
+    "display_name": "foxhound",
+    "target_exe": "victory.exe",
+    "blurb": "Runs the title in victory.exe; VIceBench watches victory.exe.",
+    "install_folders": [
+      "foxhound",
+      "Games\\foxhound"
+    ],
+    "marker": {
+      "required": [
+        [
+          "Foxhound.exe"
+        ]
+      ],
+      "forbidden": []
+    },
+    "mods_folder": "%LOCALAPPDATA%\\victory\\mods"
+  },
+  {
+    "id": "victory",
+    "display_name": "VIctory",
+    "target_exe": "victory.exe",
+    "blurb": "Runs the title in victory.exe; VIceBench watches victory.exe.",
+    "install_folders": [
+      "VIctory",
+      "Games\\VIctory"
+    ],
+    "marker": {
+      "required": [
+        [
+          "victory.exe"
+        ]
+      ],
+      "forbidden": [
+        [
+          "OceanDrive.exe"
+        ],
+        [
+          "Foxhound.exe"
+        ]
+      ]
+    },
+    "mods_folder": "%LOCALAPPDATA%\\victory\\mods"
+  },
+  {
+    "id": "darner",
+    "display_name": "darner",
+    "target_exe": "darner.exe",
+    "blurb": "Runs the title in darner.exe; VIceBench watches darner.exe.",
+    "install_folders": [
+      "darner",
+      "Games\\darner"
+    ],
+    "marker": {
+      "required": [
+        [
+          "darner.exe"
+        ]
+      ],
+      "forbidden": []
+    },
+    "mods_folder": "%LOCALAPPDATA%\\darner\\mods",
+    "mods_switch": [
+      "%LOCALAPPDATA%\\darner\\darner-settings.txt",
+      "DARNER_MODS=1"
+    ]
+  }
+]
