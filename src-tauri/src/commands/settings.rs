@@ -385,8 +385,7 @@ pub(crate) fn set_runner_pick_inner(
         // would silently stop collecting frame data mid-run.
         if guard.active_run.is_some() || guard.input.is_playing() {
             refused = Some(
-                "A benchmark or replay is running — change the layer once it finishes."
-                    .to_string(),
+                "A benchmark or replay is running — change the layer once it finishes.".to_string(),
             );
             None
         } else {
