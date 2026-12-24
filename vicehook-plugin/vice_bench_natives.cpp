@@ -227,11 +227,14 @@ void writeAck(const std::string& path) {
     rename(tmp.c_str(), path.c_str());
 }
 
-void writePositionResult(const std::string& path, float x, float y, float z, float heading) {
+void writePositionResult(const std::string& path, float x, float y, float z, float heading, uint64_t vehicle) {
     const std::string tmp = path + ".tmp";
     FILE* f = fopen(tmp.c_str(), "wb");
     if (!f) return;
-    fprintf(f, "{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f}\n", x, y, z, heading);
+    fprintf(f, "{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f", x, y, z, heading);
+    // A string: 64 bits don't survive being a JSON number.
+    if (vehicle) fprintf(f, ",\"vehicle\":\"%llu\"", static_cast<unsigned long long>(vehicle));
+    fputs("}\n", f);
     fclose(f);
     remove(path.c_str());
     rename(tmp.c_str(), path.c_str());
@@ -355,12 +358,26 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         remove(resultPath.c_str());
         rename(tmp.c_str(), resultPath.c_str());
     } else if (action == "get_position") {
-        // verified-medium / corroborated. The BOOL on GET_ENTITY_COORDS isn't
-        // a confirmed meaning either -- FALSE is a guess, same caveat as
-        // SET_ENTITY_COORDS's extra params above.
-        const Vector3 at = ENTITY::GET_ENTITY_COORDS(player, FALSE);
-        const float heading = ENTITY::GET_ENTITY_HEADING(player);
-        writePositionResult(resultPath, at.x, at.y, at.z, heading);
+        // At the wheel it's the vehicle's own position, and which one it is.
+        const Entity car = actions::driving(player);
+        const Vector3 at = ENTITY::GET_ENTITY_COORDS(car.valid() ? car : player, FALSE);
+        writePositionResult(resultPath, at.x, at.y, at.z, ENTITY::GET_ENTITY_HEADING(car.valid() ? car : player),
+                            car.valid() ? actions::modelOf(car) : 0);
+    } else if (action == "seat_in_vehicle") {
+        std::string model, xs, ys, zs, hs, why;
+        if (!readField(json, "model", model) || !readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs) ||
+            !readField(json, "heading", hs)) {
+            writeResult(resultPath, false, "seat_in_vehicle needs model, x, y, z, heading");
+            return;
+        }
+        if (freecam::active()) {
+            writeResult(resultPath, false, "not while the camera is detached");
+            return;
+        }
+        autodrive::end("moved to a scene's start");
+        const Vector3 at{static_cast<float>(atof(xs.c_str())), static_cast<float>(atof(ys.c_str())), static_cast<float>(atof(zs.c_str()))};
+        const bool ok = actions::seat(player, strtoull(model.c_str(), nullptr, 10), at, static_cast<float>(atof(hs.c_str())), why);
+        writeResult(resultPath, ok, ok ? "at the wheel" : why);
     } else if (action == "set_overlay") {
         std::string onStr;
         g_overlayOn = readField(json, "on", onStr) && onStr == "true";

@@ -53,7 +53,7 @@ struct World {
     std::map<std::string, std::vector<double>> args;  // the last call by name, for the ones worth checking
     std::vector<Draw> frame, lastFrame;
     int spawned = 0;
-    uint64_t spawnedModel = 0;
+    uint64_t spawnedModel = 0, carModel = 0x1234;
     uint32_t weaponGiven = 0;
     Vector3 cam{}, camRot{}, focus{};  // the scripted camera's, and what the world loads around
     int camHandle = 0;              // what CREATE_CAMERA answers

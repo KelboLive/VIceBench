@@ -139,7 +139,8 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
         why = "this only drives cars and other road vehicles";
         return false;
     }
-    end("replaced by a new destination");
+    const bool was = active();
+    g.phase = Phase::Off;  // the new task takes over from the old one without a stop
     const Vector3 at = ENTITY::GET_ENTITY_COORDS(v, FALSE);
     g.vehicle = v;
     g.target = to;
@@ -154,6 +155,7 @@ inline bool start(const Entity& player, const Vector3& to, float speed, int styl
     g.next = 0;
     if (std::min(flat(at, g.dest), flat(at, g.target)) < g.stopRange) {
         why = "you're already there";
+        if (was) TASK::CLEAR_PED_TASKS(player, FALSE, FALSE);
         g.vehicle = Entity{};
         return false;
     }

@@ -13,7 +13,7 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Seventeen actions today:
+Eighteen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
@@ -31,6 +31,7 @@ Seventeen actions today:
 {"action": "freecam_set", "x": 123.4, "y": -987.6, "z": 12.0, "pitch": 0.0, "yaw": 90.0, "ms": 3000}
 {"action": "freecam_stop"}
 {"action": "show_toast", "text": "Waypoint 3 added"}
+{"action": "seat_in_vehicle", "model": "10880000000000000001", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.57}
 {"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
 {"action": "drive_stop"}
 {"action": "get_drive"}
@@ -95,10 +96,15 @@ the nearest road node anyway. `speed` is metres a second (default 15),
 lights) and `stop_range` how close counts as there (default 15 m). The
 driving itself is in `auto_drive.h`.
 
-Vehicle spawning isn't here — a bare ViceHook plugin has no way to turn
-a vehicle name (or an already-spawned vehicle's model) into a model key
-spawning needs. That lives in the separate `kerosene-addon/`, which can
-do it because it's built against Kerosene's own addon API instead.
+`seat_in_vehicle` puts the player at the wheel of a vehicle at an exact spot,
+which is where a recorded drive has to start: its keys mean nothing on foot.
+`model` is the vehicle's 64-bit key as a string, the one `get_position` answers
+as `vehicle` while the player is driving. If they're already driving that
+model it's used again, mended and stopped, so runs in a row start from the same
+car. Otherwise one is made there, and the last scene's is cleared away.
+
+Turning a vehicle's *name* into its key isn't here: the app's own catalog does
+that, or the separate `kerosene-addon/` reads it from Kerosene's spawner.
 
 ## The in-game menu
 
