@@ -139,7 +139,7 @@ export const RUNNER_INFO: RunnerInfo = {
     {
       id: 'vodka',
       display_name: 'VODKA',
-      blurb: 'Runs the title as its own game process; VIceBench watches that process.',
+      blurb: 'Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.',
     },
     {
       id: 'larpmorebetter',
