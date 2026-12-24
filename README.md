@@ -36,7 +36,7 @@ Scenes, History, A/B testing, Game settings, App settings.
 *Dashboard — tiered by what a glance should land on: the hero band leads with the scene, duration, live avg FPS, 1%/0.1% low and the one Start button; below it the detection and hardware strips and live stat tiles (FPS, lows, CPU, a VRAM-budget gauge, RAM), then the frame-time graph and hitch timeline, and finally a collapsed "Automation" panel that queues a Repeat, Setting sweep, or Weather × setting suite. A left icon sidebar switches views.*
 
 ![Scenes](assets/screenshots/scenes.png)
-*Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or auto-generate a walkthrough. Each reveals its own steps; recording captures starting state (position, weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive route button that drives it by itself with no trainer.*
+*Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or auto-generate a walkthrough. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive route button that drives it by itself with no trainer.*
 
 ![History](assets/screenshots/history.png)
 *History — every run newest-first in a table with search and scene/date filters; below it one analysis panel switches between Repeated runs, per-scene Repeatability, a Regression watch against pinned baselines, and side-by-side Compare.*
@@ -88,8 +88,9 @@ GPU, driver, settings) varies.
   the row's input.
 - A **keyboard shortcuts** button at the bottom of the sidebar (or the `?`
   key, skipped while typing in a field) opens a panel listing every global
-  hotkey, grouped into Scene recording, Freecam camera path, and HUD overlay —
-  bindings are read live, so a remap in App settings shows up immediately.
+  hotkey, grouped into Scene recording, Freecam camera path, In the game, and
+  HUD overlay — bindings are read live, so a remap in App settings shows up
+  immediately.
 
 **Recording and replay**
 - Record a scene by playing it once; every key press, mouse move and click is captured
@@ -108,6 +109,43 @@ GPU, driver, settings) varies.
   saved scene) is the mirror: it writes the scene's full macro, waypoints, and
   camera waypoints to the same format, and re-importing an exported scene gives
   back an identical one.
+
+**In-game menu (with ViceBenchNatives)**
+- **F11** (changeable in App settings) opens VIceBench's own menu over the
+  game, drawn by the `ViceBenchNatives` plugin — so building a scene never
+  needs an alt-tab. **Record** walkthroughs, drives, camera routes and orbits,
+  each with preview, save-as-scene and discard, and a camera route's timeline
+  stays on screen while you build it. **Travel** to any mapped place (see
+  below). **Setup** sets vehicle, weapon, weather, wanted level and
+  invincibility — applied at once and carried onto the scenes you save.
+- Arrows move, Enter chooses, `Q`/`E` change tab, Space opens a searchable
+  vehicle/weapon list, and Esc goes back; a pad works too (d-pad, A, B and the
+  shoulder buttons once the menu is open).
+- While a benchmark runs the menu draws nothing and answers to nothing, so it
+  can't cost frames or show up in the picture; the menu key's press is
+  swallowed, so it never lands in a recording either.
+
+**Travel and the location catalog (with ViceBenchNatives)**
+- A bundled catalog of **1,899 named Leonida locations** (imported from GTADB /
+  Map GTA via `navanem/gta6-leonida-atlas`, CC BY 4.0) a scene's starting
+  position can be picked from — on the Scenes tab's **"Browse locations…"**
+  picker next to Capture Position, and in the in-game menu's **Travel** tab
+  (a zoomable map, two-level Region → Category picker). Every row is honestly
+  labeled **Approximate** or **Confirmed**: a place is promoted to Confirmed
+  only once a run lands on it and passes the manual "in position?" gate, so
+  VIceBench earns its own confidence over time instead of claiming it upfront.
+  Unpositioned entries are muted and non-pickable — never an invented
+  coordinate. Attribution lives in a "Third-party data credits" card and
+  `THIRD_PARTY_LICENSES.md`.
+- **Teleport to a mapped place** — land on the ground there. The map data has
+  no heights, so the plugin holds you over the spot until the ground loads,
+  then puts you on top of it — on water you land on the surface, and a place
+  under a bridge or inside a building lands you on the bridge or roof. Your
+  car comes along, and the scene's start becomes where you really landed.
+- **Drive to a coordinate** — the game's own AI driver takes the car you're
+  in, by road, and stops there: the destination is snapped to the nearest road
+  node, the car slows for the last 80 m, and any driving key gives you the
+  wheel back at once. Adapted from Kerosene's Auto Drive under its MIT license.
 
 **Free camera (flythroughs)**
 - **Start Freecam Scene** takes over the camera: fly or walk to a spot, then mark it as
@@ -166,6 +204,12 @@ GPU, driver, settings) varies.
   the one with the most memory; the driver version is read from Windows; and
   PresentMon is found on its own. You can also let **App settings → Companion plugins**
   download and install PresentMon for you.
+- **Auto-launch on Start** — hitting Start when nothing is running, on a scene
+  whose layer matches the one in effect, now launches the game itself (the same
+  relaunch machinery the layer-mismatch path already used) and starts the run
+  as soon as the game is detected, instead of stopping with "launch the game
+  first." A Dashboard banner tracks the launch and can be cancelled before the
+  run starts.
 - **Run queue** — the Dashboard's "Automation" panel (Repeat mode) lines up a list of
   scenes and how many times to run each, and VIceBench plays them back-to-back while
   you're away, saving each result as it goes. Good for testing a new driver overnight.
@@ -210,6 +254,11 @@ GPU, driver, settings) varies.
 - Open any run's graph for a time-series frame-time plot and a frame-time-distribution
   (histogram) view — per-run detail toggles, so you can see how janky one run was before
   comparing it to another.
+- **Contaminated-run attribution** — Compare and every shareable report surface when a
+  checked run was contaminated (measured under heavy background load): a Background
+  fairness item and a per-run Contaminated pill, so a skewed comparison is explained
+  rather than silently trusted. The numbers aren't dropped — Compare and exports stay
+  "whatever you checked" — the unreliable data is just made visible.
 - Copy a run's plain-text summary, delete runs you don't want, import a run folder from
   someone else, or bulk import/export the whole history as CSV, for sharing results or
   analyzing them elsewhere. **Export CSV**/**Export JSON** on a single run's detail
@@ -325,16 +374,18 @@ GPU, driver, settings) varies.
 
 ## Companion plugins (optional)
 
-VIceBench works fully without either of these — they only add the automatic
-"capture starting state, reapply it on every later run" feature described above. Both
+VIceBench works fully without either of these — they add the automatic
+"capture starting state, reapply it on every later run" feature, plus (from
+ViceBenchNatives) the in-game menu and the travel features described above. Both
 talk to VIceBench through a small JSON file; neither is part of the main app, and both
 are built completely separately (they run inside the game, VIceBench doesn't).
 
 - **[`vicehook-plugin/`](vicehook-plugin/)** — `ViceBenchNatives`, a standalone
   [ViceHook](https://github.com/ACDevkit/Kerosene) plugin. It calls the game's own
   built-in functions directly (the same mechanism Script Hook V uses for GTA V) — no
-  memory offsets, no dependency on Kerosene. Handles teleport, weather, wanted level,
-  reading/re-equipping the currently-held weapon, and god mode.
+  memory offsets, no dependency on Kerosene. Handles the in-game menu (record,
+  travel, setup), teleport-to-ground at any mapped location, AI-driven travel,
+  weather, wanted level, reading/re-equipping the currently-held weapon, and god mode.
 - **[`kerosene-addon/`](kerosene-addon/)** — `ViceBenchControl`, a small
   [Kerosene](https://github.com/ACDevkit/Kerosene) addon (built against its public,
   documented addon API only). Handles the one thing that genuinely needs Kerosene rather
@@ -391,7 +442,7 @@ Building either companion plugin is a separate, later step — see their own REA
 - [`docs/benchmark.md`](docs/benchmark.md) — the full user-facing walkthrough: recording,
   running, reading a comparison, the live HUD, trimming pauses, bulk import/export,
   verifying a comparison is fair, regression watch, shareable reports, running A/B tests,
-  and the companion plugins' automatic scene setup.
+  the companion plugins' automatic scene setup, and the in-game menu.
 - [`docs/scene-pack.md`](docs/scene-pack.md) — building and sharing a reference scene
   pack.
 - [`docs/kerosene-integration-proposal.md`](docs/kerosene-integration-proposal.md) — the

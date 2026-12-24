@@ -166,6 +166,10 @@ A few things exist specifically to cut down on recording mistakes:
   switching focus back to VIceBench. You never have to alt-tab out of
   a drive, or out of a fight in a Mayhem recording, just to hit Stop.
   The hotkey press itself is swallowed and never ends up in the scene.
+- **The in-game menu** (ViceBenchNatives, `F11` by default) records from
+  inside the game too: its **Record** tab starts a walkthrough, drive,
+  camera route or orbit, previews it, and saves it as a scene — no alt-tab
+  at any point. See "The in-game menu" below.
 - **Leading idle time is trimmed automatically.** Whatever gap there is
   between hitting Start (or the hotkey) and your first actual key/mouse
   input — alt-tabbing back into the game, repositioning the mouse — is
@@ -605,11 +609,14 @@ suite runner doing ten runs back-to-back — has to redo it by hand:
   own — there's no native that turns a vehicle name or an
   already-spawned vehicle into the 64-bit model key spawning needs.
   VIceBench also ships a name→model-key catalog (from Kerosene's own
-  vehicle list), but only the 25 entries with a verified model key resolve
-  automatically — the other 336 rows have to be spawned by hand and
-  captured. Either way the respawn goes through the addon, so a scene with
-  a vehicle needs the Kerosene addon folder configured; if it isn't,
-  VIceBench tells you the vehicle was skipped rather than failing silently.
+  vehicle list): every row's key is computed the way Kerosene verified
+  against the game's whole vehicle table (the low half of MurmurHash3_x64_128
+  of the lower-case name), and the computed keys are checked against every
+  captured variant's own key — so every row resolves and spawns by name, not
+  just the 25 with a captured key. Either way the respawn goes through the
+  addon, so a scene with a vehicle needs the Kerosene addon folder
+  configured; if it isn't, VIceBench tells you the vehicle was skipped
+  rather than failing silently.
 
 Prefer prebuilt files? **App settings → Companion plugins** auto-detects
 the game folder, shows whether each plugin is already in place, and its
@@ -629,9 +636,21 @@ from source instead:
    optional — everything else works without it.
 3. While recording a scene: turn on **Show position overlay in-game**
    (Scenes tab) to see your live coordinates and walk/drive to the
-   spot; if the scene wants a vehicle, spawn it with Kerosene's own
-   Vehicle Spawner first. Then, on the Scenes tab:
-   - **Capture Position** — stand where the scene should start.
+   spot — or, with ViceBenchNatives in place, use the in-game menu's
+   **Travel** tab to teleport to a mapped place or be driven there instead
+   of walking (see "The in-game menu" below); if the scene wants a
+   vehicle, spawn it with Kerosene's own Vehicle Spawner first. Then, on
+   the Scenes tab:
+   - **Capture Position** — stand where the scene should start. Or the
+     **"Browse locations…"** button next to it opens the bundled location
+     catalog picker (1,899 named Leonida places, two-level Region →
+     Category): picking a row teleports you there and makes it the scene's
+     start — the plugin finds the ground and the scene records where you
+     really landed (height and heading included), so the start is a spot
+     somebody actually stood on. Without the plugin folder, or when the
+     teleport fails, the row still stamps the scene's start from the
+     catalog's `(x, y)` and the toast says which happened — "teleported"
+     is never claimed for a form that was only filled in.
    - **Capture Weapon** — equip what the scene should start with
      (captures only the one currently-equipped weapon, not a full
      loadout or ammo count). Alternatively, the **Weapon name** field's
@@ -651,10 +670,10 @@ from source instead:
      with Kerosene's Vehicle Spawner. Alternatively, the **Vehicle name**
      field's **Browse…** button opens the same kind of catalog picker over
      the vehicle list, with **Use for this scene** / **Spawn now** in place
-     of Give — but only the 25 entries with a verified model key are
-     resolvable there (and spawnable with Spawn now); the other 336 rows
-     still need a manual spawn with Kerosene's own menu and a Capture
-     Vehicle afterward. Either way, the respawn still uses the Kerosene
+     of Give — every row resolves there now (each row's model key is
+     computed, and the computed keys are checked against every captured
+     variant's own key), so any vehicle can be spawned by name without a
+     manual capture first. Either way, the respawn still uses the Kerosene
      addon, so Spawn now (and the eventual scene replay) need its folder
      configured too, same as a manual capture would.
    - **Capture Wanted Level** — reads back your current star rating.
@@ -690,6 +709,57 @@ deterministic checkpoints" above) if you'd rather not build either
 plugin. See `vicehook-plugin/README.md` and
 `kerosene-addon/README.md` for what's confirmed
 working in-game versus an educated guess worth testing once yourself.
+
+## The in-game menu (optional): record, travel and set up without leaving the game
+
+With ViceBenchNatives in place, **F11** (changeable in App settings) opens
+VIceBench's own menu over the game, drawn by the plugin itself — so building
+a scene never needs an alt-tab. Three tabs:
+
+- **Record** — walkthroughs, drives, camera routes and orbits, each with
+  preview, save-as-scene and discard. A camera route's timeline stays on
+  screen while you build it.
+- **Travel** — go to any mapped place, be driven there, or save a start
+  point for the next camera route.
+- **Setup** — vehicle, weapon, weather, wanted level and god mode. What you
+  pick changes the game at once and goes onto the scenes you save.
+
+Controls: arrows move, Enter chooses, `Q`/`E` change tab, Space opens a
+searchable list of vehicles or weapons, and Esc goes back. A pad works with
+the d-pad, A, B and the shoulder buttons once the menu is open.
+
+**Travel** searches a bundled catalog of **1,899 named Leonida locations**
+(imported from GTADB / Map GTA via `navanem/gta6-leonida-atlas`, CC BY 4.0 —
+see `THIRD_PARTY_LICENSES.md` and the app's "Third-party data credits" card)
+on a zoomable map, in a two-level Region → Category picker. Every row is
+honestly labeled **Approximate** or **Confirmed**: a place is promoted to
+Confirmed only once a run lands on it and passes the manual "in position?"
+gate, so VIceBench earns its own confidence over time instead of claiming it
+upfront. Unpositioned entries are muted and non-pickable — never an invented
+coordinate.
+
+Two ways to get there:
+
+- **Teleport to a mapped place** — the plugin holds you over the spot until
+  the ground loads, then puts you on top of it. The map data has no heights,
+  so on water you land on the surface, and a place under a bridge or inside a
+  building lands you on the bridge or roof. Your car comes along, and the
+  scene's start becomes where you really landed.
+- **Drive to a coordinate** — the game's own AI driver takes the car you're
+  in, by road, and stops there: the destination is snapped to the nearest
+  road node, the car slows for the last 80 m, and any driving key gives you
+  the wheel back at once. Adapted from Kerosene's Auto Drive under its MIT
+  license.
+
+While a benchmark runs the menu draws nothing and answers to nothing, so it
+can't cost frames or show up in the picture; the menu key's press is
+swallowed, so it never lands in a recording either — and pressing it
+mid-recording stops the recording.
+
+The menu needs a ViceHook with `createFont` and `drawImagePart` for its
+typeface and zoomable map; older builds get Segoe UI and the whole map.
+`tools/hud-assets/preview.py` makes pictures of it without the game. See
+`vicehook-plugin/README.md` for the full picture.
 
 ## Creator settings: run a scene exactly as its creator did
 
@@ -961,8 +1031,8 @@ settle period (3 windows) so the display doesn't flicker tick-to-tick.
   a **Gpu** tile adds live utilization, power, clocks and temperature.
 - **Keyboard shortcuts** — a button at the bottom of the sidebar (or the
   `?` key, skipped while typing in a field) opens a panel listing every
-  global hotkey, grouped by Scene recording, Freecam
-  camera path, and HUD overlay. Bindings are read live from App settings,
+  global hotkey, grouped by Scene recording, Freecam camera path, In the
+  game, and HUD overlay. Bindings are read live from App settings,
   so a remap shows up immediately; an unset hotkey reads "Not set" rather
   than being left off the list.
 - **Graphics pills** on the HUD show the configured graphics the game
