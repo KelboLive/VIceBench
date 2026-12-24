@@ -359,7 +359,7 @@ fn creator_run_carries_the_full_relaunch_lifecycle() {
     // The layer was relaunched with its own launcher (captured, not spawned).
     let spawns = crate::launch::capture_spawns_take();
     assert_eq!(spawns.len(), 1);
-    assert_eq!(spawns[0].program, root.join("larp-launcher.exe"));
+    assert_eq!(spawns[0].program, root.join("vodka-launcher.exe"));
     assert_eq!(spawns[0].args, ["--play"]);
 
     // The relaunched game attaches: the run starts with the creator's picture.
@@ -645,7 +645,7 @@ fn a_scene_dictates_its_layer_and_relaunches_it() {
     assert_eq!(std::fs::read_to_string(&ini).unwrap(), "hdr=on\r\n");
     let spawns = crate::launch::capture_spawns_take();
     assert_eq!(spawns.len(), 1);
-    assert_eq!(spawns[0].program, vodka_root.join("larp-launcher.exe"));
+    assert_eq!(spawns[0].program, vodka_root.join("vodka-launcher.exe"));
     assert_eq!(spawns[0].args, ["--play"]);
     assert_eq!(app.monitor.exe_name(), LayerId::VODKA.default_target_exe());
     assert_eq!(
@@ -963,7 +963,7 @@ fn a_cross_layer_picture_lands_in_the_scene_layers_own_settings() {
     );
     let spawns = crate::launch::capture_spawns_take();
     assert_eq!(spawns.len(), 1);
-    assert_eq!(spawns[0].program, vodka_root.join("larp-launcher.exe"));
+    assert_eq!(spawns[0].program, vodka_root.join("vodka-launcher.exe"));
     assert_eq!(spawns[0].args, ["--play"]);
 
     // The relaunched game attaches: the run starts with the creator's

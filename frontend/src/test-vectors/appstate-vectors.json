@@ -152,7 +152,7 @@
           "auto": null,
           "options": [
             {
-              "blurb": "Runs the title as its own game process; VIceBench watches that process.",
+              "blurb": "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
               "display_name": "VODKA",
               "id": "vodka"
             },
@@ -526,7 +526,7 @@
           "auto": "vodka",
           "options": [
             {
-              "blurb": "Runs the title as its own game process; VIceBench watches that process.",
+              "blurb": "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
               "display_name": "VODKA",
               "id": "vodka"
             },
@@ -989,7 +989,7 @@
           "auto": "larpmorebetter",
           "options": [
             {
-              "blurb": "Runs the title as its own game process; VIceBench watches that process.",
+              "blurb": "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
               "display_name": "VODKA",
               "id": "vodka"
             },
