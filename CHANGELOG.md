@@ -9,6 +9,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
+- **The in-game menu works with the mouse.** Opening it frees the pointer: click tabs, rows and
+  places on the map, scroll the lists and zoom the map. Closing it gives the mouse back.
+- **Drive there** sits next to Teleport on the in-game map, with three driving styles. The car
+  drives a getaway for as long as you're wanted.
 - **Plan a scene on the map.** Click a route in the Scenes tab and the game drives it, walks it
   or flies the camera along it, in a preview and in a benchmark. Nothing to record, and the
   game doesn't have to be open. A flight measures the ground once, the first time, and then

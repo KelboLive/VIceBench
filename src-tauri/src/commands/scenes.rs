@@ -1500,6 +1500,7 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
             .map(|(_, m)| {
                 let options = DriveOptions {
                     on_foot: m.on_foot,
+                    style: m.drive_style,
                     // Planned on the map: nobody was ever there to begin with.
                     start: m.scene_state.clone().filter(|s| s.from_map),
                     ..DriveOptions::default()

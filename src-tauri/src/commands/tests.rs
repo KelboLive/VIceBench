@@ -164,6 +164,7 @@ fn delete_scene_reports_a_failed_file_removal() {
         std::path::PathBuf::from("no/such/scene.vmacro.json"),
         crate::input_macro::Macro {
             on_foot: false,
+            drive_style: Default::default(),
             name: "Ghost".to_string(),
             created_at: String::new(),
             duration_ms: 0,
@@ -948,6 +949,7 @@ fn plan(name: &str, kind: crate::scene_plan::PlanKind) -> crate::scene_plan::Sce
         kind,
         path: vec![PlanPoint { x: 0.0, y: 0.0 }, PlanPoint { x: 0.0, y: 100.0 }],
         speed: 10.0,
+        style: Default::default(),
         vehicle: Some(crate::vehicle_catalog::all()[0].name.clone()),
         height: 20.0,
         tilt: 0.0,

@@ -249,3 +249,126 @@ TEST(it_still_works_under_an_older_vicehook) {
     press('E'), press(kEnter);
     CHECK(shown("3 places") && !shown("Zoom"));
 }
+
+// ---- The mouse --------------------------------------------------------------
+#include "../hud_mouse.h"
+
+static void point(float x, float y) {  // in the HUD's units: 1600 by 900 here
+    mouse::g_next = {};
+    mouse::g_next.on = true;
+    mouse::g_next.x = x / 1600;
+    mouse::g_next.y = y / 900;
+    mouse::g_next.moved = true;
+    run(32);
+}
+static void click(float x, float y) {
+    point(x, y);
+    mouse::g_next.click = true;
+    run(48);
+}
+static void wheel(int notches) {
+    mouse::g_next.wheel = notches;
+    run(32);
+}
+// The middle of some text on screen.
+static bool clickOn(const std::string& text, float dx = 10) {
+    for (const Draw& d : world().lastFrame)
+        if (d.kind == 't' && d.text.find(text) != std::string::npos) {
+            click(d.x * 1600 + dx, d.y * 900 + d.h * 900 * 0.7f);
+            return true;
+        }
+    return false;
+}
+
+TEST(the_mouse_opens_tabs_and_runs_rows) {
+    start();
+    CHECK(!mouse::g_isOpen);
+    press(kMenu);
+    CHECK(mouse::g_isOpen);
+    CHECK(clickOn("Travel"));
+    CHECK(shown("Go to a place"));
+    dump("mouse-travel");
+    CHECK(clickOn("Setup"));
+    CHECK(shown("Invincible"));
+    CHECK(clickOn("Invincible"));
+    CHECK(world().args.count("SET_ENTITY_INVINCIBLE") == 1);
+    mouse::g_next.back = true;
+    run(48);
+    CHECK(!shown("Invincible") && !mouse::g_isOpen);
+}
+
+TEST(hovering_picks_a_row_and_stays_put) {
+    start();
+    press(kMenu);
+    for (const char* row : {"Orbit this spot", "Record a drive", "Build a camera route"}) {
+        for (const Draw& d : std::vector<Draw>(world().lastFrame))
+            if (d.kind == 't' && d.text == row) {
+                point(d.x * 1600 + 10, d.y * 900 + d.h * 630);
+                break;
+            }
+        const std::string about = std::string(row) == "Orbit this spot" ? "Circle the camera" : std::string(row) == "Record a drive" ? "Record your driving" : "Go to each spot";
+        CHECK(shown(about));
+        run(200);
+        CHECK(shown(about));  // the list moves as rows grow: still the same one
+    }
+}
+
+TEST(a_place_is_picked_with_one_click_and_reached_with_two) {
+    start();
+    press(kMenu);
+    clickOn("Travel");
+    clickOn("Go to a place");
+    CHECK(shown("Vice Regal Hotel"));
+    clickOn("Port Gellhorn Pier");
+    dump("mouse-places");
+    CHECK(shown("Port Gellhorn Pier") && std::fabs(world().player.at.x) < 1);
+    clickOn("Port Gellhorn Pier");
+    run(6000);
+    CHECK(std::fabs(world().player.at.x + 3000) < 5);
+}
+
+TEST(the_wheel_scrolls_without_choosing) {
+    start();
+    std::string many;
+    for (int i = 0; i < 40; ++i) many += "p|x" + std::to_string(i) + "|Spot " + std::to_string(100 + i) + "|Vice City|Landmark|" + std::to_string(i * 50) + "|0|0\n";
+    write(kDir + "catalog.txt", many);
+    state("catalog=2\n");
+    app(1500);
+    press(kMenu);
+    clickOn("Travel");
+    clickOn("Go to a place");
+    CHECK(shown("Spot 100") && !shown("Spot 112"));
+    point(200, 400);
+    wheel(-3);
+    CHECK(shown("Spot 112"));
+    press(kDown);
+    CHECK(shown("Spot 101") && !shown("Spot 112"));  // the keys come back to the chosen one
+}
+
+TEST(a_wanted_driver_drives_a_getaway) {
+    start();
+    world().inCar = true;
+    world().car.at = {0, 0, 0.5f, 0};
+    command(R"({"action":"drive_to_coord","x":3000,"y":0,"z":0})");
+    CHECK(world().args["drive"][3] == 786603);
+    world().args["wanted"] = {2};
+    run(1000);
+    CHECK(world().args["drive"][3] == 786603);  // a scene keeps to its own style
+    command(R"({"action":"drive_stop"})");
+    world().args.erase("wanted");
+    press(kMenu);
+    clickOn("Travel");
+    clickOn("Go to a place");
+    clickOn("Port Gellhorn Pier");
+    dump("mouse-drive");
+    CHECK(clickOn("Drive there", 0));
+    CHECK(world().drive.on && world().args["drive"][3] == 786468);
+    CHECK(!mouse::g_isOpen);
+    world().args["wanted"] = {2};
+    run(1000);
+    CHECK(world().args["drive"][3] == (1074528293 | 256 | 512 | 2097152));
+    CHECK(world().args["drive"][0] == 55);
+    world().args.erase("wanted");
+    run(1000);
+    CHECK(world().args["drive"][3] == 786468);
+}

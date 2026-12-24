@@ -336,10 +336,15 @@ fn seat_in_vehicle(plugin_dir: &Path, model: u64, state: &SceneState) -> Result<
 
 /// Sends the car the player is driving to a point, by road, with the game's
 /// own driver at the wheel. Returns once it's on its way.
-pub fn drive_to(plugin_dir: &Path, to: (f32, f32, f32), speed: f32) -> Result<()> {
+pub fn drive_to(
+    plugin_dir: &Path,
+    to: (f32, f32, f32),
+    speed: f32,
+    style: crate::input_macro::DriveStyle,
+) -> Result<()> {
     send_command(
         plugin_dir,
-        &json!({"action": "drive_to_coord", "x": to.0, "y": to.1, "z": to.2, "speed": speed}),
+        &json!({"action": "drive_to_coord", "x": to.0, "y": to.1, "z": to.2, "speed": speed, "driving_style": style.flags()}),
         DEFAULT_TIMEOUT,
     )?;
     Ok(())

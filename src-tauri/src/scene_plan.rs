@@ -10,7 +10,7 @@
 use anyhow::{Result, bail};
 use serde::Deserialize;
 
-use crate::input_macro::{CamWaypoint, Macro, SceneState, Waypoint};
+use crate::input_macro::{CamWaypoint, DriveStyle, Macro, SceneState, Waypoint};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum PlanKind {
@@ -35,6 +35,8 @@ pub struct ScenePlan {
     pub path: Vec<PlanPoint>,
     /// Metres a second.
     pub speed: f32,
+    /// How a drive is driven.
+    pub style: DriveStyle,
     /// A drive's vehicle, by its name in the catalog.
     pub vehicle: Option<String>,
     /// A flight's metres above the ground.
@@ -150,6 +152,7 @@ pub fn build(plan: &ScenePlan) -> Result<Macro> {
             Some(crate::vehicle_catalog::resolve(name).map_err(|e| anyhow::anyhow!(e))?);
         state.vehicle_name = Some(name.to_string());
         state.seated = true;
+        scene.drive_style = plan.style;
     }
     scene.scene_state = Some(state);
     Ok(scene)
@@ -166,6 +169,7 @@ mod tests {
             kind,
             path: path.iter().map(|&(x, y)| PlanPoint { x, y }).collect(),
             speed: 10.0,
+            style: DriveStyle::Fast,
             vehicle: Some(crate::vehicle_catalog::all()[0].name.clone()),
             height: 30.0,
             tilt: -10.0,
@@ -186,6 +190,7 @@ mod tests {
         // East, counting west from north.
         assert!((state.heading + std::f32::consts::FRAC_PI_2).abs() < 1e-4);
         assert_eq!(scene.name, "Beach run");
+        assert_eq!(scene.drive_style, DriveStyle::Fast);
         assert!(!scene.on_foot && scene.cam_waypoints.is_empty());
         let times: Vec<u64> = scene.waypoints.iter().map(|w| w.t_ms).collect();
         assert_eq!(times, [0, 30_000, 60_000]);

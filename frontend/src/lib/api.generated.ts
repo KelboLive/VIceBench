@@ -303,6 +303,8 @@ export interface DriftVerdict {
   summary: string;
 }
 
+export type DriveStyle = 'Calm' | 'Fast' | 'Getaway';
+
 export interface EffectiveSettings {
   values: Record<string, string>;
   settings_ini_path: string | null;
@@ -625,6 +627,7 @@ export interface ScenePlan {
   kind: PlanKind;
   path: PlanPoint[];
   speed: number;
+  style: DriveStyle;
   vehicle: string | null;
   height: number;
   tilt: number;

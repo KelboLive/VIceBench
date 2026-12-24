@@ -47,6 +47,7 @@ interface Draft {
   name: string;
   vehicle: { name: string; label: string };
   driveSpeed: string;
+  style: ScenePlan['style'];
   walkSpeed: string;
   flySpeed: string;
   height: string;
@@ -62,6 +63,7 @@ const EMPTY: Draft = {
   name: '',
   vehicle: { name: 'sultan', label: 'Sultan' },
   driveSpeed: '22.2',
+  style: 'Fast',
   walkSpeed: '1.5',
   flySpeed: '15',
   height: '40',
@@ -85,6 +87,12 @@ const DRIVE_SPEEDS = [
   { value: '13.9', label: 'Relaxed, 50 km/h' },
   { value: '22.2', label: 'Normal, 80 km/h' },
   { value: '33.3', label: 'Fast, 120 km/h' },
+  { value: '50', label: 'Flat out, 180 km/h' },
+];
+const STYLES = [
+  { value: 'Calm', label: 'Calm, obeys the lights' },
+  { value: 'Fast', label: 'Fast, around traffic' },
+  { value: 'Getaway', label: 'Getaway, no rules' },
 ];
 const WALK_SPEEDS = [
   { value: '1.5', label: 'Walk' },
@@ -402,6 +410,7 @@ export function Planner(props: {
       kind,
       path,
       speed,
+      style: draft.style,
       vehicle: kind === 'Drive' ? draft.vehicle.name : null,
       height: Number(draft.height),
       tilt: Number(draft.tilt),
@@ -516,6 +525,8 @@ export function Planner(props: {
             </div>
           )}
           {kind === 'Drive' && choice('Speed', draft.driveSpeed, DRIVE_SPEEDS, v => change({ driveSpeed: v }))}
+          {kind === 'Drive' &&
+            choice('Driving', draft.style, STYLES, v => change({ style: v as Draft['style'] }))}
           {kind === 'Walk' && choice('Pace', draft.walkSpeed, WALK_SPEEDS, v => change({ walkSpeed: v }))}
           {kind === 'Fly' && choice('Height', draft.height, HEIGHTS, v => change({ height: v }))}
           {kind === 'Fly' && choice('Speed', draft.flySpeed, FLY_SPEEDS, v => change({ flySpeed: v }))}

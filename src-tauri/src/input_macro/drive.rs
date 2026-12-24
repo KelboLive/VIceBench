@@ -12,7 +12,7 @@
 use std::time::{Duration, Instant};
 
 use super::control::{Control, End};
-use super::scene::{SceneState, Waypoint};
+use super::scene::{DriveStyle, SceneState, Waypoint};
 use crate::vicehook_plugin::DriveProgress;
 
 /// How finely a route is followed.
@@ -28,7 +28,7 @@ struct Gait {
 const DRIVING: Gait = Gait {
     spacing: 150.0,
     hand_over: 100.0,
-    pace: (8.0, 45.0),
+    pace: (8.0, 60.0),
 };
 const WALKING: Gait = Gait {
     spacing: 20.0,
@@ -46,6 +46,7 @@ pub struct DriveOptions {
     /// drives it once.
     pub loop_for: Option<Duration>,
     pub on_foot: bool,
+    pub style: DriveStyle,
     /// Put the player at the start of the route first. A benchmark has done
     /// that already.
     pub start: Option<SceneState>,

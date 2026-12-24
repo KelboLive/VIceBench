@@ -43,7 +43,8 @@ pub(crate) use sampler::PositionSampler;
 pub use sampler::Standing;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{
-    CamWaypoint, CreatorSettings, Macro, MacroEventKind, SceneState, TimedEvent, Waypoint,
+    CamWaypoint, CreatorSettings, DriveStyle, Macro, MacroEventKind, SceneState, TimedEvent,
+    Waypoint,
 };
 
 use codec::{key_from_name, key_name, to_kind};
@@ -1112,6 +1113,7 @@ impl Engine {
             let options = DriveOptions {
                 loop_for,
                 on_foot: scene.on_foot,
+                style: scene.drive_style,
                 start: None,
             };
             self.drive_after(lead_in, window, scene.waypoints.clone(), options)
@@ -1207,13 +1209,14 @@ impl Engine {
         struct Player {
             dir: PathBuf,
             on_foot: bool,
+            style: DriveStyle,
         }
         impl drive::Wheel for Player {
             fn go(&mut self, to: &Waypoint, speed: f32) -> Result<()> {
                 if self.on_foot {
                     plugin::walk_to(&self.dir, (to.x, to.y), speed)
                 } else {
-                    plugin::drive_to(&self.dir, (to.x, to.y, to.z), speed)
+                    plugin::drive_to(&self.dir, (to.x, to.y, to.z), speed, self.style)
                 }
             }
             fn progress(&mut self) -> Result<plugin::DriveProgress> {
@@ -1239,6 +1242,7 @@ impl Engine {
         let mut player = Player {
             dir: self.plugin_dir_for("Following a route")?,
             on_foot: options.on_foot,
+            style: options.style,
         };
         self.spawn_driver("vicebench-route-driver", lead_in, window, move |control| {
             if let Some(start) = &options.start

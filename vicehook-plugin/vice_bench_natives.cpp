@@ -644,6 +644,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         scriptRegister(module, uiMain);
         scriptRegister(module, commandMain);
     } else if (reason == DLL_PROCESS_DETACH) {
+        if (reserved == nullptr) mouse::detach();
         // `reserved` is non-null when the whole process is terminating: DLL
         // unload order isn't guaranteed at that point, so calling back into
         // the game's natives is unsafe -- and moot anyway, since the process

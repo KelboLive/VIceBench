@@ -338,6 +338,34 @@ pub struct CamWaypoint {
     pub label: Option<String>,
 }
 
+/// How the game's driver takes a route (`kStyles` in
+/// `vicehook-plugin/auto_drive.h`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DriveStyle {
+    /// Keeps to its lane and stops at red lights: the most repeatable.
+    #[default]
+    Calm,
+    /// Goes around traffic and runs red lights.
+    Fast,
+    /// Cuts through anywhere, as fast as it can.
+    Getaway,
+}
+
+impl DriveStyle {
+    fn is_calm(&self) -> bool {
+        *self == Self::Calm
+    }
+
+    /// The game's own flags for it.
+    pub fn flags(self) -> i32 {
+        match self {
+            Self::Calm => 786_603,
+            Self::Fast => 786_468,
+            Self::Getaway => 1_074_528_293 | 256 | 512 | 2_097_152,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Macro {
@@ -432,6 +460,8 @@ pub struct Macro {
     /// The route is walked, not driven.
     #[serde(default, skip_serializing_if = "is_false")]
     pub on_foot: bool,
+    #[serde(default, skip_serializing_if = "DriveStyle::is_calm")]
+    pub drive_style: DriveStyle,
     /// The model being driven when the recording began, for
     /// [`Self::stamp_starting_position`].
     #[serde(skip)]
@@ -682,6 +712,10 @@ impl Macro {
                 }
                 if self.on_foot {
                     hasher.update(b"on foot");
+                }
+                if !self.drive_style.is_calm() {
+                    hasher.update(b"driven");
+                    hasher.update(&self.drive_style.flags().to_le_bytes());
                 }
                 hasher.finalize().to_hex().to_string()
             })

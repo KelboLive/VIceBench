@@ -19,6 +19,7 @@
 #include "auto_drive.h"
 #include "hud_draw.h"
 #include "hud_link.h"
+#include "hud_mouse.h"
 #include "landing.h"
 #include "main.h"
 
@@ -77,9 +78,12 @@ struct Menu {
     bool god = false;
     int pace = 3000;  // an orbit's leg, in milliseconds
     int destination = -1;
+    int driving = 1;  // autodrive::kStyles
     // The list on screen: places, vehicles or weapons.
     std::string query;
     int group = 0, at = 0, zoom = 0;
+    int top = 0;          // the first row on screen
+    bool follow = true;   // keep the chosen row in the middle; the wheel lets go of that
     std::vector<std::string> groups;
     std::vector<int> found;
     bool stale = true;
@@ -158,12 +162,32 @@ inline std::string position() {
     return out;
 }
 
+// ---- The mouse --------------------------------------------------------------
+// What's on screen says where it can be clicked while it's drawn. The last one
+// drawn over a spot is on top.
+struct Area {
+    float x, y, w, h;
+    std::function<void()> click, hover;
+};
+inline std::vector<Area> g_areas;
+inline mouse::Frame g_mouse;
+inline float g_mouseX = 0, g_mouseY = 0;  // in the HUD's units
+
+inline void hot(float x, float y, float w, float h, std::function<void()> click, std::function<void()> hover = {}) {
+    g_areas.push_back({x, y, w, h, std::move(click), std::move(hover)});
+}
+inline bool over(float x, float y, float w, float h) {
+    return g_mouse.on && g_mouseX >= x && g_mouseX < x + w && g_mouseY >= y && g_mouseY < y + h;
+}
+
 inline void close() {
+    mouse::close();
     m.view = View::Closed;
     g_pressed.clear();
     g_held.key = 0;
 }
 inline void open() {
+    mouse::open();
     m.view = View::Menu;
     m.openedAt = GetTickCount64();
     if (g_state.recording || g_state.pending != Pending::None) m.tab = m.row = 0;
@@ -217,8 +241,8 @@ inline void driveThere() {
     if (m.destination < 0) return say("Pick a place first, then get in a car");
     const hudlink::Place& p = hudlink::g_places[static_cast<size_t>(m.destination)];
     std::string why;
-    if (autodrive::start(PLAYER::PLAYER_PED_ID(), Vector3{p.x, p.y, 0.0f}, autodrive::kDefaultSpeed, autodrive::kStyleCalm,
-                         autodrive::kDefaultStopRange, why)) {
+    if (autodrive::start(PLAYER::PLAYER_PED_ID(), Vector3{p.x, p.y, 0.0f}, autodrive::kStyles[m.driving].speed,
+                         autodrive::kStyles[m.driving].flags, autodrive::kDefaultStopRange, why, true)) {
         say("Driving to " + p.name + ". Steer to take over.");
         close();
     } else {
@@ -257,7 +281,7 @@ inline void openList(View view) {
     m.group = m.zoom = 0;
     m.at = view == View::Places ? std::max(0, m.destination) : view == View::Vehicles ? m.vehicle : m.weapon;
     m.groups.clear();
-    m.stale = true;
+    m.stale = m.follow = true;
 }
 
 inline std::vector<Row> rows() {
@@ -314,11 +338,18 @@ inline std::vector<Row> rows() {
                        },
                        {}, {}});
         const bool driving = autodrive::active();
-        out.push_back({"goto", driving ? "Stop driving" : "Drive there", "Your car drives itself to the last place you picked.",
+        out.push_back({"goto", driving ? "Stop driving" : "Drive there",
+                       "Your car drives itself to the last place you picked. It drives a getaway while you're wanted.",
                        driving  ? fmt("%.1f km left", autodrive::remaining() / 1000.0)
                        : picked ? hudlink::g_places[static_cast<size_t>(m.destination)].name
                                 : "",
                        driveThere, {}, {}, driving});
+        out.push_back({"drive", "Driving style",
+                       m.driving == 0   ? "Keeps to its lane and stops at red lights."
+                       : m.driving == 1 ? "Goes around traffic and runs red lights."
+                                        : "Flat out, through anything that isn't a wall.",
+                       autodrive::kStyles[m.driving].name, [] { m.driving = wrap(m.driving + 1, autodrive::kStyleCount); },
+                       [](int d) { m.driving = wrap(m.driving + d, autodrive::kStyleCount); }, {}});
         out.push_back({"start", "Save start point", "The next scene you save starts from exactly where you stand.", "", [] { ask("start_point"); }, {}, {}});
     } else {
         const int vehicles = static_cast<int>(hudlink::g_vehicles.size()), weapons = static_cast<int>(hudlink::g_weapons.size());
@@ -408,6 +439,7 @@ inline void search() {
 
 inline void listKey(int k) {
     search();
+    m.follow = true;
     const int n = static_cast<int>(m.found.size());
     if (up(k)) m.at = wrap(m.at - 1, n);
     else if (down(k)) m.at = wrap(m.at + 1, n);
@@ -509,13 +541,20 @@ inline void drawRows(const std::vector<Row>& all, float x, float y) {
         const bool on = i == m.row;
         const float high = on ? 78.0f : 56.0f, middle = y + high / 2;
         if (on) draw::picture("row", x - 18, y, 518, high);
+        hot(x - 18, y, 518, high, r.run, [i] { m.row = i; });
         draw::picture("icon-" + r.icon + (on ? "-on" : ""), x, middle - 13, 26, 26);
 
         // The value first: the label gets what's left.
         float edge = x + 484;
         const uint32_t color = r.live && !r.value.empty() ? kAmber : on ? kWhite : kSoft;
         if (r.stars >= 0) {
-            for (int s = 0; s < 5; ++s) draw::picture(s < r.stars ? "star-on" : "star-off", edge - 150 + static_cast<float>(s) * 30, middle - 12, 24, 24);
+            for (int s = 0; s < 5; ++s) {
+                const float at = edge - 150 + static_cast<float>(s) * 30;
+                draw::picture(s < r.stars ? "star-on" : "star-off", at, middle - 12, 24, 24);
+                // The last one lit goes out again.
+                const int by = s + 1 == r.stars ? -1 : s + 1 - r.stars;
+                hot(at - 3, middle - 18, 30, 36, [step = r.step, by] { step(by); }, [i] { m.row = i; });
+            }
             edge -= 160;
         } else if (r.toggle >= 0) {
             draw::picture(r.toggle ? "toggle-on" : "toggle-off", edge - 50, middle - 15, 50, 30);
@@ -525,6 +564,10 @@ inline void drawRows(const std::vector<Row>& all, float x, float y) {
             draw::picture(on ? "right" : "right-dim", edge - 16, middle - 8, 16, 16);
             draw::text(value, edge - 92, middle, 17, color, Weight::Medium, draw::kCentre);
             draw::picture(on ? "left" : "left-dim", edge - 184, middle - 8, 16, 16);
+            const auto here = [i] { m.row = i; };
+            hot(edge - 30, middle - 24, 46, 48, [step = r.step] { step(1); }, here);
+            hot(edge - 200, middle - 24, 46, 48, [step = r.step] { step(-1); }, here);
+            if (r.list) hot(edge - 154, middle - 24, 124, 48, r.list, here);
             edge -= 196;
         } else if (!r.value.empty()) {
             const std::string value = draw::fit(r.value, 180, 16);
@@ -540,6 +583,10 @@ inline void drawRows(const std::vector<Row>& all, float x, float y) {
     if (m.row < static_cast<int>(all.size())) draw::text(draw::fit(all[static_cast<size_t>(m.row)].about, 640, 16), x, y + 24, 16, kSoft);
     float at = x;
     y += 66;
+    if (g_mouse.on) {
+        const float end = draw::key(g_state.menuLabel, "Close", at, y);
+        return hot(at, y - 22, end - at, 44, [] { close(); });
+    }
     at = draw::key("Q", "", at, y) - 18;
     at = draw::key("E", "Tabs", at, y);
     at = draw::key("Enter", "Choose", at, y);
@@ -559,7 +606,11 @@ inline void drawMenu() {
     for (int i = 0; i < 3; ++i) {
         const bool on = i == m.tab;
         const float w = draw::width(kTabs[i], 27, on ? Weight::Bold : Weight::Medium);
-        draw::text(kTabs[i], at, 137, 27, on ? kWhite : 0xB9B1C7FFu, on ? Weight::Bold : Weight::Medium);
+        draw::text(kTabs[i], at, 137, 27, on || over(at - 14, 108, w + 28, 60) ? kWhite : 0xB9B1C7FFu, on ? Weight::Bold : Weight::Medium);
+        hot(at - 14, 108, w + 28, 60, [i] {
+            if (m.tab != i) m.row = 0;
+            m.tab = i;
+        });
         if (on) drawRect(draw::X(at), draw::Y(160), draw::X(w), draw::Y(3), draw::faded(kTeal));
         at += w + 30;
     }
@@ -610,15 +661,49 @@ inline void drawMap(float x, float y, float w, float h) {
             if (++shown >= 150) break;  // plenty to see where they are
         }
     }
+    // A click picks the nearest place to it.
+    hot(x, y, w, h, [left, top, zoom, onMap] {
+        float nearest = 40.0f;
+        int picked = -1;
+        for (size_t i = 0; i < m.found.size(); ++i) {
+            float ax = 0, ay = 0;
+            onMap(hudlink::g_places[static_cast<size_t>(m.found[i])], ax, ay);
+            const float d = std::hypot(left + ax * zoom - g_mouseX, top + ay * zoom - g_mouseY);
+            if (d >= nearest) continue;
+            nearest = d;
+            picked = static_cast<int>(i);
+        }
+        if (picked < 0) return;
+        m.at = picked;
+        m.destination = m.found[static_cast<size_t>(picked)];
+        m.follow = true;
+    });
+    if (over(x, y, w, h) && g_mouse.wheel != 0) m.zoom = std::clamp(m.zoom + (g_mouse.wheel > 0 ? 1 : -1), 0, draw::extras().imagePart ? 3 : 0);
     const float px = left + hx * zoom, py = top + hy * zoom;
     if (px > x && px < x + w && py > y && py < y + h) draw::picture("pin", px - 16, py - 16, 32, 32);
 
     const float bar = y + h - 104;
     draw::picture("map-bar", x + 22, bar, w - 44, 82);
-    draw::text(draw::fit(here.name, w - 330, 22, Weight::Bold), x + 50, bar + 31, 22, kWhite, Weight::Bold);
-    draw::text("Map: gtadb.org and contributors, CC BY 4.0, recolored", x + 50, bar + 58, 14, kSoft);
+    draw::text(draw::fit(here.name, w - (g_mouse.on ? 540 : 330), 22, Weight::Bold), x + 50, bar + 31, 22, kWhite, Weight::Bold);
+    draw::text("Map: gtadb.org, CC BY 4.0, recolored", x + 50, bar + 58, 14, kSoft);
     draw::picture("button", x + w - 232, bar + 14, 196, 54);
-    draw::text("Enter  Teleport", x + w - 134, bar + 41, 18, kInk, Weight::Bold, draw::kCentre);
+    // From the driver's seat, driving there is as good a way.
+    const Entity player = PLAYER::PLAYER_PED_ID();
+    const bool seated = player.valid() && actions::driving(player).valid();
+    if (seated && g_mouse.on) {
+        draw::picture("button", x + w - 440, bar + 14, 196, 54, over(x + w - 440, bar + 14, 196, 54) ? 0.4f : 0.24f);
+        hot(x + w - 440, bar + 14, 196, 54, [] {
+            if (m.at >= static_cast<int>(m.found.size())) return;
+            m.destination = m.found[static_cast<size_t>(m.at)];
+            if (autodrive::active()) autodrive::end("somewhere else instead");
+            driveThere();
+        });
+        draw::text("Drive there", x + w - 342, bar + 41, 18, kWhite, Weight::Bold, draw::kCentre);
+    }
+    hot(x + w - 232, bar + 14, 196, 54, [] {
+        if (m.at < static_cast<int>(m.found.size())) goTo(m.found[static_cast<size_t>(m.at)]);
+    });
+    draw::text(g_mouse.on ? "Teleport" : "Enter  Teleport", x + w - 134, bar + 41, 18, kInk, Weight::Bold, draw::kCentre);
 }
 
 inline void drawList() {
@@ -627,6 +712,7 @@ inline void drawList() {
     draw::picture("shade-left", 0, 0, places ? draw::g_wide * 1.4f : 860, draw::kHigh);
     const float x = 64;
     draw::picture("left", x, 67, 22, 22);
+    hot(x - 14, 48, 300, 60, [] { m.view = View::Menu; });
     draw::text(places ? "Go to a place" : m.view == View::Vehicles ? "Spawn vehicle" : "Give weapon", x + 34, 78, 27, kWhite, Weight::Bold);
     draw::picture("field", x, 122, 500, 54);
     draw::picture("icon-search", x + 18, 138, 22, 22);
@@ -641,14 +727,30 @@ inline void drawList() {
     draw::picture("right", x + 480, 204, 16, 16);
     draw::text(group, x + 364, 212, 17, kWhite, Weight::Medium, draw::kCentre);
     draw::picture("left", x + 232, 204, 16, 16);
+    hot(x + 466, 190, 46, 44, [] { listKey(VK_RIGHT); });
+    hot(x + 218, 190, 46, 44, [] { listKey(VK_LEFT); });
 
     constexpr int kShown = 7;
-    const int from = std::clamp(m.at - 3, 0, std::max(0, n - kShown));
+    if (over(0, 184, x + 540, 540) && g_mouse.wheel != 0) {
+        m.top -= g_mouse.wheel * 3;
+        m.follow = false;
+    }
+    if (m.follow) m.top = m.at - 3;
+    const int from = m.top = std::clamp(m.top, 0, std::max(0, n - kShown));
     float y = 240;
     for (int i = from; i < std::min(n, from + kShown); ++i, y += 68) {
         const Entry e = entry(m.found[static_cast<size_t>(i)]);
         const bool on = i == m.at;
+        const bool under = over(x - 18, y, 518, 66);
         if (on) draw::picture("row-place", x - 18, y, 518, 64);
+        else if (under) draw::picture("row-place", x - 18, y, 518, 64, 0.45f);
+        hot(x - 18, y, 518, 68, [i, places, chosen = on] {
+            // The map shows a place first; a second click goes there.
+            m.at = i;
+            m.follow = false;
+            if (places) m.destination = m.found[static_cast<size_t>(i)];
+            if (!places || chosen) listKey(VK_RETURN);
+        });
         const float room = e.good ? 340.0f : 460.0f;
         draw::text(draw::fit(e.name, room, 19, on ? Weight::Bold : Weight::Medium), x, y + 22, 19, on ? kWhite : kText, on ? Weight::Bold : Weight::Medium);
         draw::text(draw::fit(e.where, room, 15), x, y + 45, 15, kSoft);
@@ -659,8 +761,8 @@ inline void drawList() {
     }
     if (n == 0) draw::text("Try a shorter name, or another " + std::string(places ? "region." : "type."), x, 268, 18, 0xE2DBEEFFu);
     float at = x;
-    at = draw::key("Enter", places ? "Go" : "Get it", at, 750);
-    if (places && draw::extras().imagePart) at = draw::key("Tab", "Zoom", at, 750);
+    if (!g_mouse.on) at = draw::key("Enter", places ? "Go" : "Get it", at, 750);
+    if (places && draw::extras().imagePart) at = draw::key(g_mouse.on ? "Scroll" : "Tab", "Zoom", at, 750);
     draw::key("Esc", "Back", at, 750);
     if (places) {
         const float w = std::min(850.0f, draw::g_wide - 64 - 640);
@@ -726,6 +828,24 @@ inline void drawRecording() {
     draw::key(g_state.menuLabel, "Stop, then save or discard", x + 276, middle);
 }
 
+// Carries out this frame's mouse, on what was just drawn.
+inline void useMouse() {
+    if (!g_mouse.on || m.view == View::Closed) return;
+    if (g_mouse.back) return m.view == View::Menu ? close() : void(m.view = View::Menu);
+    const Area* clicked = nullptr;
+    const Area* hovered = nullptr;
+    for (const Area& a : g_areas) {
+        if (!over(a.x, a.y, a.w, a.h)) continue;
+        if (a.click) clicked = &a;
+        if (a.hover) hovered = &a;
+    }
+    // Only when it moves, so it doesn't fight the arrow keys.
+    if ((g_mouse.moved || g_mouse.click) && hovered) hovered->hover();
+    if (!g_mouse.click || !clicked) return;
+    const std::function<void()> act = clicked->click;  // it may well change what's on screen
+    act();
+}
+
 // Once a frame, on the drawing fiber. `cameraFlying`: the plugin's own camera
 // is on, for a preview or a run.
 inline void tick() {
@@ -734,6 +854,7 @@ inline void tick() {
         hudlink::g_unanswered = false;
         say("VIceBench didn't answer. Is it still open?");
     }
+    g_mouse = mouse::read();
     if (g_state.hidden) {
         if (m.view != View::Closed) close();
         g_pressed.clear();
@@ -757,12 +878,16 @@ inline void tick() {
     draw::loadFonts();
     draw::measureScreen();
     const ULONGLONG since = GetTickCount64() - m.openedAt;
+    g_mouseX = g_mouse.x * draw::g_wide;
+    g_mouseY = g_mouse.y * draw::kHigh;
+    g_areas.clear();
     draw::g_alpha = m.view == View::Menu && since < 180 ? static_cast<float>(since) / 180.0f : 1.0f;
     if (m.view == View::Menu) drawMenu();
     else if (m.view != View::Closed) drawList();
     draw::g_alpha = 1.0f;
     if (route && (m.view == View::Closed || m.view == View::Menu)) drawTimeline();
     if (g_state.recording) drawRecording();
+    useMouse();
 }
 
 }  // namespace hud
