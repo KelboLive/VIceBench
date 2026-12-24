@@ -5,7 +5,18 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
-## [Unreleased]
+## [0.17.0] - 2026-12-24
+
+The easier-to-use, self-updating release. VIceBench updates itself: the sidebar says when a new
+version is out, one click shows what's new and one more installs it and starts it again — checked
+against VIceBench's own signing key, and never during a running benchmark. The in-game menu works
+with the mouse (click tabs and rows, scroll, and zoom, drag and click the map to go anywhere),
+gains **Drive there** beside Teleport in three driving styles — Calm, Fast and Getaway — and the
+Scenes tab grows a map **planner**: click a route and the game drives it, walks it or flies the
+camera along it, with nothing to record and no open game. VIctory, foxhound, Ocean Drive and
+darner can be picked as layers and measured, VIceBench finds the game by itself, **Install
+everything** puts Kerosene and both plugins in place in one click, and the Dashboard settles into
+a single calm status strip.
 
 ### Added
 

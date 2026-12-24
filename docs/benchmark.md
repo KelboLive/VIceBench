@@ -745,7 +745,11 @@ a scene never needs an alt-tab. Three tabs:
 
 Controls: arrows move, Enter chooses, `Q`/`E` change tab, Space opens a
 searchable list of vehicles or weapons, and Esc goes back. A pad works with
-the d-pad, A, B and the shoulder buttons once the menu is open.
+the d-pad, A, B and the shoulder buttons once the menu is open. The mouse
+works too: opening the menu frees the pointer, so click tabs and rows, scroll
+the lists, and hold an arrow to run through values; on the map, scroll to zoom
+at the pointer, drag to pan, and click a place - or any spot at all - to go
+there. Closing the menu gives the mouse back.
 
 **Travel** searches a bundled catalog of **1,899 named Leonida locations**
 (imported from GTADB / Map GTA via `navanem/gta6-leonida-atlas`, CC BY 4.0 —
@@ -764,11 +768,13 @@ Two ways to get there:
   so on water you land on the surface, and a place under a bridge or inside a
   building lands you on the bridge or roof. Your car comes along, and the
   scene's start becomes where you really landed.
-- **Drive to a coordinate** — the game's own AI driver takes the car you're
-  in, by road, and stops there: the destination is snapped to the nearest
-  road node, the car slows for the last 80 m, and any driving key gives you
-  the wheel back at once. Adapted from Kerosene's Auto Drive under its MIT
-  license.
+- **Drive there** — next to Teleport on the map, the game's own AI driver takes
+  the car you're in by road to the spot, in one of three styles: **Calm** (obeys
+  the lights), **Fast** (weaves around traffic) or **Getaway** (no rules - it
+  keeps going as long as the police are after you). The destination is snapped to
+  the nearest road node, the car slows for the last 80 m, and any driving key
+  gives you the wheel back at once. Adapted from Kerosene's Auto Drive under its
+  MIT license.
 
 While a benchmark runs the menu draws nothing and answers to nothing, so it
 can't cost frames or show up in the picture; the menu key's press is

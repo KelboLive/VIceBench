@@ -36,7 +36,7 @@ Scenes, History, A/B testing, Game settings, App settings.
 *Dashboard — tiered by what a glance should land on: the hero band leads with the scene, duration, live avg FPS, 1%/0.1% low and the one Start button; below it a status strip and live stat tiles (CPU, VRAM, RAM, GPU), then the frame-time graph and hitch timeline, and finally a collapsed "Automation" panel with everything that runs unattended: Repeat, Weather, Setting sweep, Weather × setting and the reference scenes. A left icon sidebar switches views.*
 
 ![Scenes](assets/screenshots/scenes.png)
-*Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive route button that drives it by itself with no trainer.*
+*Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive route button that drives it by itself with no trainer. You can also plan a route on the map and have the game drive, walk or fly the camera along it - nothing to record, and the game doesn't have to be open.*
 
 ![History](assets/screenshots/history.png)
 *History — every run newest-first in a table with search and scene/date filters; below it one analysis panel switches between Repeated runs, per-scene Repeatability, a Regression watch against pinned baselines, and side-by-side Compare.*
@@ -121,6 +121,10 @@ GPU, driver, settings) varies.
 - Arrows move, Enter chooses, `Q`/`E` change tab, Space opens a searchable
   vehicle/weapon list, and Esc goes back; a pad works too (d-pad, A, B and the
   shoulder buttons once the menu is open).
+- The mouse works too: opening the menu frees the pointer, so click tabs and
+  rows, scroll the lists, and hold an arrow to run through values. On the map,
+  scroll to zoom at the pointer, drag to pan, and click a place - or any spot at
+  all - to go there. Closing the menu gives the mouse back.
 - While a benchmark runs the menu draws nothing and answers to nothing, so it
   can't cost frames or show up in the picture; the menu key's press is
   swallowed, so it never lands in a recording either.
@@ -142,10 +146,13 @@ GPU, driver, settings) varies.
   then puts you on top of it — on water you land on the surface, and a place
   under a bridge or inside a building lands you on the bridge or roof. Your
   car comes along, and the scene's start becomes where you really landed.
-- **Drive to a coordinate** — the game's own AI driver takes the car you're
-  in, by road, and stops there: the destination is snapped to the nearest road
-  node, the car slows for the last 80 m, and any driving key gives you the
-  wheel back at once. Adapted from Kerosene's Auto Drive under its MIT license.
+- **Drive there** — next to Teleport on the map, the game's own AI driver takes
+  the car you're in by road to the spot, in one of three styles: **Calm** (obeys
+  the lights), **Fast** (weaves around traffic) or **Getaway** (no rules - it
+  keeps going as long as the police are after you). The destination is snapped to
+  the nearest road node, the car slows for the last 80 m, and any driving key
+  gives you the wheel back at once. Adapted from Kerosene's Auto Drive under its
+  MIT license.
 
 **Free camera (flythroughs)**
 - **Start Freecam Scene** takes over the camera: fly or walk to a spot, then mark it as
