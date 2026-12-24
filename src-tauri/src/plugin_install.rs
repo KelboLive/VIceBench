@@ -275,14 +275,47 @@ fn launcher_config_layers() -> impl Iterator<Item = LayerId> {
         .filter(|layer| layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson)
 }
 
+/// The folder of the layer's own `larp.exe`, for a layer that keeps it in
+/// `bin\` of its install folder. Known without the game having to run.
+fn larp_bin(app: &App, layer: LayerId) -> Option<PathBuf> {
+    if layer.descriptor().settings_layout == SettingsLayout::LauncherConfigJson {
+        return None;
+    }
+    let bin = app.config.root_for(layer)?.join(contracts::BIN_DIR);
+    bin.join(contracts::LARP_EXE).is_file().then_some(bin)
+}
+
+/// Whether larp-more-better's own mod runtime, VISE, is installed in `bin`. It
+/// brings ViceHook itself, in the same `xinput1_4.dll` Kerosene's loader uses.
+pub(crate) fn has_vise(bin: &Path) -> bool {
+    ["xinput1_4.dll", "vise_core.dll", "vise-bundle.json"]
+        .iter()
+        .all(|file| bin.join(file).is_file())
+}
+
+/// Where plugins load from under a layer with a `bin\larp.exe`. VISE has a
+/// folder of its own. Without it Kerosene's loader does it, which looks for
+/// ViceHook in the install folder's `mods` first and in `bin\mods` after that,
+/// and loads the plugins beside the one it finds.
+fn larp_mods_dir(bin: &Path) -> PathBuf {
+    if has_vise(bin) {
+        return bin.join("plugins");
+    }
+    match bin.parent().map(|root| root.join("mods")) {
+        Some(mods) if mods.join("ViceHook.dll").is_file() => mods,
+        _ => bin.join("mods"),
+    }
+}
+
 /// Finds the game folder, in order of confidence:
 ///
 /// 1. the running game process's own folder (the monitor's exe path) - the
 ///    title runs from its game folder, whichever layer is driving it;
 /// 2. a launcher-config layer's `launcher-config.json` `paths.gameDir` - the
-///    launcher's own record of where the title lives.
+///    launcher's own record of where the title lives;
+/// 3. the folder of the `larp.exe` in the install folder of the layer in effect.
 ///
-/// `None` when neither resolves (game never launched, no launcher config yet)
+/// `None` when none of them resolves (game never launched, no launcher config yet)
 /// - the person can still set the plugin dirs by hand in Paths.
 fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
     if let Some(exe) = app.monitor.exe_path()
@@ -297,7 +330,8 @@ fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
             return Some((dir, "launcher config"));
         }
     }
-    None
+    let bin = larp_bin(app, app.config.active_runner()?)?;
+    Some((bin, "install folder"))
 }
 
 /// Where the native mods folder actually is for the layer in effect - the
@@ -312,12 +346,22 @@ fn detect_game_dir(app: &App) -> Option<(PathBuf, &'static str)> {
 ///   `apps/larp/src/mods.rs` `mod_dirs()` only ever looks at `LARP_MODS_DIR`
 ///   and the exe-adjacent `mods`, never the game folder) - so this resolves
 ///   to `larp_exe.parent()/mods`.
-/// - Every other layer loads from the game folder's `mods`, which
+/// - A layer with its own `bin\larp.exe` (larp-more-better, LARPCity): see
+///   [`larp_mods_dir`]. When that's the layer in effect it comes first, so
+///   having VODKA installed as well doesn't send its plugins there.
+/// - Anything else loads from the game folder's `mods`, which
 ///   [`detect_game_dir`] resolves from the running process or a
 ///   launcher-config root.
 ///
 /// Returns `(folder, source)`; `None` when no game folder can be located.
 pub fn native_mods_dir(app: &App) -> Option<(PathBuf, &'static str)> {
+    if let Some(bin) = app
+        .config
+        .active_runner()
+        .and_then(|layer| larp_bin(app, layer))
+    {
+        return Some((larp_mods_dir(&bin), "install folder"));
+    }
     for layer in launcher_config_layers() {
         if let Some(config) = launcher_config_for(app, layer)
             && let Some(exe) = config.larp_exe
@@ -563,10 +607,20 @@ fn installed(plugin: CompanionPlugin, mods_dir: &Path, tag: Option<&str>) -> Ins
     };
     match plugin {
         CompanionPlugin::Natives => InstallOutcome {
-            message: format!(
-                "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
-                mods_dir.display()
-            ),
+            message: {
+                let mut message = format!(
+                    "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
+                    mods_dir.display()
+                );
+                // Only certain for a larp layer: under VISE, or with ViceHook
+                // somewhere else, it may be fine.
+                if mods_dir.ends_with("bin/mods") && !mods_dir.join("ViceHook.dll").is_file() {
+                    message.push_str(
+                        " It needs ViceHook to load, and there's none beside it: install Kerosene below, which brings it.",
+                    );
+                }
+                message
+            },
             vicehook_plugin_dir: Some(mods_dir.to_path_buf()),
             kerosene_addon_dir: None,
         },
@@ -1074,6 +1128,35 @@ mod tests {
 
         assert_eq!(detect_game_dir(&app), None);
         assert_eq!(native_mods_dir(&app), None);
+    }
+
+    /// larp-more-better's folder is known without the game running, and the
+    /// plugins go wherever its loader will find them.
+    #[test]
+    fn larp_more_better_is_found_while_the_game_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join(contracts::LARP_EXE), b"").unwrap();
+        let mut app = crate::app::epoch_app();
+        app.config.runner = Some(LayerId::LARP_MORE_BETTER);
+        app.config
+            .set_root(LayerId::LARP_MORE_BETTER, dir.path().to_path_buf());
+
+        assert_eq!(detect_game_dir(&app), Some((bin.clone(), "install folder")));
+        let mods = |app: &App| native_mods_dir(app).unwrap().0;
+        assert_eq!(mods(&app), bin.join("mods"));
+
+        // Kerosene installed by hand, the way its own guide says.
+        let root_mods = dir.path().join("mods");
+        std::fs::create_dir_all(&root_mods).unwrap();
+        std::fs::write(root_mods.join("ViceHook.dll"), b"").unwrap();
+        assert_eq!(mods(&app), root_mods);
+
+        for file in ["xinput1_4.dll", "vise_core.dll", "vise-bundle.json"] {
+            std::fs::write(bin.join(file), b"").unwrap();
+        }
+        assert_eq!(mods(&app), bin.join("plugins"));
     }
 
     /// A runtime layer from `layers.json` is part of [`LayerId::all`], so the
