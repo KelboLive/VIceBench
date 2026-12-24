@@ -120,7 +120,12 @@ pub(crate) fn rename_scene_inner(
         .config
         .scenes_dir_abs()
         .join(format!("{new_stem}.vmacro.json"));
-    if new_path.exists() {
+    // Only the spelling changed: that's its own file, not another scene's.
+    let same_file = old_path
+        .file_name()
+        .zip(new_path.file_name())
+        .is_some_and(|(old, new)| old.eq_ignore_ascii_case(new));
+    if !same_file && new_path.exists() {
         return Err(format!("A scene named {new_name} already exists."));
     }
     // The display name is the JSON's `name` field, not the file name, so update

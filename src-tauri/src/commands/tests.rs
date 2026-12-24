@@ -63,6 +63,32 @@ fn select_template_moves_the_selection() {
 
 // ── Scene rename ─────────────────────────────────────────────────────────
 
+/// Capitals and spaces can change without the file being another one.
+#[test]
+fn rename_scene_allows_a_different_spelling_of_the_same_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = hermetic_app();
+    let scene = crate::input_macro::Macro {
+        name: "beach patrol".to_string(),
+        ..Default::default()
+    };
+    scene.save(dir.path()).unwrap();
+    {
+        let mut guard = app.lock().unwrap();
+        guard.config.scenes_dir = dir.path().to_path_buf();
+        guard.refresh_scenes();
+    }
+    for (old, new) in [
+        ("beach patrol", "Beach Patrol"),
+        ("Beach Patrol", "Beach_Patrol"),
+    ] {
+        rename_scene_inner(&app, old.to_string(), new.to_string()).unwrap();
+        let guard = app.lock().unwrap();
+        assert_eq!(guard.scenes.len(), 1);
+        assert_eq!(guard.scenes[0].1.name, new);
+    }
+}
+
 /// Renaming rewrites the scene JSON at its old path before moving the file
 /// to the new name. That rewrite must go through temp+rename: a blocked temp
 /// write fails without corrupting the original scene (old path still holds the
