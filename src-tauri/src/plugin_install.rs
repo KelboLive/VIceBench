@@ -47,9 +47,8 @@ const CONTROL_ASSET: &str = "ViceBenchControl.asi";
 ///
 /// Reproducibility: both plugins build with `/Brepro` (see each build.bat)
 /// against a pinned ViceHook SDK commit, so rebuilding the same sources yields
-/// identical bytes. build-plugins.yml checks the built hashes against these
-/// pins on every run and fails when they differ, printing the right ones, so a
-/// change to a plugin can't be merged without its pin.
+/// identical bytes. build-plugins.yml rewrites these pins on main when a
+/// plugin's bytes change, and a release fails when they don't match.
 const PINNED_SHA256: &[(&str, &str)] = &[
     (
         NATIVES_ASSET,

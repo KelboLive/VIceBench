@@ -13,9 +13,24 @@ name: Build companion plugins
 # the built hashes against PINNED_SHA256 in src-tauri/src/plugin_install.rs —
 # the same pins plugin_install verifies downloads against.
 #
-# When they differ the run fails and prints the hashes it built: put those in
-# PINNED_SHA256 in the same pull request. (Syncing them by itself on main can't
-# work here: main only takes changes through a pull request.)
+# Pin sync is automated on main: the "Auto-sync pins on main" step rewrites
+# PINNED_SHA256 to the bytes this reproducible build produced and commits the
+# change back, so the next release's app build carries matching pins and the
+# release-time hard-fail below stays a backstop rather than the normal path.
+# The commit-back push authenticates with the PLUGIN_PIN_PAT secret — a
+# fine-grained PAT for an account that bypasses the require-build-check
+# ruleset on main (github-actions[bot] cannot be a bypass actor; GitHub does
+# not allow it, the Actions identity is not branch-specific). Without the
+# secret the push is rejected (GH013) and the step warns; the release-time
+# backstop still catches the drift.
+# It runs on push-to-main and on a build-only dispatch from main (empty
+# release_tag — a manual "sync now" lever for drift a source change didn't
+# cause); release-attach dispatch and release runs never sync, so they verify
+# the committed pins as-is. PR/fork builds never push. The verify step still
+# hard-fails a release run on a mismatch (nothing is attached) — that stays the
+# backstop — and warns on push/PR runs. If a release ever does mismatch: update
+# PINNED_SHA256 to the hashes the failed run prints, then dispatch this workflow
+# with `release_tag` set to re-attach.
 #
 # Signing: on release runs (and release-attach dispatch), each .asi is signed
 # with an ed25519 key (the PLUGIN_SIGNING_KEY secret, via tools/plugin-sign) and
@@ -117,9 +132,99 @@ jobs:
             kerosene-addon/ViceBenchControl.asi
           if-no-files-found: error
 
-      # After the upload, so a mismatch still leaves the files to look at.
-      # plugin_install.rs checks every download against PINNED_SHA256, so a
-      # release with bytes the pins don't match would fail every install.
+      - name: Auto-sync pins on main
+        # Keeps PINNED_SHA256 equal to the bytes this reproducible build
+        # produced, so the next release's app build carries matching pins and
+        # the release-time hard-fail below stays a backstop, not the normal
+        # path. Runs on push-to-main and on a build-only workflow_dispatch from
+        # main (empty release_tag) — the dispatch is a manual "sync now" lever
+        # for drift a source change didn't cause, e.g. a runner-toolchain bump.
+        # It stays out of release-attach dispatch runs (release_tag set) and
+        # release runs, so those verify the committed pins as-is and the
+        # backstop below is untouched. PR/fork builds never push. The patch
+        # replaces each unique 64-char hash string (each appears exactly once
+        # in the file), so it can only touch the two pin literals; a sanity
+        # check re-reads both pins before committing. The commit touches only
+        # src-tauri/src/plugin_install.rs, which this workflow does not watch,
+        # so it cannot re-trigger itself. success() is required here, not implied:
+        # supplying any `if:` of our own replaces GitHub Actions' default "skip
+        # after a prior failure" behavior rather than ANDing with it, so without
+        # it a failed build would still run this step (and then fail loudly on the
+        # missing .asi rather than skipping cleanly).
+        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag == ''))
+        env:
+          PLUGIN_PIN_PAT: ${{ secrets.PLUGIN_PIN_PAT }}
+        shell: pwsh
+        run: |
+          $path = 'src-tauri/src/plugin_install.rs'
+          $src = [System.IO.File]::ReadAllText($path)
+          function Get-Pin([string]$content, [string]$marker) {
+            $pattern = $marker + '\s*,\s*"([0-9a-f]{64})"'
+            $m = [regex]::Match($content, $pattern)
+            if (-not $m.Success) { throw "no pin-table entry for '$marker'" }
+            return $m.Groups[1].Value
+          }
+          $pairs = @(
+            @{ Marker = 'NATIVES_ASSET'; Path = 'vicehook-plugin/ViceBenchNatives.asi' },
+            @{ Marker = 'CONTROL_ASSET'; Path = 'kerosene-addon/ViceBenchControl.asi' }
+          )
+          $changed = $false
+          $expected = @{}
+          foreach ($p in $pairs) {
+            $old = Get-Pin $src $p.Marker
+            $new = (Get-FileHash $p.Path -Algorithm SHA256).Hash.ToLower()
+            $expected[$p.Marker] = $new
+            if ($new -ne $old) {
+              $src = $src.Replace($old, $new)
+              $changed = $true
+              Write-Host "$($p.Path): pin $old -> $new"
+            }
+          }
+          if (-not $changed) {
+            Write-Host 'Pins already match the build - nothing to sync.'
+            exit 0
+          }
+          foreach ($p in $pairs) {
+            $now = Get-Pin $src $p.Marker
+            if ($now -ne $expected[$p.Marker]) { throw "pin-sync sanity check failed for $($p.Marker)" }
+          }
+          [System.IO.File]::WriteAllText($path, $src, [System.Text.UTF8Encoding]::new($false))
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add $path
+          git commit -m 'plugin: re-pin SHA-256 to the latest reproducible build'
+          # Push HEAD to main explicitly (works whether checkout left a
+          # detached HEAD or a branch). No --force: a concurrent push to main
+          # fails this step loudly instead of silently overwriting it.
+          #
+          # Auth: the require-build-check ruleset gates pushes to main, and
+          # github-actions[bot] cannot be a bypass actor (GitHub does not
+          # allow it — the Actions identity is not branch-specific). So when
+          # the PLUGIN_PIN_PAT secret is set — a fine-grained PAT for an
+          # account that IS a bypass actor (e.g. the repo owner), Contents:
+          # read/write on this repo only — the push authenticates with it.
+          # The token is read from the step env (masked in logs) and passed
+          # as an http.extraheader, so it never appears in a URL or the
+          # echoed command. Without the secret, fall back to GITHUB_TOKEN,
+          # which the ruleset rejects (GH013): the failure stays loud and the
+          # release-time checksum backstop still catches the drift.
+          $pat = $env:PLUGIN_PIN_PAT
+          if ($pat) {
+            $pair = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$pat"))
+            git -c "http.extraheader=AUTHORIZATION: basic $pair" push origin HEAD:refs/heads/main
+          } else {
+            Write-Host '::warning::PLUGIN_PIN_PAT is not set — pushing with GITHUB_TOKEN, which the require-build-check ruleset rejects (GH013). Add a fine-grained PAT secret (Contents: read/write, this repo only) for a bypass actor to restore auto-sync.'
+            git push origin HEAD:refs/heads/main
+          }
+
+      # Runs after the upload (and after the auto-sync on main, so main's pins
+      # already match the build) so a mismatch still leaves the artifacts for
+      # inspection. plugin_install.rs verifies every download against
+      # PINNED_SHA256, so a release shipping bytes the pins don't match would
+      # fail every in-app install — caught here, at build time. Release and
+      # dispatch runs gate on a mismatch (exit 1, nothing is attached);
+      # push/PR runs warn only (a PR build can lag the pins, since the
+      # auto-sync only commits on main — see the header note).
       - name: Verify builds match the pinned checksums
         shell: pwsh
         run: |
@@ -145,8 +250,14 @@ jobs:
             if ($actual -ne $c.Pin) { $mismatch = $true }
           }
           if (-not $mismatch) { exit 0 }
-          Write-Host "::error::The built plugins don't match PINNED_SHA256 in src-tauri/src/plugin_install.rs. Put the 'built=' hashes above in it."
-          exit 1
+          $msg = "Built plugin hashes do not match PINNED_SHA256 in src-tauri/src/plugin_install.rs. " +
+                 "Update the pins to the 'built=' hashes above, then re-run this workflow " +
+                 "(workflow_dispatch, with release_tag set for a release) to re-attach the assets."
+          if ('${{ github.event_name }}' -in @('release', 'workflow_dispatch')) {
+            Write-Host "::error::$msg"
+            exit 1
+          }
+          Write-Host "::warning::$msg"
 
       - name: Test the plugin signer
         # The signer holds the release-signing key, so it is security-critical:
