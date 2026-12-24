@@ -880,7 +880,7 @@ fn install_route_pack_installs_bundled_routes() {
     let pack_dir = tempfile::tempdir().unwrap();
 
     // A bundled route: waypoints filled, events empty.
-    let waypoints = vec![
+    let waypoints = [
         crate::input_macro::Waypoint {
             t_ms: 0,
             x: 0.0,
@@ -896,9 +896,21 @@ fn install_route_pack_installs_bundled_routes() {
             heading: 90.0,
         },
     ];
-    crate::route_pack::generate_route("Downtown Loop", "Driving (route)", &waypoints)
-        .save(pack_dir.path())
-        .unwrap();
+    crate::input_macro::Macro {
+        name: "Downtown Loop".to_string(),
+        category: "Driving (route)".to_string(),
+        scene_state: waypoints.first().map(|at| SceneState {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            heading: at.heading,
+            ..Default::default()
+        }),
+        waypoints: waypoints.to_vec(),
+        ..Default::default()
+    }
+    .save(pack_dir.path())
+    .unwrap();
 
     let app = hermetic_app();
     {
@@ -930,16 +942,6 @@ fn install_route_pack_installs_bundled_routes() {
         "a route has no recorded input to replay"
     );
     assert!(!route.reference, "a bundled route is not a reference scene");
-}
-
-fn wp(x: f32, y: f32, z: f32, heading: f32) -> crate::input_macro::Waypoint {
-    crate::input_macro::Waypoint {
-        t_ms: 0,
-        x,
-        y,
-        z,
-        heading,
-    }
 }
 
 fn plan(name: &str, kind: crate::scene_plan::PlanKind) -> crate::scene_plan::ScenePlan {
@@ -1025,92 +1027,6 @@ fn a_planned_flight_is_measured_once() {
             .survey
             .is_none()
     );
-}
-
-/// `generate_route_scene` is the "generate, don't drive" entry point: a
-/// caller-supplied waypoint list lands straight in `pending_macro`, same as
-/// a stopped recording or a freecam flythrough, so naming/review/Save go
-/// through the one shared UI.
-#[test]
-fn generate_route_scene_lands_the_waypoints_in_pending() {
-    let app = hermetic_app();
-    let waypoints = vec![
-        wp(0.0, 0.0, 0.0, 0.0),
-        wp(10.0, 0.0, 10.0, std::f32::consts::FRAC_PI_2),
-    ];
-    let state = generate_route_scene_inner(
-        &app,
-        "Downtown Loop".to_string(),
-        "Driving (route)".to_string(),
-        waypoints,
-    )
-    .unwrap();
-    assert!(
-        state
-            .message
-            .expect("must report the generation")
-            .text
-            .contains("Route generated"),
-    );
-    let guard = app.lock().unwrap();
-    let pending = guard
-        .pending_macro
-        .as_ref()
-        .expect("a generated route lands in pending");
-    assert_eq!(pending.name, "Downtown Loop");
-    assert_eq!(pending.category, "Driving (route)");
-    assert_eq!(pending.waypoints.len(), 2);
-    assert!(
-        pending.events.is_empty(),
-        "a generated route has no recorded input"
-    );
-    // Starting state is derived from the first waypoint, same as
-    // `route_pack::generate_route`'s own unit tests already pin.
-    let state = pending
-        .scene_state
-        .as_ref()
-        .expect("derived from waypoint 0");
-    assert_eq!(state.x, 0.0);
-}
-
-#[test]
-fn generate_route_scene_refuses_an_empty_waypoint_list() {
-    let app = hermetic_app();
-    let state =
-        generate_route_scene_inner(&app, "Empty".to_string(), String::new(), vec![]).unwrap();
-    assert!(
-        state
-            .message
-            .expect("must report the refusal")
-            .text
-            .contains("no waypoints"),
-    );
-    assert!(app.lock().unwrap().pending_macro.is_none());
-}
-
-#[test]
-fn generate_route_scene_refuses_when_a_pending_scene_already_exists() {
-    let app = hermetic_app();
-    {
-        let mut guard = app.lock().unwrap();
-        guard.pending_macro = Some(crate::input_macro::Macro::default());
-    }
-    let state = generate_route_scene_inner(
-        &app,
-        "New Route".to_string(),
-        String::new(),
-        vec![wp(1.0, 1.0, 1.0, 0.0)],
-    )
-    .unwrap();
-    assert!(
-        state
-            .message
-            .expect("must report the refusal")
-            .text
-            .contains("Finish or discard"),
-    );
-    // The pre-existing pending scene must be untouched, not replaced.
-    assert_eq!(app.lock().unwrap().pending_macro.as_ref().unwrap().name, "");
 }
 
 /// `generate_freecam_orbit` is the built-in-generator half of freecam

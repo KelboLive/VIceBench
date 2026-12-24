@@ -1,21 +1,10 @@
 //! The poll half of `App`: the telemetry tick's locked phases (monitor poll
-//! extract/commit, hotkey drain) and the plugin overlay toggle, split
+//! extract/commit, hotkey drain), split
 //! out of `app.rs` so the god-struct's `impl App` is one file per concern.
 
 use super::*;
 
 impl App {
-    /// Toggles the plugin's in-game position readout flag and hands back the
-    /// plugin folder so the caller can do the (blocking) round-trip OFF the
-    /// state lock — holding the lock across it would freeze telemetry (H1).
-    /// Best-effort: a failure there just means the checkbox and the game's
-    /// actual state disagree until the next toggle, not a reason to block
-    /// anything else.
-    pub fn set_plugin_overlay(&mut self, on: bool) -> Option<PathBuf> {
-        self.plugin_overlay_on = on;
-        self.config.vicehook_plugin_dir.clone()
-    }
-
     /// Locked half of [`Self::poll_monitor`]: polls the monitor, surfaces the
     /// PresentMon/VRAM one-shot warnings, and extracts whatever relaunch-
     /// lifecycle I/O is due this tick ([`Self::take_swap_recovery_sites`] /

@@ -753,6 +753,13 @@ inline void drawMenu() {
     draw::g_alpha = whole * in;
     drawRows(all, x + 14 * (1 - in), 190);
     draw::g_alpha = whole;
+    // For lining up a shot or writing a spot down.
+    if (const Entity player = PLAYER::PLAYER_PED_ID(); player.valid()) {
+        const Vector3 at = ENTITY::GET_ENTITY_COORDS(player, FALSE);
+        draw::text("You're at " + fmt("%.1f", at.x) + ", " + fmt("%.1f", at.y) + ", " + fmt("%.1f", at.z) + ", heading " +
+                       fmt("%.2f", ENTITY::GET_ENTITY_HEADING(player)),
+                   x, draw::kHigh - 56, 16, kSoft);
+    }
 }
 
 inline void drawMap(float x, float y, float w, float h) {

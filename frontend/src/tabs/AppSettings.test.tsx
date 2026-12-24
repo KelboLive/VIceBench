@@ -19,7 +19,7 @@ import type {
   PresentMonStatus,
 } from '../lib/api';
 import { Toasts } from '../components/Toasts';
-import { StoreProvider } from '../state';
+import { StoreProvider, useStore } from '../state';
 import { makeAppState } from '../test-fixtures';
 import { AppSettings } from './AppSettings';
 
@@ -846,6 +846,27 @@ describe('AppSettings internal deep-links', () => {
     const card = document.querySelector('[data-focus-card="paths"]');
     expect(card).not.toBeNull();
     expect(card).toHaveClass('focus-flash');
+  });
+
+  it('opens Advanced paths for a link to a plugin folder', async () => {
+    function Jump() {
+      const { focusAppSettings } = useStore();
+      return <button onClick={() => focusAppSettings('paths', 'natives')}>jump</button>;
+    }
+    apiMock.getState.mockResolvedValue(makeAppState());
+    render(
+      <StoreProvider>
+        <Jump />
+        <AppSettings />
+      </StoreProvider>,
+    );
+    await flush();
+    const row = kvRow('ViceBenchNatives plugin dir');
+    expect(row.closest('.collapsed')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'jump' }));
+    await flush();
+    expect(row.closest('.collapsed')).toBeNull();
+    expect(row.querySelector('input')).toHaveFocus();
   });
 });
 

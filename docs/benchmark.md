@@ -648,14 +648,14 @@ from source instead:
 1. Build ViceBenchNatives (`vicehook-plugin/build.bat`) and drop the
    `.asi` into the layer's native mods folder (beside `vodka.exe` for
    VODKA, the game folder's `mods` otherwise); point App settings'
-   **ViceBenchNatives plugin dir** (under Paths) at it.
+   **ViceBenchNatives plugin dir** (under Paths, Advanced paths) at it.
 2. If you also want vehicle capture, build ViceBenchControl
    (`kerosene-addon/build.bat`) and drop it next to `Kerosene.asi`;
    point App settings' **Kerosene addon dir** at it. This one's
    optional — everything else works without it.
-3. While recording a scene: turn on **Show position overlay in-game**
-   (Scenes tab) to see your live coordinates and walk/drive to the
-   spot — or, with ViceBenchNatives in place, use the in-game menu's
+3. While recording a scene: walk or drive to the
+   spot (the in-game menu shows your coordinates) — or use the in-game
+   menu's
    **Travel** tab to teleport to a mapped place or be driven there instead
    of walking (see "The in-game menu" below); if the scene wants a
    vehicle, spawn it with Kerosene's own Vehicle Spawner first. Then, on
@@ -880,8 +880,8 @@ playing — this installs an existing recording, it doesn't create one).
 When the reference scenes are saved — either under their exact reference
 names (Fast Highway Driving, Mayhem, Crowded City Walkthrough), or
 marked as reference scenes by being recorded from a template or
-installed from a pack — **Run full reference suite** on the Dashboard
-runs them back to back as one tracked batch instead of three manual
+installed from a pack — **Reference scenes** in the Dashboard's
+"Automation" panel runs them back to back as one tracked batch instead of three manual
 Start/wait cycles. A scene flagged as reference runs even if it was
 renamed afterwards, so the suite doesn't hinge on exact names.
 
@@ -902,7 +902,7 @@ The reference suite above always runs the same three scenes; the **run
 queue** (the Dashboard's "Automation" panel, Repeat mode) runs whichever
 scenes and repetition counts you pick, in whatever order you set — an
 overnight sweep across a driver update, say. The panel's scene picker is
-shared by all three automation modes, so a scene is picked once and carries
+shared by the modes that take one, so a scene is picked once and carries
 across them; add scenes to the queue, reorder them, set a repetition count
 per scene (up to 50), then **Start Queue**: each (scene, repetitions) pair
 runs back to back unattended, auto-advancing after every save, until the
@@ -928,18 +928,14 @@ carries its heading, so the path reads as a direction, not a scatter of dots.
 button on the Scenes tab. The game's own driver takes the car you're in along
 the route, by road, at the speed it was recorded at. It needs the companion
 plugin and you in the driver's seat of a car. Stop ends it. A scene with a
-route and no recorded input, from a route pack or a generator, is driven the
+route and no recorded input, from a route pack or planned on the map, is driven the
 same way in a benchmark. A drive you recorded yourself is replayed key by key
 instead, because that repeats more exactly.
 
-**Route sources** — two producers feed the same drive:
-
-- **Install Route Pack** on the Scenes tab copies bundled route files into
-  your scene list alongside your own recordings (they carry no reference stamp
-  — they're yours to keep, and they never overwrite your scenes). See
-  `route-pack/README.md`.
-- A **waypoint generator** turns a known map waypoint list into a route scene,
-  deriving the starting state from the first waypoint.
+**Route sources** — **Install Route Pack** on the Scenes tab copies bundled route
+files into your scene list alongside your own recordings (they carry no reference
+stamp — they're yours to keep, and they never overwrite your scenes). See
+`route-pack/README.md`.
 
 **Freecam flythroughs** are a different kind of waypoint — camera stops, not
 route waypoints. **Start Freecam Scene** on the Scenes tab takes over the
@@ -977,8 +973,7 @@ world keeps simulating; only your character is frozen/hidden, AI and traffic
 are untouched. A saved freecam scene gets a **Fly** button that plays the
 flythrough (Stop ends it). **Generate Orbit Here** computes a geometric orbit
 around your current position (12 stops by default, radius/height/point-count
-overridable) entirely in-app, and a waypoint list can be handed straight to a
-scene from a script or agent (`generate_route_scene`), bypassing the recorder.
+overridable) entirely in-app.
 On-screen messages confirm each action — including naming the add-waypoint
 hotkey (or warning that none is set) the moment a flythrough starts — and an
 F10 failsafe (a direct key check, independent of the app and not the
@@ -987,8 +982,8 @@ mid-session.
 *The plugin's own behaviour is tested against a stand-in for the game, not in the
 game itself.*
 
-**Run matrix** — **Run Matrix** on the Dashboard (with a scene selected) queues
-that scene across a set of weather conditions × repetitions as one tracked
+**Run matrix** — the "Automation" panel's Weather mode queues the scene you pick
+there across a set of weather conditions × repetitions as one tracked
 suite. Each pass sets its weather before the gate resolves, and the suite
 machinery runs every pass unattended — each pass lands in History, and the
 completion line reads "Run matrix complete". Matrix passes need the companion

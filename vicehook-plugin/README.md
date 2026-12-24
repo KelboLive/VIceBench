@@ -13,7 +13,7 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Eighteen actions today:
+These are the actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
@@ -23,7 +23,6 @@ Eighteen actions today:
 {"action": "set_wanted_level", "level": 3}
 {"action": "get_wanted_level"}
 {"action": "get_position"}
-{"action": "set_overlay", "on": true}
 {"action": "get_weapon"}
 {"action": "give_weapon", "weapon_hash": 1664383979}
 {"action": "set_invincible", "on": true}
@@ -78,10 +77,8 @@ process — the one safety net that still works if vicebench hangs or
 crashes mid-session, since everything else here depends on vicebench
 sending `freecam_stop` itself.
 
-`show_toast` draws `text` as a short-lived on-screen line (top-left,
-stacked below the position overlay, a few seconds each, oldest drops off
-first past four queued at once) — not tied to `set_overlay`, so it shows
-whether or not the position readout is on. It's how vicebench confirms
+`show_toast` draws `text` as a short-lived on-screen line (a few
+seconds each, oldest drops off first past four queued at once). It's how vicebench confirms
 things like a camera waypoint being added without the player needing to
 alt-tab to the app window to check. `text` is plain, pre-formatted status
 text from vicebench itself, never raw player input, and must not contain

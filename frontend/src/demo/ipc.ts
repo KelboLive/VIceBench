@@ -673,52 +673,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       return buildState();
     }
-    case 'generate_route_scene': {
-      // "Generate, don't drive": the whole waypoint list arrives in one call
-      // (from a script or an agent, not the recorder or the freecam capture
-      // loop), so it lands straight in pending — same guard chain as
-      // start_freecam_scene above, plus the empty-list refusal
-      // generate_route_scene_inner adds.
-      if (demo.pending !== null) {
-        notify('Finish or discard the pending scene before generating a new route.', 'Warn');
-        return buildState();
-      }
-      const category = typeof args.category === 'string' ? args.category : '';
-      const rawWaypoints = Array.isArray(args.waypoints) ? (args.waypoints as unknown[]) : [];
-      if (rawWaypoints.length === 0) {
-        notify("Can't generate a route with no waypoints.", 'Warn');
-        return buildState();
-      }
-      // The wire shape (`Waypoint`: x/y/z/heading in radians, plus the t_ms
-      // the generator used to space them) differs from the scene-side
-      // `RouteWaypointRow` (x/y/z/heading_deg) a saved scene carries — convert
-      // here so `demo.pending.waypoints` actually matches its own
-      // `waypoint_count` once `save_scene` copies both across.
-      const waypoints = rawWaypoints.map((w) => {
-        const row = w as Record<string, unknown>;
-        return {
-          x: typeof row.x === 'number' ? row.x : 0,
-          y: typeof row.y === 'number' ? row.y : 0,
-          z: typeof row.z === 'number' ? row.z : 0,
-          heading_deg: typeof row.heading === 'number' ? (row.heading * 180) / Math.PI : 0,
-        };
-      });
-      demo.pending = {
-        duration_s: 0,
-        event_count: 0,
-        category,
-        requires_mods: [],
-        starting_checkpoint: '',
-        scene_state: null,
-        waypoint_count: waypoints.length,
-        cam_waypoint_count: 0,
-        last_cam_waypoint_leg_ms: null,
-        cam_waypoints: [],
-        waypoints,
-      };
-      notify(`Route generated — ${waypoints.length} waypoints. Name and save it here.`, 'Info');
-      return buildState();
-    }
     case 'plan_scene': {
       // Straight to a saved scene, never over one that's there, like
       // plan_scene_inner.
@@ -1056,6 +1010,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       const picked = demo.selectedScene ?? FREE_DRIVE;
       const idx = SCENES[picked] === undefined ? FREE_DRIVE : picked;
       if ((sceneOf(idx)?.starting_checkpoint ?? '').trim() === '') {
+        // A question still up is about the scene before.
+        demo.checkpointPending = false;
+        demo.checkpointSettleUntil = 0;
         startRun(idx, 0, 5001 + idx);
         notify('Benchmark started.', 'Info');
       } else {
@@ -1731,10 +1688,6 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       RUNNER_INFO.auto = runner ?? 'vodka';
       return buildState();
     }
-    case 'set_plugin_overlay':
-      demo.pluginOverlayOn = args.on === true;
-      return buildState();
-
     case 'save_app_config': {
       // The real command persists the whole config and live-applies the HUD
       // overlay's appearance (geometry on the window, tiles/opacity via the

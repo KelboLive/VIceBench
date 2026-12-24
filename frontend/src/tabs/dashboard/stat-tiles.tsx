@@ -1,6 +1,6 @@
 /**
- * The four stat tiles + 1% low tile: FPS, 1% low (recent), CPU (proc / sys),
- * VRAM, RAM — each with its sparkline series and hover tip. Split out of
+ * The stat tiles: CPU (proc / sys), VRAM, RAM and GPU (the hero above has the
+ * frame rate) — each with its sparkline series and hover tip. Split out of
  * `Dashboard.tsx`; the tab file owns the series derivations, the card owns
  * the grid layout. Pure presentational.
  */
@@ -12,8 +12,6 @@ import { StatTile } from '../../components/StatTile';
 import { BottleneckBadge } from '../../components/BottleneckBadge';
 import { mbToGb } from '../../lib/format';
 import {
-  LOW_1PCT_TIP,
-  LOW_01PCT_TIP,
   CPU_TIP,
   VRAM_TIP,
   VRAM_UNAVAILABLE_TIP,
@@ -32,28 +30,20 @@ const VRAM_BAD_FRACTION = 0.98;
 
 export function StatTiles({
   latest,
-  fpsSeries,
   cpuSeries,
   vramSeries,
   ramSeries,
   gpuUtilSeries,
-  low1pct,
-  low01pct,
   sparkMode,
   bottleneckVerdict = 'Unknown',
 }: {
   /** The latest live snapshot, or null before the first batch. */
   latest: Snapshot | null;
-  fpsSeries: number[];
   cpuSeries: number[];
   vramSeries: number[];
   ramSeries: number[];
   /** NVIDIA-only; `null` readings already filtered out (see Dashboard.tsx). */
   gpuUtilSeries: number[];
-  /** Mean of the lowest max(1, ceil(n*0.01)) fps values (egui math). */
-  low1pct: number;
-  /** Mean of the lowest max(1, ceil(n*0.001)) fps values — the 0.1% low. */
-  low01pct: number;
   sparkMode: SparkMode;
   /** The live, spike-resistant bottleneck verdict (see `lib/bottleneck.ts`),
    *  shown as a small badge next to the GPU tile. */
@@ -61,26 +51,6 @@ export function StatTiles({
 }): ReactElement {
   return (
     <div className="statgrid">
-      <StatTile
-        label="FPS"
-        value={latest === null ? '—' : latest.fps.toFixed(1)}
-        data={fpsSeries}
-        mode={sparkMode}
-      />
-      <StatTile
-        label="1% low (recent)"
-        value={low1pct.toFixed(1)}
-        data={fpsSeries}
-        mode={sparkMode}
-        title={LOW_1PCT_TIP}
-      />
-      <StatTile
-        label="0.1% low (recent)"
-        value={low01pct.toFixed(1)}
-        data={fpsSeries}
-        mode={sparkMode}
-        title={LOW_01PCT_TIP}
-      />
       <StatTile
         label="CPU (proc / sys)"
         value={

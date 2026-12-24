@@ -98,7 +98,6 @@ function resetDemoState(): void {
     message: null,
     messageExpiresAt: 0,
     hudEnabled: true,
-    pluginOverlayOn: false,
     buildLabel: 'v0.4.2',
     driverLabel: 'NVIDIA 566.36',
     playing: false,
@@ -146,17 +145,6 @@ function randOrderOrGarbage(rng: () => number, len: number): number[] {
     [base[i], base[j]] = [base[j], base[i]];
   }
   return base;
-}
-
-function randWaypoints(rng: () => number): Array<Record<string, unknown>> {
-  const n = randInt(rng, 0, 10);
-  return Array.from({ length: n }, (_, i) => ({
-    t_ms: i * 500,
-    x: rng() * 4000 - 2000,
-    y: rng() * 4000 - 2000,
-    z: rng() * 50,
-    heading: rng() * 6.283,
-  }));
 }
 
 // ── The action table: one entry per demo-mode IPC command ───────────────
@@ -238,10 +226,6 @@ function buildActions(rng: () => number): Action[] {
       build: () => ({ index: randInt(rng, -1, pendingCamLen()), legMs: randInt(rng, -1000, 40_000) }),
     },
     { cmd: 'adjust_last_cam_waypoint_leg', build: () => ({ deltaMs: randInt(rng, -5000, 5000) }) },
-    {
-      cmd: 'generate_route_scene',
-      build: () => ({ category: pick(rng, ['Driving', 'Mayhem', 'Crowd', '']), waypoints: randWaypoints(rng) }),
-    },
     { cmd: 'generate_freecam_orbit', build: () => ({ pointCount: randInt(rng, 0, 24) }) },
     {
       cmd: 'save_scene',
@@ -405,7 +389,6 @@ function buildActions(rng: () => number): Action[] {
     { cmd: 'layer_freshness', build: () => ({}) },
 
     { cmd: 'set_runner_pick', build: () => ({ runner: pick(rng, ['vodka', 'larpcity', 'larpmorebetter', null]) }) },
-    { cmd: 'set_plugin_overlay', build: () => ({ on: rng() < 0.5 }) },
     { cmd: 'save_app_config', build: () => ({ config: {} }) },
 
     { cmd: 'resolve_vehicle_name', build: () => ({ name: pick(rng, VEHICLE_CATALOG)?.name ?? randString(rng, 'veh') }) },

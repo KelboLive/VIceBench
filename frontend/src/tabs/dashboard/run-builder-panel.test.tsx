@@ -25,6 +25,8 @@ import {
 
 const apiMock = vi.hoisted(() => ({
   queueCustomSuite: vi.fn(),
+  queueMatrixSuite: vi.fn(),
+  queueReferenceSuite: vi.fn(),
   queueSettingsSweep: vi.fn(),
   queueWeatherSettingsMatrix: vi.fn(),
 }));
@@ -67,7 +69,15 @@ function okState(): Promise<AppState> {
 /** Owns the lifted draft state the same way Dashboard.tsx does, so the
  * panel's own re-renders can't lose an in-progress draft — see
  * run-builder-panel.tsx's own prop docs. */
-function Harness({ settings = [] }: { settings?: SettingRow[] }) {
+function Harness({
+  settings = [],
+  missingScenes = [],
+  onRecordScenes = () => {},
+}: {
+  settings?: SettingRow[];
+  missingScenes?: string[];
+  onRecordScenes?: () => void;
+}) {
   const { requestConfirm, confirmDialog } = useConfirmDialog();
   const [mode, setMode] = useState<BuilderMode>('repeat');
   const [scene, setScene] = useState('');
@@ -110,6 +120,9 @@ function Harness({ settings = [] }: { settings?: SettingRow[] }) {
         setWxWeathers={setWxWeathers}
         wxReps={wxReps}
         setWxReps={setWxReps}
+        referenceTotal={3}
+        missingScenes={missingScenes}
+        onRecordScenes={onRecordScenes}
       />
       {confirmDialog}
     </>
@@ -367,5 +380,61 @@ describe('RunBuilderPanel weather × setting mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start Matrix' }));
     expect(apiMock.queueWeatherSettingsMatrix).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('RunBuilderPanel weather mode', () => {
+  beforeEach(() => {
+    apiMock.queueMatrixSuite.mockReset();
+    apiMock.queueMatrixSuite.mockImplementation(okState);
+  });
+
+  it('runs the scene in the checked weathers, as often as asked', async () => {
+    render(<Harness />);
+    pickScene('Downtown Cruise');
+    switchMode('Weather');
+    fireEvent.click(screen.getByLabelText('Rain'));
+    fireEvent.change(screen.getByLabelText('Runs each:'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: '▶ Start Weather Runs (3 runs)' }));
+    await flush();
+    expect(apiMock.queueMatrixSuite).toHaveBeenCalledWith('Downtown Cruise', ['am_clear'], 3);
+  });
+
+  it('needs a scene and a weather', () => {
+    render(<Harness />);
+    switchMode('Weather');
+    expect(screen.getByRole('button', { name: /Start Weather Runs/ })).toBeDisabled();
+    pickScene('Downtown Cruise');
+    expect(screen.getByRole('button', { name: /Start Weather Runs/ })).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('Clear'));
+    fireEvent.click(screen.getByLabelText('Rain'));
+    expect(screen.getByRole('button', { name: /Start Weather Runs/ })).toBeDisabled();
+  });
+});
+
+describe('RunBuilderPanel reference scenes', () => {
+  beforeEach(() => {
+    apiMock.queueReferenceSuite.mockReset();
+    apiMock.queueReferenceSuite.mockImplementation(okState);
+  });
+
+  it('starts the suite without asking for a scene', async () => {
+    render(<Harness />);
+    switchMode('Reference scenes');
+    expect(screen.queryByRole('button', { name: 'Scene for this run' })).toBeNull();
+    expect(screen.queryByText(/Not recorded yet/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '▶ Start Reference Suite (3 scenes)' }));
+    await flush();
+    expect(apiMock.queueReferenceSuite).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the missing ones, and still starts: the bundled pack is installed first', () => {
+    const onRecordScenes = vi.fn();
+    render(<Harness missingScenes={['Mayhem']} onRecordScenes={onRecordScenes} />);
+    switchMode('Reference scenes');
+    expect(screen.getByText(/Not recorded yet: Mayhem/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Start Reference Suite/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Record them' }));
+    expect(onRecordScenes).toHaveBeenCalledTimes(1);
   });
 });

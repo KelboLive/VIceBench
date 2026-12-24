@@ -143,7 +143,6 @@ interface DemoState {
   message: Toast | null;
   messageExpiresAt: number;
   hudEnabled: boolean;
-  pluginOverlayOn: boolean;
   buildLabel: string;
   driverLabel: string;
   playing: boolean;
@@ -184,7 +183,6 @@ export const demo: DemoState = {
   message: null,
   messageExpiresAt: 0,
   hudEnabled: true,
-  pluginOverlayOn: false,
   buildLabel: 'v0.4.2',
   driverLabel: 'NVIDIA 566.36',
   playing: false,
@@ -328,7 +326,7 @@ export function onboardingState(): OnboardingState | null {
   const folderFocus = { card: 'paths', row: CONFIG.runner } as const;
   const steps = [
     {
-      label: `Point VIceBench at your ${layer} folder`,
+      label: `Find your ${layer} folder`,
       done: activeRoot() !== null,
       tab: 'app',
       focus: folderFocus,
@@ -341,10 +339,6 @@ export function onboardingState(): OnboardingState | null {
     },
     { label: 'Record or install the first scene', done: SCENES.length > 0, tab: 'scenes', focus: null },
     { label: 'Run the first benchmark', done: history.length > 0, tab: 'dashboard', focus: null },
-    // The demo has no real disk to scan, so it simulates the game-found step
-    // off the layer root (the backend's larp layers collapse the two together;
-    // the demo's config always has a root set, so this reads as done).
-    { label: 'Find the game folder', done: activeRoot() !== null, tab: 'app', focus: folderFocus },
   ];
   const next = steps.find((s) => !s.done);
   return { steps, next_tab: next ? next.tab : null };
@@ -524,7 +518,6 @@ export function buildState(): AppState {
     listener_error: null,
     playback_error: null,
     hud_enabled: demo.hudEnabled,
-    plugin_overlay_on: demo.pluginOverlayOn,
     build_label: demo.buildLabel,
     driver_label: demo.driverLabel,
     message: liveMessage(),

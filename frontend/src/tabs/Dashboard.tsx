@@ -5,26 +5,25 @@
  *
  * 1. The hero — scene, duration, live FPS/lows and the one primary Start
  *    (the tab's only solid accent-filled control).
- * 2. The detection/hardware status strips, then the stat tiles — still
+ * 2. The status strip, then the stat tiles — still
  *    prominent, just not the thing.
  * 3. The frame-time graph and hitch timeline, at normal weight.
- * 4. "Automation" — the Part-A run-builder panel (repeat / settings sweep /
- *    weather × setting), quiet, dashed, collapsed by default; one click away
+ * 4. "Automation" — everything that runs unattended (repeat, weather, settings
+ *    sweep, weather × setting, the reference scenes), quiet, dashed, collapsed by default; one click away
  *    rather than competing with Start.
  *
  * This file owns the tab's STATE: the command runner (shared hook), the
  * run-card draft fields
  * (duration/build/driver) with their blur-commit + "✓ saved" flash, the
- * run-builder-panel drafts (one scene shared by all three modes, plus each
- * mode's own draft), and the rolling-buffer series derivations (sparkline
+ * run-builder-panel drafts (one scene shared by its modes, plus each mode's
+ * own draft), and the rolling-buffer series derivations (sparkline
  * series, 1% low, median frame time, hitch severity split). The bars/cards
  * live in `./dashboard/` so each one is a small presentational component
  * with explicit props:
  *
  * - `dashboard/meta.ts`              — hover tips carried over from egui
- * - `dashboard/status-hero.tsx`      — the toned status hero (shared by bars)
- * - `dashboard/detection-bar.tsx`    — detection / runner metabar
- * - `dashboard/hardware-bar.tsx`     — hardware metabar
+ * - `dashboard/status-hero.tsx`      — a toned status with its dot
+ * - `dashboard/status-bar.tsx`       — what's detected, the hardware, the frame source
  * - `dashboard/run-card.tsx`         — scene / run controls + checkpoint/suite rows
  * - `dashboard/stat-tiles.tsx`       — the stat-tile grid
  * - `dashboard/hitches-card.tsx`     — the hitches card
@@ -42,13 +41,16 @@ import { useConfirmDialog } from '../lib/useConfirmDialog';
 import { FrameGraph } from '../components/FrameGraph';
 import { DonateLink } from '../components/DonateLink';
 import { Disclosure } from '../components/Disclosure';
-import { DetectionBar } from './dashboard/detection-bar';
-import { HardwareBar } from './dashboard/hardware-bar';
+import { SparkToggle } from '../components/SparkToggle';
+import { StatusBar } from './dashboard/status-bar';
 import { RunCard } from './dashboard/run-card';
 import { StatTiles } from './dashboard/stat-tiles';
 import { HitchesCard } from './dashboard/hitches-card';
 import { RunBuilderPanel, type BuilderMode, type QueueDraftEntry } from './dashboard/run-builder-panel';
 import {
+  LOW_1PCT_TIP,
+  LOW_01PCT_TIP,
+  RUNNER_TIP,
   MATRIX_WEATHER_OPTIONS,
   MATRIX_DEFAULT_WEATHERS,
   MATRIX_DEFAULT_REPETITIONS,
@@ -84,21 +86,16 @@ export function Dashboard(): ReactElement | null {
    * the silent background commit is visible. `null` = no flash pending. */
   const [savedFlash, setSavedFlash] = useState<'duration' | 'build' | 'driver' | null>(null);
   const flashTimer = useRef<number | null>(null);
-  // Matrix-condition drafts: which weathers to vary and how many passes per
-  // weather. The run card surfaces both as a picker; the defaults keep the
-  // original one-click clear-vs-rain × 2 behavior.
-  const [matrixWeathers, setMatrixWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
-  const [matrixReps, setMatrixReps] = useState(MATRIX_DEFAULT_REPETITIONS);
   // Purely presentational — the "Automation" cluster's own collapse state;
   // collapsed by default so it stays quiet next to the hero's Start action.
   const [automationOpen, setAutomationOpen] = useState(false);
   // ── "Build a run" panel draft (RunBuilderPanel) ─────────────────────────
-  // One scene shared by all three modes, plus each mode's own draft — lives
+  // One scene shared by the modes that take one, plus each mode's own draft — lives
   // here (not in RunBuilderPanel) so it survives that component unmounting
-  // whenever a run/suite goes active (the panel is hidden then, same as the
-  // three builders it replaces were).
+  // whenever a run/suite goes active (the panel is hidden then).
   const [builderMode, setBuilderMode] = useState<BuilderMode>('repeat');
-  const [builderScene, setBuilderScene] = useState('');
+  /** `null` until one is picked here: then it's the scene selected above. */
+  const [builderScene, setBuilderScene] = useState<string | null>(null);
   // Repeat (run-queue): an ordered list of (scene, repetitions) picked before
   // Start Queue is clicked.
   const [queueDraft, setQueueDraft] = useState<QueueDraftEntry[]>([]);
@@ -106,9 +103,8 @@ export function Dashboard(): ReactElement | null {
   // checked so far (the scene is `builderScene`, shared).
   const [sweepSettingKey, setSweepSettingKey] = useState('');
   const [sweepValues, setSweepValues] = useState<string[]>([]);
-  // Weather × settings matrix: setting key, checked values, checked weathers,
-  // and the repetition count (the scene is `builderScene`, shared). Weather
-  // defaults mirror the plain run-matrix's.
+  // Weather, alone or × a setting: the setting key, checked values, checked
+  // weathers and the repetition count.
   const [wxSettingKey, setWxSettingKey] = useState('');
   const [wxValues, setWxValues] = useState<string[]>([]);
   const [wxWeathers, setWxWeathers] = useState<string[]>(MATRIX_DEFAULT_WEATHERS);
@@ -150,10 +146,9 @@ export function Dashboard(): ReactElement | null {
   const bottleneckVerdict = useMemo(() => liveBottleneckVerdict(samples), [samples]);
 
   // 1% low: mean of the lowest max(1, ceil(n*0.01)) fps values (egui math).
-  // Computed over the rolling ≤600-sample buffer (the live tile's data source),
+  // Computed over the rolling ≤600-sample buffer (all there is without a run),
   // so this is the RECENT window, not the whole run — the whole-run figure is
-  // only available at run-end (Stats::compute → History). Hence the "(recent)"
-  // label rather than "(session)".
+  // only available at run-end (Stats::compute → History).
   const low1pct = useMemo(() => {
     if (fpsSeries.length === 0) return 0;
     const sorted = [...fpsSeries].sort((a, b) => a - b);
@@ -248,9 +243,7 @@ export function Dashboard(): ReactElement | null {
   // exact names yet. The suite itself runs scenes flagged as reference (saved
   // from a template or installed from the pack) or whose names match exactly,
   // and only refuses when there are none — so this list is a hint, not a gate.
-  // The button stays enabled and names what's missing instead of hiding it
-  // behind a toast.
-  const missingScenes = state.templates.filter(t => !state.scenes.some(s => s.name === t.name));
+  const missingScenes = state.templates.map(t => t.name).filter(name => !state.scenes.some(s => s.name === name));
 
   // ── Metabar values ─────────────────────────────────────────────────────
   const runnerValue =
@@ -339,14 +332,6 @@ export function Dashboard(): ReactElement | null {
     }
   };
 
-  const onToggleMatrixWeather = (id: string) => {
-    setMatrixWeathers(ws => (ws.includes(id) ? ws.filter(w => w !== id) : [...ws, id]));
-  };
-
-  const onMatrixRepsChange = (n: number) => {
-    setMatrixReps(Math.min(MATRIX_MAX_REPETITIONS, Math.max(1, Math.round(n))));
-  };
-
   return (
     <>
       {/* ── Persistent input errors (mirrors the Scenes tab's banners) ──── */}
@@ -367,7 +352,7 @@ export function Dashboard(): ReactElement | null {
           (confirm/cancel) is the thing to look at instead. */}
       <div className="hero">
         <div>
-          <div className="hero-eyebrow">
+          <div className="hero-eyebrow" title={RUNNER_TIP}>
             {sceneName ?? 'Free Drive'} · {runnerValue} · {effDuration} min
           </div>
           <div className="hero-num">
@@ -375,11 +360,11 @@ export function Dashboard(): ReactElement | null {
             <small>fps{runStatus === null ? ' (latest)' : ' now'}</small>
           </div>
           <div className="hero-sub">
-            <div>
+            <div title={LOW_1PCT_TIP}>
               1% low
               <b>{(runStatus?.low_1pct_fps ?? low1pct).toFixed(1)}</b>
             </div>
-            <div>
+            <div title={LOW_01PCT_TIP}>
               0.1% low
               <b>{(runStatus?.low_0_1pct_fps ?? low01pct).toFixed(1)}</b>
             </div>
@@ -422,20 +407,19 @@ export function Dashboard(): ReactElement | null {
         )}
       </div>
 
-      {/* ── Detection / hardware status strips ─────────────────────────── */}
-      {/* Small, quiet strips, not full cards — they're "is everything
-          attached right" readouts, not actions, so they sit below the hero
+      {/* ── Status strip ───────────────────────────────────────────────── */}
+      {/* A small, quiet strip, not a full card — it's "is everything
+          attached right" readout, not an action, so it sits below the hero
           rather than competing with it. */}
-      <DetectionBar
+      <StatusBar
         detected={detected}
         settingsFile={state.settings.path?.split(/[\\/]/).pop() ?? 'settings.ini'}
         layerName={layerName}
-        runnerValue={runnerValue}
+        hw={state.hardware}
         buildLabel={state.build_label}
         driverLabel={state.driver_label}
-        sceneName={sceneName}
+        frameSource={state.frame_source}
       />
-      <HardwareBar hw={state.hardware} frameSource={state.frame_source} />
 
       {/* ── Scene / run controls ───────────────────────────────────────── */}
       <RunCard
@@ -454,7 +438,6 @@ export function Dashboard(): ReactElement | null {
         onDriverChange={setDriverLabel}
         onDriverBlur={onDriverBlur}
         driverFlash={savedFlash === 'driver'}
-        runStatus={runStatus}
         checkpointPending={checkpointPending}
         autoApply={autoApply}
         settleRemaining={settleRemaining}
@@ -467,7 +450,6 @@ export function Dashboard(): ReactElement | null {
         relaunchLayerName={relaunchLayerName}
         sceneName={sceneName}
         vehicleNeedsKerosene={vehicleNeedsKerosene}
-        missingScenes={missingScenes}
         busy={busy}
         onToggleHud={() => void run(() => api.toggleHud())}
         onConfirmCheckpoint={() => void run(() => api.confirmCheckpoint())}
@@ -476,22 +458,6 @@ export function Dashboard(): ReactElement | null {
         }
         onCancelSuite={() => void run(() => api.cancelSuite())}
         onCancelRelaunch={() => void run(() => api.cancelRelaunch())}
-        onQueueSuite={() => void run(() => api.queueReferenceSuite())}
-        matrixWeatherOptions={MATRIX_WEATHER_OPTIONS}
-        matrixWeathers={matrixWeathers}
-        onToggleMatrixWeather={onToggleMatrixWeather}
-        matrixReps={matrixReps}
-        onMatrixRepsChange={onMatrixRepsChange}
-        matrixMaxReps={MATRIX_MAX_REPETITIONS}
-        onQueueMatrix={() => {
-          // The matrix is per-scene: it replays the SELECTED scene under each
-          // checked weather × the repetition count. The button only renders
-          // when a scene is selected, so the guard is a type-narrowing no-op
-          // at runtime.
-          if (sceneName === null) return;
-          void run(() => api.queueMatrixSuite(sceneName, matrixWeathers, matrixReps));
-        }}
-        onRecordScenes={() => setTab('scenes')}
       />
 
       {/* ── Stat tiles ──────────────────────────────────────────────────── */}
@@ -499,13 +465,10 @@ export function Dashboard(): ReactElement | null {
           glance, just not THE thing. */}
       <StatTiles
         latest={latest}
-        fpsSeries={fpsSeries}
         cpuSeries={cpuSeries}
         vramSeries={vramSeries}
         ramSeries={ramSeries}
         gpuUtilSeries={gpuUtilSeries}
-        low1pct={low1pct}
-        low01pct={low01pct}
         sparkMode={sparkMode}
         bottleneckVerdict={bottleneckVerdict}
       />
@@ -517,6 +480,8 @@ export function Dashboard(): ReactElement | null {
           <span className="meta-fine">
             last {samples.length} samples · ms
           </span>
+          <span className="spacer" />
+          <SparkToggle />
         </div>
         <FrameGraph samples={samples} mode={sparkMode} />
       </div>
@@ -536,14 +501,13 @@ export function Dashboard(): ReactElement | null {
           (`card-plain`) — this is an occasional, deliberate action, not the
           thing a glance should land on, so it sits well below the hero/stat
           tiles/graphs instead of competing with them. Hidden whenever a run
-          or any suite is active, same as the three builders it replaces —
-          RunCard's own suite row already shows the live status strip
+          or any suite is active: RunCard's own suite row already shows the live status strip
           (current scene, position N of M, elapsed via the hero, Cancel) for
           every suite kind, this one included. */}
       {!checkpointPending && !suite.active && runStatus === null && (
         <Disclosure
           title="Automation"
-          subtitle="repeat, sweep or matrix a scene, unattended"
+          subtitle="repeat a scene, try weathers or settings, run the reference scenes"
           collapsed={!automationOpen}
           onToggle={() => setAutomationOpen(v => !v)}
           className="card-plain mt-12"
@@ -552,8 +516,7 @@ export function Dashboard(): ReactElement | null {
               mounted "Scene" Dropdown over the same scene list would
               otherwise collide with RunCard's own "Scene to replay"
               picker's options for any `getByRole` query that doesn't scope
-              to a container — same reason the three builders this panel
-              replaced only rendered their body while open. */}
+              to a container — so its body only renders while open. */}
           {automationOpen && (
             <RunBuilderPanel
               busy={busy}
@@ -568,7 +531,7 @@ export function Dashboard(): ReactElement | null {
               maxRepetitions={MATRIX_MAX_REPETITIONS}
               mode={builderMode}
               setMode={setBuilderMode}
-              scene={builderScene}
+              scene={builderScene ?? sceneName ?? ''}
               setScene={setBuilderScene}
               queueDraft={queueDraft}
               setQueueDraft={setQueueDraft}
@@ -584,6 +547,9 @@ export function Dashboard(): ReactElement | null {
               setWxWeathers={setWxWeathers}
               wxReps={wxReps}
               setWxReps={setWxReps}
+              referenceTotal={suite.total}
+              missingScenes={missingScenes}
+              onRecordScenes={() => setTab('scenes')}
             />
           )}
         </Disclosure>

@@ -3,9 +3,8 @@
  * toggle (Start/Stop now live on the dashboard hero, the tab's one primary
  * action), the Kerosene warning for vehicle scenes, the
  * checkpoint-confirm banner (auto-apply + settle countdown or the manual
- * "in position?" gate), the scene-layer relaunch gap banner, and the suite
- * row (active suite progress or the reference-suite queue button with its
- * missing-scenes note). Split out of `Dashboard.tsx`; the tab file owns the
+ * "in position?" gate), the scene-layer relaunch gap banner, and the
+ * progress of an active suite (Automation queues them). Split out of `Dashboard.tsx`; the tab file owns the
  * draft state and every command callback, the card owns its own layout.
  *
  * The build tag and driver fields live in a collapsed "Advanced" group: they
@@ -14,8 +13,7 @@
  * down to the two knobs that change what the run *does* (scene, duration).
  */
 import { useState, type ReactElement } from 'react';
-import type { AutoApply, CreatorRunPhase, RunStatus, SuiteStatus, TemplateRow } from '../../lib/api';
-import { fmtMmSs } from '../../lib/format';
+import type { AutoApply, CreatorRunPhase, SuiteStatus } from '../../lib/api';
 import { Dropdown, type DDOption } from '../../components/Dropdown';
 import { Disclosure } from '../../components/Disclosure';
 import { WarnBanner } from '../../components/WarnBanner';
@@ -37,7 +35,6 @@ export function RunCard({
   onDriverChange,
   onDriverBlur,
   driverFlash,
-  runStatus,
   checkpointPending,
   autoApply,
   settleRemaining,
@@ -52,27 +49,12 @@ export function RunCard({
   sceneName,
   /** The selected scene spawns a vehicle but no Kerosene addon folder is set. */
   vehicleNeedsKerosene,
-  /** Template scenes not recorded yet — the suite installs the pack first. */
-  missingScenes,
   busy,
   onToggleHud,
   onConfirmCheckpoint,
   onCancelCheckpoint,
   onCancelSuite,
   onCancelRelaunch,
-  onQueueSuite,
-  /** Weather conditions the matrix can vary (game weather id + display label). */
-  matrixWeatherOptions,
-  /** The checked weather ids — the matrix varies exactly these. */
-  matrixWeathers,
-  onToggleMatrixWeather,
-  /** How many back-to-back runs each checked weather gets. */
-  matrixReps,
-  onMatrixRepsChange,
-  /** Upper bound for the repetitions field (the tab clamps to it). */
-  matrixMaxReps,
-  onQueueMatrix,
-  onRecordScenes,
 }: {
   sceneValue: string;
   sceneOptions: DDOption[];
@@ -90,7 +72,6 @@ export function RunCard({
   onDriverChange: (s: string) => void;
   onDriverBlur: () => void;
   driverFlash: boolean;
-  runStatus: RunStatus | null;
   checkpointPending: boolean;
   autoApply: AutoApply | null;
   /** Non-null only while a verified checkpoint's settle window counts down. */
@@ -107,27 +88,12 @@ export function RunCard({
   relaunchLayerName: string;
   sceneName: string | null;
   vehicleNeedsKerosene: boolean;
-  missingScenes: TemplateRow[];
   busy: boolean;
   onToggleHud: () => void;
   onConfirmCheckpoint: () => void;
   onCancelCheckpoint: () => void;
   onCancelSuite: () => void;
   onCancelRelaunch: () => void;
-  onQueueSuite: () => void;
-  /** Weather conditions the matrix can vary (game weather id + display label). */
-  matrixWeatherOptions: { id: string; label: string }[];
-  /** The checked weather ids — the matrix varies exactly these. */
-  matrixWeathers: string[];
-  onToggleMatrixWeather: (id: string) => void;
-  /** How many back-to-back runs each checked weather gets. */
-  matrixReps: number;
-  onMatrixRepsChange: (n: number) => void;
-  /** Upper bound for the repetitions field (the tab clamps to it). */
-  matrixMaxReps: number;
-  /** Queues a run matrix of the selected scene across weather × repetitions. */
-  onQueueMatrix: () => void;
-  onRecordScenes: () => void;
 }): ReactElement {
   // Purely presentational disclosure state — the drafts themselves live in
   // the tab, so collapsing never loses an in-progress edit (the field blurs
@@ -170,11 +136,6 @@ export function RunCard({
           </span>
         </label>
         <span className="spacer" />
-        {runStatus !== null && (
-          <span className="muted">
-            {fmtMmSs(runStatus.elapsed_s)} / {fmtMmSs(runStatus.target_s)}
-          </span>
-        )}
         <button type="button" className="btn ghost" title={HUD_TIP} disabled={busy} onClick={onToggleHud}>
           ⧉ HUD Overlay
         </button>
@@ -196,7 +157,7 @@ export function RunCard({
 
       {/* ── Advanced: build tag + driver override ──────────────────────── */}
       {/* Both are stamped onto every run's record, but neither changes what
-          the run does — and the metabar above already shows the values in
+          the run does — and the status bar above already shows the values in
           effect (the driver is auto-read from the GPU), so they stay out of
           the daily-use row. */}
       <Disclosure
@@ -235,7 +196,7 @@ export function RunCard({
         <p className="desc" style={{ margin: '8px 0 0' }}>
           Stamped onto every run's record. The driver is read from your GPU
           automatically — override only when you know better. Both values are
-          shown in the metabar above.
+          shown in the bar above.
         </p>
       </Disclosure>
 
@@ -313,7 +274,7 @@ export function RunCard({
         </div>
       )}
 
-      {/* ── Reference suite row ───────────────────────────────────────── */}
+      {/* ── Suite progress ───────────────────────────────────────── */}
       {!checkpointPending && suite.active && (
         <div className="row mt-12">
           <strong>
@@ -322,108 +283,6 @@ export function RunCard({
           <button type="button" className="btn danger" disabled={busy} onClick={onCancelSuite}>
             Cancel Suite
           </button>
-        </div>
-      )}
-      {!checkpointPending && !suite.active && runStatus === null && (
-        <div className="row mt-12">
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            title={
-              missingScenes.length > 0
-                ? 'Installs the bundled reference pack first if any scene is missing.'
-                : undefined
-            }
-            onClick={onQueueSuite}
-          >
-            Run Full Reference Suite ({suite.total} scenes)
-          </button>
-          {sceneName !== null && (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy || matrixWeathers.length === 0}
-              title={
-                matrixWeathers.length === 0
-                  ? 'Check at least one weather condition below to build the matrix.'
-                  : `Runs the selected scene back to back under the checked weather conditions — ${matrixWeathers.length} weather × ${matrixReps} run${matrixReps === 1 ? '' : 's'} each. Each pass applies its weather frozen through the checkpoint path.`
-              }
-              onClick={onQueueMatrix}
-            >
-              Run Matrix
-            </button>
-          )}
-          {missingScenes.length > 0 ? (
-            <span className="meta-fine">
-              Not recorded yet: {missingScenes.map(t => t.name).join(', ')} — the suite installs the
-              bundled reference pack first when you run it, and falls back to recording them by hand
-              if the pack is empty.{' '}
-              <button type="button" className="settings-link" onClick={onRecordScenes}>
-                Record them
-              </button>
-            </span>
-          ) : (
-            <span className="meta-fine">
-              Runs the reference scenes (Fast Highway Driving → Mayhem → Crowded City Walkthrough)
-              back to back.
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* ── Matrix conditions ───────────────────────────────────────────
-          The Run Matrix button's weather × repetition inputs, surfaced right
-          below it so the queue it will build is visible before it's queued.
-          The ids are the game's own weather list (the same ones a scene's
-          captured state carries) — the companion plugin sets each pass's
-          weather frozen through the checkpoint path. */}
-      {!checkpointPending && !suite.active && runStatus === null && sceneName !== null && (
-        <div
-          className="row"
-          style={{
-            marginTop: 8,
-            gap: 10,
-            padding: '6px 10px',
-            border: '1px solid var(--glass-border)',
-            borderRadius: 'var(--radius-sm)',
-          }}
-        >
-          <span className="meta-fine">Matrix conditions:</span>
-          {matrixWeatherOptions.map(opt => (
-            <label
-              key={opt.id}
-              className="row"
-              style={{ gap: 5, cursor: 'pointer' }}
-              title={`Weather id ${opt.id} — applied frozen before each pass.`}
-            >
-              <input
-                type="checkbox"
-                checked={matrixWeathers.includes(opt.id)}
-                disabled={busy}
-                onChange={() => onToggleMatrixWeather(opt.id)}
-              />
-              {opt.label}
-            </label>
-          ))}
-          <label className="row" style={{ gap: 6 }}>
-            <span className="meta-fine">Runs each:</span>
-            <input
-              type="number"
-              min={1}
-              max={matrixMaxReps}
-              value={matrixReps}
-              disabled={busy}
-              onChange={e => {
-                const n = Number(e.target.value);
-                onMatrixRepsChange(Number.isFinite(n) ? n : 1);
-              }}
-              style={{ width: 56 }}
-            />
-          </label>
-          <span className="meta-fine">
-            {`→ ${matrixWeathers.length * matrixReps} run${matrixWeathers.length * matrixReps === 1 ? '' : 's'}`}
-          </span>
         </div>
       )}
     </div>

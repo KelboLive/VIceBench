@@ -53,15 +53,13 @@
 
 namespace {
 HMODULE g_module = nullptr;
-bool g_overlayOn = false;  // off by default -- vicebench turns it on only while its own capture UI is open
 
 // In-game toasts: short-lived on-screen lines (vicebench's own toast system
 // only reaches the app window, which the player usually isn't looking at
 // while flying a freecam route) -- added via the `show_toast` command below
 // so vicebench can confirm things like "waypoint 3 added" without the player
-// alt-tabbing to check. Drawn every frame regardless of g_overlayOn (the
-// position readout is opt-in diagnostics; these are pass/fail feedback for an
-// action the player just took, so they always show). GetTickCount64 (not a
+// alt-tabbing to check. Drawn every frame: they're
+// pass/fail feedback for an action the player just took. GetTickCount64 (not a
 // game native) times the fade-out -- it's wall-clock, not game-paused-aware,
 // but a few seconds' drift while the pause menu is open doesn't matter here.
 constexpr ULONGLONG kToastDurationMs = 3000;
@@ -296,8 +294,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         return;
     }
 
-    // Most actions drive the player ped, so they need one to exist. The two
-    // that don't (set_weather, set_overlay) must keep working during a loading
+    // Most actions drive the player ped, so they need one to exist. Those
+    // that don't (set_weather, say) must keep working during a loading
     // screen or before the ped spawns, so the validity gate is per-action
     // rather than a global early-return -- a global gate would silently fail
     // those ped-free commands whenever no ped is up yet.
@@ -307,7 +305,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // through the command protocol (the F10 failsafe still would, since it
     // doesn't gate on the ped at all).
     const bool pedFree =
-        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast" ||
+        (action == "set_weather" || action == "freecam_stop" || action == "show_toast" ||
          action == "drive_stop" || action == "get_drive" || action == "walk_stop" || action == "get_walk");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
     if (!pedFree && !player.valid()) {
@@ -405,10 +403,6 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         const bool ok = (!onRoad || autodrive::roadStart(mine.valid() ? mine : player, at.x, at.y, heading, &at, &heading, why)) &&
                         actions::seat(player, strtoull(model.c_str(), nullptr, 10), at, heading, why);
         writeResult(resultPath, ok, ok ? "at the wheel" : why);
-    } else if (action == "set_overlay") {
-        std::string onStr;
-        g_overlayOn = readField(json, "on", onStr) && onStr == "true";
-        writeResult(resultPath, true, g_overlayOn ? "overlay on" : "overlay off");
     } else if (action == "show_toast") {
         // Plain readField (no escaping) means the text itself must stay free
         // of double quotes -- vicebench only ever sends short, pre-formatted
@@ -579,29 +573,14 @@ void runCommand(const std::string& json, const std::string& resultPath) {
 // every frame. By the clock, so a slow frame rate doesn't make commands late.
 constexpr ULONGLONG kCommandCheckMs = 100;
 
-void drawOverlay() {
-    if (!g_overlayOn) return;
-    const Entity player = PLAYER::PLAYER_PED_ID();
-    char line[128];
-    if (player.valid()) {
-        const Vector3 at = ENTITY::GET_ENTITY_COORDS(player, FALSE);
-        const float heading = ENTITY::GET_ENTITY_HEADING(player);
-        snprintf(line, sizeof line, "x %.1f  y %.1f  z %.1f  heading %.3f", at.x, at.y, at.z, heading);
-    } else {
-        snprintf(line, sizeof line, "No player ped yet");
-    }
-    drawText(line, 0.01f, 0.01f, 0.018f, 0xFFFFFFFFu, 0);
-}
-
 // Two fibers. This one draws and steps whatever has to move every frame, so
 // it never waits longer than a frame. Commands have their own (commandMain):
 // landing after a teleport and giving a weapon both take many frames, and
-// used to freeze the camera and blank the overlay while they ran.
+// used to freeze the camera and blank the menu while they ran.
 void uiMain() {
     hud::say = pushToast;
     keyboardHandlerRegister(hud::onKey);
     for (;;) {
-        drawOverlay();
         hud::tick();
         drawToasts();  // over the menu
         freecam::tick();

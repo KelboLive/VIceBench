@@ -758,10 +758,6 @@ pub struct App {
     /// while a benchmark runs, so you never have to alt-tab back to this
     /// window just to check progress.
     pub hud_enabled: bool,
-    /// Mirrors the ViceBenchNatives plugin's own overlay toggle; kept here
-    /// too so the Scenes tab's checkbox reflects its last-known state
-    /// without needing to ask the plugin.
-    pub plugin_overlay_on: bool,
     /// True while a companion-plugin install is downloading + writing its
     /// `.asi` files and filling in the config (the work runs OFF the lock, so
     /// the flag — not the lock — is what marks the window). Benchmark starts
@@ -1075,7 +1071,6 @@ impl App {
             suite_advance_due: false,
             pending_matrix_weather: None,
             hud_enabled: false,
-            plugin_overlay_on: false,
             plugin_install_in_flight: false,
             setup_waiting: false,
             build_label: String::new(),
@@ -1177,7 +1172,6 @@ pub(crate) fn epoch_app() -> App {
         suite_advance_due: false,
         pending_matrix_weather: None,
         hud_enabled: false,
-        plugin_overlay_on: false,
         plugin_install_in_flight: false,
         setup_waiting: false,
         build_label: String::new(),

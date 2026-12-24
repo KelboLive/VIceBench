@@ -46,8 +46,6 @@ async function renderPicker(propOverrides?: {
     recording: NOT_RECORDING,
     hasKerosene: true,
     hasVicehook: true,
-    overlayOn: false,
-    onToggleOverlay: vi.fn(),
     templateValue: '',
     templateOptions: [{ value: '', label: 'None' }],
     onSelectTemplate: vi.fn(),

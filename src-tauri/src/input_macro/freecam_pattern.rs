@@ -3,8 +3,7 @@
 //! around and pressing Add camera waypoint at each stop (see
 //! `commands/scenes.rs::add_cam_waypoint_inner`). No map or road knowledge
 //! is assumed or needed: an orbit is pure geometry around a center point.
-//! That's honest about what it can promise -- unlike a driving route (see
-//! `route_pack::generate_route`), nothing here needs to follow a road,
+//! That's honest about what it can promise -- unlike a driving route, nothing here needs to follow a road,
 //! because freecam has no collision at all: the camera is detached from the
 //! simulation entirely, and only the player's own ped (not the camera) is
 //! frozen/hidden for the duration (see `vice_bench_natives.cpp`'s

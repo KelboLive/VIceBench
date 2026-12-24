@@ -38,11 +38,8 @@ There are two ways to produce a route file:
    let the position sampler drop a waypoint as you go (scout mode). Stop when
    you've covered the path you want; the saved scene carries the waypoints.
    Copy that `.vmacro.json` into this folder.
-2. **Generate from a waypoint list.** The waypoint generator
-   (`crate::route_pack::generate_route`) turns a known map path — a list of
-   world-space points, VIrage's `tracks/zones/` style — into a route scene,
-   deriving the starting state from the first waypoint. Save the result and
-   copy it into this folder.
+2. **Plan it on the map.** **Plan it on the map** in the Scenes tab turns a route
+   you click into a scene. Copy its file into this folder.
 
 Either way the packaging step is the same: copy the `.vmacro.json` file into
 this folder and commit it. No conversion or extra metadata needed.

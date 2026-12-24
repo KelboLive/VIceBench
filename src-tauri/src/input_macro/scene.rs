@@ -298,8 +298,7 @@ pub struct CamWaypoint {
     /// moment before capturing the next stop is how dwell time gets
     /// authored, with no separate "duration" field to fill in. `0` for a
     /// generator-authored stop, which has no recording time of its own; a
-    /// generator fills in its own even spacing instead (see
-    /// `route_pack::generate_route`'s analogous handling for driving routes).
+    /// generator fills in its own even spacing instead.
     pub t_ms: u64,
     pub x: f32,
     pub y: f32,

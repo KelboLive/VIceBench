@@ -480,8 +480,6 @@ export function Scenes() {
           recording={recording}
           hasKerosene={hasKerosene}
           hasVicehook={hasVicehook}
-          overlayOn={state.plugin_overlay_on}
-          onToggleOverlay={on => void run(() => api.setPluginOverlay(on))}
           templateValue={templateValue}
           templateOptions={templateOptions}
           onSelectTemplate={index => void run(() => api.selectTemplate(index))}

@@ -12,31 +12,6 @@ use crate::{
     settings_ini::{self, Values},
 };
 
-pub(crate) fn set_plugin_overlay_inner(app: &SharedApp, on: bool) -> Result<AppState, String> {
-    // Set the flag and read the plugin dir under one lock, then release it so
-    // the blocking round-trip doesn't freeze telemetry (H1).
-    let dir = {
-        let mut guard = crate::commands::lock_app(app);
-        guard.set_plugin_overlay(on)
-    };
-    if let Some(dir) = dir
-        && let Err(e) = crate::vicehook_plugin::set_overlay(&dir, on)
-    {
-        let _ = mutate(app, |a| {
-            a.notify(
-                format!("Couldn't reach ViceBenchNatives: {e:#}"),
-                MessageKind::Error,
-            )
-        });
-    }
-    snapshot_only(app)
-}
-
-#[tauri::command]
-pub fn set_plugin_overlay(app: State<'_, SharedApp>, on: bool) -> Result<AppState, String> {
-    set_plugin_overlay_inner(&app, on)
-}
-
 /// The state half of [`toggle_hud`]: applies the self-healing rule and hands
 /// back the flag + persisted HUD config the window work needs. Split out so
 /// the flag logic is testable without a Tauri runtime.

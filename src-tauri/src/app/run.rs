@@ -279,6 +279,11 @@ impl App {
         if (weather.is_some() || scene.needs_setup()) && self.game_ready_for(&scene) {
             return self.checkpoint_prepare_with_weather(weather);
         }
+        // An "in position?" that's still waiting was about the scene before. (One
+        // for a game that's being launched goes with that launch.)
+        if self.checkpoint_confirm_pending && self.pending_creator_run.is_none() {
+            self.drop_setup();
+        }
         self.start_benchmark();
         None
     }

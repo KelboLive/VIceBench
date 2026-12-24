@@ -137,7 +137,6 @@
         "pending": null,
         "playback_error": null,
         "playing": false,
-        "plugin_overlay_on": false,
         "recording": {
           "active": false,
           "elapsed_s": 0.0,
@@ -475,7 +474,6 @@
         "pending": null,
         "playback_error": null,
         "playing": false,
-        "plugin_overlay_on": true,
         "recording": {
           "active": false,
           "elapsed_s": 0.0,
@@ -945,7 +943,6 @@
         "pending": null,
         "playback_error": null,
         "playing": false,
-        "plugin_overlay_on": false,
         "recording": {
           "active": false,
           "elapsed_s": 0.0,

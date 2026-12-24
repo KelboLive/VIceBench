@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 110 #[tauri::command]s in
+ * Scraped from the 108 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -179,7 +179,6 @@ export interface AppState {
   listener_error: string | null;
   playback_error: string | null;
   hud_enabled: boolean;
-  plugin_overlay_on: boolean;
   build_label: string;
   driver_label: string;
   message: Toast | null;
@@ -780,14 +779,6 @@ export interface Watch {
   note: string | null;
 }
 
-export interface Waypoint {
-  t_ms: number;
-  x: number;
-  y: number;
-  z: number;
-  heading: number;
-}
-
 export interface WeaponCatalogEntry {
   name: string;
   category: string;
@@ -856,7 +847,6 @@ export const api = {
   startRecording: () => invoke<AppState>('start_recording'),
   stopRecording: () => invoke<AppState>('stop_recording'),
   startFreecamScene: () => invoke<AppState>('start_freecam_scene'),
-  generateRouteScene: (name: string, category: string, waypoints: Waypoint[]) => invoke<AppState>('generate_route_scene', { name, category, waypoints }),
   generateFreecamOrbit: (radius: number | null, height: number | null, pointCount: number | null, legMs: number | null) => invoke<AppState>('generate_freecam_orbit', { radius, height, pointCount, legMs }),
   addCamWaypoint: () => invoke<AppState>('add_cam_waypoint'),
   undoCamWaypoint: () => invoke<AppState>('undo_cam_waypoint'),
@@ -890,7 +880,6 @@ export const api = {
   spawnVehicleByName: (name: string) => invoke<AppState>('spawn_vehicle_by_name', { name }),
   importSceneDialog: () => invoke<AppState>('import_scene_dialog'),
   exportSceneDialog: (sceneName: string) => invoke<AppState>('export_scene_dialog', { sceneName }),
-  setPluginOverlay: (on: boolean) => invoke<AppState>('set_plugin_overlay', { on }),
   toggleHud: () => invoke<AppState>('toggle_hud'),
   hudClosed: () => invoke<AppState>('hud_closed'),
   saveSettings: () => invoke<AppState>('save_settings'),

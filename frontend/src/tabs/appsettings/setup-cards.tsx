@@ -8,7 +8,7 @@
  * needs as props and renders the same markup the monolith produced, so the DOM
  * (and the `.kv` rows the tests query) is unchanged.
  */
-import { useState, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 import type {
   AppConfig,
   ContractCheckReport,
@@ -170,11 +170,12 @@ export function PathsCard(props: {
   patch: (partial: Partial<AppConfig>) => void;
   pickFolderInto: (set: (value: string) => void) => void;
   pickFileInto: (set: (value: string) => void) => void;
+  /** Lives in the tab: a link from elsewhere to a row in here has to open it. */
+  advancedOpen: boolean;
+  setAdvancedOpen: (open: boolean) => void;
 }): ReactElement {
   const { draft, options, patch, pickFolderInto, pickFileInto } = props;
-  // Purely presentational disclosure state — the draft lives in the tab, so
-  // collapsing never loses an edit.
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const { advancedOpen, setAdvancedOpen } = props;
   const runtimeLayers = options.filter(
     // An additional layer's folder, once it's picked or known.
     layer => !isIntegrated(layer.id) && (draft.runner === layer.id || draft.layer_roots[layer.id]),
@@ -186,8 +187,8 @@ export function PathsCard(props: {
         Paths
       </h3>
       <p className="desc mb-10">
-        Where VIceBench finds the game and its plugins. Everything else is set
-        once and lives under Advanced.
+        Where VIceBench finds the game. The rest sets itself, and lives under
+        Advanced paths.
       </p>
       <PathRow
         label="VODKA folder"
@@ -232,31 +233,31 @@ export function PathsCard(props: {
           }
         />
       ))}
-      <PathRow
-        label="ViceBenchNatives plugin dir"
-        about="Optional — where ViceBenchNatives.asi loads from, letting scenes auto-apply their starting position/weather/wanted level."
-        value={draft.vicehook_plugin_dir ?? ''}
-        placeholder="not set"
-        rowId={FOCUS_ROWS.natives}
-        onInput={v => patch({ vicehook_plugin_dir: v === '' ? null : v })}
-        onBrowse={() => pickFolderInto(v => patch({ vicehook_plugin_dir: v }))}
-      />
-      <PathRow
-        label="Kerosene addon dir"
-        about="Optional — where ViceBenchControl.asi writes from, for capturing and respawning a Kerosene-spawned vehicle."
-        value={draft.kerosene_addon_dir ?? ''}
-        placeholder="not set"
-        rowId={FOCUS_ROWS.kerosene}
-        onInput={v => patch({ kerosene_addon_dir: v === '' ? null : v })}
-        onBrowse={() => pickFolderInto(v => patch({ kerosene_addon_dir: v }))}
-      />
       <Disclosure
         title="Advanced paths"
         collapsed={!advancedOpen}
-        onToggle={() => setAdvancedOpen(v => !v)}
+        onToggle={() => setAdvancedOpen(!advancedOpen)}
         variant="nested"
         className="mt-12"
       >
+        <PathRow
+          label="ViceBenchNatives plugin dir"
+          about="Where ViceBenchNatives.asi loads from. Installing the plugins sets it, and it follows the layer."
+          value={draft.vicehook_plugin_dir ?? ''}
+          placeholder="not set"
+          rowId={FOCUS_ROWS.natives}
+          onInput={v => patch({ vicehook_plugin_dir: v === '' ? null : v })}
+          onBrowse={() => pickFolderInto(v => patch({ vicehook_plugin_dir: v }))}
+        />
+        <PathRow
+          label="Kerosene addon dir"
+          about="Where ViceBenchControl.asi writes to. Installing the plugins sets it, and it follows the layer."
+          value={draft.kerosene_addon_dir ?? ''}
+          placeholder="not set"
+          rowId={FOCUS_ROWS.kerosene}
+          onInput={v => patch({ kerosene_addon_dir: v === '' ? null : v })}
+          onBrowse={() => pickFolderInto(v => patch({ kerosene_addon_dir: v }))}
+        />
         <PathRow
           label="Target exe"
           about="The process name VIceBench watches for CPU, memory and frame timing. Browse picks a file and keeps just its name."
@@ -461,11 +462,10 @@ export function ThirdPartyCreditsCard(): ReactElement {
  * itself.
  */
 /** The setup flow's steps, in order — shown as a numbered list (the banner's
- * own checklist retraces the same five steps). Pure display data; reopening
+ * own checklist retraces the same steps). Pure display data; reopening
  * the banner doesn't re-run or validate any of them here. */
 const GETTING_STARTED_STEPS = [
-  'Find the game folder',
-  'Point VIceBench at it',
+  'Find your layer folder',
   'Install the companion plugins',
   'Record a scene',
   'Run the first benchmark',

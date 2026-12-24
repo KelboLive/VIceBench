@@ -33,7 +33,7 @@ Scenes, History, A/B testing, Game settings, App settings.
 ## Screenshots
 
 ![Dashboard](assets/screenshots/dashboard.png)
-*Dashboard — tiered by what a glance should land on: the hero band leads with the scene, duration, live avg FPS, 1%/0.1% low and the one Start button; below it the detection and hardware strips and live stat tiles (FPS, lows, CPU, a VRAM-budget gauge, RAM), then the frame-time graph and hitch timeline, and finally a collapsed "Automation" panel that queues a Repeat, Setting sweep, or Weather × setting suite. A left icon sidebar switches views.*
+*Dashboard — tiered by what a glance should land on: the hero band leads with the scene, duration, live avg FPS, 1%/0.1% low and the one Start button; below it a status strip and live stat tiles (CPU, VRAM, RAM, GPU), then the frame-time graph and hitch timeline, and finally a collapsed "Automation" panel with everything that runs unattended: Repeat, Weather, Setting sweep, Weather × setting and the reference scenes. A left icon sidebar switches views.*
 
 ![Scenes](assets/screenshots/scenes.png)
 *Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive route button that drives it by itself with no trainer.*
@@ -238,7 +238,8 @@ GPU, driver, settings) varies.
   the upscaler (DLSS/FSR/XeSS and its quality tier) and frame generation — read from
   your saved settings. A checkbox hides the row. These reflect what's configured, not
   what's verified while the game runs.
-- Run the whole reference suite — every reference scene, back to back — in one click.
+- Run the whole reference suite — every reference scene, back to back — from the
+  Dashboard's Automation panel.
 
 **Run history and comparison**
 - Every run is saved with its build identity (a fingerprint of the engine binary, plus
@@ -359,14 +360,13 @@ GPU, driver, settings) varies.
   its heading, so the path reads as a direction, not just a scatter of dots.
 - **Drive route** — a scouted scene gets a **Drive route** button: the game's own driver
   takes your car along the route, by road, at the speed it was recorded at. Routes from a
-  pack or a generator are driven like that in a benchmark too.
+  pack or planned on the map are driven like that in a benchmark too.
 - **Route sources** — **Install Route Pack** copies bundled route files into your scene list
-  alongside your own recordings, and a waypoint generator turns a known map waypoint list
-  into a route scene. See `route-pack/README.md`.
-- **Run matrix** — **Run Matrix** on the Dashboard queues the selected scene across weather ×
+  alongside your own recordings. See `route-pack/README.md`.
+- **Weather runs** — the Dashboard's "Automation" panel queues a scene across weather ×
   repetitions as a single tracked suite: each pass sets its weather and the suite runs every
   pass unattended, each pass recorded in History.
-- **Weather × setting matrix** — the Dashboard's "Automation" panel crosses one setting's
+- **Weather × setting matrix** — the same panel crosses one setting's
   values with a set of weather conditions (and a run count per combination) as a single
   tracked suite: each pass sets its weather and the suite runs every pass unattended, each
   pass recorded in History.
