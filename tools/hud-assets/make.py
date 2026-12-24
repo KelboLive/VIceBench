@@ -34,6 +34,7 @@ ICONS = {
     "weather": "M7.5 18.5h9a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 6.4 11.6a3.5 3.5 0 0 0 1.1 6.9z",
     "wanted": "m12 3 2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z",
     "god": "M12 3l7.5 3v5.5c0 4.5-3 8-7.5 9.5-4.5-1.5-7.5-5-7.5-9.5V6z",
+    "close": "M6 6l12 12M18 6 6 18",
     "search": "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.5 16.5 21 21",
 }
 
@@ -61,6 +62,7 @@ PICTURES = {
     "recording": (640, 72, box("border-radius:36px;background:rgba(16,11,28,.92)")),
     "map-panel": (850, 788, box("border-radius:36px;background:#140e26")),
     "map-bar": (806, 82, box("border-radius:28px;background:rgba(16,11,28,.92)")),
+    "map-button": (44, 44, box("border-radius:14px;background:rgba(16,11,28,.92)")),
     "button": (196, 54, box(f"border-radius:27px;background:{TEAL}")),
     "key-1": (44, 34, box("border-radius:9px;background:rgba(255,255,255,.15)")),
     "key-2": (64, 34, box("border-radius:9px;background:rgba(255,255,255,.15)")),

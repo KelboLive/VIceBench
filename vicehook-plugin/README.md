@@ -132,6 +132,9 @@ of vehicles or weapons, and Esc goes back. A pad works with the d-pad, A, B
 and the shoulder buttons once the menu is open. While a benchmark runs it
 draws nothing and answers to nothing.
 
+Opening the menu frees the mouse (`hud_mouse.h`) and closing it gives it back.
+On the map: scroll to zoom, drag to move, click a place or any spot.
+
 `hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
 the app, which does the recording and saving
 (`src-tauri/src/hud_bridge.rs`). The app puts the pictures, typeface and

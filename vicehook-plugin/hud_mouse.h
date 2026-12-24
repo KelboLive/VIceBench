@@ -26,12 +26,14 @@ struct Frame {
     bool on = false;            // there is a pointer to use
     float x = 0, y = 0;         // where, as shares of the window
     bool moved = false, click = false, back = false;
+    bool down = false;          // the left button is held
     int wheel = 0;              // notches, away from the player positive
 };
 
 #ifdef _WIN32
 inline std::atomic<bool> g_open{false};
 inline std::atomic<int> g_clicks{0}, g_backs{0}, g_wheel{0};
+inline std::atomic<bool> g_down{false};
 inline std::atomic<bool> g_letGo{false};  // it was us who had the layer let go
 
 struct Forwarder {
@@ -75,9 +77,11 @@ inline LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l)
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
         if (!open) break;
         ateLeft = true;
+        g_down = true;
         ++g_clicks;
         return 0;
     case WM_LBUTTONUP:
+        g_down = false;
         if (!ateLeft) break;
         ateLeft = false;
         return 0;
@@ -164,6 +168,7 @@ inline bool attach(HWND window) {
 inline void open() {
     if (g_open.load() || !attach(gameWindow())) return;
     g_clicks = g_backs = g_wheel = 0;
+    g_down = false;
     g_open = true;
     PostMessageW(g_window, holdMessage(), 1, 0);
 }
@@ -195,6 +200,7 @@ inline Frame read() {
     lastX = f.x;
     lastY = f.y;
     f.click = g_clicks.exchange(0) > 0;
+    f.down = g_down.load();
     f.back = g_backs.exchange(0) > 0;
     f.wheel = g_wheel.load() / WHEEL_DELTA;
     g_wheel -= f.wheel * WHEEL_DELTA;

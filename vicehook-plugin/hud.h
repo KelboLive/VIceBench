@@ -24,6 +24,7 @@
 #include "main.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 #include <functional>
@@ -77,13 +78,21 @@ struct Menu {
     int vehicle = 0, weapon = 0, weather = 0, wanted = 0;
     bool god = false;
     int pace = 3000;  // an orbit's leg, in milliseconds
-    int destination = -1;
+    hudlink::Place target{};  // the last place picked, for driving there
+    bool hasTarget = false;
+    int picked = 0;           // and its row in the list
     int driving = 1;  // autodrive::kStyles
     // The list on screen: places, vehicles or weapons.
     std::string query;
-    int group = 0, at = 0, zoom = 0;
+    int group = 0, at = 0;
     int top = 0;          // the first row on screen
     bool follow = true;   // keep the chosen row in the middle; the wheel lets go of that
+    // The map: which of its pixels is in the middle and how far in it is, now
+    // and where it's on its way to.
+    float mapX = 0, mapY = 0, mapZoom = 0, toX = 0, toY = 0, toZoom = 0;
+    ULONGLONG mapAt = 0;
+    bool spot = false;    // somewhere clicked on the map, rather than a place
+    float spotX = 0, spotY = 0;
     std::vector<std::string> groups;
     std::vector<int> found;
     bool stale = true;
@@ -168,6 +177,7 @@ inline std::string position() {
 struct Area {
     float x, y, w, h;
     std::function<void()> click, hover;
+    bool repeats = false;  // for as long as the button is held
 };
 inline std::vector<Area> g_areas;
 inline mouse::Frame g_mouse;
@@ -216,30 +226,29 @@ inline void startRecording(const char* kind) {
     });
 }
 
-inline void goTo(int place) {
-    m.destination = place;
-    const hudlink::Place p = hudlink::g_places[static_cast<size_t>(place)];
+inline void target(const hudlink::Place& p) {
+    m.target = p;
+    m.hasTarget = true;
+}
+
+inline void goTo(const hudlink::Place& place) {
+    target(place);
     close();
-    say("Going to " + p.name);
-    jobs.push_back([p] {
+    say("Going to " + place.name);
+    jobs.push_back([p = place] {
         const Entity player = PLAYER::PLAYER_PED_ID();
         if (!player.valid()) return;
         autodrive::end("teleported away");
         const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         const landing::Result landed = landing::land(vehicle.valid() ? vehicle : player, Vector3{p.x, p.y, 0.0f}, true, nullptr, false);
         if (!landed.ok) return say(p.name + ": " + landed.message);
-        if (g_state.alive) hudlink::ask("arrived", position() + "place=" + p.id + "\n");
+        if (g_state.alive && !p.id.empty()) hudlink::ask("arrived", position() + "place=" + p.id + "\n");
         say(landed.water ? "You're near " + p.name + ", in the water" : "You're near " + p.name);
     });
 }
 
-inline void driveThere() {
-    if (autodrive::active()) {
-        autodrive::end("stopped");
-        return say("Stopped driving");
-    }
-    if (m.destination < 0) return say("Pick a place first, then get in a car");
-    const hudlink::Place& p = hudlink::g_places[static_cast<size_t>(m.destination)];
+inline void driveTo(const hudlink::Place& p) {
+    target(p);
     std::string why;
     if (autodrive::start(PLAYER::PLAYER_PED_ID(), Vector3{p.x, p.y, 0.0f}, autodrive::kStyles[m.driving].speed,
                          autodrive::kStyles[m.driving].flags, autodrive::kDefaultStopRange, why, true)) {
@@ -249,6 +258,15 @@ inline void driveThere() {
         why[0] = static_cast<char>(why[0] >= 'a' && why[0] <= 'z' ? why[0] - 32 : why[0]);
         say(why);
     }
+}
+
+inline void driveThere() {
+    if (autodrive::active()) {
+        autodrive::end("stopped");
+        return say("Stopped driving");
+    }
+    if (!m.hasTarget) return say("Pick a place first, then get in a car");
+    driveTo(hudlink::Place(m.target));
 }
 
 inline void spawnIt(int index) {
@@ -278,8 +296,10 @@ inline void setup(const std::string& what) {
 inline void openList(View view) {
     m.view = view;
     m.query.clear();
-    m.group = m.zoom = 0;
-    m.at = view == View::Places ? std::max(0, m.destination) : view == View::Vehicles ? m.vehicle : m.weapon;
+    m.group = 0;
+    m.spot = false;
+    m.mapZoom = 0;  // start with all of it
+    m.at = view == View::Places ? m.picked : view == View::Vehicles ? m.vehicle : m.weapon;
     m.groups.clear();
     m.stale = m.follow = true;
 }
@@ -329,8 +349,7 @@ inline std::vector<Row> rows() {
                        fmt("%.1f s a leg", m.pace / 1000.0), [] { ask("orbit", "leg_ms=" + std::to_string(m.pace) + "\n"); },
                        [](int d) { m.pace = std::clamp(m.pace + d * 500, 500, 30000); }, {}});
     } else if (m.tab == 1) {
-        const bool picked = m.destination >= 0 && m.destination < static_cast<int>(hudlink::g_places.size());
-        out.push_back({"places", "Go to a place", "Pick any mapped place and arrive on the ground near it.",
+        out.push_back({"places", "Go to a place", "Pick a place from the list, or click anywhere on the map.",
                        hudlink::g_places.empty() ? "" : count(hudlink::g_places.size()) + " places",
                        [] {
                            if (hudlink::g_places.empty()) return say("Open VIceBench once to load the places");
@@ -339,9 +358,9 @@ inline std::vector<Row> rows() {
                        {}, {}});
         const bool driving = autodrive::active();
         out.push_back({"goto", driving ? "Stop driving" : "Drive there",
-                       "Your car drives itself to the last place you picked. It drives a getaway while you're wanted.",
+                       "Your car drives itself to the last place you picked, and gets away while you're wanted.",
                        driving  ? fmt("%.1f km left", autodrive::remaining() / 1000.0)
-                       : picked ? hudlink::g_places[static_cast<size_t>(m.destination)].name
+                       : m.hasTarget ? m.target.name
                                 : "",
                        driveThere, {}, {}, driving});
         out.push_back({"drive", "Driving style",
@@ -437,21 +456,64 @@ inline void search() {
     m.at = std::clamp(m.at, 0, std::max(0, static_cast<int>(m.found.size()) - 1));
 }
 
+// ---- The map ----------------------------------------------------------------
+// The community map's own picture and how the game's x, y falls on it
+// (tools/hud-assets/README.md).
+constexpr float kMapW = 2453, kMapH = 3150, kMetres = 6;
+constexpr float kFarOut = 0.232f, kCloseUp = 2.4f;
+inline float mapX(float gameX) { return (gameX + 10800) / kMetres; }
+inline float mapY(float gameY) { return (9900 - gameY) / kMetres; }
+
+// Where Teleport and Drive there go.
+inline hudlink::Place chosen() {
+    if (!m.spot && m.at < static_cast<int>(m.found.size())) return hudlink::g_places[static_cast<size_t>(m.found[static_cast<size_t>(m.at)])];
+    hudlink::Place p{};
+    p.name = "the spot you clicked";
+    p.x = m.spotX;
+    p.y = m.spotY;
+    return p;
+}
+
+inline void lookAt(float x, float y, float zoom) {
+    m.toZoom = std::clamp(zoom, kFarOut, kCloseUp);
+    if (!draw::extras().imagePart) m.toZoom = kFarOut;  // can't show a part of it
+    // No further than needed: all the way out it's always the whole map.
+    const float in = std::clamp((m.toZoom - kFarOut) / 0.2f, 0.0f, 1.0f);
+    m.toX = kMapW / 2 + (std::clamp(x, 0.0f, kMapW) - kMapW / 2) * in;
+    m.toY = kMapH / 2 + (std::clamp(y, 0.0f, kMapH) - kMapH / 2) * in;
+}
+inline void showChosen() {
+    if (m.view != View::Places || m.toZoom <= kFarOut) return;
+    const hudlink::Place p = chosen();
+    lookAt(mapX(p.x), mapY(p.y), m.toZoom);
+}
+inline void zoomNext() {
+    const float next = m.toZoom < 0.4f ? 0.5f : m.toZoom < 0.8f ? 0.95f : m.toZoom < 1.5f ? 1.6f : kFarOut;
+    const hudlink::Place p = chosen();
+    lookAt(mapX(p.x), mapY(p.y), next);
+}
+
 inline void listKey(int k) {
     search();
-    m.follow = true;
+    const bool enters = enter(k);
+    if (!enters) m.follow = true;
+    if (up(k) || down(k) || left(k) || right(k)) m.spot = false;
     const int n = static_cast<int>(m.found.size());
-    if (up(k)) m.at = wrap(m.at - 1, n);
-    else if (down(k)) m.at = wrap(m.at + 1, n);
+    const auto shows = [] { showChosen(); };
+    if (up(k)) m.at = wrap(m.at - 1, n), shows();
+    else if (down(k)) m.at = wrap(m.at + 1, n), shows();
     else if (left(k) || right(k)) {
         m.group = wrap(m.group + (left(k) ? -1 : 1), static_cast<int>(m.groups.size()));
         m.at = 0;
         m.stale = true;
     } else if (k == VK_TAB && m.view == View::Places && draw::extras().imagePart) {
-        m.zoom = wrap(m.zoom + 1, 4);
-    } else if (enter(k) && n > 0) {
-        const int picked = m.found[static_cast<size_t>(m.at)];
-        if (m.view == View::Places) return goTo(picked);
+        zoomNext();
+    } else if (enters && (n > 0 || (m.view == View::Places && m.spot))) {
+        const int picked = n > 0 ? m.found[static_cast<size_t>(m.at)] : m.picked;
+        if (m.view == View::Places) {
+            m.picked = picked;
+            return goTo(chosen());
+        }
         const bool vehicle = m.view == View::Vehicles;
         (vehicle ? m.vehicle : m.weapon) = picked;
         m.view = View::Menu;
@@ -566,7 +628,9 @@ inline void drawRows(const std::vector<Row>& all, float x, float y) {
             draw::picture(on ? "left" : "left-dim", edge - 184, middle - 8, 16, 16);
             const auto here = [i] { m.row = i; };
             hot(edge - 30, middle - 24, 46, 48, [step = r.step] { step(1); }, here);
+            g_areas.back().repeats = true;
             hot(edge - 200, middle - 24, 46, 48, [step = r.step] { step(-1); }, here);
+            g_areas.back().repeats = true;
             if (r.list) hot(edge - 154, middle - 24, 124, 48, r.list, here);
             edge -= 196;
         } else if (!r.value.empty()) {
@@ -593,11 +657,22 @@ inline void drawRows(const std::vector<Row>& all, float x, float y) {
     draw::key(g_state.menuLabel, "Close", at, y);
 }
 
+inline void closeButton(float x, float y, std::function<void()> act) {
+    if (!g_mouse.on) return;
+    const bool under = over(x, y, 40, 40);
+    draw::picture("key-1", x, y, 40, 40, under ? 1.0f : 0.6f);
+    draw::picture("icon-close", x + 9, y + 9, 22, 22, under ? 1.0f : 0.8f);
+    hot(x - 4, y - 4, 48, 48, std::move(act));
+}
+
 inline void drawMenu() {
     draw::picture("shade-left", 0, 0, 860, draw::kHigh);
     const ULONGLONG since = GetTickCount64() - m.openedAt;
     const float in = since >= 180 ? 1.0f : static_cast<float>(since) / 180.0f;
     const float x = 64 - 22 * (1 - in) * (1 - in);
+    hot(0, 0, draw::g_wide, draw::kHigh, [] { close(); });  // the game beside the menu
+    hot(0, 0, 620, draw::kHigh, [] {});
+    closeButton(x + 446, 56, [] { close(); });
     draw::picture("logo", x - 3, 56, 38, 38);
     draw::text("VI", x + 47, 75, 25, kTeal, Weight::Bold);
     draw::text("ceBench", x + 47 + draw::width("VI", 25, Weight::Bold), 75, 25, kWhite);
@@ -620,24 +695,24 @@ inline void drawMenu() {
 }
 
 inline void drawMap(float x, float y, float w, float h) {
-    // The community map's own picture and how the game's x, y falls on it
-    // (tools/hud-assets/README.md).
-    constexpr float kMapW = 2453, kMapH = 3150;
-    static const float kZoom[] = {0.232f, 0.5f, 0.95f, 1.6f};
-    const auto onMap = [](const hudlink::Place& p, float& mx, float& my) {
-        mx = (p.x + 10800) / 6;
-        my = (9900 - p.y) / 6;
-    };
     draw::picture("map-panel", x, y, w, h);
-    if (m.found.empty()) return;
-    const hudlink::Place& here = hudlink::g_places[static_cast<size_t>(m.found[static_cast<size_t>(m.at)])];
-    float hx = 0, hy = 0;
-    onMap(here, hx, hy);
-    const float zoom = kZoom[m.zoom];
-    // Where the map's top left corner lands. Close up, the place is centred.
-    const float inset = m.zoom ? 14.0f : 0.0f;
-    const float left = m.zoom ? x + w / 2 - hx * zoom : x + (w - kMapW * zoom) / 2;
-    const float top = m.zoom ? y + (h - 90) / 2 - hy * zoom : y - 12;
+    static bool pressed = false, dragged = false;
+    // Glide to where it's going, as fast at any frame rate.
+    const ULONGLONG now = GetTickCount64();
+    if (m.mapZoom <= 0) {
+        lookAt(kMapW / 2, kMapH / 2, kFarOut);
+        m.mapX = m.toX, m.mapY = m.toY, m.mapZoom = m.toZoom;
+        pressed = false;
+    } else {
+        const float k = 1.0f - std::exp(-static_cast<float>(std::min<ULONGLONG>(now - m.mapAt, 100)) / 55.0f);
+        m.mapX += (m.toX - m.mapX) * k;
+        m.mapY += (m.toY - m.mapY) * k;
+        m.mapZoom += (m.toZoom - m.mapZoom) * k;
+    }
+    m.mapAt = now;
+    const float zoom = m.mapZoom, midX = x + w / 2, midY = y + (h - 60) / 2;
+    const float left = midX - m.mapX * zoom, top = midY - m.mapY * zoom;
+    const float inset = zoom > kFarOut + 0.02f ? 14.0f : 0.0f;  // inside the panel's round corners
     const float x0 = std::max(x + inset, left), y0 = std::max(y + inset, top);
     const float x1 = std::min(x + w - inset, left + kMapW * zoom), y1 = std::min(y + h - inset, top + kMapH * zoom);
     const int id = draw::texture("map");
@@ -649,60 +724,102 @@ inline void drawMap(float x, float y, float w, float h) {
             draw::picture("map", left, top, kMapW * zoom, kMapH * zoom);
         }
     }
-    if (m.zoom || m.group || !m.query.empty()) {
-        int shown = 0;
-        for (const int i : m.found) {
-            float px = 0, py = 0;
-            onMap(hudlink::g_places[static_cast<size_t>(i)], px, py);
-            px = left + px * zoom;
-            py = top + py * zoom;
-            if (px < x0 + 5 || px > x1 - 5 || py < y0 + 5 || py > y1 - 5) continue;
-            draw::picture("place", px - 5, py - 5, 10, 10);
-            if (++shown >= 150) break;  // plenty to see where they are
-        }
-    }
-    // A click picks the nearest place to it.
-    hot(x, y, w, h, [left, top, zoom, onMap] {
-        float nearest = 40.0f;
-        int picked = -1;
-        for (size_t i = 0; i < m.found.size(); ++i) {
-            float ax = 0, ay = 0;
-            onMap(hudlink::g_places[static_cast<size_t>(m.found[i])], ax, ay);
-            const float d = std::hypot(left + ax * zoom - g_mouseX, top + ay * zoom - g_mouseY);
-            if (d >= nearest) continue;
-            nearest = d;
-            picked = static_cast<int>(i);
-        }
-        if (picked < 0) return;
-        m.at = picked;
-        m.destination = m.found[static_cast<size_t>(picked)];
-        m.follow = true;
-    });
-    if (over(x, y, w, h) && g_mouse.wheel != 0) m.zoom = std::clamp(m.zoom + (g_mouse.wheel > 0 ? 1 : -1), 0, draw::extras().imagePart ? 3 : 0);
-    const float px = left + hx * zoom, py = top + hy * zoom;
-    if (px > x && px < x + w && py > y && py < y + h) draw::picture("pin", px - 16, py - 16, 32, 32);
 
     const float bar = y + h - 104;
+    const bool onMap = over(x0, y0, x1 - x0, y1 - y0) && !over(x + 22, bar, w - 44, 82);
+    // The place under the pointer, whether or not its dot is drawn.
+    int closest = -1;
+    float nearest = 16.0f;
+    int shown = 0;
+    const bool dots = zoom > 0.4f || m.group || !m.query.empty();
+    for (size_t i = 0; i < m.found.size(); ++i) {
+        const hudlink::Place& p = hudlink::g_places[static_cast<size_t>(m.found[i])];
+        const float px = left + mapX(p.x) * zoom, py = top + mapY(p.y) * zoom;
+        if (px < x0 + 5 || px > x1 - 5 || py < y0 + 5 || py > y1 - 5) continue;
+        if (onMap) {
+            const float d = std::hypot(px - g_mouseX, py - g_mouseY);
+            if (d < nearest) nearest = d, closest = static_cast<int>(i);
+        }
+        if (dots && shown < 250) draw::picture("place", px - 5, py - 5, 10, 10), ++shown;
+    }
+    const bool any = m.spot || !m.found.empty();
+    const hudlink::Place here = any ? chosen() : hudlink::Place{};
+    const auto pin = [&](const hudlink::Place& p, float size, float opacity) {
+        const float px = left + mapX(p.x) * zoom, py = top + mapY(p.y) * zoom;
+        if (px > x0 && px < x1 && py > y0 && py < y1) draw::picture("pin", px - size / 2, py - size / 2, size, size, opacity);
+    };
+    if (any) pin(here, 32, 1.0f);
+    if (closest >= 0) {
+        const hudlink::Place& p = hudlink::g_places[static_cast<size_t>(m.found[static_cast<size_t>(closest)])];
+        pin(p, 24, 0.7f);
+        const std::string name = draw::fit(p.name, 260, 16);
+        const float wide = draw::width(name, 16) + 28, tip = std::clamp(g_mouseX - wide / 2, x + 14, x + w - wide - 14);
+        const float over = g_mouseY > y + 70 ? g_mouseY - 48 : g_mouseY + 24;
+        drawRect(draw::X(tip), draw::Y(over), draw::X(wide), draw::Y(32), draw::faded(0x100B1CF0u));
+        draw::text(name, tip + wide / 2, over + 16, 16, kWhite, Weight::Medium, draw::kCentre);
+    }
+
+    // Dragging moves it, a click picks the place there or that very spot, and
+    // the wheel zooms in on the pointer.
+    static float fromX = 0, fromY = 0, startX = 0, startY = 0;
+    if (g_mouse.click && onMap) pressed = true, dragged = false, fromX = g_mouseX, fromY = g_mouseY, startX = m.mapX, startY = m.mapY;
+    if (pressed && g_mouse.down) {
+        const float dx = g_mouseX - fromX, dy = g_mouseY - fromY;
+        dragged = dragged || std::hypot(dx, dy) > 6;
+        if (dragged && zoom > kFarOut + 0.02f) {
+            m.mapX = m.toX = std::clamp(startX - dx / zoom, 0.0f, kMapW);
+            m.mapY = m.toY = std::clamp(startY - dy / zoom, 0.0f, kMapH);
+        }
+    } else if (pressed) {
+        pressed = false;
+        if (!dragged && onMap) {
+            if (closest >= 0) {
+                m.at = closest;
+                m.picked = m.found[static_cast<size_t>(closest)];
+                m.spot = false;
+                m.follow = true;
+            } else {
+                m.spot = true;
+                m.spotX = (g_mouseX - left) / zoom * kMetres - 10800;
+                m.spotY = 9900 - (g_mouseY - top) / zoom * kMetres;
+            }
+            target(chosen());
+        }
+    }
+    const auto zoomBy = [&](float by, float atX, float atY) {
+        const float to = std::clamp(m.toZoom * by, kFarOut, kCloseUp);
+        const float px = m.toX + (atX - midX) / m.toZoom, py = m.toY + (atY - midY) / m.toZoom;
+        lookAt(px - (atX - midX) / to, py - (atY - midY) / to, to);
+    };
+    if (onMap && g_mouse.wheel != 0) zoomBy(std::pow(1.35f, static_cast<float>(g_mouse.wheel)), g_mouseX, g_mouseY);
+    if (g_mouse.on && draw::extras().imagePart) {
+        for (int i = 0; i < 2; ++i) {
+            const float bx = x + w - 66, by = y + 22 + static_cast<float>(i) * 52;
+            draw::picture("map-button", bx, by, 44, 44);
+            if (over(bx, by, 44, 44)) draw::picture("key-1", bx, by, 44, 44);
+            draw::text(i ? "-" : "+", bx + 22, by + 21, 26, kWhite, Weight::Bold, draw::kCentre);
+            hot(bx, by, 44, 44, [zoomBy, i, midX, midY] { zoomBy(i ? 1 / 1.6f : 1.6f, midX, midY); });
+            if (over(bx, by, 44, 44)) pressed = false;
+        }
+    }
+    if (!any) return;
+
     draw::picture("map-bar", x + 22, bar, w - 44, 82);
-    draw::text(draw::fit(here.name, w - (g_mouse.on ? 540 : 330), 22, Weight::Bold), x + 50, bar + 31, 22, kWhite, Weight::Bold);
+    const float room = w - (g_mouse.on ? 540 : 330);
+    draw::text(draw::fit(m.spot ? "The spot you clicked" : here.name, room, 22, Weight::Bold), x + 50, bar + 31, 22, kWhite, Weight::Bold);
     draw::text("Map: gtadb.org, CC BY 4.0, recolored", x + 50, bar + 58, 14, kSoft);
-    draw::picture("button", x + w - 232, bar + 14, 196, 54);
     // From the driver's seat, driving there is as good a way.
     const Entity player = PLAYER::PLAYER_PED_ID();
-    const bool seated = player.valid() && actions::driving(player).valid();
-    if (seated && g_mouse.on) {
-        draw::picture("button", x + w - 440, bar + 14, 196, 54, over(x + w - 440, bar + 14, 196, 54) ? 0.4f : 0.24f);
+    if (g_mouse.on && player.valid() && actions::driving(player).valid()) {
+        draw::picture("button", x + w - 440, bar + 14, 196, 54, over(x + w - 440, bar + 14, 196, 54) ? 0.42f : 0.24f);
         hot(x + w - 440, bar + 14, 196, 54, [] {
-            if (m.at >= static_cast<int>(m.found.size())) return;
-            m.destination = m.found[static_cast<size_t>(m.at)];
             if (autodrive::active()) autodrive::end("somewhere else instead");
-            driveThere();
+            driveTo(chosen());
         });
         draw::text("Drive there", x + w - 342, bar + 41, 18, kWhite, Weight::Bold, draw::kCentre);
     }
-    hot(x + w - 232, bar + 14, 196, 54, [] {
-        if (m.at < static_cast<int>(m.found.size())) goTo(m.found[static_cast<size_t>(m.at)]);
-    });
+    draw::picture("button", x + w - 232, bar + 14, 196, 54, !g_mouse.on || over(x + w - 232, bar + 14, 196, 54) ? 1.0f : 0.88f);
+    hot(x + w - 232, bar + 14, 196, 54, [] { goTo(chosen()); });
     draw::text(g_mouse.on ? "Teleport" : "Enter  Teleport", x + w - 134, bar + 41, 18, kInk, Weight::Bold, draw::kCentre);
 }
 
@@ -712,7 +829,9 @@ inline void drawList() {
     draw::picture("shade-left", 0, 0, places ? draw::g_wide * 1.4f : 860, draw::kHigh);
     const float x = 64;
     draw::picture("left", x, 67, 22, 22);
+    if (!places) hot(620, 0, draw::g_wide - 620, draw::kHigh, [] { m.view = View::Menu; });
     hot(x - 14, 48, 300, 60, [] { m.view = View::Menu; });
+    closeButton(x + 460, 58, [] { close(); });
     draw::text(places ? "Go to a place" : m.view == View::Vehicles ? "Spawn vehicle" : "Give weapon", x + 34, 78, 27, kWhite, Weight::Bold);
     draw::picture("field", x, 122, 500, 54);
     draw::picture("icon-search", x + 18, 138, 22, 22);
@@ -720,6 +839,15 @@ inline void drawList() {
     draw::text(m.query.empty() ? hint : m.query, x + 52, 149, 18, m.query.empty() ? kSoft : kWhite);
     if (!m.query.empty())
         drawRect(draw::X(x + 54 + draw::width(m.query, 18)), draw::Y(138), draw::X(2), draw::Y(22), draw::faded(kTeal));
+
+    if (!m.query.empty() && g_mouse.on) {
+        draw::picture("icon-close", x + 460, 138, 22, 22, over(x + 448, 126, 46, 46) ? 1.0f : 0.6f);
+        hot(x + 448, 126, 46, 46, [] {
+            m.query.clear();
+            m.at = 0;
+            m.stale = m.follow = true;
+        });
+    }
 
     const int n = static_cast<int>(m.found.size());
     draw::text(n ? count(static_cast<size_t>(m.at) + 1) + " of " + count(static_cast<size_t>(n)) : "Nothing found", x + 4, 212, 15, kSoft);
@@ -740,7 +868,7 @@ inline void drawList() {
     float y = 240;
     for (int i = from; i < std::min(n, from + kShown); ++i, y += 68) {
         const Entry e = entry(m.found[static_cast<size_t>(i)]);
-        const bool on = i == m.at;
+        const bool on = i == m.at && !(places && m.spot);
         const bool under = over(x - 18, y, 518, 66);
         if (on) draw::picture("row-place", x - 18, y, 518, 64);
         else if (under) draw::picture("row-place", x - 18, y, 518, 64, 0.45f);
@@ -748,8 +876,13 @@ inline void drawList() {
             // The map shows a place first; a second click goes there.
             m.at = i;
             m.follow = false;
-            if (places) m.destination = m.found[static_cast<size_t>(i)];
-            if (!places || chosen) listKey(VK_RETURN);
+            if (!places) return listKey(VK_RETURN);
+            const bool again = chosen && !m.spot;
+            m.spot = false;
+            m.picked = m.found[static_cast<size_t>(i)];
+            target(hudlink::g_places[static_cast<size_t>(m.picked)]);
+            if (again) return goTo(hudlink::Place(m.target));
+            showChosen();
         });
         const float room = e.good ? 340.0f : 460.0f;
         draw::text(draw::fit(e.name, room, 19, on ? Weight::Bold : Weight::Medium), x, y + 22, 19, on ? kWhite : kText, on ? Weight::Bold : Weight::Medium);
@@ -759,10 +892,16 @@ inline void drawList() {
             draw::text("Confirmed", x + 482, y + 32, 15, draw::kGood, Weight::Medium, draw::kRight);
         }
     }
+    if (n > kShown) {
+        // How far down the list this is.
+        const float track = 7 * 68 - 4, part = std::max(28.0f, track * kShown / static_cast<float>(n));
+        const float down = (track - part) * static_cast<float>(from) / static_cast<float>(n - kShown);
+        drawRect(draw::X(x + 512), draw::Y(240 + down), draw::X(4), draw::Y(part), draw::faded(0xFFFFFF55u));
+    }
     if (n == 0) draw::text("Try a shorter name, or another " + std::string(places ? "region." : "type."), x, 268, 18, 0xE2DBEEFFu);
     float at = x;
     if (!g_mouse.on) at = draw::key("Enter", places ? "Go" : "Get it", at, 750);
-    if (places && draw::extras().imagePart) at = draw::key(g_mouse.on ? "Scroll" : "Tab", "Zoom", at, 750);
+    if (places && draw::extras().imagePart) at = draw::key(g_mouse.on ? "Scroll" : "Tab", g_mouse.on ? "Zoom, drag to move" : "Zoom", at, 750);
     draw::key("Esc", "Back", at, 750);
     if (places) {
         const float w = std::min(850.0f, draw::g_wide - 64 - 640);
@@ -841,7 +980,10 @@ inline void useMouse() {
     }
     // Only when it moves, so it doesn't fight the arrow keys.
     if ((g_mouse.moved || g_mouse.click) && hovered) hovered->hover();
-    if (!g_mouse.click || !clicked) return;
+    static ULONGLONG again = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (!clicked || !(g_mouse.click || (clicked->repeats && g_mouse.down && now >= again))) return;
+    again = now + (g_mouse.click ? 380 : 90);
     const std::function<void()> act = clicked->click;  // it may well change what's on screen
     act();
 }

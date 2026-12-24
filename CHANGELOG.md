@@ -9,8 +9,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
-- **The in-game menu works with the mouse.** Opening it frees the pointer: click tabs, rows and
-  places on the map, scroll the lists and zoom the map. Closing it gives the mouse back.
+- **The in-game menu works with the mouse.** Opening it frees the pointer: click tabs and
+  rows, scroll the lists, and hold an arrow to run through its values. On the map, scroll to zoom
+  in on the pointer, drag to move, and click a place, or any spot at all, to go there. Closing
+  the menu gives the mouse back.
 - **Drive there** sits next to Teleport on the in-game map, with three driving styles. The car
   drives a getaway for as long as you're wanted.
 - **Plan a scene on the map.** Click a route in the Scenes tab and the game drives it, walks it

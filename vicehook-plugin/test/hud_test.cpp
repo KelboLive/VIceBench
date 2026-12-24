@@ -30,7 +30,7 @@ static void app(ULONGLONG ms) {
 }
 static void start(const std::string& extra = "") {
     write(kDir + "row.png", "x");
-    for (const char* name : {"shade-left", "shade-foot", "logo", "track", "stop", "stop-last", "playhead", "map", "map-panel", "map-bar", "button", "pin", "place",
+    for (const char* name : {"shade-left", "shade-foot", "logo", "track", "stop", "stop-last", "playhead", "map", "map-panel", "map-bar", "map-button", "icon-close", "button", "pin", "place",
                              "key-1", "key-2", "key-3", "row-place", "field", "toast", "recording", "record", "toggle-on", "toggle-off", "star-on", "star-off",
                              "left", "right", "left-dim", "right-dim", "check"})
         write(kDir + name + (std::string(name) == "map" ? ".jpg" : ".png"), "x");
@@ -263,7 +263,9 @@ static void point(float x, float y) {  // in the HUD's units: 1600 by 900 here
 }
 static void click(float x, float y) {
     point(x, y);
-    mouse::g_next.click = true;
+    mouse::g_next.click = mouse::g_next.down = true;
+    run(32);
+    mouse::g_next.down = false;
     run(48);
 }
 static void wheel(int notches) {
@@ -371,4 +373,72 @@ TEST(a_wanted_driver_drives_a_getaway) {
     world().args.erase("wanted");
     run(1000);
     CHECK(world().args["drive"][3] == 786468);
+}
+
+TEST(anywhere_on_the_map_will_do) {
+    start();
+    world().ground = [](float, float, float* z) { *z = 5; return true; };
+    press(kMenu);
+    clickOn("Travel");
+    clickOn("Go to a place");
+    click(1100, 450);
+    CHECK(shown("The spot you clicked"));
+    dump("mouse-spot");
+    CHECK(clickOn("Teleport", 0));
+    run(6000);
+    CHECK(shown("The spot") == false && !mouse::g_isOpen);
+    // The map's middle is its middle in the game too.
+    CHECK(std::fabs(world().player.at.x + 3441) < 900 && std::fabs(world().player.at.y - 450) < 900);
+}
+
+TEST(the_map_zooms_and_drags) {
+    start();
+    press(kMenu);
+    clickOn("Travel");
+    clickOn("Go to a place");
+    const auto part = [] {
+        for (const Draw& d : world().lastFrame)
+            if (d.kind == 'i' && d.part[2] > 0) return std::pair{d.part[0], d.part[2]};
+        return std::pair{0.0f, 0.0f};
+    };
+    const float whole = part().second;
+    point(1100, 400);
+    wheel(4);
+    run(600);
+    const auto [left, wide] = part();
+    CHECK(wide < whole / 2);
+    dump("mouse-zoomed");
+    mouse::g_next.click = mouse::g_next.down = true;
+    run(32);
+    mouse::g_next.x = 1000.0f / 1600;
+    run(32);
+    mouse::g_next.down = false;
+    run(200);
+    CHECK(part().first > left + 50);
+    CHECK(!shown("The spot you clicked"));  // that was a drag
+}
+
+TEST(a_held_arrow_repeats_and_a_click_beside_the_menu_closes_it) {
+    start();
+    press(kMenu);
+    clickOn("Setup");
+    CHECK(shown("Clear"));
+    clickOn("Weather");
+    for (const Draw& d : std::vector<Draw>(world().lastFrame))
+        if (d.kind == 'i' && d.text.find("right.png") != std::string::npos) {
+            point(d.x * 1600 + 8, d.y * 900 + 8);
+            break;
+        }
+    world().args.clear();
+    mouse::g_next.click = mouse::g_next.down = true;
+    int changes = 0;
+    for (int i = 0; i < 60; ++i) {
+        run(16);
+        changes += static_cast<int>(world().args.erase("SET_WEATHER_TYPE"));
+    }
+    CHECK(changes >= 5);
+    mouse::g_next.down = false;
+    run(32);
+    click(1200, 450);
+    CHECK(!mouse::g_isOpen);
 }
