@@ -88,8 +88,13 @@ void drawToasts() {
     for (const auto& toast : g_toasts) {
         if (draw::ready()) {
             draw::loadFonts();
-            draw::picture("toast", draw::g_wide / 2 - 320, y - 28, 640, 56);
-            draw::text(draw::fit(toast.first, 580, 18), draw::g_wide / 2, y, 18, draw::kWhite, draw::Weight::Medium, draw::kCentre);
+            // Drops in, and fades at the end.
+            const float left = static_cast<float>(toast.second - now), age = static_cast<float>(kToastDurationMs) - left;
+            const float in = std::clamp(age / 160.0f, 0.0f, 1.0f), at = y - 14 * (1 - in) * (1 - in);
+            draw::g_alpha = std::min(in, std::clamp(left / 260.0f, 0.0f, 1.0f));
+            draw::picture("toast", draw::g_wide / 2 - 320, at - 28, 640, 56);
+            draw::text(draw::fit(toast.first, 580, 18), draw::g_wide / 2, at, 18, draw::kWhite, draw::Weight::Medium, draw::kCentre);
+            draw::g_alpha = 1.0f;
         } else {
             // The app hasn't put the HUD's pictures here: plain text.
             drawText(toast.first.c_str(), 0.5f, y / draw::kHigh, 0.022f, 0xFFFFFFFFu, 1);

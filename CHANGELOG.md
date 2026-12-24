@@ -13,6 +13,8 @@ every release is tagged `vX.Y.Z` and published on
   rows, scroll the lists, and hold an arrow to run through its values. On the map, scroll to zoom
   in on the pointer, drag to move, and click a place, or any spot at all, to go there. Closing
   the menu gives the mouse back.
+- **The in-game menu moves.** It fades in and out, the highlight glides from row to row, and the
+  map shows where you are and how far away the place you picked is.
 - **Drive there** sits next to Teleport on the in-game map, with three driving styles. The car
   drives a getaway for as long as you're wanted.
 - **Plan a scene on the map.** Click a route in the Scenes tab and the game drives it, walks it

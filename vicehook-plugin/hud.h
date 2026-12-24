@@ -75,6 +75,9 @@ struct Menu {
     View view = View::Closed;
     int tab = 0, row = 0;
     ULONGLONG openedAt = 0;
+    ULONGLONG turnedAt = 0;        // when this tab or list came up
+    View leaving = View::Closed;   // what just closed, while it fades
+    ULONGLONG closedAt = 0;
     int vehicle = 0, weapon = 0, weather = 0, wanted = 0;
     bool god = false;
     int pace = 3000;  // an orbit's leg, in milliseconds
@@ -171,6 +174,44 @@ inline std::string position() {
     return out;
 }
 
+// ---- Movement ---------------------------------------------------------------
+// Things glide to where they belong, as fast at any frame rate.
+constexpr ULONGLONG kFadeIn = 180, kFadeOut = 110;
+inline float g_frame = 0;  // this frame's length in milliseconds
+
+inline void ease(float& value, float to, float pace = 45.0f) {
+    value += (to - value) * (1.0f - std::exp(-g_frame / pace));
+    if (std::fabs(to - value) < 0.05f) value = to;
+}
+// 0 to 1 over `ms` since then, quick first and slowing down.
+inline float since(ULONGLONG then, float ms) {
+    const float t = std::clamp(static_cast<float>(GetTickCount64() - then) / ms, 0.0f, 1.0f);
+    return 1.0f - (1.0f - t) * (1.0f - t);
+}
+// The highlight behind the chosen row, and how far each row has opened.
+struct Moving {
+    bool settled = false;  // else it starts where it belongs
+    float y = 0, high = 0, lineX = 0, lineW = 0;
+    float open[24] = {};
+};
+inline Moving g_moving;
+inline bool g_hadMouse = false;
+
+inline void turnTo(View view) {
+    m.view = view;
+    m.turnedAt = GetTickCount64();
+    g_moving = {};
+}
+inline void turnTab(int tab) {
+    if (tab == m.tab) return;
+    m.tab = tab;
+    m.row = 0;
+    m.turnedAt = GetTickCount64();
+    const float x = g_moving.lineX, w = g_moving.lineW;
+    g_moving = {};
+    g_moving.lineX = x, g_moving.lineW = w;
+}
+
 // ---- The mouse --------------------------------------------------------------
 // What's on screen says where it can be clicked while it's drawn. The last one
 // drawn over a spot is on top.
@@ -192,13 +233,15 @@ inline bool over(float x, float y, float w, float h) {
 
 inline void close() {
     mouse::close();
+    if (m.view != View::Closed) m.leaving = m.view, m.closedAt = GetTickCount64();
     m.view = View::Closed;
     g_pressed.clear();
     g_held.key = 0;
 }
 inline void open() {
     mouse::open();
-    m.view = View::Menu;
+    turnTo(View::Menu);
+    m.leaving = View::Closed;
     m.openedAt = GetTickCount64();
     if (g_state.recording || g_state.pending != Pending::None) m.tab = m.row = 0;
     m.wanted = std::clamp(actions::wanted(), 0, 5);
@@ -294,7 +337,7 @@ inline void setup(const std::string& what) {
 }
 
 inline void openList(View view) {
-    m.view = view;
+    turnTo(view);
     m.query.clear();
     m.group = 0;
     m.spot = false;
@@ -374,13 +417,13 @@ inline std::vector<Row> rows() {
         const int vehicles = static_cast<int>(hudlink::g_vehicles.size()), weapons = static_cast<int>(hudlink::g_weapons.size());
         if (vehicles > 0) {
             m.vehicle = wrap(m.vehicle, vehicles);
-            out.push_back({"vehicle", "Spawn vehicle", "Puts it in front of you. Space searches all " + count(hudlink::g_vehicles.size()) + ".",
+            out.push_back({"vehicle", "Spawn vehicle", "Puts it in front of you. " + std::string(g_mouse.on ? "Click its name to search all " : "Space searches all ") + count(hudlink::g_vehicles.size()) + ".",
                            hudlink::g_vehicles[static_cast<size_t>(m.vehicle)].name, [] { spawnIt(m.vehicle); },
                            [vehicles](int d) { m.vehicle = wrap(m.vehicle + d, vehicles); }, [] { openList(View::Vehicles); }});
         }
         if (weapons > 0) {
             m.weapon = wrap(m.weapon, weapons);
-            out.push_back({"weapon", "Give weapon", "Puts it in your hands. Space searches all " + count(hudlink::g_weapons.size()) + ".",
+            out.push_back({"weapon", "Give weapon", "Puts it in your hands. " + std::string(g_mouse.on ? "Click its name to search all " : "Space searches all ") + count(hudlink::g_weapons.size()) + ".",
                            hudlink::g_weapons[static_cast<size_t>(m.weapon)].name, [] { giveIt(m.weapon); },
                            [weapons](int d) { m.weapon = wrap(m.weapon + d, weapons); }, [] { openList(View::Weapons); }});
         }
@@ -516,10 +559,10 @@ inline void listKey(int k) {
         }
         const bool vehicle = m.view == View::Vehicles;
         (vehicle ? m.vehicle : m.weapon) = picked;
-        m.view = View::Menu;
+        turnTo(View::Menu);
         vehicle ? spawnIt(picked) : giveIt(picked);
     } else if (back(k) || (k == VK_BACK && m.query.empty())) {
-        m.view = View::Menu;
+        turnTo(View::Menu);
     } else if (k == VK_BACK) {
         while (!m.query.empty() && (static_cast<unsigned char>(m.query.back()) & 0xC0) == 0x80) m.query.pop_back();
         if (!m.query.empty()) m.query.pop_back();
@@ -549,7 +592,7 @@ inline void menuKey(int k) {
         return close();
     }
     if (k == 'Q' || k == VK_GAMEPAD_LEFT_SHOULDER || k == 'E' || k == VK_GAMEPAD_RIGHT_SHOULDER) {
-        m.tab = wrap(m.tab + (k == 'E' || k == VK_GAMEPAD_RIGHT_SHOULDER ? 1 : -1), 3);
+        turnTab(wrap(m.tab + (k == 'E' || k == VK_GAMEPAD_RIGHT_SHOULDER ? 1 : -1), 3));
         m.row = 0;
         return;
     }
@@ -598,11 +641,24 @@ inline void keys() {
 
 // ---- Drawing ----------------------------------------------------------------
 inline void drawRows(const std::vector<Row>& all, float x, float y) {
+    // Every row's height and the highlight first: it goes under the text.
+    float chosenY = y, chosenHigh = 78;
+    for (int i = 0; i < std::min(24, static_cast<int>(all.size())); ++i) {
+        float& open = g_moving.open[i];
+        if (g_moving.settled) ease(open, i == m.row ? 1.0f : 0.0f);
+        else open = i == m.row ? 1.0f : 0.0f;
+        if (i < m.row) chosenY += 60 + 22 * open;
+        else if (i == m.row) chosenHigh = 56 + 22 * open;
+    }
+    if (!g_moving.settled) g_moving.y = chosenY, g_moving.high = chosenHigh;
+    g_moving.settled = true;
+    ease(g_moving.y, chosenY, 35);
+    ease(g_moving.high, chosenHigh, 35);
+    if (!all.empty()) draw::picture("row", x - 18, g_moving.y, 518, g_moving.high);
     for (int i = 0; i < static_cast<int>(all.size()); ++i) {
         const Row& r = all[static_cast<size_t>(i)];
         const bool on = i == m.row;
-        const float high = on ? 78.0f : 56.0f, middle = y + high / 2;
-        if (on) draw::picture("row", x - 18, y, 518, high);
+        const float high = i < 24 ? 56 + 22 * g_moving.open[i] : 56, middle = y + high / 2;
         hot(x - 18, y, 518, high, r.run, [i] { m.row = i; });
         draw::picture("icon-" + r.icon + (on ? "-on" : ""), x, middle - 13, 26, 26);
 
@@ -667,31 +723,36 @@ inline void closeButton(float x, float y, std::function<void()> act) {
 
 inline void drawMenu() {
     draw::picture("shade-left", 0, 0, 860, draw::kHigh);
-    const ULONGLONG since = GetTickCount64() - m.openedAt;
-    const float in = since >= 180 ? 1.0f : static_cast<float>(since) / 180.0f;
-    const float x = 64 - 22 * (1 - in) * (1 - in);
+    const float x = 64 - 22 * (1 - since(m.openedAt, kFadeIn));
     hot(0, 0, draw::g_wide, draw::kHigh, [] { close(); });  // the game beside the menu
     hot(0, 0, 620, draw::kHigh, [] {});
     closeButton(x + 446, 56, [] { close(); });
     draw::picture("logo", x - 3, 56, 38, 38);
     draw::text("VI", x + 47, 75, 25, kTeal, Weight::Bold);
     draw::text("ceBench", x + 47 + draw::width("VI", 25, Weight::Bold), 75, 25, kWhite);
-    float at = x;
+    float at = x, lineX = 0, lineW = 0;
     static const char* const kTabs[] = {"Record", "Travel", "Setup"};
     for (int i = 0; i < 3; ++i) {
         const bool on = i == m.tab;
         const float w = draw::width(kTabs[i], 27, on ? Weight::Bold : Weight::Medium);
         draw::text(kTabs[i], at, 137, 27, on || over(at - 14, 108, w + 28, 60) ? kWhite : 0xB9B1C7FFu, on ? Weight::Bold : Weight::Medium);
         hot(at - 14, 108, w + 28, 60, [i] {
-            if (m.tab != i) m.row = 0;
-            m.tab = i;
+            turnTab(i);
         });
-        if (on) drawRect(draw::X(at), draw::Y(160), draw::X(w), draw::Y(3), draw::faded(kTeal));
+        if (on) lineX = at - x, lineW = w;
         at += w + 30;
     }
+    if (g_moving.lineW <= 0) g_moving.lineX = lineX, g_moving.lineW = lineW;
+    ease(g_moving.lineX, lineX);
+    ease(g_moving.lineW, lineW);
+    drawRect(draw::X(x + g_moving.lineX), draw::Y(160), draw::X(g_moving.lineW), draw::Y(3), draw::faded(kTeal));
     const std::vector<Row> all = rows();
     m.row = std::clamp(m.row, 0, std::max(0, static_cast<int>(all.size()) - 1));
-    drawRows(all, x, 190);
+    // Another tab's rows slide in under the tabs, which stay put.
+    const float whole = draw::g_alpha, in = since(m.turnedAt, 160);
+    draw::g_alpha = whole * in;
+    drawRows(all, x + 14 * (1 - in), 190);
+    draw::g_alpha = whole;
 }
 
 inline void drawMap(float x, float y, float w, float h) {
@@ -748,6 +809,22 @@ inline void drawMap(float x, float y, float w, float h) {
         const float px = left + mapX(p.x) * zoom, py = top + mapY(p.y) * zoom;
         if (px > x0 && px < x1 && py > y0 && py < y1) draw::picture("pin", px - size / 2, py - size / 2, size, size, opacity);
     };
+    // Where you are now, then what you've picked: that one's on top.
+    const Entity player = PLAYER::PLAYER_PED_ID();
+    const Vector3 me = player.valid() ? ENTITY::GET_ENTITY_COORDS(player, FALSE) : Vector3{};
+    if (player.valid()) {
+        const float px = left + mapX(me.x) * zoom, py = top + mapY(me.y) * zoom;
+        if (px > x0 + 12 && px < x1 - 12 && py > y0 + 12 && py < y1 - 12) {
+            draw::picture("you", px - 14, py - 14, 28, 28);
+            draw::text("You", px, py + 27, 14, kWhite, Weight::Bold, draw::kCentre);
+        }
+    }
+    // A ring closes in on what was just picked, to lead the eye there.
+    static float pickedX = 0, pickedY = 0;
+    static ULONGLONG pickedAt = 0;
+    if (any && (here.x != pickedX || here.y != pickedY)) pickedX = here.x, pickedY = here.y, pickedAt = now;
+    const float landed = since(pickedAt, 320);
+    if (any && landed < 1) pin(here, 32 + 56 * (1 - landed), 0.6f * landed);
     if (any) pin(here, 32, 1.0f);
     if (closest >= 0) {
         const hudlink::Place& p = hudlink::g_places[static_cast<size_t>(m.found[static_cast<size_t>(closest)])];
@@ -797,7 +874,7 @@ inline void drawMap(float x, float y, float w, float h) {
             const float bx = x + w - 66, by = y + 22 + static_cast<float>(i) * 52;
             draw::picture("map-button", bx, by, 44, 44);
             if (over(bx, by, 44, 44)) draw::picture("key-1", bx, by, 44, 44);
-            draw::text(i ? "-" : "+", bx + 22, by + 21, 26, kWhite, Weight::Bold, draw::kCentre);
+            draw::text(i ? "\xE2\x88\x92" : "+", bx + 22, by + 21, 26, kWhite, Weight::Bold, draw::kCentre);
             hot(bx, by, 44, 44, [zoomBy, i, midX, midY] { zoomBy(i ? 1 / 1.6f : 1.6f, midX, midY); });
             if (over(bx, by, 44, 44)) pressed = false;
         }
@@ -807,9 +884,14 @@ inline void drawMap(float x, float y, float w, float h) {
     draw::picture("map-bar", x + 22, bar, w - 44, 82);
     const float room = w - (g_mouse.on ? 540 : 330);
     draw::text(draw::fit(m.spot ? "The spot you clicked" : here.name, room, 22, Weight::Bold), x + 50, bar + 31, 22, kWhite, Weight::Bold);
-    draw::text("Map: gtadb.org, CC BY 4.0, recolored", x + 50, bar + 58, 14, kSoft);
+    std::string where = here.group;
+    if (player.valid()) {
+        const double away = std::hypot(here.x - me.x, here.y - me.y);
+        const std::string distance = away < 950 ? fmt("%.0f m away", std::round(away / 10) * 10) : fmt("%.1f km away", away / 1000);
+        where += (where.empty() ? "" : ", ") + distance;
+    }
+    draw::text(draw::fit(where, room, 15), x + 50, bar + 58, 15, kSoft);
     // From the driver's seat, driving there is as good a way.
-    const Entity player = PLAYER::PLAYER_PED_ID();
     if (g_mouse.on && player.valid() && actions::driving(player).valid()) {
         draw::picture("button", x + w - 440, bar + 14, 196, 54, over(x + w - 440, bar + 14, 196, 54) ? 0.42f : 0.24f);
         hot(x + w - 440, bar + 14, 196, 54, [] {
@@ -818,7 +900,8 @@ inline void drawMap(float x, float y, float w, float h) {
         });
         draw::text("Drive there", x + w - 342, bar + 41, 18, kWhite, Weight::Bold, draw::kCentre);
     }
-    draw::picture("button", x + w - 232, bar + 14, 196, 54, !g_mouse.on || over(x + w - 232, bar + 14, 196, 54) ? 1.0f : 0.88f);
+    const bool under = over(x + w - 232, bar + 14, 196, 54);
+    draw::picture("button", x + w - 232, bar + 14, 196, 54, under && g_mouse.down ? 0.72f : !g_mouse.on || under ? 1.0f : 0.88f);
     hot(x + w - 232, bar + 14, 196, 54, [] { goTo(chosen()); });
     draw::text(g_mouse.on ? "Teleport" : "Enter  Teleport", x + w - 134, bar + 41, 18, kInk, Weight::Bold, draw::kCentre);
 }
@@ -827,10 +910,12 @@ inline void drawList() {
     search();
     const bool places = m.view == View::Places;
     draw::picture("shade-left", 0, 0, places ? draw::g_wide * 1.4f : 860, draw::kHigh);
-    const float x = 64;
+    const float whole = draw::g_alpha, in = since(m.turnedAt, 160);
+    const float x = 64 + 14 * (1 - in);
+    draw::g_alpha = whole * in;
     draw::picture("left", x, 67, 22, 22);
-    if (!places) hot(620, 0, draw::g_wide - 620, draw::kHigh, [] { m.view = View::Menu; });
-    hot(x - 14, 48, 300, 60, [] { m.view = View::Menu; });
+    if (!places) hot(620, 0, draw::g_wide - 620, draw::kHigh, [] { turnTo(View::Menu); });
+    hot(x - 14, 48, 300, 60, [] { turnTo(View::Menu); });
     closeButton(x + 460, 58, [] { close(); });
     draw::text(places ? "Go to a place" : m.view == View::Vehicles ? "Spawn vehicle" : "Give weapon", x + 34, 78, 27, kWhite, Weight::Bold);
     draw::picture("field", x, 122, 500, 54);
@@ -866,12 +951,19 @@ inline void drawList() {
     if (m.follow) m.top = m.at - 3;
     const int from = m.top = std::clamp(m.top, 0, std::max(0, n - kShown));
     float y = 240;
+    if (n > 0 && !(places && m.spot)) {
+        // Glides along the list, but only to somewhere near.
+        const float to = static_cast<float>(m.at - from) * 68;
+        if (!g_moving.settled || std::fabs(to - g_moving.y) > 68 * kShown) g_moving.y = to;
+        g_moving.settled = true;
+        ease(g_moving.y, to, 30);
+        if (g_moving.y > -34 && g_moving.y < 68 * kShown - 34) draw::picture("row-place", x - 18, 240 + g_moving.y, 518, 64);
+    }
     for (int i = from; i < std::min(n, from + kShown); ++i, y += 68) {
         const Entry e = entry(m.found[static_cast<size_t>(i)]);
         const bool on = i == m.at && !(places && m.spot);
         const bool under = over(x - 18, y, 518, 66);
-        if (on) draw::picture("row-place", x - 18, y, 518, 64);
-        else if (under) draw::picture("row-place", x - 18, y, 518, 64, 0.45f);
+        if (under && !on) draw::picture("row-place", x - 18, y, 518, 64, 0.45f);
         hot(x - 18, y, 518, 68, [i, places, chosen = on] {
             // The map shows a place first; a second click goes there.
             m.at = i;
@@ -905,8 +997,12 @@ inline void drawList() {
     draw::key("Esc", "Back", at, 750);
     if (places) {
         const float w = std::min(850.0f, draw::g_wide - 64 - 640);
-        if (w > 380) drawMap(draw::g_wide - 64 - w, 56, w, 788);
+        if (w > 380) {
+            drawMap(draw::g_wide - 64 - w, 56, w, 788);
+            draw::text("Map: gtadb.org, CC BY 4.0, recolored", x, 806, 14, kSoft);
+        }
     }
+    draw::g_alpha = whole;
 }
 
 inline void drawTimeline() {
@@ -970,7 +1066,7 @@ inline void drawRecording() {
 // Carries out this frame's mouse, on what was just drawn.
 inline void useMouse() {
     if (!g_mouse.on || m.view == View::Closed) return;
-    if (g_mouse.back) return m.view == View::Menu ? close() : void(m.view = View::Menu);
+    if (g_mouse.back) return m.view == View::Menu ? close() : turnTo(View::Menu);
     const Area* clicked = nullptr;
     const Area* hovered = nullptr;
     for (const Area& a : g_areas) {
@@ -997,8 +1093,12 @@ inline void tick() {
         say("VIceBench didn't answer. Is it still open?");
     }
     g_mouse = mouse::read();
+    static ULONGLONG last = 0;
+    g_frame = static_cast<float>(std::min<ULONGLONG>(GetTickCount64() - last, 100));
+    last = GetTickCount64();
     if (g_state.hidden) {
         if (m.view != View::Closed) close();
+        m.leaving = View::Closed;  // a benchmark's about to start: gone at once
         g_pressed.clear();
         return;
     }
@@ -1015,17 +1115,30 @@ inline void tick() {
     else if (g_letGo != 0) isPad(g_letGo) ? blockGameInput(VH_BLOCK_PAD_NAV) : blockGameKey(g_letGo);
 
     const bool route = isRoute(g_state.pending);
-    if (m.view == View::Closed && !route && !g_state.recording) return;
+    if (m.leaving != View::Closed && GetTickCount64() - m.closedAt >= kFadeOut) m.leaving = View::Closed;
+    if (m.view == View::Closed && m.leaving == View::Closed && !route && !g_state.recording) return;
     if (!draw::ready()) return;
     draw::loadFonts();
     draw::measureScreen();
-    const ULONGLONG since = GetTickCount64() - m.openedAt;
     g_mouseX = g_mouse.x * draw::g_wide;
     g_mouseY = g_mouse.y * draw::kHigh;
     g_areas.clear();
-    draw::g_alpha = m.view == View::Menu && since < 180 ? static_cast<float>(since) / 180.0f : 1.0f;
-    if (m.view == View::Menu) drawMenu();
-    else if (m.view != View::Closed) drawList();
+    if (m.view == View::Closed && m.leaving != View::Closed) {
+        // Drawn once more as it was, on its way out. Nothing on it can be clicked.
+        g_mouse = {};
+        g_mouse.on = g_hadMouse;
+        g_mouseX = g_mouseY = -1;
+        draw::g_alpha = 1.0f - since(m.closedAt, static_cast<float>(kFadeOut));
+        m.view = m.leaving;
+        m.view == View::Menu ? drawMenu() : drawList();
+        m.view = View::Closed;
+        g_areas.clear();
+        g_mouse.on = false;
+    } else if (m.view != View::Closed) {
+        g_hadMouse = g_mouse.on;
+        draw::g_alpha = since(m.openedAt, static_cast<float>(kFadeIn));
+        m.view == View::Menu ? drawMenu() : drawList();
+    }
     draw::g_alpha = 1.0f;
     if (route && (m.view == View::Closed || m.view == View::Menu)) drawTimeline();
     if (g_state.recording) drawRecording();

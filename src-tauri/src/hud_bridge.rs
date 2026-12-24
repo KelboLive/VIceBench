@@ -112,6 +112,7 @@ const ASSETS: &[(&str, &[u8])] = assets![
     "toggle-off.png",
     "toggle-on.png",
     "track.png",
+    "you.png",
 ];
 
 /// The position a request carries: where the player stood when they asked.

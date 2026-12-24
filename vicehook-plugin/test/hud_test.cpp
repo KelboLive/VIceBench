@@ -30,7 +30,7 @@ static void app(ULONGLONG ms) {
 }
 static void start(const std::string& extra = "") {
     write(kDir + "row.png", "x");
-    for (const char* name : {"shade-left", "shade-foot", "logo", "track", "stop", "stop-last", "playhead", "map", "map-panel", "map-bar", "map-button", "icon-close", "button", "pin", "place",
+    for (const char* name : {"shade-left", "shade-foot", "logo", "track", "stop", "stop-last", "playhead", "map", "map-panel", "map-bar", "map-button", "icon-close", "button", "you", "pin", "place",
                              "key-1", "key-2", "key-3", "row-place", "field", "toast", "recording", "record", "toggle-on", "toggle-off", "star-on", "star-off",
                              "left", "right", "left-dim", "right-dim", "check"})
         write(kDir + name + (std::string(name) == "map" ? ".jpg" : ".png"), "x");
@@ -58,6 +58,7 @@ TEST(the_menu_opens_and_closes) {
     CHECK(world().blockedKeyboard);
     run(300);
     press(kEsc);
+    run(120);  // it fades out
     CHECK(!shown("Record a walkthrough"));
     CHECK(!world().blockedKeyboard);
 }
@@ -296,6 +297,7 @@ TEST(the_mouse_opens_tabs_and_runs_rows) {
     CHECK(world().args.count("SET_ENTITY_INVINCIBLE") == 1);
     mouse::g_next.back = true;
     run(48);
+    run(120);
     CHECK(!shown("Invincible") && !mouse::g_isOpen);
 }
 
@@ -441,4 +443,24 @@ TEST(a_held_arrow_repeats_and_a_click_beside_the_menu_closes_it) {
     run(32);
     click(1200, 450);
     CHECK(!mouse::g_isOpen);
+}
+
+TEST(a_benchmark_clears_the_screen_at_once) {
+    start();
+    press(kMenu);
+    CHECK(shown("Record a walkthrough"));
+    state("hidden=1\n");
+    run(200);
+    CHECK(world().lastFrame.empty());
+}
+
+TEST(the_map_shows_where_you_are_and_how_far_it_is) {
+    start();
+    press(kMenu);
+    clickOn("Travel");
+    clickOn("Go to a place");
+    clickOn("Port Gellhorn Pier");
+    run(400);
+    CHECK(shown("You") && shown("Port Gellhorn, 5.0 km away"));
+    dump("mouse-you");
 }
