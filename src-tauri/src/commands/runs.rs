@@ -34,6 +34,25 @@ fn ensure_can_queue(app: &App, action: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A sweep changes the settings of the layer in effect, so its scene has to run
+/// on that one.
+fn ensure_scene_runs_on(app: &App, scene_name: &str, runner: LayerId) -> Result<(), String> {
+    let layer = app
+        .scenes
+        .iter()
+        .find(|(_, m)| m.name == scene_name)
+        .and_then(|(_, m)| m.layer());
+    match layer.filter(|layer| *layer != runner) {
+        None => Ok(()),
+        Some(layer) => Err(format!(
+            "\"{scene_name}\" runs on {}, and a sweep changes {}'s settings. Switch to {} first, or pick another scene.",
+            layer.display_name(),
+            runner.display_name(),
+            layer.display_name(),
+        )),
+    }
+}
+
 // ── Dashboard: benchmark control ────────────────────────────────────────
 
 /// The Start button: a scene with no starting checkpoint starts right
@@ -442,6 +461,7 @@ pub(crate) fn queue_settings_sweep_inner(
             "Scene \"{scene_name}\" not found — record it first."
         ));
     }
+    ensure_scene_runs_on(&guard, &scene_name, runner)?;
     let settings = crate::settings_ini::ini_settings(runner);
     let Some(setting) = settings.iter().find(|s| s.key == setting_key) else {
         return Err(format!(
@@ -520,6 +540,7 @@ pub(crate) fn queue_weather_settings_matrix_inner(
     let Some(runner) = guard.config.active_runner() else {
         return Err("Pick a runner in App settings before sweeping a setting.".to_string());
     };
+    ensure_scene_runs_on(&guard, &scene_name, runner)?;
     let settings = crate::settings_ini::ini_settings(runner);
     let Some(setting) = settings.iter().find(|s| s.key == setting_key) else {
         return Err(format!(

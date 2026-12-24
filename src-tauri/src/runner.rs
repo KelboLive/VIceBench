@@ -427,7 +427,7 @@ const VODKA: LayerDescriptor = LayerDescriptor {
     },
     registry_repo: "skuza/vodka",
     registry_ref: "main",
-    registry_host: Some("git.vodka.build"),
+    registry_host: Some("git.gtahub.st"),
     settings_source: include_str!("vendor/settings_registry.rs"),
     snapshot_key: "vodka",
     settings_layout: SettingsLayout::LauncherConfigJson,
