@@ -347,28 +347,22 @@ rather than letting them silently fall into "Unregioned" indefinitely.
 ## The location catalog has no z or heading, by source, not by omission
 
 **What it is.** `LocationCatalogEntry`/`LocationRow` carry only `(x, y)`,
-never a `z` (height) or heading. Picking a catalog location
-(`use_catalog_location`) stamps only x/y onto a scene's captured state;
-whatever z/heading the scene already had (0.0/0.0 for a brand-new one) is
-left untouched.
+never a `z` (height) or heading. Picking a location teleports the player
+there: the plugin holds them over the spot until the game has loaded the
+ground, lands them on it (`vicehook-plugin/landing.h`), and the scene gets
+the height and heading they landed with. When that teleport can't happen the
+scene keeps the x/y with a z of 0.0, and applying it later looks for the
+ground the same way.
 
-**Why it is deliberate.** The upstream GTADB data is strictly 2D — every
-coordinate is a `(x, y)` pair, with no third dimension and no facing anywhere
-in the source. Inventing a plausible-looking z (e.g. sea level, or "snap to
-ground") would be exactly the kind of fabricated coordinate this feature's
-whole design (never invent what the source doesn't have) exists to prevent —
-a wrong invented z is worse than an honest gap, since it looks confident
-right up until someone teleports underground.
+**Why it is deliberate.** The upstream GTADB data is strictly 2D, and
+inventing a z for it would be a fabricated coordinate. The height the game
+itself answers with, once the player is there, isn't one.
 
-**What it costs.** A scene built purely from a catalog pick, with no prior
-manual capture, starts at the catalog's x/y but an arbitrary height (0.0) —
-likely wrong for most of the map. The picker's own help text says so
-("stand there and Capture Position once to fine-tune"), and the existing
-landing-verification + manual-confirm promotion gate is the same honest,
-already-documented-as-imperfect proxy the ticket itself specifies for "is
-this actually a good spot" (it would not catch a technically-landed-but-
-underground teleport either — see `location_confirmations.rs`'s module
-docs).
+**What it costs.** Two to ten seconds per teleport while the ground loads.
+The landing takes the highest solid surface, so a place under a bridge or
+inside a building lands on the bridge or the roof. Positions are
+community-mapped and approximate, which is why the picker says to walk to the
+exact spot and use Capture position.
 
 **When to revisit.** If GTADB (or a successor source) ever publishes a
 genuine 3D coordinate, add it as a real `Option<f32>` field fed from the

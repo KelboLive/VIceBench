@@ -194,16 +194,7 @@ function renderMode(
         </linearGradient>
       </defs>
       <path d={areaPath(pts, width, height)} fill={`url(#${gid})`} />
-      <path d={linePath(pts)} fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth={1.5} opacity={0.35} strokeLinejoin="round" />
-      <path
-        d={linePath(pts)}
-        fill="none"
-        style={{ stroke: 'var(--accent)' }}
-        strokeWidth={2}
-        strokeLinecap="round"
-        pathLength={100}
-        className="sp-travel"
-      />
+      <path d={linePath(pts)} fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth={2} strokeLinejoin="round" />
       <circle cx={head.x} cy={head.y} r={6} style={{ fill: 'var(--accent)' }} opacity={0.18} />
       <circle className="sp-head" cx={head.x} cy={head.y} r={3.4} style={{ fill: 'var(--accent)' }} />
     </>

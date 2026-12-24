@@ -237,7 +237,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [hitches, setHitches] = useState<Hitch[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [tab, setTab] = useState<TabId>('dashboard');
-  const [sparkMode, setSparkMode] = useState<SparkMode>('bars');
+  const [sparkMode, setSparkMode] = useState<SparkMode>('flow');
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   /** Bumped by retryBootstrap so the bootstrap effect re-runs on demand. */
   const [bootstrapNonce, setBootstrapNonce] = useState(0);
@@ -596,6 +596,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       unlisten?.();
     };
   }, [applyState, pushToast]);
+
+  // The in-game menu runs commands on the backend directly, so nothing here
+  // gets their answer: it says when something changed, and this catches up.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: UnlistenFn | null = null;
+    listen('app-state-changed', () => {
+      api
+        .getState()
+        .then(applyState)
+        .catch(err => console.error('ViceBench: catching up with the in-game menu failed', err));
+    }).then(fn => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    }).catch(err => {
+      console.error('ViceBench: app-state-changed listen failed', err);
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [applyState]);
 
   // Camera-waypoint hotkey: mirrors hud-toggle above. The backend drains a
   // swallowed keypress and emits one `cam-waypoint-hotkey` event per press

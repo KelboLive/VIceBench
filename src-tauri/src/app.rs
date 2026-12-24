@@ -874,6 +874,9 @@ impl App {
         if let Some(msg) = input.set_hud_hotkey(config.hud_hotkey.as_deref()) {
             startup_warnings.push(msg);
         }
+        if let Some(msg) = input.set_game_menu_hotkey(config.game_menu_hotkey.as_deref()) {
+            startup_warnings.push(msg);
+        }
         if let Some(msg) = input.set_cam_waypoint_hotkey(config.cam_waypoint_hotkey.as_deref()) {
             startup_warnings.push(msg);
         }

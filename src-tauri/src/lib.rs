@@ -27,6 +27,7 @@ pub mod error_log;
 pub mod game_scan;
 pub mod gpu_telemetry;
 pub mod hardware;
+pub mod hud_bridge;
 pub mod hud_config;
 pub mod input_macro;
 pub mod kerosene_addon_plugin;

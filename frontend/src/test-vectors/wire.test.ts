@@ -448,6 +448,7 @@ const appConfigShape: AppConfig = {
   auto_detect_vram_adapter: true,
   recording_hotkey: null,
   hud_hotkey: null,
+  game_menu_hotkey: 'F11',
   cam_waypoint_hotkey: null,
   undo_cam_waypoint_hotkey: null,
   cam_waypoint_leg_increase_hotkey: null,

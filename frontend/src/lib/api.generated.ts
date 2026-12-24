@@ -113,6 +113,7 @@ export interface AppConfig {
   auto_detect_vram_adapter: boolean;
   recording_hotkey: string | null;
   hud_hotkey: string | null;
+  game_menu_hotkey: string | null;
   cam_waypoint_hotkey: string | null;
   undo_cam_waypoint_hotkey: string | null;
   cam_waypoint_leg_increase_hotkey: string | null;
@@ -845,7 +846,7 @@ export const api = {
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),
   flyScene: (sceneName: string) => invoke<AppState>('fly_scene', { sceneName }),
   capturePosition: () => invoke<AppState>('capture_position'),
-  useCatalogLocation: (x: number, y: number, sourceId: string) => invoke<AppState>('use_catalog_location', { x, y, sourceId }),
+  teleportToCatalogLocation: (x: number, y: number, sourceId: string) => invoke<AppState>('teleport_to_catalog_location', { x, y, sourceId }),
   captureWeapon: () => invoke<AppState>('capture_weapon'),
   captureWantedLevel: () => invoke<AppState>('capture_wanted_level'),
   captureVehicle: () => invoke<AppState>('capture_vehicle'),

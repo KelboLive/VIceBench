@@ -253,7 +253,7 @@ pub struct Waypoint {
 /// Scenes tab's existing "Capture position" already uses, so a freecam scene
 /// is just a short, readable, ordered list of stops, the same mental model as
 /// a scout route's waypoints.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct CamWaypoint {
     /// Milliseconds from the start of the recording at which this stop was
     /// captured. Two adjacent stops' time gap becomes how long the camera

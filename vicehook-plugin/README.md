@@ -13,10 +13,11 @@ directly.
 
 Polls `vicebench-command.json` next to its own `.asi` file, runs the
 command, writes `vicebench-result.json`, deletes the command file.
-Fourteen actions today:
+Seventeen actions today:
 
 ```json
 {"action": "teleport", "x": 123.4, "y": -987.6, "z": 12.0, "heading": 1.5708}
+{"action": "teleport", "x": 123.4, "y": -987.6, "ground": true}
 {"action": "set_weather", "name": "am_clear", "frozen": true}
 {"action": "clear_wanted_level"}
 {"action": "set_wanted_level", "level": 3}
@@ -30,9 +31,18 @@ Fourteen actions today:
 {"action": "freecam_set", "x": 123.4, "y": -987.6, "z": 12.0, "pitch": 0.0, "yaw": 90.0}
 {"action": "freecam_stop"}
 {"action": "show_toast", "text": "Waypoint 3 added"}
+{"action": "drive_to_coord", "x": 123.4, "y": -987.6, "z": 12.0, "speed": 15.0}
+{"action": "drive_stop"}
+{"action": "get_drive"}
 ```
 
-`heading` is optional on teleport (radians). Weather `name` is one of
+`heading` is optional on teleport (radians). `"ground": true` means the
+height isn't known: the plugin holds the player over the spot until the
+ground there has loaded and lands them, and their vehicle, on top of it. If
+no ground ever loads they go back where they were and the answer is
+`ok: false`. Both kinds of teleport answer with the `x`, `y`, `z` and
+`heading` the player ended up with, and can take several seconds. The landing
+itself is in `landing.h`. Weather `name` is one of
 the ids in Kerosene's `src/weather_types.inc` (e.g. `am_clear`,
 `am_sunny`, `am_overcast`, `am_rain`) — real id strings from the game's
 own `weather.xml`, not guesses. `get_weapon` returns whichever single
@@ -77,10 +87,48 @@ alt-tab to the app window to check. `text` is plain, pre-formatted status
 text from vicebench itself, never raw player input, and must not contain
 a literal `"` (this plugin's command parser does no escaping).
 
+`drive_to_coord` hands the player's *current* car to the game's own AI
+driver, which follows the roads there and stops. It fails clearly
+(`ok: false`) when the player isn't in the driver's seat of a road
+vehicle. The answer means "on its way": `get_drive` reports
+`active`, `remaining` (metres) and `status` (how it's going, or how the
+last drive ended). It ends on arrival, on `drive_stop`, when the player
+leaves the seat or dies, and as soon as the player touches a driving key,
+the left stick or a trigger. `z` is optional: the destination is moved to
+the nearest road node anyway. `speed` is metres a second (default 15),
+`driving_style` the game's own bitmask (default 786603, which stops at
+lights) and `stop_range` how close counts as there (default 15 m). The
+driving itself is in `auto_drive.h`.
+
 Vehicle spawning isn't here — a bare ViceHook plugin has no way to turn
 a vehicle name (or an already-spawned vehicle's model) into a model key
 spawning needs. That lives in the separate `kerosene-addon/`, which can
 do it because it's built against Kerosene's own addon API instead.
+
+## The in-game menu
+
+F11 (changeable in App settings) opens VIceBench's own menu over the game:
+
+- **Record**: walkthroughs, drives, camera routes and orbits, each with
+  preview, save as a scene and discard. A camera route's timeline stays on
+  screen while it's being built.
+- **Travel**: go to any mapped place and land on the ground, be driven there,
+  or save a start point for the next camera route.
+- **Setup**: vehicle, weapon, weather, wanted level and god mode. What you
+  pick changes the game at once and goes onto the scenes you save.
+
+Arrows move, Enter chooses, Q and E change tab, Space opens a searchable list
+of vehicles or weapons, and Esc goes back. A pad works with the d-pad, A, B
+and the shoulder buttons once the menu is open. While a benchmark runs it
+draws nothing and answers to nothing.
+
+`hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
+the app, which does the recording and saving
+(`src-tauri/src/hud_bridge.rs`). The app puts the pictures, typeface and
+lists in a `vicebench-hud` folder beside the plugin the first time it runs
+with the plugin folder set. The typeface and the zoomable map need a ViceHook
+with `createFont` and `drawImagePart`; older ones get Segoe UI and the whole
+map. `tools/hud-assets/preview.py` makes pictures of it without the game.
 
 The moment it consumes a command file it also stamps `vicebench-ack.json`
 (a bare `{"consumed_at":<unix seconds>}` timestamp — no result is ever
@@ -101,7 +149,9 @@ comment next to each call in `vice_bench_natives.cpp`):
 `GET_HASH_KEY`, `VI_RAISE_PLAYER_WANTED_LEVEL`, `GET_PLAYER_WANTED_LEVEL`
 are **inferred-medium**;
 `GET_ENTITY_HEADING`, `SET_ENTITY_CAN_BE_DAMAGED`, `GET_CURRENT_PED_WEAPON`,
-`SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA_WITH_PARAMS`
+`SET_ENTITY_VISIBLE`, `SET_ENTITY_COLLISION`, `CREATE_CAMERA_WITH_PARAMS`,
+`IS_PED_IN_ANY_VEHICLE`, `GET_VEHICLE_PED_IS_USING`,
+`TASK_VEHICLE_DRIVE_TO_COORD`
 are **corroborated**; `_SET_ENTITY_COORDS_AND_HEADING` and
 `_SET_WEATHER_TYPE_FROZEN` are **guide** (an unchecked third-party name).
 The extra bool/float parameters on `SET_ENTITY_COORDS`, the extra untyped
@@ -110,6 +160,18 @@ int, `SET_CAM_COORD`'s trailing bool, `SET_CAM_ROT`'s trailing bool and
 rotation-order int, and `SET_ENTITY_COLLISION`'s second and third bool,
 aren't confirmed either — those are untested guesses, not verified
 behavior, even where the native itself is.
+
+`drive_to_coord` passes `TASK_VEHICLE_DRIVE_TO_COORD` and the natives
+around it the same arguments as Kerosene's Auto Drive (MIT), whose car
+driving its author checked in game. This plugin's copy of it has not been
+run in game yet.
+
+The landing after a teleport is adapted from Kerosene's (MIT) and has not
+been run in game by this project yet either.
+
+`test/run.sh` runs the plugin's own logic against a stand-in for the game:
+a small world with hills, water and a clock. It catches mistakes in the
+plugin, not differences in how the real game treats a native.
 
 There is no `SET_PLAYER_CONTROL` (or equivalent) in this SDK — freecam
 relies on freezing, hiding and decollision alone to keep the player ped

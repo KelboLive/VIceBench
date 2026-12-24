@@ -913,13 +913,17 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         demo.pending.scene_state = args.state as SceneState;
       }
       return buildState();
-    case 'use_catalog_location': {
+    case 'teleport_to_catalog_location': {
+      // The demo has no real game to fail to reach, so it always lands.
       if (demo.pending !== null) {
         if (demo.pending.scene_state === null) demo.pending.scene_state = defaultSceneState();
         const state = demo.pending.scene_state;
         state.x = typeof args.x === 'number' ? args.x : state.x;
         state.y = typeof args.y === 'number' ? args.y : state.y;
         state.location_catalog_id = typeof args.sourceId === 'string' ? args.sourceId : null;
+        notify("Teleported. This is now the scene's start.", 'Info');
+      } else {
+        notify('Teleported.', 'Info');
       }
       return buildState();
     }

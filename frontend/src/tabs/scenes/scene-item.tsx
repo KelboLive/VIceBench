@@ -125,7 +125,7 @@ export function SceneItem({
             {layerName !== null &&
               (needsSetup ? (
                 <Tooltip
-                  content={`This scene runs on ${layerName}, which isn't set up here — open App settings → Paths to point ViceBench at your ${layerName} folder.`}
+                  content={`This scene runs on ${layerName}, which isn't set up here — open App settings → Paths to point VIceBench at your ${layerName} folder.`}
                 >
                   <button type="button" className="btn small ghost" onClick={onSetup}>
                     Set up {layerName}

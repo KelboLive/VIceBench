@@ -132,6 +132,12 @@ pub struct AppConfig {
     /// answer to F9/F10, so a default that swallows those keys would
     /// fight the game — the person picks a key they don't use.
     pub hud_hotkey: Option<String>,
+    /// Key that opens and closes the in-game menu the ViceBenchNatives plugin
+    /// draws (`vicehook-plugin/hud.h`), `None` for no menu. Pressed during a
+    /// recording it stops the recording, so none of the menu's own keys can
+    /// end up in it. F11 by default: the game's own layers and trainers
+    /// between them use the rest of the F row.
+    pub game_menu_hotkey: Option<String>,
     /// Global key that adds a camera waypoint to the freecam flythrough
     /// currently being authored (see [`crate::input_macro::CamWaypoint`]),
     /// without vicebench needing focus — `None` to disable. Same key-name
@@ -242,6 +248,7 @@ impl Default for AppConfig {
             // Insert is rarely bound by trainers or mod menus.
             recording_hotkey: Some("Insert".to_string()),
             hud_hotkey: None,
+            game_menu_hotkey: Some("F11".to_string()),
             // Home/End: the same low-conflict cluster "Insert" (the
             // recording hotkey, just above) sits in — rarely bound by
             // trainers or mod menus, and physically grouped together so the

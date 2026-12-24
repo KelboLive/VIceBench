@@ -60,6 +60,39 @@ struct RecorderState {
     events: Vec<TimedEvent>,
 }
 
+/// Stops a running recording and leaves it for the telemetry thread to pick up
+/// (see [`Engine::take_hotkey_stop`]). `false` when nothing was recording.
+fn stop_if_recording(
+    recorder: &Mutex<RecorderState>,
+    blocked: &AtomicBool,
+    hotkey_stopped: &Mutex<Option<Macro>>,
+    mid_idle_trim_ms: &AtomicU64,
+    sampler: &PositionSampler,
+) -> bool {
+    let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
+    if !state.active {
+        return false;
+    }
+    state.active = false;
+    state.started = None;
+    blocked.store(true, Ordering::Release);
+    let events = trim_leading_idle(std::mem::take(&mut state.events));
+    let events = trim_mid_idle(events, mid_idle_trim_ms.load(Ordering::Relaxed));
+    let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
+    // Scout waypoints sampled while this recording ran (empty when the plugin
+    // isn't loaded — sampling is best-effort metadata).
+    let waypoints = sampler.stop();
+    *hotkey_stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(Macro {
+        name: String::new(),
+        created_at: chrono::Local::now().to_rfc3339(),
+        duration_ms,
+        events,
+        waypoints,
+        ..Macro::default()
+    });
+    true
+}
+
 /// Toggles recording from the global hotkey listener. Must do the active
 /// check and the start/stop transition under the recorder lock: a manual
 /// Start/Stop can land at the same instant. A stop leaves `blocked` set until
@@ -84,27 +117,12 @@ fn toggle_recording_hotkey(
     mid_idle_trim_ms: &AtomicU64,
     sampler: &PositionSampler,
 ) {
+    if stop_if_recording(recorder, blocked, hotkey_stopped, mid_idle_trim_ms, sampler) {
+        return;
+    }
     let mut state = recorder.lock().unwrap_or_else(|e| e.into_inner());
     if state.active {
-        state.active = false;
-        state.started = None;
-        blocked.store(true, Ordering::Release);
-        let events = std::mem::take(&mut state.events);
-        let events = trim_leading_idle(events);
-        let events = trim_mid_idle(events, mid_idle_trim_ms.load(Ordering::Relaxed));
-        let duration_ms = events.last().map(|e| e.t_ms).unwrap_or(0);
-        // Scout waypoints sampled while this recording ran (empty when the
-        // plugin isn't loaded — sampling is best-effort metadata).
-        let waypoints = sampler.stop();
-        *hotkey_stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(Macro {
-            name: String::new(),
-            created_at: chrono::Local::now().to_rfc3339(),
-            duration_ms,
-            events,
-            waypoints,
-            ..Macro::default()
-        });
-        return;
+        return; // the Start button got in between
     }
     // A benchmark/replay is driving the game right now: its scene macro is
     // injected via `rdev::simulate` (SendInput on Windows), and the recording
@@ -202,6 +220,10 @@ pub struct Engine {
     /// involved, unlike every other hotkey here.
     freecam_overlay_detail_hotkey_name: Arc<Mutex<Option<String>>>,
     hud_toggles: Arc<AtomicU64>,
+    /// The key that opens the in-game menu. The plugin listens for it itself;
+    /// here it's only kept out of recordings, and stops one that's running so
+    /// the menu's own keys can't get in after it.
+    game_menu_hotkey_name: Arc<Mutex<Option<String>>>,
     cam_waypoint_presses: Arc<AtomicU64>,
     undo_cam_waypoint_presses: Arc<AtomicU64>,
     cam_waypoint_leg_increase_presses: Arc<AtomicU64>,
@@ -253,6 +275,8 @@ impl Engine {
         let hotkey_blocked_playback = Arc::new(AtomicBool::new(false));
         let hud_hotkey_name = Arc::new(Mutex::new(None));
         let hud_toggles = Arc::new(AtomicU64::new(0));
+        let game_menu_hotkey_name = Arc::new(Mutex::new(None));
+        let game_menu_hotkey_cb = game_menu_hotkey_name.clone();
         let cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
         let cam_waypoint_presses = Arc::new(AtomicU64::new(0));
         let undo_cam_waypoint_hotkey_name = Arc::new(Mutex::new(None));
@@ -307,6 +331,17 @@ impl Engine {
                                 &hotkey_started_cb,
                                 &hotkey_blocked_cb,
                                 &hotkey_blocked_playback_cb,
+                                &mid_idle_trim_ms_cb,
+                                &sampler_cb,
+                            );
+                            return;
+                        }
+                        let wants_menu = game_menu_hotkey_cb.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        if let Some(wants) = wants_menu && key_name(k) == wants {
+                            stop_if_recording(
+                                &recorder_cb,
+                                &recording_blocked_cb,
+                                &hotkey_stopped_cb,
                                 &mid_idle_trim_ms_cb,
                                 &sampler_cb,
                             );
@@ -407,6 +442,7 @@ impl Engine {
             hotkey_blocked_playback,
             hud_hotkey_name,
             hud_toggles,
+            game_menu_hotkey_name,
             cam_waypoint_hotkey_name,
             cam_waypoint_presses,
             undo_cam_waypoint_hotkey_name,
@@ -539,6 +575,28 @@ impl Engine {
         };
         *self
             .hud_hotkey_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = resolved;
+        message
+    }
+
+    /// Sets (or, with `None`, clears) the key that opens the in-game menu.
+    /// Same key-name rules and return value as [`Self::set_hotkey`], except
+    /// that the plugin has to be able to listen for it too.
+    pub fn set_game_menu_hotkey(&self, key_name_str: Option<&str>) -> Option<String> {
+        let raw = key_name_str.map(str::trim).filter(|s| !s.is_empty());
+        let resolved = raw
+            .filter(|name| crate::hud_bridge::virtual_key(name).is_some())
+            .and_then(key_from_name)
+            .map(key_name);
+        let message = match (raw, &resolved) {
+            (Some(name), None) => Some(format!(
+                "\"{name}\" can't open the in-game menu — pick another key, such as F11."
+            )),
+            _ => None,
+        };
+        *self
+            .game_menu_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = resolved;
         message

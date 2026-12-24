@@ -19,7 +19,7 @@ use crate::{
 /// call site stays a one-liner. Silently does nothing when the dir isn't
 /// configured or the plugin round-trip fails — a dropped toast is cosmetic
 /// and must never turn the action it's confirming into a reported failure.
-fn toast_in_game(app: &SharedApp, text: impl Into<String>) {
+pub(crate) fn toast_in_game(app: &SharedApp, text: impl Into<String>) {
     if let Ok(Some(dir)) = extract(app, |a| a.config.vicehook_plugin_dir.clone()) {
         let _ = crate::vicehook_plugin::show_toast(&dir, &text.into());
     }
@@ -173,7 +173,7 @@ pub fn select_template(
 /// target file exists under a DIFFERENT stored scene name (mirroring
 /// `rename_scene_inner`'s `new_path.exists()` guard); allow the overwrite only
 /// when the stored name matches, i.e. a re-save of the scene already there.
-fn scene_name_collision(a: &App, name: &str) -> Option<String> {
+pub(crate) fn scene_name_collision(a: &App, name: &str) -> Option<String> {
     let target = a.config.scenes_dir_abs().join(format!(
         "{}.vmacro.json",
         crate::input_macro::sanitize_filename(name)
@@ -1584,48 +1584,84 @@ pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_position_inner(&app)
 }
 
-/// Stamps a picked [`crate::location_catalog::LocationRow`]'s `(x, y)` onto
-/// the pending scene's captured state — the location picker's "Use for this
-/// scene" action. Mirrors [`capture_position_inner`]'s
-/// `get_or_insert_with(Default::default)` so this works on a scene that
-/// hasn't captured anything yet (not gated behind an existing scene state,
-/// unlike the vehicle/weapon name fields): a brand-new pending scene gets a
-/// freshly defaulted state with just x/y/`location_catalog_id` set.
-/// Deliberately does NOT touch z/heading — the source has neither (see
-/// `location_catalog.rs`'s module docs) — so a scene that already had a
-/// captured z/heading keeps them, and a fresh one keeps `Default`'s `0.0`.
-/// `source_id` isn't re-validated against the bundled catalog here: a stale
-/// id from an old build just means promotion silently never matches
-/// anything, not a wrong position (the x/y came from the frontend's own
-/// fetch of the SAME build's catalog).
-pub(crate) fn use_catalog_location_inner(
+/// The location picker's per-row action: moves the player to a catalog
+/// location right now and, when a scene is being built, makes it that
+/// scene's start.
+///
+/// The catalog has no heights, so the plugin finds the ground
+/// ([`crate::vicehook_plugin::teleport_to_ground`]) and answers with where the
+/// player really ended up. That whole answer — z and heading included — goes
+/// onto the scene, so its start is a spot somebody actually stood on.
+///
+/// Without a plugin, or when the teleport fails, the scene still gets the
+/// catalog's `(x, y)`, and its z goes back to `0.0`: whatever height it had
+/// belonged to a different place. [`crate::vicehook_plugin::apply_scene_state`]
+/// knows to look for the ground when it meets that combination. The message
+/// says which of these happened, so "teleported" is never claimed for a form
+/// that was only filled in.
+pub(crate) fn teleport_to_catalog_location_inner(
     app: &SharedApp,
     x: f32,
     y: f32,
     source_id: String,
 ) -> Result<AppState, String> {
-    mutate(app, |a| match &mut a.pending_macro {
-        Some(pending) => {
+    let dir = extract(app, |a| a.config.vicehook_plugin_dir.clone())?;
+    // Blocking plugin round-trip — no lock held, so telemetry keeps streaming.
+    let landed = dir
+        .as_deref()
+        .map(|dir| crate::vicehook_plugin::teleport_to_ground(dir, x, y));
+    let ok = matches!(landed, Some(Ok(_)));
+    let result = mutate(app, |a| {
+        let recorded = if let Some(pending) = &mut a.pending_macro {
             let state = pending.scene_state.get_or_insert_with(Default::default);
-            state.x = x;
-            state.y = y;
+            match &landed {
+                Some(Ok((x, y, z, heading))) => {
+                    (state.x, state.y, state.z, state.heading) = (*x, *y, *z, *heading);
+                }
+                _ => (state.x, state.y, state.z) = (x, y, 0.0),
+            }
             state.location_catalog_id = Some(source_id);
+            true
+        } else {
+            false
+        };
+        match (landed, recorded) {
+            (Some(Ok(_)), true) => a.notify(
+                "Teleported. This is now the scene's start.",
+                MessageKind::Info,
+            ),
+            (Some(Ok(_)), false) => a.notify("Teleported.", MessageKind::Info),
+            (Some(Err(e)), true) => a.notify(
+                format!("Saved as the scene's start, but the teleport failed: {e:#}"),
+                MessageKind::Error,
+            ),
+            (Some(Err(e)), false) => {
+                a.notify(format!("Couldn't teleport: {e:#}"), MessageKind::Error)
+            }
+            (None, true) => a.notify(
+                "Saved as the scene's start. Can't teleport without the ViceHook plugin folder — set one in App settings.",
+                MessageKind::Warn,
+            ),
+            (None, false) => a.notify(
+                "Can't teleport without the ViceHook plugin folder. Set one in App settings.",
+                MessageKind::Warn,
+            ),
         }
-        None => a.notify(
-            "Nothing to edit — start a recording first, then pick its starting location.",
-            MessageKind::Warn,
-        ),
-    })
+    });
+    if ok && let Some(dir) = dir {
+        let _ = crate::vicehook_plugin::show_toast(&dir, "Teleported");
+    }
+    result
 }
 
 #[tauri::command]
-pub fn use_catalog_location(
+pub fn teleport_to_catalog_location(
     app: State<'_, SharedApp>,
     x: f32,
     y: f32,
     source_id: String,
 ) -> Result<AppState, String> {
-    use_catalog_location_inner(&app, x, y, source_id)
+    teleport_to_catalog_location_inner(&app, x, y, source_id)
 }
 
 pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> {
@@ -1996,7 +2032,7 @@ pub fn list_vehicle_catalog() -> Result<Vec<VehicleCatalogEntry>, String> {
             name: r.name.clone(),
             display: r.title.clone().unwrap_or_else(|| r.name.clone()),
             category: r.category.clone(),
-            resolvable: r.model_key.is_some(),
+            resolvable: true,
         })
         .collect())
 }

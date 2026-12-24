@@ -372,7 +372,7 @@ export function Dashboard(): ReactElement | null {
           (confirm/cancel) is the thing to look at instead. */}
       <div className="hero">
         <div>
-          <div className="hero-eyebrow mono">
+          <div className="hero-eyebrow">
             {sceneName ?? 'No scene selected'} · {runnerValue} · {effDuration} min
           </div>
           <div className="hero-num">
@@ -516,7 +516,7 @@ export function Dashboard(): ReactElement | null {
       <div className="card">
         <div className="row mb-8">
           <h3 className="m-0">Frame Time</h3>
-          <span className="muted mono" style={{ fontSize: '11.5px' }}>
+          <span className="meta-fine">
             last {samples.length} samples · ms
           </span>
         </div>

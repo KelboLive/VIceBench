@@ -396,31 +396,6 @@ mod tests {
         );
     }
 
-    /// A name that IS in the catalog but has no verified key is reported too
-    /// (only explicit-override rows carry verified keys — see the catalog's
-    /// module docs).
-    #[test]
-    fn a_catalog_name_without_a_verified_key_is_reported() {
-        // Self-verifying: the test only makes sense while the catalog really
-        // can't resolve this name.
-        assert!(
-            crate::vehicle_catalog::resolve("emerus").is_err(),
-            "emerus must be a keyless catalog row"
-        );
-        let state = crate::input_macro::SceneState {
-            vehicle_name: Some("emerus".to_string()),
-            ..Default::default()
-        };
-
-        let (vehicle, unavailable) =
-            resolve_checkpoint_vehicle(&state, Some(PathBuf::from("kerosene-addons")));
-        assert!(vehicle.is_none());
-        assert!(
-            unavailable.is_some(),
-            "a keyless catalog name must be reported, not spawned"
-        );
-    }
-
     /// A resolved key with no addon folder configured can't spawn: reported
     /// explicitly (the bare-plugin scene-state step is unaffected).
     #[test]

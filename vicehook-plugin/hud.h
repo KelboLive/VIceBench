@@ -1,0 +1,768 @@
+// VIceBench's in-game menu and route timeline, so building a scene never
+// needs a trip out of the game.
+//
+// Three tabs: Record (walkthroughs, drives, camera routes, orbits), Travel
+// (go to a mapped place, be driven there, save a start point) and Setup
+// (vehicle, weapon, weather, wanted level, god mode). While a camera route is
+// being built its timeline stays on screen with the menu closed.
+//
+// Recording and saving belong to the app (hud_link.h carries the requests);
+// everything that only touches the world runs right here. While a benchmark
+// runs the HUD draws nothing and answers to nothing, so it can't cost frames
+// or end up in the picture.
+//
+// tick() draws and never waits. Anything that waits (a teleport, a spawn, a
+// weapon) goes through `jobs`, which the command fiber runs.
+#pragma once
+
+#include "actions.h"
+#include "auto_drive.h"
+#include "hud_draw.h"
+#include "hud_link.h"
+#include "landing.h"
+#include "main.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace hud {
+
+using draw::kAmber;
+using draw::kInk;
+using draw::kSoft;
+using draw::kTeal;
+using draw::kText;
+using draw::kWhite;
+using draw::Weight;
+using hudlink::g_state;
+using hudlink::Pending;
+
+inline std::deque<std::function<void()>> jobs;       // for the command fiber
+inline std::function<void(const std::string&)> say;  // a message at the top of the screen
+
+struct WeatherType {
+    const char* id;
+    const char* name;
+};
+constexpr WeatherType kWeather[] = {
+    {"am_clear", "Clear"},           {"am_sunny", "Sunny"},         {"am_scattered_clouds", "Some clouds"},
+    {"am_clouds", "Cloudy"},         {"am_overcast", "Overcast"},   {"am_haze", "Haze"},
+    {"am_fog", "Fog"},               {"am_drizzle", "Drizzle"},     {"am_rain", "Rain"},
+    {"am_heavyrain", "Heavy rain"},  {"am_thunder_storm", "Storm"}, {"am_hurricane", "Hurricane"},
+    {"sandstorm", "Sandstorm"},
+};
+constexpr int kWeatherCount = static_cast<int>(sizeof kWeather / sizeof *kWeather);
+
+enum class View { Closed, Menu, Places, Vehicles, Weapons };
+
+struct Row {
+    std::string icon, label, about, value;
+    std::function<void()> run;       // Enter
+    std::function<void(int)> step;   // Left and Right, when it has them
+    std::function<void()> list;      // Space, when it has a list
+    bool live = false;               // the value is something in progress
+    int stars = -1;                  // drawn as stars
+    int toggle = -1;                 // drawn as a switch
+};
+
+struct Menu {
+    View view = View::Closed;
+    int tab = 0, row = 0;
+    ULONGLONG openedAt = 0;
+    int vehicle = 0, weapon = 0, weather = 0, wanted = 0;
+    bool god = false;
+    int pace = 3000;  // an orbit's leg, in milliseconds
+    int destination = -1;
+    // The list on screen: places, vehicles or weapons.
+    std::string query;
+    int group = 0, at = 0, zoom = 0;
+    std::vector<std::string> groups;
+    std::vector<int> found;
+    bool stale = true;
+};
+inline Menu m;
+
+// ---- Keys -------------------------------------------------------------------
+struct Held {
+    int key = 0;
+    ULONGLONG next = 0;
+};
+inline std::deque<int> g_pressed;
+inline Held g_held;
+inline int g_letGo = 0;  // keep this key from the game until it's released
+
+inline bool isPad(int key) { return key >= VK_GAMEPAD_A && key <= VK_GAMEPAD_DPAD_RIGHT; }
+
+// ViceHook calls this for every key change while the game has focus.
+inline void onKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
+    const int k = static_cast<int>(key);
+    if (isUp) {
+        if (g_held.key == k) g_held.key = 0;
+        if (g_letGo == k) g_letGo = 0;
+        return;
+    }
+    if (wasDown) return;
+    if (m.view == View::Closed && k != g_state.menuKey) return;
+    g_pressed.push_back(k);
+    g_held = {k, GetTickCount64() + 380};
+}
+
+inline bool up(int k) { return k == VK_UP || k == VK_GAMEPAD_DPAD_UP; }
+inline bool down(int k) { return k == VK_DOWN || k == VK_GAMEPAD_DPAD_DOWN; }
+inline bool left(int k) { return k == VK_LEFT || k == VK_GAMEPAD_DPAD_LEFT; }
+inline bool right(int k) { return k == VK_RIGHT || k == VK_GAMEPAD_DPAD_RIGHT; }
+inline bool enter(int k) { return k == VK_RETURN || k == VK_GAMEPAD_A; }
+inline bool back(int k) { return k == VK_ESCAPE || k == VK_GAMEPAD_B; }
+
+inline int wrap(int i, int n) { return n <= 0 ? 0 : ((i % n) + n) % n; }
+
+// ---- Small things -----------------------------------------------------------
+inline std::string fmt(const char* format, double a) {
+    char out[48];
+    snprintf(out, sizeof out, format, a);
+    return out;
+}
+inline std::string clock(ULONGLONG ms, bool hundredths) {
+    char out[32];
+    const unsigned minutes = static_cast<unsigned>(ms / 60000), rest = static_cast<unsigned>(ms % 60000);
+    if (hundredths) snprintf(out, sizeof out, "%u:%02u.%02u", minutes, rest / 1000, rest % 1000 / 10);
+    else snprintf(out, sizeof out, "%u:%02u", minutes, rest / 1000);
+    return out;
+}
+inline std::string count(size_t n) {
+    std::string s = std::to_string(n);
+    for (int i = static_cast<int>(s.size()) - 3; i > 0; i -= 3) s.insert(static_cast<size_t>(i), ",");
+    return s;
+}
+inline std::string lower(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+    return s;
+}
+inline bool isRoute(Pending p) { return p == Pending::Route || p == Pending::Orbit; }
+inline const char* nameOf(Pending p) {
+    return p == Pending::Orbit ? "orbit" : p == Pending::Walk ? "walkthrough" : p == Pending::Drive ? "drive" : "camera route";
+}
+
+// Where the player stands, for requests: the app puts it on the scene.
+inline std::string position() {
+    const Entity player = PLAYER::PLAYER_PED_ID();
+    if (!player.valid()) return std::string();
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(player, FALSE);
+    char out[160];
+    snprintf(out, sizeof out, "x=%.3f\ny=%.3f\nz=%.3f\nheading=%.5f\n", at.x, at.y, at.z, ENTITY::GET_ENTITY_HEADING(player));
+    return out;
+}
+
+inline void close() {
+    m.view = View::Closed;
+    g_pressed.clear();
+    g_held.key = 0;
+}
+inline void open() {
+    m.view = View::Menu;
+    m.openedAt = GetTickCount64();
+    if (g_state.recording || g_state.pending != Pending::None) m.tab = m.row = 0;
+    m.wanted = std::clamp(actions::wanted(), 0, 5);
+}
+
+// For whatever only the app can do.
+inline bool needsApp() {
+    if (g_state.alive) return true;
+    say("Open VIceBench to record and save scenes");
+    return false;
+}
+inline void ask(const std::string& action, const std::string& more = std::string()) {
+    if (needsApp()) hudlink::ask(action, position() + more);
+}
+
+// ---- What the rows do -------------------------------------------------------
+inline void startRecording(const char* kind) {
+    if (!needsApp()) return;
+    // Nothing pressed in the menu may end up in the recording: the menu goes
+    // first, and the request waits for the key that asked to be let go.
+    close();
+    jobs.push_back([kind] {
+        for (int i = 0; i < 120 && g_letGo != 0; ++i) WAIT(16);
+        hudlink::ask("record", position() + "kind=" + kind + "\n");
+    });
+}
+
+inline void goTo(int place) {
+    m.destination = place;
+    const hudlink::Place p = hudlink::g_places[static_cast<size_t>(place)];
+    close();
+    say("Going to " + p.name);
+    jobs.push_back([p] {
+        const Entity player = PLAYER::PLAYER_PED_ID();
+        if (!player.valid()) return;
+        autodrive::end("teleported away");
+        const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+        const landing::Result landed = landing::land(vehicle.valid() ? vehicle : player, Vector3{p.x, p.y, 0.0f}, true, nullptr, false);
+        if (!landed.ok) return say(p.name + ": " + landed.message);
+        if (g_state.alive) hudlink::ask("arrived", position() + "place=" + p.id + "\n");
+        say(landed.water ? "You're near " + p.name + ", in the water" : "You're near " + p.name);
+    });
+}
+
+inline void driveThere() {
+    if (autodrive::active()) {
+        autodrive::end("stopped");
+        return say("Stopped driving");
+    }
+    if (m.destination < 0) return say("Pick a place first, then get in a car");
+    const hudlink::Place& p = hudlink::g_places[static_cast<size_t>(m.destination)];
+    std::string why;
+    if (autodrive::start(PLAYER::PLAYER_PED_ID(), Vector3{p.x, p.y, 0.0f}, autodrive::kDefaultSpeed, autodrive::kStyleCalm,
+                         autodrive::kDefaultStopRange, why)) {
+        say("Driving to " + p.name + ". Steer to take over.");
+        close();
+    } else {
+        why[0] = static_cast<char>(why[0] >= 'a' && why[0] <= 'z' ? why[0] - 32 : why[0]);
+        say(why);
+    }
+}
+
+inline void spawnIt(int index) {
+    const hudlink::Vehicle v = hudlink::g_vehicles[static_cast<size_t>(index)];
+    say("Spawning " + v.name);
+    jobs.push_back([v] {
+        std::string why;
+        if (!actions::spawnAhead(PLAYER::PLAYER_PED_ID(), v.key, why)) return say("Couldn't spawn " + v.name + ": " + why);
+        say(v.name + " is in front of you");
+        char key[40];
+        snprintf(key, sizeof key, "vehicle=%llu\n", static_cast<unsigned long long>(v.key));
+        if (g_state.alive) hudlink::ask("setup", key);
+    });
+}
+inline void giveIt(int index) {
+    const hudlink::Weapon w = hudlink::g_weapons[static_cast<size_t>(index)];
+    jobs.push_back([w] {
+        if (!giveWeapon(PLAYER::PLAYER_PED_ID(), w.hash)) return say("The game refused the " + w.name);
+        say("You have the " + w.name);
+        if (g_state.alive) hudlink::ask("setup", "weapon=" + std::to_string(w.hash) + "\n");
+    });
+}
+inline void setup(const std::string& what) {
+    if (g_state.alive) hudlink::ask("setup", what + "\n");
+}
+
+inline void openList(View view) {
+    m.view = view;
+    m.query.clear();
+    m.group = m.zoom = 0;
+    m.at = view == View::Places ? std::max(0, m.destination) : view == View::Vehicles ? m.vehicle : m.weapon;
+    m.groups.clear();
+    m.stale = true;
+}
+
+inline std::vector<Row> rows() {
+    std::vector<Row> out;
+    if (m.tab == 0) {
+        if (g_state.recording) {
+            out.push_back({"walk", "Stop recording", "You choose whether to save it next.", "Recording", [] { ask("stop"); }, {}, {}, true});
+            return out;
+        }
+        if (g_state.pending != Pending::None) {
+            const bool route = isRoute(g_state.pending);
+            const std::string name = nameOf(g_state.pending);
+            const char* icon = g_state.pending == Pending::Orbit   ? "orbit"
+                               : g_state.pending == Pending::Walk  ? "walk"
+                               : g_state.pending == Pending::Drive ? "drive"
+                                                                   : "fly";
+            out.push_back({icon, "Save " + name + " as a scene",
+                           route && g_state.pending == Pending::Route ? "Add stops until you're happy, then keep it to benchmark with any time."
+                                                                      : "Keep it, so you can benchmark with it any time.",
+                           "Not saved", [] { ask("save"); }, {}, {}, true});
+            out.push_back({"preview", g_state.playing ? "Stop preview" : "Preview " + name, "Play it once from the start.",
+                           g_state.playing ? "Playing" : "",
+                           [route] {
+                               if (g_state.playing) return ask("stop_preview");
+                               // A replay presses real keys: the menu must not be there to catch them.
+                               if (!route) close();
+                               ask("preview");
+                           },
+                           {}, {}, true});
+            out.push_back({"discard", "Discard " + name, "Throw it away and start again.", "", [] { ask("discard"); }, {}, {}});
+            return out;
+        }
+        out.push_back({"walk", "Record a walkthrough", "Record yourself on foot, then replay it for every benchmark run.", "",
+                       [] { startRecording("walk"); }, {}, {}});
+        out.push_back({"drive", "Record a drive", "Record your driving, then replay it for every benchmark run.", "",
+                       [] { startRecording("drive"); }, {}, {}});
+        out.push_back({"fly", "Build a camera route", "Go to each spot and press " + g_state.add + " to add a stop there.", "",
+                       [] {
+                           if (!needsApp()) return;
+                           ask("route");
+                           close();
+                       },
+                       {}, {}});
+        out.push_back({"orbit", "Orbit this spot", "Circle the camera around where you stand. Left and right set the pace.",
+                       fmt("%.1f s a leg", m.pace / 1000.0), [] { ask("orbit", "leg_ms=" + std::to_string(m.pace) + "\n"); },
+                       [](int d) { m.pace = std::clamp(m.pace + d * 500, 500, 30000); }, {}});
+    } else if (m.tab == 1) {
+        const bool picked = m.destination >= 0 && m.destination < static_cast<int>(hudlink::g_places.size());
+        out.push_back({"places", "Go to a place", "Pick any mapped place and arrive on the ground near it.",
+                       hudlink::g_places.empty() ? "" : count(hudlink::g_places.size()) + " places",
+                       [] {
+                           if (hudlink::g_places.empty()) return say("Open VIceBench once to load the places");
+                           openList(View::Places);
+                       },
+                       {}, {}});
+        const bool driving = autodrive::active();
+        out.push_back({"goto", driving ? "Stop driving" : "Drive there", "Your car drives itself to the last place you picked.",
+                       driving  ? fmt("%.1f km left", autodrive::remaining() / 1000.0)
+                       : picked ? hudlink::g_places[static_cast<size_t>(m.destination)].name
+                                : "",
+                       driveThere, {}, {}, driving});
+        out.push_back({"start", "Save start point", "The next scene you save starts from exactly where you stand.", "", [] { ask("start_point"); }, {}, {}});
+    } else {
+        const int vehicles = static_cast<int>(hudlink::g_vehicles.size()), weapons = static_cast<int>(hudlink::g_weapons.size());
+        if (vehicles > 0) {
+            m.vehicle = wrap(m.vehicle, vehicles);
+            out.push_back({"vehicle", "Spawn vehicle", "Puts it in front of you. Space searches all " + count(hudlink::g_vehicles.size()) + ".",
+                           hudlink::g_vehicles[static_cast<size_t>(m.vehicle)].name, [] { spawnIt(m.vehicle); },
+                           [vehicles](int d) { m.vehicle = wrap(m.vehicle + d, vehicles); }, [] { openList(View::Vehicles); }});
+        }
+        if (weapons > 0) {
+            m.weapon = wrap(m.weapon, weapons);
+            out.push_back({"weapon", "Give weapon", "Puts it in your hands. Space searches all " + count(hudlink::g_weapons.size()) + ".",
+                           hudlink::g_weapons[static_cast<size_t>(m.weapon)].name, [] { giveIt(m.weapon); },
+                           [weapons](int d) { m.weapon = wrap(m.weapon + d, weapons); }, [] { openList(View::Weapons); }});
+        }
+        out.push_back({"weather", "Weather", "Changes at once and stays. Scenes you save keep it.", kWeather[m.weather].name,
+                       [] {
+                           actions::setWeather(kWeather[m.weather].id, true);
+                           setup(std::string("weather=") + kWeather[m.weather].id);
+                       },
+                       [](int d) {
+                           m.weather = wrap(m.weather + d, kWeatherCount);
+                           actions::setWeather(kWeather[m.weather].id, true);
+                           setup(std::string("weather=") + kWeather[m.weather].id);
+                       },
+                       {}});
+        const auto stars = [](int level) {
+            m.wanted = std::clamp(level, 0, 5);
+            actions::setWanted(PLAYER::PLAYER_PED_ID(), m.wanted);
+            setup("wanted=" + std::to_string(m.wanted));
+        };
+        out.push_back({"wanted", "Wanted level", "Changes at once. Scenes you save start with it.", "", [stars] { stars(m.wanted == 5 ? 0 : m.wanted + 1); },
+                       [stars](int d) { stars(m.wanted + d); }, {}, false, m.wanted});
+        const auto god = [] {
+            m.god = !m.god;
+            actions::setInvincible(PLAYER::PLAYER_PED_ID(), m.god);
+            setup(m.god ? "invincible=1" : "invincible=0");
+        };
+        out.push_back({"god", "Invincible", "Nothing hurts you. Scenes you save keep it.", "", god, [god](int) { god(); }, {}, false, -1, m.god ? 1 : 0});
+    }
+    return out;
+}
+
+// ---- Lists ------------------------------------------------------------------
+struct Entry {
+    std::string name, where;
+    const std::string* group;
+    bool good = false;
+};
+inline size_t listSize() {
+    return m.view == View::Places ? hudlink::g_places.size() : m.view == View::Vehicles ? hudlink::g_vehicles.size() : hudlink::g_weapons.size();
+}
+inline Entry entry(int i) {
+    const size_t n = static_cast<size_t>(i);
+    if (m.view == View::Places) {
+        const hudlink::Place& p = hudlink::g_places[n];
+        return {p.name, p.kind + (p.group.empty() ? "" : ", " + p.group), &p.group, p.confirmed};
+    }
+    if (m.view == View::Vehicles) return {hudlink::g_vehicles[n].name, hudlink::g_vehicles[n].group, &hudlink::g_vehicles[n].group};
+    return {hudlink::g_weapons[n].name, hudlink::g_weapons[n].group, &hudlink::g_weapons[n].group};
+}
+
+inline void search() {
+    if (!m.stale) return;
+    m.stale = false;
+    const int size = static_cast<int>(listSize());
+    if (m.groups.empty()) {
+        m.groups.push_back(m.view == View::Places ? "All regions" : "All types");
+        for (int i = 0; i < size; ++i) {
+            const std::string& g = *entry(i).group;
+            if (!g.empty() && std::find(m.groups.begin() + 1, m.groups.end(), g) == m.groups.end()) m.groups.push_back(g);
+        }
+        std::sort(m.groups.begin() + 1, m.groups.end());
+    }
+    const int was = !m.found.empty() && m.at < static_cast<int>(m.found.size()) ? m.found[static_cast<size_t>(m.at)] : -1;
+    (void)was;
+    m.found.clear();
+    const std::string q = lower(m.query);
+    for (int i = 0; i < size; ++i) {
+        const Entry e = entry(i);
+        if (m.group != 0 && *e.group != m.groups[static_cast<size_t>(m.group)]) continue;
+        if (!q.empty() && lower(e.name).find(q) == std::string::npos) continue;
+        m.found.push_back(i);
+    }
+    m.at = std::clamp(m.at, 0, std::max(0, static_cast<int>(m.found.size()) - 1));
+}
+
+inline void listKey(int k) {
+    search();
+    const int n = static_cast<int>(m.found.size());
+    if (up(k)) m.at = wrap(m.at - 1, n);
+    else if (down(k)) m.at = wrap(m.at + 1, n);
+    else if (left(k) || right(k)) {
+        m.group = wrap(m.group + (left(k) ? -1 : 1), static_cast<int>(m.groups.size()));
+        m.at = 0;
+        m.stale = true;
+    } else if (k == VK_TAB && m.view == View::Places && draw::extras().imagePart) {
+        m.zoom = wrap(m.zoom + 1, 4);
+    } else if (enter(k) && n > 0) {
+        const int picked = m.found[static_cast<size_t>(m.at)];
+        if (m.view == View::Places) return goTo(picked);
+        const bool vehicle = m.view == View::Vehicles;
+        (vehicle ? m.vehicle : m.weapon) = picked;
+        m.view = View::Menu;
+        vehicle ? spawnIt(picked) : giveIt(picked);
+    } else if (back(k) || (k == VK_BACK && m.query.empty())) {
+        m.view = View::Menu;
+    } else if (k == VK_BACK) {
+        while (!m.query.empty() && (static_cast<unsigned char>(m.query.back()) & 0xC0) == 0x80) m.query.pop_back();
+        if (!m.query.empty()) m.query.pop_back();
+        m.at = 0;
+        m.stale = true;
+    } else if (!isPad(k)) {
+        using ToText = int (*)(DWORD, char*, int);
+        static ToText toText = nullptr;
+        static bool looked = false;
+        if (!looked) draw::look(toText, "keyToText"), looked = true;
+        char typed[8] = {};
+        if (toText) toText(static_cast<DWORD>(k), typed, sizeof typed);
+        else if ((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9') || k == VK_SPACE) typed[0] = static_cast<char>(k);
+        if (static_cast<unsigned char>(typed[0]) < 0x20 || m.query.size() > 40 || (m.query.empty() && typed[0] == ' ')) return;
+        m.query += typed;
+        m.at = 0;
+        m.stale = true;
+    }
+}
+
+inline void menuKey(int k) {
+    std::vector<Row> all = rows();
+    const int n = static_cast<int>(all.size());
+    m.row = std::clamp(m.row, 0, std::max(0, n - 1));
+    if (back(k)) {
+        g_letGo = k;
+        return close();
+    }
+    if (k == 'Q' || k == VK_GAMEPAD_LEFT_SHOULDER || k == 'E' || k == VK_GAMEPAD_RIGHT_SHOULDER) {
+        m.tab = wrap(m.tab + (k == 'E' || k == VK_GAMEPAD_RIGHT_SHOULDER ? 1 : -1), 3);
+        m.row = 0;
+        return;
+    }
+    if (up(k)) m.row = wrap(m.row - 1, n);
+    else if (down(k)) m.row = wrap(m.row + 1, n);
+    else if (n > 0) {
+        const Row row = all[static_cast<size_t>(m.row)];
+        if (enter(k)) {
+            g_letGo = k;
+            row.run();
+        } else if ((left(k) || right(k)) && row.step) {
+            row.step(left(k) ? -1 : 1);
+        } else if (k == VK_SPACE && row.list) {
+            row.list();
+        }
+    }
+}
+
+inline void press(int k) {
+    if (k == g_state.menuKey) {
+        g_letGo = k;
+        if (m.view != View::Closed) return close();
+        // A replay is pressing keys: opening the menu would hand them to it.
+        if (g_state.playing && !isRoute(g_state.pending)) return ask("stop_preview");
+        if (!draw::ready()) return say("Open VIceBench once to set up this menu");
+        return open();
+    }
+    if (m.view == View::Menu) menuKey(k);
+    else if (m.view != View::Closed) listKey(k);
+}
+
+inline void keys() {
+    while (!g_pressed.empty()) {
+        const int k = g_pressed.front();
+        g_pressed.pop_front();
+        press(k);
+    }
+    // Holding an arrow (or Backspace) keeps going, faster in a long list.
+    const int k = g_held.key;
+    const ULONGLONG now = GetTickCount64();
+    if (m.view != View::Closed && k != 0 && now >= g_held.next && (up(k) || down(k) || left(k) || right(k) || (k == VK_BACK && !m.query.empty()))) {
+        g_held.next = now + (m.view == View::Menu ? 90 : 45);
+        press(k);
+    }
+}
+
+// ---- Drawing ----------------------------------------------------------------
+inline void drawRows(const std::vector<Row>& all, float x, float y) {
+    for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+        const Row& r = all[static_cast<size_t>(i)];
+        const bool on = i == m.row;
+        const float high = on ? 78.0f : 56.0f, middle = y + high / 2;
+        if (on) draw::picture("row", x - 18, y, 518, high);
+        draw::picture("icon-" + r.icon + (on ? "-on" : ""), x, middle - 13, 26, 26);
+
+        // The value first: the label gets what's left.
+        float edge = x + 484;
+        const uint32_t color = r.live && !r.value.empty() ? kAmber : on ? kWhite : kSoft;
+        if (r.stars >= 0) {
+            for (int s = 0; s < 5; ++s) draw::picture(s < r.stars ? "star-on" : "star-off", edge - 150 + static_cast<float>(s) * 30, middle - 12, 24, 24);
+            edge -= 160;
+        } else if (r.toggle >= 0) {
+            draw::picture(r.toggle ? "toggle-on" : "toggle-off", edge - 50, middle - 15, 50, 30);
+            edge -= 66;
+        } else if (r.step) {
+            const std::string value = draw::fit(r.value, 140, 17);
+            draw::picture(on ? "right" : "right-dim", edge - 16, middle - 8, 16, 16);
+            draw::text(value, edge - 92, middle, 17, color, Weight::Medium, draw::kCentre);
+            draw::picture(on ? "left" : "left-dim", edge - 184, middle - 8, 16, 16);
+            edge -= 196;
+        } else if (!r.value.empty()) {
+            const std::string value = draw::fit(r.value, 180, 16);
+            draw::text(value, edge, middle, 16, color, Weight::Medium, draw::kRight);
+            edge -= draw::width(value, 16) + 16;
+        }
+        const float label = x + 42;
+        draw::text(draw::fit(r.label, edge - label, 20, on ? Weight::Bold : Weight::Medium), label, middle, 20, on ? kWhite : kText,
+                   on ? Weight::Bold : Weight::Medium);
+        y += high + 4;
+    }
+    // What the chosen row does, under the list, where a long line fits.
+    if (m.row < static_cast<int>(all.size())) draw::text(draw::fit(all[static_cast<size_t>(m.row)].about, 640, 16), x, y + 24, 16, kSoft);
+    float at = x;
+    y += 66;
+    at = draw::key("Q", "", at, y) - 18;
+    at = draw::key("E", "Tabs", at, y);
+    at = draw::key("Enter", "Choose", at, y);
+    draw::key(g_state.menuLabel, "Close", at, y);
+}
+
+inline void drawMenu() {
+    draw::picture("shade-left", 0, 0, 860, draw::kHigh);
+    const ULONGLONG since = GetTickCount64() - m.openedAt;
+    const float in = since >= 180 ? 1.0f : static_cast<float>(since) / 180.0f;
+    const float x = 64 - 22 * (1 - in) * (1 - in);
+    draw::picture("logo", x - 3, 56, 38, 38);
+    draw::text("VI", x + 47, 75, 25, kTeal, Weight::Bold);
+    draw::text("ceBench", x + 47 + draw::width("VI", 25, Weight::Bold), 75, 25, kWhite);
+    float at = x;
+    static const char* const kTabs[] = {"Record", "Travel", "Setup"};
+    for (int i = 0; i < 3; ++i) {
+        const bool on = i == m.tab;
+        const float w = draw::width(kTabs[i], 27, on ? Weight::Bold : Weight::Medium);
+        draw::text(kTabs[i], at, 137, 27, on ? kWhite : 0xB9B1C7FFu, on ? Weight::Bold : Weight::Medium);
+        if (on) drawRect(draw::X(at), draw::Y(160), draw::X(w), draw::Y(3), draw::faded(kTeal));
+        at += w + 30;
+    }
+    const std::vector<Row> all = rows();
+    m.row = std::clamp(m.row, 0, std::max(0, static_cast<int>(all.size()) - 1));
+    drawRows(all, x, 190);
+}
+
+inline void drawMap(float x, float y, float w, float h) {
+    // The community map's own picture and how the game's x, y falls on it
+    // (tools/hud-assets/README.md).
+    constexpr float kMapW = 2453, kMapH = 3150;
+    static const float kZoom[] = {0.232f, 0.5f, 0.95f, 1.6f};
+    const auto onMap = [](const hudlink::Place& p, float& mx, float& my) {
+        mx = (p.x + 10800) / 6;
+        my = (9900 - p.y) / 6;
+    };
+    draw::picture("map-panel", x, y, w, h);
+    if (m.found.empty()) return;
+    const hudlink::Place& here = hudlink::g_places[static_cast<size_t>(m.found[static_cast<size_t>(m.at)])];
+    float hx = 0, hy = 0;
+    onMap(here, hx, hy);
+    const float zoom = kZoom[m.zoom];
+    // Where the map's top left corner lands. Close up, the place is centred.
+    const float inset = m.zoom ? 14.0f : 0.0f;
+    const float left = m.zoom ? x + w / 2 - hx * zoom : x + (w - kMapW * zoom) / 2;
+    const float top = m.zoom ? y + (h - 90) / 2 - hy * zoom : y - 12;
+    const float x0 = std::max(x + inset, left), y0 = std::max(y + inset, top);
+    const float x1 = std::min(x + w - inset, left + kMapW * zoom), y1 = std::min(y + h - inset, top + kMapH * zoom);
+    const int id = draw::texture("map");
+    if (id >= 0 && x1 > x0 && y1 > y0) {
+        if (draw::extras().imagePart) {
+            draw::extras().imagePart(id, (x0 - left) / zoom, (y0 - top) / zoom, (x1 - x0) / zoom, (y1 - y0) / zoom, draw::X(x0), draw::Y(y0),
+                                     draw::X(x1 - x0), draw::Y(y1 - y0), draw::g_alpha);
+        } else {
+            draw::picture("map", left, top, kMapW * zoom, kMapH * zoom);
+        }
+    }
+    if (m.zoom || m.group || !m.query.empty()) {
+        int shown = 0;
+        for (const int i : m.found) {
+            float px = 0, py = 0;
+            onMap(hudlink::g_places[static_cast<size_t>(i)], px, py);
+            px = left + px * zoom;
+            py = top + py * zoom;
+            if (px < x0 + 5 || px > x1 - 5 || py < y0 + 5 || py > y1 - 5) continue;
+            draw::picture("place", px - 5, py - 5, 10, 10);
+            if (++shown >= 150) break;  // plenty to see where they are
+        }
+    }
+    const float px = left + hx * zoom, py = top + hy * zoom;
+    if (px > x && px < x + w && py > y && py < y + h) draw::picture("pin", px - 16, py - 16, 32, 32);
+
+    const float bar = y + h - 104;
+    draw::picture("map-bar", x + 22, bar, w - 44, 82);
+    draw::text(draw::fit(here.name, w - 330, 22, Weight::Bold), x + 50, bar + 31, 22, kWhite, Weight::Bold);
+    draw::text("Map: gtadb.org and contributors, CC BY 4.0, recolored", x + 50, bar + 58, 14, kSoft);
+    draw::picture("button", x + w - 232, bar + 14, 196, 54);
+    draw::text("Enter  Teleport", x + w - 134, bar + 41, 18, kInk, Weight::Bold, draw::kCentre);
+}
+
+inline void drawList() {
+    search();
+    const bool places = m.view == View::Places;
+    draw::picture("shade-left", 0, 0, places ? draw::g_wide * 1.4f : 860, draw::kHigh);
+    const float x = 64;
+    draw::picture("left", x, 67, 22, 22);
+    draw::text(places ? "Go to a place" : m.view == View::Vehicles ? "Spawn vehicle" : "Give weapon", x + 34, 78, 27, kWhite, Weight::Bold);
+    draw::picture("field", x, 122, 500, 54);
+    draw::picture("icon-search", x + 18, 138, 22, 22);
+    const std::string hint = "Type to search " + count(listSize()) + (places ? " places" : m.view == View::Vehicles ? " vehicles" : " weapons");
+    draw::text(m.query.empty() ? hint : m.query, x + 52, 149, 18, m.query.empty() ? kSoft : kWhite);
+    if (!m.query.empty())
+        drawRect(draw::X(x + 54 + draw::width(m.query, 18)), draw::Y(138), draw::X(2), draw::Y(22), draw::faded(kTeal));
+
+    const int n = static_cast<int>(m.found.size());
+    draw::text(n ? count(static_cast<size_t>(m.at) + 1) + " of " + count(static_cast<size_t>(n)) : "Nothing found", x + 4, 212, 15, kSoft);
+    const std::string group = draw::fit(m.groups[static_cast<size_t>(m.group)], 210, 17);
+    draw::picture("right", x + 480, 204, 16, 16);
+    draw::text(group, x + 364, 212, 17, kWhite, Weight::Medium, draw::kCentre);
+    draw::picture("left", x + 232, 204, 16, 16);
+
+    constexpr int kShown = 7;
+    const int from = std::clamp(m.at - 3, 0, std::max(0, n - kShown));
+    float y = 240;
+    for (int i = from; i < std::min(n, from + kShown); ++i, y += 68) {
+        const Entry e = entry(m.found[static_cast<size_t>(i)]);
+        const bool on = i == m.at;
+        if (on) draw::picture("row-place", x - 18, y, 518, 64);
+        const float room = e.good ? 340.0f : 460.0f;
+        draw::text(draw::fit(e.name, room, 19, on ? Weight::Bold : Weight::Medium), x, y + 22, 19, on ? kWhite : kText, on ? Weight::Bold : Weight::Medium);
+        draw::text(draw::fit(e.where, room, 15), x, y + 45, 15, kSoft);
+        if (e.good) {
+            draw::picture("check", x + 382, y + 23, 18, 18);
+            draw::text("Confirmed", x + 482, y + 32, 15, draw::kGood, Weight::Medium, draw::kRight);
+        }
+    }
+    if (n == 0) draw::text("Try a shorter name, or another " + std::string(places ? "region." : "type."), x, 268, 18, 0xE2DBEEFFu);
+    float at = x;
+    at = draw::key("Enter", places ? "Go" : "Get it", at, 750);
+    if (places && draw::extras().imagePart) at = draw::key("Tab", "Zoom", at, 750);
+    draw::key("Esc", "Back", at, 750);
+    if (places) {
+        const float w = std::min(850.0f, draw::g_wide - 64 - 640);
+        if (w > 380) drawMap(draw::g_wide - 64 - w, 56, w, 788);
+    }
+}
+
+inline void drawTimeline() {
+    const float w = draw::g_wide, floor = draw::kHigh;
+    draw::picture("shade-foot", 0, floor - 330, w, 330);
+    ULONGLONG total = 0;
+    for (const int leg : g_state.legs) total += static_cast<ULONGLONG>(std::max(0, leg));
+    const ULONGLONG played = std::min<ULONGLONG>(total, GetTickCount64() - g_state.playingSince);
+    const char* name = g_state.pending == Pending::Orbit ? "Orbit" : "Camera route";
+    draw::text(g_state.playing ? "Preview" : std::string(name) + ", not saved", 64, floor - 134, 16, kAmber);
+    draw::text(clock(g_state.playing ? played : total, true), 64, floor - 96, 46, kWhite, Weight::Medium);
+    draw::text(std::to_string(g_state.stops) + (g_state.stops == 1 ? " stop" : " stops"), 64, floor - 58, 16, kSoft);
+
+    const float x = 310, length = w - 78 - x, y = floor - 130;
+    if (total == 0) {
+        draw::text(g_state.stops == 0 ? "Go to your first spot and press " + g_state.add : "Go to the next spot and press " + g_state.add + " again", x, y, 18,
+                   0xE2DBEEFFu);
+    } else {
+        draw::picture("track", x, y - 2, length, 4);
+        ULONGLONG at = 0;
+        const size_t legs = g_state.legs.size();
+        draw::picture("stop", x - 11, y - 11, 22, 22);
+        for (size_t i = 0; i < legs; ++i) {
+            const float from = x + length * static_cast<float>(at) / static_cast<float>(total);
+            at += static_cast<ULONGLONG>(std::max(0, g_state.legs[i]));
+            const float to = x + length * static_cast<float>(at) / static_cast<float>(total);
+            const bool last = i + 1 == legs;
+            if (to - from > 58) {
+                char label[24];
+                snprintf(label, sizeof label, "%.4g s", g_state.legs[i] / 1000.0);
+                draw::text(label, (from + to) / 2, y - 24, 15, last ? 0xFFDC97FFu : kSoft, last ? Weight::Bold : Weight::Medium, draw::kCentre);
+            }
+            const float size = last ? 28.0f : 22.0f;
+            draw::picture(last ? "stop-last" : "stop", to - size / 2, y - size / 2, size, size);
+        }
+        if (g_state.playing) draw::picture("playhead", x + length * static_cast<float>(played) / static_cast<float>(total) - 21, y - 21, 42, 42);
+    }
+    const float keys = floor - 72;
+    float at = x - 8;
+    if (!g_state.playing) {
+        at = draw::key(g_state.add, "Add stop", at, keys);
+        if (g_state.stops > 0) at = draw::key(g_state.undo, "Undo", at, keys);
+        if (total > 0) {
+            at = draw::key(g_state.longer, "Slower leg", at, keys);
+            at = draw::key(g_state.shorter, "Faster leg", at, keys);
+        }
+    }
+    if (m.view == View::Closed) draw::key(g_state.menuLabel, "Preview or save", at, keys);
+}
+
+inline void drawRecording() {
+    const std::string time = clock(GetTickCount64() - g_state.recordingSince, false);
+    const float x = draw::g_wide / 2 - 320, middle = draw::kHigh - 88;
+    draw::picture("recording", x, middle - 36, 640, 72);
+    draw::picture("record", x + 28, middle - 11, 22, 22);
+    draw::text("Recording", x + 66, middle, 18, kWhite);
+    draw::text(time, x + 180, middle, 28, kWhite);
+    draw::key(g_state.menuLabel, "Stop, then save or discard", x + 276, middle);
+}
+
+// Once a frame, on the drawing fiber. `cameraFlying`: the plugin's own camera
+// is on, for a preview or a run.
+inline void tick() {
+    hudlink::tick();
+    if (hudlink::g_unanswered) {
+        hudlink::g_unanswered = false;
+        say("VIceBench didn't answer. Is it still open?");
+    }
+    if (g_state.hidden) {
+        if (m.view != View::Closed) close();
+        g_pressed.clear();
+        return;
+    }
+    // The Record tab's rows change with what's going on. Start at the top of
+    // the new ones, or an Enter meant for the old row could land on Discard.
+    static int before = 0;
+    const int doing = static_cast<int>(g_state.pending) * 2 + (g_state.recording ? 1 : 0);
+    if (doing != before && m.tab == 0) m.row = 0;
+    before = doing;
+    keys();
+    // The menu's keys stay out of the game, and so does the one that closed it
+    // until it's let go: a held Esc would open the pause menu.
+    if (m.view != View::Closed) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+    else if (g_letGo != 0) isPad(g_letGo) ? blockGameInput(VH_BLOCK_PAD_NAV) : blockGameKey(g_letGo);
+
+    const bool route = isRoute(g_state.pending);
+    if (m.view == View::Closed && !route && !g_state.recording) return;
+    if (!draw::ready()) return;
+    draw::loadFonts();
+    draw::measureScreen();
+    const ULONGLONG since = GetTickCount64() - m.openedAt;
+    draw::g_alpha = m.view == View::Menu && since < 180 ? static_cast<float>(since) / 180.0f : 1.0f;
+    if (m.view == View::Menu) drawMenu();
+    else if (m.view != View::Closed) drawList();
+    draw::g_alpha = 1.0f;
+    if (route && (m.view == View::Closed || m.view == View::Menu)) drawTimeline();
+    if (g_state.recording) drawRecording();
+}
+
+}  // namespace hud

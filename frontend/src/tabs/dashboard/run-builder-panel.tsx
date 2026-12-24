@@ -315,7 +315,7 @@ export function RunBuilderPanel({
                     borderRadius: 'var(--radius-sm)',
                   }}
                 >
-                  <span className="mono muted" style={{ width: 20 }}>
+                  <span className="muted" style={{ width: 20 }}>
                     {i + 1}.
                   </span>
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>

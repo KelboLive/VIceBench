@@ -38,6 +38,11 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 // uiMain), so at a stuttery 5 fps that's up to 3s already -- padded here
 // so a heavy scene's low frame rate doesn't read as "plugin not running".
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
+// A teleport holds the player still until the ground at the far end has
+// loaded: up to 3 s for a captured spot, and up to about 15 s when the plugin
+// also has to find the height, or bring the player back (see landing.h).
+const TELEPORT_TIMEOUT: Duration = Duration::from_secs(10);
+const GROUND_TELEPORT_TIMEOUT: Duration = Duration::from_secs(25);
 
 /// Serializes command round-trips. The plugin protocol uses fixed filenames
 /// (`vicebench-command.json` / `vicebench-result.json`), so two concurrent
@@ -151,8 +156,21 @@ pub fn teleport(plugin_dir: &Path, x: f32, y: f32, z: f32, heading: Option<f32>)
     if let Some(h) = heading {
         command["heading"] = json!(h);
     }
-    send_command(plugin_dir, &command, DEFAULT_TIMEOUT)?;
+    send_command(plugin_dir, &command, TELEPORT_TIMEOUT)?;
     Ok(())
+}
+
+/// Teleports to a map position with no known height: the plugin finds the
+/// ground and lands the player (and the vehicle they're in) on it. Returns
+/// where they ended up as `(x, y, z, heading)`. An error when the ground never
+/// loaded, in which case the plugin has already put them back.
+pub fn teleport_to_ground(plugin_dir: &Path, x: f32, y: f32) -> Result<(f32, f32, f32, f32)> {
+    let value = send_command(
+        plugin_dir,
+        &json!({"action": "teleport", "x": x, "y": y, "ground": true}),
+        GROUND_TELEPORT_TIMEOUT,
+    )?;
+    position_from(&value)
 }
 
 fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
@@ -220,6 +238,12 @@ pub fn get_position(plugin_dir: &Path) -> Result<(f32, f32, f32, f32)> {
         &json!({"action": "get_position"}),
         DEFAULT_TIMEOUT,
     )?;
+    position_from(&value)
+}
+
+/// The `(x, y, z, heading)` a plugin answer carries, for every action that
+/// reports where the player is.
+fn position_from(value: &Value) -> Result<(f32, f32, f32, f32)> {
     let field = |name: &str| -> Result<f32> {
         value
             .get(name)
@@ -369,7 +393,13 @@ pub struct CamPose {
 /// function -- callers check `Option::is_some` first and fall back to the
 /// manual "in position?" confirmation otherwise.
 pub fn apply_scene_state(plugin_dir: &Path, state: &SceneState) -> Result<()> {
-    teleport(plugin_dir, state.x, state.y, state.z, Some(state.heading)).context("teleport")?;
+    if state.z == 0.0 && state.location_catalog_id.is_some() {
+        // Picked from the catalog and never stood on: there's no height to
+        // go to, only a point on the map.
+        teleport_to_ground(plugin_dir, state.x, state.y).context("teleport")?;
+    } else {
+        teleport(plugin_dir, state.x, state.y, state.z, Some(state.heading)).context("teleport")?;
+    }
     if !state.weather.is_empty() {
         set_weather(plugin_dir, &state.weather, state.weather_frozen).context("set weather")?;
     }
@@ -737,6 +767,53 @@ mod tests {
         );
         // The call bailed before landing the command — nothing was written.
         assert!(!dir.path().join(COMMAND_FILE).exists());
+    }
+
+    #[test]
+    fn teleport_to_ground_sends_no_height_and_returns_where_the_player_landed() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = fake_plugin(
+            dir.path().to_path_buf(),
+            1,
+            r#"{"ok":true,"x":10.0,"y":20.0,"z":87.5,"heading":1.5,"water":false,"message":"teleported"}"#,
+        );
+        let landed = teleport_to_ground(dir.path(), 10.0, 20.0).unwrap();
+        assert_eq!(landed, (10.0, 20.0, 87.5, 1.5));
+        let sent: Value = serde_json::from_str(&plugin.join().unwrap()[0]).unwrap();
+        assert_eq!(sent["ground"], json!(true));
+        assert!(
+            sent.get("z").is_none(),
+            "an unknown height is not sent: {sent}"
+        );
+    }
+
+    /// A start picked from the catalog without a landing has no height. It
+    /// must look for the ground, never go to z 0.
+    #[test]
+    fn a_catalog_start_with_no_height_looks_for_the_ground() {
+        for (catalog_id, z, wants_ground) in [
+            (Some("place-1".to_string()), 0.0, true),
+            (Some("place-1".to_string()), 42.0, false),
+            (None, 0.0, false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let plugin = fake_plugin(
+                dir.path().to_path_buf(),
+                2,
+                r#"{"ok":true,"x":1.0,"y":2.0,"z":3.0,"heading":0.0}"#,
+            );
+            let state = SceneState {
+                x: 1.0,
+                y: 2.0,
+                z,
+                location_catalog_id: catalog_id,
+                ..SceneState::default()
+            };
+            apply_scene_state(dir.path(), &state).unwrap();
+            let sent: Value = serde_json::from_str(&plugin.join().unwrap()[0]).unwrap();
+            assert_eq!(sent["action"], json!("teleport"));
+            assert_eq!(sent.get("ground").is_some(), wants_ground, "{sent}");
+        }
     }
 
     #[test]

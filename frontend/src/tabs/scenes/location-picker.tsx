@@ -6,13 +6,12 @@
  * group sanely. Reached from the "Browse locations…" button next to Capture
  * Position in `pending-card.tsx`'s "Starting state" row.
  *
- * Picking a row stamps its `(x, y)` straight onto the pending scene's
- * captured state (through the same `update_scene_state` path Capture
- * Position uses) and tags `location_catalog_id` so a later successful,
- * manually-confirmed run can promote the location to Confirmed (see
- * `location_confirmations.rs`). There is no separate "resolve" round trip
- * and no "Give now"/"Spawn now" action — a location isn't an in-game item to
- * equip immediately, just a starting position.
+ * Picking a row teleports the player there and makes it the pending scene's
+ * start (`teleport_to_catalog_location`), tagged with `location_catalog_id`
+ * so a later successful, manually-confirmed run can promote the location to
+ * Confirmed (see `location_confirmations.rs`). One action, not two buttons:
+ * the start is recorded whether or not the teleport itself lands, and the
+ * toast says which happened.
  *
  * A row with no `(x, y)` (the source has none for it — never invented, see
  * `location_catalog.rs`'s module docs) is muted and not pickable, same
@@ -293,9 +292,11 @@ export function LocationPickerModal(props: {
                     </div>
                     {pickable && (
                       <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                        <button type="button" className="btn small ghost" onClick={() => applyUseForScene(row)}>
-                          Use for this scene
-                        </button>
+                        <Tooltip content="Moves you here now and puts you on the ground. Map positions are approximate, so walk to the exact spot you want and use Capture position.">
+                          <button type="button" className="btn small ghost" onClick={() => applyUseForScene(row)}>
+                            Teleport here
+                          </button>
+                        </Tooltip>
                       </div>
                     )}
                   </div>
@@ -306,8 +307,8 @@ export function LocationPickerModal(props: {
         </div>
 
         <p className="meta-fine mt-8">
-          Enter uses the highlighted row for this scene · Esc closes · only x/y come from this source — height and
-          heading stay whatever the scene already had, so stand there and Capture Position once to fine-tune them.
+          Enter teleports to the highlighted row · Esc closes · positions are community-mapped and approximate, so once
+          you land, walk to the exact spot and use Capture position
         </p>
       </div>
     </Modal>

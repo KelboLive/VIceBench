@@ -382,18 +382,15 @@ export function Scenes() {
   };
 
   /**
-   * Picking a catalog location stamps its (x, y) onto the scene's captured
-   * state through `use_catalog_location` — the same `get_or_insert_with`
-   * pattern Capture Position uses, so this works even on a scene that hasn't
-   * captured anything yet (unlike `commitSceneState`, which no-ops without an
-   * existing scene state). Deliberately no z/heading: the source doesn't have
-   * them (see `location_catalog.rs`'s module docs), so whatever the scene
-   * already had stays untouched (0/0 for a brand-new scene).
+   * Picking a catalog location teleports the player there and makes it the
+   * scene's start. The plugin finds the ground, so the scene gets the height
+   * and heading they really landed with. When the teleport can't happen the
+   * scene still gets the location's x/y, and the backend's message says so.
    */
   const useLocationForScene = (row: LocationCatalogEntry) => {
     const { x, y } = row;
     if (x === null || y === null) return;
-    void run(() => api.useCatalogLocation(x, y, row.source_id));
+    void run(() => api.teleportToCatalogLocation(x, y, row.source_id));
   };
 
   const pickedLocationLabel = (() => {

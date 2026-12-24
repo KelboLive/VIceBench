@@ -169,6 +169,16 @@ export function KeyboardShortcutsModal({ onClose }: { onClose: () => void }): Re
           ],
         },
         {
+          title: 'In the game',
+          rows: [
+            {
+              action: 'Open the in-game menu',
+              description: 'Record, build camera routes, travel and set up scenes. Also stops a recording.',
+              keys: splitLabel(state.config.game_menu_hotkey?.trim() || null),
+            },
+          ],
+        },
+        {
           title: 'HUD overlay',
           rows: [
             {

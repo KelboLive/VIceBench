@@ -1,8 +1,9 @@
 // ViceBench Natives: a minimal standalone ViceHook plugin (NOT a Kerosene
 // addon -- it works with or without Kerosene installed) that drives the game's
 // own script natives directly: teleport, weather, wanted level, god mode,
-// re-equipping a previously captured weapon, a scripted freecam, and
-// short-lived in-game status toasts. This is
+// re-equipping a previously captured weapon, a scripted freecam,
+// short-lived in-game status toasts, the in-game menu (hud.h), and handing the player's current
+// vehicle off to the game's own AI driver. This is
 // the "no memory offsets needed" path: ViceHook calls the game's own native
 // function table by 64-bit hash id, the same mechanism Script Hook V uses
 // for GTA V, and the same one Kerosene itself and every other ViceHook
@@ -26,6 +27,10 @@
 // first), then copy ViceBenchNatives.asi into the game's mods folder.
 #include "main.h"
 #include "natives.h"
+#include "actions.h"
+#include "auto_drive.h"
+#include "hud.h"
+#include "landing.h"
 
 #include <algorithm>
 #include <cctype>
@@ -178,13 +183,17 @@ void drawToasts() {
         std::remove_if(g_toasts.begin(), g_toasts.end(),
                         [now](const auto& t) { return t.second <= now; }),
         g_toasts.end());
-    // Top-left, stacked downward below the position overlay's own line (same
-    // x/justify as that confirmed drawText call above -- only y and color
-    // differ, so nothing here depends on an unverified parameter meaning).
-    float y = 0.04f;
+    float y = 72;
     for (const auto& toast : g_toasts) {
-        drawText(toast.first.c_str(), 0.01f, y, 0.022f, 0xFF40FF80u, 0);
-        y += 0.03f;
+        if (draw::ready()) {
+            draw::loadFonts();
+            draw::picture("toast", draw::g_wide / 2 - 320, y - 28, 640, 56);
+            draw::text(draw::fit(toast.first, 580, 18), draw::g_wide / 2, y, 18, draw::kWhite, draw::Weight::Medium, draw::kCentre);
+        } else {
+            // The app hasn't put the HUD's pictures here: plain text.
+            drawText(toast.first.c_str(), 0.5f, y / draw::kHigh, 0.022f, 0xFFFFFFFFu, 1);
+        }
+        y += 64;
     }
 }
 
@@ -244,6 +253,19 @@ std::string ownFolder() {
         return std::string();
     }
     const std::string s(path, len);
+    const size_t slash = s.find_last_of("\\/");
+    return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
+}
+
+// The same folder in UTF-8, which is what ViceHook's picture and font calls
+// take. fopen wants the other one.
+std::string ownFolderUtf8() {
+    wchar_t path[MAX_PATH] = {};
+    const DWORD len = GetModuleFileNameW(g_module, path, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) return ownFolder();
+    char out[MAX_PATH * 3] = {};
+    if (WideCharToMultiByte(CP_UTF8, 0, path, -1, out, sizeof out, nullptr, nullptr) == 0) return ownFolder();
+    const std::string s(out);
     const size_t slash = s.find_last_of("\\/");
     return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
 }
@@ -351,6 +373,28 @@ void writePositionResult(const std::string& path, float x, float y, float z, flo
     rename(tmp.c_str(), path.c_str());
 }
 
+void writeLandingResult(const std::string& path, const Vector3& at, float heading, bool water, const std::string& message) {
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"water\":%s,\"message\":\"%s\"}\n", at.x, at.y, at.z,
+            heading, water ? "true" : "false", jsonEscape(message).c_str());
+    fclose(f);
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+
+void writeDriveResult(const std::string& path, bool active, float remaining, const std::string& status) {
+    const std::string tmp = path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "{\"ok\":true,\"active\":%s,\"remaining\":%.1f,\"status\":\"%s\"}\n", active ? "true" : "false", remaining,
+            jsonEscape(status).c_str());
+    fclose(f);
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+
 void runCommand(const std::string& json, const std::string& resultPath) {
     std::string action;
     if (!readField(json, "action", action)) {
@@ -369,7 +413,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // through the command protocol (the F10 failsafe still would, since it
     // doesn't gate on the ped at all).
     const bool pedFree =
-        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast");
+        (action == "set_weather" || action == "set_overlay" || action == "freecam_stop" || action == "show_toast" ||
+         action == "drive_stop" || action == "get_drive");
     const Entity player = PLAYER::PLAYER_PED_ID();  // verified-medium
     if (!pedFree && !player.valid()) {
         writeResult(resultPath, false, "no player ped yet");
@@ -377,43 +422,39 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     }
 
     if (action == "teleport") {
-        std::string xs, ys, zs, hs;
-        if (!readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs)) {
-            writeResult(resultPath, false, "teleport needs x, y, z");
+        // landing.h holds the player until the ground there has loaded, so
+        // this can take a few seconds. "ground": true means the height isn't
+        // known: find it, and bring the player's vehicle along.
+        std::string xs, ys, zs, hs, groundStr;
+        const bool seekGround = readField(json, "ground", groundStr) && groundStr == "true";
+        if (!readField(json, "x", xs) || !readField(json, "y", ys) || (!readField(json, "z", zs) && !seekGround)) {
+            writeResult(resultPath, false, "teleport needs x, y, z (or x, y and ground)");
             return;
         }
         Vector3 pos{};
         pos.x = static_cast<float>(atof(xs.c_str()));
         pos.y = static_cast<float>(atof(ys.c_str()));
         pos.z = static_cast<float>(atof(zs.c_str()));
-        if (readField(json, "heading", hs)) {
-            // guide confidence (unchecked third-party name): the trailing
-            // bool/float params beyond entity+position+heading are a best
-            // guess modeled on SET_ENTITY_COORDS below, not confirmed.
-            ENTITY::_SET_ENTITY_COORDS_AND_HEADING(player, pos, static_cast<float>(atof(hs.c_str())), FALSE, FALSE, TRUE);
-        } else {
-            // verified-medium for entity+position; the 4 bool params and
-            // trailing float are an unconfirmed best guess (GTA V's
-            // equivalent native takes 3 per-axis bools + a "clear area"
-            // bool and nothing else, so the game's extra float param here is
-            // new and its meaning isn't known yet -- test before relying
-            // on it for anything precise).
-            ENTITY::SET_ENTITY_COORDS(player, pos, FALSE, FALSE, FALSE, TRUE, 0.0f);
+        float heading = 0.0f;
+        const bool hasHeading = readField(json, "heading", hs);
+        if (hasHeading) heading = static_cast<float>(atof(hs.c_str()));
+        autodrive::end("teleported away");
+        // Never a jump under a flying camera's frozen ped into a vehicle.
+        const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+        const Entity& mover = seekGround && !g_freecamActive && vehicle.valid() ? vehicle : player;
+        const landing::Result landed = landing::land(mover, pos, seekGround, hasHeading ? &heading : nullptr, g_freecamActive);
+        if (!landed.ok) {
+            writeResult(resultPath, false, landed.message);
+            return;
         }
-        writeResult(resultPath, true, "teleported");
+        writeLandingResult(resultPath, landed.at, ENTITY::GET_ENTITY_HEADING(mover), landed.water, landed.message);
     } else if (action == "set_weather") {
         std::string name, frozenStr;
         if (!readField(json, "name", name)) {
             writeResult(resultPath, false, "set_weather needs name (a weather type id from weather_types.inc, e.g. am_clear)");
             return;
         }
-        // inferred-medium: GET_HASH_KEY, called the standard way (the
-        // string's own pointer as the argument cell).
-        const Hash h = MISC::GET_HASH_KEY(reinterpret_cast<Any>(name.c_str()));
-        MISC::SET_WEATHER_TYPE(h, FALSE, FALSE, FALSE, 0.0f, FALSE, FALSE);  // verified-high
-        if (readField(json, "frozen", frozenStr) && frozenStr == "true") {
-            MISC::_SET_WEATHER_TYPE_FROZEN(TRUE);  // guide confidence: unchecked
-        }
+        actions::setWeather(name, readField(json, "frozen", frozenStr) && frozenStr == "true");
         writeResult(resultPath, true, "weather set");
     } else if (action == "clear_wanted_level") {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(player);  // verified-medium
@@ -424,14 +465,10 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             writeResult(resultPath, false, "set_wanted_level needs level");
             return;
         }
-        PLAYER::CLEAR_PLAYER_WANTED_LEVEL(player);               // verified-medium
-        PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(player, atoi(levelStr.c_str()));  // inferred-medium
+        actions::setWanted(player, atoi(levelStr.c_str()));
         writeResult(resultPath, true, "wanted level set");
     } else if (action == "get_wanted_level") {
-        // inferred-medium, same confidence tier as VI_RAISE_PLAYER_WANTED_LEVEL
-        // above -- the read side of the same pair, not independently verified
-        // against a pinned header entry.
-        const int level = PLAYER::GET_PLAYER_WANTED_LEVEL(player);
+        const int level = actions::wanted();
         const std::string tmp = resultPath + ".tmp";
         FILE* f = fopen(tmp.c_str(), "wb");
         if (!f) {
@@ -500,6 +537,32 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         // to the player's inventory and have it ready to use.
         const bool ok = giveWeapon(player, static_cast<uint32_t>(strtoull(hashStr.c_str(), nullptr, 10)));
         writeResult(resultPath, ok, ok ? "weapon given" : "giveWeapon failed");
+    } else if (action == "drive_to_coord") {
+        // The game's own driver AI takes the player's current car to a
+        // point, by road. auto_drive.h has the task itself and what it does
+        // on the way; it keeps running after this returns, so the answer
+        // means "on its way", not "arrived" (get_drive has the progress).
+        std::string xs, ys, zs, speedStr, styleStr, rangeStr;
+        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+            writeResult(resultPath, false, "drive_to_coord needs x, y");
+            return;
+        }
+        Vector3 dest{};
+        dest.x = static_cast<float>(atof(xs.c_str()));
+        dest.y = static_cast<float>(atof(ys.c_str()));
+        dest.z = readField(json, "z", zs) ? static_cast<float>(atof(zs.c_str())) : 0.0f;
+        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : autodrive::kDefaultSpeed;
+        const int style = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : autodrive::kStyleCalm;
+        const float range = readField(json, "stop_range", rangeStr) ? static_cast<float>(atof(rangeStr.c_str())) : autodrive::kDefaultStopRange;
+        std::string why;
+        const bool ok = autodrive::start(player, dest, speed, style, range, why);
+        writeResult(resultPath, ok, ok ? "driving there" : why);
+    } else if (action == "drive_stop") {
+        const bool was = autodrive::active();
+        autodrive::end("stopped");
+        writeResult(resultPath, true, was ? "stopped driving" : "wasn't driving");
+    } else if (action == "get_drive") {
+        writeDriveResult(resultPath, autodrive::active(), autodrive::remaining(), autodrive::g.last);
     } else if (action == "freecam_start") {
         if (g_freecamActive) {
             writeResult(resultPath, false, "freecam already active -- freecam_stop first");
@@ -612,8 +675,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     } else if (action == "set_invincible") {
         std::string onStr;
         const bool on = readField(json, "on", onStr) && onStr == "true";
-        ENTITY::SET_ENTITY_INVINCIBLE(player, on ? TRUE : FALSE);          // verified-medium
-        ENTITY::SET_ENTITY_CAN_BE_DAMAGED(player, on ? FALSE : TRUE);      // corroborated
+        actions::setInvincible(player, on);
         writeResult(resultPath, true, on ? "god mode on" : "god mode off");
     } else {
         writeResult(resultPath, false, "unknown action: " + action);
@@ -640,16 +702,37 @@ void drawOverlay() {
     drawText(line, 0.01f, 0.01f, 0.018f, 0xFFFFFFFFu, 0);
 }
 
+// Two fibers. This one draws and steps whatever has to move every frame, so
+// it never waits longer than a frame. Commands have their own (commandMain):
+// landing after a teleport and giving a weapon both take many frames, and
+// used to freeze the camera and blank the overlay while they ran.
 void uiMain() {
+    hud::say = pushToast;
+    keyboardHandlerRegister(hud::onKey);
+    for (;;) {
+        drawOverlay();
+        hud::tick();
+        drawToasts();  // over the menu
+        tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
+        // Keys the menu has, or a preview presses, aren't the person steering.
+        autodrive::tick(g_freecamActive || hud::m.view != hud::View::Closed || hudlink::g_state.playing);
+        WAIT(0);
+    }
+}
+
+void commandMain() {
     const std::string folder = ownFolder();
     const std::string commandPath = folder + "vicebench-command.json";
     const std::string resultPath = folder + "vicebench-result.json";
     const std::string ackPath = folder + "vicebench-ack.json";
     int framesSinceCheck = 0;
     for (;;) {
-        drawOverlay();
-        drawToasts();   // every frame too -- a toast drawn only on the 4 Hz command-check cadence would flicker
-        tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
+        if (!hud::jobs.empty()) {
+            const auto job = std::move(hud::jobs.front());
+            hud::jobs.pop_front();
+            job();
+        }
+        if (landing::watch()) pushToast("The ground there wouldn't hold you, so you're back where you were");
         if (++framesSinceCheck >= kCommandCheckFrames) {
             framesSinceCheck = 0;
             std::string json;
@@ -668,7 +751,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
         DisableThreadLibraryCalls(module);
+        hudlink::g_folder = ownFolder() + "vicebench-hud\\";
+        draw::g_folder = ownFolderUtf8() + "vicebench-hud\\";
         scriptRegister(module, uiMain);
+        scriptRegister(module, commandMain);
     } else if (reason == DLL_PROCESS_DETACH) {
         // `reserved` is non-null when the whole process is terminating: DLL
         // unload order isn't guaranteed at that point, so calling back into
@@ -682,6 +768,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         if (reserved == nullptr && g_freecamActive) {
             stopFreecam(PLAYER::PLAYER_PED_ID());
         }
+        // The game's drive task outlives this plugin: hand the wheel back.
+        if (reserved == nullptr) autodrive::end("plugin unloaded");
+        keyboardHandlerUnregister(hud::onKey);
         scriptUnregister(module);
     }
     return TRUE;

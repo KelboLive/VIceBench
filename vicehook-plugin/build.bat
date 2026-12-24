@@ -46,7 +46,7 @@ set "VHLIBDIR=%CD%"
 rem /Brepro: undocumented MSVC linker flag — zeroes the PE timestamp and other
 rem non-deterministic fields, so rebuilding these sources yields identical bytes
 rem (the release checksum pins in src-tauri/src/plugin_install.rs rely on it).
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /Brepro /D_CRT_SECURE_NO_WARNINGS /I"%VICEHOOK_SDK%\inc" vice_bench_natives.cpp /Fe:ViceBenchNatives.asi /link /LIBPATH:"%VHLIBDIR%" ViceHook.lib /NOLOGO
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /Brepro /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /I"%VICEHOOK_SDK%\inc" vice_bench_natives.cpp /Fe:ViceBenchNatives.asi /link /LIBPATH:"%VHLIBDIR%" ViceHook.lib /NOLOGO
 if errorlevel 1 goto fail
 del vice_bench_natives.obj ViceBenchNatives.exp ViceBenchNatives.lib 2>nul
 echo Built ViceBenchNatives.asi

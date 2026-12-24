@@ -6,8 +6,8 @@ import { PAD, minMax, toPoints, linePath, areaPath, barPath } from '../lib/spark
 /**
  * SVG sparkline for frame times / fps — the React port of the mockup's
  * `sparkSVG()`. Three modes:
- * - flow: gradient-filled area, accent polyline, a traveling dash pulse
- *   (`.sp-travel`) and a pulsing head dot (`.sp-head`).
+ * - flow: gradient-filled area under a fine accent line, with a pulsing head
+ *   dot (`.sp-head`).
  * - bars: one rounded-top bar per sample (`.sp-bar` rise animation) over a
  *   baseline, with a glowing marker on the newest sample. After the first
  *   paint, each new data batch pops the newest bar into place
@@ -199,18 +199,8 @@ export const Sparkline = memo(function Sparkline({
         d={linePath(pts)}
         fill="none"
         style={{ stroke: 'var(--accent)' }}
-        strokeWidth={1.5}
-        opacity={0.35}
+        strokeWidth={1.4}
         strokeLinejoin="round"
-      />
-      <path
-        d={linePath(pts)}
-        fill="none"
-        style={{ stroke: 'var(--accent)' }}
-        strokeWidth={2}
-        strokeLinecap="round"
-        pathLength={100}
-        className="sp-travel"
       />
       <circle cx={head.x} cy={head.y} r={6} style={{ fill: 'var(--accent)' }} opacity={0.18} />
       <circle className="sp-head" cx={head.x} cy={head.y} r={3.4} style={{ fill: 'var(--accent)' }} />
