@@ -589,7 +589,7 @@ pub fn save_app_config(
             guard.monitor.set_exe_name(target_exe);
             let vram_adapter_index = guard.config.vram_adapter_index;
             guard.monitor.set_vram_adapter(vram_adapter_index);
-            let presentmon_exe = guard.config.presentmon_exe.clone();
+            let presentmon_exe = guard.config.presentmon();
             let presentmon_template = guard.config.presentmon_template.clone();
             guard
                 .monitor
@@ -615,7 +615,7 @@ pub fn save_app_config(
     let driver_label = crate::wmi::driver_version_label(&hardware.gpu_name);
     let (config, run_store, ini_read) = io.expect("not refused, so the io plan exists");
     // Phase 2 (UNLOCKED): the blocking persist + catalog refresh + ini read.
-    let save_result = config.save();
+    let save_result = crate::commands::save_config(&app);
     let history = run_store.list();
     let scenes = crate::input_macro::Macro::list(&config.scenes_dir_abs());
     let loaded = ini_read.map(|(r, path)| settings_ini::load(r, &path));
@@ -790,7 +790,7 @@ pub async fn install_companion_plugin(
         }
         Ok(Ok(outcome)) => outcome,
     };
-    let config_to_save = {
+    {
         let mut guard = crate::commands::lock_app(&app);
         guard.plugin_install_in_flight = false;
         if let Some(dir) = outcome.vicehook_plugin_dir {
@@ -803,12 +803,11 @@ pub async fn install_companion_plugin(
         // so a recording started after this install samples waypoints.
         let scout_dir = guard.config.vicehook_plugin_dir.clone();
         guard.input.set_scout_plugin_dir(scout_dir);
-        guard.config.clone()
-    };
+    }
 
     // Phase 4 (UNLOCKED): the blocking config write — off the lock like the
     // ini/config saves in this file, so a slow disk can't freeze the app.
-    let save_result = config_to_save.save();
+    let save_result = crate::commands::save_config(&app);
 
     // Phase 5 (locked): notify the outcome and hand the frontend a fresh state
     // (its draft re-syncs from the new config). notify is a single slot, so a
@@ -869,7 +868,7 @@ pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
         }
     }
 
-    let config = {
+    {
         let mut guard = crate::commands::lock_app(app);
         guard.plugin_install_in_flight = false;
         for outcome in plugins {
@@ -882,9 +881,8 @@ pub(crate) fn install_everything(app: &SharedApp) -> Result<AppState, String> {
                 guard.config.kerosene_addon_dir = Some(dir);
             }
         }
-        guard.config.clone()
-    };
-    if let Err(e) = config.save() {
+    }
+    if let Err(e) = crate::commands::save_config(app) {
         failed.push(e);
     }
     mutate(app, |a| {
@@ -1080,22 +1078,22 @@ pub async fn install_presentmon(app: State<'_, SharedApp>) -> Result<AppState, S
         }
         Ok(Ok(outcome)) => outcome,
     };
-    let config_to_save = {
+    {
         let mut guard = crate::commands::lock_app(&app);
         guard.plugin_install_in_flight = false;
         guard.config.presentmon_exe = Some(outcome.exe_path.clone());
+        guard.config.window_title_only = false;
         // Live-apply immediately, same as save_settings_inner — a run started
         // right after this install should see it without a separate save.
         let template = guard.config.presentmon_template.clone();
         guard
             .monitor
             .set_presentmon(Some(outcome.exe_path), template);
-        guard.config.clone()
-    };
+    }
 
     // Phase 4 (UNLOCKED): the blocking config write — off the lock like the
     // other installs, so a slow disk can't freeze the app.
-    let save_result = config_to_save.save();
+    let save_result = crate::commands::save_config(&app);
 
     // Phase 5 (locked): notify the outcome and hand the frontend a fresh state
     // (its draft re-syncs from the new config).

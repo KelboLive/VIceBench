@@ -226,7 +226,10 @@ impl ActiveRun {
             }
             self.samples.push(row);
         }
-        if self.samples.len().saturating_sub(self.cached_low_pcts_at) >= LOW_PCT_RECOMPUTE_EVERY {
+        // It sorts every sample so far: less often as there are more, or a long
+        // run would spend more and more of the CPU it's measuring.
+        let every = LOW_PCT_RECOMPUTE_EVERY.max(self.samples.len() / 100);
+        if self.samples.len().saturating_sub(self.cached_low_pcts_at) >= every {
             self.cached_low_pcts = crate::run_record::live_fps_percentile_lows(&self.samples);
             self.cached_low_pcts_at = self.samples.len();
         }
@@ -898,10 +901,7 @@ impl App {
         if config.presentmon_exe.is_none() {
             config.presentmon_exe = presentmon::find_presentmon();
         }
-        monitor.set_presentmon(
-            config.presentmon_exe.clone(),
-            config.presentmon_template.clone(),
-        );
+        monitor.set_presentmon(config.presentmon(), config.presentmon_template.clone());
 
         let input = input_macro::Engine::new();
         // Sweep `-DataRoot` throwaway copies a crashed/killed previous session

@@ -227,6 +227,15 @@ pub struct CreatorSettings {
     pub captured_at: String,
 }
 
+/// The settings of a layer this VIceBench doesn't know are no use to it. The
+/// scene itself still is.
+fn settings_of_a_known_layer<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> Result<Option<CreatorSettings>, D::Error> {
+    let settings = Option::<serde_json::Value>::deserialize(from)?;
+    Ok(settings.and_then(|settings| serde_json::from_value(settings).ok()))
+}
+
 impl CreatorSettings {
     /// Builds the scene-carried settings from a fresh [`EffectiveSettings`]
     /// capture taken under `runner`, stamping `captured_at`. The machine-specific
@@ -380,6 +389,7 @@ pub struct Macro {
     /// `#[serde(default)]` keeps older `.vmacro.json` scenes loading with it
     /// `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "settings_of_a_known_layer")]
     pub creator_settings: Option<CreatorSettings>,
     /// The layer this scene was recorded on, captured at save time so Start
     /// can launch that same layer for consistency between benchmarks (the
@@ -391,6 +401,7 @@ pub struct Macro {
     /// `#[serde(default)]` keeps older `.vmacro.json` scenes loading with it
     /// `None`. Doesn't change [`Self::content_hash`] (it hashes only the timed
     /// events), same rule as [`Self::creator_settings`].
+    #[serde(deserialize_with = "crate::runner::known_layer")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_on: Option<crate::runner::LayerId>,
     /// Captured once via the `vicehook-plugin` companion's "Capture

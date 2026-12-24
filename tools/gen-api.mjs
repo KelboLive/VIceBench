@@ -388,6 +388,8 @@ function checkSerde(attrText, file, line, typeName, scope) {
   if (!keys) return; // not a serde attribute — nothing to validate
   for (const [key, value] of keys) {
     if (key === 'default') continue; // never changes wire names
+    // Reads a value more leniently. What's written, and its type, stay the same.
+    if (key === 'deserialize_with') continue;
     const bare = value ? value.replace(/^"(.*)"$/, '$1') : null;
     // Enum rename_all = "lowercase" is the one rename the generator applies
     // (renderType lowercases the variants); anything else fails loudly.

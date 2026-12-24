@@ -559,6 +559,15 @@ pub enum LocationStatus {
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 /// Runs a mutation against the shared state and returns a fresh snapshot.
+/// Saves the settings as they are now. A copy taken earlier could go to disk
+/// after a newer one, and undo it.
+pub(crate) fn save_config(app: &SharedApp) -> Result<(), String> {
+    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let config = lock_app(app).config.clone();
+    config.save()
+}
+
 fn mutate<R>(app: &SharedApp, f: impl FnOnce(&mut App) -> R) -> Result<AppState, String> {
     let mut guard = lock_app(app);
     f(&mut guard);

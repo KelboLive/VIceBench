@@ -28,14 +28,6 @@ import { RUNNER_NAMES } from './meta';
 import { CpuIcon, FileTextIcon, FlagIcon, FolderIcon, RocketIcon, ShieldCheckIcon } from './icons';
 
 
-/** "A", "A or B", "A, B, or C" - the human list for Runner card copy. */
-function formatLayerNames(names: string[]): string {
-  if (names.length === 0) return 'a configured layer';
-  if (names.length === 1) return names[0];
-  if (names.length === 2) return `${names[0]} or ${names[1]}`;
-  return `${names.slice(0, -1).join(', ')}, or ${names[names.length - 1]}`;
-}
-
 /**
  * Returns a copy of `layer_roots` with `runner`'s entry set to `value`, or
  * removed when `value` is empty — mirrors `AppConfig::set_root` on the
@@ -109,10 +101,12 @@ export function HardwareCard(props: {
 export function RunnerCard(props: {
   pick: Runner | null;
   options: DDOption[];
-  layerNames: string[];
   autoName: string | null;
   busy: boolean;
   onPick: (runner: Runner | null) => void;
+  /** Take over settings a layer adds, without a review. */
+  addNewSettings: boolean;
+  onAddNewSettings: (on: boolean) => void;
 }): ReactElement {
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.runner}>
@@ -121,8 +115,8 @@ export function RunnerCard(props: {
         Runner
       </h3>
       <p className="desc mb-10">
-        Which compatibility layer to benchmark. Auto-detect picks{' '}
-        {formatLayerNames(props.layerNames)} from the folder you point at.
+        Which compatibility layer to benchmark. Auto-detect goes with the one the game last ran
+        under: VODKA, larp-more-better or LARPCity. Pick an additional layer yourself.
       </p>
       <div className="kv as-row">
         <span className="key">Runner</span>
@@ -140,10 +134,25 @@ export function RunnerCard(props: {
             `Detected: ${props.autoName}`
           ) : (
             <>
-              No layer detected yet — point VIceBench at a folder in{' '}
+              Still looking. Start the game and it’s found right away, or choose its folder in{' '}
               <SettingsLink card={FOCUS_CARDS.paths}>Paths</SettingsLink>.
             </>
           )}
+        </span>
+      </div>
+      <div className="kv as-row">
+        <span className="key">Add new game settings by itself</span>
+        <span className="val">
+          <input
+            type="checkbox"
+            aria-label="Add new game settings by itself"
+            checked={props.addNewSettings}
+            onChange={e => props.onAddNewSettings(e.target.checked)}
+          />
+        </span>
+        <span className="about">
+          When a layer’s update only adds settings, they show up under Game settings without asking. A
+          setting that was changed, renamed or removed always waits for your review.
         </span>
       </div>
     </div>
@@ -191,7 +200,7 @@ export function PathsCard(props: {
       />
       <PathRow
         label="larp-more-better folder"
-        about="The folder whose bin\\larp.exe and bin\\settings-template.ini mark it. Used to auto-find settings.ini and tag runs with its commit."
+        about="The folder whose bin\larp.exe and bin\settings-template.ini mark it. Used to auto-find settings.ini and tag runs with its commit."
         value={draft.layer_roots.larpmorebetter ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.larpMoreBetter}
@@ -202,7 +211,7 @@ export function PathsCard(props: {
       />
       <PathRow
         label="LARPCity folder"
-        about="The Larp folder whose bin\\larp.exe is the runtime. Used to auto-find settings.ini and tag runs with its commit."
+        about="The Larp folder whose bin\larp.exe is the runtime. Used to auto-find settings.ini and tag runs with its commit."
         value={draft.layer_roots.larpcity ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.larpCity}

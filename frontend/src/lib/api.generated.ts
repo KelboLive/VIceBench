@@ -100,6 +100,7 @@ export interface AppConfig {
   target_exe: string;
   settings_ini_override: string | null;
   presentmon_exe: string | null;
+  window_title_only: boolean;
   presentmon_template: string;
   hitch_floor_ms: number;
   hitch_multiplier: number;

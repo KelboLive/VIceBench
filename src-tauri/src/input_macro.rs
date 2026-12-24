@@ -299,6 +299,37 @@ pub struct Engine {
     looks: LookCapture,
 }
 
+/// What a key is called on the keyboard and on screen: `/`, not `Slash`.
+pub(crate) fn key_cap(name: &str) -> String {
+    match name {
+        "PageUp" => "PgUp",
+        "PageDown" => "PgDn",
+        "Delete" => "Del",
+        "Return" => "Enter",
+        "Escape" => "Esc",
+        "BackSlash" => "\\",
+        "Slash" => "/",
+        "Dot" => ".",
+        "Comma" => ",",
+        "SemiColon" => ";",
+        "Quote" => "'",
+        "BackQuote" => "`",
+        "Minus" => "-",
+        "Equal" => "=",
+        "LeftBracket" => "[",
+        "RightBracket" => "]",
+        "UpArrow" => "Up",
+        "DownArrow" => "Down",
+        "LeftArrow" => "Left",
+        "RightArrow" => "Right",
+        _ => name
+            .strip_prefix("Key")
+            .or_else(|| name.strip_prefix("Num").filter(|digit| digit.len() == 1))
+            .unwrap_or(name),
+    }
+    .to_string()
+}
+
 impl Engine {
     /// Starts the global listener thread immediately. Call once, at
     /// startup — a second hook on the same process is unnecessary and on
@@ -597,7 +628,8 @@ impl Engine {
         self.hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_deref()
+            .map(key_cap)
     }
 
     /// Drains a recording that the hotkey (not the Scenes tab's button)
@@ -677,7 +709,8 @@ impl Engine {
         self.hud_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_deref()
+            .map(key_cap)
     }
 
     /// True once if the HUD-toggle hotkey was pressed at least once since
@@ -710,7 +743,8 @@ impl Engine {
         self.cam_waypoint_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_deref()
+            .map(key_cap)
     }
 
     /// How many camera-waypoint hotkey presses landed since the last drain.
@@ -745,7 +779,8 @@ impl Engine {
         self.undo_cam_waypoint_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_deref()
+            .map(key_cap)
     }
 
     /// How many undo-waypoint hotkey presses landed since the last drain —
@@ -779,7 +814,8 @@ impl Engine {
         self.cam_waypoint_leg_increase_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_deref()
+            .map(key_cap)
     }
 
     /// How many leg-increase hotkey presses landed since the last drain —
@@ -815,7 +851,8 @@ impl Engine {
         self.cam_waypoint_leg_decrease_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_deref()
+            .map(key_cap)
     }
 
     /// How many leg-decrease hotkey presses landed since the last drain.
@@ -847,7 +884,8 @@ impl Engine {
         self.freecam_overlay_detail_hotkey_name
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_deref()
+            .map(key_cap)
     }
 
     /// True once if the overlay-detail hotkey was pressed at least once

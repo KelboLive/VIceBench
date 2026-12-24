@@ -36,9 +36,8 @@ const TREND_POINTS = 12;
  *  hash), oldest → newest, up to and including this run, capped to the most
  *  recent `TREND_POINTS`. `history` arrives newest-first, so walking it in
  *  reverse builds every run's trend in chronological order in one pass —
- *  no per-row re-scan of the whole history. A run with no repeats still gets
- *  a one-point trend (today's avg FPS); `Sparkline` renders that as a single
- *  bar rather than throwing. */
+ *  no per-row re-scan of the whole history. A run with no repeats has
+ *  a trend of one point, which isn't drawn. */
 function buildSceneTrends(history: RunRecord[]): Map<string, number[]> {
   const running = new Map<string, number[]>();
   const trends = new Map<string, number[]>();
@@ -107,7 +106,7 @@ const Row = memo(function Row({
       </div>
       <Tooltip content="This scene's avg-FPS trend, oldest to newest">
         <div className="hr-row-spark">
-          <Sparkline data={trend} mode="bars" width={92} height={28} />
+          {trend.length > 1 && <Sparkline data={trend} mode="flow" width={92} height={28} />}
         </div>
       </Tooltip>
       <div className="hr-row-stats">

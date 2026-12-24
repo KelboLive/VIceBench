@@ -646,16 +646,15 @@ pub(crate) fn set_benchmark_duration_inner(
     } else {
         120.0
     };
-    let config = {
+    {
         let mut guard = crate::commands::lock_app(app);
         // Clamp both bounds and reject non-finite values — `seconds.max(1.0)`
         // alone lets infinity through, and a huge value would overflow
         // `Duration::from_secs_f64`.
         guard.config.benchmark_duration_s = value;
-        guard.config.clone()
-    };
+    }
     // Phase 2 (UNLOCKED): the blocking config save.
-    if let Err(e) = config.save() {
+    if let Err(e) = crate::commands::save_config(app) {
         // Phase 3 (locked): surface the failure. The in-memory value stays
         // staged either way (same as the pre-split behavior).
         mutate(app, move |a| a.notify(e, MessageKind::Error))?;

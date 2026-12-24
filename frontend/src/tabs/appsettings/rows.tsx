@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
+import { keyCap, keyName } from '../../lib/keys';
 
 /** A path field: text input + a "Browse…" button inside `.path-wrap`.
  * `rowId` marks the row as a deep-link target (see lib/focus's FOCUS_ROWS);
@@ -28,6 +29,7 @@ export function PathRow(props: {
         <span className="path-wrap">
           <input
             type="text"
+            aria-label={props.label}
             value={props.value}
             placeholder={props.placeholder}
             onChange={e => props.onInput(e.target.value)}
@@ -105,6 +107,7 @@ export function NumberRow(props: {
         <span className="path-wrap">
           <input
             type="number"
+            aria-label={props.label}
             value={draft}
             min={props.min}
             max={props.max}
@@ -127,7 +130,7 @@ export function NumberRow(props: {
   );
 }
 
-/** A plain text field (no browse) — used for the PresentMon command and hotkey. */
+/** A plain text field (no browse) — used for the PresentMon command. */
 export function TextRow(props: {
   label: string;
   about: string;
@@ -141,12 +144,73 @@ export function TextRow(props: {
       <span className="val">
         <input
           type="text"
+          aria-label={props.label}
           value={props.value}
           placeholder={props.placeholder}
           onChange={e => props.onInput(e.target.value)}
         />
       </span>
       <span className="about">{props.about}</span>
+    </div>
+  );
+}
+
+/**
+ * A hotkey: press the button, then the key. `clash` is what else that key does,
+ * when it's taken twice.
+ */
+export function HotkeyRow(props: {
+  label: string;
+  about: string;
+  value: string;
+  clash: string | null;
+  onInput: (value: string) => void;
+}): ReactElement {
+  const [listening, setListening] = useState(false);
+  const name = props.value.trim();
+  return (
+    <div className="kv as-row">
+      <span className="key">{props.label}</span>
+      <span className="val">
+        <span className="row">
+          <button
+            type="button"
+            className={`btn small${listening ? ' teal' : ''}`}
+            style={{ minWidth: 92 }}
+            aria-label={`${props.label}: ${listening ? 'press a key' : name === '' ? 'off' : keyCap(name)}`}
+            onClick={() => setListening(true)}
+            onBlur={() => setListening(false)}
+            onKeyDown={e => {
+              if (!listening) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === 'Escape') return setListening(false);
+              const picked = keyName(e.code);
+              if (picked === null) return;
+              setListening(false);
+              props.onInput(picked);
+            }}
+          >
+            {listening ? 'Press a key…' : name === '' ? 'Off' : keyCap(name)}
+          </button>
+          {name !== '' && !listening && (
+            <button
+              type="button"
+              className="btn small ghost"
+              aria-label={`Turn off ${props.label}`}
+              onClick={() => props.onInput('')}
+            >
+              Turn off
+            </button>
+          )}
+        </span>
+      </span>
+      <span className="about">
+        {props.clash !== null && (
+          <b style={{ color: 'var(--amber, #ffc65c)' }}>Also used for {props.clash}. Pick another key. </b>
+        )}
+        {props.about}
+      </span>
     </div>
   );
 }

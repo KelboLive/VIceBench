@@ -254,6 +254,16 @@ impl<'de> Deserialize<'de> for LayerId {
     }
 }
 
+/// Reads a layer that may be one this VIceBench doesn't know, from another
+/// `layers.json` or a newer version, as none. For files that hold much more
+/// than the layer: they shouldn't become unreadable over it.
+pub(crate) fn known_layer<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> Result<Option<LayerId>, D::Error> {
+    let id = Option::<String>::deserialize(from)?;
+    Ok(id.and_then(|id| serde_json::from_value(serde_json::Value::String(id)).ok()))
+}
+
 impl LayerId {
     /// VODKA — the layer ViceBench was built for.
     pub const VODKA: LayerId = LayerId("vodka");

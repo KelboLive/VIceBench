@@ -62,6 +62,7 @@ export const CONFIG: AppConfig = {
   target_exe: 'vodka.exe',
   settings_ini_override: null,
   presentmon_exe: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
+  window_title_only: false,
   presentmon_template:
     '"{exe}" --process_id {pid} --output_stdout --terminate_on_proc_exit --stop_existing_session',
   hitch_floor_ms: 8,
