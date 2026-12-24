@@ -1634,7 +1634,11 @@ mod tests {
     #[test]
     fn parser_matches_the_vendored_vodka_registry() {
         let parsed = vendored_registry(LayerId::VODKA).expect("the vendored vodka file must parse");
-        let vendored = vodka::SETTINGS;
+        // All but the controller's page: see `controller_options_are_left_out`.
+        let vendored: Vec<_> = vodka::SETTINGS
+            .iter()
+            .filter(|v| v.page != vodka::Page::Controller)
+            .collect();
         assert_eq!(parsed.settings.len(), vendored.len(), "setting count");
         assert!(parsed.renamed_keys.is_empty(), "vodka has no renamed keys");
         for (v, p) in vendored.iter().zip(&parsed.settings) {

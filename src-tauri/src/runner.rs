@@ -899,6 +899,8 @@ mod tests {
             contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
             [
                 "larp-more-better",
+                "LarpMoreBetter",
+                "Games\\LarpMoreBetter",
                 "Games\\larp-more-better",
                 "Program Files\\larp-more-better"
             ]

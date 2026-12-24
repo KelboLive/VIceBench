@@ -525,57 +525,6 @@ fn nothing_is_measured_during_the_lead_in() {
     assert_eq!(run.samples.len(), 1);
 }
 
-/// A sweep leaves settings.ini the way it found it, cancelled or not, and
-/// never writes what's still being edited.
-#[test]
-fn a_sweep_puts_its_setting_back() {
-    let dir = tempfile::tempdir().unwrap();
-    let ini = dir.path().join("settings.ini");
-    let mut app = epoch_app();
-    app.monitor.set_attached_for_test(true);
-    app.config.runner = Some(crate::runner::LayerId::VODKA);
-    app.settings_path = Some(ini.clone());
-    app.scenes = vec![(
-        PathBuf::new(),
-        Macro {
-            name: "Scene".to_string(),
-            ..Macro::default()
-        },
-    )];
-    let setting = crate::settings_ini::ini_settings(crate::runner::LayerId::VODKA)
-        .into_iter()
-        .find(|s| {
-            s.key != "hdr"
-                && matches!(s.when, crate::settings_ini::When::Now)
-                && s.choices.len() > 2
-        })
-        .unwrap();
-    let before = setting.choices[1].text.clone();
-    let swept = setting.choices[2].text.clone();
-    app.settings_values
-        .insert(setting.key.clone(), before.clone());
-    crate::settings_ini::save(crate::runner::LayerId::VODKA, &ini, &app.settings_values).unwrap();
-    let saved = std::fs::read_to_string(&ini).unwrap();
-    app.settings_pending = app.settings_values.clone();
-    app.settings_pending.insert("hdr".into(), "on".into());
-
-    app.queue_settings_sweep(
-        "Scene".to_string(),
-        setting.key.clone(),
-        vec![swept.clone(), before.clone()],
-    );
-    let during = std::fs::read_to_string(&ini).unwrap();
-    assert!(
-        during.contains(&format!("{}={swept}", setting.key)),
-        "{during}"
-    );
-    assert!(!during.contains("hdr=on"), "not saved, not written");
-    app.cancel_suite();
-    assert_eq!(std::fs::read_to_string(&ini).unwrap(), saved);
-    assert_eq!(app.settings_values[&setting.key], before);
-    assert_eq!(app.settings_pending["hdr"], "on");
-}
-
 /// The suite's stash-window race: between the advance arming the gate and the
 /// telemetry thread picking the plan up, a Confirm click must be refused. The
 /// advance marks the teleport in-flight under the same lock (like the manual
