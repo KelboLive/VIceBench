@@ -522,6 +522,20 @@ describe('AppSettings companion plugins', () => {
     expect(within(nativesRow).queryByRole('button', { name: 'Download & Install' })).toBeNull();
   });
 
+  it('offers an update for a plugin from another version', async () => {
+    apiMock.pluginStatus.mockResolvedValue(
+      makePluginStatus({
+        natives: { installed: true, asi_path: 'C:/mods/ViceBenchNatives.asi', verified: false },
+      }),
+    );
+    await renderAppSettings();
+    const row = kvRow('ViceBenchNatives');
+    expect(within(row).getByText('Needs Updating')).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Update' }));
+    await flush();
+    expect(apiMock.installCompanionPlugin).toHaveBeenCalledWith('natives');
+  });
+
   it('installs both companion plugins in one click and mirrors the dirs into the draft', async () => {
     // The bundled install is the fast path: ONE call installs both plugins,
     // and the backend's plugin-dir fill-ins for the successes land in the

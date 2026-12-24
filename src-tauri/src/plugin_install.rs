@@ -47,24 +47,17 @@ const CONTROL_ASSET: &str = "ViceBenchControl.asi";
 ///
 /// Reproducibility: both plugins build with `/Brepro` (see each build.bat)
 /// against a pinned ViceHook SDK commit, so rebuilding the same sources yields
-/// identical bytes. build-plugins.yml verifies the built hashes against these
-/// pins on every release/dispatch run and fails loudly on a mismatch, so drift
-/// is caught at build time instead of at install time.
-///
-/// Convergence caveat: after a build-flag or toolchain change (e.g. the first
-/// `/Brepro` build), the new release's hashes differ from the pins below until
-/// they are updated to the hashes the failed run prints. Until then, installs
-/// from that release fail the checksum check — a safe failure, never wrong
-/// bytes. Update the pins, then re-run build-plugins.yml (workflow_dispatch
-/// with `release_tag` set) to re-attach the release assets.
+/// identical bytes. build-plugins.yml checks the built hashes against these
+/// pins on every run and fails when they differ, printing the right ones, so a
+/// change to a plugin can't be merged without its pin.
 const PINNED_SHA256: &[(&str, &str)] = &[
     (
         NATIVES_ASSET,
-        "04fde2aa358611746018458e513c2b562d74dd90aa7c9661859d8cb8b449661a",
+        "aa66731b63c25dbf6d3b20e019cc737526d2cf2e05905486814e20298a81e20e",
     ),
     (
         CONTROL_ASSET,
-        "9093c66612d5d6924d8f20b480498808477bda18b80855bfb66ed4fc78330ce1",
+        "6bf3e95173fa1d69f0b7dff42b004547b4c7d0c5e4f47ced444e5e37768155b6",
     ),
 ];
 
@@ -404,6 +397,19 @@ pub fn verify_status(pending: PendingPluginStatus) -> CompanionPluginStatus {
         game_dir_source: pending.game_dir_source,
         natives,
         control,
+    }
+}
+
+/// Says so once, at startup, when the plugin in the game's folder isn't the
+/// one this version was built with. Updating VIceBench doesn't touch the game,
+/// so without this the old one would stay and scenes would fail to set up.
+pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
+    let pending = status_paths(&crate::commands::lock_app(app));
+    if verify_status(pending).natives.verified == Some(false) {
+        crate::commands::lock_app(app).notify(
+            "The plugin in your game is from another version of VIceBench. Close the game and update it in App settings.",
+            crate::app::MessageKind::Warn,
+        );
     }
 }
 

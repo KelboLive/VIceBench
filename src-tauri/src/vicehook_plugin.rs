@@ -110,6 +110,11 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                         .get("message")
                         .and_then(Value::as_str)
                         .unwrap_or("the plugin reported failure");
+                    if message.starts_with("unknown action") {
+                        bail!(
+                            "the plugin in the game is older than this version of VIceBench. Update it in App settings and restart the game"
+                        );
+                    }
                     bail!("{message}");
                 }
                 _ => bail!("the plugin returned a result without a boolean \"ok\" flag"),

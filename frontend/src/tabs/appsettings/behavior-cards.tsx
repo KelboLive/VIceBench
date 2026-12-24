@@ -138,6 +138,9 @@ export function PluginsCard(props: {
       {PLUGIN_ROWS.map(row => {
         const status = pluginStatus === null ? undefined : pluginStatus[row.id];
         const gameDirKnown = pluginStatus !== null && pluginStatus.game_dir !== null;
+        // In place, but not the build this version works with: from before an
+        // update, or damaged. The same download puts either right.
+        const outdated = status?.installed === true && status.verified === false;
         return (
           <div className="kv as-row" key={row.id}>
             <span className="key">{row.name}</span>
@@ -149,6 +152,8 @@ export function PluginsCard(props: {
                   ) : (
                     <Pill>Checking…</Pill>
                   )
+                ) : outdated ? (
+                  <Pill tone="warn">Needs Updating</Pill>
                 ) : status.installed ? (
                   <Pill tone="good" className="status-chip">
                     <CheckIcon />
@@ -159,20 +164,26 @@ export function PluginsCard(props: {
                 ) : (
                   <Pill tone="warn">Game Folder Not Found</Pill>
                 )}
-                {!status?.installed && gameDirKnown && (
+                {(!status?.installed || outdated) && gameDirKnown && (
                   <button
                     type="button"
                     className="btn small"
                     disabled={busy || installing !== null}
                     onClick={() => props.onInstallPlugin(row.id)}
                   >
-                    {installing === row.id ? 'Installing…' : 'Download & Install'}
+                    {installing === row.id ? 'Installing…' : outdated ? 'Update' : 'Download & Install'}
                   </button>
                 )}
               </span>
             </span>
             <span className="about">
               {row.blurb}
+              {outdated && (
+                <span style={{ display: 'block', marginTop: 4 }}>
+                  This one isn't the build this version of VIceBench works with. Close the game, update
+                  it, then start the game again.
+                </span>
+              )}
               {status?.asi_path ? (
                 <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
                   {status.asi_path}
