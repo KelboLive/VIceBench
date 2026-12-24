@@ -8,7 +8,7 @@
 //! the app writes, so a user who never clicks anything keeps the shipped
 //! (vendored) registries exactly as before.
 //!
-//! The one exception is the opt-in auto-apply (App Settings → Run defaults,
+//! The one exception is the opt-in auto-apply (App Settings → Layer,
 //! `auto_apply_additive`): when it's on, a pass applies a built-in layer's
 //! upstream registry WITHOUT review when the diff is purely additive — only
 //! brand-new settings, zero removals, zero changed values, zero renames. Any

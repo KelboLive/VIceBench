@@ -1387,10 +1387,10 @@ pub fn stop_preview(app: State<'_, SharedApp>) -> Result<AppState, String> {
     stop_preview_inner(&app)
 }
 
-/// Drives the named scene's scouted waypoints in closed loop (Phase 3b): the
-/// companion plugin's `get_position` feedback steers the player along the
-/// route, injecting ordinary throttle/steer input through the same path
-/// playback uses. This is NOT a benchmark run — no telemetry, no `run.json`;
+/// Drives the named scene's scouted waypoints with the game's own driver: the
+/// companion plugin's `drive_to`/`walk_to` natives put the game's AI behind the
+/// wheel and follow the roads (the same driver a benchmark's route scene uses).
+/// This is NOT a benchmark run — no telemetry, no `run.json`;
 /// it's a way to traverse a route (the execution half of the autonomous
 /// pipeline, and the user-facing entry point for a scouted path). Resolves the
 /// scene by its stable name identity (the list may have re-sorted since the

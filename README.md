@@ -36,7 +36,7 @@ Scenes, History, A/B testing, Game settings, App settings.
 *Dashboard — tiered by what a glance should land on: the hero band leads with the scene, duration, live avg FPS, 1%/0.1% low and the one Start button; below it a status strip and live stat tiles (CPU, VRAM, RAM, GPU), then the frame-time graph and hitch timeline, and finally a collapsed "Automation" panel with everything that runs unattended: Repeat, Weather, Setting sweep, Weather × setting and the reference scenes. A left icon sidebar switches views.*
 
 ![Scenes](assets/screenshots/scenes.png)
-*Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive route button that drives it by itself with no trainer. You can also plan a route on the map and have the game drive, walk or fly the camera along it - nothing to record, and the game doesn't have to be open.*
+*Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive the route item that drives it by itself with no trainer. You can also plan a route on the map and have the game drive, walk or fly the camera along it - nothing to record, and the game doesn't have to be open.*
 
 ![History](assets/screenshots/history.png)
 *History — every run newest-first in a table with search and scene/date filters; below it one analysis panel switches between Repeated runs, per-scene Repeatability, a Regression watch against pinned baselines, and side-by-side Compare.*
@@ -80,9 +80,11 @@ GPU, driver, settings) varies.
   "N of M done" progress readout. Every step jumps straight to the exact card
   or row it needs, and the strip never blocks the app.
 - A **Contract check** (App settings → Contract check) — VIceBench checks your
-  install folder against what it expects for your layer (the process name, the
-  on-screen stats marker, and where `settings.ini` lives), so a layer that has
-  changed shows up as visible warnings instead of silently misbehaving.
+  install folder against what it expects for your layer (the folder marker, the
+  launcher it would spawn, and where `settings.ini` resolves), so a layer that has
+  changed shows up as visible warnings instead of silently misbehaving. The
+  runtime contracts — the process name and the on-screen stats marker — can only
+  be verified with the game running and are deliberately not claimed here.
 - Every "in App settings" mention in the interface is a working link: it jumps
   to the App settings tab, scrolls to the card, flashes it once, and focuses
   the row's input.
@@ -105,7 +107,7 @@ GPU, driver, settings) varies.
 - Every scene is checked with a fingerprint, so a scene shared by one contributor
   plays back identically for everyone else.
 - **Add scenes, One from a file** drops in a scene file someone shared (`.vmacro.json`) — it's
-  validated and ready to replay, no recording needed. **Export** (beside each
+  validated and ready to replay, no recording needed. **Share as a file…** (beside each
   saved scene) is the mirror: it writes the scene's full macro, waypoints, and
   camera waypoints to the same format, and re-importing an exported scene gives
   back an identical one.
@@ -133,8 +135,8 @@ GPU, driver, settings) varies.
 - A bundled catalog of **1,899 named Leonida locations** (imported from GTADB /
   Map GTA via `navanem/gta6-leonida-atlas`, CC BY 4.0) a scene's starting
   position can be picked from — on the Scenes tab's **"Browse locations…"**
-  picker next to Capture Position, and in the in-game menu's **Travel** tab
-  (a zoomable map, two-level Region → Category picker). Every row is honestly
+  picker next to Capture Position (a two-level Region → Category list), and in
+  the in-game menu's **Travel** tab (a zoomable map with a region filter). Every row is honestly
   labeled **Approximate** or **Confirmed**: a place is promoted to Confirmed
   only once a run lands on it and passes the manual "in position?" gate, so
   VIceBench earns its own confidence over time instead of claiming it upfront.
@@ -166,13 +168,15 @@ GPU, driver, settings) varies.
   smoother but laggier, higher is snappier — paced by the travel times you set while
   authoring; a per-scene ease override rides along with the saved scene. The world keeps
   simulating throughout (only your character is frozen/hidden; AI and traffic are
-  untouched). Saved freecam scenes get a **Fly** button on the Scenes tab.
+  untouched). Saved freecam scenes get a **Try it in the game** action (behind the row's
+  **"…"** menu) on the Scenes tab.
 - An on-screen message confirms each action, and an F10 failsafe restores the player if
   the app hangs mid-session.
 - **Generate Orbit Here** is a one-click built-in generator: it computes an orbit around
   wherever you're standing (12 stops by default, radius/height/point-count overridable)
-  entirely in-app — no manual waypoint capture. A waypoint list can also be handed straight
-  to a scene from a script or agent, bypassing the recorder.
+  entirely in-app — no manual waypoint capture. A scene can also be planned straight
+  from a script or agent (map points and a speed, with the waypoints derived),
+  bypassing the recorder.
 
 **Capturing starting state automatically (optional, see Companion plugins below)**
 - Capture position, the currently-equipped weapon, and a vehicle spawned through
@@ -183,7 +187,7 @@ GPU, driver, settings) varies.
   flagged on the Scenes tab before a run — the gap is visible upfront instead of
   failing when the run tries to set things up; only the vehicle step is affected.
 - When a pending scene's vehicle needs Kerosene to spawn and the Requires field
-  doesn't already mention it, the card offers a one-click **"Add Kerosene"** suggestion
+  doesn't already mention it, the card offers a one-click **Add "Kerosene"** suggestion
   so the scene declares its dependency instead of silently failing on a machine without
   the addon.
 - A **vehicle/weapon catalog picker** on the Scenes tab: the Vehicle/Weapon name fields
@@ -293,7 +297,7 @@ GPU, driver, settings) varies.
 - Pit two builds against each other head-to-head: saved sessions, fair measurement
   (both arms measured in the same window, so neither drifts), and a verdict card that
   names the winning build and the margin — or says there's not enough data to call it.
-- **Run N×** queues a session's remaining repetitions as a tracked suite: when an arm
+- **Run N×** queues a session's repetitions as a tracked suite: when an arm
   finishes short of runs the tag moves to the next option that needs them, so between
   arms you only change the environment (build, driver, settings) and restart the game —
   and the verdict notifies itself once every arm has its runs.
@@ -317,10 +321,11 @@ GPU, driver, settings) varies.
 
 **Settings.ini editor**
 - Every option the layer in effect actually understands, grouped, with its real
-  description, a dropdown of only the values it accepts, and a badge when a change
-  needs a restart — nothing here is guessed or written down by hand; see
-  [Vendored code](#vendored-code) below for how this stays accurate without a live
-  dependency on any layer's repo.
+  description and a dropdown of only the values it accepts — nothing here is
+  guessed or written down by hand; see [Vendored code](#vendored-code) below for how
+  this stays accurate without a live dependency on any layer's repo. When the game is
+  open and you stage changes, a banner says it reads them on its next start, so
+  restart after saving to use them.
 - **Raw editor for layers with no settings list** — a layer that ships no built-in
   settings list gets a raw `settings.ini` editor instead: the file's text in a
   monospace box, saved back exactly as-is (formatting and line endings preserved).
@@ -335,8 +340,8 @@ GPU, driver, settings) varies.
 - **Automatic freshness checks** — a background pass re-checks every layer's upstream
   settings list every 30 minutes and surfaces a per-layer badge on the card, with a
   notification when the active layer newly reports an update. It never writes on its
-  own; the only exception is the opt-in **auto-apply new settings** (App settings → Run
-  defaults, default off), which applies a built-in layer's upstream list without review
+  own; the only exception is the opt-in **auto-apply new settings** (App settings → Layer,
+  default off), which applies a built-in layer's upstream list without review
   only when the change is purely additive (new settings only) — never mid-run, never
   while off.
 
@@ -359,15 +364,17 @@ GPU, driver, settings) varies.
 - **Scout mode** — while a recording runs, the companion plugin reports the player's
   position in the game world, and those positions are saved as route waypoints. Waypoints
   are pure extra info (they never change the scene's fingerprint, and a recording without
-  them is still valid), so a scene carries the shape of its route; the Scenes tab shows
-  each scene's waypoint count.
+  them is still valid), so a scene carries the shape of its route; the pending-recording
+  card shows a **Drivable route · N waypoints** pill with the count.
 - **Route path diagram** — a scouted scene's waypoints draw as a small top-down map of the
-  route right on the scene row (the same drawing the freecam waypoint editor uses), so you
-  can see the route's shape at a glance instead of just a waypoint count. Every point keeps
-  its heading, so the path reads as a direction, not just a scatter of dots.
-- **Drive route** — a scouted scene gets a **Drive route** button: the game's own driver
-  takes your car along the route, by road, at the speed it was recorded at. Routes from a
-  pack or planned on the map are driven like that in a benchmark too.
+  route on the pending-recording card (the same drawing the freecam waypoint editor uses),
+  so you can see the route's shape at a glance instead of just a waypoint count. Every
+  point keeps its heading, so the path reads as a direction, not just a scatter of dots.
+- **Drive route** — a scouted scene gets a **Drive the route** item in its **…** menu
+  (**Walk the route** when it's on foot): the game's own driver takes your car along the
+  route, by road, at roughly the speed it was recorded at (clamped to a sane range, with a
+  default when the route carries no timings). Routes from a pack or planned on the map are
+  driven like that in a benchmark too.
 - **Route sources** — **Add scenes, Ready-made routes** copies bundled route files into your scene list
   alongside your own recordings. See `route-pack/README.md`.
 - **Weather runs** — the Dashboard's "Automation" panel queues a scene across weather ×
@@ -428,7 +435,7 @@ plugins. Building from source:
 2. Run it once. The **getting-started strip** walks you through the setup
    steps below with links that jump straight to each step; dismiss it any time. It auto-detects
    whichever layer's folder it can find (VODKA first); if it guesses wrong or
-   finds nothing, point **App settings → Runner** at the layer you use and set
+   finds nothing, point **App settings → Layer** at the layer you use and set
    its folder (VODKA's, larp-more-better's, or LARPCity's) so it can find
    `settings.ini` automatically. For any other layer, add an entry to
    `layers.json` next to the exe (install markers let it auto-detect, or set
@@ -495,10 +502,10 @@ public files that send nothing of yours:
 - **A look for a new VIceBench.** Once at startup it asks GitHub for the latest release.
   Nothing is downloaded or installed until you click **Update and restart**, and then only
   if it's signed with VIceBench's own key. Turn it off under App settings → Updates.
-- **Downloads you trigger.** The **Companion plugins** and **Kerosene addon**
-  (fetched from GitHub releases when you click install — each verified against its
-  pinned checksum, the plugins also against a digital signature), and the manual
-  **"check for updates"** settings fetch.
+- **Downloads you trigger.** The **Companion plugins**, **Kerosene addon**, and
+  **PresentMon** (fetched from GitHub releases when you click install — each verified
+  against its pinned checksum, the plugins also against a digital signature), and the
+  manual **"check for updates"** settings fetch.
 
 Everything else is local: the filesystem auto-detection that locates your layer's
 install folder, the frame-time and hardware capture, and the input recording and

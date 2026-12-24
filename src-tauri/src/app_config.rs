@@ -107,7 +107,7 @@ pub struct AppConfig {
     /// explicit opt-in for people who trust their checkpoint setups.
     pub auto_confirm_checkpoint: bool,
     /// Opt-in auto-apply for purely-additive upstream registry updates (App
-    /// Settings → Run defaults). When on, the background freshness pass applies
+    /// Settings → Layer). When on, the background freshness pass applies
     /// a built-in layer's upstream registry WITHOUT review when the diff is
     /// purely additive — only brand-new settings, zero removals, zero changed
     /// values, zero renames. Anything else (a removal, a changed value, a

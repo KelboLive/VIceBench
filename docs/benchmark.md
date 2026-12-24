@@ -853,7 +853,7 @@ upstream file when the feed is missing, stale (older than 24h), malformed, or
 mismatched — so a broken feed degrades to the manual behavior. The pass never
 writes: it surfaces a per-layer badge on the settings card and a notification
 when the active layer newly reports an update. The one exception is the opt-in
-**auto-apply new settings** (App settings → Run defaults, `auto_apply_additive`,
+**auto-apply new settings** (App settings → Layer, `auto_apply_additive`,
 default off): when on, a pass applies a built-in layer's upstream list without
 review only when the change is purely additive — new settings only, zero
 removals, zero changed values, zero renames. Anything else stays a manual
