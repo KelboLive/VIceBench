@@ -454,12 +454,12 @@ impl App {
                 .is_some_and(|(_, m)| m.scene_state.is_some());
             let missing = if self.config.vicehook_plugin_dir.is_none() {
                 Some(crate::plugin_install::needs_plugin(
-                    &format!("Skipped \"{name}\" in {weather}: changing the weather"),
+                    &format!("Skipped a weather run of \"{name}\": changing the weather"),
                     crate::plugin_install::VICEBENCH_PLUGIN,
                 ))
             } else if !has_state {
                 Some(format!(
-                    "Skipped \"{name}\" in {weather}: the scene was saved without where it starts."
+                    "Skipped a weather run of \"{name}\": the scene was saved without where it starts."
                 ))
             } else {
                 None

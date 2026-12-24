@@ -1815,7 +1815,7 @@ fn a_matrix_entry_skips_a_pass_it_cannot_apply_and_continues() {
     // The first pass was skipped (warn), the second armed the checkpoint gate.
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
-    assert!(text.contains("skipped"), "{text}");
+    assert!(text.contains("Skipped"), "{text}");
     assert!(text.contains("No State"), "{text}");
     // The second pass is the one stashed, with its own weather.
     let apply = app
