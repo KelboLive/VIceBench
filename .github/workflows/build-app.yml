@@ -353,6 +353,38 @@ jobs:
           name: vicebench-windows
           path: installers
 
+      # The app updates itself with the installer this note names, and trusts it
+      # only when it's signed with the companion plugins' key
+      # (src-tauri/src/app_update.rs). The installer's checksum is in the note, so
+      # the signature covers it. Without the key the release still ships, and the
+      # app sends people to the download page instead.
+      - name: Check out the signer
+        uses: actions/checkout@v5
+        with:
+          path: repo
+
+      - name: Sign the update note
+        shell: bash
+        env:
+          PLUGIN_SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$PLUGIN_SIGNING_KEY" ]; then
+            echo "::warning::PLUGIN_SIGNING_KEY is not set: the app can't install this release by itself."
+            exit 0
+          fi
+          setup=$(find installers -type f -name '*-setup.exe' | head -n 1)
+          file=$(basename "$setup")
+          # The tag, the build and the note have to agree, or no app would take it.
+          case "$file" in
+            *"_${TAG#v}_"*) ;;
+            *) echo "::error::$file isn't the installer of $TAG"; exit 1 ;;
+          esac
+          printf 'version=%s\nfile=%s\nsha256=%s\n' "${TAG#v}" "$file" \
+            "$(sha256sum "$setup" | cut -d' ' -f1)" > installers/VIceBench-update.txt
+          cargo run --locked --release --manifest-path repo/tools/plugin-sign/Cargo.toml -- \
+            installers/VIceBench-update.txt installers/VIceBench-update.txt.sig
+
       - name: Attach to release
         shell: bash
         env:
@@ -362,7 +394,7 @@ jobs:
           # The artifact preserves the upload paths, so the installers land under
           # installers/src-tauri/target/release/bundle/...; locate them by name
           # rather than hard-coding that tree (robust to either layout).
-          mapfile -t files < <(find installers -type f \( -name '*.msi' -o -name '*-setup.exe' \))
+          mapfile -t files < <(find installers -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name 'VIceBench-update.txt*' \))
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::no installers found in the downloaded artifact"
             exit 1

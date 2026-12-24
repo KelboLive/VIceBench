@@ -5291,3 +5291,26 @@ fn teleporting_works_with_no_scene_being_built() {
     assert_eq!(state.message.unwrap().text, "Teleported.");
     assert!(app.lock().unwrap().pending_macro.is_none());
 }
+
+/// Updating closes VIceBench, so it waits for anything that would be lost.
+#[test]
+fn an_update_waits_for_what_is_going_on() {
+    let app = hermetic_app();
+    assert_eq!(update_has_to_wait(&app.lock().unwrap()), None);
+    app.lock().unwrap().pending_macro = Some(crate::input_macro::Macro::default());
+    assert!(
+        update_has_to_wait(&app.lock().unwrap())
+            .unwrap()
+            .contains("isn't saved")
+    );
+    app.lock().unwrap().pending_macro = None;
+    app.lock().unwrap().suite_active = true;
+    assert!(
+        update_has_to_wait(&app.lock().unwrap())
+            .unwrap()
+            .contains("running")
+    );
+    app.lock().unwrap().suite_active = false;
+    app.lock().unwrap().plugin_install_in_flight = true;
+    assert!(update_has_to_wait(&app.lock().unwrap()).is_some());
+}

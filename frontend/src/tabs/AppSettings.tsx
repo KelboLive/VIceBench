@@ -72,6 +72,7 @@ import {
   ThirdPartyCreditsCard,
 } from './appsettings/setup-cards';
 import { FrameTimingCard, HotkeysCard, HudCard, PluginsCard, RunDefaultsCard } from './appsettings/behavior-cards';
+import { UpdatesCard } from './appsettings/UpdatesCard';
 import { TierGroup } from './appsettings/tier-group';
 import { CpuIcon, GitBranchIcon, RocketIcon } from './appsettings/icons';
 
@@ -590,6 +591,10 @@ export function AppSettings() {
           onPick={runner => void run(() => api.setRunnerPick(runner))}
           addNewSettings={draft.auto_apply_additive}
           onAddNewSettings={on => patch({ auto_apply_additive: on })}
+        />
+        <UpdatesCard
+          atStartup={draft.check_for_updates}
+          onAtStartup={on => patch({ check_for_updates: on })}
         />
       </TierGroup>
 

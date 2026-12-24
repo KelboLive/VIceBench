@@ -19,6 +19,10 @@ and run the Windows installer (`.msi` or `-setup.exe`). VIceBench is
 portable: it keeps its config, scenes and run history next to the exe —
 nothing is written to the registry or `%APPDATA%`.
 
+Take the `-setup.exe` if you want VIceBench to update itself: when a new version
+is out, the sidebar says so and installs it with one click. With the `.msi` it
+takes you to the download page instead.
+
 ## 2. Point it at your layer
 
 Launch VIceBench and open the **App settings** tab:

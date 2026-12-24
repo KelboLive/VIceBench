@@ -405,6 +405,7 @@ function buildActions(rng: () => number): Action[] {
     { cmd: 'install_all_companion_plugins', build: () => ({}) },
     { cmd: 'install_kerosene', build: () => ({}) },
     { cmd: 'install_presentmon', build: () => ({}) },
+    { cmd: 'check_app_update', build: () => ({}) },
     { cmd: 'refresh_hardware', build: () => ({}) },
     { cmd: 'install_reference_pack', build: () => ({}) },
     { cmd: 'install_route_pack', build: () => ({}) },

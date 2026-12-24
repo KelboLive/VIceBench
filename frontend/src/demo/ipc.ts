@@ -1824,6 +1824,21 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // layer folder to write into; kerosene_status above already shows it
       // installed). Inert, like the companion-plugin installs.
       return buildState();
+    case 'check_app_update':
+      return {
+        version: '0.18.0',
+        notes:
+          '### Added\n\n- **Draw a route on the map** and VIceBench walks, drives or flies it.\n- **Updates install themselves.** One click, and VIceBench is back on the new version.\n\n### Fixed\n\n- **The mouse works in the in-game menu.**',
+        page: 'https://github.com/KelboLive/VIceBench/releases',
+        can_install: true,
+      };
+    case 'install_app_update':
+      // Nothing to install into. It gets as far as the download.
+      for (let i = 1; i <= 10; i += 1)
+        setTimeout(() => emitToListeners('update-progress', i / 10), i * 250);
+      return new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('The demo has nothing to update.')), 2800),
+      );
     case 'install_presentmon':
       // The PresentMon install — equally unmirrored in the demo (no folder to
       // write into; presentmon_status above already shows it installed).

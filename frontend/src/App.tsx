@@ -13,6 +13,7 @@ import { RunnerPicker } from './components/RunnerPicker';
 import { KeyboardShortcutsEntry } from './components/KeyboardShortcuts';
 import { FOCUS_CARDS, layerRow } from './lib/focus';
 import { SetupHint } from './components/SetupHint';
+import { UpdateNotice } from './components/UpdateNotice';
 import { Toasts } from './components/Toasts';
 import { fmtClock } from './lib/format';
 import { Dashboard } from './tabs/Dashboard';
@@ -157,6 +158,7 @@ function Rail() {
         ))}
       </div>
       <div className="rail-footer">
+        <UpdateNotice />
         <KeyboardShortcutsEntry />
       </div>
     </nav>

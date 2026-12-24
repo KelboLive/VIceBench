@@ -116,6 +116,8 @@ pub struct AppConfig {
     /// safe default, and this is an explicit opt-in for people who trust the
     /// additive-only guarantee. Never writes anything while off.
     pub auto_apply_additive: bool,
+    /// Look for a new VIceBench at startup.
+    pub check_for_updates: bool,
     pub vram_adapter_index: u32,
     /// Auto-pick the GPU to probe on multi-GPU machines: while on and no
     /// explicit choice has been stored (`vram_adapter_index == 0`, the
@@ -252,6 +254,7 @@ impl Default for AppConfig {
             cold_launch_settle_s: 20.0,
             auto_confirm_checkpoint: false,
             auto_apply_additive: false,
+            check_for_updates: true,
             vram_adapter_index: 0,
             auto_detect_vram_adapter: true,
             // Previously "F10" — changed because F10 is a common mod-menu/

@@ -447,6 +447,7 @@ const appConfigShape: AppConfig = {
   cold_launch_settle_s: 20,
   auto_confirm_checkpoint: false,
   auto_apply_additive: false,
+  check_for_updates: true,
   vram_adapter_index: 0,
   auto_detect_vram_adapter: true,
   recording_hotkey: null,

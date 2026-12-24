@@ -264,6 +264,30 @@ body::before {
   flex: 1;
 }
 
+.update-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--tile);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.update-notice:hover { filter: brightness(1.15); }
+.update-notice-title { color: var(--accent); font-weight: 700; font-size: 13px; }
+.update-notice-version { color: var(--muted); font-size: 12px; }
+.update-news h3 { margin: 0 0 6px; font-size: 14px; }
+.update-news ul { margin: 0 0 14px; padding-left: 18px; }
+.update-news li { margin: 3px 0; color: var(--muted); }
+.update-progress { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.update-error { color: var(--bad); margin-top: 8px; }
+.update-progress .abx-progress-track { flex: none; }
+
 .rail-footer {
   display: flex;
   flex-direction: column;
