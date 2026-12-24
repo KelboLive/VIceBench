@@ -54,7 +54,7 @@ const CONTROL_ASSET: &str = "ViceBenchControl.asi";
 const PINNED_SHA256: &[(&str, &str)] = &[
     (
         NATIVES_ASSET,
-        "c84f9181cef980dda10849d1bda2a5c6b6ad46aae8e2fed36c010af7d68b5dd9",
+        "85b42620faef0c5e86f331143bc4290289a993de9a0beaf90ab8c44dde2d89fc",
     ),
     (
         CONTROL_ASSET,
