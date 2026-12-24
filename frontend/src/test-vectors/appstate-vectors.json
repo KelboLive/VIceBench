@@ -97,7 +97,7 @@
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
-          "target_exe": "game_scarlett_master.exe",
+          "target_exe": "vodka.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
@@ -306,7 +306,7 @@
           "runner": "vodka",
           "scenes_dir": "scenes",
           "settings_ini_override": null,
-          "target_exe": "game_scarlett_master.exe",
+          "target_exe": "vodka.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
@@ -885,7 +885,7 @@
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
-          "target_exe": "game_scarlett_master.exe",
+          "target_exe": "vodka.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0

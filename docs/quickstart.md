@@ -33,7 +33,7 @@ Launch VIceBench and open the **App settings** tab:
   blank and set **settings.ini override** instead. A runtime layer auto-detects
   through its `layers.json` install markers, or you can point
   **settings.ini override** at its file.
-- **Target exe** — defaults per runner (`game_scarlett_master.exe` under
+- **Target exe** — defaults per runner (`vodka.exe` under
   VODKA, `larp.exe` under larp-more-better and LARPCity); change it if your
   build names the executable differently.
 - **Your hardware** — a CPU/GPU/RAM snapshot with the driver auto-read from

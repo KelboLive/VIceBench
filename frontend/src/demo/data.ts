@@ -59,7 +59,7 @@ export const CONFIG: AppConfig = {
   layer_roots: { vodka: 'C:\\Games\\VODKA' },
   vicehook_plugin_dir: 'C:\\Games\\VODKA\\mods\\vicehook-plugin',
   kerosene_addon_dir: 'C:\\Games\\VODKA\\mods\\Kerosene\\addons\\io.github.vicebench.control',
-  target_exe: 'game_scarlett_master.exe',
+  target_exe: 'vodka.exe',
   settings_ini_override: null,
   presentmon_exe: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
   presentmon_template:
@@ -166,7 +166,7 @@ export const CONTRACT_CHECK: ContractCheckReport = {
   rows: [
     {
       check: 'Install folder marker',
-      expected: 'launcher-config.json + vodka.exe or larp-launcher.exe',
+      expected: 'vodka.exe or vodka-launcher.exe',
       ok: true,
       detail: 'C:\\Games\\VODKA',
     },
@@ -178,9 +178,9 @@ export const CONTRACT_CHECK: ContractCheckReport = {
     },
     {
       check: 'Launcher executable',
-      expected: 'larp-launcher.exe',
+      expected: 'vodka-launcher.exe',
       ok: true,
-      detail: 'C:\\Games\\VODKA\\larp-launcher.exe',
+      detail: 'C:\\Games\\VODKA\\vodka-launcher.exe',
     },
     {
       check: 'settings.ini location',

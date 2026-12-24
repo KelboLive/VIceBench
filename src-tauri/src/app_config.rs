@@ -235,7 +235,7 @@ impl Default for AppConfig {
             layer_roots: BTreeMap::new(),
             vicehook_plugin_dir: None,
             kerosene_addon_dir: None,
-            target_exe: "game_scarlett_master.exe".to_string(),
+            target_exe: LayerId::VODKA.default_target_exe().to_string(),
             settings_ini_override: None,
             presentmon_exe: None,
             presentmon_template: metrics::default_presentmon_template(),
@@ -467,8 +467,12 @@ impl AppConfig {
         if let Some(runner) = self.runner {
             return Some(runner);
         }
+        // The integrated layers go before additional ones, which are for whoever
+        // picks them, or has none of the others.
+        let has = |runner: LayerId| self.layer_roots.contains_key(runner.descriptor().id);
         if let Some(runner) = self.last_layer
-            && self.layer_roots.contains_key(runner.descriptor().id)
+            && has(runner)
+            && (runner.is_integrated() || !LayerId::ALL.into_iter().any(has))
         {
             return Some(runner);
         }
@@ -535,9 +539,11 @@ impl AppConfig {
     /// typed by hand is never overwritten by a switch.
     pub fn sync_target_exe_to_runner(&mut self) {
         if let Some(runner) = self.active_runner()
-            && LayerId::all()
-                .iter()
-                .any(|r| self.target_exe == r.default_target_exe())
+            // The title's own name was VODKA's until 0.17.
+            && (self.target_exe == crate::runner::contracts::TITLE_EXE
+                || LayerId::all()
+                    .iter()
+                    .any(|r| self.target_exe == r.default_target_exe()))
         {
             self.target_exe = runner.default_target_exe().to_string();
         }

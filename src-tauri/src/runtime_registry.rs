@@ -250,9 +250,10 @@ fn load_specs(path: &Path) -> (Vec<RuntimeLayerSpec>, Vec<String>) {
         Ok(specs) => (specs, warnings),
         Err(e) => {
             warnings.push(format!(
-                "{source} couldn't be parsed: {e}. No runtime layers are registered."
+                "{source} couldn't be parsed ({e}). Using the layers that come with VIceBench."
             ));
-            (Vec::new(), warnings)
+            let bundled = serde_json::from_str(BUNDLED_LAYERS_JSON).unwrap_or_default();
+            (bundled, warnings)
         }
     }
 }
@@ -490,7 +491,8 @@ mod tests {
                 "larpmorebetter",
                 "larpcity",
                 "runtime_generic",
-                "runtime_scan"
+                "runtime_scan",
+                "runtime_own_mods"
             ]
         );
     }

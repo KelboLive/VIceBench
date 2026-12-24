@@ -23,12 +23,10 @@ import { FOCUS_CARDS, FOCUS_ROWS, layerRow } from '../../lib/focus';
 import { mbToGb } from '../../lib/format';
 import { PathRow, TextRow } from './rows';
 import { Disclosure } from '../../components/Disclosure';
+import { isIntegrated } from '../../lib/runners';
 import { RUNNER_NAMES } from './meta';
 import { CpuIcon, FileTextIcon, FlagIcon, FolderIcon, RocketIcon, ShieldCheckIcon } from './icons';
 
-/** The layers with their own dedicated folder rows in PathsCard. Any other
- * layer in `runner.options` gets a generated row from its display name. */
-const BUILT_IN_RUNNERS: ReadonlySet<Runner> = new Set(['vodka', 'larpmorebetter', 'larpcity']);
 
 /** "A", "A or B", "A, B, or C" - the human list for Runner card copy. */
 function formatLayerNames(names: string[]): string {
@@ -168,7 +166,10 @@ export function PathsCard(props: {
   // Purely presentational disclosure state — the draft lives in the tab, so
   // collapsing never loses an edit.
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const runtimeLayers = options.filter(layer => !BUILT_IN_RUNNERS.has(layer.id));
+  const runtimeLayers = options.filter(
+    // An additional layer's folder, once it's picked or known.
+    layer => !isIntegrated(layer.id) && (draft.runner === layer.id || draft.layer_roots[layer.id]),
+  );
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.paths}>
       <h3 className="with-icon">

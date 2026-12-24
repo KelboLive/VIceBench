@@ -122,17 +122,17 @@ pub fn startup_scan(config: &mut AppConfig) -> Option<GameHit> {
 /// The deeper scan for a layer that launches through its own launcher
 /// executable (no launch script): the title runs as a distinct process the
 /// launcher points at. Keyed on the descriptor, not layer identity — the exe
-/// probed is the layer's own `target_exe`, and the launcher-config step only
+/// probed is the title's own, and the launcher-config step only
 /// runs for a layer whose settings come from a `launcher-config.json`, so a
 /// new launcher-based layer is scanned correctly without a new arm.
 fn scan_launcher_layer(config: &AppConfig, runner: LayerId) -> Option<GameHit> {
-    let exe_name = runner.descriptor().target_exe;
+    let exe_name = contracts::TITLE_EXE;
     // 1. The launcher's own record of where the title lives — only a
     //    launcher-config layer keeps that record.
     if runner.descriptor().settings_layout == crate::runner::SettingsLayout::LauncherConfigJson
         && let Some(root) = config.root_for(runner)
     {
-        let launcher_config = root.join(contracts::LAUNCHER_CONFIG_JSON);
+        let launcher_config = runner.launcher_config_path(root);
         if let Some(cfg) = crate::config_snapshot::read(&launcher_config)
             && let Some(game_dir) = cfg.game_dir
         {

@@ -263,8 +263,11 @@ pub struct InstallOutcome {
 /// any runtime layer that opts into the same launcher shape), not a hard-coded
 /// layer id.
 fn launcher_config_for(app: &App, layer: LayerId) -> Option<config_snapshot::LauncherConfig> {
+    if layer.descriptor().settings_layout != SettingsLayout::LauncherConfigJson {
+        return None;
+    }
     let root = app.config.root_for(layer)?;
-    config_snapshot::read(&root.join(contracts::LAUNCHER_CONFIG_JSON))
+    config_snapshot::read(&layer.launcher_config_path(root))
 }
 
 /// The folder of the layer's own program, when it's in the install folder or its
@@ -315,6 +318,10 @@ pub(crate) fn switch_mods_on(mods_dir: &Path) -> Result<(), String> {
     let is_it = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == key);
     if was.lines().any(|l| l.trim() == line) {
         return Ok(());
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
     }
     let mut lines: Vec<&str> = was.lines().filter(|l| !is_it(l)).collect();
     lines.push(line);
@@ -401,8 +408,14 @@ fn mods_dir_of(app: &App, layer: LayerId) -> Option<(PathBuf, &'static str)> {
     if let Some(dir) = program_dir(app, layer) {
         return Some((mods_dir_for(&dir), "install folder"));
     }
-    let exe = launcher_config_for(app, layer)?.larp_exe?;
-    Some((exe.parent()?.join("mods"), "launcher config"))
+    if let Some(exe) = launcher_config_for(app, layer).and_then(|config| config.larp_exe) {
+        return Some((exe.parent()?.join("mods"), "launcher config"));
+    }
+    // Its launcher hasn't saved a config yet.
+    let root = app.config.root_for(layer)?;
+    root.join(layer.default_target_exe())
+        .is_file()
+        .then(|| (root.join("mods"), "install folder"))
 }
 
 /// Kerosene's folder for ViceBenchControl's own files (its README:

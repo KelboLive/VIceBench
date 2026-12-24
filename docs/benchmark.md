@@ -40,7 +40,9 @@ Open the **App settings** tab and set:
 - **Runner** — auto-detect picks whichever layer's folder is
   found first (VODKA checked first, so an existing VODKA setup keeps
   working untouched); a manual pick always wins and is remembered. The options
-  are the three built-ins plus any layers added from `layers.json`.
+  are the three integrated layers, then the additional ones from `layers.json`.
+  An additional layer is only used when you pick it, or when none of the three
+  is installed.
 - **VODKA folder** / **larp-more-better folder** / **LARPCity folder** —
   wherever that layer's install lives. From this, VIceBench finds your
   `settings.ini` (VODKA via its `launcher-config.json`'s data folder;
@@ -54,10 +56,9 @@ Open the **App settings** tab and set:
   directly instead. A layer added from `layers.json` auto-detects through
   its entry's `install_folders` / `local_appdata_folders` markers, or you can
   point **settings.ini override** at its file.
-- **Target exe** — defaults to `game_scarlett_master.exe` under
-  VODKA (the title runs as its own process) and `larp.exe` under
-  larp-more-better and LARPCity (they map the title in-process, so there is
-  no separate title process to watch); an added layer uses its entry's
+- **Target exe** — defaults to `vodka.exe` under
+  VODKA and `larp.exe` under larp-more-better and LARPCity (each maps the title
+  in-process, so there is no separate title process to watch); an added layer uses its entry's
   `target_exe`. Change it if your build names the executable differently.
 The **Your hardware** card is a snapshot, not a setting: CPU/GPU/RAM tiles
 plus the driver version, read from the OS (best-effort, matched against the

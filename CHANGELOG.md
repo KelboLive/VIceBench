@@ -9,8 +9,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Added
 
-- **VIctory, foxhound, Ocean Drive and darner** are in the Runner list. VIceBench finds them,
-  measures them and installs the plugins where they load mods. Start the game yourself: launching
+- **VIctory, foxhound, Ocean Drive and darner** can be picked in the Runner list as
+  additional layers. VIceBench measures them and installs the plugins where they load mods. Start the game yourself: launching
   them and editing their settings isn't there yet.
 - **VIceBench finds the game by itself.** Start it once, from wherever you unzipped it, and the
   folder, the program to watch and the settings file are set. It also looks where the launcher
@@ -42,6 +42,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Current VODKA releases work again.** VIceBench looked for the program, launcher and config file
+  of older ones, so it couldn't find VODKA, start it or see it running.
+- **Plugins only go to the layer in effect.** A custom layer could get them in VODKA's folder, and
+  after switching layers VIceBench kept talking to the last one's.
 - **Opening the in-game menu no longer switches noclip on.** F11 is Kerosene's Noclip key too.
   The menu opens with **\\** now. Recording moved from Insert (ViceHook's key for reloading
   plugins) to **/**, and adding a camera stop from Home (Kerosene's Spooner) to **.** Keys you

@@ -7,6 +7,7 @@
  * change mid-run anyway (it re-points the monitor at a new target exe), so
  * the picker mirrors that guard instead of letting the click silently warn.
  */
+import { runnerChoice } from '../lib/runners';
 import { useCallback, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import type { Runner } from '../lib/types';
@@ -49,7 +50,7 @@ export function RunnerPicker() {
   // then every layer in the registry.
   const options: DDOption[] = [
     { value: '', label: 'Auto-detect' },
-    ...state.runner.options.map(o => ({ value: o.id, label: o.display_name })),
+    ...state.runner.options.map(runnerChoice),
   ];
 
   return (
