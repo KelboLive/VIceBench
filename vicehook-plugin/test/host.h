@@ -55,6 +55,10 @@ struct World {
     int spawned = 0;
     uint64_t spawnedModel = 0;
     uint32_t weaponGiven = 0;
+    Vector3 cam{}, camRot{}, focus{};  // the scripted camera's, and what the world loads around
+    int camHandle = 0;              // what CREATE_CAMERA answers
+    Vector3 gameCam{}, gameCamRot{};  // the game's own
+    bool gameCamOn = false;
     bool oldViceHook = false;       // none of the newer drawing calls
     bool blockedKeyboard = false;   // the game got no keys this frame
 };

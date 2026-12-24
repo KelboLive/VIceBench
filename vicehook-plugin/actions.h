@@ -35,10 +35,16 @@ inline void setWanted(const Entity& player, int level) {
 // their ped (Kerosene's finding), whatever natives.h calls its argument.
 inline int wanted() { return vh::invoke<int>(0xF6740262543ACD06ull, PLAYER::GET_PLAYER_INDEX()); }
 
+inline bool g_invincible = false;  // as last asked for
+
 inline void setInvincible(const Entity& player, bool on) {
+    g_invincible = on;
     ENTITY::SET_ENTITY_INVINCIBLE(player, on ? TRUE : FALSE);
     ENTITY::SET_ENTITY_CAN_BE_DAMAGED(player, on ? FALSE : TRUE);
 }
+
+// Back to what was last asked for, after something else needed it on.
+inline void restoreInvincible(const Entity& player) { setInvincible(player, g_invincible); }
 
 // Puts a vehicle down in front of the player. Waits for its model to load, so
 // only on the command fiber. The model natives take 64-bit keys here, which

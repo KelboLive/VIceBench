@@ -29,6 +29,7 @@
 #include "natives.h"
 #include "actions.h"
 #include "auto_drive.h"
+#include "freecam.h"
 #include "hud.h"
 #include "landing.h"
 
@@ -43,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-// GetAsyncKeyState (used by tickFreecam's F10 failsafe below) lives in
+// GetAsyncKeyState (used by freecam.h's F10 failsafe) lives in
 // user32.lib, which build.bat's link line doesn't add by default (it only
 // links ViceHook.lib) -- pulled in here instead of touching the build
 // script, so the link step doesn't need a separate /link user32.lib flag.
@@ -52,107 +53,6 @@
 namespace {
 HMODULE g_module = nullptr;
 bool g_overlayOn = false;  // off by default -- vicebench turns it on only while its own capture UI is open
-
-// Freecam: a scripted camera (CAM::*) that replaces the rendered viewpoint
-// without touching the simulation at all -- unlike teleport/set_wanted_level
-// above, nothing here freezes the world, the AI scheduler, or physics. Only
-// the player's own ped is frozen/hidden/made non-collidable for the duration,
-// the same way every GTA V noclip/spectate trainer mode does it, so it can't
-// wander into traffic or take damage while the camera is pointed elsewhere --
-// every other ped and vehicle keeps simulating exactly as in normal play.
-//
-// vicebench sends `freecam_set` at its own command-polling cadence (see
-// kCommandCheckFrames below -- about 4/second), far too coarse to move a
-// camera smoothly on its own. Rather than poll faster (more disk I/O for
-// every command, not just this one), each `freecam_set` is treated as a new
-// *target* pose, and every rendered frame -- regardless of the command-check
-// cadence -- eases the cam a fraction of the way from wherever it actually is
-// toward that target (see `tickFreecam` below). The result is continuous
-// motion from sparse setpoints, the same tradeoff `input_macro/drive.rs`
-// documents for its own ~4 Hz position feedback.
-// A cam handle is a plain `int` in this SDK -- there is no `Camera` type
-// (confirmed against the pinned natives.h: CREATE_CAMERA/CREATE_CAMERA_WITH_PARAMS
-// return int, DESTROY_CAM/SET_CAM_ACTIVE/SET_CAM_COORD/SET_CAM_ROT all take one).
-int g_freecamHandle = 0;
-bool g_freecamActive = false;
-Vector3 g_freecamPos{};  // the cam's actual current (eased) position
-Vector3 g_freecamRot{};  // the cam's actual current (eased) rotation (x=pitch, z=yaw, y=roll, degrees)
-Vector3 g_freecamTargetPos{};
-Vector3 g_freecamTargetRot{};
-// Eased this fraction of the remaining distance per frame, not a fixed speed
-// -- stays smooth whether the next setpoint is near or far, and never
-// overshoots. This was originally a fixed, untuned guess; it's now runtime-
-// configurable (see g_freecamEaseAmount below) so vicebench can tune it from
-// App Settings or per saved scene without a plugin rebuild. The constant
-// remains as the fallback whenever a flythrough is started with no explicit
-// value -- keeps old behavior for anyone who never touches the new setting.
-constexpr float kFreecamEasePerFrame = 0.18f;
-
-// The ease amount actually in effect for the current (or next) flythrough.
-// Set from `freecam_start`'s optional "ease" field; reset to the constant
-// default whenever that field is absent, so a flythrough started without it
-// behaves exactly as every flythrough always has. Clamped to a conservative
-// range on the way in (see freecam_start's handling below) -- 0 would freeze
-// the camera in place forever, and anything much above ~0.6 starts visibly
-// stepping between setpoints rather than easing.
-constexpr float kFreecamEaseMin = 0.02f;
-constexpr float kFreecamEaseMax = 0.6f;
-float g_freecamEaseAmount = kFreecamEasePerFrame;
-
-float easeTowards(float current, float target, float amount) {
-    return current + (target - current) * amount;
-}
-
-// Yaw (and any other heading in degrees) wraps at 360 -- naive subtraction
-// across the seam (e.g. current=350, target=10) gives a delta of -340 and
-// spins the camera the long way around instead of the short 20-degree turn.
-// Folds the raw delta into (-180, 180] first so easeTowards always eases
-// along the short arc, whichever side of 0/360 the two angles fall on.
-float shortestAngleDelta(float current, float target) {
-    float delta = std::fmod(target - current, 360.0f);
-    if (delta > 180.0f) {
-        delta -= 360.0f;
-    } else if (delta < -180.0f) {
-        delta += 360.0f;
-    }
-    return delta;
-}
-
-float easeTowardsAngle(float current, float target, float amount) {
-    return current + shortestAngleDelta(current, target) * amount;
-}
-
-// Shared by the ordinary `freecam_stop` command and the F10 failsafe below --
-// restores the player ped and hands the camera back to the game exactly the
-// same way either path is reached.
-void stopFreecam(const Entity& player) {
-    if (!g_freecamActive) return;
-    // RENDER_SCRIPT_CAMS takes 6 args here (confirmed against natives.h: BOOL,
-    // BOOL, int, BOOL, BOOL, int) -- one more than the classic 5-arg public
-    // reference this was first written against. The trailing int (p5) has no
-    // confirmed meaning; 0 is a guess. The native's own label is unchanged --
-    // only this one new param is unverified, not the whole call.
-    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);  // verified-medium
-    CAM::DESTROY_CAM(g_freecamHandle, FALSE);                  // verified-medium
-    g_freecamHandle = 0;
-    g_freecamActive = false;
-    if (player.valid()) {
-        ENTITY::FREEZE_ENTITY_POSITION(player, FALSE);
-        ENTITY::SET_ENTITY_VISIBLE(player, TRUE);       // corroborated -- 2 args, not 3
-        // SET_ENTITY_COLLISION takes 4 args here (Entity, BOOL, BOOL, BOOL),
-        // not the 2-arg form this was first written against. p1 is the
-        // on/off toggle this call already relied on; p2/p3 have no confirmed
-        // meaning, so both are set to the same value as p1 as the least
-        // surprising guess (full restore vs. full disable), not a confirmed
-        // per-flag meaning.
-        ENTITY::SET_ENTITY_COLLISION(player, TRUE, TRUE, TRUE);  // corroborated
-        ENTITY::SET_ENTITY_INVINCIBLE(player, FALSE);            // verified-medium
-        // No SET_PLAYER_CONTROL in this SDK (and no equivalent helper in
-        // main.h) -- see the matching comment in freecam_start below for why
-        // frozen + visible + collidable + damageable is sufficient without
-        // it once freecam ends.
-    }
-}
 
 // In-game toasts: short-lived on-screen lines (vicebench's own toast system
 // only reaches the app window, which the player usually isn't looking at
@@ -197,42 +97,6 @@ void drawToasts() {
     }
 }
 
-// Called every frame freecam is active, independent of the command-check
-// cadence -- see the block comment above. Applies the eased pose to the cam
-// each frame regardless of whether a new command arrived that frame, and
-// checks the F10 failsafe: freecam freezes/hides/decollides the player ped
-// for as long as it's active, so if vicebench (or the command file
-// round-trip) ever hangs or crashes mid-session, the person needs a way
-// back into their own ped that doesn't depend on vicebench at all. F10 is
-// checked here (every frame, Win32 GetAsyncKeyState, no native/game
-// involvement) rather than through the command-file protocol for exactly
-// that reason -- it works even if vicebench's own process is gone.
-void tickFreecam() {
-    if (!g_freecamActive) return;
-    if (GetAsyncKeyState(VK_F10) & 0x8000) {
-        stopFreecam(PLAYER::PLAYER_PED_ID());
-        return;
-    }
-    g_freecamPos.x = easeTowards(g_freecamPos.x, g_freecamTargetPos.x, g_freecamEaseAmount);
-    g_freecamPos.y = easeTowards(g_freecamPos.y, g_freecamTargetPos.y, g_freecamEaseAmount);
-    g_freecamPos.z = easeTowards(g_freecamPos.z, g_freecamTargetPos.z, g_freecamEaseAmount);
-    // Pitch (x) is always clamped well inside +/-90 by the capture side, so
-    // it never nears the 0/360 seam -- plain easeTowards is fine there. Yaw
-    // (z) is a full 0-360 heading and does cross that seam routinely, so it
-    // needs the shortest-arc version. Roll (y) is unused by this plugin
-    // (freecam never tilts the horizon -- see CamPose's own doc comment) but
-    // is still a heading in principle, so it gets the safe version too.
-    g_freecamRot.x = easeTowards(g_freecamRot.x, g_freecamTargetRot.x, g_freecamEaseAmount);
-    g_freecamRot.y = easeTowardsAngle(g_freecamRot.y, g_freecamTargetRot.y, g_freecamEaseAmount);
-    g_freecamRot.z = easeTowardsAngle(g_freecamRot.z, g_freecamTargetRot.z, g_freecamEaseAmount);
-    // Both take one more arg here than this was first written against
-    // (confirmed against natives.h): SET_CAM_COORD's trailing BOOL and
-    // SET_CAM_ROT's trailing BOOL (after the existing rotation-order int)
-    // have no confirmed meaning -- FALSE is a guess for both, not a
-    // confirmed "don't do this" flag. Native-level labels unchanged.
-    CAM::SET_CAM_COORD(g_freecamHandle, g_freecamPos, FALSE);  // verified-medium (mirrors teleport's SET_ENTITY_COORDS confidence)
-    CAM::SET_CAM_ROT(g_freecamHandle, g_freecamRot, 2, FALSE); // guide confidence: the rotation-order int (2) is a common default, unconfirmed here
-}
 
 // GetModuleFileNameA returns the string length written to `path` (excluding
 // the terminator) on success, 0 on failure, and on a too-small buffer returns
@@ -395,6 +259,17 @@ void writeDriveResult(const std::string& path, bool active, float remaining, con
     rename(tmp.c_str(), path.c_str());
 }
 
+bool readPose(const std::string& json, freecam::Pose& out) {
+    std::string x, y, z, pitch, yaw;
+    if (!readField(json, "x", x) || !readField(json, "y", y) || !readField(json, "z", z)) return false;
+    out.at.x = static_cast<float>(atof(x.c_str()));
+    out.at.y = static_cast<float>(atof(y.c_str()));
+    out.at.z = static_cast<float>(atof(z.c_str()));
+    out.pitch = readField(json, "pitch", pitch) ? static_cast<float>(atof(pitch.c_str())) : 0.0f;
+    out.yaw = readField(json, "yaw", yaw) ? static_cast<float>(atof(yaw.c_str())) : 0.0f;
+    return true;
+}
+
 void runCommand(const std::string& json, const std::string& resultPath) {
     std::string action;
     if (!readField(json, "action", action)) {
@@ -408,7 +283,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     // rather than a global early-return -- a global gate would silently fail
     // those ped-free commands whenever no ped is up yet.
     // freecam_stop must keep working even with no valid player ped (an edge
-    // case stopFreecam() itself guards for) -- otherwise a lost ped would
+    // case freecam::stop() itself guards for) -- otherwise a lost ped would
     // leave the scripted camera rendering forever with no way to clear it
     // through the command protocol (the F10 failsafe still would, since it
     // doesn't gate on the ped at all).
@@ -441,8 +316,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         autodrive::end("teleported away");
         // Never a jump under a flying camera's frozen ped into a vehicle.
         const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
-        const Entity& mover = seekGround && !g_freecamActive && vehicle.valid() ? vehicle : player;
-        const landing::Result landed = landing::land(mover, pos, seekGround, hasHeading ? &heading : nullptr, g_freecamActive);
+        const Entity& mover = seekGround && !freecam::active() && vehicle.valid() ? vehicle : player;
+        const landing::Result landed = landing::land(mover, pos, seekGround, hasHeading ? &heading : nullptr, freecam::active());
         if (!landed.ok) {
             writeResult(resultPath, false, landed.message);
             return;
@@ -564,113 +439,36 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     } else if (action == "get_drive") {
         writeDriveResult(resultPath, autodrive::active(), autodrive::remaining(), autodrive::g.last);
     } else if (action == "freecam_start") {
-        if (g_freecamActive) {
+        if (freecam::active()) {
             writeResult(resultPath, false, "freecam already active -- freecam_stop first");
             return;
         }
-        // Optional explicit start pose (an authored flythrough's first
-        // keyframe); falls back to the player's current position/heading so
-        // the common case -- "detach the camera right where I'm standing" --
-        // needs no fields at all.
-        std::string xs, ys, zs, pitchs, yaws;
-        Vector3 pos{};
-        Vector3 rot{};
-        if (readField(json, "x", xs) && readField(json, "y", ys) && readField(json, "z", zs)) {
-            pos.x = static_cast<float>(atof(xs.c_str()));
-            pos.y = static_cast<float>(atof(ys.c_str()));
-            pos.z = static_cast<float>(atof(zs.c_str()));
-        } else {
-            pos = ENTITY::GET_ENTITY_COORDS(player, FALSE);  // verified-medium, same call as get_position
+        // Without a pose it starts where the player is, looking their way.
+        freecam::Pose from;
+        if (!readPose(json, from)) {
+            from.at = ENTITY::GET_ENTITY_COORDS(player, FALSE);
+            from.yaw = ENTITY::GET_ENTITY_HEADING(player) / freecam::kDegToRad;
         }
-        rot.x = readField(json, "pitch", pitchs) ? static_cast<float>(atof(pitchs.c_str())) : 0.0f;
-        rot.z = readField(json, "yaw", yaws) ? static_cast<float>(atof(yaws.c_str())) : ENTITY::GET_ENTITY_HEADING(player);
-        rot.y = 0.0f;  // roll -- freecam never rolls the horizon, keeps orientation simple to author and to fly
-
-        // Optional per-flythrough ease override (vicebench's global or
-        // per-scene setting) -- reset to the built-in default whenever this
-        // flythrough didn't send one, so a start with no "ease" field always
-        // behaves exactly like every flythrough before this existed.
-        std::string eases;
-        if (readField(json, "ease", eases)) {
-            const float parsed = static_cast<float>(atof(eases.c_str()));
-            g_freecamEaseAmount = std::clamp(parsed, kFreecamEaseMin, kFreecamEaseMax);
-        } else {
-            g_freecamEaseAmount = kFreecamEasePerFrame;
-        }
-
-        // CREATE_CAMERA_WITH_PARAMS (confirmed against natives.h; the plugin
-        // was first written against a 5-arg public reference under the name
-        // CREATE_CAM_WITH_PARAMS, which doesn't exist in this SDK) takes a
-        // Hash for the cam name, not a raw string -- hashed the same way
-        // set_weather's `name` field is above. "DEFAULT_SCRIPTED_CAMERA" as
-        // the name itself is still an inferred-medium guess (conventional in
-        // every public reference, not confirmed against this game's own
-        // camera-name registry); only the native's existence and arg count
-        // were confirmed against the pinned SDK header.
-        const Hash camNameHash = MISC::GET_HASH_KEY(reinterpret_cast<Any>("DEFAULT_SCRIPTED_CAMERA"));
-        g_freecamHandle = CAM::CREATE_CAMERA_WITH_PARAMS(camNameHash, pos, rot, 50.0f, TRUE, 0);
-        if (g_freecamHandle == 0) {
-            writeResult(resultPath, false, "CREATE_CAMERA_WITH_PARAMS failed");
-            return;
-        }
-        g_freecamPos = pos;
-        g_freecamRot = rot;
-        g_freecamTargetPos = pos;
-        g_freecamTargetRot = rot;
-        CAM::SET_CAM_ACTIVE(g_freecamHandle, TRUE);            // verified-medium
-        // RENDER_SCRIPT_CAMS's trailing int (p5) has no confirmed meaning --
-        // see the matching call (and its fuller comment) in stopFreecam above.
-        CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE, 0);  // verified-medium
-        // The player ped stays exactly where it was, out of frame, inert:
-        // frozen (won't fall/walk), invisible and non-collidable (can't be
-        // seen or hit). None of this touches any OTHER entity -- every other
-        // ped/vehicle keeps simulating untouched.
-        //
-        // There is deliberately no "disable player control" call here: this
-        // SDK has no SET_PLAYER_CONTROL (confirmed against natives.h's PLAYER
-        // namespace), and main.h offers no equivalent helper either. The
-        // nearest real native, PAD::DISABLE_CONTROL_ACTION, disables one
-        // control at a time and needs calling every frame per control id --
-        // a materially different (and much larger) change, not a drop-in
-        // substitute, so it isn't used here. Freezing position already makes
-        // movement input a no-op on the ped; invisible + non-collidable means
-        // there's nothing to see or hit even if an input did reach it. The
-        // one gap this leaves: a weapon-fire or action key bound to the
-        // ped could still fire while freecam is active, since input itself
-        // isn't disabled -- acceptable for a camera-only feature, but worth
-        // knowing before trusting a flythrough recorded near something that
-        // reacts to being shot at.
-        ENTITY::FREEZE_ENTITY_POSITION(player, TRUE);          // verified-medium
-        ENTITY::SET_ENTITY_VISIBLE(player, FALSE);             // corroborated -- 2 args, not 3
-        // SET_ENTITY_COLLISION takes 4 args here -- see stopFreecam's
-        // matching call for the same p2/p3 guess (mirrors p1).
-        ENTITY::SET_ENTITY_COLLISION(player, FALSE, FALSE, FALSE);  // corroborated
-        ENTITY::SET_ENTITY_INVINCIBLE(player, TRUE);                // verified-medium, same native set_invincible uses
-        g_freecamActive = true;
-        writeResult(resultPath, true, "freecam started");
+        std::string ease, why;
+        const bool ok = freecam::start(player, from, readField(json, "ease", ease) ? static_cast<float>(atof(ease.c_str())) : freecam::kEase, why);
+        writeResult(resultPath, ok, ok ? "freecam started" : why);
     } else if (action == "freecam_set") {
-        if (!g_freecamActive) {
+        if (!freecam::active()) {
             writeResult(resultPath, false, "freecam not active -- freecam_start first");
             return;
         }
-        std::string xs, ys, zs, pitchs, yaws;
-        if (!readField(json, "x", xs) || !readField(json, "y", ys) || !readField(json, "z", zs) ||
-            !readField(json, "pitch", pitchs) || !readField(json, "yaw", yaws)) {
+        freecam::Pose to;
+        if (!readPose(json, to)) {
             writeResult(resultPath, false, "freecam_set needs x, y, z, pitch, yaw");
             return;
         }
-        g_freecamTargetPos.x = static_cast<float>(atof(xs.c_str()));
-        g_freecamTargetPos.y = static_cast<float>(atof(ys.c_str()));
-        g_freecamTargetPos.z = static_cast<float>(atof(zs.c_str()));
-        g_freecamTargetRot.x = static_cast<float>(atof(pitchs.c_str()));
-        g_freecamTargetRot.z = static_cast<float>(atof(yaws.c_str()));
-        g_freecamTargetRot.y = 0.0f;
-        // tickFreecam() (called every frame from uiMain) eases toward this
-        // target -- nothing else to do here but record it.
+        // "ms" is how long to take getting there, "cut" to be there at once.
+        std::string ms, cut;
+        freecam::go(to, readField(json, "ms", ms) ? strtoull(ms.c_str(), nullptr, 10) : 0, readField(json, "cut", cut) && cut == "true");
         writeResult(resultPath, true, "target set");
     } else if (action == "freecam_stop") {
-        const bool was_active = g_freecamActive;
-        stopFreecam(player);
+        const bool was_active = freecam::active();
+        freecam::stop(player);
         writeResult(resultPath, true, was_active ? "freecam stopped" : "freecam already stopped");
     } else if (action == "set_invincible") {
         std::string onStr;
@@ -682,11 +480,9 @@ void runCommand(const std::string& json, const std::string& resultPath) {
     }
 }
 
-// The overlay only persists while drawn every frame (ViceHook clears its
-// draw list each frame), so this runs on a tight WAIT(0) loop; checking for
-// a command file is comparatively expensive (disk I/O) and doesn't need
-// that cadence, so it only happens every kCommandCheckFrames iterations.
-constexpr int kCommandCheckFrames = 15;  // roughly 4x/second at 60 fps
+// Looking for a command file means asking the disk, which doesn't need doing
+// every frame. By the clock, so a slow frame rate doesn't make commands late.
+constexpr ULONGLONG kCommandCheckMs = 100;
 
 void drawOverlay() {
     if (!g_overlayOn) return;
@@ -713,9 +509,9 @@ void uiMain() {
         drawOverlay();
         hud::tick();
         drawToasts();  // over the menu
-        tickFreecam();  // every frame, not gated by kCommandCheckFrames -- see the block comment above g_freecamHandle
+        freecam::tick();
         // Keys the menu has, or a preview presses, aren't the person steering.
-        autodrive::tick(g_freecamActive || hud::m.view != hud::View::Closed || hudlink::g_state.playing);
+        autodrive::tick(freecam::active() || hud::m.view != hud::View::Closed || hudlink::g_state.playing);
         WAIT(0);
     }
 }
@@ -725,7 +521,7 @@ void commandMain() {
     const std::string commandPath = folder + "vicebench-command.json";
     const std::string resultPath = folder + "vicebench-result.json";
     const std::string ackPath = folder + "vicebench-ack.json";
-    int framesSinceCheck = 0;
+    ULONGLONG nextCheck = 0;
     for (;;) {
         if (!hud::jobs.empty()) {
             const auto job = std::move(hud::jobs.front());
@@ -733,8 +529,8 @@ void commandMain() {
             job();
         }
         if (landing::watch()) pushToast("The ground there wouldn't hold you, so you're back where you were");
-        if (++framesSinceCheck >= kCommandCheckFrames) {
-            framesSinceCheck = 0;
+        if (const ULONGLONG now = GetTickCount64(); now >= nextCheck) {
+            nextCheck = now + kCommandCheckMs;
             std::string json;
             if (readFile(commandPath, json)) {
                 remove(commandPath.c_str());
@@ -765,8 +561,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         // plugins) -- the one case where a left-active freecam would
         // otherwise strand the player ped frozen, invisible and
         // non-collidable with no F10 handler left around to recover it.
-        if (reserved == nullptr && g_freecamActive) {
-            stopFreecam(PLAYER::PLAYER_PED_ID());
+        if (reserved == nullptr && freecam::active()) {
+            freecam::stop(PLAYER::PLAYER_PED_ID());
         }
         // The game's drive task outlives this plugin: hand the wheel back.
         if (reserved == nullptr) autodrive::end("plugin unloaded");

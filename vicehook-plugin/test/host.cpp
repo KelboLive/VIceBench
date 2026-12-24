@@ -174,7 +174,13 @@ void callNative() {
     else if (name == "GET_ENTITY_HEADING") ret(body(0) ? body(0)->heading : 0.0f);
     else if (name == "FREEZE_ENTITY_POSITION") { if (Body* b = body(0)) b->frozen = n(2) != 0; }
     else if (name == "GET_HASH_KEY") ret(uint64_t(0xC1EA4));
-    else if (name == "CREATE_CAMERA_WITH_PARAMS") ret(uint64_t(7));
+    else if (name == "CREATE_CAMERA") ret(uint64_t(int64_t(g.camHandle)));
+    else if (name == "SET_CAM_COORD") g.cam = v(1);
+    else if (name == "SET_CAM_ROT") g.camRot = v(1);
+    else if (name == "SET_FOCUS_POS_AND_VEL") g.focus = v(0);
+    else if (name == "IS_GAMEPLAY_CAM_RENDERING") ret(uint64_t(g.gameCamOn));
+    else if (name == "GET_GAMEPLAY_CAM_COORD") ret(g.gameCam);
+    else if (name == "GET_GAMEPLAY_CAM_ROT") ret(g.gameCamRot);
     else {
         std::vector<double> args;
         for (size_t i = 0; i < g_cells.size(); ++i) args.push_back(static_cast<double>(static_cast<int64_t>(g_cells[i])));
