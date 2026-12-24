@@ -757,7 +757,7 @@ export function PendingCard(props: {
           )}
           {withTooltip(
             hasKerosene
-              ? "Open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
+              ? "Open Kerosene's menu (F4 under VODKA, larp-more-better and LARPCity), spawn the vehicle this scene should start in with its Vehicle Spawner, then click this."
               : undefined,
             <button
               type="button"

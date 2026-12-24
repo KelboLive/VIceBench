@@ -595,7 +595,7 @@ pub struct RunRecord {
     /// at finish, since larp-more-better and LARPCity both run `bin\larp.exe`,
     /// so `target_exe` can't tell them apart). `#[serde(default)]` so older
     /// run.json files (saved before this field existed) still load as `None`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::runner::known_layer")]
     pub runner: Option<crate::runner::LayerId>,
     pub started_at: String,
     pub duration_s: f64,
@@ -1325,6 +1325,16 @@ mod tests {
             background_stats: None,
             low_pct_history: Vec::new(),
         }
+    }
+
+    /// A run under a layer this VIceBench doesn't know is still a run.
+    #[test]
+    fn a_run_of_an_unknown_layer_still_loads() {
+        let mut json = serde_json::to_value(sample_record()).unwrap();
+        json["runner"] = "someone-elses".into();
+        let record: RunRecord = serde_json::from_value(json).unwrap();
+        assert_eq!(record.runner, None);
+        assert_eq!(record.id, sample_record().id);
     }
 
     /// `run.json` is the one artifact users keep on disk and re-import years

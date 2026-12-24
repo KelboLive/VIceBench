@@ -12,6 +12,7 @@
 //! hard-coded invocation — the App settings tab shows the current default
 //! and lets you adjust it per version.
 
+use std::sync::mpsc::{self, Receiver};
 use std::{
     fs::File,
     io::{BufRead, BufReader, Seek, SeekFrom},
@@ -63,9 +64,19 @@ pub fn find_presentmon() -> Option<std::path::PathBuf> {
     None
 }
 
+/// Where the rows come from.
+enum Source {
+    /// PresentMon's standard output, read by a thread of its own as it comes.
+    /// Nothing is kept: a session lasts as long as the game is open, and a file
+    /// of every frame of an evening is hundreds of megabytes.
+    Output(Receiver<String>),
+    /// A file PresentMon writes itself, with a template that has `{out}`.
+    File(Option<BufReader<File>>),
+}
+
 pub struct PresentMonSession {
     child: Child,
-    reader: Option<BufReader<File>>,
+    source: Source,
     frame_time_col: Option<usize>,
     out_path: std::path::PathBuf,
     header: Vec<String>,
@@ -88,9 +99,7 @@ impl PresentMonSession {
     /// Starts PresentMon from a command template. `{exe}` is replaced with
     /// the PresentMon executable path and `{pid}` with the target process id.
     ///
-    /// What it writes to its standard output goes to a file of this session's
-    /// own, which [`Self::poll`] reads as it grows and which is deleted on drop.
-    /// PresentMon can also write a file itself (`{out}`), but 2.x opens that so
+    /// What it writes to its standard output comes in through a pipe. PresentMon can also write a file itself (`{out}`), but 2.x opens that so
     /// nobody else can read it, and doesn't flush it: nothing would arrive until
     /// the game closed. To its standard output it flushes every row.
     pub fn start(exe: &std::path::Path, template: &str, pid: u32) -> Result<Self> {
@@ -114,13 +123,7 @@ impl PresentMonSession {
             &pid.to_string(),
             &out_path.display().to_string(),
         );
-        let stdout = if template.contains("{out}") {
-            Stdio::null()
-        } else {
-            File::create(&out_path)
-                .context("couldn't create the file for PresentMon's output")?
-                .into()
-        };
+        let writes_file = template.contains("{out}");
         let mut parts = shell_split(&filled);
         if parts.is_empty() {
             bail!("the PresentMon command template is empty");
@@ -130,7 +133,11 @@ impl PresentMonSession {
         command
             .args(parts)
             .stdin(Stdio::null())
-            .stdout(stdout)
+            .stdout(if writes_file {
+                Stdio::null()
+            } else {
+                Stdio::piped()
+            })
             .stderr(
                 File::create(errors_path(&out_path)).map_or_else(|_| Stdio::null(), Into::into),
             );
@@ -142,13 +149,38 @@ impl PresentMonSession {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let child = command
+        let mut child = command
             .spawn()
             .context("failed to launch PresentMon — check the command template in App Settings")?;
+        let source = match child.stdout.take() {
+            None => Source::File(None),
+            Some(output) => {
+                let (send, rows) = mpsc::channel();
+                // Ends with the output, when PresentMon does.
+                let reading = std::thread::Builder::new()
+                    .name("vicebench-presentmon".into())
+                    .spawn(move || {
+                        for line in BufReader::new(output).split(b'\n').map_while(Result::ok) {
+                            if send
+                                .send(String::from_utf8_lossy(&line).into_owned())
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    });
+                if let Err(e) = reading {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(e).context("couldn't read what PresentMon reports");
+                }
+                Source::Output(rows)
+            }
+        };
 
         Ok(Self {
             child,
-            reader: None,
+            source,
             frame_time_col: None,
             out_path,
             header: Vec::new(),
@@ -171,67 +203,65 @@ impl PresentMonSession {
             self.child_death_noted = true;
             self.child_exited = true;
         }
-        if self.reader.is_none() {
-            let Ok(file) = File::open(&self.out_path) else {
-                return Vec::new(); // PresentMon hasn't created the file yet.
+        let mut out = Vec::new();
+        for line in self.new_lines() {
+            let Some(record) = parse_csv_record(line.trim_end()) else {
+                continue;
             };
-            self.reader = Some(BufReader::new(file));
+            if self.header.is_empty() {
+                // Header is read once; the one-time Vec<String> alloc is
+                // fine (it's the column-name lookup table).
+                self.header = record.iter().map(|f| f.to_owned()).collect();
+                self.frame_time_col = FRAME_TIME_COLUMNS.iter().find_map(|wanted| {
+                    self.header
+                        .iter()
+                        .position(|h| h.eq_ignore_ascii_case(wanted))
+                });
+                continue;
+            }
+            // Only the one field is read, straight off the record: this is the
+            // frame-timing hot loop.
+            if let Some(col) = self.frame_time_col
+                && let Some(value) = record.get(col)
+                && let Ok(frame_ms) = value.parse::<f64>()
+                && frame_ms > 0.0
+            {
+                out.push(PresentSample { frame_ms });
+            }
         }
-        // The block above always sets the reader when it falls through, so
-        // this can't be None — but `let ... else` keeps the poll panic-free
-        // regardless: this runs on the telemetry thread, where a panic would
-        // stop telemetry for good.
-        let Some(reader) = self.reader.as_mut() else {
+        out
+    }
+
+    /// The complete lines that came in since the last call.
+    fn new_lines(&mut self) -> Vec<String> {
+        let reader = match &mut self.source {
+            Source::Output(rows) => return rows.try_iter().collect(),
+            Source::File(reader) => reader,
+        };
+        if reader.is_none() {
+            // PresentMon may not have created the file yet.
+            *reader = File::open(&self.out_path).ok().map(BufReader::new);
+        }
+        let Some(reader) = reader else {
             return Vec::new();
         };
-
-        let mut out = Vec::new();
-        let mut line = String::new();
+        let mut lines = Vec::new();
         loop {
-            line.clear();
-            let pos_before = reader.stream_position().unwrap_or(0);
+            let mut line = String::new();
+            let before = reader.stream_position().unwrap_or(0);
             match reader.read_line(&mut line) {
-                Ok(0) => break, // No complete line yet; stay at pos_before for next poll.
-                Ok(_) if !line.ends_with('\n') => {
-                    // A partial line PresentMon hasn't finished flushing: rewind and retry next poll.
-                    let _ = reader.seek(SeekFrom::Start(pos_before));
+                Ok(n) if n > 0 && line.ends_with('\n') => lines.push(line),
+                // Not all of a line yet: read it again next time.
+                Ok(n) => {
+                    if n > 0 {
+                        let _ = reader.seek(SeekFrom::Start(before));
+                    }
                     break;
-                }
-                Ok(_) => {
-                    let trimmed = line.trim_end();
-                    let record = match parse_csv_record(trimmed) {
-                        Some(r) => r,
-                        None => continue,
-                    };
-                    if self.header.is_empty() {
-                        // Header is read once; the one-time Vec<String> alloc is
-                        // fine (it's the column-name lookup table).
-                        self.header = record.iter().map(|f| f.to_owned()).collect();
-                        self.frame_time_col = FRAME_TIME_COLUMNS.iter().find_map(|wanted| {
-                            self.header
-                                .iter()
-                                .position(|h| h.eq_ignore_ascii_case(wanted))
-                        });
-                        continue;
-                    }
-                    let Some(col) = self.frame_time_col else {
-                        continue;
-                    };
-                    // Data path (the frame-timing hot loop, ~60-144 rows/s): read
-                    // the ONE frame-time field straight off the record — no
-                    // Vec<String>, no per-field String alloc. The old code built a
-                    // full Vec<String> per row and discarded all but this field.
-                    if let Some(value) = record.get(col)
-                        && let Ok(frame_ms) = value.parse::<f64>()
-                        && frame_ms > 0.0
-                    {
-                        out.push(PresentSample { frame_ms });
-                    }
                 }
                 Err(_) => break,
             }
         }
-        out
+        lines
     }
 
     /// Whether a usable `MsBetweenPresents`-style column was ever found.
@@ -259,6 +289,24 @@ impl PresentMonSession {
             .map(str::trim)
             .rfind(|line| !line.is_empty())
             .map(str::to_string)
+    }
+}
+
+/// Deletes what sessions of a VIceBench that was killed left behind. One still
+/// in use by another VIceBench can't be deleted, and stays.
+pub fn clear_leftovers() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let ours = name.to_str().is_some_and(|name| {
+            name.starts_with("vicebench-presentmon-")
+                && (name.ends_with(".csv") || name.ends_with(".err"))
+        });
+        if ours {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -516,5 +564,26 @@ mod tests {
         let record = parse_csv_record(r#""GTA, The",16.5,foo"#).expect("line should parse");
         let fields: Vec<&str> = record.iter().collect();
         assert_eq!(fields, vec!["GTA, The", "16.5", "foo"]);
+    }
+
+    /// Rows come straight from PresentMon's output, and nothing is written
+    /// anywhere on the way.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn rows_come_from_the_output_without_a_file() {
+        let cmd = std::path::PathBuf::from(std::env::var("ComSpec").unwrap());
+        let template =
+            r#""{exe}" /c "echo Application,MsBetweenPresents&echo game,16.5&echo game,17""#;
+        let mut session = super::PresentMonSession::start(&cmd, template, 424_242).unwrap();
+        let mut got = Vec::new();
+        for _ in 0..500 {
+            got.extend(session.poll().into_iter().map(|row| row.frame_ms));
+            if got.len() == 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(got, [16.5, 17.0]);
+        assert!(!session.out_path.exists());
     }
 }

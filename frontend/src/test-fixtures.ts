@@ -69,6 +69,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       target_exe: '',
       settings_ini_override: null,
       presentmon_exe: null,
+      window_title_only: false,
       presentmon_template: '',
       hitch_floor_ms: 2,
       hitch_multiplier: 2,

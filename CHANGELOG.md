@@ -27,6 +27,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **Hotkeys have a card of their own** in App settings: click one and press a key. It tells you when a
+  key does two things, and shows keys as they're printed on the keyboard.
 - **Your own scenes run under your current settings, in the game that's open.** Every run of
   a scene you had saved used to ask you to close the game, and put its old settings back.
   Only imported scenes bring settings along now.
@@ -42,6 +44,14 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Settings no longer reset over one unknown layer.** A settings file, run or scene that named a
+  layer VIceBench doesn't know couldn't be read at all. Damaged settings are kept in a copy.
+- **PresentMon's readings no longer fill the disk.** Every frame went to a temporary file for as long
+  as the game was open.
+- **The frame source stays the way you set it**, and going back to PresentMon works.
+- Long runs no longer use more and more CPU for the live 1% low.
+- Two saves at the same moment can't damage a file or undo each other.
+- Vehicles spawned from the in-game menu are cleared away by the game once you've left them.
 - **Current VODKA releases work again.** VIceBench looked for the program, launcher and config file
   of older ones, so it couldn't find VODKA, start it or see it running.
 - **Plugins only go to the layer in effect.** A custom layer could get them in VODKA's folder, and

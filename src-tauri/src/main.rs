@@ -154,7 +154,10 @@ fn main() {
             vicebench::layer_freshness::spawn(state.clone());
             vicebench::layer_finder::spawn(app.handle().clone(), state.clone());
             // Reads the plugin's file, so not on this thread.
-            std::thread::spawn(move || vicebench::plugin_install::warn_if_outdated(&state));
+            std::thread::spawn(move || {
+                vicebench::presentmon::clear_leftovers();
+                vicebench::plugin_install::warn_if_outdated(&state);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

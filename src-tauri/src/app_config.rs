@@ -38,6 +38,7 @@ pub struct AppConfig {
     /// for auto-detect (whichever layer's install folder is found first
     /// wins, VODKA checked first). A manual pick always wins and is
     /// remembered until cleared back to auto-detect.
+    #[serde(default, deserialize_with = "crate::runner::known_layer")]
     pub runner: Option<LayerId>,
     /// Each layer's install folder, keyed by its descriptor id
     /// ([`LayerId::descriptor`]'s `id` — `"vodka"`, `"larpmorebetter"`,
@@ -77,6 +78,9 @@ pub struct AppConfig {
     /// setup where that file cannot be found or points somewhere else.
     pub settings_ini_override: Option<PathBuf>,
     pub presentmon_exe: Option<PathBuf>,
+    /// Frame times from the game's window title, with PresentMon there or not.
+    #[serde(default)]
+    pub window_title_only: bool,
     pub presentmon_template: String,
     pub hitch_floor_ms: f64,
     pub hitch_multiplier: f64,
@@ -223,7 +227,7 @@ pub struct AppConfig {
     pub clashing_hotkeys_moved: bool,
     /// The layer the game last ran under. Auto-detect goes with it when more
     /// than one is installed.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::runner::known_layer")]
     pub last_layer: Option<LayerId>,
 }
 
@@ -238,6 +242,7 @@ impl Default for AppConfig {
             target_exe: LayerId::VODKA.default_target_exe().to_string(),
             settings_ini_override: None,
             presentmon_exe: None,
+            window_title_only: false,
             presentmon_template: metrics::default_presentmon_template(),
             hitch_floor_ms: 1000.0 / 30.0,
             hitch_multiplier: 2.0,
@@ -306,7 +311,7 @@ fn duration_or(secs: f64, min: f64, max: f64, fallback: f64) -> Duration {
 fn config_corrupt_warning(reason: impl std::fmt::Display) -> String {
     format!(
         "vicebench-config.json couldn't be read ({reason}) — starting from default settings. \
-         Your previous settings may still be recoverable from that file."
+         Your previous settings are kept in vicebench-config.json.damaged."
     )
 }
 
@@ -413,22 +418,25 @@ impl AppConfig {
     fn load_from(path: &std::path::Path) -> (Self, Option<String>) {
         let mut corrupt_warning: Option<String> = None;
         let mut config: Self = match std::fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
-                Ok(mut value) => {
-                    migrate_legacy_roots(&mut value);
-                    match serde_json::from_value(value) {
-                        Ok(cfg) => cfg,
-                        Err(e) => {
-                            corrupt_warning = Some(config_corrupt_warning(e));
-                            Self::default()
+            Ok(text) => {
+                match serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}'))
+                {
+                    Ok(mut value) => {
+                        migrate_legacy_roots(&mut value);
+                        match serde_json::from_value(value) {
+                            Ok(cfg) => cfg,
+                            Err(e) => {
+                                corrupt_warning = Some(config_corrupt_warning(e));
+                                Self::default()
+                            }
                         }
                     }
+                    Err(e) => {
+                        corrupt_warning = Some(config_corrupt_warning(e));
+                        Self::default()
+                    }
                 }
-                Err(e) => {
-                    corrupt_warning = Some(config_corrupt_warning(e));
-                    Self::default()
-                }
-            },
+            }
             // No file yet — first launch; defaults are correct, nothing lost.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
             // The file is there but unreadable (invalid UTF-8, locked, denied):
@@ -438,6 +446,10 @@ impl AppConfig {
                 Self::default()
             }
         };
+        if corrupt_warning.is_some() {
+            // The next save would write the defaults over it.
+            let _ = std::fs::copy(path, path.with_extension("json.damaged"));
+        }
         // Each layer's folder is re-guessed while unset, so a deliberate
         // "none of the above" from the person always wins until the next
         // launch tries again.
@@ -456,6 +468,13 @@ impl AppConfig {
         // default one.
         config.sync_target_exe_to_runner();
         (config, corrupt_warning)
+    }
+
+    /// The PresentMon to measure with, unless the window title was chosen.
+    pub fn presentmon(&self) -> Option<PathBuf> {
+        self.presentmon_exe
+            .clone()
+            .filter(|_| !self.window_title_only)
     }
 
     /// The layer in effect: the manual pick if there is one, then the one the
@@ -1033,5 +1052,50 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(final_cfg.benchmark_duration_s, 30.0);
         assert!(!tmp_blocker.exists(), "rename must consume the temp file");
+    }
+
+    /// A layer that isn't in this VIceBench's list, from another layers.json or
+    /// a newer version, costs that one choice and nothing else.
+    #[test]
+    fn an_unknown_layer_doesnt_reset_the_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vicebench-config.json");
+        let mut json = serde_json::to_value(AppConfig {
+            benchmark_duration_s: 300.0,
+            ..Default::default()
+        })
+        .unwrap();
+        json["runner"] = "someone-elses".into();
+        json["last_layer"] = "someone-elses".into();
+        std::fs::write(&path, json.to_string()).unwrap();
+        let (config, warning) = AppConfig::load_from(&path);
+        assert_eq!(warning, None);
+        assert_eq!(config.benchmark_duration_s, 300.0);
+        assert_eq!((config.runner, config.last_layer), (None, None));
+    }
+
+    #[test]
+    fn damaged_settings_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vicebench-config.json");
+        std::fs::write(&path, "{ \"benchmark_duration_s\": 30").unwrap();
+        let (_, warning) = AppConfig::load_from(&path);
+        assert!(warning.unwrap().contains("vicebench-config.json.damaged"));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("vicebench-config.json.damaged")).unwrap(),
+            "{ \"benchmark_duration_s\": 30"
+        );
+    }
+
+    #[test]
+    fn choosing_the_window_title_keeps_presentmons_path() {
+        let mut config = AppConfig {
+            presentmon_exe: Some("PresentMon.exe".into()),
+            ..Default::default()
+        };
+        assert!(config.presentmon().is_some());
+        config.window_title_only = true;
+        assert_eq!(config.presentmon(), None);
+        assert!(config.presentmon_exe.is_some());
     }
 }

@@ -189,7 +189,7 @@ export function CreatePicker(props: {
           <p className="desc m-0">
             Stage the scene first —{' '}
             {props.hasKerosene
-              ? "open Kerosene's menu (its hotkey, F7 or F6 depending on your build), spawn a vehicle, equip weapons, flip on god mode, then close the menu so none of that navigation is captured."
+              ? "open Kerosene's menu (F4 under VODKA, larp-more-better and LARPCity), spawn a vehicle, equip weapons, flip on god mode, then close the menu so none of that navigation is captured."
               : "spawn a vehicle, equip weapons, flip on god mode via your trainer's own menu, then close the menu so none of that navigation is captured."}
             {' '}Press <b>Start Recording</b>: every key
             press, mouse move and click from that point on is captured with its timing and

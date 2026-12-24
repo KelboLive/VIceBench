@@ -171,7 +171,7 @@ how hard the camera and traffic AI work) is the same every time.
 
 A few things exist specifically to cut down on recording mistakes:
 
-- **A global hotkey** (App settings — "Recording hotkey", default `/`)
+- **A global hotkey** (App settings, Hotkeys, "Record a scene"; `/` by default)
   starts or stops recording from anywhere, without
   switching focus back to VIceBench. You never have to alt-tab out of
   a drive, or out of a fight in a Mayhem recording, just to hit Stop.

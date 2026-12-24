@@ -427,7 +427,7 @@ fn adopt(app: &mut App, found: &[Found], running: Option<&Found>) -> Option<Stri
 /// Looks for layers for as long as VIceBench is open, and finishes an install
 /// that's waiting for the game to close.
 pub fn spawn(handle: AppHandle, app: SharedApp) {
-    std::thread::spawn(move || {
+    let look = move || {
         let mut searched: Option<Instant> = None;
         loop {
             let (config, playing, waiting) = {
@@ -471,14 +471,14 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 searched = Some(Instant::now());
             }
 
-            let (news, config) = {
-                let mut guard = crate::commands::lock_app(&app);
-                let news = adopt(&mut guard, &found, current.as_ref());
-                (news, guard.config.clone())
-            };
+            let news = adopt(
+                &mut crate::commands::lock_app(&app),
+                &found,
+                current.as_ref(),
+            );
             if let Some(news) = news {
                 // Off the lock, like every other write.
-                let saved = config.save();
+                let saved = crate::commands::save_config(&app);
                 let mut guard = crate::commands::lock_app(&app);
                 match saved {
                     Err(e) => guard.notify(format!("{news} {e}"), MessageKind::Warn),
@@ -497,7 +497,17 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
             }
             std::thread::sleep(LOOK);
         }
-    });
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("vicebench-layer-finder".into())
+        .spawn(look)
+    {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Error,
+            "layer_finder",
+            format!("the thread that looks for the game failed to start ({e})"),
+        );
+    }
 }
 
 #[cfg(test)]
