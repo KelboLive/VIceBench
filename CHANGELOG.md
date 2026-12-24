@@ -50,6 +50,8 @@ every release is tagged `vX.Y.Z` and published on
   as the game was open.
 - **The frame source stays the way you set it**, and going back to PresentMon works.
 - Long runs no longer use more and more CPU for the live 1% low.
+- Opening VIceBench twice shows the one that's already open. Two copies overwrote each other's
+  settings and both answered every hotkey.
 - Two saves at the same moment can't damage a file or undo each other.
 - Vehicles spawned from the in-game menu are cleared away by the game once you've left them.
 - **Current VODKA releases work again.** VIceBench looked for the program, launcher and config file

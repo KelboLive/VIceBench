@@ -39,6 +39,7 @@ pub mod lmb_toml;
 pub mod location_catalog;
 pub mod location_confirmations;
 pub mod metrics;
+pub mod only_one;
 pub mod plugin_install;
 pub mod presentmon;
 pub mod presentmon_install;
