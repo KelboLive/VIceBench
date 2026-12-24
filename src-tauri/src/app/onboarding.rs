@@ -2,23 +2,18 @@ use super::*;
 
 impl App {
     /// The steps, each with its done-flag and the tab id a click should jump
-    /// to, in the order the user meets them: the startup scan confirms the game
-    /// folder first (a prerequisite for the plugin install, which needs the
-    /// folder found), then the two manual App-settings steps, then the scene and
-    /// the benchmark. The plugin step is done once BOTH companion plugins are
-    /// installed (the dirs are set on successful install in
-    /// `commands/settings.rs`) — checkpoint auto-apply needs the vicehook
-    /// plugin, vehicle capture/spawn needs the Kerosene addon. The game step
-    /// reads the cached startup scan ([`App::game_scan`]) plus the live monitor
-    /// attach — both cheap field reads, so the 20 Hz telemetry tick never does
-    /// filesystem probing here.
+    /// to, in the order the user meets them: the game's folder first, because
+    /// the plugins go into it. The plugin step is done once BOTH companion
+    /// plugins are installed (the dirs are set on successful install in
+    /// `commands/settings.rs`). Only cheap field reads, so the 20 Hz telemetry
+    /// tick never does filesystem probing here.
     pub fn onboarding_steps(&self) -> Vec<OnboardingStep> {
         let layer = self
             .config
             .active_runner()
             .map(|r| r.display_name())
-            .unwrap_or("the game");
-        // The App-settings deep-link the two folder steps land on: the Paths
+            .unwrap_or("game");
+        // The App-settings deep-link the folder step lands on: the Paths
         // card, with the layer in effect's folder row when one is known —
         // `None` (card-only) when none is, the same fallback the SetupHint's
         // jump uses. The frontend maps the runner id to its focus row via
@@ -26,30 +21,16 @@ impl App {
         // layers on their `layer:<id>` row.
         let folder_row: Option<&'static str> =
             self.config.active_runner().map(|r| r.descriptor().id);
-        let folder_focus = || {
-            Some(StepFocus {
-                card: "paths",
-                row: folder_row,
-            })
-        };
+        let folder_focus = Some(StepFocus {
+            card: "paths",
+            row: folder_row,
+        });
         vec![
             OnboardingStep {
-                // Done once the bounded scan has located the game exe on disk
-                // (cached at startup / refreshed on a runner pick or save), or
-                // the game process is running right now. For the two larp
-                // layers the scan's hit IS the layer root, so this collapses
-                // into "layer root found" for them. First in the list because
-                // the plugin install below needs the folder found.
-                label: "Find the game folder".to_string(),
-                done: self.game_scan.is_some() || self.monitor.is_attached(),
-                tab: "app",
-                focus: folder_focus(),
-            },
-            OnboardingStep {
-                label: format!("Point VIceBench at your {layer} folder"),
+                label: format!("Find your {layer} folder"),
                 done: self.config.active_root().is_some(),
                 tab: "app",
-                focus: folder_focus(),
+                focus: folder_focus,
             },
             OnboardingStep {
                 label: "Install both companion plugins".to_string(),

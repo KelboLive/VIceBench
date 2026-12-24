@@ -89,7 +89,7 @@ pub fn plugin_response(command: &Value) -> Value {
     let action = command.get("action").and_then(Value::as_str).unwrap_or("");
     match action {
         // Fire-and-forget commands: the app only checks `ok`.
-        "teleport" | "set_weather" | "clear_wanted_level" | "set_overlay" | "set_invincible"
+        "teleport" | "set_weather" | "clear_wanted_level" | "set_invincible"
         | "give_weapon" => json!({"ok": true}),
         // Capture commands: the app reads these fields back out of the result.
         "get_position" => json!({
@@ -212,7 +212,6 @@ mod tests {
             "teleport",
             "set_weather",
             "clear_wanted_level",
-            "set_overlay",
             "set_invincible",
             "give_weapon",
         ] {

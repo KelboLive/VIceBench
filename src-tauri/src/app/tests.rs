@@ -29,26 +29,22 @@ fn checkpoint_finish_records_the_result_while_the_epoch_is_current() {
 }
 
 /// The onboarding checklist reads in the order the user meets the steps: the
-/// startup scan confirms the game folder first — the plugin install below needs
-/// the folder found — then the two App-settings steps, then the scene and the
-/// benchmark. Pins the order so a future edit can't bury the game-folder
-/// confirmation after the benchmark it gates. The layer step's runner name is
-/// environment-dependent (autodetect), so only its prefix is asserted.
+/// game's folder first, because the plugins go into it. The layer's name depends
+/// on the environment (autodetect), so only what's around it is asserted.
 #[test]
 fn onboarding_steps_read_in_encounter_order() {
     let app = epoch_app();
     let steps = app.onboarding_steps();
     let labels: Vec<&str> = steps.iter().map(|s| s.label.as_str()).collect();
-    assert_eq!(labels.len(), 5);
-    assert_eq!(labels[0], "Find the game folder");
+    assert_eq!(labels.len(), 4);
     assert!(
-        labels[1].starts_with("Point VIceBench at your"),
-        "the layer step follows the game-folder step, got {:?}",
-        labels[1]
+        labels[0].starts_with("Find your ") && labels[0].ends_with(" folder"),
+        "the folder comes first, got {:?}",
+        labels[0]
     );
-    assert_eq!(labels[2], "Install both companion plugins");
-    assert_eq!(labels[3], "Record or install the first scene");
-    assert_eq!(labels[4], "Run the first benchmark");
+    assert_eq!(labels[1], "Install both companion plugins");
+    assert_eq!(labels[2], "Record or install the first scene");
+    assert_eq!(labels[3], "Run the first benchmark");
 }
 
 /// A failed apply leaves the MANUAL gate armed (no settle window), so the
@@ -63,6 +59,19 @@ fn checkpoint_finish_leaves_the_manual_gate_when_the_apply_failed() {
     assert!(app.checkpoint_confirm_pending);
     assert!(app.checkpoint_settle_until.is_none());
     assert!(!app.checkpoint_settle_due());
+}
+
+/// The question left over from the scene before would otherwise stay up during
+/// the run, and start another one when it's answered.
+#[test]
+fn starting_a_scene_that_needs_no_setup_drops_the_last_ones_question() {
+    let mut app = checkpointed_epoch_app();
+    let apply = app.checkpoint_prepare().unwrap();
+    app.checkpoint_finish(apply.epoch, Err("plugin unreachable".into()));
+    assert!(app.checkpoint_confirm_pending);
+    app.selected_scene = None;
+    assert!(app.begin_start(None).is_none());
+    assert!(!app.checkpoint_confirm_pending);
 }
 
 /// With the global auto-confirm toggle on, a failed apply no longer waits
@@ -2666,7 +2675,6 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         listener_error: None,
         playback_error: None,
         hud_enabled: false,
-        plugin_overlay_on: false,
         build_label: String::new(),
         driver_label: String::new(),
         message: Some(crate::telemetry::Toast {
@@ -2770,7 +2778,6 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         listener_error: None,
         playback_error: None,
         hud_enabled: true,
-        plugin_overlay_on: true,
         build_label: "v0.4.0 release (v0.4.0-214-g9f2c1a7)".to_string(),
         driver_label: "GeForce 581.29".to_string(),
         message: Some(crate::telemetry::Toast {
@@ -2874,7 +2881,6 @@ fn wire_cases() -> Vec<(&'static str, &'static str, serde_json::Value)> {
         listener_error: None,
         playback_error: None,
         hud_enabled: false,
-        plugin_overlay_on: false,
         build_label: String::new(),
         driver_label: String::new(),
         message: Some(crate::telemetry::Toast {

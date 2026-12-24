@@ -1,21 +1,14 @@
 /**
- * The "Build a run" panel: one scene picker shared by three automation modes
- * — Repeat (queue a scene N times, or several scenes back to back),
- * Setting sweep (replay one scene once per value of a setting), and
- * Weather × setting (cross a setting's values with weather conditions).
- * Consolidates what used to be three separate builder cards
- * (`queue-builder.tsx`, `sweep-builder.tsx`, `weather-matrix-builder.tsx`),
- * each with its own scene dropdown, into one panel with a mode switch so
- * picking a scene once carries across all three — the underlying commands
- * (`queue_custom_suite` / `queue_settings_sweep` /
- * `queue_weather_settings_matrix`) are unchanged.
+ * The "Build a run" panel: everything that runs unattended, in one place. One
+ * scene picker shared by four modes — Repeat (a scene N times, or several
+ * back to back), Weather (one scene in different weather), Setting sweep (once
+ * per value of a setting) and Weather × setting — plus the reference scenes,
+ * which bring their own.
  *
- * Collapsed inside Dashboard.tsx's "Automation" disclosure, so this
- * component owns only what's visible once that's open: the scene picker, the
- * mode tabs, the active mode's controls, the live run-count preview, and the
- * one Start button. The confirm-above-threshold dialog
- * (`QUEUE_CONFIRM_RUN_THRESHOLD` / `QUEUE_CONFIRM_MINUTES_THRESHOLD`) is
- * shared across all three modes rather than matrix-only, as it was before.
+ * Collapsed inside Dashboard.tsx's "Automation" disclosure, so this component
+ * owns only what's visible once that's open. The confirm-above-threshold
+ * dialog (`QUEUE_CONFIRM_RUN_THRESHOLD` / `QUEUE_CONFIRM_MINUTES_THRESHOLD`)
+ * is shared by every mode.
  */
 import type { Dispatch, ReactElement, SetStateAction } from 'react';
 import { api, type AppState, type SettingRow } from '../../lib/api';
@@ -26,18 +19,20 @@ export interface QueueDraftEntry {
   repetitions: number;
 }
 
-export type BuilderMode = 'repeat' | 'sweep' | 'weather';
+export type BuilderMode = 'repeat' | 'weather' | 'sweep' | 'weather-setting' | 'reference';
 
 const MAX_QUEUE_REPETITIONS = 50;
 
 const MODE_TABS: { id: BuilderMode; label: string }[] = [
   { id: 'repeat', label: 'Repeat' },
+  { id: 'weather', label: 'Weather' },
   { id: 'sweep', label: 'Setting sweep' },
-  { id: 'weather', label: 'Weather \u00d7 setting' },
+  { id: 'weather-setting', label: 'Weather \u00d7 setting' },
+  { id: 'reference', label: 'Reference scenes' },
 ];
 
 /** Formats an estimated-minutes figure as the confirm dialog's "about Xh Ym"
- * clause — shared by all three modes' confirm message. */
+ * clause — shared by every mode's confirm message. */
 function fmtEstimate(totalRuns: number, effDuration: number): string {
   const estimatedMinutes = totalRuns * effDuration;
   const hours = Math.floor(estimatedMinutes / 60);
@@ -74,6 +69,9 @@ export function RunBuilderPanel({
   setWxWeathers,
   wxReps,
   setWxReps,
+  referenceTotal,
+  missingScenes,
+  onRecordScenes,
 }: {
   busy: boolean;
   run: (fn: () => Promise<AppState>, override?: string) => Promise<boolean>;
@@ -108,6 +106,11 @@ export function RunBuilderPanel({
   setWxWeathers: Dispatch<SetStateAction<string[]>>;
   wxReps: number;
   setWxReps: (n: number) => void;
+  /** How many scenes the reference suite runs. */
+  referenceTotal: number;
+  /** Reference scenes not saved yet: starting installs the bundled pack first. */
+  missingScenes: string[];
+  onRecordScenes: () => void;
 }): ReactElement {
   const sweepSetting = settings.find(s => s.key === sweepSettingKey) ?? null;
   const wxSetting = settings.find(s => s.key === wxSettingKey) ?? null;
@@ -234,6 +237,24 @@ export function RunBuilderPanel({
     );
   };
 
+  // ── Weather, and the reference scenes ────────────────────────────────────
+  const startOrAsk = (runs: number, start: () => void, label: string) => {
+    if (runs <= confirmRunThreshold && runs * effDuration <= confirmMinutesThreshold) return start();
+    requestConfirm(
+      `This will queue ${runs} runs — about ${fmtEstimate(runs, effDuration)} unattended at ${effDuration} min/run. Start it?`,
+      start,
+      label,
+    );
+  };
+  const weatherRuns = wxWeathers.length * wxReps;
+  const weatherReady = scene !== '' && wxWeathers.length > 0;
+  const onStartWeather = () => {
+    if (!weatherReady) return;
+    startOrAsk(weatherRuns, () => void run(() => api.queueMatrixSuite(scene, wxWeathers, wxReps)), 'Start');
+  };
+  const onStartReference = () =>
+    startOrAsk(referenceTotal, () => void run(() => api.queueReferenceSuite()), 'Start');
+
   // ── Live preview + Start button, per active mode ────────────────────────
   let preview: string;
   let startLabel: string;
@@ -249,6 +270,16 @@ export function RunBuilderPanel({
     startLabel = `\u25b6 Start Sweep (${sweepValues.length} run${sweepValues.length === 1 ? '' : 's'})`;
     startDisabled = busy || scene === '' || sweepSetting === null || sweepValues.length === 0;
     onStart = onStartSweep;
+  } else if (mode === 'weather') {
+    preview = `\u2192 ${weatherRuns} run${weatherRuns === 1 ? '' : 's'} (${wxWeathers.length} weather × ${wxReps} repetition${wxReps === 1 ? '' : 's'})`;
+    startLabel = `\u25b6 Start Weather Runs (${weatherRuns} run${weatherRuns === 1 ? '' : 's'})`;
+    startDisabled = busy || !weatherReady;
+    onStart = onStartWeather;
+  } else if (mode === 'reference') {
+    preview = `\u2192 ${referenceTotal} run${referenceTotal === 1 ? '' : 's'} (one per scene)`;
+    startLabel = `\u25b6 Start Reference Suite (${referenceTotal} scene${referenceTotal === 1 ? '' : 's'})`;
+    startDisabled = busy;
+    onStart = onStartReference;
   } else {
     preview = `\u2192 ${wxRunCount} run${wxRunCount === 1 ? '' : 's'} (${wxWeathers.length} weather × ${wxValues.length} value${wxValues.length === 1 ? '' : 's'} × ${wxReps} repetition${wxReps === 1 ? '' : 's'})`;
     startLabel = `\u25b6 Start Matrix (${wxRunCount} run${wxRunCount === 1 ? '' : 's'})`;
@@ -258,20 +289,8 @@ export function RunBuilderPanel({
 
   return (
     <>
-      <div className="row" style={{ gap: 8 }}>
-        <label className="field" style={{ flex: 1 }}>
-          Scene
-          <Dropdown
-            value={scene}
-            options={[{ value: '', label: 'Pick a scene…' }, ...sceneOptions]}
-            ariaLabel="Scene for this run"
-            onChange={setScene}
-          />
-        </label>
-      </div>
-
       {/* ── Mode switch ──────────────────────────────────────────────────── */}
-      <div className="row mt-12 mode-switch" role="tablist" aria-label="Build-a-run mode">
+      <div className="row mode-switch" role="tablist" aria-label="Build-a-run mode">
         {MODE_TABS.map(t => (
           <button
             key={t.id}
@@ -285,6 +304,20 @@ export function RunBuilderPanel({
           </button>
         ))}
       </div>
+
+      {mode !== 'reference' && (
+        <div className="row mt-12" style={{ gap: 8 }}>
+          <label className="field" style={{ flex: 1 }}>
+            Scene
+            <Dropdown
+              value={scene}
+              options={[{ value: '', label: 'Pick a scene…' }, ...sceneOptions]}
+              ariaLabel="Scene for this run"
+              onChange={setScene}
+            />
+          </label>
+        </div>
+      )}
 
       {/* ── Repeat ──────────────────────────────────────────────────────── */}
       {mode === 'repeat' && (
@@ -422,7 +455,7 @@ export function RunBuilderPanel({
       )}
 
       {/* ── Weather × setting ─────────────────────────────────────────── */}
-      {mode === 'weather' && (
+      {mode === 'weather-setting' && (
         <>
           <div className="row mt-12">
             <label className="field" style={{ flex: 1 }}>
@@ -469,51 +502,71 @@ export function RunBuilderPanel({
               ))}
             </div>
           )}
-
-          <div
-            className="row mt-12"
-            style={{
-              gap: 10,
-              flexWrap: 'wrap',
-              padding: '6px 10px',
-              border: '1px solid var(--glass-border)',
-              borderRadius: 'var(--radius-sm)',
-            }}
-          >
-            <span className="meta-fine">Weather:</span>
-            {weatherOptions.map(opt => (
-              <label
-                key={opt.id}
-                className="row"
-                style={{ gap: 5, cursor: 'pointer' }}
-                title={`Weather id ${opt.id} — applied frozen before each pass.`}
-              >
-                <input
-                  type="checkbox"
-                  checked={wxWeathers.includes(opt.id)}
-                  disabled={busy}
-                  onChange={() => onToggleWxWeather(opt.id)}
-                />
-                {opt.label}
-              </label>
-            ))}
-            <label className="row" style={{ gap: 6 }}>
-              <span className="meta-fine">Runs each:</span>
-              <input
-                type="number"
-                min={1}
-                max={maxRepetitions}
-                value={wxReps}
-                disabled={busy}
-                onChange={e => {
-                  const n = Number(e.target.value);
-                  onWxRepsChange(Number.isFinite(n) ? n : 1);
-                }}
-                style={{ width: 56 }}
-              />
-            </label>
-          </div>
         </>
+      )}
+
+      {/* ── Weather, in both modes that vary it ─────────────────────── */}
+      {(mode === 'weather' || mode === 'weather-setting') && (
+        <div
+          className="row mt-12"
+          style={{
+            gap: 10,
+            flexWrap: 'wrap',
+            padding: '6px 10px',
+            border: '1px solid var(--glass-border)',
+            borderRadius: 'var(--radius-sm)',
+          }}
+        >
+          <span className="meta-fine">Weather:</span>
+          {weatherOptions.map(opt => (
+            <label
+              key={opt.id}
+              className="row"
+              style={{ gap: 5, cursor: 'pointer' }}
+              title={`Weather id ${opt.id} — applied frozen before each pass.`}
+            >
+              <input
+                type="checkbox"
+                checked={wxWeathers.includes(opt.id)}
+                disabled={busy}
+                onChange={() => onToggleWxWeather(opt.id)}
+              />
+              {opt.label}
+            </label>
+          ))}
+          <label className="row" style={{ gap: 6 }}>
+            <span className="meta-fine">Runs each:</span>
+            <input
+              type="number"
+              min={1}
+              max={maxRepetitions}
+              value={wxReps}
+              disabled={busy}
+              onChange={e => {
+                const n = Number(e.target.value);
+                onWxRepsChange(Number.isFinite(n) ? n : 1);
+              }}
+              style={{ width: 56 }}
+            />
+          </label>
+        </div>
+      )}
+
+      {/* ── Reference scenes ───────────────────────────────────────────── */}
+      {mode === 'reference' && (
+        <p className="desc mt-12">
+          Fast Highway Driving, Mayhem and Crowded City Walkthrough: the same three scenes for
+          everyone, so results can be compared.
+          {missingScenes.length > 0 && (
+            <>
+              {' '}
+              Not recorded yet: {missingScenes.join(', ')}. Starting installs the bundled ones first.{' '}
+              <button type="button" className="settings-link" onClick={onRecordScenes}>
+                Record them
+              </button>
+            </>
+          )}
+        </p>
       )}
 
       {/* ── Live run-count preview + Start (shared by every mode) ───────── */}
@@ -530,6 +583,9 @@ export function RunBuilderPanel({
           {mode === 'sweep' &&
             'VIceBench closes and starts the game for each value, and puts your own settings back. Cancel anytime from the status strip above.'}
           {mode === 'weather' &&
+            'Each run sets its weather and holds it. Needs the plugins, and a scene with a saved start. Cancel anytime from the status strip above.'}
+          {mode === 'reference' && 'Runs them back to back, unattended. Cancel anytime from the status strip above.'}
+          {mode === 'weather-setting' &&
             'VIceBench closes and starts the game for each value, and runs every weather in it. Your own settings come back after. Cancel anytime from the status strip above.'}
         </span>
       </div>

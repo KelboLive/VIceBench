@@ -80,7 +80,7 @@ keep mouse sensitivity/FOV unchanged.
 On the **Dashboard** tab: pick a scene, set a duration, and click **Start
 benchmark**. The build tag and driver version are stamped onto every run's
 record — the driver auto-detects from your GPU, and both can be overridden
-under the run card's **Advanced** disclosure (the metabar shows the values in
+under the run card's **Advanced** disclosure (the status strip shows the values in
 effect). VIceBench brings the game window to the foreground, waits out the
 pre-roll, plays the macro, and samples CPU/VRAM/RAM/frame time several times
 a second for the whole run.
@@ -172,8 +172,7 @@ plugin READMEs.
 - [benchmark.md § Describing another layer in `layers.json`](benchmark.md#describing-another-layer-in-layersjson) —
   the data-driven layer registry for layers beyond the three built-ins.
 - [scene-pack.md](scene-pack.md) — building and sharing reference scene packs.
-- [route-pack/README.md](../route-pack/README.md) — bundled route files and the
-  waypoint generator for the trainer-free route path.
+- [route-pack/README.md](../route-pack/README.md) — bundled route files.
 - The plugin READMEs — command protocols and per-call confidence grades.
 - Stuck or seeing odd behaviour? **App settings → Error log → Export…**
   writes everything the app has logged (warnings, errors, panics) to a file

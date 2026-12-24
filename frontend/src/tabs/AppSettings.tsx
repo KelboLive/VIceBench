@@ -70,7 +70,7 @@ import { useCommandRunner } from '../lib/useCommandRunner';
 import type { DDOption } from '../components/Dropdown';
 import { Pill } from '../components/Pill';
 import { DonateLink } from '../components/DonateLink';
-import { FOCUS_CARDS } from '../lib/focus';
+import { FOCUS_CARDS, FOCUS_ROWS } from '../lib/focus';
 import {
   ContractCard,
   ErrorLogCard,
@@ -154,6 +154,7 @@ export function AppSettings() {
   // presentational — every card underneath keeps fetching/refreshing its own
   // status whether or not its tier is open.
   const [tierCollapsed, setTierCollapsed] = useState<Record<string, boolean>>({});
+  const [advancedPaths, setAdvancedPaths] = useState(false);
   const isTierCollapsed = (id: string) => tierCollapsed[id] ?? TIER_DEFAULT_COLLAPSED[id];
   const toggleTier = (id: string) =>
     setTierCollapsed(prev => ({ ...prev, [id]: !isTierCollapsed(id) }));
@@ -276,12 +277,14 @@ export function AppSettings() {
   // A deep-linked card can live inside a collapsed tier — expand that tier
   // first so the scroll/flash effect below lands on a card that's actually
   // visible, instead of a display:none one.
+  const focusTier = focus === null ? undefined : CARD_TIER[focus.card];
+  const focusHidden = focusTier !== undefined && isTierCollapsed(focusTier);
+  const focusInAdvancedPaths =
+    focus !== null && focus.card === FOCUS_CARDS.paths && (focus.row === FOCUS_ROWS.natives || focus.row === FOCUS_ROWS.kerosene);
   useEffect(() => {
-    if (focus === null) return;
-    const tier = CARD_TIER[focus.card];
-    if (tier === undefined) return;
-    setTierCollapsed(prev => ({ ...prev, [tier]: false }));
-  }, [focus]);
+    if (focusHidden && focusTier !== undefined) setTierCollapsed(prev => ({ ...prev, [focusTier]: false }));
+    if (focusInAdvancedPaths) setAdvancedPaths(true);
+  }, [focusHidden, focusTier, focusInAdvancedPaths]);
 
   // Deep-link consumption: when a focus target is pending (some "in App
   // settings" reference was clicked, possibly from another tab), scroll to the
@@ -289,7 +292,8 @@ export function AppSettings() {
   // target. If the card isn't rendered yet, the target stays pending and this
   // effect re-fires once it appears.
   useEffect(() => {
-    if (focus === null) return;
+    // Not on screen until the effect above has opened what it's in.
+    if (focus === null || focusHidden || (focusInAdvancedPaths && !advancedPaths)) return;
     const card = document.querySelector<HTMLElement>(`[data-focus-card="${focus.card}"]`);
     if (card === null) return;
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -303,7 +307,7 @@ export function AppSettings() {
       row?.querySelector('input')?.focus();
     }
     clearFocus();
-  }, [focus, clearFocus]);
+  }, [focus, clearFocus, focusHidden, focusInAdvancedPaths, advancedPaths]);
 
   const patch = useCallback((partial: Partial<AppConfig>) => {
     dirty.current = true;
@@ -617,6 +621,8 @@ export function AppSettings() {
           patch={patch}
           pickFolderInto={pickFolderInto}
           pickFileInto={pickFileInto}
+          advancedOpen={advancedPaths}
+          setAdvancedOpen={setAdvancedPaths}
         />
         <PluginsCard
           pluginStatus={pluginStatus}

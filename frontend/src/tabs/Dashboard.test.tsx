@@ -127,8 +127,8 @@ beforeEach(() => {
   listenMock.mockResolvedValue(() => {});
 });
 
-describe('Dashboard metabar', () => {
-  it('shows the selected scene, runner, build and driver', async () => {
+describe('Dashboard status', () => {
+  it('shows the scene and runner once, with the build and driver', async () => {
     await renderDashboard({
       selected_scene: 0,
       scenes: [makeScene('Downtown Cruise')],
@@ -137,23 +137,23 @@ describe('Dashboard metabar', () => {
       driver_label: 'GeForce 581.29',
       settings: { path: 'C:/layers/settings.ini', values: {}, pending: {}, registry: [], launch_only: [], has_registry: true },
     });
-    expect(screen.getByText('Scene: Downtown Cruise')).toBeInTheDocument();
-    expect(screen.getByText('VODKA')).toBeInTheDocument();
+    expect(screen.getByText(/Downtown Cruise · VODKA · \d+ min/)).toBeInTheDocument();
+    expect(screen.queryByText('VODKA')).toBeNull();
     expect(screen.getByText('Build v0.4.0')).toBeInTheDocument();
     expect(screen.getByText('Driver GeForce 581.29')).toBeInTheDocument();
     expect(screen.getByText('settings.ini detected')).toBeInTheDocument();
   });
 
-  it('reads "Not Selected" and warns when no layer folder is detected', async () => {
+  it('warns when no layer folder is detected', async () => {
     await renderDashboard();
-    expect(screen.getByText('Scene: Not Selected')).toBeInTheDocument();
+    expect(screen.getByText(/^Free Drive/)).toBeInTheDocument();
     expect(screen.getByText('No the game folder')).toBeInTheDocument();
   });
 
   it('tones the frame-source hero by source kind', async () => {
     const cases: { source: AppState['frame_source']; label: string }[] = [
       { source: 'PresentMon', label: 'PresentMon ready' },
-      { source: 'WindowCaption', label: 'Window caption (coarse)' },
+      { source: 'WindowCaption', label: 'Window title (coarse)' },
       { source: null, label: 'Not attached' },
     ];
     for (const c of cases) {
@@ -224,7 +224,7 @@ describe('Dashboard run controls', () => {
 
   it('shows the run clock and stops a running benchmark', async () => {
     await renderDashboard({ run: makeRunStatus({ elapsed_s: 12, target_s: 30 }) });
-    expect(screen.getByText('00:12 / 00:30')).toBeInTheDocument();
+    expect(screen.getByText('running · 12s / 30s')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '■ Stop' }));
     await flush();
     expect(apiMock.stopBenchmark).toHaveBeenCalledTimes(1);
@@ -431,103 +431,23 @@ describe('Dashboard reference suite', () => {
     expect(apiMock.cancelSuite).toHaveBeenCalledTimes(1);
   });
 
-  it('offers to queue the suite while idle', async () => {
-    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null } });
-    fireEvent.click(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' }));
-    await flush();
-    expect(apiMock.queueReferenceSuite).toHaveBeenCalledTimes(1);
-  });
-
-  it('queues a run matrix of the selected scene while idle', async () => {
+  it('has everything unattended under Automation, for the selected scene', async () => {
     await renderDashboard({
       suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
       selected_scene: 0,
       scenes: [makeScene('Downtown Cruise')],
+      templates: [makeTemplate('Mayhem')],
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Run Matrix' }));
-    await flush();
-    // The matrix replays the SELECTED scene across the default weather set ×
-    // repetitions; the backend applies each pass's weather through the
-    // checkpoint path.
-    expect(apiMock.queueMatrixSuite).toHaveBeenCalledWith('Downtown Cruise', ['am_clear', 'am_rain'], 2);
-  });
-
-  it('hides the matrix button when no scene is selected', async () => {
-    // The matrix is per-scene, so it only offers when a scene is selected.
-    await renderDashboard({ suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null } });
-    expect(screen.queryByRole('button', { name: 'Run Matrix' })).toBeNull();
-  });
-
-  it('varies the matrix over the checked weathers and repetition count', async () => {
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
-      selected_scene: 0,
-      scenes: [makeScene('Downtown Cruise')],
-    });
-    // Swap the default set (clear + rain) for clear + sunny, and ask for 3
-    // runs per weather — the queue carries exactly what the picker shows.
-    fireEvent.click(screen.getByLabelText('Sunny'));
-    fireEvent.click(screen.getByLabelText('Rain'));
-    fireEvent.change(screen.getByLabelText('Runs each:'), { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Run Matrix' }));
-    await flush();
-    expect(apiMock.queueMatrixSuite).toHaveBeenCalledWith('Downtown Cruise', ['am_clear', 'am_sunny'], 3);
-  });
-
-  it('disables Run Matrix when no weather is checked', async () => {
-    // The backend refuses an empty matrix — the button says so up front
-    // instead of letting the click land on a refusal toast.
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
-      selected_scene: 0,
-      scenes: [makeScene('Downtown Cruise')],
-    });
-    fireEvent.click(screen.getByLabelText('Clear'));
-    fireEvent.click(screen.getByLabelText('Rain'));
-    expect(screen.getByRole('button', { name: 'Run Matrix' })).toBeDisabled();
-  });
-
-  it('keeps the button enabled when scenes are missing and names them (auto-install path)', async () => {
-    // The suite auto-installs the bundled reference pack when a template scene
-    // is missing, so the button stays enabled — the backend's queue_reference_suite
-    // installs the pack, refreshes the list, and only refuses if a scene is
-    // still missing afterwards. The UI mirrors that: enabled button, names what's
-    // missing, and the "Record them" jump stays as the fallback.
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
-      templates: [
-        makeTemplate('Fast Highway Driving'),
-        makeTemplate('Mayhem'),
-        makeTemplate('Crowded City Walkthrough'),
-      ],
-      // Only one of the three reference scenes is recorded.
-      scenes: [makeScene('Mayhem')],
-    });
-    expect(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' })).toBeEnabled();
-    expect(
-      screen.getByText(/Not recorded yet: Fast Highway Driving, Crowded City Walkthrough/),
-    ).toBeInTheDocument();
-    // The jump goes straight to Scenes to record the missing ones by hand.
+    fireEvent.click(screen.getByRole('button', { name: /Automation/ }));
+    expect(screen.getByRole('button', { name: 'Scene for this run' })).toHaveTextContent('Downtown Cruise');
+    // Order matters: the command's answer replaces this state with a default one.
+    fireEvent.click(screen.getByRole('tab', { name: 'Reference scenes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Record them' }));
     expect(screen.getByTestId('tab')).toHaveTextContent('scenes');
-  });
-
-  it('enables the button once all three reference scenes are recorded', async () => {
-    await renderDashboard({
-      suite: { active: false, remaining: 0, total: 3, current_scene: null, suite_kind_label: null },
-      templates: [
-        makeTemplate('Fast Highway Driving'),
-        makeTemplate('Mayhem'),
-        makeTemplate('Crowded City Walkthrough'),
-      ],
-      scenes: [
-        makeScene('Fast Highway Driving'),
-        makeScene('Mayhem'),
-        makeScene('Crowded City Walkthrough'),
-      ],
-    });
-    expect(screen.getByRole('button', { name: 'Run Full Reference Suite (3 scenes)' })).toBeEnabled();
-    expect(screen.queryByText(/Not recorded yet/)).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Weather' }));
+    fireEvent.click(screen.getByRole('button', { name: /Start Weather Runs/ }));
+    await flush();
+    expect(apiMock.queueMatrixSuite).toHaveBeenCalledWith('Downtown Cruise', ['am_clear', 'am_rain'], 2);
   });
 });
 
@@ -619,18 +539,9 @@ describe('Dashboard stats', () => {
     expect(screen.getByText('1 Severe')).toBeInTheDocument();
     expect(screen.getByText('worst 40.0 ms')).toBeInTheDocument();
     expect(screen.getByText('last 3 samples · ms')).toBeInTheDocument();
-    // 1% low over 3 samples averages the single lowest fps value (30) — it
-    // now renders twice (the StatTiles grid and the dashboard hero's
-    // secondary-stats row both show it), so assert on the count rather than
-    // a single unique match.
-    expect(screen.getAllByText('30.0').length).toBeGreaterThanOrEqual(1);
-    // 0.1% low over 3 samples: ceil(3 * 0.001) = 1, so it's the same single
-    // lowest fps value (30) — the StatTiles grid's "0.1% low (recent)" tile
-    // renders it too, so '30.0' shows at least 3 times total (hero 1% low,
-    // hero's own 0.1% low falls back to '—' with no run_status here, grid's
-    // 1% low tile, grid's 0.1% low tile).
-    expect(screen.getByText('0.1% low (recent)')).toBeInTheDocument();
-    expect(screen.getAllByText('30.0').length).toBeGreaterThanOrEqual(2);
+    // Of 3 samples, the slowest 1% and 0.1% are both the single lowest one. In
+    // the hero, and nowhere else.
+    expect(screen.getAllByText('30.0')).toHaveLength(2);
   });
 
   it('shows the good pill and empty graph note with no hitches or samples', async () => {

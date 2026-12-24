@@ -188,7 +188,6 @@ fn rehearsal_app(
         suite_advance_due: false,
         pending_matrix_weather: None,
         hud_enabled: false,
-        plugin_overlay_on: false,
         plugin_install_in_flight: false,
         setup_waiting: false,
         build_label: String::new(),

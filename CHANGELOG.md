@@ -39,6 +39,13 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **A calmer Dashboard.** The frame rate and its lows, the runner, the scene and the run clock
+  are shown once, at the top. One status strip replaces two.
+- **Everything that runs unattended is under Automation:** the weather runs (Run Matrix before) and
+  the reference scenes moved in, next to Repeat, Setting sweep and Weather × setting.
+- **Where you are is in the in-game menu**, instead of a separate overlay to switch on.
+- Getting started has four steps: the two about the game's folder are one.
+- The plugin folders in App settings are under Advanced paths. Installing the plugins sets them.
 - **Hotkeys have a card of their own** in App settings: click one and press a key. It tells you when a
   key does two things, and shows keys as they're printed on the keyboard.
 - **Your own scenes run under your current settings, in the game that's open.** Every run of
@@ -54,8 +61,15 @@ every release is tagged `vX.Y.Z` and published on
   earlier versions.
 - VODKA's settings list is read from its new address. Its controller options are left out.
 
+### Removed
+
+- The scripted route generator (`generate_route_scene`). **Plan a scene on the map** does it better.
+
 ### Fixed
 
+- Starting another scene while one was waiting on "In position?" left that question up during the
+  run.
+- Links to a setting in a closed part of App settings go to it. They used to only open the part.
 - **Settings no longer reset over one unknown layer.** A settings file, run or scene that named a
   layer VIceBench doesn't know couldn't be read at all. Damaged settings are kept in a copy.
 - **PresentMon's readings no longer fill the disk.** Every frame went to a temporary file for as long

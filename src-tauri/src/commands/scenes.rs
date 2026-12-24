@@ -5,8 +5,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::{
     app::MessageKind,
     input_macro::{
-        CompileOptions, CreatorSettings, DriveOptions, FlyOptions, Macro, SceneState, Waypoint,
-        compile,
+        CompileOptions, CreatorSettings, DriveOptions, FlyOptions, Macro, SceneState, compile,
     },
 };
 
@@ -605,80 +604,10 @@ pub fn start_freecam_scene(app: State<'_, SharedApp>) -> Result<AppState, String
     start_freecam_scene_inner(&app)
 }
 
-/// Generates a route scene straight into the pending slot from a caller-
-/// supplied waypoint list, bypassing both the key/mouse recorder and the
-/// freecam capture loop — there's nothing to drive or fly, the whole path
-/// arrives in one call. This is the "generate, don't drive" entry point
-/// `docs/port-agnostic-plan.md` calls the waypoint generator out for: an
-/// autonomous caller (a script, an agent) that already knows a path — from
-/// map knowledge, a prior scout route's waypoints, or anywhere else — turns
-/// it into a scene without touching the game at all. Reuses
-/// `route_pack::generate_route` (pure, already covered by its own unit
-/// tests) to build the `Macro`, then lands it in `pending_macro` so naming,
-/// review and Save go through the exact same UI every other scene uses —
-/// no separate "generated scene" editor to maintain.
-pub(crate) fn generate_route_scene_inner(
-    app: &SharedApp,
-    name: String,
-    category: String,
-    waypoints: Vec<Waypoint>,
-) -> Result<AppState, String> {
-    let mut generated_count: Option<usize> = None;
-    let result = mutate(app, |a| {
-        // Same re-entry guards as `start_recording_inner`/
-        // `start_freecam_scene_inner` above — this creates a pending scene
-        // too, so the same "don't clobber what's already there" rules apply.
-        if a.active_run.is_some() || a.input.is_playing() {
-            a.notify(
-                "A benchmark or replay is already running — let it finish first.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        if a.pending_macro.is_some() {
-            a.notify(
-                "Finish or discard the pending scene before generating a new route.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        if waypoints.is_empty() {
-            a.notify(
-                "Can't generate a route with no waypoints.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        let count = waypoints.len();
-        a.pending_macro = Some(crate::route_pack::generate_route(
-            &name, &category, &waypoints,
-        ));
-        a.notify(
-            format!("Route generated — {count} waypoints. Name and save it here."),
-            MessageKind::Info,
-        );
-        generated_count = Some(count);
-    });
-    if let Some(count) = generated_count {
-        toast_in_game(app, format!("Route generated — {count} waypoints"));
-    }
-    result
-}
-
-#[tauri::command]
-pub fn generate_route_scene(
-    app: State<'_, SharedApp>,
-    name: String,
-    category: String,
-    waypoints: Vec<Waypoint>,
-) -> Result<AppState, String> {
-    generate_route_scene_inner(&app, name, category, waypoints)
-}
-
 /// Generates a freecam flythrough around the player's current position with
 /// no manual waypoint-by-waypoint capture at all — the built-in-generator
 /// half of freecam authoring, alongside the fully manual Add camera waypoint
-/// flow and the fully external `generate_route_scene` entry point. One
+/// flow. One
 /// plugin round-trip reads the player's current position as the orbit's
 /// center; `input_macro::generate_orbit` (pure, no I/O, no map knowledge
 /// needed — see its own doc comment) builds the waypoint ring around it.
@@ -774,8 +703,7 @@ pub fn generate_freecam_orbit(
 /// from how long the person actually took to walk between the two spots
 /// while authoring — a glide duration tied to authoring pace would be
 /// unpredictable (a two-minute walk shouldn't become a two-minute glide),
-/// and even spacing is also what a generated flythrough (Phase 3c-style
-/// autonomous authoring, same as `route_pack::generate_route`) would want by
+/// and even spacing is also what a generated flythrough would want by
 /// default too.
 const DEFAULT_CAM_WAYPOINT_LEG_MS: u64 = 3_000;
 

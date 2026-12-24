@@ -186,7 +186,6 @@ pub struct AppState {
     /// The last playback's injection failure, if any — mirrors `listener_error`.
     pub playback_error: Option<String>,
     pub hud_enabled: bool,
-    pub plugin_overlay_on: bool,
     pub build_label: String,
     pub driver_label: String,
     /// The current message slot, so a toast already on screen survives a
@@ -794,7 +793,6 @@ fn snapshot(app: &App) -> AppState {
         listener_error: app.input.listener_error(),
         playback_error: app.input.playback_error(),
         hud_enabled: app.hud_enabled,
-        plugin_overlay_on: app.plugin_overlay_on,
         build_label: app.build_label.clone(),
         driver_label: app.driver_label.clone(),
         message: app.message.as_ref().map(|(text, kind, _)| Toast {

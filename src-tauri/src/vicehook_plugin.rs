@@ -280,15 +280,6 @@ pub fn get_wanted_level(plugin_dir: &Path) -> Result<u8> {
         .context("result had no numeric \"wanted_level\"")
 }
 
-pub fn set_overlay(plugin_dir: &Path, on: bool) -> Result<()> {
-    send_command(
-        plugin_dir,
-        &json!({"action": "set_overlay", "on": on}),
-        DEFAULT_TIMEOUT,
-    )?;
-    Ok(())
-}
-
 /// Returns (x, y, z, heading) for the player right now. Used by the Scenes
 /// tab's "Capture position" button.
 pub fn get_position(plugin_dir: &Path) -> Result<(f32, f32, f32, f32)> {
@@ -1116,15 +1107,14 @@ mod tests {
     }
 
     #[test]
-    fn set_weather_clear_wanted_overlay_and_level_send_expected_commands() {
+    fn set_weather_clear_wanted_and_level_send_expected_commands() {
         let dir = tempfile::tempdir().unwrap();
-        let plugin = fake_plugin(dir.path().to_path_buf(), 4, r#"{"ok":true}"#);
+        let plugin = fake_plugin(dir.path().to_path_buf(), 3, r#"{"ok":true}"#);
         set_weather(dir.path(), "am_clear", true).unwrap();
         clear_wanted_level(dir.path()).unwrap();
-        set_overlay(dir.path(), false).unwrap();
         set_wanted_level(dir.path(), 3).unwrap();
         let recorded = plugin.join().unwrap();
-        assert_eq!(recorded.len(), 4);
+        assert_eq!(recorded.len(), 3);
         let weather: Value = serde_json::from_str(&recorded[0]).unwrap();
         assert_eq!(
             weather.get("action").and_then(Value::as_str),
@@ -1140,13 +1130,7 @@ mod tests {
             wanted.get("action").and_then(Value::as_str),
             Some("clear_wanted_level"),
         );
-        let overlay: Value = serde_json::from_str(&recorded[2]).unwrap();
-        assert_eq!(
-            overlay.get("action").and_then(Value::as_str),
-            Some("set_overlay"),
-        );
-        assert_eq!(overlay.get("on").and_then(Value::as_bool), Some(false));
-        let level: Value = serde_json::from_str(&recorded[3]).unwrap();
+        let level: Value = serde_json::from_str(&recorded[2]).unwrap();
         assert_eq!(
             level.get("action").and_then(Value::as_str),
             Some("set_wanted_level"),

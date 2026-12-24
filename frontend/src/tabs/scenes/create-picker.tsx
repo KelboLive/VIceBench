@@ -74,8 +74,6 @@ export function CreatePicker(props: {
   recording: RecordingStatus;
   hasKerosene: boolean;
   hasVicehook: boolean;
-  overlayOn: boolean;
-  onToggleOverlay: (on: boolean) => void;
   templateValue: string;
   templateOptions: DDOption[];
   onSelectTemplate: (index: number | null) => void;
@@ -131,20 +129,6 @@ export function CreatePicker(props: {
         Pick how you want to build it — you can always make another scene the other way later.
       </p>
 
-      {props.hasVicehook && (
-        <label
-          className="row"
-          style={{ marginBottom: 12, gap: 8, cursor: 'pointer' }}
-          title="A small on-screen readout of your current coordinates, from ViceBenchNatives — handy while walking/driving to a scene's start spot, whichever mode you pick below."
-        >
-          <input
-            type="checkbox"
-            checked={props.overlayOn}
-            onChange={e => props.onToggleOverlay(e.target.checked)}
-          />
-          Show position overlay in-game
-        </label>
-      )}
 
       <button
         type="button"
