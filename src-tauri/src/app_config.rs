@@ -554,6 +554,9 @@ impl AppConfig {
     /// those — and poison the global state lock, killing the telemetry thread
     /// and bricking the app until restart.
     pub fn sanitize(&mut self) {
+        if self.presentmon_template == metrics::OLD_PRESENTMON_TEMPLATE {
+            self.presentmon_template = metrics::default_presentmon_template();
+        }
         self.benchmark_duration_s = clamp_secs(self.benchmark_duration_s, 1.0, 86400.0, 120.0);
         self.pre_roll_s = clamp_secs(self.pre_roll_s, 0.0, 300.0, 3.0);
         // `0.0` means "no settle wait — start right away" and stays 0; NaN/inf
@@ -703,6 +706,21 @@ mod tests {
         assert!(config.pre_roll_s >= 0.0);
         assert!(config.benchmark_duration_s.is_finite());
         assert!(config.pre_roll_s.is_finite());
+    }
+
+    /// Saved settings carry the template that could never be read live. One the
+    /// person wrote themselves is left alone.
+    #[test]
+    fn sanitize_replaces_the_old_presentmon_template() {
+        let mut config = AppConfig {
+            presentmon_template: metrics::OLD_PRESENTMON_TEMPLATE.to_string(),
+            ..Default::default()
+        };
+        config.sanitize();
+        assert!(config.presentmon_template.contains("--output_stdout"));
+        config.presentmon_template = "mine {out}".to_string();
+        config.sanitize();
+        assert_eq!(config.presentmon_template, "mine {out}");
     }
 
     #[test]

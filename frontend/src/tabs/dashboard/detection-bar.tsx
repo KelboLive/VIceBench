@@ -11,6 +11,7 @@ import { RUNNER_TIP } from './meta';
 
 export function DetectionBar({
   detected,
+  settingsFile,
   layerName,
   runnerValue,
   buildLabel,
@@ -18,6 +19,8 @@ export function DetectionBar({
   sceneName,
 }: {
   detected: boolean;
+  /** The file the layer keeps its settings in. */
+  settingsFile: string;
   layerName: string;
   runnerValue: string;
   buildLabel: string;
@@ -28,7 +31,7 @@ export function DetectionBar({
   return (
     <div className="subbar metabar">
       <StatusHero
-        label={detected ? 'settings.ini detected' : `No ${layerName} folder`}
+        label={detected ? `${settingsFile} detected` : `No ${layerName} folder`}
         tone={detected ? 'good' : 'warn'}
       />
       <span className="meta-div" />

@@ -63,7 +63,7 @@ export const CONFIG: AppConfig = {
   settings_ini_override: null,
   presentmon_exe: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
   presentmon_template:
-    '"{exe}" --process_id {pid} --output_file "{out}" --terminate_on_proc_exit --stop_existing_session',
+    '"{exe}" --process_id {pid} --output_stdout --terminate_on_proc_exit --stop_existing_session',
   hitch_floor_ms: 8,
   hitch_multiplier: 2.0,
   benchmark_duration_s: 120,

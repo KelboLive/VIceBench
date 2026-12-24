@@ -86,9 +86,13 @@ pub struct PresentMonSession {
 
 impl PresentMonSession {
     /// Starts PresentMon from a command template. `{exe}` is replaced with
-    /// the PresentMon executable path, `{pid}` with the target process id
-    /// and `{out}` with a fresh CSV path this session owns and deletes on
-    /// drop (best-effort).
+    /// the PresentMon executable path and `{pid}` with the target process id.
+    ///
+    /// What it writes to its standard output goes to a file of this session's
+    /// own, which [`Self::poll`] reads as it grows and which is deleted on drop.
+    /// PresentMon can also write a file itself (`{out}`), but 2.x opens that so
+    /// nobody else can read it, and doesn't flush it: nothing would arrive until
+    /// the game closed. To its standard output it flushes every row.
     pub fn start(exe: &std::path::Path, template: &str, pid: u32) -> Result<Self> {
         if !exe.is_file() {
             bail!("PresentMon executable not found at {}", exe.display());
@@ -110,6 +114,13 @@ impl PresentMonSession {
             &pid.to_string(),
             &out_path.display().to_string(),
         );
+        let stdout = if template.contains("{out}") {
+            Stdio::null()
+        } else {
+            File::create(&out_path)
+                .context("couldn't create the file for PresentMon's output")?
+                .into()
+        };
         let mut parts = shell_split(&filled);
         if parts.is_empty() {
             bail!("the PresentMon command template is empty");
@@ -119,8 +130,10 @@ impl PresentMonSession {
         command
             .args(parts)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdout(stdout)
+            .stderr(
+                File::create(errors_path(&out_path)).map_or_else(|_| Stdio::null(), Into::into),
+            );
         // A console program started by a windowed one gets a console window of
         // its own, empty and on top of everything, for the whole run.
         #[cfg(windows)]
@@ -237,6 +250,20 @@ impl PresentMonSession {
     pub fn take_child_exited(&mut self) -> bool {
         std::mem::take(&mut self.child_exited)
     }
+
+    /// The last thing PresentMon had to say for itself, such as "access denied".
+    pub fn last_words(&self) -> Option<String> {
+        let text = std::fs::read(errors_path(&self.out_path)).ok()?;
+        String::from_utf8_lossy(&text)
+            .lines()
+            .map(str::trim)
+            .rfind(|line| !line.is_empty())
+            .map(str::to_string)
+    }
+}
+
+fn errors_path(out_path: &std::path::Path) -> std::path::PathBuf {
+    out_path.with_extension("err")
 }
 
 impl Drop for PresentMonSession {
@@ -244,6 +271,7 @@ impl Drop for PresentMonSession {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_file(&self.out_path);
+        let _ = std::fs::remove_file(errors_path(&self.out_path));
     }
 }
 
@@ -387,6 +415,28 @@ mod tests {
             !session.take_child_exited(),
             "polling a session whose child already exited must not re-latch the flag"
         );
+    }
+
+    /// Frames arrive while the program writing them is still running. That was
+    /// the bug: PresentMon keeps the file it opens itself to itself.
+    #[test]
+    fn frames_arrive_while_it_is_still_running() {
+        let Some(exe) = test_shell_exe() else {
+            return;
+        };
+        let template = r#""{exe}" /C echo Application,MsBetweenPresents&echo a,16.5&echo a,8.25&ping -n 6 127.0.0.1>nul"#;
+        let mut session = PresentMonSession::start(&exe, template, std::process::id())
+            .expect("the shell executable must start");
+        let mut frames = Vec::new();
+        for _ in 0..300 {
+            frames.extend(session.poll().into_iter().map(|s| s.frame_ms));
+            if frames.len() == 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(frames, [16.5, 8.25]);
+        assert!(!session.take_child_exited(), "it should still be running");
     }
 
     #[test]

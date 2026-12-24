@@ -51,6 +51,14 @@ impl App {
                     MessageKind::Warn,
                 );
             }
+            Some(metrics::PresentMonRecovery::Silent) => {
+                self.notify(
+                    "PresentMon is running but isn't reporting any frames, so the frame rate comes \
+                     from the game's window title instead. It's less detailed. Running VIceBench as \
+                     administrator usually fixes this.",
+                    MessageKind::Warn,
+                );
+            }
             None => {}
         }
         // A VRAM monitor that failed to open makes every sample carry a

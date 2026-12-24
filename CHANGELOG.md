@@ -34,6 +34,9 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Live stats and benchmarks work with PresentMon installed.** PresentMon keeps the file it
+  writes locked until the game closes, so no frames arrived. VIceBench reads them another way
+  now, and falls back to the game's window title if PresentMon reports nothing.
 - **Kerosene and the plugins install on larp-more-better and LARPCity while the game is
   closed.** It said the game folder wasn't found. With VISE installed they go where VISE loads
   them from, and VISE's own files are left alone.

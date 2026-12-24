@@ -284,8 +284,10 @@ PresentMon exe and command template themselves live under Paths →
   Intel's PresentMon executable and it captures true per-frame times
   straight from the system. The command template is editable because
   PresentMon's CLI flags differ between its 1.x and 2.x releases — check
-  the version you've installed against its own `--help` if the default
-  template doesn't produce a CSV. **App settings → Companion plugins** can
+  the version you've installed against its own `--help` if no frames arrive.
+  It has to write its CSV to standard output (`--output_stdout`): the file 2.x
+  writes itself can't be read until the game closes. If PresentMon runs but
+  reports nothing, VIceBench goes back to the window caption and says so. **App settings → Companion plugins** can
   install it for you: a PresentMon row downloads the pinned v2.6.0 console
   build, verifies it against a pinned checksum before writing anything, and
   fills in the exe path automatically — no more hand-installing it yourself.
