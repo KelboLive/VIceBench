@@ -1,11 +1,13 @@
 //! One-click acquisition of the two optional companion plugins.
 //!
-//! The plugins (`vicehook-plugin/` and `kerosene-addon/`) ship as prebuilt
-//! `.asi` files attached to every GitHub release (see
-//! `.github/workflows/build-plugins.yml`). This module finds the game
-//! folder, checks whether each plugin is already in place, and downloads +
-//! installs a missing one straight from the latest release — no browsing
-//! releases, no manual copying.
+//! The app carries the plugins built from its own commit (see `build.rs`), so
+//! what it installs is always what it was made to work with. This module finds
+//! the game folder, checks whether each plugin in it is that one, and puts it
+//! there when it isn't.
+//!
+//! A build made without them downloads the latest release's instead (see
+//! `.github/workflows/build-plugins.yml`), and only installs them if they're
+//! the ones it was made for. The rest of this text is about that download.
 //!
 //! Network work is deliberately kept off the Tauri main thread: the command
 //! in `commands/settings.rs` runs it through `spawn_blocking`, and every failure
@@ -74,6 +76,23 @@ const PINNED_SHA256: &[(&str, &str)] = &[
 /// reject signatures made with the new one, so the two must change in lockstep.
 const PLUGIN_SIGNING_PUBLIC_KEY: &str =
     "1428e3eb8fd764ec9ea784b90a6bbb391d670b87a99ea4ed16f8d731038b3339";
+
+/// The plugin this app carries, or `None` in a build made without them.
+fn bundled(asset: &str) -> Option<&'static [u8]> {
+    let bytes: &'static [u8] = match asset {
+        NATIVES_ASSET => include_bytes!(concat!(env!("OUT_DIR"), "/ViceBenchNatives.asi")),
+        CONTROL_ASSET => include_bytes!(concat!(env!("OUT_DIR"), "/ViceBenchControl.asi")),
+        _ => &[],
+    };
+    (!bytes.is_empty()).then_some(bytes)
+}
+
+/// The checksum of the one build of `asset` this version works with.
+fn expected_sha256(asset: &str) -> Option<String> {
+    bundled(asset)
+        .map(sha256_hex)
+        .or_else(|| pinned_sha256(asset).map(str::to_string))
+}
 
 /// The pinned checksum for one asset, if it has one.
 fn pinned_sha256(asset: &str) -> Option<&'static str> {
@@ -156,8 +175,8 @@ fn verify_signature_with_key(
     })
 }
 
-/// Whether the file at `path` matches `asset`'s pinned checksum: `None` when
-/// the file doesn't exist or this asset has no pin (nothing to compare);
+/// Whether the file at `path` is the build of `asset` this version works with:
+/// `None` when the file doesn't exist or there's nothing to compare it to;
 /// `Some(true)`/`Some(false)` once a file is actually read. A read failure
 /// (permissions, a lock) with a file present reads as `Some(false)` — unknown
 /// health is treated as unhealthy for a status indicator, never as healthy.
@@ -165,7 +184,7 @@ fn verify_installed(path: &Path, asset: &str) -> Option<bool> {
     if !path.is_file() {
         return None;
     }
-    let expected = pinned_sha256(asset)?;
+    let expected = expected_sha256(asset)?;
     let matches = std::fs::read(path).is_ok_and(|bytes| sha256_hex(&bytes) == expected);
     Some(matches)
 }
@@ -412,7 +431,8 @@ pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
     }
 }
 
-/// Downloads + installs one plugin into the layer's native mods folder
+/// Installs one plugin, the app's own or else a downloaded one, into the
+/// layer's native mods folder
 /// (resolved by [`native_mods_dir`] - beside the launcher's executable for a
 /// launcher-config layer, the game folder's `mods` otherwise).
 ///
@@ -420,7 +440,15 @@ pub fn warn_if_outdated(app: &crate::commands::SharedApp) {
 /// failure is a `String` the command surfaces directly. Blocking network +
 /// file I/O — the command runs this through `spawn_blocking`.
 pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcome, String> {
-    let asi_path = mods_dir.join(plugin.asset());
+    if let Some(bytes) = bundled(plugin.asset()) {
+        write_plugin(plugin.asset(), mods_dir, bytes, |on_disk| {
+            if on_disk != bytes {
+                anyhow::bail!("the file came out different from what was written. Try again");
+            }
+            Ok(())
+        })?;
+        return Ok(installed(plugin, mods_dir, None));
+    }
 
     // 1. Find the asset on the latest release.
     let (url, tag) = latest_asset_url(plugin.asset())?;
@@ -471,6 +499,14 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
         }
     };
 
+    // A genuine plugin can still be another version's. Installing that would
+    // only bring back the message that it needs updating.
+    if expected_sha256(asset).is_some_and(|expected| sha256_hex(&bytes) != expected) {
+        return Err(format!(
+            "The latest release's {asset} is made for another version of VIceBench than this one, so nothing was installed. Update VIceBench and try again."
+        ));
+    }
+
     // 4. Write it into the mods folder (created if the game never made one),
     // through store_util's shared tmp + rename helper so an interrupted
     // write (crash, disk full, power loss) can never leave a truncated
@@ -482,9 +518,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
     // pin — so a write that silently corrupted the data (a flaky disk, a race
     // with antivirus) is caught here instead of shipping a broken file under
     // the real name.
-    std::fs::create_dir_all(mods_dir)
-        .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
-    crate::store_util::write_atomic_verified(&asi_path, &bytes, |on_disk| {
+    write_plugin(asset, mods_dir, &bytes, |on_disk| {
         match signature_hex.as_deref() {
             Some(hex) => verify_plugin_signature(on_disk, hex, asset).map_err(anyhow::Error::msg),
             None => {
@@ -498,20 +532,36 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
                 Ok(())
             }
         }
-    })
-    .map_err(|e| {
+    })?;
+
+    // 5. Build the toast + the config fill-in.
+    Ok(installed(plugin, mods_dir, tag.as_deref()))
+}
+
+fn write_plugin(
+    asset: &str,
+    mods_dir: &Path,
+    bytes: &[u8],
+    verify: impl FnOnce(&[u8]) -> anyhow::Result<()>,
+) -> Result<(), String> {
+    std::fs::create_dir_all(mods_dir)
+        .map_err(|e| format!("Couldn't create {}: {e}", mods_dir.display()))?;
+    let asi_path = mods_dir.join(asset);
+    crate::store_util::write_atomic_verified(&asi_path, bytes, verify).map_err(|e| {
         format!(
             "Couldn't install {asset} into {}: {e:#} - if the game is running, close it first so the file isn't locked.",
             asi_path.display()
         )
-    })?;
+    })
+}
 
-    // 5. Build the toast + the config fill-in.
+/// What to say, and which folder to remember, once `plugin` is in place.
+fn installed(plugin: CompanionPlugin, mods_dir: &Path, tag: Option<&str>) -> InstallOutcome {
     let from = match &tag {
         Some(tag) => format!(" from {tag}"),
         None => String::new(),
     };
-    let outcome = match plugin {
+    match plugin {
         CompanionPlugin::Natives => InstallOutcome {
             message: format!(
                 "Installed ViceBenchNatives.asi into {}{from}. Restart the game to load it.",
@@ -545,8 +595,7 @@ pub fn install(plugin: CompanionPlugin, mods_dir: &Path) -> Result<InstallOutcom
                 ),
             }
         }
-    };
-    Ok(outcome)
+    }
 }
 
 /// Finds the latest release's asset URL, preferring the GitHub API (which
@@ -736,6 +785,25 @@ mod tests {
             Some(path.to_str().unwrap()),
             "the resolved path must survive the split"
         );
+    }
+
+    /// Installing always leaves the plugin that this version calls healthy.
+    /// v0.16.0 didn't: it installed the release's plugin and went on asking
+    /// for an update. Only a build that carries the plugins can check that
+    /// without a network, and CI's always does.
+    #[test]
+    fn what_gets_installed_is_what_is_expected() {
+        let dir = tempfile::tempdir().unwrap();
+        for plugin in [CompanionPlugin::Natives, CompanionPlugin::Control] {
+            if bundled(plugin.asset()).is_none() {
+                continue;
+            }
+            let path = dir.path().join(plugin.asset());
+            std::fs::write(&path, b"another version's").unwrap();
+            assert_eq!(verify_installed(&path, plugin.asset()), Some(false));
+            install(plugin, dir.path()).unwrap();
+            assert_eq!(verify_installed(&path, plugin.asset()), Some(true));
+        }
     }
 
     #[test]

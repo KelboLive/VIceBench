@@ -115,11 +115,21 @@ impl PresentMonSession {
             bail!("the PresentMon command template is empty");
         }
         let program = parts.remove(0);
-        let child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(parts)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        // A console program started by a windowed one gets a console window of
+        // its own, empty and on top of everything, for the whole run.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let child = command
             .spawn()
             .context("failed to launch PresentMon — check the command template in App Settings")?;
 

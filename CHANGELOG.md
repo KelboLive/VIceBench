@@ -34,6 +34,10 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- PresentMon no longer opens an empty console window during a run.
+- **Updating the in-game plugin works.** VIceBench downloaded the plugin of the latest release,
+  which could be another version's, and then went on saying it needs updating. It carries its
+  own now, and doesn't need the internet to install it.
 - **larp-more-better 0.7 and newer works again.** It has its own launcher and keeps its
   settings in `lmb.toml` now, and runs a different program on AMD Zen 5 processors. VIceBench
   finds it, reads and changes those settings, launches it and sees it running. Everything
