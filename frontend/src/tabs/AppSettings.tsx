@@ -52,6 +52,7 @@
  * (`.as-strip`, `.as-tier`, `.as-steps`, icon-headed `h3.with-icon`)
  * — no native `<select>`, no jarring motion.
  */
+import { runnerChoice } from '../lib/runners';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
@@ -442,7 +443,7 @@ export function AppSettings() {
 
   const runnerOptions: DDOption[] = [
     { value: '', label: 'Auto-detect' },
-    ...state.runner.options.map(o => ({ value: o.id, label: o.display_name })),
+    ...state.runner.options.map(runnerChoice),
   ];
 
   // The quick-glance strip's "Runner" value: the pinned pick's display name,

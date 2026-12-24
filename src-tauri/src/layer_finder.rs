@@ -7,7 +7,8 @@
 //! 1. the layer that's running, checked every few seconds: starting the game
 //!    once is always enough;
 //! 2. programs Windows has its own graphics card or Game Mode settings for, which
-//!    is any layer it noticed, or whose launcher asked for them;
+//!    is any layer it noticed, or whose launcher asked for them, and the one in
+//!    VODKA's launcher config;
 //! 3. the person's own folders and each drive, a few levels deep and for a
 //!    limited time.
 //!
@@ -164,6 +165,11 @@ fn registered() -> Vec<PathBuf> {
 #[cfg(not(windows))]
 fn registered() -> Vec<PathBuf> {
     Vec::new()
+}
+
+/// The program VODKA's launcher starts, as its config has it.
+fn vodkas() -> Option<PathBuf> {
+    crate::config_snapshot::read(&crate::runner::vodka_config_path()?)?.larp_exe
 }
 
 /// Reading the current user's part of the registry.
@@ -442,9 +448,10 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 .is_none_or(|layer| missing(&config, layer));
             let mut found = Vec::new();
             if searched.is_none() || lost {
-                found = registered()
-                    .iter()
-                    .filter_map(|exe| layer_of(exe))
+                found = vodkas()
+                    .into_iter()
+                    .chain(registered())
+                    .filter_map(|exe| layer_of(&exe))
                     .collect();
             }
             let known = |layer: LayerId| {
@@ -568,7 +575,7 @@ mod tests {
         let vodka = dir.path().join("VODKA");
         file(&vodka.join("vodka.exe"));
         file(&vodka.join("launcher-config.json"));
-        let found = layer_of(&dir.path().join(contracts::VODKA_TARGET_EXE)).unwrap();
+        let found = layer_of(&dir.path().join(contracts::TITLE_EXE)).unwrap();
         assert_eq!((found.layer, found.root), (LayerId::VODKA, vodka));
     }
 
@@ -611,6 +618,108 @@ mod tests {
             app.config.root_for(LayerId::LARP_MORE_BETTER),
             Some(other.path())
         );
+    }
+
+    /// Each integrated layer as it unpacks, and everything that follows from
+    /// finding it.
+    #[test]
+    fn the_integrated_layers_are_ready_once_found() {
+        let home = tempfile::tempdir().unwrap();
+        crate::runner::set_localappdata_for_test(home.path());
+        let dir = tempfile::tempdir().unwrap();
+        let (vodka, lmb, city) = (
+            dir.path().join("vodka-win64"),
+            dir.path().join("LarpMoreBetter-0.8.1"),
+            dir.path().join("LarpCity"),
+        );
+        file(&vodka.join("vodka.exe"));
+        file(&vodka.join("vodka-launcher.exe"));
+        let config = home
+            .path()
+            .join("app.skuza.vodka")
+            .join("launcher-config.json");
+        file(&config);
+        let data = dir.path().join("vodka-data");
+        std::fs::write(
+            &config,
+            serde_json::json!({ "paths": {
+                "larpExe": vodka.join("vodka.exe"), "dataDir": data,
+            } })
+            .to_string(),
+        )
+        .unwrap();
+        larp(&lmb);
+        file(&city.join("bin").join("larp.exe"));
+        file(&city.join("bin").join("launch.ps1"));
+
+        assert_eq!(vodkas(), Some(vodka.join("vodka.exe")));
+        for (layer, program, watched, ini, mods, starts) in [
+            (
+                LayerId::VODKA,
+                vodka.join("vodka.exe"),
+                "vodka.exe",
+                data.join("7952987A").join("settings.ini"),
+                vodka.join("mods"),
+                vodka.join("vodka-launcher.exe"),
+            ),
+            (
+                LayerId::LARP_MORE_BETTER,
+                lmb.join("bin").join("larp-znver5.exe"),
+                "larp.exe",
+                lmb.join("lmb.toml"),
+                lmb.join("bin").join("mods"),
+                lmb.join("larp-launcher.exe"),
+            ),
+            (
+                LayerId::LARP_CITY,
+                city.join("bin").join("larp.exe"),
+                "larp.exe",
+                city.join("data").join("7952987A").join("settings.ini"),
+                city.join("bin").join("mods"),
+                PathBuf::from("powershell.exe"),
+            ),
+        ] {
+            let name = layer.display_name();
+            let found = layer_of(&program).unwrap();
+            assert_eq!(found.layer, layer, "{name}");
+            let mut app = crate::app::epoch_app();
+            app.config.layer_roots.clear();
+            adopt(&mut app, &[], Some(&found)).unwrap();
+            assert_eq!(app.config.active_runner(), Some(layer), "{name}");
+            assert_eq!(app.config.target_exe, watched, "{name}");
+            assert!(is_exe(
+                program.file_name().unwrap().to_str().unwrap(),
+                watched
+            ));
+            assert_eq!(app.settings_path, Some(ini), "{name}");
+            assert_eq!(
+                crate::plugin_install::native_mods_dir(&app).unwrap().0,
+                mods,
+                "{name}"
+            );
+            let command = crate::launch::launch_command(layer, &found.root, None).unwrap();
+            assert_eq!(command.program, starts, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_additional_layer_waits_to_be_picked() {
+        crate::runtime_registry::inject_standard_test_layers();
+        let extra = LayerId::all()
+            .into_iter()
+            .find(|layer| !layer.is_integrated())
+            .unwrap();
+        let (city, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut app = crate::app::epoch_app();
+        app.config.layer_roots.clear();
+        app.config.set_root(extra, other.path().to_path_buf());
+        app.config.last_layer = Some(extra);
+        assert_eq!(app.config.active_runner(), Some(extra));
+        app.config
+            .set_root(LayerId::LARP_CITY, city.path().to_path_buf());
+        assert_eq!(app.config.active_runner(), Some(LayerId::LARP_CITY));
+        app.config.runner = Some(extra);
+        assert_eq!(app.config.active_runner(), Some(extra));
     }
 
     #[test]
