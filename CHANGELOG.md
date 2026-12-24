@@ -34,6 +34,9 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Fixed
 
+- **Kerosene and the plugins install on larp-more-better and LARPCity while the game is
+  closed.** It said the game folder wasn't found. With VISE installed they go where VISE loads
+  them from, and VISE's own files are left alone.
 - PresentMon no longer opens an empty console window during a run.
 - **Updating the in-game plugin works.** VIceBench downloaded the plugin of the latest release,
   which could be another version's, and then went on saying it needs updating. It carries its
