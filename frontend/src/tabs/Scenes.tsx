@@ -36,6 +36,7 @@ import { useLive, useStore } from '../state';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useConfirmDialog } from '../lib/useConfirmDialog';
 import type { DDOption } from '../components/Dropdown';
+import { ErrorBanner } from '../components/ErrorBanner';
 import { Disclosure } from '../components/Disclosure';
 import { EmptyNote } from '../components/EmptyNote';
 import { Menu } from '../components/Menu';
@@ -498,12 +499,8 @@ export function Scenes() {
 
   return (
     <>
-      {state.listener_error !== null && (
-        <div className="banner error">{state.listener_error}</div>
-      )}
-      {state.playback_error !== null && (
-        <div className="banner error">{state.playback_error}</div>
-      )}
+      <ErrorBanner message={state.listener_error} />
+      <ErrorBanner message={state.playback_error} />
 
       <div className="page-head">
         <h2>Scenes</h2>

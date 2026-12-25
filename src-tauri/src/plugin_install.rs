@@ -474,6 +474,25 @@ pub fn follow_layer(app: &mut App) {
     }
 }
 
+/// After the folder of `layer` moved from `was` to another copy of it: talks to
+/// the plugins there, or to none until they're installed. Returns whether
+/// ViceBenchNatives is ready.
+pub fn move_to_copy(app: &mut App, layer: LayerId, was: &Path) -> bool {
+    let now = mods_dir_of(app, layer).map(|(dir, _)| dir);
+    let with = |plugin: &str| now.clone().filter(|dir| dir.join(plugin).is_file());
+    let of_the_old_one =
+        |dir: &Option<PathBuf>| dir.as_ref().is_some_and(|dir| dir.starts_with(was));
+    if of_the_old_one(&app.config.vicehook_plugin_dir) {
+        app.config.vicehook_plugin_dir = with(NATIVES_ASSET);
+        app.input
+            .set_scout_plugin_dir(app.config.vicehook_plugin_dir.clone());
+    }
+    if of_the_old_one(&app.config.kerosene_addon_dir) {
+        app.config.kerosene_addon_dir = with(CONTROL_ASSET).map(|dir| control_data_dir(&dir));
+    }
+    app.config.vicehook_plugin_dir.is_some()
+}
+
 /// The lightweight half of the plugin-status probe: everything that only
 /// needs the App state and cheap filesystem checks (game-folder detection,
 /// mods-folder detection, each `.asi`'s path and presence). Resolved under

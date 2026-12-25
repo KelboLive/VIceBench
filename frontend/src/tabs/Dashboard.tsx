@@ -14,6 +14,7 @@ import { liveBottleneckVerdict, type TickClass } from '../lib/bottleneck';
 import { mbToGb } from '../lib/format';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { Dropdown } from '../components/Dropdown';
+import { ErrorBanner } from '../components/ErrorBanner';
 import { FrameGraph } from '../components/FrameGraph';
 import { DonateLink } from '../components/DonateLink';
 import { PluginLink } from '../components/PluginLink';
@@ -173,8 +174,8 @@ export function Dashboard(): ReactElement | null {
   return (
     <>
       {/* Replays run from here, so what's wrong with them has to show here too. */}
-      {state.listener_error !== null && <div className="banner error">{state.listener_error}</div>}
-      {state.playback_error !== null && <div className="banner error">{state.playback_error}</div>}
+      <ErrorBanner message={state.listener_error} />
+      <ErrorBanner message={state.playback_error} />
 
       <RunNotices
         checkpointPending={checkpointPending}

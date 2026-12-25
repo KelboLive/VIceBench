@@ -150,7 +150,7 @@ fn send_command(plugin_dir: &Path, command: &Value, timeout: Duration) -> Result
                 );
             }
             bail!(
-                "no response from ViceBenchNatives within {:.1}s — the plugin never received the command: is it built and loaded in the game's mods folder, and is it running?",
+                "the game didn't answer in {:.0} seconds. It needs the VIceBench plugin. Install it in App settings. If it's installed, restart the game",
                 timeout.as_secs_f32()
             );
         }
@@ -860,7 +860,7 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(err.contains("never received"), "unexpected error: {err}");
+        assert!(err.contains("didn't answer"), "unexpected error: {err}");
         // The command file is cleaned up on timeout so a later plugin load
         // can't act on a stale command.
         assert!(!dir.path().join(COMMAND_FILE).exists());
@@ -897,7 +897,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.path().join(ACK_FILE), r#"{"consumed_at":1}"#).unwrap();
-        // No plugin answers, so this must time out with the "never received"
+        // No plugin answers, so this must time out with the "didn't answer"
         // error -- not read the stale result ("boom"-style failure) or the
         // stale ack ("consumed the command").
         let err = send_command(
@@ -907,7 +907,7 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(err.contains("never received"), "unexpected error: {err}");
+        assert!(err.contains("didn't answer"), "unexpected error: {err}");
         assert!(!dir.path().join(RESULT_FILE).exists());
         assert!(!dir.path().join(ACK_FILE).exists());
     }
@@ -918,7 +918,7 @@ mod tests {
     /// read as this command's answer. A directory at the result path makes
     /// removal fail deterministically (deleting a directory is not NotFound).
     /// Pre-fix the removal was best-effort (`let _ =`), so the call proceeded,
-    /// wrote the command, and timed out with "never received" instead.
+    /// wrote the command, and timed out with "didn't answer" instead.
     #[test]
     fn send_command_bails_when_a_stale_file_cannot_be_cleared() {
         let dir = tempfile::tempdir().unwrap();

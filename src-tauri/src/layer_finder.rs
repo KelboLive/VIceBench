@@ -12,7 +12,8 @@
 //! 3. the person's own folders and each drive, a few levels deep and for a
 //!    limited time.
 //!
-//! Only ever reads. A folder that's set and still there is never replaced.
+//! Only ever reads. A folder that's set and still there is only replaced by the
+//! copy of the layer that's being played (see [`follow_copy`]).
 
 use std::{
     collections::VecDeque,
@@ -424,11 +425,58 @@ fn adopt(app: &mut App, found: &[Found], running: Option<&Found>) -> Option<Stri
     })
 }
 
+/// Two copies of a layer, an old one and the one that's being played: goes with
+/// the second, or the plugins end up in a folder the game never looks in. Once
+/// for each start, in `followed`, so a folder picked by hand while the game is
+/// open stays picked.
+fn follow_copy(app: &mut App, exe: &Path, followed: &mut Option<PathBuf>) -> Option<String> {
+    if followed.as_deref() == Some(exe)
+        || app.active_run.is_some()
+        || app.input.is_playing()
+        || app.settings_borrowed()
+        || app.plugin_install_in_flight
+    {
+        return None;
+    }
+    *followed = Some(exe.to_path_buf());
+    let Found { layer, root } = layer_of(exe)?;
+    // The title's own program only leads to a layer somewhere near it, which
+    // needn't be the copy that started it.
+    if !exe.starts_with(&root) {
+        return None;
+    }
+    let was = app.config.root_for(layer)?.to_path_buf();
+    if same_folder(&was, &root) {
+        return None;
+    }
+    app.config.set_root(layer, root.clone());
+    app.follow_layer();
+    let ready = crate::plugin_install::move_to_copy(app, layer, &was);
+    let news = format!(
+        "You're playing {} from {}, so VIceBench uses that copy now.",
+        layer.display_name(),
+        root.display()
+    );
+    Some(if ready {
+        news
+    } else {
+        format!(
+            "{news} {}",
+            crate::plugin_install::needs_plugin("It", crate::plugin_install::VICEBENCH_PLUGIN)
+        )
+    })
+}
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Looks for layers for as long as VIceBench is open, and finishes an install
 /// that's waiting for the game to close.
 pub fn spawn(handle: AppHandle, app: SharedApp) {
     let look = move || {
         let mut searched: Option<Instant> = None;
+        let mut followed: Option<PathBuf> = None;
         loop {
             let (config, playing, waiting) = {
                 let guard = crate::commands::lock_app(&app);
@@ -471,11 +519,19 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 searched = Some(Instant::now());
             }
 
-            let news = adopt(
-                &mut crate::commands::lock_app(&app),
-                &found,
-                current.as_ref(),
-            );
+            let news = {
+                let mut guard = crate::commands::lock_app(&app);
+                let moved = match &playing {
+                    Some(exe) => follow_copy(&mut guard, exe, &mut followed),
+                    None => {
+                        followed = None;
+                        None
+                    }
+                };
+                // Both can have something to save; the move has more to say.
+                let news = adopt(&mut guard, &found, current.as_ref());
+                moved.or(news)
+            };
             if let Some(news) = news {
                 // Off the lock, like every other write.
                 let saved = crate::commands::save_config(&app);
@@ -628,6 +684,59 @@ mod tests {
             app.config.root_for(LayerId::LARP_MORE_BETTER),
             Some(other.path())
         );
+    }
+
+    /// An old copy in one folder, and a new one in Downloads that's being played.
+    #[test]
+    fn the_copy_thats_played_is_the_one_thats_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("old"), dir.path().join("new"));
+        larp(&old);
+        larp(&new);
+        let exe = new.join("bin").join("larp-znver5.exe");
+        let mods = |root: &Path| root.join("bin").join("mods");
+        let layer = LayerId::LARP_MORE_BETTER;
+        let mut app = crate::app::epoch_app();
+        app.config.runner = Some(layer);
+        app.config.set_root(layer, old.clone());
+        app.config.vicehook_plugin_dir = Some(mods(&old));
+
+        // Without the plugin in it, that's what is missing.
+        let mut followed = None;
+        let news = follow_copy(&mut app, &exe, &mut followed).unwrap();
+        assert!(
+            news.contains("needs the VIceBench plugin. Install it in"),
+            "{news}"
+        );
+        assert_eq!(app.config.root_for(layer), Some(new.as_path()));
+        assert_eq!(app.config.vicehook_plugin_dir, None);
+        assert_eq!(app.settings_path, Some(new.join("lmb.toml")));
+        assert_eq!(
+            crate::plugin_install::native_mods_dir(&app).unwrap().0,
+            mods(&new)
+        );
+
+        // A folder picked while it's open stays.
+        app.config.set_root(layer, old.clone());
+        assert_eq!(follow_copy(&mut app, &exe, &mut followed), None);
+        assert_eq!(app.config.root_for(layer), Some(old.as_path()));
+
+        // With the plugin there already, it's used right away. One set by hand
+        // somewhere else is left alone.
+        file(&mods(&new).join("ViceBenchNatives.asi"));
+        app.config.vicehook_plugin_dir = Some(mods(&old));
+        let news = follow_copy(&mut app, &exe, &mut None).unwrap();
+        assert!(!news.contains("Install"), "{news}");
+        assert_eq!(app.config.vicehook_plugin_dir, Some(mods(&new)));
+        app.config.set_root(layer, old);
+        app.config.vicehook_plugin_dir = Some(dir.path().join("mine"));
+        follow_copy(&mut app, &exe, &mut None).unwrap();
+        assert_eq!(
+            app.config.vicehook_plugin_dir,
+            Some(dir.path().join("mine"))
+        );
+        // And the one in use isn't news.
+        assert_eq!(follow_copy(&mut app, &exe, &mut None), None);
     }
 
     /// Each integrated layer as it unpacks, and everything that follows from

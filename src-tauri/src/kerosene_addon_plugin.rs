@@ -190,7 +190,7 @@ fn poll_for_spawn_result(
                 );
             }
             bail!(
-                "no response from ViceBenchControl within {:.1}s — the addon never received the command: is it built and loaded next to Kerosene.asi, and is the game running?",
+                "the game didn't answer in {:.0} seconds. It needs ViceBenchControl. Install it in App settings. If it's installed, restart the game",
                 timeout.as_secs_f32()
             );
         }

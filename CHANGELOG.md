@@ -5,6 +5,14 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- **With two copies of a layer, VIceBench goes with the one you're playing.** It used to stay with the first
+  one it knew, so the plugins went into a folder the running game never looks in, and scenes stopped with
+  "the plugin never received the command". That message now says what to do, with a link to the plugins.
+
 ## [0.18.0] - 2026-12-24
 
 The plain-language release. **Tests** replaces A/B testing and the Dashboard's Automation panel: say what
