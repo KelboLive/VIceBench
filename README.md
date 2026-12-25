@@ -36,7 +36,7 @@ Scenes, History, Tests, Game settings, App settings.
 *Dashboard — what's next, one big Start button and how it went last time. While a benchmark runs: the frame rate, how long is left, 1% low, stutters, graphics card, processor and video memory, the frame-time graph, and what's holding the game back.*
 
 ![Scenes](assets/screenshots/scenes.png)
-*Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive the route item that drives it by itself with no trainer. You can also plan a route on the map and have the game drive, walk or fly the camera along it - nothing to record, and the game doesn't have to be open.*
+*Scenes — plan a route on the map and the game drives it, walks it or flies the camera along it like a drone; or make your own by hand: record yourself, place camera stops, or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive the route item that drives it by itself with no trainer. A planned route needs nothing recorded, and the game doesn't have to be open.*
 
 ![History](assets/screenshots/history.png)
 *History — every run newest-first in a table with search and scene/date filters; below it one analysis panel switches between Repeated runs, per-scene Repeatability, a Regression watch against pinned baselines, and side-by-side Compare.*
@@ -156,8 +156,17 @@ GPU, driver, settings) varies.
   gives you the wheel back at once. Adapted from Kerosene's Auto Drive under its
   MIT license.
 
+**Planning a route on the map**
+- **Click where it goes**, in the app or in the in-game menu (**Record**, **Plan a route**). The line follows the real
+  streets, the right side of a highway included. Drag a point to move it, click the line to add one in between.
+- **Drive**: a vehicle, a style and a speed. **Walk**: a pace, along the streets or the shortest way. **Fly**: the
+  camera goes like a drone, with a height to start and to end at, looking ahead, at a spot you pick, from side to side
+  or all around.
+- **Try it now** runs it once in the game without saving anything. The first flight visits the places along it to
+  measure the ground, so it clears hills and buildings.
+
 **Free camera (flythroughs)**
-- **Start Freecam Scene** takes over the camera: fly or walk to a spot, then mark it as
+- **Start a camera route** takes over the camera: fly to a view, then mark it as
   a camera waypoint with a global hotkey (`.` by default) — no timed input is recorded,
   just an ordered list of places. The pending scene's card is a **waypoint editor**: every
   stop lists, so you can remove or reorder them, type or nudge the last leg's travel time

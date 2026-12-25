@@ -179,6 +179,7 @@ fn delete_scene_reports_a_failed_file_removal() {
             waypoints: vec![],
             cam_waypoints: vec![],
             cam_ease_override: None,
+            cam_smooth: false,
             start_vehicle: None,
             imported: false,
             content_hash_cache: Default::default(),
@@ -955,6 +956,10 @@ fn plan(name: &str, kind: crate::scene_plan::PlanKind) -> crate::scene_plan::Sce
         height: 20.0,
         tilt: 0.0,
         weather: "am_rain".to_string(),
+        look: Default::default(),
+        spot: None,
+        end_height: None,
+        lean: false,
     }
 }
 
@@ -1255,6 +1260,7 @@ fn scene_export_import_round_trip_is_equivalent() {
                 yaw: 90.0,
                 leg_ms_override: None,
                 label: None,
+                ..CamWaypoint::default()
             },
             CamWaypoint {
                 above_ground: None,
@@ -1266,6 +1272,7 @@ fn scene_export_import_round_trip_is_equivalent() {
                 yaw: 180.0,
                 leg_ms_override: Some(3_000),
                 label: None,
+                ..CamWaypoint::default()
             },
         ],
         cam_ease_override: Some(0.5),
@@ -3818,6 +3825,7 @@ fn cam_waypoint(t_ms: u64, x: f32) -> crate::input_macro::CamWaypoint {
         yaw: 0.0,
         leg_ms_override: None,
         label: None,
+        ..Default::default()
     }
 }
 

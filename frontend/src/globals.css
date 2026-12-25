@@ -3060,8 +3060,11 @@ input[type="number"] {
 .rp-pin:active { cursor: grabbing; }
 .rp-pin > span { box-shadow: 0 0 0 4px rgba(20, 14, 37, 0.85); }
 .rp-pin.sel > span { width: 34px; height: 34px; box-shadow: 0 0 0 4px rgba(20, 14, 37, 0.85), 0 0 0 6.5px #fff; }
-.rp-marker { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; transform: rotate(var(--turn)); pointer-events: none; }
-.rp-marker path { fill: #fff; stroke: #140e25; stroke-width: 2; stroke-linejoin: round; }
+.rp-pin.eye > span { background: #fff; color: #140e25; }
+.rp-pin.eye svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
+.rp-marker { position: absolute; overflow: visible; width: 28px; height: 28px; margin: -14px 0 0 -14px; transform: rotate(var(--turn)); pointer-events: none; }
+.rp-marker .sees { fill: rgba(255, 255, 255, 0.2); stroke: none; }
+.rp-marker path:not(.sees) { fill: #fff; stroke: #140e25; stroke-width: 2; stroke-linejoin: round; }
 
 .rp-tools { position: absolute; right: 18px; top: 18px; display: grid; gap: 8px; cursor: default; }
 .rp-tools button { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(20, 14, 37, 0.92); color: var(--text); cursor: pointer; }
@@ -3087,21 +3090,17 @@ input[type="number"] {
 .rp button:focus-visible, .rp-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .sc-map {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: 100%;
-  margin-bottom: 10px;
-  padding: 22px 24px;
-  border-radius: 22px;
-  text-align: left;
-  cursor: pointer;
-  background: linear-gradient(90deg, rgba(33, 24, 54, 0.97) 35%, rgba(33, 24, 54, 0.45)), var(--map) 62% 48% / 1500px auto;
+  margin-bottom: 30px;
+  padding: 30px 30px 26px;
+  border-radius: 26px;
+  background: linear-gradient(90deg, rgba(33, 24, 54, 0.97) 34%, rgba(33, 24, 54, 0.3)), var(--map) 64% 47% / 1700px auto;
 }
-.sc-map:hover { box-shadow: var(--sel-ring); }
-.sc-map h4 { margin: 0 0 4px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
-.sc-map p { margin: 0; max-width: 52ch; font-size: 15px; line-height: 1.5; color: var(--muted); }
-.sc-map .btn { margin-left: auto; flex: none; }
+.sc-map h3 { margin: 0 0 6px; font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }
+.sc-map p { margin: 0; max-width: 54ch; font-size: 15.5px; line-height: 1.55; color: var(--text); }
+.sc-map .sc-kinds { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
+.sc-map .btn:not(.primary) { background: rgba(70, 56, 100, 0.92); }
+.sc-map .btn:not(.primary):hover { background: #57467c; }
+.sc-map small { display: block; margin-top: 16px; font-size: 14px; color: var(--muted); }
 
 @media (max-width: 980px) {
   .rp { grid-template-columns: 1fr; height: auto; }

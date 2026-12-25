@@ -26,6 +26,61 @@ TEST(glides_evenly_and_arrives_on_time) {
     CHECK(near(world().focus.x, world().cam.x, 0.01f));  // the world loads where it looks
 }
 
+// Two seconds east, two seconds north, as a drone.
+static void corner(const char* extra = "") {
+    start(extra);
+    command(R"({"action":"freecam_set","x":100,"y":0,"z":10,"pitch":0,"yaw":350,"ms":2000,"smooth":true,"next_x":100,"next_y":100,"next_z":10,"next_pitch":0,"next_yaw":350,"next_ms":2000})");
+}
+
+TEST(a_drone_flies_through_its_stops_without_a_hitch) {
+    start();
+    float last = 0, fastest = 0, slowest = 1e9f;
+    for (int stop = 1; stop <= 4; ++stop) {
+        const std::string x = std::to_string(stop * 100), next = std::to_string(stop * 100 + 100);
+        command(R"({"action":"freecam_set","x":)" + x + R"(,"y":0,"z":10,"pitch":0,"yaw":0,"ms":2000,"smooth":true)" +
+                (stop < 4 ? R"(,"next_x":)" + next + R"(,"next_y":0,"next_z":10,"next_pitch":0,"next_yaw":0,"next_ms":2000})" : "}"));
+        for (int i = 0; i < 20; ++i) {
+            run(100);
+            const float step = world().cam.x - last;
+            last = world().cam.x;
+            if (stop == 2 || stop == 3) fastest = std::max(fastest, step), slowest = std::min(slowest, step);
+            if (stop == 1 && i == 1) CHECK(step < 3);  // sets off gently
+            if (stop == 4 && i == 19) CHECK(step < 3);  // and comes to rest
+        }
+    }
+    CHECK(slowest > 4 && fastest < 7);  // 50 m a second all the way through
+    run(1000);
+    CHECK(near(world().cam.x, 400, 1));
+}
+
+TEST(a_drone_never_swings_past_a_stop) {
+    corner();
+    float furthest = 0;
+    for (int i = 0; i < 20; ++i) run(100), furthest = std::max(furthest, world().cam.x);
+    command(R"({"action":"freecam_set","x":100,"y":100,"z":10,"pitch":0,"yaw":350,"ms":2000,"smooth":true})");
+    for (int i = 0; i < 30; ++i) run(100), furthest = std::max(furthest, world().cam.x);
+    CHECK(furthest < 100.5f);
+    CHECK(near(world().cam.y, 100, 1));
+}
+
+TEST(a_drone_keeps_its_spot_in_the_middle) {
+    start(R"(,"look_x":50,"look_y":100,"look_z":10)");
+    command(R"({"action":"freecam_set","x":100,"y":0,"z":10,"pitch":0,"yaw":0,"ms":2000,"smooth":true,"look_x":50,"look_y":100,"look_z":10})");
+    for (int i = 0; i < 25; ++i) {
+        run(100);
+        const float yaw = std::atan2(-(50 - world().cam.x), 100 - world().cam.y) / 0.0174533f;
+        CHECK(near(std::remainder(world().camRot.z - yaw, 360.0f), 0, 0.2f));
+        CHECK(near(world().camRot.x, 0, 0.2f));
+    }
+}
+
+TEST(a_drone_leans) {
+    start();
+    command(R"({"action":"freecam_set","x":100,"y":0,"z":10,"pitch":0,"yaw":0,"roll":8,"ms":1000,"smooth":true})");
+    run(2500);
+    CHECK(near(world().camRot.y, 8, 0.2f));
+}
+
 TEST(a_cut_is_there_at_once) {
     start();
     command(R"({"action":"freecam_set","x":900,"y":5,"z":10,"pitch":0,"yaw":0,"cut":true})");

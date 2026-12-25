@@ -7,16 +7,32 @@
 //! heights are measured once, the first time it's flown
 //! ([`crate::ground_survey`]), and kept in the scene.
 
+use std::f32::consts::{PI, TAU};
+
 use anyhow::{Result, bail};
 use serde::Deserialize;
 
-use crate::input_macro::{CamWaypoint, DriveStyle, Macro, SceneState, Waypoint};
+use crate::input_macro::{CamTarget, CamWaypoint, DriveStyle, Macro, SceneState, Waypoint};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum PlanKind {
     Drive,
     Walk,
     Fly,
+}
+
+/// Where a flight's camera looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum PlanLook {
+    /// Where it's going.
+    #[default]
+    Ahead,
+    /// At one spot all the way, as a drone filming something does.
+    Spot,
+    /// Ahead, sweeping slowly to one side and the other.
+    Sides,
+    /// Slowly all the way round.
+    Around,
 }
 
 /// A point of the line, in the game's own coordinates.
@@ -43,6 +59,18 @@ pub struct ScenePlan {
     pub height: f32,
     /// Degrees a flight's camera looks up (+) or down (-).
     pub tilt: f32,
+    #[serde(default)]
+    pub look: PlanLook,
+    /// What it looks at, for [`PlanLook::Spot`].
+    #[serde(default)]
+    pub spot: Option<PlanPoint>,
+    /// A flight's metres above the ground where it ends, when that's not
+    /// where it starts: it climbs or comes down all the way.
+    #[serde(default)]
+    pub end_height: Option<f32>,
+    /// Lean into the turns.
+    #[serde(default)]
+    pub lean: bool,
     /// A weather id, or empty for whatever it is at the time.
     pub weather: String,
 }
@@ -60,6 +88,29 @@ fn apart(a: PlanPoint, b: PlanPoint) -> f32 {
 /// west, in radians.
 fn bearing(a: PlanPoint, b: PlanPoint) -> f32 {
     (a.x - b.x).atan2(b.y - a.y)
+}
+
+/// A sweep takes this many stops from one side to the other and back, and a
+/// turn all the way round this many. Counted in stops, not seconds, because
+/// between two of them the camera only turns one way.
+const SWEEP: f32 = 8.0;
+const ROUND: f32 = 12.0;
+const SWEEP_DEGREES: f32 = 50.0;
+/// Degrees a flight leans at the most.
+const MOST_LEAN: f32 = 12.0;
+
+/// How far a drone leans to the right in the turn at `at`, in degrees. Less
+/// than one really would: it's a camera, and the horizon should stay readable.
+fn lean(before: PlanPoint, at: PlanPoint, after: PlanPoint, speed: f32) -> f32 {
+    let around = apart(before, at) + apart(at, after);
+    if around < 1.0 {
+        return 0.0;
+    }
+    let mut turn = bearing(at, after) - bearing(before, at);
+    turn = (turn + PI).rem_euclid(TAU) - PI;
+    // Headings grow to the left.
+    let rate = turn / (around / 2.0 / speed);
+    (-(speed * rate / 9.81).atan().to_degrees() * 0.6).clamp(-MOST_LEAN, MOST_LEAN)
 }
 
 pub fn build(plan: &ScenePlan) -> Result<Macro> {
@@ -115,16 +166,55 @@ pub fn build(plan: &ScenePlan) -> Result<Macro> {
     match plan.kind {
         PlanKind::Fly => {
             scene.category = "Freecam".to_string();
+            scene.cam_smooth = true;
+            let spot = match (plan.look, plan.spot) {
+                (PlanLook::Spot, None) => bail!("it needs a spot to look at"),
+                (PlanLook::Spot, Some(s)) if !(s.x.abs() <= EDGE && s.y.abs() <= EDGE) => {
+                    bail!("the spot it looks at isn't on the map")
+                }
+                (PlanLook::Spot, spot) => spot,
+                _ => None,
+            };
+            let ends = plan.end_height.unwrap_or(plan.height);
             scene.cam_waypoints = timed
                 .into_iter()
-                .map(|(t_ms, at, heading)| CamWaypoint {
-                    t_ms,
-                    x: at.x,
-                    y: at.y,
-                    pitch: plan.tilt.clamp(-89.0, 89.0),
-                    yaw: heading.to_degrees(),
-                    above_ground: Some(plan.height.clamp(2.0, 500.0)),
-                    ..CamWaypoint::default()
+                .enumerate()
+                .map(|(i, (t_ms, at, heading))| {
+                    let share = t_ms as f32 / (metres / plan.speed * 1000.0);
+                    let height =
+                        (plan.height + (ends - plan.height) * share.min(1.0)).clamp(2.0, 500.0);
+                    let mut stop = CamWaypoint {
+                        t_ms,
+                        x: at.x,
+                        y: at.y,
+                        pitch: plan.tilt.clamp(-89.0, 89.0),
+                        yaw: heading.to_degrees(),
+                        above_ground: Some(height),
+                        ..CamWaypoint::default()
+                    };
+                    let n = i as f32;
+                    match plan.look {
+                        PlanLook::Ahead => {}
+                        PlanLook::Sides => {
+                            stop.yaw += SWEEP_DEGREES * (n / SWEEP * TAU).sin();
+                        }
+                        PlanLook::Around => stop.yaw += n / ROUND * 360.0,
+                        PlanLook::Spot => {}
+                    }
+                    if let Some(s) = spot {
+                        // The plugin keeps it in the middle; this is for one
+                        // too old to know how, over flat ground.
+                        stop.yaw = bearing(at, s).to_degrees();
+                        stop.pitch = -height.atan2(apart(at, s).max(1.0)).to_degrees();
+                        stop.looks_at = Some(CamTarget {
+                            x: s.x,
+                            y: s.y,
+                            z: None,
+                        });
+                    } else if plan.lean && i > 0 && i + 1 < path.len() {
+                        stop.roll = lean(path[i - 1], at, path[i + 1], plan.speed);
+                    }
+                    stop
                 })
                 .collect();
         }
@@ -173,6 +263,10 @@ mod tests {
             vehicle: Some(crate::vehicle_catalog::all()[0].name.clone()),
             height: 30.0,
             tilt: -10.0,
+            look: PlanLook::Ahead,
+            spot: None,
+            end_height: None,
+            lean: false,
             weather: String::new(),
         }
     }
@@ -216,6 +310,68 @@ mod tests {
         let yaws: Vec<f32> = scene.cam_waypoints.iter().map(|w| w.yaw.round()).collect();
         assert_eq!(yaws, [0.0, 45.0, 90.0]);
         assert_eq!(scene.cam_waypoints[1].pitch, -10.0);
+    }
+
+    #[test]
+    fn a_flight_can_watch_a_spot_and_climb() {
+        let route = [(0.0, 0.0), (0.0, 100.0), (0.0, 200.0)];
+        let mut p = plan(PlanKind::Fly, &route);
+        p.look = PlanLook::Spot;
+        assert!(build(&p).unwrap_err().to_string().contains("a spot"));
+        p.spot = Some(PlanPoint { x: 100.0, y: 100.0 });
+        p.end_height = Some(130.0);
+        let scene = build(&p).unwrap();
+        assert!(scene.cam_smooth);
+        let heights: Vec<_> = scene
+            .cam_waypoints
+            .iter()
+            .map(|w| w.above_ground.unwrap())
+            .collect();
+        assert_eq!(heights, [30.0, 80.0, 130.0]);
+        // East of the middle stop, and nobody knows yet how high it is.
+        assert_eq!(scene.cam_waypoints[1].yaw, -90.0);
+        assert!(scene.cam_waypoints.iter().all(|w| {
+            w.looks_at
+                == Some(CamTarget {
+                    x: 100.0,
+                    y: 100.0,
+                    z: None,
+                })
+        }));
+    }
+
+    #[test]
+    fn a_flight_leans_into_its_turns() {
+        // North, then right to the east.
+        let mut p = plan(
+            PlanKind::Fly,
+            &[(0.0, 0.0), (0.0, 100.0), (100.0, 100.0), (200.0, 100.0)],
+        );
+        p.lean = true;
+        let rolls: Vec<f32> = build(&p)
+            .unwrap()
+            .cam_waypoints
+            .iter()
+            .map(|w| w.roll)
+            .collect();
+        assert!(rolls[1] > 2.0 && rolls[1] <= MOST_LEAN, "{rolls:?}");
+        assert_eq!([rolls[0], rolls[2], rolls[3]], [0.0; 3]);
+    }
+
+    #[test]
+    fn a_flight_can_look_about() {
+        let route: Vec<(f32, f32)> = (0..13).map(|i| (0.0, i as f32 * 100.0)).collect();
+        let mut p = plan(PlanKind::Fly, &route);
+        p.look = PlanLook::Sides;
+        let yaws = |p: &ScenePlan| -> Vec<f32> {
+            let scene = build(p).unwrap();
+            scene.cam_waypoints.iter().map(|w| w.yaw.round()).collect()
+        };
+        assert_eq!(yaws(&p)[..5], [0.0, 35.0, 50.0, 35.0, 0.0]);
+        p.look = PlanLook::Around;
+        assert_eq!(yaws(&p)[12], 360.0);
+        // Never so far between two stops that it would turn the other way.
+        assert!(yaws(&p).windows(2).all(|w| (w[1] - w[0]).abs() < 90.0));
     }
 
     #[test]

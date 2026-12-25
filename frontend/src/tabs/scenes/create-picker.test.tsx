@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * CreatePicker — the 3-card "create a new scene" entry point. Minimal harness
+ * CreatePicker — the "create a new scene" entry point. Minimal harness
  * like Dashboard.test.tsx: real store (StoreProvider, needed only because
  * `SettingsLink` reads `useStore().focusAppSettings`) with the api module and
  * telemetry stream stubbed. Focused purely on the picker's own behavior: that
@@ -77,19 +77,29 @@ describe('CreatePicker card selection', () => {
     vi.clearAllMocks();
   });
 
-  it('starts on the drive panel and shows only its own steps + button', async () => {
+  it('starts with the map, and opens it for the kind of route asked for', async () => {
+    const props = await renderPicker();
+    expect(screen.queryByRole('button', { name: '● Start Recording' })).not.toBeInTheDocument();
+    for (const [name, kind] of [['drive', 'Drive'], ['walk', 'Walk'], ['flight', 'Fly']]) {
+      fireEvent.click(screen.getByRole('button', { name: `Plan a ${name}` }));
+      expect(props.onPlan).toHaveBeenLastCalledWith(kind);
+    }
+  });
+
+  it('the recording card shows only its own steps + button', async () => {
     await renderPicker();
-    expect(screen.getByText('Drive or walk it', { selector: 'h5' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Record yourself/ }));
+    expect(screen.getByText('Record yourself', { selector: 'h5' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '● Start Recording' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '◆ Start Freecam Scene' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start a camera route' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '↻ Generate Orbit Here' })).not.toBeInTheDocument();
   });
 
   it('switching to the freecam card shows only its steps + button', async () => {
     await renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: /Walk the camera through it/ }));
-    expect(screen.getByText('Walk the camera through it', { selector: 'h5' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '◆ Start Freecam Scene' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Place camera stops/ }));
+    expect(screen.getByText('Place camera stops', { selector: 'h5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start a camera route' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '● Start Recording' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '↻ Generate Orbit Here' })).not.toBeInTheDocument();
   });
@@ -100,13 +110,15 @@ describe('CreatePicker card selection', () => {
     expect(screen.getByText('Orbit a spot', { selector: 'h5' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '↻ Generate Orbit Here' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '● Start Recording' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '◆ Start Freecam Scene' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start a camera route' })).not.toBeInTheDocument();
   });
 
   it('switching cards sets aria-pressed on exactly the selected card', async () => {
     await renderPicker();
-    const driveCard = screen.getByRole('button', { name: /Drive or walk it/ });
-    const freecamCard = screen.getByRole('button', { name: /Walk the camera through it/ });
+    const driveCard = screen.getByRole('button', { name: /Record yourself/ });
+    const freecamCard = screen.getByRole('button', { name: /Place camera stops/ });
+    expect(driveCard).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(driveCard);
     expect(driveCard).toHaveAttribute('aria-pressed', 'true');
     expect(freecamCard).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(freecamCard);
@@ -122,14 +134,15 @@ describe('CreatePicker action buttons', () => {
 
   it('drive card: Start Recording calls onStart', async () => {
     const props = await renderPicker();
+    fireEvent.click(screen.getByRole('button', { name: /Record yourself/ }));
     fireEvent.click(screen.getByRole('button', { name: '● Start Recording' }));
     expect(props.onStart).toHaveBeenCalledTimes(1);
   });
 
-  it('freecam card: Start Freecam Scene calls onStartFreecam', async () => {
+  it('freecam card: Start a camera route calls onStartFreecam', async () => {
     const props = await renderPicker();
-    fireEvent.click(screen.getByRole('button', { name: /Walk the camera through it/ }));
-    fireEvent.click(screen.getByRole('button', { name: '◆ Start Freecam Scene' }));
+    fireEvent.click(screen.getByRole('button', { name: /Place camera stops/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start a camera route' }));
     expect(props.onStartFreecam).toHaveBeenCalledTimes(1);
   });
 

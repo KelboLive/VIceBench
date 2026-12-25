@@ -7,6 +7,20 @@ every release is tagged `vX.Y.Z` and published on
 
 ## [Unreleased]
 
+### Added
+
+- **Plan a route on the map, inside the game.** The in-game menu's Record tab opens with it: click where the
+  route goes, drag a point to move it, click the line to add one in between, right click to take one away. Pick
+  Drive, Walk or Fly and how, try it at once, and save it as a scene, all without leaving the game. It works
+  from the keyboard and a controller too: add where you stand, or any of the mapped places.
+- **The camera flies like a drone.** It passes every stop without a corner, sets off and comes to rest gently,
+  and leans into its turns. It can look ahead, keep one spot in the middle all the way, sweep from side to
+  side or turn all the way round, and climb or come down as it goes. Camera routes and orbits you make from
+  now on fly this way as well. Older scenes keep the path they had, so their results still compare.
+- **Try a route before you save it.** "Try it now" on the map runs it in the game and keeps nothing. The ground
+  under a flight is only measured where it hasn't been yet.
+- **On the map**: undo, going the other way round, and points added in the middle of a route.
+
 ### Improved: finding the way
 
 - **Routes follow the real streets.** The roads on the map were a grid of 24 metre squares with gaps in the
@@ -41,6 +55,8 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **New scene starts with the map.** Planning a route there is the way most scenes are made, so it comes first.
+  Recording yourself, placing camera stops and orbits are underneath, for making your own by hand.
 - **A camera route is flown.** Building one lifts you out of the player: WASD fly, the mouse looks, Q and E go
   down and up, Shift is faster and the wheel sets the speed. A stop is what's on your screen, tilt included; it
   used to be where the player stood, always level. A switch in the menu goes back to walking or driving there.

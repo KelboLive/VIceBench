@@ -64,8 +64,11 @@ on/off "clear wanted level" toggle.
 optional `ease` (0.02-0.6, default 0.18) is how closely the camera follows its
 path, and so how much it rounds off the corners between stops.
 `freecam_set` sends it on: `ms` is how long to take getting there, at an even
-speed, and `"cut": true` puts it there at once. Angles are degrees, there's no
-roll, and turning always goes the short way round. Movement goes by the clock,
+speed, and `"cut": true` puts it there at once. Angles are degrees, `roll` leans
+to the right, and turning always goes the short way round. `"smooth": true` flies
+there like a drone: given the pose after it (`next_x`, `next_y`, ... and `next_ms`)
+it passes this one without a corner, and without one it comes to rest. `look_x`,
+`look_y` and `look_z` are a spot to keep in the middle whatever the angles say. Movement goes by the clock,
 so a flight is the same at 30 fps as at 144. The world loads around the camera
 as it goes. Nothing is paused: every other ped, vehicle and driver carries on,
 and only the player's own ped is frozen, hidden and non-collidable. There's no
@@ -143,7 +146,8 @@ sees it, so the camera keeps still, in every layer. This hasn't been run in game
 of doing it is ViceHook's, which was.
 On the map: scroll to zoom, drag to move, click a place or any spot.
 
-`hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
+`hud_plan.h` is the route planner and `route.h` the roads and the way along them, the
+same as the app's. `hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
 the app, which does the recording and saving
 (`src-tauri/src/hud_bridge.rs`). The app puts the pictures, typeface and
 lists in a `vicebench-hud` folder beside the plugin the first time it runs

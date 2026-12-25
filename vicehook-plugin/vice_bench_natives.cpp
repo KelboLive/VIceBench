@@ -281,7 +281,17 @@ void writeSurveyResult(const std::string& path, float z, float top) {
     rename(tmp.c_str(), path.c_str());
 }
 
-bool readPose(const std::string& json, freecam::Pose& out) {
+// `next`: the "next_" fields, for the pose after this one.
+bool readPose(const std::string& json, freecam::Pose& out, bool next = false) {
+    const auto number = [&](const char* key, float& to) {
+        std::string text;
+        if (!readField(json, next ? (std::string("next_") + key).c_str() : key, text)) return false;
+        to = static_cast<float>(atof(text.c_str()));
+        return true;
+    };
+    number("roll", out.roll);
+    out.watches = number("look_x", out.spot.x) && number("look_y", out.spot.y) && number("look_z", out.spot.z);
+    if (next) return number("x", out.at.x) && number("y", out.at.y) && number("z", out.at.z) && number("pitch", out.pitch) && number("yaw", out.yaw);
     std::string x, y, z, pitch, yaw;
     if (!readField(json, "x", x) || !readField(json, "y", y) || !readField(json, "z", z)) return false;
     out.at.x = static_cast<float>(atof(x.c_str()));
@@ -582,8 +592,12 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             return;
         }
         // "ms" is how long to take getting there, "cut" to be there at once.
-        std::string ms, cut;
-        freecam::go(to, readField(json, "ms", ms) ? strtoull(ms.c_str(), nullptr, 10) : 0, readField(json, "cut", cut) && cut == "true");
+        // "smooth" flies through it like a drone, on to the "next_" pose.
+        std::string ms, cut, smooth, nextMs;
+        freecam::Pose next;
+        const bool more = readPose(json, next, true) && readField(json, "next_ms", nextMs);
+        freecam::go(to, readField(json, "ms", ms) ? strtoull(ms.c_str(), nullptr, 10) : 0, readField(json, "cut", cut) && cut == "true",
+                    readField(json, "smooth", smooth) && smooth == "true", more ? &next : nullptr, strtoull(nextMs.c_str(), nullptr, 10));
         writeResult(resultPath, true, "target set");
     } else if (action == "freecam_stop") {
         const bool was_active = freecam::active();

@@ -33,6 +33,7 @@ import {
   metresBetween,
   nearestRoad,
   pathOf,
+  toGame,
   toMap,
   type Kind,
   type Spot,
@@ -41,6 +42,8 @@ import { nameFor, placeAt, type Place } from './places';
 import mapPicture from '../../../../../src-tauri/hud-assets/map.jpg';
 
 type Point = Spot & { id: number };
+
+type Look = NonNullable<ScenePlan['look']>;
 
 interface Draft {
   kind: Kind;
@@ -53,7 +56,13 @@ interface Draft {
   walkSpeed: string;
   flySpeed: string;
   height: string;
+  /** The height it ends at; empty stays the same. */
+  endHeight: string;
   tilt: string;
+  look: Look;
+  /** What the camera watches, for `look` "Spot". */
+  spot: Spot | null;
+  lean: boolean;
   weather: string;
   streets: boolean;
   roundTrip: boolean;
@@ -69,7 +78,11 @@ const EMPTY: Draft = {
   walkSpeed: '1.5',
   flySpeed: '15',
   height: '40',
+  endHeight: '',
   tilt: '-15',
+  look: 'Ahead',
+  spot: null,
+  lean: true,
   weather: '',
   streets: false,
   roundTrip: false,
@@ -113,8 +126,14 @@ const HEIGHTS = [
   { value: '100', label: 'High, 100 m' },
   { value: '250', label: 'Aerial, 250 m' },
 ];
+const LOOKS = [
+  { value: 'Ahead', label: 'Where it’s going' },
+  { value: 'Spot', label: 'At a spot you pick' },
+  { value: 'Sides', label: 'From side to side' },
+  { value: 'Around', label: 'Slowly all around' },
+];
 const TILTS = [
-  { value: '0', label: 'Straight ahead' },
+  { value: '0', label: 'Level' },
   { value: '-15', label: 'A little down' },
   { value: '-35', label: 'Down' },
   { value: '-60', label: 'Steeply down' },
@@ -130,6 +149,31 @@ const WAYS = {
   ],
 };
 
+/** The watched spot, where a point's id goes. */
+const SPOT = -1;
+
+/** Degrees the camera is turned from the way it's going, clockwise, a `share`
+ * of the way along: the same as `scene_plan.rs` gives the stops. */
+function panned(look: Look, share: number, stops: number): number {
+  const at = share * Math.max(1, stops - 1);
+  if (look === 'Sides') return -50 * Math.sin((at / 8) * 2 * Math.PI);
+  if (look === 'Around') return -(at / 12) * 360;
+  return 0;
+}
+
+/** Where between the points somewhere on the line belongs: where it adds the
+ * least to the way. */
+function between(points: Spot[], at: Spot, roundTrip: boolean): number {
+  let best = points.length;
+  let least = Infinity;
+  for (let i = 1; i < points.length + (roundTrip ? 1 : 0); i++) {
+    const [a, b] = [points[i - 1], points[i % points.length]];
+    const more = metresBetween(a, at) + metresBetween(at, b) - metresBetween(a, b);
+    if (more < least) [best, least] = [i, more];
+  }
+  return best;
+}
+
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 4;
 const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
@@ -139,6 +183,10 @@ interface View {
   y: number;
   zoom: number;
 }
+
+/** A drive's points are on roads. */
+const settled = (kind: Kind, points: Point[]): Point[] =>
+  kind === 'Drive' ? points.map(p => ({ ...p, ...(nearestRoad(p) ?? { x: p.x, y: p.y }) })) : points;
 
 /** The view that shows all of `line` in a window of this size. */
 function fitted(line: Spot[], width: number, height: number): View {
@@ -164,6 +212,8 @@ function duration(seconds: number): string {
 }
 
 export function Planner(props: {
+  /** The kind of route to plan first. */
+  start?: Kind;
   busy: boolean;
   /** The game is up, so a saved scene can be tried straight away. */
   attached: boolean;
@@ -174,11 +224,18 @@ export function Planner(props: {
   /** The vehicle list is about to be shown. */
   onNeedVehicles: () => void;
   /** `true` once it's saved. */
-  onSave: (plan: ScenePlan, tryIt: boolean) => Promise<boolean>;
+  onSave: (plan: ScenePlan) => Promise<boolean>;
+  /** Runs it once in the game, without saving it. */
+  onTry: (plan: ScenePlan) => void;
+  /** A route is being tried right now. */
+  trying: boolean;
+  onStop: () => void;
   onClose: () => void;
 }): ReactElement {
   const { locations, vehicles, sceneNames } = props;
-  const [draft, setDraft] = useState<Draft>(kept);
+  const [draft, setDraft] = useState<Draft>(() =>
+    props.start === undefined ? kept : { ...kept, kind: props.start, points: settled(props.start, kept.points) },
+  );
   const { kind, points, streets, roundTrip } = draft;
   const [selected, setSelected] = useState<number | null>(null);
   const [say, setSay] = useState<string | null>(null);
@@ -193,6 +250,22 @@ export function Planner(props: {
   useEffect(() => {
     kept = draft;
   }, [draft]);
+
+  /** The points as they were, for undo. */
+  const past = useRef<Point[][]>([]);
+  const [undoable, setUndoable] = useState(false);
+  const remember = (was: Point[]) => {
+    past.current = [...past.current.slice(-49), was];
+    setUndoable(true);
+  };
+  const undo = () => {
+    const was = past.current.pop();
+    setUndoable(past.current.length > 0);
+    if (was === undefined) return;
+    change({ points: was });
+    setSelected(null);
+    setSay(null);
+  };
 
   const change = (patch: Partial<Draft>) => {
     setShare(null);
@@ -241,14 +314,32 @@ export function Planner(props: {
   );
   const NO_ROAD = 'There’s no road within 120 m of there. Pick a spot closer to one.';
 
-  const add = (at: Spot) => {
+  const pick = (look: Look) => {
+    if (look !== 'Spot' || draft.spot !== null) return change({ look });
+    // In the middle of the route to begin with, to be dragged where it belongs.
+    const around = points.length > 0 ? points : [view];
+    const middle = (axis: 'x' | 'y') => around.reduce((sum, p) => sum + p[axis], 0) / around.length;
+    change({ look, spot: { x: middle('x'), y: middle('y') } });
+    setSay('Drag the eye onto what the camera should watch.');
+  };
+  const turnRound = () => {
+    remember(points);
+    change({ points: [...points].reverse() });
+    setSelected(null);
+  };
+
+  /** On the line it goes in between, anywhere else at the end. */
+  const add = (at: Spot, onLine = false) => {
     const spot = settle(at);
     if (spot === null) return setSay(NO_ROAD);
     const last = points[points.length - 1];
-    if (last !== undefined && metresBetween(last, spot) < 5) return;
+    if (!onLine && last !== undefined && metresBetween(last, spot) < 5) return;
     const id = Math.max(0, ...points.map(p => p.id)) + 1;
-    change({ points: [...points, { ...spot, id }] });
+    const where = onLine ? between(points, spot, roundTrip) : points.length;
+    remember(points);
+    change({ points: [...points.slice(0, where), { ...spot, id }, ...points.slice(where)] });
     setSelected(id);
+    if (onLine) return setSay(null);
     setSay(
       kind === 'Drive' && last !== undefined && metresBetween(last, spot) < 90
         ? 'That’s close to the last point. The driver may pass over points less than 90 m apart.'
@@ -256,14 +347,13 @@ export function Planner(props: {
     );
   };
   const remove = (id: number) => {
+    remember(points);
     change({ points: points.filter(p => p.id !== id) });
     setSelected(null);
     setSay(null);
   };
   const switchTo = (next: Kind) => {
-    const moved =
-      next === 'Drive' ? points.map(p => ({ ...p, ...(nearestRoad(p) ?? { x: p.x, y: p.y }) })) : points;
-    change({ kind: next, points: moved });
+    change({ kind: next, points: settled(next, points) });
     setSay(null);
   };
 
@@ -320,7 +410,7 @@ export function Planner(props: {
     mapRef.current?.focus({ preventScroll: true });
     mapRef.current?.setPointerCapture?.(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, view, point, moved: false };
-    if (point !== null) setSelected(point);
+    if (point !== null && point !== SPOT) setSelected(point);
   };
   const onMove = (e: PointerEvent) => {
     const d = drag.current;
@@ -337,30 +427,42 @@ export function Planner(props: {
     }
     setDragging(d.point);
     const at = spotAt(inside(e));
+    if (d.point === SPOT) return change({ spot: at });
     change({ points: points.map(p => (p.id === d.point ? { ...p, ...at } : p)) });
   };
   const before = useRef<Point[]>(points);
+  /** Close enough to the line on the screen to mean it. */
+  const nearLine = (at: Spot) =>
+    line.some((b, i) => {
+      if (i === 0) return false;
+      const a = line[i - 1];
+      const square = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+      const k = square === 0 ? 0 : clamp(((at.x - a.x) * (b.x - a.x) + (at.y - a.y) * (b.y - a.y)) / square, 0, 1);
+      return Math.hypot(a.x + (b.x - a.x) * k - at.x, a.y + (b.y - a.y) * k - at.y) * view.zoom < 9;
+    });
   const onUp = (e: PointerEvent) => {
     const d = drag.current;
     drag.current = null;
     setDragging(null);
     if (d === null) return;
     if (d.point === null) {
-      if (!d.moved) add(spotAt(inside(e)));
+      const at = spotAt(inside(e));
+      if (!d.moved) add(at, nearLine(at));
       return;
     }
-    if (!d.moved) return;
+    if (!d.moved || d.point === SPOT) return;
     const spot = settle(spotAt(inside(e)));
     if (spot === null) {
       change({ points: before.current });
       setSay(NO_ROAD);
       return;
     }
+    remember(before.current);
     change({ points: points.map(p => (p.id === d.point ? { ...p, ...spot } : p)) });
     setSay(null);
   };
   const onCancel = () => {
-    if (drag.current?.point != null && drag.current.moved) change({ points: before.current });
+    if (drag.current?.point != null && drag.current.point !== SPOT && drag.current.moved) change({ points: before.current });
     drag.current = null;
     setDragging(null);
   };
@@ -376,6 +478,7 @@ export function Planner(props: {
     else if (e.key === 'Enter') add({ x: view.x, y: view.y });
     else if (e.key === '+' || e.key === '=') zoomBy(1.3);
     else if (e.key === '-') zoomBy(1 / 1.3);
+    else if (e.key === 'z' && (e.ctrlKey || e.metaKey)) undo();
     else if (e.key === 'Backspace' || e.key === 'Delete') {
       const id = selected ?? points[points.length - 1]?.id;
       if (id !== undefined) remove(id);
@@ -399,13 +502,23 @@ export function Planner(props: {
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   }, [previewing, metres]);
-  const marker = share === null || line.length < 2 ? null : along(line, share);
 
   // ── Saving ────────────────────────────────────────────────────────────
   const path = useMemo(() => (dragging === null ? pathOf(shape) : []), [shape, dragging]);
-  const save = async (tryIt: boolean) => {
-    if (problem !== null) return setSay(problem);
-    const plan: ScenePlan = {
+  const marker = (() => {
+    if (share === null || line.length < 2) return null;
+    const at = along(line, share);
+    if (kind !== 'Fly') return at;
+    const watched = draft.look === 'Spot' ? draft.spot : null;
+    if (watched === null) return { ...at, turn: at.turn + panned(draft.look, share, path.length) };
+    return { ...at, turn: (Math.atan2(watched.x - at.x, at.y - watched.y) * 180) / Math.PI };
+  })();
+  const planned = (): ScenePlan | null => {
+    if (problem !== null) {
+      setSay(problem);
+      return null;
+    }
+    return {
       name,
       kind,
       path,
@@ -414,9 +527,23 @@ export function Planner(props: {
       vehicle: kind === 'Drive' ? draft.vehicle.name : null,
       height: Number(draft.height),
       tilt: Number(draft.tilt),
+      look: draft.look,
+      spot: draft.look === 'Spot' && draft.spot !== null ? toGame(draft.spot) : null,
+      end_height: draft.endHeight === '' ? null : Number(draft.endHeight),
+      lean: draft.look === 'Ahead' && draft.lean,
       weather: draft.weather,
     };
-    if (await props.onSave(plan, tryIt)) kept = { ...draft, points: [], name: '' };
+  };
+  const save = async () => {
+    const plan = planned();
+    if (plan !== null && (await props.onSave(plan))) {
+      const look = draft.look === 'Spot' ? 'Ahead' : draft.look;
+      kept = { ...draft, points: [], spot: null, look, name: '' };
+    }
+  };
+  const tryIt = () => {
+    const plan = planned();
+    if (plan !== null) props.onTry(plan);
   };
 
   const X = (x: number) => (x - view.x) * view.zoom + size.width / 2;
@@ -530,7 +657,15 @@ export function Planner(props: {
           {kind === 'Walk' && choice('Pace', draft.walkSpeed, WALK_SPEEDS, v => change({ walkSpeed: v }))}
           {kind === 'Fly' && choice('Height', draft.height, HEIGHTS, v => change({ height: v }))}
           {kind === 'Fly' && choice('Speed', draft.flySpeed, FLY_SPEEDS, v => change({ flySpeed: v }))}
-          {kind === 'Fly' && choice('Look', draft.tilt, TILTS, v => change({ tilt: v }))}
+          {kind === 'Fly' &&
+            choice(
+              'Ends at',
+              draft.endHeight,
+              [{ value: '', label: 'The same height' }, ...HEIGHTS],
+              v => change({ endHeight: v }),
+            )}
+          {kind === 'Fly' && choice('Camera looks', draft.look, LOOKS, v => pick(v as Look))}
+          {kind === 'Fly' && draft.look !== 'Spot' && choice('Tilt', draft.tilt, TILTS, v => change({ tilt: v }))}
           {kind !== 'Drive' &&
             choice('Way', streets ? 'streets' : 'free', WAYS[kind], v => change({ streets: v === 'streets' }))}
           {choice(
@@ -552,6 +687,18 @@ export function Planner(props: {
             <span>End back at the start</span>
             <i aria-hidden="true" />
           </button>
+          {kind === 'Fly' && draft.look === 'Ahead' && (
+            <button
+              type="button"
+              className="rp-choice rp-switch"
+              role="switch"
+              aria-checked={draft.lean}
+              onClick={() => change({ lean: !draft.lean })}
+            >
+              <span>Lean into the turns</span>
+              <i aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         {kind === 'Fly' && points.length > 1 && (
@@ -573,23 +720,23 @@ export function Planner(props: {
           />
         </label>
         <div className="rp-actions">
-          <button type="button" className="btn primary" disabled={props.busy} onClick={() => void save(false)}>
+          <button type="button" className="btn primary" disabled={props.busy} onClick={() => void save()}>
             Save as a scene
           </button>
           <button
             type="button"
             className="btn ghost"
-            disabled={props.busy || !props.attached || !props.hasVicehook}
+            disabled={!props.trying && (props.busy || !props.attached || !props.hasVicehook)}
             title={
               !props.hasVicehook
                 ? 'Install the VIceBench plugin in App settings first.'
                 : props.attached
-                  ? 'Saves the scene and runs it once in the game, without measuring.'
+                  ? 'Runs it once in the game, without saving or measuring.'
                   : 'Start the game first.'
             }
-            onClick={() => void save(true)}
+            onClick={() => (props.trying ? props.onStop() : tryIt())}
           >
-            Save and try it
+            {props.trying ? 'Stop' : 'Try it now'}
           </button>
         </div>
         {!props.hasVicehook && (
@@ -629,7 +776,7 @@ export function Planner(props: {
             <polyline
               key={`over${i}`}
               className={
-                dragging !== null || (kind === 'Walk' && !streets)
+                kind === 'Walk' && !streets
                   ? 'over loose'
                   : roundTrip && legs.length > 1 && i === legs.length - 1
                     ? 'over back'
@@ -652,6 +799,21 @@ export function Planner(props: {
             <span>{i + 1}</span>
           </span>
         ))}
+        {kind === 'Fly' && draft.look === 'Spot' && draft.spot !== null && (
+          <span
+            className="rp-pin eye"
+            title="What the camera watches. Drag it."
+            style={{ left: X(draft.spot.x), top: Y(draft.spot.y) }}
+            onPointerDown={e => onDown(e, SPOT)}
+          >
+            <span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+                <circle cx="12" cy="12" r="2.8" />
+              </svg>
+            </span>
+          </span>
+        )}
         {marker !== null && (
           <svg
             className="rp-marker"
@@ -659,6 +821,7 @@ export function Planner(props: {
             viewBox="0 0 26 26"
             style={{ left: X(marker.x), top: Y(marker.y), '--turn': `${marker.turn}deg` } as CSSProperties}
           >
+            {kind === 'Fly' && <path className="sees" d="M13 13L-12-34a54 54 0 0 1 50 0z" />}
             <path d="M13 1l9 22-9-5-9 5z" />
           </svg>
         )}
@@ -676,6 +839,18 @@ export function Planner(props: {
           <button type="button" aria-label="Show the whole route" title="Show the whole route" onClick={showAll}>
             <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4" /></svg>
           </button>
+          <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!undoable} onClick={undo}>
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6.5 3L3 6.5 6.5 10M3 6.500h7a4.25 4.25 0 0 1 0 8.500H6.5" /></svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Go the other way round"
+            title="Go the other way round"
+            disabled={points.length < 2}
+            onClick={turnRound}
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 2.500v13M2 5.500l3-3 3 3M13 15.500v-13M10 12.500l3 3 3-3" /></svg>
+          </button>
           <button
             type="button"
             aria-label={previewing ? 'Stop the preview' : 'Preview the route'}
@@ -689,7 +864,7 @@ export function Planner(props: {
           </button>
         </div>
         <div className="rp-foot">
-          <span><kbd>Click</kbd> Add a point</span>
+          <span><kbd>Click</kbd> Add a point, on the line to add one between</span>
           <span><kbd>Drag</kbd> Move the map or a point</span>
           <span><kbd>Scroll</kbd> Zoom</span>
           <small>Map: gtadb.org, CC BY 4.0</small>

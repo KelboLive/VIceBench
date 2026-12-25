@@ -344,6 +344,28 @@ pub struct CamWaypoint {
     /// "different" scene for whatever gates on that hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Degrees the camera leans to the right, as a drone does in a turn.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub roll: f32,
+    /// What the camera keeps in the middle on its way here and past it,
+    /// instead of looking along `pitch` and `yaw`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looks_at: Option<CamTarget>,
+}
+
+/// A place a camera watches ([`CamWaypoint::looks_at`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CamTarget {
+    pub x: f32,
+    pub y: f32,
+    /// `None` until somebody has measured the ground there (see
+    /// [`crate::ground_survey`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<f32>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// How the game's driver takes a route (`kStyles` in
@@ -467,6 +489,12 @@ pub struct Macro {
     /// [`Self::scene_state`] above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cam_ease_override: Option<f32>,
+    /// The camera flies through its stops like a drone, with no corners and a
+    /// gentle start and finish, instead of straight from one to the next.
+    /// Only for scenes made since it could: it's another path, so an older
+    /// scene's results would no longer compare with its new ones.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cam_smooth: bool,
     /// The route is walked, not driven.
     #[serde(default, skip_serializing_if = "is_false")]
     pub on_foot: bool,
@@ -620,6 +648,20 @@ impl Macro {
                         hasher.update(&stop.z.to_le_bytes());
                         hasher.update(&stop.pitch.to_le_bytes());
                         hasher.update(&stop.yaw.to_le_bytes());
+                        // Only when used, so older scenes keep their identity.
+                        if stop.roll != 0.0 {
+                            hasher.update(b"roll");
+                            hasher.update(&stop.roll.to_le_bytes());
+                        }
+                        if let Some(at) = &stop.looks_at {
+                            hasher.update(b"looks at");
+                            for f in [at.x, at.y, at.z.unwrap_or(0.0)] {
+                                hasher.update(&f.to_le_bytes());
+                            }
+                        }
+                    }
+                    if self.cam_smooth {
+                        hasher.update(b"smooth");
                     }
                 }
                 hasher.finalize().to_hex().to_string()
@@ -1178,6 +1220,7 @@ mod tests {
             yaw: 0.0,
             leg_ms_override: None,
             label: None,
+            ..CamWaypoint::default()
         };
         let unlabeled = Macro {
             name: "Flythrough".to_string(),

@@ -16,9 +16,9 @@ const PLACES: Place[] = [
   { name: 'Lodge', region: 'Kelly County', x: 900, y: 900 },
 ];
 
-type Save = (plan: ScenePlan, tryIt: boolean) => Promise<boolean>;
+type Save = (plan: ScenePlan) => Promise<boolean>;
 
-function open(over: { attached?: boolean } = {}) {
+function open(over: { attached?: boolean; trying?: boolean } = {}) {
   const props = {
     busy: false,
     attached: true,
@@ -28,6 +28,9 @@ function open(over: { attached?: boolean } = {}) {
     vehicles: [],
     onNeedVehicles: vi.fn(),
     onSave: vi.fn<Save>().mockResolvedValue(true),
+    onTry: vi.fn<(plan: ScenePlan) => void>(),
+    trying: false,
+    onStop: vi.fn(),
     onClose: vi.fn(),
     ...over,
   };
@@ -62,6 +65,9 @@ describe('Planner', () => {
         vehicles={[]}
         onNeedVehicles={() => {}}
         onSave={() => Promise.resolve(true)}
+        onTry={() => {}}
+        trying={false}
+        onStop={() => {}}
         onClose={() => {}}
       />,
     );
@@ -80,13 +86,12 @@ describe('Planner', () => {
     click(500, 400);
     expect(screen.getAllByRole('button', { name: /^Remove point/ })).toHaveLength(2);
     await save();
-    const [plan, tryIt] = props.onSave.mock.calls[0];
+    const [plan] = props.onSave.mock.calls[0];
     expect(plan).toMatchObject({ kind: 'Walk', speed: 1.5, vehicle: null, weather: '', name: 'Map walk' });
     expect(plan.path).toHaveLength(2);
     // Right and down on the screen is east and south in the game.
     expect(plan.path[1].x).toBeGreaterThan(plan.path[0].x);
     expect(plan.path[1].y).toBeLessThan(plan.path[0].y);
-    expect(tryIt).toBe(false);
   });
 
   it('says what is missing rather than saving half a route', async () => {
@@ -95,6 +100,52 @@ describe('Planner', () => {
     await save();
     expect(props.onSave).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toContain('second point');
+  });
+
+  it('puts a point clicked on the line in between, and undoes it', async () => {
+    const props = open();
+    click(300, 300);
+    click(500, 300);
+    click(400, 304);
+    await save();
+    const xs = props.onSave.mock.calls[0][0].path.map(p => p.x);
+    expect(xs).toHaveLength(3);
+    expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+    cleanup();
+
+    open();
+    click(300, 300);
+    click(500, 300);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getAllByRole('button', { name: /^Remove point/ })).toHaveLength(1);
+  });
+
+  it('lets the camera watch a spot', async () => {
+    const props = open();
+    click(300, 300);
+    click(500, 300);
+    fireEvent.click(screen.getByRole('button', { name: 'Fly the camera' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Camera looks/ }));
+    fireEvent.click(screen.getByText('At a spot you pick'));
+    const eye = document.querySelector('.rp-pin.eye')!;
+    const map = screen.getByRole('application');
+    fireEvent.pointerDown(eye, { button: 0, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(map, { clientX: 400, clientY: 500 });
+    fireEvent.pointerUp(map, { button: 0, clientX: 400, clientY: 500 });
+    await save();
+    const [plan] = props.onSave.mock.calls[0];
+    expect(plan.look).toBe('Spot');
+    // Below the route on the screen: south of it in the game.
+    expect(plan.spot!.y).toBeLessThan(plan.path[0].y - 100);
+    expect(plan.lean).toBe(false);
+    // Moving it isn't moving a point.
+    expect(plan.path[0].y).toBeCloseTo(plan.path[plan.path.length - 1].y);
+  });
+
+  it('stops what’s being tried', () => {
+    const props = open({ trying: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(props.onStop).toHaveBeenCalled();
   });
 
   it('works from the keyboard', () => {
@@ -113,11 +164,13 @@ describe('Planner', () => {
     click(300, 300);
     click(500, 400);
     fireEvent.click(screen.getByRole('button', { name: 'Fly the camera' }));
-    await save('Save and try it');
-    const [plan, tryIt] = props.onSave.mock.calls[0];
-    expect(plan).toMatchObject({ kind: 'Fly', height: 40, tilt: -15 });
+    fireEvent.click(screen.getByRole('button', { name: 'Try it now' }));
+    const [plan] = props.onTry.mock.calls[0];
+    expect(plan).toMatchObject({ kind: 'Fly', height: 40, tilt: -15, look: 'Ahead', spot: null, end_height: null });
     expect(plan.path.length).toBeGreaterThan(2);
-    expect(tryIt).toBe(true);
+    // Trying keeps nothing, and the route stays for the next change.
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button', { name: /^Remove point/ })).toHaveLength(2);
   });
 
   it('keeps the route for the next visit until it’s saved', async () => {
@@ -135,7 +188,7 @@ describe('Planner', () => {
 
   it('needs the game for trying it', () => {
     open({ attached: false });
-    expect((screen.getByRole('button', { name: 'Save and try it' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Try it now' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

@@ -77,6 +77,7 @@ pub fn generate_orbit(
                 yaw,
                 leg_ms_override: None,
                 label: None,
+                ..CamWaypoint::default()
             }
         })
         .collect()

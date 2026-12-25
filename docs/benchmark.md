@@ -757,6 +757,10 @@ a scene never needs an alt-tab. Three tabs:
   and up, Shift, the wheel for speed); also walkthroughs, drives, camera routes and orbits, each with
   preview, save-as-scene and discard. A camera route's timeline stays on
   screen while you build it.
+- **Record**, **Plan a route** — the map, to click a drive, a walk or a drone flight
+  on. Click adds a point (on the line: in between), drag moves one, right click
+  takes one away, Backspace undoes. Without a mouse, Enter adds where you stand and
+  `P` a mapped place. `T` tries it once in the game, `F` saves it as a scene.
 - **Travel** — go to any mapped place, be driven there, or save a start
   point for the next camera route.
 - **Setup** — vehicle, weapon, weather, wanted level and god mode. What you
@@ -948,8 +952,14 @@ files into your scene list alongside your own recordings (they carry no referenc
 stamp — they're yours to keep, and they never overwrite your scenes). See
 `route-pack/README.md`.
 
+**A flight planned on the map** needs no stops placed by hand. The camera goes along
+it like a drone: through every stop without a corner, gently off at the start and to
+rest at the end. It looks ahead, at a spot you pick (kept in the middle all the way),
+from side to side or all around, and can climb or come down to another height. The
+first flight visits the places along it once to measure the ground.
+
 **Freecam flythroughs** are a different kind of waypoint — camera stops, not
-route waypoints. **Start Freecam Scene** on the Scenes tab takes over the
+route waypoints. **Start a camera route** on the Scenes tab takes over the
 camera with a scripted one (the game-side calls are verified against the
 pinned Kerosene SDK): fly or walk to a spot, then **Add camera waypoint**
 (default hotkey `.`) to mark it. No timed input is recorded — just an ordered list of

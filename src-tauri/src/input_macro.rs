@@ -36,6 +36,7 @@ mod timeline;
 pub(crate) use compiler::{CompileOptions, compile};
 pub use drive::DriveOptions;
 pub use freecam::FlyOptions;
+pub(crate) use freecam::pose as pose_at;
 pub use freecam_pattern::{
     DEFAULT_ORBIT_HEIGHT, DEFAULT_ORBIT_POINT_COUNT, DEFAULT_ORBIT_RADIUS, generate_orbit,
 };
@@ -43,8 +44,8 @@ pub(crate) use sampler::PositionSampler;
 pub use sampler::Standing;
 pub(crate) use scene::sanitize_filename;
 pub use scene::{
-    CamWaypoint, CreatorSettings, DriveStyle, Macro, MacroEventKind, SceneState, TimedEvent,
-    Waypoint,
+    CamTarget, CamWaypoint, CreatorSettings, DriveStyle, Macro, MacroEventKind, SceneState,
+    TimedEvent, Waypoint,
 };
 
 use codec::{key_from_name, key_name, to_kind};
@@ -1145,6 +1146,7 @@ impl Engine {
             let options = FlyOptions {
                 loop_for,
                 ease: Some(scene.cam_ease_override.unwrap_or(default_ease)),
+                smooth: scene.cam_smooth,
             };
             self.fly_after(lead_in, window, scene.cam_waypoints.clone(), options)
         } else if !scene.waypoints.is_empty() {
@@ -1345,24 +1347,15 @@ impl Engine {
     ) -> Result<()> {
         use crate::vicehook_plugin as plugin;
         struct Cam(PathBuf, Option<f32>);
-        fn pose(at: &CamWaypoint) -> plugin::CamPose {
-            plugin::CamPose {
-                x: at.x,
-                y: at.y,
-                z: at.z,
-                pitch: at.pitch,
-                yaw: at.yaw,
-            }
-        }
         impl freecam::Camera for Cam {
             fn start(&mut self, at: &CamWaypoint) -> Result<()> {
                 // One left over (being authored, or after a crash) would
                 // refuse this one.
                 let _ = plugin::freecam_stop(&self.0);
-                plugin::freecam_start(&self.0, Some(pose(at)), self.1)
+                plugin::freecam_start(&self.0, Some(freecam::pose(at)), self.1)
             }
             fn send(&mut self, to: &CamWaypoint, how: plugin::CamMove) -> Result<()> {
-                plugin::freecam_set(&self.0, pose(to), how)
+                plugin::freecam_set(&self.0, freecam::pose(to), how)
             }
             fn stop(&mut self) -> Result<()> {
                 plugin::freecam_stop(&self.0)

@@ -61,8 +61,8 @@ inline bool ready() { return !g_net.roads.empty(); }
 inline double apart(Spot a, Spot b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
 
 inline Spot heading(Spot a, Spot b) {
-    const double far = apart(a, b);
-    return far == 0 ? Spot{} : Spot{(b.x - a.x) / far, (b.y - a.y) / far};
+    const double gap = apart(a, b);
+    return gap == 0 ? Spot{} : Spot{(b.x - a.x) / gap, (b.y - a.y) / gap};
 }
 
 inline Line backwards(Line line) {

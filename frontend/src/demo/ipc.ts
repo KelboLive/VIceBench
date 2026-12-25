@@ -719,6 +719,16 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       return buildState();
     }
+    case 'try_plan': {
+      const plan = args.plan as ScenePlan;
+      notify(
+        plan.kind === 'Fly'
+          ? `Measuring the ground under "${plan.name}" first. That takes you to ${plan.path.length} places along it, once. Then it flies.`
+          : `Getting you to the start of "${plan.name}", ${plan.path.length} waypoints. Stop ends it.`,
+        'Info',
+      );
+      return buildState();
+    }
     case 'plan_scene': {
       // Straight to a saved scene, never over one that's there, like
       // plan_scene_inner.
@@ -1034,7 +1044,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       if (scene.cam_waypoint_count === 0) {
         notify(
-          `Scene "${scene.name}" carries no camera waypoints — author one with Start Freecam Scene first.`,
+          `Scene "${scene.name}" carries no camera waypoints — make one with Start a camera route first.`,
           'Warn',
         );
         return buildState();

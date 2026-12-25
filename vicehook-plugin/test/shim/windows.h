@@ -56,6 +56,10 @@ struct RECT {
 #define VK_OEM_5 0xDC
 #define VK_OEM_PLUS 0xBB
 #define VK_OEM_MINUS 0xBD
+#define VK_DELETE 0x2E
+#define VK_GAMEPAD_X 0xC5
+#define VK_GAMEPAD_Y 0xC6
+#define VK_GAMEPAD_VIEW 0xD0
 #define VK_GAMEPAD_A 0xC3
 #define VK_GAMEPAD_B 0xC4
 #define VK_GAMEPAD_RIGHT_SHOULDER 0xC7

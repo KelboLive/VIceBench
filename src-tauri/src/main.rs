@@ -68,6 +68,7 @@ fn main() {
             commands::set_cam_waypoint_label,
             commands::jump_cam_waypoint_to,
             commands::plan_scene,
+            commands::try_plan,
             commands::generate_freecam_orbit,
             commands::preview_pending,
             commands::stop_preview,

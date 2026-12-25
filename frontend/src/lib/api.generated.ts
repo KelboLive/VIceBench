@@ -4,7 +4,7 @@
  * Regenerate from the repo root:  node tools/gen-api.mjs
  * CI gate:                        node tools/gen-api.mjs --check
  *
- * Scraped from the 109 #[tauri::command]s in
+ * Scraped from the 110 #[tauri::command]s in
  * src-tauri/src/commands/*.rs and the wire structs they reference. Every
  * command returns Result<T, String>; invoke turns that into Promise<T>.
  * Field names match the Rust structs verbatim (serde doesn't rename them);
@@ -478,6 +478,8 @@ export interface PendingSummary {
 
 export type PlanKind = 'Drive' | 'Walk' | 'Fly';
 
+export type PlanLook = 'Ahead' | 'Spot' | 'Sides' | 'Around';
+
 export interface PlanPoint {
   x: number;
   y: number;
@@ -643,6 +645,10 @@ export interface ScenePlan {
   vehicle: string | null;
   height: number;
   tilt: number;
+  look: PlanLook;
+  spot: PlanPoint | null;
+  end_height: number | null;
+  lean: boolean;
   weather: string;
 }
 
@@ -871,6 +877,7 @@ export const api = {
   previewPending: () => invoke<AppState>('preview_pending'),
   stopPreview: () => invoke<AppState>('stop_preview'),
   driveScene: (sceneName: string) => invoke<AppState>('drive_scene', { sceneName }),
+  tryPlan: (plan: ScenePlan) => invoke<AppState>('try_plan', { plan }),
   flyScene: (sceneName: string) => invoke<AppState>('fly_scene', { sceneName }),
   capturePosition: () => invoke<AppState>('capture_position'),
   teleportToCatalogLocation: (x: number, y: number, sourceId: string) => invoke<AppState>('teleport_to_catalog_location', { x, y, sourceId }),

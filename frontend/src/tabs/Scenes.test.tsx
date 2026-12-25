@@ -263,15 +263,15 @@ describe('Scenes layer pill', () => {
 describe('Scenes page', () => {
   it('shows the list, with the ways to make a scene behind New scene', async () => {
     const { unmount } = await renderScenes({ scenes: [makeScene()] });
-    expect(screen.queryByText('Plan it on the map')).toBeNull();
+    expect(screen.queryByText('Plan a route on the map')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
-    expect(screen.getByText('Plan it on the map')).toBeInTheDocument();
+    expect(screen.getByText('Plan a route on the map')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByText('Plan it on the map')).toBeNull();
+    expect(screen.queryByText('Plan a route on the map')).toBeNull();
     unmount();
     // With nothing to list, they're the page.
     await renderScenes({ scenes: [] });
-    expect(screen.getByText('Plan it on the map')).toBeInTheDocument();
+    expect(screen.getByText('Plan a route on the map')).toBeInTheDocument();
   });
 
   it('cannot start a benchmark while one is running', async () => {

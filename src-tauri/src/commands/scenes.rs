@@ -571,6 +571,7 @@ pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, Str
         }
         a.pending_macro = Some(Macro {
             category: "Freecam".to_string(),
+            cam_smooth: true,
             ..Macro::default()
         });
         a.notify(
@@ -667,6 +668,7 @@ pub(crate) fn generate_freecam_orbit_inner(
             let count = waypoints.len();
             a.pending_macro = Some(Macro {
                 category: "Freecam".to_string(),
+                cam_smooth: true,
                 cam_waypoints: waypoints,
                 ..Macro::default()
             });
@@ -770,6 +772,7 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
                 yaw: view.yaw,
                 leg_ms_override: None,
                 label: None,
+                ..Default::default()
             });
             renumber_cam_waypoints(&mut pending.cam_waypoints);
             let count = pending.cam_waypoints.len();
@@ -1240,13 +1243,7 @@ pub(crate) fn jump_cam_waypoint_to_inner(
     let pose = extract(app, |a| {
         let pending = a.pending_macro.as_ref()?;
         let stop = pending.cam_waypoints.get(index)?;
-        Some(crate::vicehook_plugin::CamPose {
-            x: stop.x,
-            y: stop.y,
-            z: stop.z,
-            pitch: stop.pitch,
-            yaw: stop.yaw,
-        })
+        Some(crate::input_macro::pose_at(stop))
     })?;
     let Some(pose) = pose else {
         return mutate(app, |a| {
@@ -1325,6 +1322,7 @@ pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String>
                     pending.cam_waypoints.clone(),
                     FlyOptions {
                         ease: Some(ease),
+                        smooth: pending.cam_smooth,
                         ..FlyOptions::default()
                     },
                 ) {
@@ -1394,89 +1392,94 @@ pub fn stop_preview(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// isn't up. `Stop` ends a drive (it shares playback's stop/active flags).
 pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<AppState, String> {
     mutate(app, |a| {
-        // One driver at a time: a benchmark, replay or another drive is already
-        // injecting input — two drivers would fight over the keys (same busy
-        // gate the preview/start guards use).
-        if a.active_run.is_some() || a.input.is_playing() {
-            a.notify(
-                "A benchmark or replay is already running — let it finish first.",
-                MessageKind::Warn,
-            );
+        if busy(a) {
             return;
         }
-        // A suite is equally off-limits even between its scenes: the advance
-        // path's guard is `!is_playing()`, so a drive started here would make
-        // the suite's next scene skip and stall (same reasoning as preview).
-        if a.suite_active {
-            a.notify(
-                "A suite is already running — let it finish or cancel it first.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        // Resolve by the stable name identity and clone what we need, so the
-        // borrow of the scene list ends before the notify calls below (the
-        // closure holds `&mut App`).
-        let found = a
-            .scenes
-            .iter()
-            .find(|(_, m)| m.name == scene_name)
-            .map(|(_, m)| {
-                let options = DriveOptions {
-                    on_foot: m.on_foot,
-                    style: m.drive_style,
-                    // Planned on the map: nobody was ever there to begin with.
-                    start: m.scene_state.clone().filter(|s| s.from_map),
-                    ..DriveOptions::default()
-                };
-                (m.waypoints.clone(), m.name.clone(), options)
-            });
-        let Some((waypoints, name, options)) = found else {
-            a.notify(
-                format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
-                MessageKind::Warn,
-            );
+        // By name: the list may have been sorted again since. Cloned, so the
+        // borrow of it ends before the notes below.
+        let Some(scene) = saved(a, &scene_name) else {
             return;
         };
-        if waypoints.is_empty() {
-            a.notify(
-                format!(
-                    "Scene \"{name}\" has no scouted waypoints — record it with the position plugin enabled (or install a route pack) before driving it."
-                ),
-                MessageKind::Warn,
-            );
-            return;
-        }
-        if !a.monitor.is_attached() {
-            a.notify(
-                "Launch the game first — Drive steers the route into it.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        // `drive` spawns the driver thread and returns; it needs the plugin's
-        // get_position feedback, which `Engine::drive` reports as an error when
-        // no plugin folder is configured — that message is already actionable,
-        // so it surfaces through the notify below. `drive` takes ownership of the
-        // waypoints, so capture the count for the toast before the move.
-        let count = waypoints.len();
-        let doing = match (options.start.is_some(), options.on_foot) {
-            (true, _) => "Getting you to the start of",
-            (false, true) => "Walking",
-            (false, false) => "Driving",
-        };
-        if let Err(e) = a.input.drive(waypoints, options) {
-            a.notify(
-                format!("Could not start the route drive: {e:#}"),
-                MessageKind::Error,
-            );
-            return;
-        }
-        a.notify(
-            format!("{doing} \"{name}\", {count} waypoints. Stop ends it."),
-            MessageKind::Info,
-        );
+        start_drive(a, &scene);
     })
+}
+
+/// One driver at a time: a benchmark, a replay or another drive already has
+/// the keys, and a suite has them even between its scenes (its next one would
+/// skip and stall).
+fn busy(a: &mut App) -> bool {
+    let why = if a.active_run.is_some() || a.input.is_playing() {
+        "A benchmark or replay is already running — let it finish first."
+    } else if a.suite_active {
+        "A suite is already running — let it finish or cancel it first."
+    } else {
+        return false;
+    };
+    a.notify(why, MessageKind::Warn);
+    true
+}
+
+fn saved(a: &mut App, name: &str) -> Option<Macro> {
+    let found = a
+        .scenes
+        .iter()
+        .find(|(_, m)| m.name == name)
+        .map(|(_, m)| m.clone());
+    if found.is_none() {
+        a.notify(
+            format!("Scene \"{name}\" is no longer in your scenes folder."),
+            MessageKind::Warn,
+        );
+    }
+    found
+}
+
+fn start_drive(a: &mut App, scene: &Macro) {
+    let name = &scene.name;
+    if scene.waypoints.is_empty() {
+        a.notify(
+            format!(
+                "Scene \"{name}\" has no scouted waypoints — record it with the position plugin enabled (or install a route pack) before driving it."
+            ),
+            MessageKind::Warn,
+        );
+        return;
+    }
+    if !a.monitor.is_attached() {
+        a.notify(
+            "Launch the game first — Drive steers the route into it.",
+            MessageKind::Warn,
+        );
+        return;
+    }
+    let options = DriveOptions {
+        on_foot: scene.on_foot,
+        style: scene.drive_style,
+        // Planned on the map: nobody was ever there to begin with.
+        start: scene.scene_state.clone().filter(|s| s.from_map),
+        ..DriveOptions::default()
+    };
+    let doing = match (options.start.is_some(), options.on_foot) {
+        (true, _) => "Getting you to the start of",
+        (false, true) => "Walking",
+        (false, false) => "Driving",
+    };
+    // `drive` starts a thread and returns. It needs the plugin, and says so
+    // itself when there is none.
+    if let Err(e) = a.input.drive(scene.waypoints.clone(), options) {
+        a.notify(
+            format!("Could not start the route drive: {e:#}"),
+            MessageKind::Error,
+        );
+        return;
+    }
+    a.notify(
+        format!(
+            "{doing} \"{name}\", {} waypoints. Stop ends it.",
+            scene.waypoints.len()
+        ),
+        MessageKind::Info,
+    );
 }
 
 #[tauri::command(async)]
@@ -1490,88 +1493,99 @@ pub fn drive_scene(app: State<'_, SharedApp>, scene_name: String) -> Result<AppS
 pub(crate) fn fly_scene_inner(app: &SharedApp, scene_name: String) -> Result<AppState, String> {
     let shared = app.clone();
     mutate(app, |a| {
-        if a.active_run.is_some() || a.input.is_playing() {
-            a.notify(
-                "A benchmark or replay is already running — let it finish first.",
-                MessageKind::Warn,
-            );
+        if busy(a) {
             return;
         }
-        if a.suite_active {
-            a.notify(
-                "A suite is already running — let it finish or cancel it first.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        let found = a
-            .scenes
-            .iter()
-            .find(|(_, m)| m.name == scene_name)
-            .map(|(_, m)| m.clone());
-        let Some(scene) = found else {
-            a.notify(
-                format!("Scene \"{scene_name}\" is no longer in your scenes folder."),
-                MessageKind::Warn,
-            );
+        let Some(scene) = saved(a, &scene_name) else {
             return;
         };
-        let measure = scene.needs_heights();
-        let (cam_waypoints, name) = (scene.cam_waypoints, scene.name);
-        if cam_waypoints.is_empty() {
-            a.notify(
-                format!(
-                    "Scene \"{name}\" carries no camera waypoints — author one with Start Freecam Scene first."
-                ),
-                MessageKind::Warn,
-            );
-            return;
-        }
-        if !a.monitor.is_attached() {
-            a.notify(
-                "Launch the game first — Fly flies the camera into it.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        let count = cam_waypoints.len();
-        let ease = scene.cam_ease_override.unwrap_or(a.config.freecam_ease);
-        let fly_options = FlyOptions {
-            ease: Some(ease),
-            ..FlyOptions::default()
-        };
-        let started = if measure {
-            let scene_name = name.clone();
-            a.input
-                .measure_and_fly(cam_waypoints, fly_options, move |stops| {
-                    lock_app(&shared).keep_heights(&scene_name, stops);
-                })
-        } else {
-            a.input.fly(cam_waypoints, fly_options)
-        };
-        if let Err(e) = started {
-            a.notify(
-                format!("Could not start the freecam flythrough: {e:#}"),
-                MessageKind::Error,
-            );
-            return;
-        }
-        if measure {
-            a.notify(
-                format!(
-                    "Measuring the ground under \"{name}\" first. That takes you to {count} places along it, once. Then it flies."
-                ),
-                MessageKind::Info,
-            );
-            return;
-        }
+        start_flight(a, scene, Some(shared));
+    })
+}
+
+/// `keep` is where the heights go once they're measured, for a scene that's
+/// saved.
+fn start_flight(a: &mut App, scene: Macro, keep: Option<SharedApp>) {
+    let measure = scene.needs_heights();
+    let name = scene.name;
+    let count = scene.cam_waypoints.len();
+    if count == 0 {
         a.notify(
             format!(
-                "Flying \"{name}\" through its {count} camera waypoints — Stop ends the flythrough."
+                "Scene \"{name}\" carries no camera waypoints — make one with Start a camera route first."
             ),
-            MessageKind::Info,
+            MessageKind::Warn,
         );
+        return;
+    }
+    if !a.monitor.is_attached() {
+        a.notify(
+            "Launch the game first — Fly flies the camera into it.",
+            MessageKind::Warn,
+        );
+        return;
+    }
+    let options = FlyOptions {
+        ease: Some(scene.cam_ease_override.unwrap_or(a.config.freecam_ease)),
+        smooth: scene.cam_smooth,
+        ..FlyOptions::default()
+    };
+    let started = if measure {
+        let scene_name = name.clone();
+        a.input
+            .measure_and_fly(scene.cam_waypoints, options, move |stops| {
+                if let Some(app) = keep {
+                    lock_app(&app).keep_heights(&scene_name, stops);
+                }
+            })
+    } else {
+        a.input.fly(scene.cam_waypoints, options)
+    };
+    if let Err(e) = started {
+        a.notify(
+            format!("Could not start the freecam flythrough: {e:#}"),
+            MessageKind::Error,
+        );
+        return;
+    }
+    let text = if measure {
+        format!(
+            "Measuring the ground under \"{name}\" first. That takes you to {count} places along it, once. Then it flies."
+        )
+    } else {
+        format!(
+            "Flying \"{name}\" through its {count} camera waypoints — Stop ends the flythrough."
+        )
+    };
+    a.notify(text, MessageKind::Info);
+}
+
+/// Runs a route planned on the map once, without saving it: for trying it out
+/// before it's worth keeping.
+pub(crate) fn try_plan_inner(
+    app: &SharedApp,
+    plan: crate::scene_plan::ScenePlan,
+) -> Result<AppState, String> {
+    let scene =
+        crate::scene_plan::build(&plan).map_err(|e| format!("This can't be tried: {e:#}."))?;
+    mutate(app, |a| {
+        if busy(a) {
+            return;
+        }
+        if scene.cam_waypoints.is_empty() {
+            start_drive(a, &scene);
+        } else {
+            start_flight(a, scene, None);
+        }
     })
+}
+
+#[tauri::command(async)]
+pub fn try_plan(
+    app: State<'_, SharedApp>,
+    plan: crate::scene_plan::ScenePlan,
+) -> Result<AppState, String> {
+    try_plan_inner(&app, plan)
 }
 
 #[tauri::command(async)]

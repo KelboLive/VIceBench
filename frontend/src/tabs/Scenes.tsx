@@ -44,6 +44,7 @@ import { FOCUS_CARDS, layerRow } from '../lib/focus';
 import { keyCap } from '../lib/keys';
 import { PendingCard } from './scenes/pending-card';
 import { CreatePicker } from './scenes/create-picker';
+import type { Kind } from './scenes/planner/geo';
 import { ScenesList, type ScenesListRow } from './scenes/scenes-list';
 import { CatalogPickerModal, type CatalogPickerItem } from './scenes/catalog-picker';
 import { LocationPickerModal } from './scenes/location-picker';
@@ -158,7 +159,8 @@ export function Scenes() {
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
 
   // The map planner takes the tab's place while it's open.
-  const [planning, setPlanning] = useState(false);
+  /** The map is open, for this kind of route. */
+  const [planning, setPlanning] = useState<Kind | null>(null);
 
   // "Advanced setup" starts collapsed, mirroring egui's default_open(false).
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -422,8 +424,8 @@ export function Scenes() {
       });
   };
 
-  const openPlanner = () => {
-    setPlanning(true);
+  const openPlanner = (kind: Kind) => {
+    setPlanning(kind);
     // Only for the names of places: the map works without them.
     if (locationCatalog === null) {
       void api
@@ -433,12 +435,9 @@ export function Scenes() {
     }
   };
 
-  const savePlan = async (plan: ScenePlan, tryIt: boolean): Promise<boolean> => {
+  const savePlan = async (plan: ScenePlan): Promise<boolean> => {
     if (!(await run(() => api.planScene(plan)))) return false;
-    setPlanning(false);
-    if (tryIt) {
-      await run(() => (plan.kind === 'Fly' ? api.flyScene(plan.name) : api.driveScene(plan.name)));
-    }
+    setPlanning(null);
     return true;
   };
 
@@ -481,7 +480,7 @@ export function Scenes() {
       resolvable: r.resolvable,
     })) ?? null;
 
-  if (planning) {
+  if (planning !== null) {
     return (
       <Planner
         busy={busy}
@@ -492,7 +491,11 @@ export function Scenes() {
         vehicles={vehicleCatalog}
         onNeedVehicles={needVehicles}
         onSave={savePlan}
-        onClose={() => setPlanning(false)}
+        onTry={plan => void run(() => api.tryPlan(plan))}
+        trying={playing}
+        onStop={() => void run(() => api.stopPreview())}
+        onClose={() => setPlanning(null)}
+        start={planning}
       />
     );
   }
