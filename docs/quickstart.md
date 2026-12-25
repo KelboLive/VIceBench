@@ -56,16 +56,22 @@ an upstream registry from the **New settings from the layer** card switches it
 to the typed editor. See [benchmark.md](benchmark.md#describing-another-layer-in-layersjson)
 for the `layers.json` fields.
 
-## 3. Record your first scene
+## 3. Make your first scene
 
 A scene is a recorded, replayable keyboard/mouse macro — the same drive or
 walk performed identically on every run, so the only thing that changes
 between runs is the game build or settings.
 
+The **Scenes** tab opens with **Plan a route on the map** — the way most scenes
+are made now: click where the route goes (Drive, Walk or Fly), try it once in
+the game, and save it as a scene. The game doesn't have to be open. Recording
+yourself, placing camera stops and orbits are underneath, for making your own
+by hand:
+
 1. Launch your layer and get to wherever the scene should start.
-2. On the **Scenes** tab, click **Start recording** (or use the recording
-   hotkey — `/` by default, editable in App settings), then drive or walk
-   the route you want benchmarked.
+2. Under **Or make your own by hand**, click **Record yourself** (or use the
+   recording hotkey — `/` by default, editable in App settings), then drive or
+   walk the route you want benchmarked.
 3. Click **Stop**, give it a name, and save. **Preview** replays the take
    once into the game before you commit to saving it.
 

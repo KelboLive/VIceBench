@@ -172,12 +172,13 @@ GPU, driver, settings) varies.
   (`PageUp`/`PageDown`), and undo the last stop (`End`) without alt-tabbing out. The HUD
   grows a Freecam tile (`Delete` expands it) showing the stop count, the last leg's
   duration, and the full hotkey legend. Every hotkey is editable in App settings.
-- On playback the camera glides between the stops with a **configurable ease** — lower is
-  smoother but laggier, higher is snappier — paced by the travel times you set while
-  authoring; a per-scene ease override rides along with the saved scene. The world keeps
-  simulating throughout (only your character is frozen/hidden; AI and traffic are
-  untouched). Saved freecam scenes get a **Try it in the game** action (behind the row's
-  **"…"** menu) on the Scenes tab.
+- On playback the camera **flies the route like a drone** — through every stop without a
+  corner, gently off at the start and to rest at the end, leaning into its turns — paced by
+  the travel times you set while authoring. Scenes recorded before this release keep the
+  **configurable ease** glide they were recorded with (lower is smoother but laggier, higher
+  is snappier), so their results still compare. The world keeps simulating throughout (only
+  your character is frozen/hidden; AI and traffic are untouched). Saved freecam scenes get a
+  **Try it in the game** action (behind the row's **"…"** menu) on the Scenes tab.
 - An on-screen message confirms each action, and an F10 failsafe restores the player if
   the app hangs mid-session.
 - **Generate Orbit Here** is a one-click built-in generator: it computes an orbit around

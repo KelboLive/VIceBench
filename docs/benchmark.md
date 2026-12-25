@@ -153,11 +153,13 @@ or cityscape walkthrough you want every benchmark run to perform
 identically, so the only thing that changes between runs is the game
 build or settings.
 
-On the **Scenes** tab:
+The **Scenes** tab opens with **Plan a route on the map** (click a drive, a
+walk or a drone flight on the map, try it once, save it — the game doesn't
+have to be open). Recording is underneath, under **Or make your own by hand**:
 
 1. Launch your layer and get the camera/character to wherever the scene
    should start — the same in-game checkpoint every time.
-2. Click **Start recording**, then drive or walk the route you want
+2. Click **Record yourself**, then drive or walk the route you want
    benchmarked, keyboard and mouse both captured.
 3. Click **Stop**, give it a name, and save it.
 
@@ -214,8 +216,9 @@ your own past runs after changing a sensitivity setting), make sure:
 - Your in-game mouse sensitivity and FOV match, or at least that neither
   of you has changed them since the scene was recorded.
 - You're both using the **same scene file** — don't re-record "the same
-  route" and assume it plays out identically; share the actual
-  `.vmacro.json`.
+  route" and assume it plays out identically; share the actual file:
+  **Share…** in the scene's … menu copies it as a `.vicescene` file
+  (older `.vmacro.json` files still open).
 
 If a cross-user comparison's camera clearly goes off-script partway
 through (visible in the frame-time graph as a sudden flatline or a
@@ -958,11 +961,14 @@ from side to side or all around, and can climb or come down to another height. T
 first flight visits the places along it once to measure the ground.
 
 **Freecam flythroughs** are a different kind of waypoint — camera stops, not
-route waypoints. **Start a camera route** on the Scenes tab takes over the
-camera with a scripted one (the game-side calls are verified against the
-pinned Kerosene SDK): fly or walk to a spot, then **Add camera waypoint**
-(default hotkey `.`) to mark it. No timed input is recorded — just an ordered list of
-places, in the order you add them. Added a stop in the wrong spot? The
+route waypoints. **Start a camera route** on the Scenes tab lifts the camera
+out of the player (the game-side calls are verified against the pinned
+Kerosene SDK): WASD fly it, the mouse looks around, Q and E go down and up,
+Shift is faster and the wheel sets the speed — a switch in the menu goes back
+to walking or driving there. A stop is what's on your screen, tilt included;
+it used to be where the player stood, always level. Mark it with **Add camera
+waypoint** (default hotkey `.`). No timed input is recorded — just an ordered
+list of places, in the order you add them. Added a stop in the wrong spot? The
 **undo-waypoint hotkey** (default `End`) removes the most recently added one
 without alt-tabbing out of the game; to edit the stop list in more detail,
 open the pending scene's card, where every stop lists with:
@@ -987,10 +993,13 @@ open the pending scene's card, where every stop lists with:
 
 Both hotkeys are off only if cleared in
 App settings — they ship on by default, in the same rarely-trainer-bound
-cluster the recording hotkey's `/` default sits in. On playback the
-camera glides smoothly between the remaining stops in order while the game
-world keeps simulating; only your character is frozen/hidden, AI and traffic
-are untouched. A saved freecam scene gets a **Fly** button that plays the
+cluster the recording hotkey's `/` default sits in. On playback the camera
+flies the route like a drone — through every stop without a corner, gently
+off at the start and to rest at the end, leaning into its turns — while the
+game world keeps simulating; only your character is frozen/hidden, AI and
+traffic are untouched. Scenes recorded before 0.19.0 keep the ease glide they
+were recorded with, so their results still compare. A saved freecam scene gets
+a **Try it in the game** action (behind the row's **"…"** menu) that plays the
 flythrough (Stop ends it). **Generate Orbit Here** computes a geometric orbit
 around your current position (12 stops by default, radius/height/point-count
 overridable) entirely in-app.

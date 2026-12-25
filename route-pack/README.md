@@ -38,7 +38,7 @@ There are two ways to produce a route file:
    let the position sampler drop a waypoint as you go (scout mode). Stop when
    you've covered the path you want; the saved scene carries the waypoints.
    Copy that `.vmacro.json` into this folder.
-2. **Plan it on the map.** **Plan it on the map** in the Scenes tab turns a route
+2. **Plan a route on the map.** **Plan a route on the map** in the Scenes tab turns a route
    you click into a scene. Copy its file into this folder.
 
 Either way the packaging step is the same: copy the `.vmacro.json` file into
