@@ -38,8 +38,8 @@ constexpr float kEase = 0.18f, kEaseMin = 0.02f, kEaseMax = 0.6f;
 struct Pose {
     Vector3 at{};
     float pitch = 0.0f, yaw = 0.0f, roll = 0.0f;  // degrees; roll leans right
-    bool watches = false;  // keeps `spot` in the middle, whatever pitch and yaw say
-    Vector3 spot{};
+    Vector3 spot{};        // kept in the middle, whatever pitch and yaw say,
+    bool watches = false;  // when it watches something
 };
 
 // How fast each part of a pose changes, a second.

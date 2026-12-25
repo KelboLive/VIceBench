@@ -280,13 +280,15 @@ export function Planner(props: {
   const suggested = nameFor(kind, points, places, sceneNames);
   const name = draft.name.trim() === '' ? suggested : draft.name.trim();
 
+  // Looked up once for each change of the points, not for every look around.
+  const offRoad = useMemo(
+    () => (kind === 'Drive' ? points.findIndex(p => nearestRoad(p) === null) : -1),
+    [kind, points],
+  );
   const problem = (() => {
     if (points.length === 0) return 'Add a start on the map first.';
     if (points.length === 1) return 'Add a second point first.';
-    if (kind === 'Drive') {
-      const off = points.findIndex(p => nearestRoad(p) === null);
-      if (off >= 0) return `Point ${off + 1} is too far from a road to drive to. Move it closer to one.`;
-    }
+    if (offRoad >= 0) return `Point ${offRoad + 1} is too far from a road to drive to. Move it closer to one.`;
     if (dragging === null) {
       const cut = cutOff(shape);
       if (cut >= 0) return `No road leads to point ${cut + 1}. It may be on an island. Move it to the mainland.`;

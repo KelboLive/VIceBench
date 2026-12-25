@@ -206,100 +206,93 @@ bool readFile(const std::string& path, std::string& out) {
     return true;
 }
 
-void writeResult(const std::string& path, bool ok, const std::string& message) {
+// A field that's a number, or `fallback`.
+float numberIn(const std::string& json, const char* key, float fallback = 0.0f) {
+    std::string text;
+    return readField(json, key, text) ? static_cast<float>(atof(text.c_str())) : fallback;
+}
+bool isTrue(const std::string& json, const char* key) {
+    std::string text;
+    return readField(json, key, text) && text == "true";
+}
+bool has(const std::string& json, const char* key) {
+    std::string text;
+    return readField(json, key, text);
+}
+
+// Written beside it and then put in its place in one go: the app is waiting for
+// the file, and must never find half of one, or none where one was.
+void writeFile(const std::string& path, const std::string& text) {
     const std::string tmp = path + ".tmp";
     FILE* f = fopen(tmp.c_str(), "wb");
     if (!f) return;
-    fprintf(f, "{\"ok\":%s,\"message\":\"%s\"}\n", ok ? "true" : "false", jsonEscape(message).c_str());
+    fwrite(text.data(), 1, text.size(), f);
     fclose(f);
-    remove(path.c_str());
-    rename(tmp.c_str(), path.c_str());
+    MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+
+template <typename... Args>
+std::string print(const char* format, Args... args) {
+    std::string out(static_cast<size_t>(snprintf(nullptr, 0, format, args...)), '\0');
+    snprintf(out.data(), out.size() + 1, format, args...);
+    return out;
+}
+
+void writeResult(const std::string& path, bool ok, const std::string& message) {
+    writeFile(path, print("{\"ok\":%s,\"message\":\"%s\"}\n", ok ? "true" : "false", jsonEscape(message).c_str()));
 }
 
 // Fire-and-forget acknowledgment: written the instant a command file is
 // consumed, before the command itself runs. No result is ever expected
 // back -- vicebench just checks this file exists on a timeout, so an ack
 // means "loaded and saw the command, then got stuck" rather than "never
-// loaded at all". Same atomic tmp+rename pattern as the results.
+// loaded at all".
 void writeAck(const std::string& path) {
-    const std::string tmp = path + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "{\"consumed_at\":%lld}\n", static_cast<long long>(std::time(nullptr)));
-    fclose(f);
-    remove(path.c_str());
-    rename(tmp.c_str(), path.c_str());
+    writeFile(path, print("{\"consumed_at\":%lld}\n", static_cast<long long>(std::time(nullptr))));
 }
 
 void writePositionResult(const std::string& path, float x, float y, float z, float heading, uint64_t vehicle) {
-    const std::string tmp = path + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f", x, y, z, heading);
+    std::string out = print("{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f", x, y, z, heading);
     // A string: 64 bits don't survive being a JSON number.
-    if (vehicle) fprintf(f, ",\"vehicle\":\"%llu\"", static_cast<unsigned long long>(vehicle));
+    if (vehicle) out += print(",\"vehicle\":\"%llu\"", static_cast<unsigned long long>(vehicle));
     // The camera being flown is where a stop goes, rather than the player it left.
     if (fly::active()) {
         const freecam::Pose& cam = freecam::g.now;
-        fprintf(f, ",\"cam_x\":%.3f,\"cam_y\":%.3f,\"cam_z\":%.3f,\"cam_pitch\":%.3f,\"cam_yaw\":%.3f", cam.at.x, cam.at.y, cam.at.z, cam.pitch, cam.yaw);
+        out += print(",\"cam_x\":%.3f,\"cam_y\":%.3f,\"cam_z\":%.3f,\"cam_pitch\":%.3f,\"cam_yaw\":%.3f", cam.at.x, cam.at.y, cam.at.z, cam.pitch, cam.yaw);
     }
-    fputs("}\n", f);
-    fclose(f);
-    remove(path.c_str());
-    rename(tmp.c_str(), path.c_str());
+    writeFile(path, out + "}\n");
 }
 
 void writeLandingResult(const std::string& path, const Vector3& at, float heading, bool water, const std::string& message) {
-    const std::string tmp = path + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"water\":%s,\"message\":\"%s\"}\n", at.x, at.y, at.z,
-            heading, water ? "true" : "false", jsonEscape(message).c_str());
-    fclose(f);
-    remove(path.c_str());
-    rename(tmp.c_str(), path.c_str());
+    writeFile(path, print("{\"ok\":true,\"x\":%.3f,\"y\":%.3f,\"z\":%.3f,\"heading\":%.5f,\"water\":%s,\"message\":\"%s\"}\n", at.x, at.y, at.z,
+                          heading, water ? "true" : "false", jsonEscape(message).c_str()));
 }
 
 void writeDriveResult(const std::string& path, bool active, float remaining, const std::string& status) {
-    const std::string tmp = path + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "{\"ok\":true,\"active\":%s,\"remaining\":%.1f,\"status\":\"%s\"}\n", active ? "true" : "false", remaining,
-            jsonEscape(status).c_str());
-    fclose(f);
-    remove(path.c_str());
-    rename(tmp.c_str(), path.c_str());
-}
-
-void writeSurveyResult(const std::string& path, float z, float top) {
-    const std::string tmp = path + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "{\"ok\":true,\"z\":%.2f,\"top\":%.2f}\n", z, top);
-    fclose(f);
-    remove(path.c_str());
-    rename(tmp.c_str(), path.c_str());
+    writeFile(path, print("{\"ok\":true,\"active\":%s,\"remaining\":%.1f,\"status\":\"%s\"}\n", active ? "true" : "false", remaining,
+                          jsonEscape(status).c_str()));
 }
 
 // `next`: the "next_" fields, for the pose after this one.
 bool readPose(const std::string& json, freecam::Pose& out, bool next = false) {
-    const auto number = [&](const char* key, float& to) {
-        std::string text;
-        if (!readField(json, next ? (std::string("next_") + key).c_str() : key, text)) return false;
-        to = static_cast<float>(atof(text.c_str()));
+    const auto number = [&](const char* name, float& to) {
+        const std::string key = next ? std::string("next_") + name : name;
+        if (!has(json, key.c_str())) return false;
+        to = numberIn(json, key.c_str());
         return true;
     };
     number("roll", out.roll);
     out.watches = number("look_x", out.spot.x) && number("look_y", out.spot.y) && number("look_z", out.spot.z);
-    if (next) return number("x", out.at.x) && number("y", out.at.y) && number("z", out.at.z) && number("pitch", out.pitch) && number("yaw", out.yaw);
-    std::string x, y, z, pitch, yaw;
-    if (!readField(json, "x", x) || !readField(json, "y", y) || !readField(json, "z", z)) return false;
-    out.at.x = static_cast<float>(atof(x.c_str()));
-    out.at.y = static_cast<float>(atof(y.c_str()));
-    out.at.z = static_cast<float>(atof(z.c_str()));
-    out.pitch = readField(json, "pitch", pitch) ? static_cast<float>(atof(pitch.c_str())) : 0.0f;
-    out.yaw = readField(json, "yaw", yaw) ? static_cast<float>(atof(yaw.c_str())) : 0.0f;
-    return true;
+    if (!number("x", out.at.x) || !number("y", out.at.y) || !number("z", out.at.z)) return false;
+    const bool pitch = number("pitch", out.pitch), yaw = number("yaw", out.yaw);
+    // Without them the first pose is level, but there's no next one.
+    return !next || (pitch && yaw);
+}
+
+// Flags: more digits than a float has.
+int drivingStyle(const std::string& json) {
+    std::string text;
+    return readField(json, "driving_style", text) ? atoi(text.c_str()) : autodrive::kStyleCalm;
 }
 
 void runCommand(const std::string& json, const std::string& resultPath) {
@@ -332,24 +325,18 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         // landing.h holds the player until the ground there has loaded, so
         // this can take a few seconds. "ground": true means the height isn't
         // known: find it, and bring the player's vehicle along.
-        std::string xs, ys, zs, hs, groundStr;
-        const bool seekGround = readField(json, "ground", groundStr) && groundStr == "true";
-        if (!readField(json, "x", xs) || !readField(json, "y", ys) || (!readField(json, "z", zs) && !seekGround)) {
+        const bool seekGround = isTrue(json, "ground");
+        if (!has(json, "x") || !has(json, "y") || (!has(json, "z") && !seekGround)) {
             writeResult(resultPath, false, "teleport needs x, y, z (or x, y and ground)");
             return;
         }
-        Vector3 pos{};
-        pos.x = static_cast<float>(atof(xs.c_str()));
-        pos.y = static_cast<float>(atof(ys.c_str()));
-        pos.z = static_cast<float>(atof(zs.c_str()));
-        float heading = 0.0f;
-        const bool hasHeading = readField(json, "heading", hs);
-        if (hasHeading) heading = static_cast<float>(atof(hs.c_str()));
+        const Vector3 pos{numberIn(json, "x"), numberIn(json, "y"), numberIn(json, "z")};
+        const bool hasHeading = has(json, "heading");
+        const float heading = numberIn(json, "heading");
         autodrive::end("teleported away");
         autowalk::end("teleported away");
         // "on_foot": without the vehicle, for a scene that walks.
-        std::string footStr;
-        const bool onFoot = readField(json, "on_foot", footStr) && footStr == "true";
+        const bool onFoot = isTrue(json, "on_foot");
         // Never a jump under a flying camera's frozen ped into a vehicle.
         const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         const Entity& mover = seekGround && !onFoot && !freecam::active() && vehicle.valid() ? vehicle : player;
@@ -360,12 +347,12 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         }
         writeLandingResult(resultPath, landed.at, ENTITY::GET_ENTITY_HEADING(mover), landed.water, landed.message);
     } else if (action == "set_weather") {
-        std::string name, frozenStr;
+        std::string name;
         if (!readField(json, "name", name)) {
             writeResult(resultPath, false, "set_weather needs name (a weather type id from weather_types.inc, e.g. am_clear)");
             return;
         }
-        actions::setWeather(name, readField(json, "frozen", frozenStr) && frozenStr == "true");
+        actions::setWeather(name, isTrue(json, "frozen"));
         // The game says what it shows a moment later.
         bool shows = false;
         for (int waited = 0; waited < 1500 && !(shows = weather::taken()); waited += 100) WAIT(100);
@@ -374,25 +361,14 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(player);  // verified-medium
         writeResult(resultPath, true, "wanted level cleared");
     } else if (action == "set_wanted_level") {
-        std::string levelStr;
-        if (!readField(json, "level", levelStr)) {
+        if (!has(json, "level")) {
             writeResult(resultPath, false, "set_wanted_level needs level");
             return;
         }
-        actions::setWanted(player, atoi(levelStr.c_str()));
+        actions::setWanted(player, static_cast<int>(numberIn(json, "level")));
         writeResult(resultPath, true, "wanted level set");
     } else if (action == "get_wanted_level") {
-        const int level = actions::wanted();
-        const std::string tmp = resultPath + ".tmp";
-        FILE* f = fopen(tmp.c_str(), "wb");
-        if (!f) {
-            writeResult(resultPath, false, "couldn't write result file");
-            return;
-        }
-        fprintf(f, "{\"ok\":true,\"wanted_level\":%d}\n", level);
-        fclose(f);
-        remove(resultPath.c_str());
-        rename(tmp.c_str(), resultPath.c_str());
+        writeFile(resultPath, print("{\"ok\":true,\"wanted_level\":%d}\n", actions::wanted()));
     } else if (action == "get_position") {
         // At the wheel it's the vehicle's own position, and which one it is.
         const Entity car = actions::driving(player);
@@ -400,12 +376,10 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         writePositionResult(resultPath, at.x, at.y, at.z, ENTITY::GET_ENTITY_HEADING(car.valid() ? car : player),
                             car.valid() ? actions::modelOf(car) : 0);
     } else if (action == "seat_in_vehicle") {
-        std::string model, xs, ys, zs, hs, why;
+        std::string model, why;
         // "road": x and y came off a map. Start on the road there.
-        std::string roadStr;
-        const bool onRoad = readField(json, "road", roadStr) && roadStr == "true";
-        if (!readField(json, "model", model) || !readField(json, "x", xs) || !readField(json, "y", ys) ||
-            (!readField(json, "z", zs) && !onRoad) || !readField(json, "heading", hs)) {
+        const bool onRoad = isTrue(json, "road");
+        if (!readField(json, "model", model) || !has(json, "x") || !has(json, "y") || (!has(json, "z") && !onRoad) || !has(json, "heading")) {
             writeResult(resultPath, false, "seat_in_vehicle needs model, x, y, z, heading (or road instead of z)");
             return;
         }
@@ -415,8 +389,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         }
         autodrive::end("moved to a scene's start");
         autowalk::end("moved to a scene's start");
-        Vector3 at{static_cast<float>(atof(xs.c_str())), static_cast<float>(atof(ys.c_str())), static_cast<float>(atof(zs.c_str()))};
-        float heading = static_cast<float>(atof(hs.c_str()));
+        Vector3 at{numberIn(json, "x"), numberIn(json, "y"), numberIn(json, "z")};
+        float heading = numberIn(json, "heading");
         const Entity mine = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         const bool ok = (!onRoad || autodrive::roadStart(mine.valid() ? mine : player, at.x, at.y, heading, &at, &heading, why)) &&
                         actions::seat(player, strtoull(model.c_str(), nullptr, 10), at, heading, why);
@@ -447,16 +421,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             writeResult(resultPath, false, "no weapon equipped (or unarmed)");
             return;
         }
-        const std::string tmp = resultPath + ".tmp";
-        FILE* f = fopen(tmp.c_str(), "wb");
-        if (!f) {
-            writeResult(resultPath, false, "couldn't write result file");
-            return;
-        }
-        fprintf(f, "{\"ok\":true,\"weapon_hash\":%u}\n", static_cast<unsigned>(weaponHash));
-        fclose(f);
-        remove(resultPath.c_str());
-        rename(tmp.c_str(), resultPath.c_str());
+        writeFile(resultPath, print("{\"ok\":true,\"weapon_hash\":%u}\n", static_cast<unsigned>(weaponHash)));
     } else if (action == "give_weapon") {
         std::string hashStr;
         if (!readField(json, "weapon_hash", hashStr)) {
@@ -473,26 +438,20 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         // point, by road. auto_drive.h has the task itself and what it does
         // on the way; it keeps running after this returns, so the answer
         // means "on its way", not "arrived" (get_drive has the progress).
-        std::string xs, ys, zs, speedStr, styleStr, rangeStr;
-        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+        if (!has(json, "x") || !has(json, "y")) {
             writeResult(resultPath, false, "drive_to_coord needs x, y");
             return;
         }
-        Vector3 dest{};
-        dest.x = static_cast<float>(atof(xs.c_str()));
-        dest.y = static_cast<float>(atof(ys.c_str()));
-        dest.z = readField(json, "z", zs) ? static_cast<float>(atof(zs.c_str())) : 0.0f;
-        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : autodrive::kDefaultSpeed;
-        const int style = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : autodrive::kStyleCalm;
-        const float range = readField(json, "stop_range", rangeStr) ? static_cast<float>(atof(rangeStr.c_str())) : autodrive::kDefaultStopRange;
+        const Vector3 dest{numberIn(json, "x"), numberIn(json, "y"), numberIn(json, "z")};
         std::string why;
         autowalk::end("driving instead");
-        const bool ok = autodrive::start(player, dest, speed, style, range, why);
+        const bool ok = autodrive::start(player, dest, numberIn(json, "speed", autodrive::kDefaultSpeed), drivingStyle(json),
+                                         numberIn(json, "stop_range", autodrive::kDefaultStopRange), why);
         writeResult(resultPath, ok, ok ? "driving there" : why);
     } else if (action == "drive_route") {
         // Through every point of "path" ("x,y,z x,y,z ...") without stopping
         // at any but the last; "loop" goes back to the first from there.
-        std::string path, speedStr, styleStr, loopStr, why;
+        std::string path, why;
         std::vector<Vector3> route;
         if (readField(json, "path", path)) {
             for (const char* at = path.c_str(); *at;) {
@@ -508,10 +467,9 @@ void runCommand(const std::string& json, const std::string& resultPath) {
                 route.push_back(Vector3{v[0], v[1], v[2]});
             }
         }
-        const float speed = readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : autodrive::kDefaultSpeed;
-        const int style = readField(json, "driving_style", styleStr) ? atoi(styleStr.c_str()) : autodrive::kStyleCalm;
         autowalk::end("driving instead");
-        const bool ok = autodrive::startRoute(player, std::move(route), speed, style, readField(json, "loop", loopStr) && loopStr == "true", why);
+        const bool ok = autodrive::startRoute(player, std::move(route), numberIn(json, "speed", autodrive::kDefaultSpeed), drivingStyle(json),
+                                              isTrue(json, "loop"), why);
         writeResult(resultPath, ok, ok ? "driving the route" : why);
     } else if (action == "drive_stop") {
         const bool was = autodrive::active();
@@ -521,14 +479,14 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         writeDriveResult(resultPath, autodrive::active(), autodrive::remaining(), autodrive::g.last);
     } else if (action == "walk_to_coord") {
         // drive_to_coord on foot: the answer means "on the way".
-        std::string xs, ys, speedStr, why;
-        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+        std::string why;
+        if (!has(json, "x") || !has(json, "y")) {
             writeResult(resultPath, false, "walk_to_coord needs x, y");
             return;
         }
         autodrive::end("walking instead");
-        const Vector3 dest{static_cast<float>(atof(xs.c_str())), static_cast<float>(atof(ys.c_str())), 0.0f};
-        const bool ok = autowalk::start(player, dest, readField(json, "speed", speedStr) ? static_cast<float>(atof(speedStr.c_str())) : 1.5f, why);
+        const Vector3 dest{numberIn(json, "x"), numberIn(json, "y"), 0.0f};
+        const bool ok = autowalk::start(player, dest, numberIn(json, "speed", 1.5f), why);
         writeResult(resultPath, ok, ok ? "walking there" : why);
     } else if (action == "walk_stop") {
         const bool was = autowalk::active();
@@ -540,8 +498,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         // How high the ground is at x, y, and the highest thing standing
         // within "reach" metres along the line dx, dy: what a camera route
         // drawn on a map has to clear. Takes the player there to look.
-        std::string xs, ys, dxs, dys, reachStr;
-        if (!readField(json, "x", xs) || !readField(json, "y", ys)) {
+        if (!has(json, "x") || !has(json, "y")) {
             writeResult(resultPath, false, "survey_ground needs x, y");
             return;
         }
@@ -549,10 +506,9 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             writeResult(resultPath, false, "not while the camera is detached");
             return;
         }
-        const float x = static_cast<float>(atof(xs.c_str())), y = static_cast<float>(atof(ys.c_str()));
-        const float dx = readField(json, "dx", dxs) ? static_cast<float>(atof(dxs.c_str())) : 0.0f;
-        const float dy = readField(json, "dy", dys) ? static_cast<float>(atof(dys.c_str())) : 0.0f;
-        const float reach = std::min(readField(json, "reach", reachStr) ? static_cast<float>(atof(reachStr.c_str())) : 0.0f, 200.0f);
+        const float x = numberIn(json, "x"), y = numberIn(json, "y");
+        const float dx = numberIn(json, "dx"), dy = numberIn(json, "dy");
+        const float reach = std::min(numberIn(json, "reach"), 200.0f);
         autodrive::end("teleported away");
         autowalk::end("teleported away");
         const landing::Result there = landing::land(player, Vector3{x, y, 0.0f}, true, nullptr, false);
@@ -568,7 +524,7 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             float h = 0.0f;
             if (landing::groundAt(x + dx * along, y + dy * along, &h)) top = std::max(top, h);
         }
-        writeSurveyResult(resultPath, z, top);
+        writeFile(resultPath, print("{\"ok\":true,\"z\":%.2f,\"top\":%.2f}\n", z, top));
     } else if (action == "freecam_start") {
         fly::leave();  // a preview: flying goes on after it
         if (freecam::active()) {
@@ -581,8 +537,8 @@ void runCommand(const std::string& json, const std::string& resultPath) {
             from.at = ENTITY::GET_ENTITY_COORDS(player, FALSE);
             from.yaw = ENTITY::GET_ENTITY_HEADING(player) / freecam::kDegToRad;
         }
-        std::string ease, why;
-        const bool ok = freecam::start(player, from, readField(json, "ease", ease) ? static_cast<float>(atof(ease.c_str())) : freecam::kEase, why);
+        std::string why;
+        const bool ok = freecam::start(player, from, numberIn(json, "ease", freecam::kEase), why);
         writeResult(resultPath, ok, ok ? "freecam started" : why);
     } else if (action == "freecam_set") {
         if (!freecam::active()) {
@@ -596,19 +552,17 @@ void runCommand(const std::string& json, const std::string& resultPath) {
         }
         // "ms" is how long to take getting there, "cut" to be there at once.
         // "smooth" flies through it like a drone, on to the "next_" pose.
-        std::string ms, cut, smooth, nextMs;
+        const auto ms = [&json](const char* key) { return static_cast<ULONGLONG>(std::max(0.0f, numberIn(json, key))); };
         freecam::Pose next;
-        const bool more = readPose(json, next, true) && readField(json, "next_ms", nextMs);
-        freecam::go(to, readField(json, "ms", ms) ? strtoull(ms.c_str(), nullptr, 10) : 0, readField(json, "cut", cut) && cut == "true",
-                    readField(json, "smooth", smooth) && smooth == "true", more ? &next : nullptr, strtoull(nextMs.c_str(), nullptr, 10));
+        const bool more = readPose(json, next, true) && has(json, "next_ms");
+        freecam::go(to, ms("ms"), isTrue(json, "cut"), isTrue(json, "smooth"), more ? &next : nullptr, ms("next_ms"));
         writeResult(resultPath, true, "target set");
     } else if (action == "freecam_stop") {
         const bool was_active = freecam::active();
         freecam::stop(player);
         writeResult(resultPath, true, was_active ? "freecam stopped" : "freecam already stopped");
     } else if (action == "set_invincible") {
-        std::string onStr;
-        const bool on = readField(json, "on", onStr) && onStr == "true";
+        const bool on = isTrue(json, "on");
         actions::setInvincible(player, on);
         writeResult(resultPath, true, on ? "god mode on" : "god mode off");
     } else {
