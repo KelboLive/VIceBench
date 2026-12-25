@@ -6,8 +6,8 @@ use crate::plugin_install::{KEROSENE, VICEBENCH_PLUGIN, needs_plugin};
 use crate::{
     app::MessageKind,
     input_macro::{
-        CompileOptions, CreatorSettings, DriveOptions, DriveStyle, FlyOptions, Macro, SceneState,
-        compile,
+        CompileOptions, CreatorSettings, DriveOptions, DriveStyle, FlyOptions, Hotkey, Macro,
+        SceneState, compile,
     },
     scene_files::OpenedScene,
     scene_plan::PlanPoint,
@@ -34,9 +34,22 @@ pub(crate) fn select_scene_inner(
     app: &SharedApp,
     index: Option<usize>,
 ) -> Result<AppState, String> {
-    mutate(app, |a| {
-        a.selected_scene = index;
-    })
+    let mut guard = lock_app(app);
+    if guard.selected_scene != index {
+        if guard.suite_active {
+            return Err(
+                "Several runs are going one after the other. Cancel them first, or let them finish."
+                    .to_string(),
+            );
+        }
+        // What's being set up in the game is the other scene. A game that's
+        // being launched for one keeps it: that has its own copy.
+        if guard.pending_creator_run.is_none() {
+            guard.drop_setup();
+        }
+        guard.selected_scene = index;
+    }
+    Ok(snapshot(&guard))
 }
 
 #[tauri::command]
@@ -101,7 +114,12 @@ pub(crate) fn rename_scene_inner(
     // Renaming swaps the file out from under the scene list, so don't do it
     // while a benchmark, replay or recording is driving the game (same busy
     // gate as the preview/start guards above).
-    if guard.active_run.is_some() || guard.input.is_playing() || guard.input.is_recording() {
+    // Runs still to come go by its name.
+    if guard.active_run.is_some()
+        || guard.suite_active
+        || guard.input.is_playing()
+        || guard.input.is_recording()
+    {
         return Err(
             "A benchmark, replay or recording is in progress — let it finish first.".to_string(),
         );
@@ -552,7 +570,7 @@ pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
 /// saving, discarding — is the exact same UI already used for any other
 /// scene.
 pub(crate) fn start_freecam_scene_inner(app: &SharedApp) -> Result<AppState, String> {
-    let cam_waypoint_hotkey = extract(app, |a| a.input.cam_waypoint_hotkey_label())?;
+    let cam_waypoint_hotkey = extract(app, |a| a.input.hotkeys().label(Hotkey::AddStop))?;
     let mut started = false;
     let result = mutate(app, |a| {
         // Same re-entry guards as `start_recording_inner` above, minus the

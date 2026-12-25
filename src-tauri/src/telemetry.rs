@@ -31,6 +31,7 @@ use tauri::{AppHandle, Emitter};
 use crate::{
     app::{App, CreatorRunPhase, MessageKind, OnboardingStep, relaunch},
     background_load::BackgroundWatch,
+    input_macro::Hotkey,
     metrics::{Hitch, Snapshot},
 };
 
@@ -269,6 +270,16 @@ pub struct SuiteStatus {
     /// or two.
     pub suite_kind_label: Option<String>,
 }
+
+/// What the window is told when one of these is pressed.
+const HOTKEY_EVENTS: [(Hotkey, &str); 6] = [
+    (Hotkey::Overlay, "hud-toggle"),
+    (Hotkey::AddStop, "cam-waypoint-hotkey"),
+    (Hotkey::UndoStop, "undo-cam-waypoint-hotkey"),
+    (Hotkey::LongerLeg, "cam-waypoint-leg-increase-hotkey"),
+    (Hotkey::ShorterLeg, "cam-waypoint-leg-decrease-hotkey"),
+    (Hotkey::OverlayDetail, "freecam-overlay-detail-toggle"),
+];
 
 /// Spawns the telemetry thread. Polls every 50 ms (20 Hz, matching the
 /// old egui loop), emits a batch every 100 ms.
@@ -715,58 +726,15 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                 }
             }
 
-            // Housekeeping that doesn't need to reach the wire every tick:
-            // pick up hotkey-driven recording start/stop, drain a HUD-toggle
-            // hotkey press, expire the message slot, and lock in the
-            // onboarding dismissal once all steps are done on their own.
-            // `hud_toggle` carries the drain out past the lock so the event
-            // can be emitted after it's released.
-            let hud_toggle;
-            let cam_waypoint_presses;
-            let undo_cam_waypoint_presses;
-            let cam_waypoint_leg_increase_presses;
-            let cam_waypoint_leg_decrease_presses;
-            let freecam_overlay_detail_toggle;
-            {
+            // Housekeeping that doesn't need to reach the wire every tick: a
+            // recording started or stopped by its hotkey, the message slot, and
+            // the onboarding once all its steps are done.
+            let presses = {
                 let mut app = app.lock().unwrap_or_else(|e| {
                     warn_poisoned();
                     e.into_inner()
                 });
                 app.poll_hotkey();
-                // A HUD-toggle hotkey press can't create/close the overlay
-                // window here — this thread has no message pump for WebView2
-                // window creation — so flag it and let the frontend run the
-                // same async command the Dashboard button uses. One drain =
-                // one toggle, so a press pair inside one poll can't
-                // double-fire the window.
-                hud_toggle = app.input.take_hud_toggle();
-                // Same reasoning for the camera-waypoint hotkey: adding a
-                // waypoint is a blocking plugin round-trip (`get_position`),
-                // which this thread shouldn't do while holding the app lock
-                // (every other game-driving call already runs unlocked — see
-                // `capture_position_inner`), so just count the presses here
-                // and let the frontend call `add_cam_waypoint` once per press.
-                cam_waypoint_presses = app.input.take_cam_waypoint_presses();
-                // Same reasoning again for the undo-last-waypoint hotkey:
-                // removing a stop re-renumbers every later one's `t_ms`,
-                // which is plain in-memory work (no plugin round-trip), but
-                // the frontend still owns running it so a dropped emit (no
-                // window, bridge gone) surfaces the same way every other
-                // hotkey-driven command's failure does.
-                undo_cam_waypoint_presses = app.input.take_undo_cam_waypoint_presses();
-                // Same reasoning again for the two leg-nudge hotkeys —
-                // plain in-memory renumbering, no plugin round-trip, but
-                // still run from the frontend for the same dropped-emit
-                // visibility.
-                cam_waypoint_leg_increase_presses =
-                    app.input.take_cam_waypoint_leg_increase_presses();
-                cam_waypoint_leg_decrease_presses =
-                    app.input.take_cam_waypoint_leg_decrease_presses();
-                // The overlay-detail toggle needs no frontend command at
-                // all (see `take_freecam_overlay_detail_toggle`'s own doc
-                // comment) — drained here purely so it can be emitted
-                // below, same as every other hotkey.
-                freecam_overlay_detail_toggle = app.input.take_freecam_overlay_detail_toggle();
                 let expired = app
                     .message
                     .as_ref()
@@ -775,94 +743,23 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
                     app.message = None;
                 }
                 app.onboarding_tick();
-            }
-            if hud_toggle {
-                // The frontend listens for this and calls `toggle_hud` — the
-                // proven async path for creating/closing the overlay window.
-                if let Err(e) = handle.emit("hud-toggle", ()) {
-                    // The press is lost if the emit fails (no window to
-                    // receive it, or the bridge is gone) — tell the person
-                    // instead of swallowing the hotkey press silently.
-                    let mut app = app.lock().unwrap_or_else(|e| {
-                        warn_poisoned();
-                        e.into_inner()
-                    });
-                    app.notify(
-                        format!("Couldn't reach the app for the HUD hotkey: {e}"),
-                        MessageKind::Warn,
-                    );
+                HOTKEY_EVENTS.map(|(hotkey, event)| (event, app.input.hotkeys().take(hotkey)))
+            };
+            // The window does what they stand for, with the command its own
+            // button uses: this thread can't create windows, and mustn't wait
+            // for the game. One event for each press.
+            for (event, times) in presses {
+                // Twice within a moment shows and hides, which is nothing.
+                let times = if event.ends_with("-toggle") { times.min(1) } else { times };
+                for _ in 0..times {
+                    if let Err(e) = handle.emit(event, ()) {
+                        crate::commands::lock_app(&app).notify(
+                            format!("A hotkey didn't reach VIceBench's window: {e}"),
+                            MessageKind::Warn,
+                        );
+                        break;
+                    }
                 }
-            }
-            // One emit per press (not one emit carrying the count): the
-            // frontend's handler is the existing single-waypoint
-            // `add_cam_waypoint` call, so firing it once per press is
-            // simpler than teaching it to loop over a count, and presses are
-            // rare enough (a person tapping a key, not a tight loop) that the
-            // extra emits cost nothing.
-            for _ in 0..cam_waypoint_presses {
-                if let Err(e) = handle.emit("cam-waypoint-hotkey", ()) {
-                    let mut app = app.lock().unwrap_or_else(|e| {
-                        warn_poisoned();
-                        e.into_inner()
-                    });
-                    app.notify(
-                        format!("Couldn't reach the app for the camera-waypoint hotkey: {e}"),
-                        MessageKind::Warn,
-                    );
-                    break;
-                }
-            }
-            // Same one-emit-per-press treatment for the undo hotkey — each
-            // press undoes exactly one stop, so each lands its own event
-            // rather than batching a count into one.
-            for _ in 0..undo_cam_waypoint_presses {
-                if let Err(e) = handle.emit("undo-cam-waypoint-hotkey", ()) {
-                    let mut app = app.lock().unwrap_or_else(|e| {
-                        warn_poisoned();
-                        e.into_inner()
-                    });
-                    app.notify(
-                        format!("Couldn't reach the app for the undo-waypoint hotkey: {e}"),
-                        MessageKind::Warn,
-                    );
-                    break;
-                }
-            }
-            // Same one-emit-per-press treatment for the two leg-nudge
-            // hotkeys — each press nudges the duration by one step, so each
-            // lands its own event.
-            for _ in 0..cam_waypoint_leg_increase_presses {
-                if let Err(e) = handle.emit("cam-waypoint-leg-increase-hotkey", ()) {
-                    let mut app = app.lock().unwrap_or_else(|e| {
-                        warn_poisoned();
-                        e.into_inner()
-                    });
-                    app.notify(
-                        format!("Couldn't reach the app for the leg-increase hotkey: {e}"),
-                        MessageKind::Warn,
-                    );
-                    break;
-                }
-            }
-            for _ in 0..cam_waypoint_leg_decrease_presses {
-                if let Err(e) = handle.emit("cam-waypoint-leg-decrease-hotkey", ()) {
-                    let mut app = app.lock().unwrap_or_else(|e| {
-                        warn_poisoned();
-                        e.into_inner()
-                    });
-                    app.notify(
-                        format!("Couldn't reach the app for the leg-decrease hotkey: {e}"),
-                        MessageKind::Warn,
-                    );
-                    break;
-                }
-            }
-            // Unlike every hotkey above, a dropped emit here just means the
-            // HUD stays in whichever tier it was already in — there's no
-            // command whose effect could be silently lost, so (unlike the
-            // others) this one doesn't notify on failure.
-            if freecam_overlay_detail_toggle {
-                let _ = handle.emit("freecam-overlay-detail-toggle", ());
             }
 
             std::thread::sleep(poll);

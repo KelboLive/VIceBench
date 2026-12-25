@@ -68,12 +68,25 @@ impl App {
     /// only shrink or reorder in place (delete repairs its own selection,
     /// rename keeps the index valid because `created_at` doesn't move).
     pub fn refresh_scenes_preserving_selection(&mut self) {
+        self.publish_scenes(input_macro::Macro::list(&self.config.scenes_dir_abs()));
+    }
+
+    /// The same with a list that was read off the lock.
+    pub fn publish_scenes(&mut self, scenes: Vec<(PathBuf, input_macro::Macro)>) {
         let selected = self
             .selected_scene
             .and_then(|i| self.scenes.get(i).map(|(p, _)| p.clone()));
-        self.refresh_scenes();
+        self.scenes = scenes;
         self.selected_scene =
             selected.and_then(|p| self.scenes.iter().position(|(sp, _)| sp == &p));
+    }
+
+    /// Where runs, tests and watches are kept: all in the output folder.
+    pub fn open_stores(&mut self) {
+        let dir = self.config.output_dir_abs();
+        self.ab_store = AbTestStore::new(dir.join("ab-tests"));
+        self.watch_store = WatchStore::new(dir.join("watches"));
+        self.run_store = RunStore::new(dir);
     }
 
     pub fn refresh_history(&mut self) {

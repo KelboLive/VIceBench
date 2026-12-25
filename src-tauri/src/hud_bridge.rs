@@ -27,7 +27,7 @@ use std::{
 use crate::{
     app::{App, MessageKind},
     commands::{SharedApp, scenes},
-    input_macro::{DriveStyle, Macro, SceneState},
+    input_macro::{DriveStyle, Hotkey, Macro, SceneState},
     scene_plan::{PlanKind, PlanLook, PlanPoint, ScenePlan},
 };
 
@@ -447,21 +447,15 @@ impl Bridge {
             virtual_key(menu).unwrap_or(0),
             crate::input_macro::key_cap(menu)
         );
-        for (name, label) in [
-            ("record", app.input.hotkey_label()),
-            ("add", app.input.cam_waypoint_hotkey_label()),
-            ("undo", app.input.undo_cam_waypoint_hotkey_label()),
-            ("longer", app.input.cam_waypoint_leg_increase_hotkey_label()),
-            (
-                "shorter",
-                app.input.cam_waypoint_leg_decrease_hotkey_label(),
-            ),
+        for (name, hotkey) in [
+            ("record", Hotkey::Record),
+            ("add", Hotkey::AddStop),
+            ("undo", Hotkey::UndoStop),
+            ("longer", Hotkey::LongerLeg),
+            ("shorter", Hotkey::ShorterLeg),
         ] {
-            let _ = writeln!(
-                out,
-                "{name}={}",
-                crate::input_macro::key_cap(&label.unwrap_or_default())
-            );
+            let label = app.input.hotkeys().label(hotkey).unwrap_or_default();
+            let _ = writeln!(out, "{name}={label}");
         }
         out
     }

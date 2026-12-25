@@ -4887,3 +4887,51 @@ fn an_update_waits_for_what_is_going_on() {
     app.lock().unwrap().plugin_install_in_flight = true;
     assert!(update_has_to_wait(&app.lock().unwrap()).is_some());
 }
+
+/// Runs, tests and watches move with the output folder, all of them.
+#[test]
+fn a_new_output_folder_is_used_for_everything() {
+    let app = hermetic_app();
+    let dir = tempfile::tempdir().unwrap();
+    let mut guard = app.lock().unwrap();
+    guard.config.output_dir = dir.path().to_path_buf();
+    guard.open_stores();
+    std::fs::create_dir_all(dir.path().join("watches").join("broken")).unwrap();
+    std::fs::write(
+        dir.path().join("watches").join("broken").join("watch.json"),
+        "{",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("ab-tests").join("broken")).unwrap();
+    std::fs::write(
+        dir.path().join("ab-tests").join("broken").join("ab.json"),
+        "{",
+    )
+    .unwrap();
+    guard.refresh_watches();
+    guard.refresh_ab_tests();
+    assert_eq!(guard.watches_unreadable, 1);
+    assert_eq!(guard.ab_tests_unreadable, 1);
+}
+
+/// What's set up in the game is the scene that was picked then.
+#[test]
+fn picking_another_scene_calls_off_the_one_being_set_up() {
+    let app = hermetic_app();
+    {
+        let mut a = app.lock().unwrap();
+        a.selected_scene = Some(0);
+        a.checkpoint_confirm_pending = true;
+        a.checkpoint_settle_until = Some(std::time::Instant::now());
+    }
+    select_scene_inner(&app, Some(0)).unwrap();
+    assert!(app.lock().unwrap().checkpoint_confirm_pending);
+    select_scene_inner(&app, Some(1)).unwrap();
+    {
+        let mut a = app.lock().unwrap();
+        assert!(!a.checkpoint_confirm_pending && !a.checkpoint_settle_due());
+        a.suite_active = true;
+    }
+    assert!(select_scene_inner(&app, Some(2)).is_err());
+    assert!(set_runner_pick_inner(&app, Some(LayerId::VODKA)).is_err());
+}
