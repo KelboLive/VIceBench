@@ -251,12 +251,35 @@ TEST(it_still_works_under_an_older_vicehook) {
     CHECK(shown("3 places") && !shown("Zoom"));
 }
 
+TEST(setup_says_how_to_change_what_it_spawns) {
+    start();
+    press(kMenu);
+    press('Q');  // round to the last tab
+    CHECK(shown("Spawn vehicle") && shown("Change") && shown("All"));
+    CHECK(shown("Tempesta"));
+    press(kRight);
+    CHECK(shown("Stockade"));
+    press('D');
+    CHECK(shown("Tempesta"));
+    press('A');
+    CHECK(shown("Stockade"));
+    press('S');  // the row below
+    press(kRight);
+    CHECK(shown("Stockade") && shown("Girardi ES9"));
+    dump("setup-keys");
+    press('W');
+    press(' ');
+    CHECK(shown("All types") && shown("Tempesta"));
+    press('S'), press('T'), press('O');  // letters, in a list
+    CHECK(shown("Stockade") && !shown("Tempesta"));
+}
+
 // ---- The mouse --------------------------------------------------------------
 #include "../hud_mouse.h"
 
 static void point(float x, float y) {  // in the HUD's units: 1600 by 900 here
     mouse::g_next = {};
-    mouse::g_next.on = true;
+    mouse::g_next.on = mouse::g_next.draw = true;
     mouse::g_next.x = x / 1600;
     mouse::g_next.y = y / 900;
     mouse::g_next.moved = true;

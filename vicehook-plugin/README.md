@@ -124,13 +124,14 @@ that, or the separate `kerosene-addon/` reads it from Kerosene's spawner.
 - **Setup**: vehicle, weapon, weather, wanted level and god mode. What you
   pick changes the game at once and goes onto the scenes you save.
 
-Arrows move, Enter chooses, Q and E change tab, Space opens a searchable list
+Arrows or WASD move and change, Enter chooses, Q and E change tab, Space opens a searchable list
 of vehicles or weapons, and Esc goes back. A pad works with the d-pad, A, B
 and the shoulder buttons once the menu is open. While a benchmark runs it
 draws nothing and answers to nothing.
 
-Opening the menu frees the mouse (`hud_mouse.h`) and closing it gives it back. That's
-for larp and the layers made from it; elsewhere the menu works with the keys and a controller.
+While the menu is open the mouse is the menu's (`hud_mouse.h`): it's taken before the game
+sees it, so the camera keeps still, in every layer. This hasn't been run in game yet; the way
+of doing it is ViceHook's, which was.
 On the map: scroll to zoom, drag to move, click a place or any spot.
 
 `hud.h` is the menu, `hud_draw.h` the drawing and `hud_link.h` the link to
