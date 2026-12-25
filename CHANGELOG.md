@@ -5,7 +5,9 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
-## [Unreleased]
+## [0.19.0] - 2026-12-25
+
+The scene release. Scenes are files you can send: **Share…** copies one as a `.vicescene` file you paste into Discord or an email, and whoever gets it sees where it goes on the map and what it needs before adding it. Planning a route on the map is the way most scenes are made now — in the app and inside the game, with Drive, Walk or Fly, tried once before saving. The camera flies like a drone: through every stop without a corner, gently off and to rest, leaning into its turns. Routes follow the real streets — 480 km traced from the full-size map — and drives keep moving instead of braking at every point.
 
 ### Added
 
