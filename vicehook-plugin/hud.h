@@ -417,13 +417,13 @@ inline std::vector<Row> rows() {
         const int vehicles = static_cast<int>(hudlink::g_vehicles.size()), weapons = static_cast<int>(hudlink::g_weapons.size());
         if (vehicles > 0) {
             m.vehicle = wrap(m.vehicle, vehicles);
-            out.push_back({"vehicle", "Spawn vehicle", "Puts it in front of you. " + std::string(g_mouse.on ? "Click its name to search all " : "Space searches all ") + count(hudlink::g_vehicles.size()) + ".",
+            out.push_back({"vehicle", "Spawn vehicle", "Puts it in front of you. " + std::string(g_mouse.on ? "Click its name for all " : "Space shows all ") + count(hudlink::g_vehicles.size()) + ".",
                            hudlink::g_vehicles[static_cast<size_t>(m.vehicle)].name, [] { spawnIt(m.vehicle); },
                            [vehicles](int d) { m.vehicle = wrap(m.vehicle + d, vehicles); }, [] { openList(View::Vehicles); }});
         }
         if (weapons > 0) {
             m.weapon = wrap(m.weapon, weapons);
-            out.push_back({"weapon", "Give weapon", "Puts it in your hands. " + std::string(g_mouse.on ? "Click its name to search all " : "Space searches all ") + count(hudlink::g_weapons.size()) + ".",
+            out.push_back({"weapon", "Give weapon", "Puts it in your hands. " + std::string(g_mouse.on ? "Click its name for all " : "Space shows all ") + count(hudlink::g_weapons.size()) + ".",
                            hudlink::g_weapons[static_cast<size_t>(m.weapon)].name, [] { giveIt(m.weapon); },
                            [weapons](int d) { m.weapon = wrap(m.weapon + d, weapons); }, [] { openList(View::Weapons); }});
         }
@@ -583,7 +583,12 @@ inline void listKey(int k) {
     }
 }
 
+// The keys the hand is on already do the same as the arrows. Not in a list,
+// where they're for typing.
+inline int asArrow(int k) { return k == 'W' ? VK_UP : k == 'S' ? VK_DOWN : k == 'A' ? VK_LEFT : k == 'D' ? VK_RIGHT : k; }
+
 inline void menuKey(int k) {
+    k = asArrow(k);
     std::vector<Row> all = rows();
     const int n = static_cast<int>(all.size());
     m.row = std::clamp(m.row, 0, std::max(0, n - 1));
@@ -631,7 +636,7 @@ inline void keys() {
         press(k);
     }
     // Holding an arrow (or Backspace) keeps going, faster in a long list.
-    const int k = g_held.key;
+    const int k = m.view == View::Menu ? asArrow(g_held.key) : g_held.key;
     const ULONGLONG now = GetTickCount64();
     if (m.view != View::Closed && k != 0 && now >= g_held.next && (up(k) || down(k) || left(k) || right(k) || (k == VK_BACK && !m.query.empty()))) {
         g_held.next = now + (m.view == View::Menu ? 90 : 45);
@@ -709,6 +714,14 @@ inline void drawRows(const std::vector<Row>& all, float x, float y) {
     }
     at = draw::key("Q", "", at, y) - 18;
     at = draw::key("E", "Tabs", at, y);
+    if (m.row < static_cast<int>(all.size())) {
+        const Row& r = all[static_cast<size_t>(m.row)];
+        if (r.step) {
+            at = draw::key("\u2190", "", at, y) - 18;
+            at = draw::key("\u2192", "Change", at, y);
+        }
+        if (r.list) at = draw::key("Space", "All", at, y);
+    }
     at = draw::key("Enter", "Choose", at, y);
     draw::key(g_state.menuLabel, "Close", at, y);
 }
@@ -1149,6 +1162,8 @@ inline void tick() {
     draw::g_alpha = 1.0f;
     if (route && (m.view == View::Closed || m.view == View::Menu)) drawTimeline();
     if (g_state.recording) drawRecording();
+    // Its tip is a little inside the picture.
+    if (g_mouse.on && g_mouse.draw && m.view != View::Closed) draw::picture("pointer", g_mouseX - 3, g_mouseY - 3, 28, 32);
     useMouse();
 }
 

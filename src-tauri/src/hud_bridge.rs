@@ -96,6 +96,7 @@ const ASSETS: &[(&str, &[u8])] = assets![
     "pin.png",
     "place.png",
     "playhead.png",
+    "pointer.png",
     "record.png",
     "recording.png",
     "right-dim.png",

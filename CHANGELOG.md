@@ -25,6 +25,14 @@ every release is tagged `vX.Y.Z` and published on
   now shows, and Install everything puts it back.
 - **The error log says "The game closed"** when it did, not that PresentMon exited unexpectedly.
 
+### Changed
+
+- **The mouse works in the in-game menu, in every layer.** The menu takes the mouse for itself while it's
+  open, so the camera keeps still behind it. It used to ask the layer to let go of the mouse, which newer ones
+  don't.
+- **The in-game menu says how to change a vehicle or a weapon**: the arrows go through them, Space shows all of
+  them. WASD works as well.
+
 ## [0.18.0] - 2026-12-24
 
 The plain-language release. **Tests** replaces A/B testing and the Dashboard's Automation panel: say what

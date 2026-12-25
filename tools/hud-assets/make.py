@@ -82,6 +82,7 @@ PICTURES = {
     "record": (22, 22, dot(14, "#ff4d6d", "rgba(255,77,109,.3)")),
     "pin": (32, 32, box("margin:5px;border-radius:50%;background:#ffb020;border:3px solid #fff6e2;box-shadow:0 0 0 5px rgba(255,176,32,.35)")),
     "you": (28, 28, dot(16, "#ffffff", "rgba(79,232,211,.55)", 6)),
+    "pointer": (28, 32, '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="32" viewBox="0 0 28 32"><path d="M3 3v21.5l5.6-5.2 3.8 8.7 4.3-1.9-3.8-8.5h7.7z" fill="#fff" stroke="#0e091a" stroke-width="2.2" stroke-linejoin="round"/></svg>'),
     "place": (10, 10, dot(6, TEAL, "rgba(20,14,38,.9)", 2)),
     "track": (606, 4, box("border-radius:2px;background:linear-gradient(90deg,#ff8a5c,#ffc65c)")),
     "logo": (38, 38, f'<img src="{logo}" style="width:100%;height:100%;display:block">'),
