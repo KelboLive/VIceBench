@@ -176,13 +176,13 @@ pub fn build(plan: &ScenePlan) -> Result<Macro> {
                 _ => None,
             };
             let ends = plan.end_height.unwrap_or(plan.height);
+            let took = timed.last().map_or(1.0, |t| t.0.max(1) as f32);
             scene.cam_waypoints = timed
                 .into_iter()
                 .enumerate()
                 .map(|(i, (t_ms, at, heading))| {
-                    let share = t_ms as f32 / (metres / plan.speed * 1000.0);
-                    let height =
-                        (plan.height + (ends - plan.height) * share.min(1.0)).clamp(2.0, 500.0);
+                    let share = t_ms as f32 / took;
+                    let height = (plan.height + (ends - plan.height) * share).clamp(2.0, 500.0);
                     let mut stop = CamWaypoint {
                         t_ms,
                         x: at.x,

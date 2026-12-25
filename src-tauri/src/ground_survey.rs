@@ -184,7 +184,9 @@ mod tests {
         let out = survey(dir.path(), &stops, || true).unwrap();
         assert!(out.iter().all(|s| s.looks_at.unwrap().z == Some(26.0)));
         assert_eq!(plugin.join().unwrap().len(), 5);
-        // Again: only where the player is, and bringing them back.
+        // Again: only where the player is, and bringing them back. The last
+        // command is still there, and a new stand-in would answer it.
+        std::fs::remove_file(dir.path().join("vicebench-command.json")).unwrap();
         let plugin = plugin::fake_plugin(dir.path().to_path_buf(), 2, answer);
         assert_eq!(survey(dir.path(), &stops, || true).unwrap(), out);
         plugin.join().unwrap();
