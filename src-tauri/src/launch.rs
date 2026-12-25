@@ -329,7 +329,7 @@ mod tests {
     fn vodka_launches_its_launcher_with_play() {
         let root = Path::new(r"D:\VODKA");
         let cmd = launch_command(LayerId::VODKA, root, None, None).unwrap();
-        assert_eq!(cmd.program, root.join("vodka-launcher.exe"));
+        assert_eq!(cmd.program, root.join("vodka-continued-launcher.exe"));
         assert_eq!(cmd.args, ["--play"]);
         assert_eq!(cmd.cwd.as_deref(), Some(root));
     }

@@ -495,6 +495,7 @@ mod tests {
                 "vodka",
                 "larpmorebetter",
                 "larpcity",
+                "darner",
                 "runtime_generic",
                 "runtime_scan",
                 "runtime_own_mods"
@@ -503,7 +504,7 @@ mod tests {
     }
 
     /// The built-in fast path is untouched by a runtime registry: the const
-    /// `ALL` stays the three built-ins, and a built-in id never reaches the
+    /// `ALL` stays the built-ins, and a built-in id never reaches the
     /// runtime scan.
     #[test]
     fn the_builtin_const_all_stays_the_three_builtins() {

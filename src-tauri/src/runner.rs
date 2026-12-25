@@ -1057,7 +1057,20 @@ mod tests {
         assert_eq!(contracts::DESKTOP_DIR, "Desktop");
         assert_eq!(
             contracts::VODKA_INSTALL_FOLDERS,
-            ["VODKA", "Games\\VODKA", "Program Files\\VODKA"]
+            [
+                "VODKA",
+                "VODKA Continued",
+                "vodka-continued",
+                "vodka-continued-win64",
+                "Games\\VODKA",
+                "Games\\VODKA Continued",
+                "Games\\vodka-continued",
+                "Program Files\\VODKA",
+            ]
+        );
+        assert_eq!(
+            contracts::DARNER_INSTALL_FOLDERS,
+            ["Darner", "Games\\Darner"]
         );
         assert_eq!(
             contracts::LARP_MORE_BETTER_INSTALL_FOLDERS,
