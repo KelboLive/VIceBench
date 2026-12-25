@@ -100,6 +100,8 @@ pub struct ActiveRun {
     /// [`RunRecord`] at stop. `None` for an ordinary run or a settings-only
     /// sweep pass.
     pub matrix_weather: Option<String>,
+    /// The test this run is for, when VIceBench does it by itself.
+    pub counts_for: Option<ActiveAb>,
     /// Background-load stats the telemetry thread's sampler has accumulated
     /// while this run was active (Phase 4b contamination detection). `None`
     /// until the first background sample lands; stamped onto the [`RunRecord`]
@@ -166,6 +168,7 @@ impl ActiveRun {
             ran_with_creator_settings: false,
             settings_snapshot: settings_ini::Values::new(),
             matrix_weather: None,
+            counts_for: None,
             background_stats: None,
             collector_staging: None,
             started_at: Instant::now(),
@@ -452,6 +455,8 @@ pub struct SuiteEntry {
     pub scene_name: String,
     pub weather: Option<String>,
     pub sweep_setting: Option<(String, String)>,
+    /// The test this run is for, and which of its sides.
+    pub counts_for: Option<ActiveAb>,
 }
 
 /// Which kind of back-to-back suite is driving the Dashboard, carried on
@@ -470,20 +475,11 @@ pub enum SuiteKind {
     /// An A/B session's "Run N×" (see [`App::queue_ab_suite`]), carrying the
     /// session id so the completion line can compute its verdict.
     AbTest(String),
-    /// A run matrix (weather × repetitions) queued by
-    /// [`App::queue_matrix_suite`].
-    Matrix,
     /// A user-built run queue queued by [`App::queue_custom_suite`].
     Custom,
-    /// A settings sweep — one scene replayed across a set of values of one
-    /// `Now`/`Reset` setting — queued by [`App::queue_settings_sweep`].
-    /// Carries the setting key so the completion line can name it.
-    Sweep(String),
-    /// A weather × settings matrix — one scene replayed under every
-    /// (weather, setting value) pair — queued by
-    /// [`App::queue_weather_settings_matrix`]. Carries the setting key so the
-    /// completion line can name it, the same way `Sweep` does.
-    WeatherSettingsMatrix(String),
+    /// Tests VIceBench does by itself (see [`crate::ab_test::passes`]), by
+    /// their ids.
+    Test(Vec<String>),
 }
 
 impl SuiteKind {
@@ -496,12 +492,10 @@ impl SuiteKind {
     /// a wrong default (see the enum's doc comment for why that matters).
     pub fn status_label(&self) -> &'static str {
         match self {
-            SuiteKind::Reference => "Reference suite",
-            SuiteKind::AbTest(_) => "A/B suite",
-            SuiteKind::Matrix => "Run matrix",
-            SuiteKind::Custom => "Run queue",
-            SuiteKind::Sweep(_) => "Settings sweep",
-            SuiteKind::WeatherSettingsMatrix(_) => "Weather matrix",
+            SuiteKind::Reference => "Reference scenes",
+            SuiteKind::AbTest(_) => "Comparison",
+            SuiteKind::Custom => "Repeats",
+            SuiteKind::Test(_) => "Test",
         }
     }
 }
@@ -518,15 +512,10 @@ mod suite_kind_label_tests {
     #[test]
     fn every_variant_has_a_distinct_label() {
         let cases = [
-            (SuiteKind::Reference, "Reference suite"),
-            (SuiteKind::AbTest("session".into()), "A/B suite"),
-            (SuiteKind::Matrix, "Run matrix"),
-            (SuiteKind::Custom, "Run queue"),
-            (SuiteKind::Sweep("setting".into()), "Settings sweep"),
-            (
-                SuiteKind::WeatherSettingsMatrix("setting".into()),
-                "Weather matrix",
-            ),
+            (SuiteKind::Reference, "Reference scenes"),
+            (SuiteKind::AbTest("session".into()), "Comparison"),
+            (SuiteKind::Custom, "Repeats"),
+            (SuiteKind::Test(vec!["test".into()]), "Test"),
         ];
         let mut seen = std::collections::HashSet::new();
         for (kind, expected) in &cases {
@@ -535,64 +524,20 @@ mod suite_kind_label_tests {
         }
         assert_eq!(
             cases.len(),
-            6,
+            4,
             "update this test when adding a SuiteKind variant"
         );
     }
 }
 
 impl SuiteEntry {
-    /// A plain scene entry with no weather or setting override (reference /
-    /// A/B suites).
+    /// A scene as it is, for nothing in particular.
     pub fn plain(scene_name: impl Into<String>) -> Self {
         Self {
             scene_name: scene_name.into(),
             weather: None,
             sweep_setting: None,
-        }
-    }
-
-    /// A matrix entry: run `scene_name` under `weather` (applied frozen before
-    /// the run starts).
-    pub fn matrix(scene_name: impl Into<String>, weather: impl Into<String>) -> Self {
-        Self {
-            scene_name: scene_name.into(),
-            weather: Some(weather.into()),
-            sweep_setting: None,
-        }
-    }
-
-    /// A sweep entry: run `scene_name` after applying `value` for
-    /// `setting_key` live (applied before the run starts — no checkpoint
-    /// teleport, unlike [`Self::matrix`]).
-    pub fn sweep(
-        scene_name: impl Into<String>,
-        setting_key: impl Into<String>,
-        value: impl Into<String>,
-    ) -> Self {
-        Self {
-            scene_name: scene_name.into(),
-            weather: None,
-            sweep_setting: Some((setting_key.into(), value.into())),
-        }
-    }
-
-    /// A weather × settings matrix entry: run `scene_name` under `weather`
-    /// (applied frozen through the checkpoint path, like [`Self::matrix`])
-    /// AFTER applying `value` for `setting_key` live (like [`Self::sweep`]).
-    /// `advance_suite_if_active` already applies `sweep_setting` before
-    /// `weather` for every entry, so carrying both on one entry — rather than
-    /// needing a third apply path — is enough to cross the two conditions.
-    pub fn weather_sweep(
-        scene_name: impl Into<String>,
-        weather: impl Into<String>,
-        setting_key: impl Into<String>,
-        value: impl Into<String>,
-    ) -> Self {
-        Self {
-            scene_name: scene_name.into(),
-            weather: Some(weather.into()),
-            sweep_setting: Some((setting_key.into(), value.into())),
+            counts_for: None,
         }
     }
 }
@@ -753,6 +698,9 @@ pub struct App {
     /// moment a run actually starts, so a later non-weather start never
     /// inherits a stale value.
     pub pending_matrix_weather: Option<String>,
+    /// [`SuiteEntry::counts_for`] of the pass that's about to start, on its way
+    /// to the run like the weather above.
+    pub pending_counts_for: Option<ActiveAb>,
 
     /// Shows a small always-on-top window with live FPS/frame-time/CPU
     /// while a benchmark runs, so you never have to alt-tab back to this
@@ -998,7 +946,7 @@ impl App {
         let (ab_tests, ab_tests_unreadable) = ab_store.list_with_failures();
         if ab_tests_unreadable > 0 {
             startup_warnings.push(format!(
-                "{ab_tests_unreadable} saved A/B session(s) couldn't be read (a corrupt ab.json) and are missing."
+                "{ab_tests_unreadable} saved test(s) couldn't be read (a damaged ab.json) and are missing."
             ));
         }
         let (watches, watches_unreadable) = watch_store.list_with_failures();
@@ -1070,6 +1018,7 @@ impl App {
             suite_waiting: false,
             suite_advance_due: false,
             pending_matrix_weather: None,
+            pending_counts_for: None,
             hud_enabled: false,
             plugin_install_in_flight: false,
             setup_waiting: false,
@@ -1171,6 +1120,7 @@ pub(crate) fn epoch_app() -> App {
         suite_waiting: false,
         suite_advance_due: false,
         pending_matrix_weather: None,
+        pending_counts_for: None,
         hud_enabled: false,
         plugin_install_in_flight: false,
         setup_waiting: false,

@@ -2,7 +2,7 @@
  * The "Repeatability" card: run-to-run noise for every scene run two or more
  * times, read from the backend's `repeatability_report` command (wraps
  * `src-tauri/src/repeatability.rs`'s `assess_repeatability` — the same noise
- * floor the A/B verdict's noise band is built from, see
+ * floor the noise band of tests is built from, see
  * `crate::ab_test`). Fetched on demand like the A/B verdict (`AbTest.tsx`'s
  * `abVerdict`), not part of every `AppState` snapshot, and refetched whenever
  * the history's run count changes so a newly saved run updates it.
@@ -146,7 +146,7 @@ export function RepeatabilityCard({ historyCount }: { historyCount: number }): R
       </h3>
       <p className="desc mt-0">
         How much the headline metrics move run to run for scenes replayed 2+ times — the
-        same noise floor the A/B verdict's noise band and the Watch drift call are built
+        same noise floor the noise band of tests and the Watch drift call are built
         from. A low coefficient of variation (CV) means the methodology is repeatable; a
         high one means a delta between builds or settings can't be trusted yet. This is a
         measurement, not a verdict — there's no pass/fail call here.

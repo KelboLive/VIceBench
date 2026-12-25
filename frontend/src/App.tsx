@@ -19,7 +19,7 @@ import { fmtClock } from './lib/format';
 import { Dashboard } from './tabs/Dashboard';
 import { Scenes } from './tabs/Scenes';
 import { History } from './tabs/History';
-import { AbTest } from './tabs/AbTest';
+import { Tests } from './tabs/Tests';
 import { GameSettings } from './tabs/GameSettings';
 import { AppSettings } from './tabs/AppSettings';
 
@@ -102,7 +102,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'scenes', label: 'Scenes' },
   { id: 'history', label: 'History' },
-  { id: 'ab', label: 'A/B testing' },
+  { id: 'ab', label: 'Tests' },
   { id: 'game', label: 'Game settings' },
   { id: 'app', label: 'App settings' },
 ];
@@ -270,7 +270,7 @@ function Shell() {
               {tab === 'dashboard' && <Dashboard />}
               {tab === 'scenes' && <Scenes />}
               {tab === 'history' && <History />}
-              {tab === 'ab' && <AbTest />}
+              {tab === 'ab' && <Tests />}
               {tab === 'game' && <GameSettings />}
               {tab === 'app' && <AppSettings />}
             </div>

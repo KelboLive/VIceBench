@@ -23,7 +23,7 @@ export function PathRow(props: {
   onBrowse: () => void;
 }): ReactElement {
   return (
-    <div className="kv as-row" data-focus-row={props.rowId}>
+    <div className="kv as-row wide" data-focus-row={props.rowId}>
       <span className="key">{props.label}</span>
       <span className="val">
         <span className="path-wrap">
@@ -122,7 +122,7 @@ export function NumberRow(props: {
               if (e.key === 'Enter') commit();
             }}
           />
-          <span className="meta-fine">{props.suffix}</span>
+          {props.suffix !== '' && <span className="meta-fine">{props.suffix}</span>}
         </span>
       </span>
       <span className="about">{props.about}</span>
@@ -139,7 +139,7 @@ export function TextRow(props: {
   onInput: (value: string) => void;
 }): ReactElement {
   return (
-    <div className="kv as-row">
+    <div className="kv as-row wide">
       <span className="key">{props.label}</span>
       <span className="val">
         <input
@@ -148,6 +148,41 @@ export function TextRow(props: {
           value={props.value}
           placeholder={props.placeholder}
           onChange={e => props.onInput(e.target.value)}
+        />
+      </span>
+      <span className="about">{props.about}</span>
+    </div>
+  );
+}
+
+/** Text that's kept when its field is left, on its own rather than with the rest
+ * of the settings. */
+export function LabelRow(props: {
+  label: string;
+  about: string;
+  value: string;
+  placeholder?: string;
+  onCommit: (value: string) => void;
+}): ReactElement {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft !== null && draft !== props.value) props.onCommit(draft);
+    setDraft(null);
+  };
+  return (
+    <div className="kv as-row">
+      <span className="key">{props.label}</span>
+      <span className="val">
+        <input
+          type="text"
+          aria-label={props.label}
+          value={draft ?? props.value}
+          placeholder={props.placeholder}
+          onChange={e => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={e => {
+            if (e.key === 'Enter') commit();
+          }}
         />
       </span>
       <span className="about">{props.about}</span>

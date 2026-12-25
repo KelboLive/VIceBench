@@ -23,7 +23,7 @@ import { Pill } from '../../components/Pill';
 import { SettingsLink } from '../../components/SettingsLink';
 import { DragHandleIcon } from '../scenes/icons';
 import { FOCUS_CARDS, FOCUS_PLUGIN_ROWS } from '../../lib/focus';
-import { HotkeyRow, NumberRow } from './rows';
+import { HotkeyRow, LabelRow, NumberRow } from './rows';
 import { Disclosure } from '../../components/Disclosure';
 import { HUD_TILE_META, PLUGIN_ROWS } from './meta';
 import { CheckIcon, GaugeIcon, MonitorIcon, PlugIcon, SlidersIcon } from './icons';
@@ -70,6 +70,9 @@ export function PluginsCard(props: {
     keroseneStatus?.installed === true &&
     pluginStatus !== null &&
     [pluginStatus.natives, pluginStatus.control].every(p => p.installed && p.verified !== false);
+  const nothingToDo = allInPlace && presentMonStatus?.installed === true;
+  const [details, setDetails] = useState(false);
+  const showEach = details || !nothingToDo;
   return (
     <div className="card" data-focus-card={FOCUS_CARDS.plugins}>
       <h3 className="with-icon">
@@ -152,7 +155,13 @@ export function PluginsCard(props: {
         </span>
       </div>
 
-      {PLUGIN_ROWS.map(row => {
+      {nothingToDo && (
+        <button type="button" className="settings-link" aria-expanded={details} onClick={() => setDetails(d => !d)}>
+          {details ? 'Hide each one' : 'Show each one'}
+        </button>
+      )}
+
+      {showEach && PLUGIN_ROWS.map(row => {
         const status = pluginStatus === null ? undefined : pluginStatus[row.id];
         const gameDirKnown = pluginStatus !== null && pluginStatus.game_dir !== null;
         // In place, but not the build this version works with: from before an
@@ -211,6 +220,7 @@ export function PluginsCard(props: {
         );
       })}
 
+      {showEach && <>
       <div className="kv as-row" data-focus-row={FOCUS_PLUGIN_ROWS.kerosene}>
         <span className="key">Kerosene</span>
         <span className="val">
@@ -316,6 +326,7 @@ export function PluginsCard(props: {
           )}
         </span>
       </div>
+      </>}
     </div>
   );
 }
@@ -327,21 +338,21 @@ export function PluginsCard(props: {
 export function RunDefaultsCard(props: {
   draft: AppConfig;
   patch: (partial: Partial<AppConfig>) => void;
+  buildLabel: string;
+  onBuildLabel: (label: string) => void;
+  driverLabel: string;
+  onDriverLabel: (label: string) => void;
 }): ReactElement {
   const { draft, patch } = props;
   return (
     <div className="card">
       <h3 className="with-icon">
         <SlidersIcon />
-        Run defaults
+        Every benchmark
       </h3>
-      <p className="desc mb-10">
-        How every run behaves by default. The Dashboard can override the
-        duration per run; the rest applies to all runs.
-      </p>
       <NumberRow
-        label="Benchmark duration"
-        about="How long a run lasts by default (also editable per run on the Dashboard)."
+        label="Length"
+        about="How long a benchmark takes. Also on the Dashboard."
         value={Math.min(60, Math.max(1, Math.round(draft.benchmark_duration_s / 60)))}
         min={1}
         max={60}
@@ -350,17 +361,17 @@ export function RunDefaultsCard(props: {
         onInput={v => patch({ benchmark_duration_s: v * 60 })}
       />
       <div className="kv as-row">
-        <span className="key">Loop the scene to fill the duration</span>
+        <span className="key">Repeat short scenes</span>
         <span className="val">
           <input
             type="checkbox"
-            aria-label="Loop the scene to fill the duration"
+            aria-label="Repeat short scenes"
             checked={draft.loop_scene_to_fill_duration}
             onChange={e => patch({ loop_scene_to_fill_duration: e.target.checked })}
           />
         </span>
         <span className="about">
-          If the recorded scene is shorter than the duration, repeat it from the start until the duration is reached.
+          From the start, until the time is up.
         </span>
       </div>
       <div className="kv as-row">
@@ -379,13 +390,27 @@ export function RunDefaultsCard(props: {
       </div>
       <NumberRow
         label="Camera smoothing"
-        about="How a camera flight moves between stops: lower glides more, higher follows the stops more closely. A scene can have its own."
+        about="Lower glides more, higher keeps closer to the stops. A scene can have its own."
         value={draft.freecam_ease}
         min={0.02}
         max={0.6}
         step={0.02}
         suffix=""
         onInput={v => patch({ freecam_ease: v })}
+      />
+      <LabelRow
+        label="Build"
+        about="Kept with every run, to tell versions apart later."
+        value={props.buildLabel}
+        placeholder="e.g. 1.0.2.1"
+        onCommit={props.onBuildLabel}
+      />
+      <LabelRow
+        label="Driver"
+        about="Kept with every run. Read from your graphics card; change it only if that’s wrong."
+        value={props.driverLabel}
+        placeholder="e.g. 581.29"
+        onCommit={props.onDriverLabel}
       />
     </div>
   );
@@ -592,14 +617,10 @@ export function HudCard(props: {
     <div className="card">
       <h3 className="with-icon">
         <MonitorIcon />
-        HUD overlay
+        HUD in the game
       </h3>
-      <p className="desc mb-12">
-        The always-on-top overlay's appearance. Changes apply live when the overlay is open, and
-        stick for the next time it opens.
-      </p>
       <div className="kv as-row">
-        <span className="key">Screen corner</span>
+        <span className="key">Corner</span>
         <span className="val">
           <Dropdown
             value={draft.hud.corner}
@@ -613,11 +634,11 @@ export function HudCard(props: {
             onChange={v => patch({ hud: { ...draft.hud, corner: v as HudCorner } })}
           />
         </span>
-        <span className="about">Where the overlay sits, keeping a small margin from the edge.</span>
+        <span className="about">Of the screen.</span>
       </div>
       <NumberRow
         label="Opacity"
-        about="How see-through the overlay is — the game shows through it."
+        about="Lower shows more of the game through it."
         value={draft.hud.opacity}
         min={0.2}
         max={1}
@@ -626,8 +647,8 @@ export function HudCard(props: {
         onInput={v => patch({ hud: { ...draft.hud, opacity: v } })}
       />
       <NumberRow
-        label="Scale"
-        about="How large the overlay is, including its text."
+        label="Size"
+        about="With its text."
         value={draft.hud.scale}
         min={0.5}
         max={2}
@@ -636,7 +657,7 @@ export function HudCard(props: {
         onInput={v => patch({ hud: { ...draft.hud, scale: v } })}
       />
       <div className="kv as-row">
-        <span className="key">Graphics pills</span>
+        <span className="key">Upscaler and frame generation</span>
         <span className="val">
           <input
             type="checkbox"
@@ -646,19 +667,20 @@ export function HudCard(props: {
           />
         </span>
         <span className="about">
-          Show the two pills above the tiles — the upscaler and its mode, and frame generation and its
-          generator — reflecting what the game is configured to launch with.
+          What the game was started with, above the numbers.
         </span>
       </div>
-      <p className="meta-fine" style={{ margin: '10px 0 6px' }}>
-        Drag the tiles into the order you want them in. FPS is always the big number on top.
+      <p className="meta-fine hud-tiles-about">
+        What it shows. Drag them into the order you want; FPS is always the big number on top.
       </p>
+      <div className="hud-tiles">
       {draft.hud.tiles.map((tile, i) => {
         const meta = HUD_TILE_META[tile.id];
         return (
           <div
-            className={over === i && dragged !== null && dragged !== i ? 'kv as-row drop-here' : 'kv as-row'}
+            className={over === i && dragged !== null && dragged !== i ? 'kv as-row hud-tile drop-here' : 'kv as-row hud-tile'}
             key={tile.id}
+            title={meta.about}
             onDragOver={e => {
               if (dragged === null) return;
               e.preventDefault();
@@ -713,10 +735,10 @@ export function HudCard(props: {
                 />
               </span>
             </span>
-            <span className="about">{meta.about}</span>
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

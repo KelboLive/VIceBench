@@ -36,7 +36,7 @@ const PAD = 10;
 describe('FrameGraph empty state', () => {
   it('shows the compare hint when there are no samples', () => {
     render(<FrameGraph samples={[]} mode="bars" />);
-    expect(screen.getByText(/No frame samples yet/)).toBeInTheDocument();
+    expect(screen.getByText(/The graph starts/)).toBeInTheDocument();
     expect(document.querySelector('.chart-wrap')).toBeNull();
   });
 });

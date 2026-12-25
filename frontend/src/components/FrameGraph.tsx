@@ -188,7 +188,7 @@ export const FrameGraph = memo(function FrameGraph(props: {
   if (samples.length === 0) {
     return (
       <EmptyNote icon={<CompareIcon />}>
-        No frame samples yet — start a benchmark to draw the frame-time graph.
+        The graph starts with the benchmark.
       </EmptyNote>
     );
   }

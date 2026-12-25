@@ -69,7 +69,7 @@ try {
   const tabShots = [
     ['scenes', 'scenes'],
     ['history', 'history'],
-    ['ab', 'ab-testing'],
+    ['ab', 'tests'],
     ['game', 'game-settings'],
     ['app', 'app-settings'],
   ];

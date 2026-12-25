@@ -33,13 +33,14 @@ function test(overrides: Partial<AbTest> = {}): AbTest {
     hardware,
     driver_version: '552.12',
     arms: [
-      { arm_id: 'a', label: 'Build A' },
-      { arm_id: 'b', label: 'Build B' },
+      { arm_id: 'a', label: 'Build A', value: null },
+      { arm_id: 'b', label: 'Build B', value: null },
     ],
     control_arm_id: 'a',
     repetitions: 5,
     created_at: '2026-12-17T14:05:12-05:00',
     target_setting: null,
+    weather: null,
     ...overrides,
   };
 }

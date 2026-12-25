@@ -10,6 +10,7 @@ function run(id: string, fps: number, more: Partial<RunRecord> = {}): RunRecord 
     scene_fingerprint: '',
     runner: 'vodka',
     contaminated: false,
+    ab_test_id: null,
     stats: { avg_fps: fps },
     ...more,
   } as RunRecord;
@@ -28,6 +29,10 @@ describe('a run in words', () => {
     expect(words(run('2', 110), run('1', 100, { runner: 'larpcity' }))?.text).toBe('10% faster than on LARPCity');
   });
 
+  it('leaves a run for a test to the test', () => {
+    expect(words(run('2', 60, { ab_test_id: 'shadows' }), run('1', 100))).toBeNull();
+  });
+
   it('only compares with a run that counts', () => {
     const now = run('4', 110);
     // Another scene, another recording under the same name, and a disturbed run.
@@ -35,6 +40,7 @@ describe('a run in words', () => {
       run('3', 50, { contaminated: true }),
       run('2', 50, { scene_macro_hash: 'other' }),
       run('1', 50, { scene_name: 'Beach' }),
+      run('t', 50, { ab_test_id: 'shadows' }),
     ];
     expect(words(now, ...rest)).toBeNull();
     expect(words(now, ...rest, run('0', 100))?.text).toBe('10% faster than last time');

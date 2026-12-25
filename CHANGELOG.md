@@ -9,6 +9,15 @@ every release is tagged `vX.Y.Z` and published on
 
 ### Changed
 
+- **Tests** replaces A/B testing and the Dashboard's Automation panel. Say what you want to find out
+  (what a setting costs, whether an update changed anything, how much the weather matters, how
+  steady your results are, how your PC does) and VIceBench makes the runs and answers in a sentence.
+  A test that was cut short carries on where it stopped. Repeating several scenes now does each the
+  same number of times.
+- **The Dashboard** is what's next, one big Start button and how it went last time. While a benchmark
+  runs, it's the frame rate, how long is left and what's holding the game back.
+- **App settings** has five pages and a search over all of them. Build and driver are there now, under
+  Benchmarks.
 - **A finished run says how it went**: "Downtown Drive: 95 fps. 4% faster than last time.", with
   **See it** to open it. It used to say which folder it was saved to.
 - **Comparing runs is where you look for it.** Tick two or more in History and **Compare 2 runs**

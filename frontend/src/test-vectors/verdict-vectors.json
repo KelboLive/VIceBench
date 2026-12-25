@@ -15,11 +15,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Build A" }, { "arm_id": "b", "label": "Build B" } ],
+          "arms": [ { "arm_id": "a", "label": "Build A", "value": null }, { "arm_id": "b", "label": "Build B", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": null
+          "target_setting": null,
+          "weather": null
         },
         "runs": [
           {
@@ -224,11 +225,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Build A" }, { "arm_id": "b", "label": "Build B" } ],
+          "arms": [ { "arm_id": "a", "label": "Build A", "value": null }, { "arm_id": "b", "label": "Build B", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": null
+          "target_setting": null,
+          "weather": null
         },
         "runs": [
           {
@@ -433,11 +435,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Build A" }, { "arm_id": "b", "label": "Build B" } ],
+          "arms": [ { "arm_id": "a", "label": "Build A", "value": null }, { "arm_id": "b", "label": "Build B", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": null
+          "target_setting": null,
+          "weather": null
         },
         "runs": [
           {
@@ -526,11 +529,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Build A" }, { "arm_id": "b", "label": "Build B" } ],
+          "arms": [ { "arm_id": "a", "label": "Build A", "value": null }, { "arm_id": "b", "label": "Build B", "value": null } ],
           "control_arm_id": "ghost",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": null
+          "target_setting": null,
+          "weather": null
         },
         "runs": [
           {
@@ -619,11 +623,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Build A" }, { "arm_id": "b", "label": "Build B" } ],
+          "arms": [ { "arm_id": "a", "label": "Build A", "value": null }, { "arm_id": "b", "label": "Build B", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": null
+          "target_setting": null,
+          "weather": null
         },
         "runs": [
           {
@@ -741,11 +746,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Shadows high" }, { "arm_id": "b", "label": "Shadows ultra" } ],
+          "arms": [ { "arm_id": "a", "label": "Shadows high", "value": null }, { "arm_id": "b", "label": "Shadows ultra", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": "shadow_quality"
+          "target_setting": "shadow_quality",
+          "weather": null
         },
         "runs": [
           {
@@ -950,11 +956,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Shadows high" }, { "arm_id": "b", "label": "Shadows ultra" } ],
+          "arms": [ { "arm_id": "a", "label": "Shadows high", "value": null }, { "arm_id": "b", "label": "Shadows ultra", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": "shadow_quality"
+          "target_setting": "shadow_quality",
+          "weather": null
         },
         "runs": [
           {
@@ -1072,11 +1079,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Build A" }, { "arm_id": "b", "label": "Build B" } ],
+          "arms": [ { "arm_id": "a", "label": "Build A", "value": null }, { "arm_id": "b", "label": "Build B", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": null
+          "target_setting": null,
+          "weather": null
         },
         "runs": [
           {
@@ -1136,11 +1144,12 @@
           "settings_snapshot": { "resolution": "1920x1080", "shadow_quality": "high" },
           "hardware": { "cpu_name": "Test CPU", "logical_cores": 16, "physical_cores": 8, "ram_total_mb": 32768, "os": "Windows 11", "gpu_name": "Test GPU", "gpu_vram_total_mb": 16384, "tool_version": "1.0" },
           "driver_version": "GeForce 566.36",
-          "arms": [ { "arm_id": "a", "label": "Build A" }, { "arm_id": "b", "label": "Build B" } ],
+          "arms": [ { "arm_id": "a", "label": "Build A", "value": null }, { "arm_id": "b", "label": "Build B", "value": null } ],
           "control_arm_id": "a",
           "repetitions": 2,
           "created_at": "2026-12-17T12:00:00-05:00",
-          "target_setting": null
+          "target_setting": null,
+          "weather": null
         },
         "runs": [
           {

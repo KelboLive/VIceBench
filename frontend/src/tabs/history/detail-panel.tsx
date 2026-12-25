@@ -163,7 +163,7 @@ export function DetailPanel({
           · <span>{detailRecord.background_stats.sample_count}</span> samples
           {detailRecord.contaminated && (
             <span className="muted">
-              {' '}— contaminated: this run is excluded from A/B, drift, and repeatability comparisons
+              {' '}— contaminated: this run is excluded from tests, drift, and repeatability comparisons
             </span>
           )}
         </div>

@@ -1043,11 +1043,13 @@ fn a_creator_run_is_refused_during_an_ab_session() {
         arms: vec![crate::ab_test::AbArm {
             arm_id: "a".to_string(),
             label: "Build A".to_string(),
+            value: None,
         }],
         control_arm_id: "a".to_string(),
         repetitions: 1,
         created_at: "2026-12-17T12:00:00-05:00".to_string(),
         target_setting: None,
+        weather: None,
     };
     app.ab_store = crate::ab_test::AbTestStore::new(dir.path().join("ab"));
     app.ab_store.save(&test).unwrap();
@@ -1059,7 +1061,7 @@ fn a_creator_run_is_refused_during_an_ab_session() {
     app.start_benchmark();
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Error);
-    assert!(text.contains("A/B session pins the settings"), "{text}");
+    assert!(text.contains("than your test uses"), "{text}");
     assert!(app.pending_creator_run.is_none());
     assert!(app.active_run.is_none());
     assert!(crate::launch::capture_spawns_take().is_empty());
@@ -1417,6 +1419,21 @@ fn empty_hardware() -> crate::hardware::HardwareInfo {
 /// A two-arm session (control "a", challenger "b") pinned to a scene, for
 /// driving the A/B-suite completion path. `repetitions` sets how many runs
 /// per arm the verdict wants (the call needs `max(repetitions, 3)`).
+fn in_weather(scene: &str, weather: &str) -> SuiteEntry {
+    SuiteEntry {
+        weather: Some(weather.to_string()),
+        ..SuiteEntry::plain(scene)
+    }
+}
+
+/// A pass of "Sweep Scene" with one value of a setting.
+fn with_mode(value: &str) -> SuiteEntry {
+    SuiteEntry {
+        sweep_setting: Some(("display_mode".to_string(), value.to_string())),
+        ..SuiteEntry::plain("Sweep Scene")
+    }
+}
+
 fn verdict_session(repetitions: u32) -> AbTest {
     AbTest {
         id: "2026-12-17_140512_build-compare".to_string(),
@@ -1434,16 +1451,19 @@ fn verdict_session(repetitions: u32) -> AbTest {
             crate::ab_test::AbArm {
                 arm_id: "a".to_string(),
                 label: "Build A".to_string(),
+                value: None,
             },
             crate::ab_test::AbArm {
                 arm_id: "b".to_string(),
                 label: "Build B".to_string(),
+                value: None,
             },
         ],
         control_arm_id: "a".to_string(),
         repetitions,
         created_at: "2026-12-17T12:00:00-05:00".to_string(),
         target_setting: None,
+        weather: None,
     }
 }
 
@@ -1589,7 +1609,7 @@ fn an_ab_suite_completion_notifies_the_verdict_not_the_reference_line() {
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Info);
     assert_ne!(
-        text, "Reference suite complete — all reference scenes recorded in History.",
+        text, "The reference scenes are done. Every run is in History.",
         "an A/B suite must not report the reference-suite line"
     );
     // Identical avg-FPS on both arms → within noise.
@@ -1620,7 +1640,7 @@ fn an_ab_suite_completion_warns_which_arms_are_short_of_runs() {
 
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
-    assert!(text.contains("not enough runs"), "{text}");
+    assert!(text.contains("Still missing"), "{text}");
     // Arm "b" is short of runs and listed with its count (0 of 3).
     assert!(text.contains("Build B (0/3)"), "{text}");
 }
@@ -1662,8 +1682,8 @@ fn an_ab_suite_completion_moves_the_tag_to_the_next_arm_short_of_runs() {
     );
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
-    assert!(text.contains("not enough runs"), "{text}");
-    assert!(text.contains("Next option tagged: Build B"), "{text}");
+    assert!(text.contains("Still missing"), "{text}");
+    assert!(text.contains("Next is Build B"), "{text}");
 }
 
 /// The tag is left alone when it points at a different session — the
@@ -1694,8 +1714,8 @@ fn an_ab_suite_completion_leaves_another_sessions_tag_alone() {
     assert_eq!(ab.test_id, "2026-12-17_140512_other-session");
     assert_eq!(ab.arm_id, "a", "another session's tag is untouched");
     let (text, _, _) = app.message.as_ref().unwrap();
-    assert!(text.contains("not enough runs"), "{text}");
-    assert!(!text.contains("Next option tagged"), "{text}");
+    assert!(text.contains("Still missing"), "{text}");
+    assert!(!text.contains("Next is"), "{text}");
 }
 
 /// A session deleted out from under the suite: the completion line says the
@@ -1713,32 +1733,8 @@ fn an_ab_suite_completion_warns_when_the_session_is_gone() {
 
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
-    assert!(text.contains("no longer exists"), "{text}");
+    assert!(text.contains("was deleted"), "{text}");
     assert!(app.suite_kind.is_none());
-}
-
-// ── Run matrix (Phase 3c) ────────────────────────────────────────────────
-
-/// A matrix suite ends with its own completion line — not the reference-suite
-/// line — and clears the matrix marker so a later suite isn't mislabeled.
-#[test]
-fn a_matrix_suite_completion_notifies_the_matrix_line() {
-    let mut app = epoch_app();
-    // Drive the completion branch: empty queue + active suite + matrix marker.
-    app.suite_active = true;
-    app.suite_queue = std::collections::VecDeque::new();
-    app.suite_kind = Some(SuiteKind::Matrix);
-    app.advance_suite_if_active();
-
-    assert!(!app.suite_active);
-    assert_eq!(app.suite_total, 0);
-    assert!(
-        app.suite_kind.is_none(),
-        "the matrix marker is taken on completion"
-    );
-    let (text, kind, _) = app.message.as_ref().unwrap();
-    assert_eq!(*kind, MessageKind::Info);
-    assert!(text.contains("Run matrix complete"), "{text}");
 }
 
 /// A matrix entry carries a weather override: the advance path applies it
@@ -1749,10 +1745,7 @@ fn a_matrix_suite_completion_notifies_the_matrix_line() {
 fn a_matrix_entry_applies_its_weather_through_the_checkpoint_path() {
     let mut app = checkpointed_epoch_app();
     app.scenes[0].1.name = "Matrix Scene".to_string();
-    app.queue_matrix_suite(vec![crate::run_matrix::MatrixEntry {
-        scene_name: "Matrix Scene".to_string(),
-        weather: "am_rain".to_string(),
-    }]);
+    app.queue_test(vec![], [in_weather("Matrix Scene", "am_rain")].into());
 
     // The single pass is popped and arms the checkpoint gate (plugin folder +
     // captured state are present, so the weather override prepares an apply).
@@ -1801,16 +1794,14 @@ fn a_matrix_entry_skips_a_pass_it_cannot_apply_and_continues() {
         },
     ));
 
-    app.queue_matrix_suite(vec![
-        crate::run_matrix::MatrixEntry {
-            scene_name: "No State".to_string(),
-            weather: "am_clear".to_string(),
-        },
-        crate::run_matrix::MatrixEntry {
-            scene_name: "Has State".to_string(),
-            weather: "am_rain".to_string(),
-        },
-    ]);
+    app.queue_test(
+        vec![],
+        [
+            in_weather("No State", "am_clear"),
+            in_weather("Has State", "am_rain"),
+        ]
+        .into(),
+    );
 
     // The first pass was skipped (warn), the second armed the checkpoint gate.
     let (text, kind, _) = app.message.as_ref().unwrap();
@@ -1877,8 +1868,8 @@ fn cancel_suite_clears_the_matrix_marker() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 4;
-    app.suite_kind = Some(SuiteKind::Matrix);
-    app.suite_queue = [SuiteEntry::matrix("Scene", "am_rain")].into();
+    app.suite_kind = Some(SuiteKind::Test(vec!["t".to_string()]));
+    app.suite_queue = [in_weather("Scene", "am_rain")].into();
 
     app.cancel_suite();
 
@@ -1897,8 +1888,8 @@ fn fail_suite_if_start_failed_clears_the_matrix_marker() {
     let mut app = epoch_app();
     app.suite_active = true;
     app.suite_total = 4;
-    app.suite_kind = Some(SuiteKind::Matrix);
-    app.suite_queue = [SuiteEntry::matrix("Scene", "am_rain")].into();
+    app.suite_kind = Some(SuiteKind::Test(vec!["t".to_string()]));
+    app.suite_queue = [in_weather("Scene", "am_rain")].into();
     // No active_run, no pending_creator_run → the start "failed".
 
     app.fail_suite_if_start_failed();
@@ -1974,7 +1965,7 @@ fn a_custom_suite_completion_notifies_the_run_queue_line() {
     );
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Info);
-    assert!(text.contains("Run queue complete"), "{text}");
+    assert!(text.contains("All done"), "{text}");
 }
 
 /// Queues an ordered list of (scene, repetitions) pairs: each scene repeats
@@ -2020,69 +2011,56 @@ fn queue_custom_suite_builds_the_queue_in_order_with_repetitions() {
     assert!(app.checkpoint_confirm_pending);
 }
 
-/// Cancelling a settings sweep clears the sweep marker too, so a later suite
-/// isn't mislabeled as a sweep (and reports the wrong completion line).
+/// A test that's over says where its result is, or that it's short of runs.
 #[test]
-fn cancel_suite_clears_the_sweep_marker() {
+fn a_test_that_is_over_says_whether_it_has_all_its_runs() {
     let mut app = epoch_app();
-    app.suite_active = true;
-    app.suite_total = 2;
-    app.suite_kind = Some(SuiteKind::Sweep("display_mode".to_string()));
-    app.suite_queue = [SuiteEntry::sweep("Scene", "display_mode", "windowed")].into();
-
-    app.cancel_suite();
-
-    assert!(!app.suite_active);
-    assert!(
-        app.suite_kind.is_none(),
-        "the sweep marker is cleared on cancel"
-    );
-    assert!(app.suite_queue.is_empty());
+    let mut test = verdict_session(2);
+    for arm in &mut test.arms {
+        arm.value = Some(arm.label.clone());
+    }
+    app.ab_tests = vec![test.clone()];
+    let over = |app: &mut App| {
+        app.suite_active = true;
+        app.suite_kind = Some(SuiteKind::Test(vec![test.id.clone()]));
+        app.advance_suite_if_active();
+        assert!(!app.suite_active && app.suite_kind.is_none());
+        app.message.as_ref().unwrap().0.clone()
+    };
+    let text = over(&mut app);
+    assert!(text.contains("4 runs are missing"), "{text}");
+    app.ab_tests.clear();
+    let text = over(&mut app);
+    assert!(text.contains("under Tests"), "{text}");
 }
 
-/// A settings sweep whose Start failed is cleared along with its sweep
-/// marker — no sweep completion line is notified for a suite that never ran.
+/// A pass knows which side of which test it's for, whatever is being compared by
+/// hand. What was, stops.
 #[test]
-fn fail_suite_if_start_failed_clears_the_sweep_marker() {
+fn a_run_of_a_test_counts_for_its_own_side() {
     let mut app = epoch_app();
-    app.suite_active = true;
-    app.suite_total = 2;
-    app.suite_kind = Some(SuiteKind::Sweep("display_mode".to_string()));
-    app.suite_queue = [SuiteEntry::sweep("Scene", "display_mode", "windowed")].into();
-    // No active_run, no pending_creator_run → the start "failed".
-
-    app.fail_suite_if_start_failed();
-
-    assert!(!app.suite_active);
-    assert!(
-        app.suite_kind.is_none(),
-        "the sweep marker is cleared on a failed start"
-    );
-    assert!(app.suite_queue.is_empty());
-}
-
-/// A settings sweep ends with its own completion line — not the
-/// reference-suite line — naming the setting it swept, and clears the sweep
-/// marker so a later suite isn't mislabeled.
-#[test]
-fn a_sweep_completion_notifies_the_settings_sweep_line() {
-    let mut app = epoch_app();
-    // Drive the completion branch: empty queue + active suite + sweep marker.
-    app.suite_active = true;
-    app.suite_queue = std::collections::VecDeque::new();
-    app.suite_kind = Some(SuiteKind::Sweep("display_mode".to_string()));
-    app.advance_suite_if_active();
-
-    assert!(!app.suite_active);
-    assert_eq!(app.suite_total, 0);
-    assert!(
-        app.suite_kind.is_none(),
-        "the sweep marker is taken on completion"
-    );
-    let (text, kind, _) = app.message.as_ref().unwrap();
-    assert_eq!(*kind, MessageKind::Info);
-    assert!(text.contains("Settings sweep complete"), "{text}");
-    assert!(text.contains("display_mode"), "{text}");
+    app.monitor.set_attached_for_test(true);
+    app.scenes = vec![(
+        std::path::PathBuf::new(),
+        crate::input_macro::Macro {
+            name: "Scene".to_string(),
+            ..Default::default()
+        },
+    )];
+    app.active_ab = Some(ActiveAb {
+        test_id: "by-hand".to_string(),
+        arm_id: "a".to_string(),
+    });
+    let side = ActiveAb {
+        test_id: "t".to_string(),
+        arm_id: "side-2".to_string(),
+    };
+    let mut entry = SuiteEntry::plain("Scene");
+    entry.counts_for = Some(side.clone());
+    app.queue_test(vec!["t".to_string()], [entry].into());
+    assert_eq!(app.active_ab, None);
+    assert_eq!(app.active_run.as_ref().unwrap().counts_for, Some(side));
+    assert_eq!(app.pending_counts_for, None);
 }
 
 /// The layers read settings.ini when they start and not again. So every pass
@@ -2113,10 +2091,9 @@ fn every_pass_of_a_sweep_starts_the_game_with_its_value() {
 
     // The second value is the person's own. It gets a fresh launch all the
     // same, or the two wouldn't compare.
-    app.queue_settings_sweep(
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string(), "borderless".to_string()],
+    app.queue_test(
+        vec![],
+        [with_mode("windowed"), with_mode("borderless")].into(),
     );
     assert_eq!(app.suite_total, 2, "one pass per swept value");
     assert_eq!(app.suite_queue.len(), 1);
@@ -2161,11 +2138,7 @@ fn a_sweep_that_cant_launch_the_game_says_so() {
             ..Default::default()
         },
     )];
-    app.queue_settings_sweep(
-        "Sweep Scene".to_string(),
-        "display_mode".to_string(),
-        vec!["windowed".to_string()],
-    );
+    app.queue_test(vec![], [with_mode("windowed")].into());
     assert!(!app.suite_active);
     assert!(app.active_run.is_none());
     let (text, _, _) = app.message.as_ref().unwrap();
@@ -2191,19 +2164,6 @@ fn settings_saved_with_the_game_open_arent_recorded_for_it() {
     let (text, kind, _) = app.message.as_ref().unwrap();
     assert_eq!(*kind, MessageKind::Warn);
     assert!(text.contains("Restart it"), "{text}");
-}
-
-/// An empty sweep (no values) is a no-op that says why, mirroring the run
-/// matrix's own empty-entries guard.
-#[test]
-fn queue_settings_sweep_with_no_values_is_a_no_op() {
-    let mut app = epoch_app();
-    app.queue_settings_sweep("Scene".to_string(), "display_mode".to_string(), vec![]);
-
-    assert!(!app.suite_active);
-    let (text, kind, _) = app.message.as_ref().unwrap();
-    assert_eq!(*kind, MessageKind::Warn);
-    assert!(text.contains("no values to sweep"), "{text}");
 }
 
 // ── Shared wire-shape vectors ─────────────────────────────────────────
@@ -2520,16 +2480,19 @@ fn wire_ab_test(
             crate::ab_test::AbArm {
                 arm_id: "build-a".to_string(),
                 label: "Build A".to_string(),
+                value: None,
             },
             crate::ab_test::AbArm {
                 arm_id: "build-b".to_string(),
                 label: "Build B".to_string(),
+                value: None,
             },
         ],
         control_arm_id: "build-a".to_string(),
         repetitions: 3,
         created_at: "2026-12-17T14:05:12+01:00".to_string(),
         target_setting: target_setting.map(str::to_string),
+        weather: None,
     }
 }
 

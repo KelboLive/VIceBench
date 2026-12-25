@@ -735,7 +735,7 @@ describe('demo handler guards — benchmark control (commands.rs parity)', () =>
     expect(queued.suite.active).toBe(true);
     expect(queued.suite.total).toBe(3);
     expect(queued.suite.remaining).toBe(2);
-    expect(queued.suite.suite_kind_label).toBe('Run queue');
+    expect(queued.suite.suite_kind_label).toBe('Repeats');
 
     const cancelled = await invoke()('cancel_suite');
     expect(cancelled.suite.active).toBe(false);
@@ -821,7 +821,7 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
         controlArmId: 'a',
         repetitions: 1,
       }),
-    ).rejects.toThrow('An A/B session needs at least one option.');
+    ).rejects.toThrow('A test needs at least one option.');
     await expect(
       invoke()('create_ab_test', {
         sceneIndex: 0,
@@ -894,8 +894,8 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
     expect(test.scene_name).toBe(scene.name);
     expect(test.scene_macro_hash).toBe(scene.content_hash);
     expect(test.arms).toEqual([
-      { arm_id: 'baseline', label: 'baseline' },
-      { arm_id: 'tuned', label: 'Tuned' },
+      { arm_id: 'baseline', label: 'baseline', value: null },
+      { arm_id: 'tuned', label: 'Tuned', value: null },
     ]);
     expect(test.control_arm_id).toBe('baseline');
     expect(test.repetitions).toBe(20);
@@ -904,7 +904,7 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
     // Auto-tag: the next runs carry the control arm (backend parity).
     expect(state.active_ab).toEqual({ test_id: test.id, arm_id: 'baseline' });
     expect(state.message?.text).toBe(
-      `A/B session created — pinned to "${scene.name}". Runs from now on are tagged with the baseline.`,
+      `The test in "${scene.name}" is set up. Benchmarks from now on count for its first side.`,
     );
     expect(state.message?.kind).toBe('Info');
 
@@ -925,20 +925,20 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
     const id = created.ab_tests[0].id;
     await expect(
       invoke()('set_active_ab', { testId: 'no-such-session', armId: 'baseline' }),
-    ).rejects.toThrow("A/B session no-such-session doesn't exist.");
+    ).rejects.toThrow("That test doesn't exist anymore.");
     await expect(invoke()('set_active_ab', { testId: id, armId: 'ghost' })).rejects.toThrow(
-      'Option "ghost" isn\'t part of that session.',
+      'Option "ghost" isn\'t part of that test.',
     );
 
     // Happy path: tag runs with a session arm (backend parity — same notify).
     const tagged = await invoke()('set_active_ab', { testId: id, armId: 'tuned' });
     expect(tagged.active_ab).toEqual({ test_id: id, arm_id: 'tuned' });
-    expect(tagged.message?.text).toBe('Runs from now on are tagged with this A/B session.');
+    expect(tagged.message?.text).toBe('Benchmarks from now on count for this test.');
     expect(tagged.message?.kind).toBe('Info');
 
     const cleared = await invoke()('clear_active_ab');
     expect(cleared.active_ab).toBeNull();
-    expect(cleared.message?.text).toBe("A/B tag cleared — runs won't be attributed.");
+    expect(cleared.message?.text).toBe("Benchmarks don't count for a test anymore.");
 
     // Clean up.
     await invoke()('delete_ab_test', { id });
@@ -948,7 +948,7 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
     // Backend: ab_store.load(...).ok_or_else — an Err with the same text.
     // The demo throws the identical message (rejected promise).
     await expect(invoke()('ab_verdict', { testId: 'no-such-session' })).rejects.toThrow(
-      "A/B session no-such-session doesn't exist.",
+      "That test doesn't exist anymore.",
     );
   });
 
@@ -961,7 +961,7 @@ describe('demo handler guards — A/B sessions (commands.rs parity)', () => {
 
     // No active tag: the runs need an arm to be tagged with.
     await expect(invoke()('run_ab_session')).rejects.toThrow(
-      'Pick an option first (A/B tab) — the runs are tagged with the arm you select.',
+      'Pick a side first, under Tests.',
     );
 
     // Busy gate: a run in flight means the suite's first scene would start on

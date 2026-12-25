@@ -28,12 +28,12 @@ patching the app. A layer that ships no settings registry still gets a raw
 It's a [Tauri](https://v2.tauri.app/) desktop app: the benchmark engine and
 capture logic are written in Rust, and the interface is React + Tailwind,
 rendered in the system webview. One resizable window with six tabs — Dashboard,
-Scenes, History, A/B testing, Game settings, App settings.
+Scenes, History, Tests, Game settings, App settings.
 
 ## Screenshots
 
 ![Dashboard](assets/screenshots/dashboard.png)
-*Dashboard — tiered by what a glance should land on: the hero band leads with the scene, duration, live avg FPS, 1%/0.1% low and the one Start button; below it a status strip and live stat tiles (CPU, VRAM, RAM, GPU), then the frame-time graph and hitch timeline, and finally a collapsed "Automation" panel with everything that runs unattended: Repeat, Weather, Setting sweep, Weather × setting and the reference scenes. A left icon sidebar switches views.*
+*Dashboard — what's next, one big Start button and how it went last time. While a benchmark runs: the frame rate, how long is left, 1% low, stutters, graphics card, processor and video memory, the frame-time graph, and what's holding the game back.*
 
 ![Scenes](assets/screenshots/scenes.png)
 *Scenes — three equal ways to create a scene: drive or walk it by hand, walk the camera through it (a freecam flythrough), or orbit a spot. Each reveals its own steps; recording captures starting state (position — by hand or from the bundled 1,899-place location catalog — weapon via the verified catalog picker, vehicle, weather). Scout mode marks waypoints while recording, and a scouted scene gets a Drive the route item that drives it by itself with no trainer. You can also plan a route on the map and have the game drive, walk or fly the camera along it - nothing to record, and the game doesn't have to be open.*
@@ -41,14 +41,14 @@ Scenes, History, A/B testing, Game settings, App settings.
 ![History](assets/screenshots/history.png)
 *History — every run newest-first in a table with search and scene/date filters; below it one analysis panel switches between Repeated runs, per-scene Repeatability, a Regression watch against pinned baselines, and side-by-side Compare.*
 
-![A/B testing](assets/screenshots/ab-testing.png)
-*A/B testing — controlled experiments: pin one scene, compare options (builds, settings, or custom), queue the repetitions with Run N×, and get a noise-band verdict.*
+![Tests](assets/screenshots/tests.png)
+*Tests — ask what you want to find out: what a setting costs, whether an update changed anything, how much the weather matters, how steady your results are or how your PC does. VIceBench makes the runs and answers in a sentence.*
 
 ![Game settings](assets/screenshots/game-settings.png)
 *Game settings — every option the layer in effect understands, with real descriptions; a layer without a registry gets a raw `settings.ini` editor instead.*
 
 ![App settings](assets/screenshots/app-settings.png)
-*App settings — grouped into three tiers: Day to day (run defaults, HUD overlay, your hardware) stays open; Set up once (paths, companion plugins with one-click Kerosene install, runner) and Advanced (frame timing, contract check, error log) start collapsed, and a jump from another tab expands the right tier automatically.*
+*App settings — Benchmarks, HUD, Keys, Game and plugins, and Troubleshooting, with a search over all of them. Changes save by themselves.*
 
 ![HUD](assets/screenshots/hud.png)
 *The live HUD — a big FPS headline over the frame-time graph, a stat grid with live 1%/0.1% low, and a Freecam status tile while you author a flythrough; always-on-top, so you never alt-tab out of the game mid-run.*
@@ -221,17 +221,17 @@ GPU, driver, settings) varies.
   as soon as the game is detected, instead of stopping with "launch the game
   first." A Dashboard banner tracks the launch and can be cancelled before the
   run starts.
-- **Run queue** — the Dashboard's "Automation" panel (Repeat mode) lines up a list of
-  scenes and how many times to run each, and VIceBench plays them back-to-back while
-  you're away, saving each result as it goes. Good for testing a new driver overnight.
-- **Settings sweep** — the "Automation" panel's Setting sweep mode picks one scene and
-  one setting, chooses a handful of values for it, and VIceBench runs the scene under
-  each value automatically, in a game started with it, then puts yours back. The results land in
-  History as a shareable report sorted by value, so you can see "what does this setting
-  actually cost" without editing `settings.ini` by hand between runs.
+- **Tests** — ask a question and VIceBench does the runs while you're away:
+  - *What does a setting cost?* Picks a scene and a setting, starts the game with each value,
+    and puts yours back. Also in other weather, if you like.
+  - *How much does the weather matter?* The same scene in two or more kinds of weather.
+  - *How steady are my results?* Any scenes, a few times over.
+  - *How does my PC do?* Every reference scene, back to back.
+
+  A test that was cut short carries on where it stopped.
 - **CPU- or GPU-bound verdict** — VIceBench works out whether each run was held back
   by your CPU or your GPU, using a short rolling average so one noisy moment can't
-  flip the answer. It shows as a live badge on the Dashboard and in every run's
+  flip the answer. It shows under the graph on the Dashboard and in every run's
   summary. It's only reliable when GPU usage is being reported (NVIDIA cards); on
   AMD/Intel, or if GPU readings drop out mid-run, it honestly says "Unknown" rather
   than guessing from CPU usage alone.
@@ -249,8 +249,6 @@ GPU, driver, settings) varies.
   the upscaler (DLSS/FSR/XeSS and its quality tier) and frame generation — read from
   your saved settings. A checkbox hides the row. These reflect what's configured, not
   what's verified while the game runs.
-- Run the whole reference suite — every reference scene, back to back — from the
-  Dashboard's Automation panel.
 
 **Run history and comparison**
 - Every run is saved with its build identity (a fingerprint of the engine binary, plus
@@ -283,9 +281,9 @@ GPU, driver, settings) varies.
 - **Repeatability panel** — a History card that measures how much run-to-run noise
   there is for every scene run two or more times: each scene's spread (how far its
   numbers vary from run to run), toned good/warn so a noisy scene stands out. It's the
-  same noise check the A/B verdict uses, surfaced per scene so you can see which scenes
+  same noise check a test uses, surfaced per scene so you can see which scenes
   are stable enough to trust and which need more repetitions.
-- **Shareable reports** — any run, A/B session, or hand-picked run comparison
+- **Shareable reports** — any run, test, or hand-picked run comparison
   exports as a shareable PNG or a standalone HTML report, laid out like the app
   itself, ready to paste into Discord or a forum post. Each report card carries a
   collapsible **"Settings used"** section — the settings the run actually measured
@@ -293,15 +291,13 @@ GPU, driver, settings) varies.
   numbers. The exported HTML's frame-time chart stays interactive: a Flow/Bars/Dots
   view toggle and a hover tooltip, with no React runtime needed.
 
-**A/B testing**
-- Pit two builds against each other head-to-head: saved sessions, fair measurement
-  (both arms measured in the same window, so neither drifts), and a verdict card that
-  names the winning build and the margin — or says there's not enough data to call it.
-- **Run N×** queues a session's repetitions as a tracked suite: when an arm
-  finishes short of runs the tag moves to the next option that needs them, so between
-  arms you only change the environment (build, driver, settings) and restart the game —
-  and the verdict notifies itself once every arm has its runs.
-- The verdict card leads with a **headline banner** summarizing the per-arm results: a
+**Comparing builds, drivers and mods**
+- *Did an update change anything?* and *Something I change myself* are the tests where you make
+  the change. VIceBench keeps count of the runs for each side, and refuses one that wouldn't be
+  fair (another scene, other settings).
+- **Run N×** plays the runs a side still needs. When it has them, VIceBench moves on to the next
+  one: make the change, restart the game and carry on.
+- A result in full leads with a **headline banner** summarizing the per-arm results: a
   likely-real difference outranks "needs more runs", which outranks "all within noise".
 - Every difference also carries a **confidence check** — a p-value and 95% confidence
   interval computed from the raw samples — shown as a shaded band on each bar plus a
@@ -377,13 +373,6 @@ GPU, driver, settings) varies.
   driven like that in a benchmark too.
 - **Route sources** — **Add scenes, Ready-made routes** copies bundled route files into your scene list
   alongside your own recordings. See `route-pack/README.md`.
-- **Weather runs** — the Dashboard's "Automation" panel queues a scene across weather ×
-  repetitions as a single tracked suite: each pass sets its weather and the suite runs every
-  pass unattended, each pass recorded in History.
-- **Weather × setting matrix** — the same panel crosses one setting's
-  values with a set of weather conditions (and a run count per combination) as a single
-  tracked suite: each pass sets its weather and the suite runs every pass unattended, each
-  pass recorded in History.
 
 ## Companion plugins (optional)
 
@@ -454,7 +443,7 @@ Building either companion plugin is a separate, later step — see their own REA
   wiring in the companion plugins, start to finish.
 - [`docs/benchmark.md`](docs/benchmark.md) — the full user-facing walkthrough: recording,
   running, reading a comparison, the live HUD, trimming pauses, bulk import/export,
-  verifying a comparison is fair, regression watch, shareable reports, running A/B tests,
+  verifying a comparison is fair, regression watch, shareable reports, running tests,
   the companion plugins' automatic scene setup, and the in-game menu.
 - [`docs/scene-pack.md`](docs/scene-pack.md) — building and sharing a reference scene
   pack.

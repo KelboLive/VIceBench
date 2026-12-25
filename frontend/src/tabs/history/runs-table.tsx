@@ -100,7 +100,7 @@ const Row = memo(function Row({
             <Pill tone="accent">{runnerName(record)}</Pill>
           </Tooltip>
           {record.contaminated && (
-            <Tooltip content="Measured while background load competed for resources — excluded from A/B, drift, and repeatability comparisons">
+            <Tooltip content="Measured while background load competed for resources — excluded from tests, drift, and repeatability comparisons">
               <Pill tone="warn">Contaminated</Pill>
             </Tooltip>
           )}

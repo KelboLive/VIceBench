@@ -69,9 +69,10 @@ export function finishRun(s: Sim, save: boolean): void {
     );
     // Mirror `App::stop_benchmark`: stamp the record with the active A/B tag,
     // if one is set. Runs started while a session is active get attributed.
-    if (demo.activeAb !== null) {
-      record.ab_test_id = demo.activeAb.test_id;
-      record.arm_id = demo.activeAb.arm_id;
+    const countsFor = demo.countsFor ?? demo.activeAb;
+    if (countsFor !== null) {
+      record.ab_test_id = countsFor.test_id;
+      record.arm_id = countsFor.arm_id;
     }
     history.unshift({ record, samples: s.samples, hitches: s.hitches });
     if (history.length > 8) history.pop();
@@ -111,27 +112,12 @@ interface DemoState {
    * `App::ab_suite_test_id`): "Run N×" queues the session's repetitions of
    * its pinned scene, and the completion line is the session's verdict. */
   abSuiteTestId: string | null;
-  /** True when the active suite is a run matrix (mirror of
-   * `App::suite_is_matrix`): the completion line reads "Run matrix complete"
-   * rather than the reference-suite line. */
-  suiteIsMatrix: boolean;
-  /** True when the active suite is a user-built run queue (mirror of
-   * `App::suite_is_custom`): the completion line reads "Run queue complete"
-   * rather than the reference-suite line. */
-  suiteIsCustom: boolean;
-  /** True when the active suite is a settings sweep (mirror of
-   * `App::suite_kind` being `Some(SuiteKind::Sweep(_))`): the completion line
-   * reads "Settings sweep complete" rather than the reference-suite line. */
-  suiteIsSweep: boolean;
-  /** True when the active suite is a weather × settings matrix (mirror of
-   * `App::suite_kind` being `Some(SuiteKind::WeatherSettingsMatrix(_))`): the
-   * completion line names the setting key rather than the reference-suite
-   * line. */
-  suiteIsWeatherMatrix: boolean;
-  /** The setting key a weather × settings matrix suite is varying — only
-   * meaningful while `suiteIsWeatherMatrix` is true; carried through to the
-   * completion line the same way `Sweep`'s key is on the real backend. */
-  weatherMatrixSettingKey: string;
+  /** What the active suite is, by the name the app shows (`SuiteKind::status_label`). */
+  suiteKind: SuiteKindName | null;
+  /** What each run still queued counts for, when a test is running, and the one
+   * that's up (`SuiteEntry::counts_for`). */
+  suiteCountsFor: ActiveAb[];
+  countsFor: ActiveAb | null;
   /** Recording state (`recordingStartedAt` is wall-clock ms; 0 when idle). */
   recordingActive: boolean;
   recordingStartedAt: number;
@@ -159,6 +145,8 @@ interface DemoState {
   pendingCheck: DemoPendingCheck | null;
 }
 
+export type SuiteKindName = 'Reference scenes' | 'Comparison' | 'Repeats' | 'Test';
+
 export const demo: DemoState = {
   onboardingDismissed: true, // everything's done in the demo, so the app has put it away
   selectedScene: 0,
@@ -170,11 +158,9 @@ export const demo: DemoState = {
   suiteQueue: [],
   suiteTotal: TEMPLATES.length,
   abSuiteTestId: null,
-  suiteIsMatrix: false,
-  suiteIsCustom: false,
-  suiteIsSweep: false,
-  suiteIsWeatherMatrix: false,
-  weatherMatrixSettingKey: '',
+  suiteKind: null,
+  suiteCountsFor: [],
+  countsFor: null,
   recordingActive: false,
   recordingStartedAt: 0,
   pending: null,
@@ -191,6 +177,27 @@ export const demo: DemoState = {
   registryOverride: null,
   pendingCheck: null,
 };
+
+/** `App::end_suite`. */
+export function endSuite(): void {
+  demo.suiteActive = false;
+  demo.suiteQueue = [];
+  demo.suiteTotal = 0;
+  demo.suiteKind = null;
+  demo.suiteCountsFor = [];
+  demo.countsFor = null;
+  demo.abSuiteTestId = null;
+}
+
+/** Starts running `queue`, scenes by their index. */
+export function beginSuite(kind: SuiteKindName, queue: number[], countsFor: ActiveAb[] = []): void {
+  endSuite();
+  demo.suiteQueue = queue;
+  demo.suiteTotal = queue.length;
+  demo.suiteKind = kind;
+  demo.suiteCountsFor = countsFor;
+  demo.suiteActive = true;
+}
 
 /** `App::notify` — set the sticky message slot; it expires after 6 s. */
 export function notify(text: string, kind: MessageKind): void {
@@ -222,17 +229,7 @@ export function suiteStatus(): SuiteStatus {
       demo.suiteActive && demo.selectedScene !== null
         ? SCENES[demo.selectedScene]?.name ?? null
         : null,
-    suite_kind_label: !demo.suiteActive
-      ? null
-      : demo.suiteIsCustom
-        ? 'Run queue'
-        : demo.suiteIsMatrix
-          ? 'Run matrix'
-          : demo.suiteIsSweep
-            ? 'Settings sweep'
-            : demo.abSuiteTestId !== null
-              ? 'A/B suite'
-              : 'Reference suite',
+    suite_kind_label: demo.suiteActive ? demo.suiteKind : null,
   };
 }
 
@@ -390,35 +387,20 @@ export function advanceSuite(): void {
     // InsufficientData), say what's missing instead of pretending a call
     // exists. A run matrix ends with its own completion line.
     const testId = demo.abSuiteTestId;
-    const wasMatrix = demo.suiteIsMatrix;
-    const wasCustom = demo.suiteIsCustom;
-    const wasSweep = demo.suiteIsSweep;
-    const wasWeatherMatrix = demo.suiteIsWeatherMatrix;
-    const weatherMatrixKey = demo.weatherMatrixSettingKey;
-    demo.abSuiteTestId = null;
-    demo.suiteIsMatrix = false;
-    demo.suiteIsCustom = false;
-    demo.suiteIsSweep = false;
-    demo.suiteIsWeatherMatrix = false;
-    demo.weatherMatrixSettingKey = '';
+    const kind = demo.suiteKind;
+    endSuite();
     if (testId !== null) {
       notifyAbSuiteVerdict(testId);
-    } else if (wasMatrix) {
-      notify('Run matrix complete — every pass recorded in History.', 'Info');
-    } else if (wasCustom) {
-      notify('Run queue complete — every queued run recorded in History.', 'Info');
-    } else if (wasSweep) {
-      notify('Settings sweep complete — every value recorded in History.', 'Info');
-    } else if (wasWeatherMatrix) {
-      notify(
-        `Weather × "${weatherMatrixKey}" matrix complete — every weather/value pass recorded in History.`,
-        'Info',
-      );
+    } else if (kind === 'Test') {
+      notify('The test is done. See what came out under Tests.', 'Info');
+    } else if (kind === 'Repeats') {
+      notify('All done. Every run is in History.', 'Info');
     } else {
-      notify('Reference suite complete — all reference scenes recorded in History.', 'Info');
+      notify('The reference scenes are done. Every run is in History.', 'Info');
     }
     return;
   }
+  demo.countsFor = demo.suiteCountsFor.shift() ?? null;
   demo.selectedScene = next;
   const scene = SCENES[next];
   if (scene !== undefined && scene.starting_checkpoint.trim() !== '') {
@@ -440,7 +422,7 @@ function notifyAbSuiteVerdict(testId: string): void {
   const test = demo.abTests.find((t) => t.id === testId);
   if (test === undefined) {
     notify(
-      `A/B suite complete — session ${testId} no longer exists; the runs are saved in History.`,
+      `The runs are done and in History, but their test was deleted.`,
       'Warn',
     );
     return;
@@ -451,7 +433,7 @@ function notifyAbSuiteVerdict(testId: string): void {
       .filter((a) => a.below_repetitions)
       .map((a) => `${a.label} (${a.run_count}/${test.repetitions})`);
     notify(
-      `A/B suite complete — not enough runs for a call yet (${missing.join(', ')}). The verdict will fill in as you collect the rest.`,
+      `These runs are done. Still missing: ${missing.join(', ')}.`,
       'Warn',
     );
     return;

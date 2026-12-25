@@ -68,39 +68,6 @@ impl App {
         self.advance_suite_if_active();
     }
 
-    /// Queues a run matrix — the selected scene replayed across a set of
-    /// weather conditions and repetitions (VIrage-style passes) — as one
-    /// tracked suite. Each entry carries its weather, which the advance path
-    /// applies (frozen) through the checkpoint path before the run starts, so
-    /// one click yields a full benchmark matrix of varied conditions.
-    ///
-    /// `entries` comes from [`crate::run_matrix::generate_matrix`]; an empty
-    /// matrix is a no-op that says why (the caller gates on a non-empty matrix
-    /// at QUEUE time, like the reference suite gates on having scenes). The
-    /// caller (the `queue_matrix_suite` command) has already gated on a busy
-    /// run / active suite / a scene with a captured state and a plugin folder,
-    /// since applying weather needs both. `SuiteKind::Matrix` marks this so
-    /// the completion line reads "Run matrix complete" rather than the
-    /// reference-suite line.
-    pub fn queue_matrix_suite(&mut self, entries: Vec<crate::run_matrix::MatrixEntry>) {
-        if entries.is_empty() {
-            self.notify(
-                "Can't start the run matrix — no weather conditions or repetitions to queue.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        let mut queue = std::collections::VecDeque::new();
-        for entry in entries {
-            queue.push_back(SuiteEntry::matrix(entry.scene_name, entry.weather));
-        }
-        self.suite_total = queue.len();
-        self.suite_queue = queue;
-        self.suite_active = true;
-        self.suite_kind = Some(SuiteKind::Matrix);
-        self.advance_suite_if_active();
-    }
-
     /// Queues a user-built run queue — an ordered list of (scene, repetition
     /// count) pairs picked from the Scenes/History list in the queue-builder
     /// UI — as one tracked suite, so an unattended overnight regression sweep
@@ -126,75 +93,18 @@ impl App {
         self.advance_suite_if_active();
     }
 
-    /// Queues a settings sweep — the selected scene replayed once per value of
-    /// one setting — as one tracked suite. The layers read settings.ini when
-    /// they start and not again, so every pass launches the game afresh with
-    /// its value and closes it after (see [`Self::sweep_picture`]).
-    ///
-    /// `values` comes pre-validated by the caller (the `queue_settings_sweep`
-    /// command). An empty `values` is a no-op that says why, mirroring
-    /// [`Self::queue_matrix_suite`].
-    pub fn queue_settings_sweep(
-        &mut self,
-        scene_name: String,
-        setting_key: String,
-        values: Vec<String>,
-    ) {
-        if values.is_empty() {
-            self.notify(
-                "Can't start the settings sweep — no values to sweep across.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        let mut queue = std::collections::VecDeque::new();
-        for value in values {
-            queue.push_back(SuiteEntry::sweep(
-                scene_name.clone(),
-                setting_key.clone(),
-                value,
-            ));
-        }
+    /// Starts tests VIceBench does by itself: `queue` is what they still need
+    /// ([`crate::ab_test::passes`]). A layer reads its settings when it starts and
+    /// not again, so every pass with a value launches the game afresh with it and
+    /// closes it after (see [`Self::sweep_picture`]).
+    pub fn queue_test(&mut self, ids: Vec<String>, queue: std::collections::VecDeque<SuiteEntry>) {
+        // What the person was comparing by hand can be picked up again later. Its
+        // runs aren't these.
+        self.active_ab = None;
         self.suite_total = queue.len();
         self.suite_queue = queue;
         self.suite_active = true;
-        self.suite_kind = Some(SuiteKind::Sweep(setting_key));
-        self.advance_suite_if_active();
-    }
-
-    /// Queues a weather × settings matrix — the selected scene replayed under
-    /// every (weather, setting value) pair — as one tracked suite. Each entry
-    /// carries both: the value the way [`Self::queue_settings_sweep`] does, and
-    /// the weather the way [`Self::queue_matrix_suite`] does.
-    ///
-    /// `entries` comes from
-    /// [`crate::run_matrix::generate_weather_settings_matrix`]; an empty
-    /// matrix is a no-op that says why.
-    pub fn queue_weather_settings_matrix(
-        &mut self,
-        entries: Vec<crate::run_matrix::WeatherSettingsEntry>,
-        setting_key: String,
-    ) {
-        if entries.is_empty() {
-            self.notify(
-                "Can't start the weather × settings matrix — no weather conditions, values, or repetitions to queue.",
-                MessageKind::Warn,
-            );
-            return;
-        }
-        let mut queue = std::collections::VecDeque::new();
-        for entry in entries {
-            queue.push_back(SuiteEntry::weather_sweep(
-                entry.scene_name,
-                entry.weather,
-                setting_key.clone(),
-                entry.value,
-            ));
-        }
-        self.suite_total = queue.len();
-        self.suite_queue = queue;
-        self.suite_active = true;
-        self.suite_kind = Some(SuiteKind::WeatherSettingsMatrix(setting_key));
+        self.suite_kind = Some(SuiteKind::Test(ids));
         self.advance_suite_if_active();
     }
 
@@ -240,6 +150,7 @@ impl App {
         self.suite_close_by = None;
         self.suite_advance_due = false;
         self.pending_matrix_weather = None;
+        self.pending_counts_for = None;
         self.sweep_pass = None;
     }
 
@@ -317,8 +228,13 @@ impl App {
             self.stop_benchmark(false);
         }
         self.abandon_relaunch();
+        let later = if what == "Test" {
+            " Carry on with it any time under Tests."
+        } else {
+            ""
+        };
         self.notify(
-            format!("{what} cancelled.{}", self.settings_come_back()),
+            format!("{what} cancelled.{later}{}", self.settings_come_back()),
             MessageKind::Info,
         );
     }
@@ -348,7 +264,9 @@ impl App {
                 Err(e) => {
                     self.suite_queue.pop_front();
                     self.notify(
-                        format!("Sweep pass for \"{name}\" skipped: couldn't set {key} to \"{value}\", {e}."),
+                        format!(
+                            "Skipped a run of \"{name}\": couldn't set {key} to \"{value}\", {e}."
+                        ),
                         MessageKind::Warn,
                     );
                 }
@@ -385,30 +303,12 @@ impl App {
             // suite (or no kind recorded) falls back to the reference line.
             match kind {
                 Some(SuiteKind::AbTest(test_id)) => self.notify_ab_suite_verdict(&test_id),
-                Some(SuiteKind::Matrix) => self.notify(
-                    "Run matrix complete — every pass recorded in History.",
-                    MessageKind::Info,
-                ),
-                Some(SuiteKind::Custom) => self.notify(
-                    "Run queue complete — every queued run recorded in History.",
-                    MessageKind::Info,
-                ),
-                Some(SuiteKind::Sweep(key)) => self.notify(
-                    format!(
-                        "Settings sweep complete — every \"{key}\" value recorded in History.{}",
-                        self.settings_come_back()
-                    ),
-                    MessageKind::Info,
-                ),
-                Some(SuiteKind::WeatherSettingsMatrix(key)) => self.notify(
-                    format!(
-                        "Weather × \"{key}\" matrix complete — every weather/value pass recorded in History.{}",
-                        self.settings_come_back()
-                    ),
-                    MessageKind::Info,
-                ),
+                Some(SuiteKind::Custom) => {
+                    self.notify("All done. Every run is in History.", MessageKind::Info)
+                }
+                Some(SuiteKind::Test(ids)) => self.notify_test_done(&ids),
                 Some(SuiteKind::Reference) | None => self.notify(
-                    "Reference suite complete — all reference scenes recorded in History.",
+                    "The reference scenes are done. Every run is in History.",
                     MessageKind::Info,
                 ),
             }
@@ -433,6 +333,7 @@ impl App {
         // stale value for `start_benchmark` to pick up on an unrelated later
         // pass.
         self.pending_matrix_weather = None;
+        self.pending_counts_for = entry.counts_for.clone();
 
         // A matrix entry carries a weather override: apply it (frozen) through
         // the checkpoint path before the run, so each pass runs under its own
@@ -488,6 +389,31 @@ impl App {
         }
     }
 
+    /// Tests VIceBench did by itself are over: whether they have all their runs.
+    /// What came out of them is the app's to say.
+    fn notify_test_done(&mut self, ids: &[String]) {
+        let left: usize = self
+            .ab_tests
+            .iter()
+            .filter(|test| ids.contains(&test.id))
+            .flat_map(|test| crate::ab_test::runs_left(test, &self.history))
+            .map(|(_, left)| left)
+            .sum();
+        let settings = self.settings_come_back();
+        if left == 0 {
+            self.notify(
+                format!("The test is done. See what came out under Tests.{settings}"),
+                MessageKind::Info,
+            );
+        } else {
+            let runs = if left == 1 { "run is" } else { "runs are" };
+            self.notify(
+                format!("The test is over, but {left} {runs} missing. Carry on with it under Tests.{settings}"),
+                MessageKind::Warn,
+            );
+        }
+    }
+
     /// The completion line for an A/B suite: computes the session's verdict
     /// from the runs tagged with it and notifies its summary. Ready means no
     /// delta is still `InsufficientData` (every arm has enough runs for a
@@ -506,14 +432,16 @@ impl App {
             Ok(Some(test)) => test,
             Ok(None) => {
                 self.notify(
-                    format!("A/B suite complete — session {test_id} no longer exists; the runs are saved in History."),
+                    "The runs are done and in History, but their test was deleted.",
                     MessageKind::Warn,
                 );
                 return;
             }
             Err(e) => {
                 self.notify(
-                    format!("A/B suite complete — couldn't read the session ({e:#}); the runs are saved in History."),
+                    format!(
+                        "The runs are done and in History, but their test can't be read: {e:#}"
+                    ),
                     MessageKind::Warn,
                 );
                 return;
@@ -546,19 +474,16 @@ impl App {
                 ab.arm_id = first.arm_id.clone();
                 guidance = if moved {
                     format!(
-                        " Next option tagged: {} — change the environment, restart the game, and Run N× again.",
+                        " Next is {}: make the change, restart the game and carry on under Tests.",
                         first.label
                     )
                 } else {
-                    format!(
-                        " Option {} stays tagged — finish its runs with Run N×.",
-                        first.label
-                    )
+                    format!(" Carry on with {} under Tests.", first.label)
                 };
             }
             self.notify(
                 format!(
-                    "A/B suite complete — not enough runs for a call yet ({}). The verdict will fill in as you collect the rest.{guidance}",
+                    "These runs are done. Still missing: {}.{guidance}",
                     missing.join(", ")
                 ),
                 MessageKind::Warn,

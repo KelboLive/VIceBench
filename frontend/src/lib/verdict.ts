@@ -254,19 +254,12 @@ export function sceneIdentitiesMatch(
   return aHash === bHash;
 }
 
-/**
- * `ab_test::compute_verdict` — the verdict for one session from all known
- * runs. Runs tagged with this test id but replaying a different scene (or,
- * on the Settings axis, differing outside the target setting), or flagged as
- * contaminated by background load, are excluded from the aggregation and
- * flagged in the fairness checklist; hardware/driver drift is flagged but
- * doesn't exclude (warn-level, mirroring capture time).
- */
-export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
-  const tagged = runs.filter((r) => r.ab_test_id === test.id);
-
-  const eligible = tagged.filter(
+/** The runs that count for `test`: made for it, with the scene (and on the
+ * Settings axis everything but the setting) it holds on to, and undisturbed. */
+export function eligibleRuns(test: AbTest, runs: RunRecord[]): RunRecord[] {
+  return runs.filter(
     (r) =>
+      r.ab_test_id === test.id &&
       r.scene_name === test.scene_name &&
       sceneIdentitiesMatch(
         r.scene_macro_hash,
@@ -283,6 +276,20 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
       // fairness checklist's Background item below. Mirrors `ab_test.rs`.
       !r.contaminated,
   );
+}
+
+/**
+ * `ab_test::compute_verdict` — the verdict for one session from all known
+ * runs. Runs tagged with this test id but replaying a different scene (or,
+ * on the Settings axis, differing outside the target setting), or flagged as
+ * contaminated by background load, are excluded from the aggregation and
+ * flagged in the fairness checklist; hardware/driver drift is flagged but
+ * doesn't exclude (warn-level, mirroring capture time).
+ */
+export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
+  const tagged = runs.filter((r) => r.ab_test_id === test.id);
+
+  const eligible = eligibleRuns(test, runs);
 
   // ── Fairness checklist ───────────────────────────────────────────────
   const fairness: FairnessItem[] = [];
@@ -318,7 +325,7 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
 
     // Settings: axis-dependent. Settings axis excludes outside-target diffs;
     // Build axis flags any diff without excluding; Custom doesn't check.
-    if (test.axis === 'Settings' || test.axis === 'Build') {
+    if (test.axis !== 'Custom') {
       const ignore = test.axis === 'Settings' ? test.target_setting : null;
       const details = tagged
         .map((r) => ({ id: r.id, diff: settingsDiff(r.settings_snapshot, test.settings_snapshot, ignore) }))
@@ -336,7 +343,7 @@ export function computeVerdict(test: AbTest, runs: RunRecord[]): AbVerdict {
               : `Run(s) differ outside the target setting and are excluded: ${details.join('; ')}.`
             : details.length === 0
               ? 'All runs match the pinned settings.'
-              : `Run(s) carry settings drift (warn-level on a Build axis): ${details.join('; ')}.`,
+              : `Run(s) carry settings drift (only a warning here): ${details.join('; ')}.`,
       });
     }
 

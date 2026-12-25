@@ -104,10 +104,10 @@ export function ActiveCard({
           {suiteIsAb && (
             <div className="row mt-10">
               <strong>
-                {`A/B suite: scene ${suite.total - suite.remaining} of ${suite.total} — running ${suite.current_scene ?? ''}`}
+                {`Run ${suite.total - suite.remaining} of ${suite.total}`}
               </strong>
               <button type="button" className="btn danger" disabled={busy} onClick={onCancelSuite}>
-                Cancel Suite
+                Cancel
               </button>
             </div>
           )}

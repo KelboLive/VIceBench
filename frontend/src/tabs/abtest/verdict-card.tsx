@@ -11,10 +11,13 @@ import { deltaColor, fmtSignedPct } from '../../lib/format';
 import { callLabel } from '../../lib/verdict';
 import { Pill } from '../../components/Pill';
 import { WarnBanner } from '../../components/WarnBanner';
+import type { TestWords } from '../../lib/test-words';
 import { callTone } from './meta';
 
 export function VerdictCard({
   shownVerdict,
+  words,
+  nameOf,
   copied,
   onCopy,
   onShare,
@@ -23,25 +26,23 @@ export function VerdictCard({
   /** The verdict for the currently open session, or null while computing /
    *  while a different session's verdict is still loading. */
   shownVerdict: AbVerdict | null;
+  /** What came out of it, or how far it is. */
+  words: TestWords;
+  /** What a side is called. */
+  nameOf: (label: string) => string;
   /** Brief "Copied" feedback on the Copy Summary button. */
   copied: boolean;
   onCopy: () => void;
   onShare: () => void;
   onClose: () => void;
 }): ReactElement {
-  // Verdict headline, derived from the per-arm calls so the card reads as a
-  // conclusion before the tables. Only the compared arms count (the control
-  // is the baseline, not a finding); a LikelyReal finding outranks "needs
-  // more runs", which outranks all-within-noise.
-  const comparedDeltas = shownVerdict !== null ? shownVerdict.deltas.filter(d => !d.is_control) : [];
-  const likelyRealDeltas = comparedDeltas.filter(d => d.call === 'LikelyReal');
-  const insufficientDeltas = comparedDeltas.filter(d => d.call === 'InsufficientData');
+  const unfair = shownVerdict?.fairness.filter(f => !f.ok) ?? [];
 
   return (
     <div className="card">
       <div className="row mb-8">
         <h3 className="m-0">
-          {shownVerdict !== null ? `Verdict — ${shownVerdict.scene_name}` : 'Verdict'}
+          {words.title}
         </h3>
         <span className="spacer" />
         <button
@@ -63,7 +64,7 @@ export function VerdictCard({
         <button
           type="button"
           className="btn small ghost quiet"
-          aria-label="Close verdict"
+          aria-label="Close the result"
           onClick={onClose}
         >
           ✕
@@ -71,43 +72,25 @@ export function VerdictCard({
       </div>
 
       {shownVerdict === null ? (
-        <div className="meta-fine">Computing the verdict…</div>
+        <div className="meta-fine">Working it out…</div>
       ) : (
         <>
-          {/* Headline banner — the conclusion at a glance. Skipped for a
-              control-only session (nothing is compared yet). */}
-          {comparedDeltas.length > 0 && (
-            likelyRealDeltas.length > 0 ? (
-              <WarnBanner className="mb-10">
-                {likelyRealDeltas.length === 1
-                  ? 'One option differs beyond run-to-run noise'
-                  : `${likelyRealDeltas.length} options differ beyond run-to-run noise`}{' '}
-                — {likelyRealDeltas.map(d => d.label).join(', ')}.
-              </WarnBanner>
-            ) : insufficientDeltas.length > 0 ? (
-              <WarnBanner className="mb-10">
-                {insufficientDeltas.length === 1
-                  ? 'One option still needs more runs before a call lands.'
-                  : `${insufficientDeltas.length} options still need more runs before a call lands.`}
-              </WarnBanner>
-            ) : (
-              <div className="banner mb-10">
-                Every option is within run-to-run noise.
-              </div>
-            )
-          )}
-          <p className="desc mt-0">{shownVerdict.summary}</p>
+          <p className="desc mt-0">{words.about}.</p>
 
-          {/* Fairness checklist */}
-          <div className="mb-10">
-            {shownVerdict.fairness.map(f => (
-              <div key={f.label} className="row" style={{ gap: 8, marginBottom: 4 }}>
-                <Pill tone={f.ok ? 'good' : 'warn'}>{f.ok ? 'OK' : 'Check'}</Pill>
-                <b>{f.label}</b>
-                <span className="muted">{f.detail}</span>
-              </div>
-            ))}
-          </div>
+          {/* What makes the comparison less fair. */}
+          {unfair.length === 0 ? (
+            words.done && <p className="desc">Fair: every run was the same but for what you’re testing.</p>
+          ) : (
+            <div className="mb-10">
+              {unfair.map(f => (
+                <WarnBanner key={f.label} className="mb-10">
+                  <span>
+                    <b>{f.label}.</b> {f.detail}
+                  </span>
+                </WarnBanner>
+              ))}
+            </div>
+          )}
 
           {/* Per-arm aggregation */}
           <div className="table-scroll">
@@ -126,7 +109,7 @@ export function VerdictCard({
                 {shownVerdict.arms.map(a => (
                   <tr key={a.arm_id}>
                     <td>
-                      <b>{a.label}</b>
+                      <b>{nameOf(a.label)}</b>
                       {a.is_control && (
                         <span className="ml-6">
                           <Pill tone="accent">Baseline</Pill>
@@ -203,7 +186,7 @@ export function VerdictCard({
                     <div key={d.arm_id}>
                       <div className="abx-delta-row">
                         <div className="abx-delta-label">
-                          <b>{d.label}</b>
+                          <b>{nameOf(d.label)}</b>
                           {d.is_control && (
                             <span className="ml-6">
                               <Pill tone="accent">Baseline</Pill>

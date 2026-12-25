@@ -31,7 +31,7 @@ scripts.
 
 | Script | Regenerates | Notes |
 | --- | --- | --- |
-| `capture.mjs` | `dashboard.png`, `scenes.png`, `history.png`, `ab-testing.png`, `game-settings.png`, `app-settings.png`, `hud.png` | All six app tabs at 1600x900 in demo mode, plus the HUD element shot from `hud.html`. |
+| `capture.mjs` | `dashboard.png`, `scenes.png`, `history.png`, `tests.png`, `game-settings.png`, `app-settings.png`, `hud.png` | All six app tabs at 1600x900 in demo mode, plus the HUD element shot from `hud.html`. |
 | `recapture-appsettings.mjs` | `app-settings.png` | Same tab, but scrolled so the "HUD overlay" card is framed at the top — matches the committed shot. |
 | `recapture-gamesettings.mjs` | `game-settings.png` | Standalone re-capture of the game-settings tab with the same demo flow. |
 | `capture-social.mjs` | `social-preview.png` | Renders `social-preview.html` (the source of the card) at 1280x640, deviceScaleFactor 1. |

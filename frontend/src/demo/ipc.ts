@@ -10,11 +10,13 @@ import type {
   AbArm,
   AbAxis,
   AbTest,
+  ActiveAb,
   CamWaypointRow,
   Hitch,
   RunDetail,
   Runner,
   ScenePlan,
+  SceneRow,
   SceneState,
   Snapshot,
   Telemetry,
@@ -52,8 +54,10 @@ import { FREE_DRIVE, advanceSamples, runStatusOf, sceneOf, sim, startRun } from 
 import {
   advanceSuite,
   armCheckpointGate,
+  beginSuite,
   buildState,
   demo,
+  endSuite,
   finishRun,
   graphicsConfig,
   liveMessage,
@@ -112,6 +116,48 @@ let firstBatchDone = false;
 let lastHitchT = -1;
 /** The message-slot text already emitted as a one-shot toast (dedup). */
 let lastToastText: string | null = null;
+
+/** Why nothing can be queued right now (`ensure_can_queue`). */
+function ensureCanQueue(action: string): void {
+  if (runActive() || demo.playing) {
+    throw new Error('A benchmark or replay is already running — let it finish first.');
+  }
+  if (demo.checkpointPending) {
+    throw new Error(`A checkpoint scene is still being set up — give it a moment, then try the ${action} again.`);
+  }
+  if (demo.suiteActive) {
+    throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
+  }
+}
+
+/** What a test holds on to, so runs that don't compare are told apart. Copies:
+ * a setting changed later mustn't change it. */
+function pinned(scene: SceneRow) {
+  const driver = demo.driverLabel.trim();
+  return {
+    scene_name: scene.name,
+    scene_macro_hash: scene.content_hash,
+    scene_fingerprint: demoSceneFingerprint(scene),
+    scene_starting_checkpoint: scene.starting_checkpoint,
+    settings_snapshot: { ...SETTINGS_STATE.values },
+    hardware: HARDWARE,
+    driver_version: driver === '' ? null : driver,
+    created_at: toLocalRfc3339(new Date()),
+  };
+}
+
+/** `App::queue_test`, with `ab_test::passes`: `left` runs of each arm. */
+function queueTest(tests: AbTest[], scene: number, left: (test: AbTest) => number[]): void {
+  const countsFor: ActiveAb[] = [];
+  tests[0].arms.forEach((arm, i) => {
+    for (const test of tests) {
+      for (let n = 0; n < left(test)[i]; n++) countsFor.push({ test_id: test.id, arm_id: arm.arm_id });
+    }
+  });
+  demo.activeAb = null;
+  beginSuite('Test', countsFor.map(() => scene), countsFor);
+  advanceSuite();
+}
 
 /** Seed the hitch dedup cursor (installDemo sets it from the preseeded run). */
 export function setLastHitchT(t: number): void {
@@ -1045,18 +1091,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       demo.checkpointSettleUntil = 0;
       if (demo.suiteActive) {
         // Cancelling mid-suite aborts the whole suite, not just the gate.
-        demo.suiteActive = false;
-        demo.suiteQueue = [];
-        demo.suiteTotal = 0;
-        demo.abSuiteTestId = null;
-        demo.suiteIsMatrix = false;
-        demo.suiteIsSweep = false;
-        demo.suiteIsWeatherMatrix = false;
-        demo.suiteIsCustom = false;
+        const what = demo.suiteKind ?? 'Suite';
+        endSuite();
         demo.checkpointPending = false;
         demo.autoApply = null;
         if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
-        notify('Reference suite cancelled.', 'Info');
+        notify(what === 'Test' ? 'Test cancelled. Carry on with it any time under Tests.' : `${what} cancelled.`, 'Info');
       } else {
         demo.checkpointPending = false;
         demo.autoApply = null;
@@ -1071,71 +1111,13 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       return buildState();
     }
     case 'queue_reference_suite': {
-      if (runActive() || demo.playing) {
-        throw new Error('A benchmark or replay is already running — let it finish first.');
-      }
-      if (demo.checkpointPending) {
-        throw new Error(
-          'A checkpoint scene is still being set up — give it a moment, then try the suite again.',
-        );
-      }
-      if (demo.suiteActive) {
-        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
-      }
+      ensureCanQueue('suite');
       // The real backend matches template names exactly and would refuse here
       // ("Fast Highway Driving" and "Mayhem" match no saved scene). The demo
       // queues the three scenes that stand in for them — Downtown Drive
       // (highway), Mayhem — Riot Downtown (mayhem), Crowded City Walkthrough
       // (crowd) — so the suite is explorable end to end.
-      demo.suiteQueue = [0, 2, 3];
-      demo.suiteTotal = demo.suiteQueue.length;
-      demo.abSuiteTestId = null;
-      demo.suiteIsMatrix = false;
-      demo.suiteIsSweep = false;
-      demo.suiteIsWeatherMatrix = false;
-      demo.suiteActive = true;
-      advanceSuite();
-      return buildState();
-    }
-    case 'queue_matrix_suite': {
-      // Run matrix (Phase 3c): queue the scene across weather × repetitions
-      // (VIrage-style passes). The demo has no companion plugin, so it can't
-      // actually set each pass's weather — it queues the scene N times (like
-      // the A/B suite) and toasts, so the matrix is explorable end to end; the
-      // real backend applies each pass's weather through the checkpoint path.
-      if (runActive() || demo.playing) {
-        throw new Error('A benchmark or replay is already running — let it finish first.');
-      }
-      if (demo.checkpointPending) {
-        throw new Error(
-          'A checkpoint scene is still being set up — give it a moment, then try the matrix again.',
-        );
-      }
-      if (demo.suiteActive) {
-        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
-      }
-      const weathers = Array.isArray(args.weathers) ? (args.weathers as string[]) : [];
-      const repetitions = typeof args.repetitions === 'number' ? args.repetitions : 0;
-      const passes = weathers.length * repetitions;
-      if (passes === 0) {
-        throw new Error('A run matrix needs at least one weather condition and one repetition.');
-      }
-      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
-      const idx = SCENES.findIndex((s) => s.name === sceneName);
-      if (idx === -1) {
-        throw new Error(`Scene "${sceneName}" not found — record it first.`);
-      }
-      demo.suiteQueue = Array.from({ length: passes }, () => idx);
-      demo.suiteTotal = demo.suiteQueue.length;
-      demo.abSuiteTestId = null;
-      demo.suiteIsMatrix = true;
-      demo.suiteIsSweep = false;
-      demo.suiteIsWeatherMatrix = false;
-      demo.suiteActive = true;
-      notify(
-        `Run matrix queued — ${passes} passes (${weathers.length} weather × ${repetitions} repetitions). Demo mode can't set weather; the backend applies it per pass.`,
-        'Info',
-      );
+      beginSuite('Reference scenes', [0, 2, 3]);
       advanceSuite();
       return buildState();
     }
@@ -1144,17 +1126,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // count) pairs, run strictly sequentially. Same gates as the matrix
       // suite; `sceneNames`/`repetitions` are parallel arrays (one rep count
       // per scene), matching the real command's param shape.
-      if (runActive() || demo.playing) {
-        throw new Error('A benchmark or replay is already running — let it finish first.');
-      }
-      if (demo.checkpointPending) {
-        throw new Error(
-          'A checkpoint scene is still being set up — give it a moment, then try the queue again.',
-        );
-      }
-      if (demo.suiteActive) {
-        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
-      }
+      ensureCanQueue('queue');
       const sceneNames = Array.isArray(args.sceneNames) ? (args.sceneNames as string[]) : [];
       const repetitions = Array.isArray(args.repetitions) ? (args.repetitions as number[]) : [];
       if (sceneNames.length !== repetitions.length) {
@@ -1175,136 +1147,76 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         }
         for (let r = 0; r < reps; r++) indices.push(idx);
       }
-      demo.suiteQueue = indices;
-      demo.suiteTotal = demo.suiteQueue.length;
-      demo.abSuiteTestId = null;
-      demo.suiteIsMatrix = false;
-      demo.suiteIsSweep = false;
-      demo.suiteIsWeatherMatrix = false;
-      demo.suiteIsCustom = true;
-      demo.suiteActive = true;
+      beginSuite('Repeats', indices);
       advanceSuite();
       return buildState();
     }
-    case 'queue_settings_sweep': {
-      // Settings sweep (MVP): the scene replayed once per checked value of
-      // one setting. The demo has no live game process to
-      // apply a setting to, so (like the run matrix) it queues the scene N
-      // times and toasts that the real backend applies each pass's value;
-      // the gates mirror `queue_settings_sweep_inner`'s.
-      if (runActive() || demo.playing) {
-        throw new Error('A benchmark or replay is already running — let it finish first.');
-      }
-      if (demo.checkpointPending) {
-        throw new Error(
-          'A checkpoint scene is still being set up — give it a moment, then try the sweep again.',
-        );
-      }
-      if (demo.suiteActive) {
-        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
-      }
-      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
-      const idx = SCENES.findIndex((s) => s.name === sceneName);
-      if (idx === -1) {
-        throw new Error(`Scene "${sceneName}" not found — record it first.`);
-      }
-      const settingKey = typeof args.settingKey === 'string' ? args.settingKey : '';
-      const setting = SETTINGS_REGISTRY.find((s) => s.key === settingKey);
-      if (!setting) {
-        throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
-      }
+    case 'start_test': {
+      // The demo has no game to give other settings or weather, so every run is
+      // the same. What it's for is kept, and so the test can be followed.
+      ensureCanQueue('test');
+      const scene = SCENES.findIndex(s => s.name === args.sceneName);
+      if (scene === -1) throw new Error(`There's no scene called "${String(args.sceneName)}" any more.`);
+      const key = typeof args.settingKey === 'string' ? args.settingKey : null;
       const values = Array.isArray(args.values) ? (args.values as string[]) : [];
-      if (values.length === 0) {
-        throw new Error('A settings sweep needs at least one value to sweep across.');
-      }
-      for (const value of values) {
-        if (!setting.choices.some((c) => c.text === value)) {
-          throw new Error(`"${value}" isn't one of ${settingKey}'s choices.`);
-        }
-      }
-      demo.suiteQueue = values.map(() => idx);
-      demo.suiteTotal = demo.suiteQueue.length;
-      demo.abSuiteTestId = null;
-      demo.suiteIsSweep = true;
-      demo.suiteActive = true;
-      notify(
-        `Settings sweep queued — ${values.length} pass(es) of "${settingKey}". The app starts the game with each value; the demo has no game to start.`,
-        'Info',
-      );
-      advanceSuite();
-      return buildState();
-    }
-    case 'queue_weather_settings_matrix': {
-      // Weather × settings matrix: one scene replayed under every (weather,
-      // setting value) pair. Demo mode can't set weather or apply a setting
-      // live, so (like the run matrix / settings sweep) it queues the scene
-      // N times and toasts that the real backend applies both per pass; the
-      // gates mirror `queue_weather_settings_matrix_inner`'s.
-      if (runActive() || demo.playing) {
-        throw new Error('A benchmark or replay is already running — let it finish first.');
-      }
-      if (demo.checkpointPending) {
-        throw new Error(
-          'A checkpoint scene is still being set up — give it a moment, then try the matrix again.',
-        );
-      }
-      if (demo.suiteActive) {
-        throw new Error('A suite is already running — cancel it first, or wait for it to finish.');
-      }
-      const sceneName = typeof args.sceneName === 'string' ? args.sceneName : '';
-      const idx = SCENES.findIndex((s) => s.name === sceneName);
-      if (idx === -1) {
-        throw new Error(`Scene "${sceneName}" not found — record it first.`);
-      }
-      const settingKey = typeof args.settingKey === 'string' ? args.settingKey : '';
-      const setting = SETTINGS_REGISTRY.find((s) => s.key === settingKey);
-      if (!setting) {
-        throw new Error(`"${settingKey}" isn't a setting this layer ships.`);
-      }
-      const values = Array.isArray(args.values) ? (args.values as string[]) : [];
-      if (values.length === 0) {
-        throw new Error('A weather × settings matrix needs at least one value to sweep across.');
-      }
-      for (const value of values) {
-        if (!setting.choices.some((c) => c.text === value)) {
-          throw new Error(`"${value}" isn't one of ${settingKey}'s choices.`);
-        }
-      }
       const weathers = Array.isArray(args.weathers) ? (args.weathers as string[]) : [];
-      const repetitions = typeof args.repetitions === 'number' ? args.repetitions : 0;
-      const passes = weathers.length * values.length * repetitions;
-      if (passes === 0) {
-        throw new Error(
-          'A weather × settings matrix needs at least one weather condition, one value, and one repetition.',
-        );
+      const setting = SETTINGS_REGISTRY.find(s => s.key === key);
+      if (key !== null && setting === undefined) throw new Error(`VODKA has no setting "${key}".`);
+      const odd = key === null ? undefined : values.find(v => !setting?.choices.some(c => c.text === v));
+      if (odd !== undefined) throw new Error(`"${odd}" isn't one of the values of ${setting?.label ?? ''}.`);
+      const compared = key === null ? weathers : values;
+      if (compared.length < 2 || new Set(compared).size !== compared.length) {
+        throw new Error('Pick at least two to compare.');
       }
-      demo.suiteQueue = Array.from({ length: passes }, () => idx);
-      demo.suiteTotal = demo.suiteQueue.length;
-      demo.abSuiteTestId = null;
-      demo.suiteIsWeatherMatrix = true;
-      demo.weatherMatrixSettingKey = settingKey;
-      demo.suiteActive = true;
-      notify(
-        `Weather × settings matrix queued — ${passes} passes (${weathers.length} weather × ${values.length} values × ${repetitions} repetitions) of "${settingKey}". The app starts the game with each value; the demo has no game to start.`,
-        'Info',
+      const id = makeAbId(SCENES[scene].name, new Date());
+      const arms = compared.map((value, i) => {
+        const name = value.replace(/^am_/, '').replace(/_/g, ' ');
+        const label = key === null ? name.charAt(0).toUpperCase() + name.slice(1) : value;
+        return { arm_id: `side-${i + 1}`, label, value };
+      });
+      const one = (testId: string, weather: string | null): AbTest => ({
+        ...pinned(SCENES[scene]),
+        id: testId,
+        axis: key === null ? 'Weather' : 'Settings',
+        arms,
+        control_arm_id: 'side-1',
+        repetitions: Math.min(20, Math.max(1, Math.round(Number(args.repetitions) || 1))),
+        target_setting: key,
+        weather,
+      });
+      const tests =
+        key !== null && weathers.length > 0
+          ? weathers.map((weather, i) => one(`${id}-${i + 1}`, weather))
+          : [one(id, null)];
+      demo.abTests.unshift(...tests);
+      demo.abTests.splice(8);
+      queueTest(tests, scene, test => test.arms.map(() => test.repetitions));
+      return buildState();
+    }
+    case 'continue_test': {
+      ensureCanQueue('test');
+      const test = demo.abTests.find(t => t.id === args.testId);
+      if (test === undefined) throw new Error('That test was deleted.');
+      if (test.arms.some(a => a.value === null)) {
+        throw new Error("You make the changes in this one, so VIceBench can't run it by itself.");
+      }
+      const scene = SCENES.findIndex(s => s.name === test.scene_name);
+      if (scene === -1) throw new Error(`There's no scene called "${test.scene_name}" any more.`);
+      const left = computeVerdict(test, history.map(e => e.record)).arms.map(a =>
+        Math.max(0, test.repetitions - a.run_count),
       );
-      advanceSuite();
+      if (left.every(n => n === 0)) throw new Error('This test has all its runs.');
+      queueTest([test], scene, () => left);
       return buildState();
     }
     case 'cancel_suite': {
-      demo.suiteActive = false;
-      demo.suiteQueue = [];
-      demo.suiteTotal = 0;
-      demo.abSuiteTestId = null;
-      demo.suiteIsMatrix = false;
-      demo.suiteIsCustom = false;
-      demo.suiteIsSweep = false;
-      demo.suiteIsWeatherMatrix = false;
+      const what = demo.suiteKind ?? 'Suite';
+      endSuite();
       demo.checkpointPending = false;
       demo.autoApply = null;
       demo.checkpointSettleUntil = 0;
       if (sim !== null && sim.idleUntil === 0) finishRun(sim, false);
-      notify('Reference suite cancelled.', 'Info');
+      notify(what === 'Test' ? 'Test cancelled. Carry on with it any time under Tests.' : `${what} cancelled.`, 'Info');
       return buildState();
     }
     case 'run_ab_session': {
@@ -1324,12 +1236,12 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       if (demo.activeAb === null) {
         throw new Error(
-          'Pick an option first (A/B tab) — the runs are tagged with the arm you select.',
+          'Pick a side first, under Tests.',
         );
       }
       const test = demo.abTests.find((t) => t.id === demo.activeAb?.test_id);
       if (test === undefined) {
-        throw new Error(`A/B session ${demo.activeAb.test_id} doesn't exist.`);
+        throw new Error("That test doesn't exist anymore.");
       }
       if (demo.suiteActive) {
         throw new Error('A suite is already running — let it finish or cancel it first.');
@@ -1338,13 +1250,8 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // the arm comes from `activeAb` (each run is tagged at finish), so the
       // suite just replays the scene N times. On completion the session's
       // verdict is notified instead of the reference-suite line.
-      demo.suiteQueue = Array.from({ length: test.repetitions }, () => 0);
-      demo.suiteTotal = demo.suiteQueue.length;
+      beginSuite('Comparison', Array.from({ length: test.repetitions }, () => 0));
       demo.abSuiteTestId = test.id;
-      demo.suiteIsMatrix = false;
-      demo.suiteIsSweep = false;
-      demo.suiteIsWeatherMatrix = false;
-      demo.suiteActive = true;
       advanceSuite();
       return buildState();
     }
@@ -1410,9 +1317,9 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
         if (seen.has(id)) throw new Error(`Option id "${id}" is used twice.`);
         seen.add(id);
         const label = typeof raw.label === 'string' ? raw.label.trim() : '';
-        arms.push({ arm_id: id, label: label === '' ? id : label });
+        arms.push({ arm_id: id, label: label === '' ? id : label, value: null });
       }
-      if (arms.length === 0) throw new Error('An A/B session needs at least one option.');
+      if (arms.length === 0) throw new Error('A test needs at least one option.');
       const control = typeof args.controlArmId === 'string' ? args.controlArmId.trim() : '';
       if (!arms.some((a) => a.arm_id === control)) {
         throw new Error('The baseline must be one of the options.');
@@ -1420,25 +1327,15 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       const repsRaw = typeof args.repetitions === 'number' && Number.isFinite(args.repetitions) ? args.repetitions : 1;
       const repetitions = Math.min(20, Math.max(1, Math.round(repsRaw)));
       const targetRaw = typeof args.targetSetting === 'string' ? args.targetSetting.trim() : '';
-      const driverLabel = demo.driverLabel.trim();
       const test: AbTest = {
+        ...pinned(scene),
         id: makeAbId(scene.name, new Date()),
         axis,
-        scene_name: scene.name,
-        scene_macro_hash: scene.content_hash,
-        // The scene's full comparability identity, mirroring the backend
-        // pinning `Macro::scene_fingerprint()` at session creation.
-        scene_fingerprint: demoSceneFingerprint(scene),
-        scene_starting_checkpoint: scene.starting_checkpoint,
-        // Snapshot copies — later settings edits must not mutate the pin.
-        settings_snapshot: { ...SETTINGS_STATE.values },
-        hardware: HARDWARE,
-        driver_version: driverLabel === '' ? null : driverLabel,
         arms,
         control_arm_id: control,
         repetitions,
-        created_at: toLocalRfc3339(new Date()),
         target_setting: axis === 'Settings' && targetRaw !== '' ? targetRaw : null,
+        weather: null,
       };
       demo.abTests.unshift(test);
       // Cap like `history` (`finishRun`'s `if (history.length > 8) history.pop()`)
@@ -1448,7 +1345,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // one click away (mirrors the backend's auto-tag on create).
       demo.activeAb = { test_id: test.id, arm_id: test.control_arm_id };
       notify(
-        `A/B session created — pinned to "${test.scene_name}". Runs from now on are tagged with the baseline.`,
+        `The test in "${test.scene_name}" is set up. Benchmarks from now on count for its first side.`,
         'Info',
       );
       return buildState();
@@ -1459,7 +1356,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       // Runs tagged with this session keep their (now dangling) tag — the
       // verdict simply can't be computed for a deleted session.
       if (demo.activeAb !== null && demo.activeAb.test_id === id) demo.activeAb = null;
-      notify(`Deleted A/B session ${id}.`, 'Info');
+      notify(`Test deleted.`, 'Info');
       return buildState();
     }
     case 'set_active_ab': {
@@ -1467,24 +1364,24 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       const armId = typeof args.armId === 'string' ? args.armId : '';
       const test = demo.abTests.find((t) => t.id === testId);
       if (test === undefined) {
-        throw new Error(`A/B session ${testId} doesn't exist.`);
+        throw new Error("That test doesn't exist anymore.");
       }
       if (!test.arms.some((arm) => arm.arm_id === armId)) {
-        throw new Error(`Option "${armId}" isn't part of that session.`);
+        throw new Error(`Option "${armId}" isn't part of that test.`);
       }
       demo.activeAb = { test_id: testId, arm_id: armId };
-      notify('Runs from now on are tagged with this A/B session.', 'Info');
+      notify('Benchmarks from now on count for this test.', 'Info');
       return buildState();
     }
     case 'clear_active_ab':
       demo.activeAb = null;
-      notify('A/B tag cleared — runs won\'t be attributed.', 'Info');
+      notify('Benchmarks don\'t count for a test anymore.', 'Info');
       return buildState();
     case 'ab_verdict': {
       const testId = typeof args.testId === 'string' ? args.testId : '';
       const test = demo.abTests.find((t) => t.id === testId);
       if (test === undefined) {
-        throw new Error(`A/B session ${testId} doesn't exist.`);
+        throw new Error("That test doesn't exist anymore.");
       }
       return computeVerdict(test, history.map((e) => e.record));
     }

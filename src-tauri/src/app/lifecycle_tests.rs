@@ -712,7 +712,7 @@ fn cancel_suite_discards_the_queue_and_stops_an_unsaved_run() {
     assert!(
         app.message
             .as_ref()
-            .is_some_and(|(text, _, _)| text.contains("Reference suite cancelled")),
+            .is_some_and(|(text, _, _)| text.contains("Reference scenes cancelled")),
         "cancel should announce the suite was cancelled"
     );
 }
@@ -764,7 +764,7 @@ fn stop_benchmark_saves_the_run_and_completes_the_suite() {
     assert!(
         app.message
             .as_ref()
-            .is_some_and(|(text, _, _)| text.contains("Reference suite complete")),
+            .is_some_and(|(text, _, _)| text.contains("The reference scenes are done")),
         "the suite should complete once the queue drains"
     );
 }
@@ -895,7 +895,7 @@ fn queue_custom_suite_completion_leaves_the_app_idle_like_a_manual_run() {
     assert!(
         app.message
             .as_ref()
-            .is_some_and(|(text, _, _)| text.contains("Run queue complete")),
+            .is_some_and(|(text, _, _)| text.contains("All done")),
         "the completion line must be the run-queue line, not the reference-suite one"
     );
 }

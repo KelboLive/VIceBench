@@ -86,11 +86,9 @@ function resetDemoState(): void {
     suiteQueue: [],
     suiteTotal: 0,
     abSuiteTestId: null,
-    suiteIsMatrix: false,
-    suiteIsCustom: false,
-    suiteIsSweep: false,
-    suiteIsWeatherMatrix: false,
-    weatherMatrixSettingKey: '',
+    suiteKind: null,
+    suiteCountsFor: [],
+    countsFor: null,
     recordingActive: false,
     recordingStartedAt: 0,
     pending: null,
@@ -277,14 +275,6 @@ function buildActions(rng: () => number): Action[] {
     { cmd: 'stop_benchmark', build: () => ({}) },
     { cmd: 'queue_reference_suite', build: () => ({}) },
     {
-      cmd: 'queue_matrix_suite',
-      build: () => ({
-        sceneName: sceneNameOrInvalid(),
-        weathers: Array.from({ length: randInt(rng, 0, 3) }, () => pick(rng, WEATHER_POOL)),
-        repetitions: randInt(rng, 0, 3),
-      }),
-    },
-    {
       cmd: 'queue_custom_suite',
       build: () => {
         const n = randInt(rng, 0, 3);
@@ -293,29 +283,19 @@ function buildActions(rng: () => number): Action[] {
       },
     },
     {
-      cmd: 'queue_settings_sweep',
+      cmd: 'start_test',
       build: () => {
-        const setting = settingOrInvalid();
+        const setting = rng() < 0.4 ? undefined : settingOrInvalid();
         return {
           sceneName: sceneNameOrInvalid(),
-          settingKey: setting?.key ?? randString(rng, 'setting'),
-          values: setting ? [pick(rng, setting.choices)?.text] : [],
-        };
-      },
-    },
-    {
-      cmd: 'queue_weather_settings_matrix',
-      build: () => {
-        const setting = settingOrInvalid();
-        return {
-          sceneName: sceneNameOrInvalid(),
-          settingKey: setting?.key ?? randString(rng, 'setting'),
-          values: setting ? [pick(rng, setting.choices)?.text] : [],
-          weathers: Array.from({ length: randInt(rng, 0, 2) }, () => pick(rng, WEATHER_POOL)),
+          settingKey: setting?.key ?? (rng() < 0.3 ? randString(rng, 'setting') : null),
+          values: (setting?.choices ?? []).slice(0, randInt(rng, 0, 3)).map(c => c.text),
+          weathers: WEATHER_POOL.slice(0, randInt(rng, 0, 3)),
           repetitions: randInt(rng, 0, 2),
         };
       },
     },
+    { cmd: 'continue_test', build: () => ({ testId: abTestOrInvalid()?.id ?? randString(rng, 'test') }) },
     { cmd: 'cancel_suite', build: () => ({}) },
     { cmd: 'run_ab_session', build: () => ({}) },
     { cmd: 'cancel_relaunch', build: () => ({}) },
@@ -605,9 +585,7 @@ describe('fuzzing regression: queue_reference_suite busy guard', () => {
   //
   //   1. `queue_reference_suite`'s busy guard only checked
   //      `runActive() || demo.playing` — unlike every sibling suite-queue
-  //      command (`queue_matrix_suite`, `queue_custom_suite`,
-  //      `queue_settings_sweep`, `queue_weather_settings_matrix`,
-  //      `run_ab_session`), which also refuse while `demo.checkpointPending`
+  //      command (`queue_custom_suite`, `start_test`, `run_ab_session`), which also refuse while `demo.checkpointPending`
   //      or `demo.suiteActive` is true. Fixed: `queue_reference_suite` now
   //      checks both, mirroring its siblings (and the real backend's
   //      `ensure_can_queue`, which `queue_reference_suite_inner` was

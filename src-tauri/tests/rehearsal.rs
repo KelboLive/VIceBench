@@ -187,6 +187,7 @@ fn rehearsal_app(
         suite_waiting: false,
         suite_advance_due: false,
         pending_matrix_weather: None,
+        pending_counts_for: None,
         hud_enabled: false,
         plugin_install_in_flight: false,
         setup_waiting: false,
@@ -446,16 +447,19 @@ fn the_full_pipeline_runs_end_to_end_against_the_stub() {
             ab_test::AbArm {
                 arm_id: "control".into(),
                 label: "Control".into(),
+                value: None,
             },
             ab_test::AbArm {
                 arm_id: "candidate".into(),
                 label: "Candidate".into(),
+                value: None,
             },
         ],
         control_arm_id: "control".into(),
         repetitions: 3,
         created_at: chrono::Local::now().to_rfc3339(),
         target_setting: None,
+        weather: None,
     };
     app.ab_store.save(&test).expect("saving the A/B session");
     assert!(

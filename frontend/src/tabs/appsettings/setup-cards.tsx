@@ -89,8 +89,7 @@ export function HardwareCard(props: {
       </div>
       {props.driverLabel !== '' && (
         <p className="meta-fine" style={{ marginTop: 10, marginBottom: 0 }}>
-          GPU driver auto-detected: <span className="mono">{props.driverLabel}</span> — stamped on
-          every run and pinned by new A/B sessions.
+          Graphics driver: <span className="mono">{props.driverLabel}</span>
         </p>
       )}
     </div>
@@ -380,7 +379,8 @@ export function ContractCard(props: {
               {report.root !== null ? ` — ${report.root}` : ''}
             </span>
           </div>
-          {report.rows.map(row => (
+          {/* Each one only when there's something to see. */}
+          {!report.all_ok && report.rows.map(row => (
             <div className="kv as-row" key={row.check}>
               <span className="key">{row.check}</span>
               <span className="val">
