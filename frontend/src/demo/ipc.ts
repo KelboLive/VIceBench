@@ -551,7 +551,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
           last_cam_waypoint_leg_ms: null,
           cam_waypoints: [],
         };
-        notify('Freecam flythrough started — walk or drive to a spot and add a camera waypoint.', 'Info');
+        notify('Camera route started. In the game, fly to each view and add a stop there.', 'Info');
       }
       return buildState();
     case 'add_cam_waypoint':

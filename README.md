@@ -115,7 +115,7 @@ GPU, driver, settings) varies.
 **In-game menu (with ViceBenchNatives)**
 - **\\** (changeable in App settings) opens VIceBench's own menu over the
   game, drawn by the `ViceBenchNatives` plugin — so building a scene never
-  needs an alt-tab. **Record** walkthroughs, drives, camera routes and orbits,
+  needs an alt-tab. **Record** walkthroughs, drives, camera routes you fly yourself and orbits,
   each with preview, save-as-scene and discard, and a camera route's timeline
   stays on screen while you build it. **Travel** to any mapped place (see
   below). **Setup** sets vehicle, weapon, weather, wanted level and

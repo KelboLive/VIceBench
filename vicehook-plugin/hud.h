@@ -20,6 +20,7 @@
 #include "hud_draw.h"
 #include "hud_link.h"
 #include "hud_mouse.h"
+#include "fly_camera.h"
 #include "landing.h"
 #include "main.h"
 
@@ -116,6 +117,7 @@ inline bool isPad(int key) { return key >= VK_GAMEPAD_A && key <= VK_GAMEPAD_DPA
 // ViceHook calls this for every key change while the game has focus.
 inline void onKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp) {
     const int k = static_cast<int>(key);
+    fly::onKey(key, isUp);
     if (isUp) {
         if (g_held.key == k) g_held.key = 0;
         if (g_letGo == k) g_letGo = 0;
@@ -282,8 +284,13 @@ inline void goTo(const hudlink::Place& place) {
         const Entity player = PLAYER::PLAYER_PED_ID();
         if (!player.valid()) return;
         autodrive::end("teleported away");
+        // The camera starts again from where this ends.
+        fly::g.away = true;
+        fly::leave();
+        fly::g.seen = false;
         const Entity vehicle = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
         const landing::Result landed = landing::land(vehicle.valid() ? vehicle : player, Vector3{p.x, p.y, 0.0f}, true, nullptr, false);
+        fly::g.away = false;
         if (!landed.ok) return say(p.name + ": " + landed.message);
         if (g_state.alive && !p.id.empty()) hudlink::ask("arrived", position() + "place=" + p.id + "\n");
         say(landed.water ? "You're near " + p.name + ", in the water" : "You're near " + p.name);
@@ -292,6 +299,10 @@ inline void goTo(const hudlink::Place& place) {
 
 inline void driveTo(const hudlink::Place& p) {
     target(p);
+    if (fly::active()) {  // the player has to be back in the car for that
+        fly::g.wanted = false;
+        fly::leave();
+    }
     std::string why;
     if (autodrive::start(PLAYER::PLAYER_PED_ID(), Vector3{p.x, p.y, 0.0f}, autodrive::kStyles[m.driving].speed,
                          autodrive::kStyles[m.driving].flags, autodrive::kDefaultStopRange, why, true)) {
@@ -365,6 +376,9 @@ inline std::vector<Row> rows() {
                            route && g_state.pending == Pending::Route ? "Add stops until you're happy, then keep it to benchmark with any time."
                                                                       : "Keep it, so you can benchmark with it any time.",
                            "Not saved", [] { ask("save"); }, {}, {}, true});
+            if (g_state.pending == Pending::Route && !g_state.playing)
+                out.push_back({"goto", "Fly the camera", "Off, you walk or drive to each spot, and stops look the way you face.", "", [] { fly::g.wanted = !fly::g.wanted; },
+                               [](int) { fly::g.wanted = !fly::g.wanted; }, {}, false, -1, fly::g.wanted ? 1 : 0});
             out.push_back({"preview", g_state.playing ? "Stop preview" : "Preview " + name, "Play it once from the start.",
                            g_state.playing ? "Playing" : "",
                            [route] {
@@ -381,7 +395,7 @@ inline std::vector<Row> rows() {
                        [] { startRecording("walk"); }, {}, {}});
         out.push_back({"drive", "Record a drive", "Record your driving, then replay it for every benchmark run.", "",
                        [] { startRecording("drive"); }, {}, {}});
-        out.push_back({"fly", "Build a camera route", "Go to each spot and press " + g_state.add + " to add a stop there.", "",
+        out.push_back({"fly", "Build a camera route", "Fly to each view and press " + g_state.add + " to add a stop there.", "",
                        [] {
                            if (!needsApp()) return;
                            ask("route");
@@ -1038,7 +1052,7 @@ inline void drawTimeline() {
 
     const float x = 310, length = w - 78 - x, y = floor - 130;
     if (total == 0) {
-        draw::text(g_state.stops == 0 ? "Go to your first spot and press " + g_state.add : "Go to the next spot and press " + g_state.add + " again", x, y, 18,
+        draw::text(std::string(fly::active() ? "Fly" : "Go") + (g_state.stops == 0 ? " to your first view and press " + g_state.add : " to the next one and press " + g_state.add + " again"), x, y, 18,
                    0xE2DBEEFFu);
     } else {
         draw::picture("track", x, y - 2, length, 4);
@@ -1061,6 +1075,13 @@ inline void drawTimeline() {
         if (g_state.playing) draw::picture("playhead", x + length * static_cast<float>(played) / static_cast<float>(total) - 21, y - 21, 42, 42);
     }
     const float keys = floor - 72;
+    if (fly::active() && m.view == View::Closed) {
+        float by = draw::key("W A S D", "Fly", x - 8, floor - 206);
+        by = draw::key("Q", "", by, floor - 206) - 18;
+        by = draw::key("E", "Down, up", by, floor - 206);
+        by = draw::key("Shift", "Faster", by, floor - 206);
+        draw::key("Wheel", fmt("%.3g m/s", fly::g.pace), by, floor - 206);
+    }
     float at = x - 8;
     if (!g_state.playing) {
         at = draw::key(g_state.add, "Add stop", at, keys);

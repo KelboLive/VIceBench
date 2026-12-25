@@ -32,8 +32,15 @@ struct Frame {
     int wheel = 0;              // notches, away from the player positive
 };
 
+// For flying a camera: how far the mouse went, in pixels, since last asked.
+struct Look {
+    float dx = 0, dy = 0;
+    int wheel = 0;
+};
+
 #ifdef _WIN32
-inline std::atomic<bool> g_open{false};     // the menu is
+inline std::atomic<bool> g_open{false};     // the menu is, or a camera is flown
+inline std::atomic<bool> g_look{false};     // the second: only how far it goes counts
 inline std::atomic<bool> g_running{false};  // the hook's thread is
 inline std::atomic<bool> g_used{false};     // touched since the menu opened
 inline std::atomic<int> g_clicks{0}, g_backs{0}, g_wheel{0};
@@ -89,7 +96,7 @@ inline LRESULT CALLBACK procedure(int code, WPARAM message, LPARAM l) {
     }
     const HWND window = g_open.load() ? gameWindow() : nullptr;
     if (!window) return pass();
-    const bool theirs = held();
+    const bool theirs = held() || g_look.load();
     if (message == WM_MOUSEMOVE) {
         // A pinned pointer stays where it is: the event says where it would
         // have gone, so the step is from where it is.
@@ -152,24 +159,30 @@ inline void start() {
     else g_running = false;
 }
 
-inline void open() {
-    if (g_open.load()) return;
+inline void open(bool toLook = false) {
+    if (g_open.load() && g_look.load() == toLook) return;
     g_clicks = g_backs = g_wheel = 0;
     g_dx = g_dy = 0;
     g_down = g_used = false;
     g_asked = GetTickCount64();
+    g_look = toLook;
     g_open = true;
     start();
 }
 
 inline void close() { g_open = false; }
+// Only if it's a camera that has it, and not the menu.
+inline void stopLooking() {
+    if (g_look.load()) close();
+}
+inline bool focused() { return gameWindow() != nullptr; }
 // The plugin is about to be unloaded while the game goes on.
 inline void detach() { g_open = false; }
 
 inline Frame read() {
     static float x = 0.5f, y = 0.5f, lastX = 0, lastY = 0;
     Frame f;
-    if (!g_open.load()) return x = y = 0.5f, f;
+    if (!g_open.load() || g_look.load()) return x = y = 0.5f, f;
     g_asked = GetTickCount64();
     // One that was just ending when the menu opened again, or was refused.
     if (!g_running.load()) start();
@@ -201,11 +214,31 @@ inline Frame read() {
     g_wheel -= f.wheel * WHEEL_DELTA;
     return f;
 }
+inline Look look() {
+    Look out;
+    if (!g_open.load() || !g_look.load()) return out;
+    g_asked = GetTickCount64();
+    if (!g_running.load()) start();
+    out.dx = static_cast<float>(g_dx.exchange(0));
+    out.dy = static_cast<float>(g_dy.exchange(0));
+    out.wheel = g_wheel.load() / WHEEL_DELTA;
+    g_wheel -= out.wheel * WHEEL_DELTA;
+    return out;
+}
 #else  // the tests, which have no window
 inline Frame g_next;
 inline bool g_isOpen = false;
-inline void open() { g_isOpen = true; }
-inline void close() { g_isOpen = false; }
+inline Look g_nextLook;
+inline bool g_looks = false;
+inline void open(bool toLook = false) { g_isOpen = !toLook, g_looks = toLook; }
+inline void close() { g_isOpen = g_looks = false; }
+inline void stopLooking() { g_looks = false; }
+inline bool focused() { return true; }
+inline Look look() {
+    const Look l = g_looks ? g_nextLook : Look{};
+    g_nextLook = {};
+    return l;
+}
 inline void detach() {}
 inline Frame read() {
     const Frame f = g_isOpen ? g_next : Frame{};

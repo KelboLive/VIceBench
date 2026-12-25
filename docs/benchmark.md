@@ -753,7 +753,8 @@ With ViceBenchNatives in place, **\\** (changeable in App settings) opens
 VIceBench's own menu over the game, drawn by the plugin itself — so building
 a scene never needs an alt-tab. Three tabs:
 
-- **Record** — walkthroughs, drives, camera routes and orbits, each with
+- **Record** — a camera route you fly yourself (WASD, the mouse, Q and E for down
+  and up, Shift, the wheel for speed); also walkthroughs, drives, camera routes and orbits, each with
   preview, save-as-scene and discard. A camera route's timeline stays on
   screen while you build it.
 - **Travel** — go to any mapped place, be driven there, or save a start
