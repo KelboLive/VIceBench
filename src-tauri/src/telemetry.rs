@@ -457,22 +457,7 @@ pub fn spawn(handle: AppHandle, app: Arc<Mutex<App>>) {
             // still loading. On a thread of its own, so the numbers on screen
             // and every other tick carry on meanwhile.
             if let Some(apply) = checkpoint_apply {
-                let shared = app.clone();
-                let epoch = apply.epoch;
-                let carry_out = move || {
-                    let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
-                    let result = crate::checkpoint::set_up(&shared, &apply);
-                    // Dropped there when it was called off in the meantime.
-                    lock().checkpoint_finish(epoch, result);
-                };
-                if let Err(e) = std::thread::Builder::new()
-                    .name("vicebench-scene-setup".into())
-                    .spawn(carry_out)
-                {
-                    app.lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .checkpoint_finish(epoch, Err(format!("couldn't start a thread: {e}")));
-                }
+                crate::checkpoint::set_up_on_a_thread(&app, apply);
             }
 
             // Collect hitches from the active run, keeping the cursor in

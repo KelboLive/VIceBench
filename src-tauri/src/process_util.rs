@@ -228,6 +228,55 @@ impl SystemWatch {
     }
 }
 
+/// The files a running program has loaded, or none when Windows won't say. Only
+/// their paths: nothing of the program itself is read.
+#[cfg(windows)]
+pub(crate) fn loaded_files(pid: u32) -> Vec<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, TH32CS_SNAPMODULE,
+    };
+    let mut files = Vec::new();
+    // SAFETY: the snapshot is closed once, after its last use, and `entry` says
+    // its own size, as the call wants.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid) else {
+            return files;
+        };
+        let mut entry = MODULEENTRY32W {
+            dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Module32FirstW(snapshot, &raw mut entry).is_ok();
+        while more {
+            let path = &entry.szExePath;
+            let end = path.iter().position(|c| *c == 0).unwrap_or(path.len());
+            files.push(std::ffi::OsString::from_wide(&path[..end]).into());
+            more = Module32NextW(snapshot, &raw mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    files
+}
+#[cfg(not(windows))]
+pub(crate) fn loaded_files(_pid: u32) -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
+/// Whether the program with this id is still running.
+pub(crate) fn is_running(pid: u32) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let pid = Pid::from_u32(pid);
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    sys.process(pid).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -389,6 +438,19 @@ mod tests {
     fn pick_deterministic_on_one_match_returns_it() {
         let only = Pid::from_u32(4242);
         assert_eq!(pick_deterministic(vec![only], "solo.exe"), Some(only));
+    }
+
+    #[test]
+    fn a_running_program_says_what_it_loaded() {
+        let files = super::loaded_files(std::process::id());
+        let has = |name: &str| {
+            files.iter().any(|file| {
+                file.file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
+        };
+        assert!(has("kernel32.dll"), "{files:?}");
+        assert!(super::is_running(std::process::id()));
     }
 
     #[test]

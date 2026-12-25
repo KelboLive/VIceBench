@@ -658,6 +658,15 @@ describe('AppSettings Kerosene', () => {
     expect(within(afterRow).queryByRole('button', { name: 'Download & Install' })).toBeNull();
   });
 
+  it('is not all set when nothing loads the plugins', async () => {
+    apiMock.keroseneStatus.mockResolvedValue(makeKeroseneStatus({ dll_installed: false }));
+    await renderAppSettings({}, 'Game and plugins');
+    expect(screen.queryByText('All Set')).toBeNull();
+    const row = kvRow('Kerosene');
+    expect(within(row).getByText('Loader Missing')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Download & Install' })).toBeInTheDocument();
+  });
+
   it('hides the install button when the mods folder is not found', async () => {
     apiMock.keroseneStatus.mockResolvedValue(
       makeKeroseneStatus({

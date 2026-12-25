@@ -448,6 +448,7 @@ fn control_data_dir(mods_dir: &Path) -> PathBuf {
 /// not on to the last one's. A folder that isn't any layer's was set by hand,
 /// and stays.
 pub fn follow_layer(app: &mut App) {
+    leave_other_copies(app);
     let Some(active) = app.config.active_runner() else {
         return;
     };
@@ -472,6 +473,76 @@ pub fn follow_layer(app: &mut App) {
     {
         app.config.kerosene_addon_dir = Some(control_data_dir(&now));
     }
+}
+
+/// Stops talking to the plugins in another copy of the layer in effect, like an
+/// old version's, which the game that's played never loads. Uses the ones in
+/// this copy, or none until they're installed. A folder that isn't in a copy of
+/// the layer was set by hand, and stays. Returns whether anything changed.
+pub fn leave_other_copies(app: &mut App) -> bool {
+    let Some(layer) = app.config.active_runner() else {
+        return false;
+    };
+    let Some(root) = app.config.root_for(layer).map(Path::to_path_buf) else {
+        return false;
+    };
+    let now = mods_dir_of(app, layer).map(|(dir, _)| dir);
+    let with = |plugin: &str| now.clone().filter(|dir| dir.join(plugin).is_file());
+    let elsewhere = |dir: &Option<PathBuf>| {
+        dir.as_ref()
+            .and_then(|dir| dir.ancestors().find_map(crate::layer_finder::layer_at))
+            .is_some_and(|copy| {
+                copy.layer == layer && !crate::layer_finder::same_folder(&copy.root, &root)
+            })
+    };
+    let (natives, control) = (
+        elsewhere(&app.config.vicehook_plugin_dir),
+        elsewhere(&app.config.kerosene_addon_dir),
+    );
+    if natives {
+        app.config.vicehook_plugin_dir = with(NATIVES_ASSET);
+        app.input
+            .set_scout_plugin_dir(app.config.vicehook_plugin_dir.clone());
+    }
+    if control {
+        app.config.kerosene_addon_dir = with(CONTROL_ASSET).map(|dir| control_data_dir(&dir));
+    }
+    natives || control
+}
+
+/// Talks to the plugins the running game has loaded, wherever that is: they only
+/// look beside themselves, so any other folder is one nobody reads. `loaded` is
+/// what the game has open. `None` while VIceBench's plugin isn't among it, and
+/// otherwise whether that's another folder than before.
+pub fn talk_to_loaded(app: &mut App, loaded: &[PathBuf]) -> Option<bool> {
+    let folder_of = |plugin: &str| {
+        loaded
+            .iter()
+            .find(|file| {
+                file.file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(plugin))
+            })
+            .and_then(|file| file.parent())
+            .map(Path::to_path_buf)
+    };
+    let natives = folder_of(NATIVES_ASSET)?;
+    let differs = |set: &Option<PathBuf>, dir: &Path| {
+        set.as_deref()
+            .is_none_or(|set| !crate::layer_finder::same_folder(set, dir))
+    };
+    let mut changed = false;
+    if differs(&app.config.vicehook_plugin_dir, &natives) {
+        app.config.vicehook_plugin_dir = Some(natives.clone());
+        app.input.set_scout_plugin_dir(Some(natives));
+        changed = true;
+    }
+    if let Some(control) = folder_of(CONTROL_ASSET).map(|dir| control_data_dir(&dir))
+        && differs(&app.config.kerosene_addon_dir, &control)
+    {
+        app.config.kerosene_addon_dir = Some(control);
+        changed = true;
+    }
+    Some(changed)
 }
 
 /// The lightweight half of the plugin-status probe: everything that only

@@ -475,6 +475,17 @@ describe('Dashboard duration', () => {
   });
 });
 
+describe('Dashboard error banner', () => {
+  it('leads to the plugin the game has not loaded', async () => {
+    await renderDashboard({
+      playback_error:
+        "Couldn't get to the start of the route: the game didn't answer in 45 seconds. It needs the VIceBench plugin. Install it in App settings. If it's installed, restart the game.",
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Open the plugins' }));
+    expect(screen.getByTestId('tab')).toHaveTextContent('app');
+  });
+});
+
 describe('Dashboard during a run', () => {
   it('shows the frame rate, what the PC is doing, and what holds it back', async () => {
     const busyGpu = { ...makeSample(45, 12), gpu: { ...makeSample(45, 12).gpu, util_percent: 99 } };

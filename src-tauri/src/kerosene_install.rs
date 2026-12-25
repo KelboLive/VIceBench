@@ -77,7 +77,8 @@ pub struct KeroseneStatus {
     pub installed: bool,
     /// Where `Kerosene.asi` is (or would be installed to), when known.
     pub asi_path: Option<String>,
-    /// Whether `xinput1_4.dll` is in place beside the layer's executable.
+    /// Whether the game loads what's in the mods folder at all: Kerosene's
+    /// loader and ViceHook, or a layer that brings its own.
     pub dll_installed: bool,
     /// Where `xinput1_4.dll` is (or would be installed to), when known.
     pub dll_path: Option<String>,
@@ -97,8 +98,7 @@ pub fn status(app: &App) -> KeroseneStatus {
                 mods_dir: Some(dir.display().to_string()),
                 installed: asi.is_file(),
                 asi_path: Some(asi.display().to_string()),
-                dll_installed: plugin_install::needs_no_loader(&dir)
-                    || dll.as_ref().is_some_and(|p| p.is_file()),
+                dll_installed: gets_loaded(&dir),
                 dll_path: dll.map(|p| p.display().to_string()),
             }
         }
@@ -114,14 +114,18 @@ pub fn status(app: &App) -> KeroseneStatus {
 
 /// Whether everything Kerosene needs is in place, whichever version it is.
 pub fn in_place(mods_dir: &Path) -> bool {
+    mods_dir.join(KEROSENE_ASI).is_file() && gets_loaded(mods_dir)
+}
+
+/// Whether there's something that loads the plugins in this folder. Without it
+/// they can all be there and the game never knows.
+fn gets_loaded(mods_dir: &Path) -> bool {
     let Some(loader) = loader_dir(mods_dir) else {
         return false;
     };
-    mods_dir.join(KEROSENE_ASI).is_file()
-        && (plugin_install::has_vise(&loader)
-            || (plugin_install::needs_no_loader(mods_dir)
-                && mods_dir.join("ViceHook.dll").is_file())
-            || (loader.join(KEROSENE_DLL).is_file() && mods_dir.join("ViceHook.dll").is_file()))
+    plugin_install::has_vise(&loader)
+        || (mods_dir.join("ViceHook.dll").is_file()
+            && (plugin_install::needs_no_loader(mods_dir) || loader.join(KEROSENE_DLL).is_file()))
 }
 
 /// What a successful install did, for the command to notify.

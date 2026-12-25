@@ -396,7 +396,7 @@ pub(crate) fn save_scene_inner(
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_scene(
     app: State<'_, SharedApp>,
     name: String,
@@ -421,7 +421,7 @@ pub(crate) fn discard_pending_inner(app: &SharedApp) -> Result<AppState, String>
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn discard_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
     discard_pending_inner(&app)
 }
@@ -482,7 +482,7 @@ pub(crate) fn start_recording_inner(app: &SharedApp) -> Result<AppState, String>
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn start_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
     start_recording_inner(&app)
 }
@@ -532,7 +532,7 @@ pub(crate) fn stop_recording_inner(app: &SharedApp) -> Result<AppState, String> 
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stop_recording(app: State<'_, SharedApp>) -> Result<AppState, String> {
     stop_recording_inner(&app)
 }
@@ -600,7 +600,7 @@ pub(crate) fn freecam_start_toast(cam_waypoint_hotkey: Option<&str>) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn start_freecam_scene(app: State<'_, SharedApp>) -> Result<AppState, String> {
     start_freecam_scene_inner(&app)
 }
@@ -688,7 +688,7 @@ pub(crate) fn generate_freecam_orbit_inner(
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn generate_freecam_orbit(
     app: State<'_, SharedApp>,
     radius: Option<f32>,
@@ -795,7 +795,7 @@ pub(crate) fn add_cam_waypoint_inner(app: &SharedApp) -> Result<AppState, String
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_cam_waypoint(app: State<'_, SharedApp>) -> Result<AppState, String> {
     add_cam_waypoint_inner(&app)
 }
@@ -1283,7 +1283,7 @@ pub(crate) fn jump_cam_waypoint_to_inner(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn jump_cam_waypoint_to(app: State<'_, SharedApp>, index: usize) -> Result<AppState, String> {
     jump_cam_waypoint_to_inner(&app, index)
 }
@@ -1371,7 +1371,7 @@ pub(crate) fn preview_pending_inner(app: &SharedApp) -> Result<AppState, String>
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn preview_pending(app: State<'_, SharedApp>) -> Result<AppState, String> {
     preview_pending_inner(&app)
 }
@@ -1382,7 +1382,7 @@ pub(crate) fn stop_preview_inner(app: &SharedApp) -> Result<AppState, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stop_preview(app: State<'_, SharedApp>) -> Result<AppState, String> {
     stop_preview_inner(&app)
 }
@@ -1465,10 +1465,10 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
         // so it surfaces through the notify below. `drive` takes ownership of the
         // waypoints, so capture the count for the toast before the move.
         let count = waypoints.len();
-        let doing = if options.on_foot {
-            "Walking"
-        } else {
-            "Driving"
+        let doing = match (options.start.is_some(), options.on_foot) {
+            (true, _) => "Getting you to the start of",
+            (false, true) => "Walking",
+            (false, false) => "Driving",
         };
         if let Err(e) = a.input.drive(waypoints, options) {
             a.notify(
@@ -1478,13 +1478,13 @@ pub(crate) fn drive_scene_inner(app: &SharedApp, scene_name: String) -> Result<A
             return;
         }
         a.notify(
-            format!("{doing} \"{name}\" along its {count} waypoints — Stop ends it."),
+            format!("{doing} \"{name}\", {count} waypoints. Stop ends it."),
             MessageKind::Info,
         );
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn drive_scene(app: State<'_, SharedApp>, scene_name: String) -> Result<AppState, String> {
     drive_scene_inner(&app, scene_name)
 }
@@ -1579,7 +1579,7 @@ pub(crate) fn fly_scene_inner(app: &SharedApp, scene_name: String) -> Result<App
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fly_scene(app: State<'_, SharedApp>, scene_name: String) -> Result<AppState, String> {
     fly_scene_inner(&app, scene_name)
 }
@@ -1618,7 +1618,7 @@ pub(crate) fn capture_position_inner(app: &SharedApp) -> Result<AppState, String
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn capture_position(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_position_inner(&app)
 }
@@ -1696,7 +1696,7 @@ pub(crate) fn teleport_to_catalog_location_inner(
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn teleport_to_catalog_location(
     app: State<'_, SharedApp>,
     x: f32,
@@ -1740,7 +1740,7 @@ pub(crate) fn capture_weapon_inner(app: &SharedApp) -> Result<AppState, String> 
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn capture_weapon(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_weapon_inner(&app)
 }
@@ -1779,7 +1779,7 @@ pub(crate) fn capture_wanted_level_inner(app: &SharedApp) -> Result<AppState, St
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn capture_wanted_level(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_wanted_level_inner(&app)
 }
@@ -1825,7 +1825,7 @@ pub(crate) fn capture_vehicle_inner(app: &SharedApp) -> Result<AppState, String>
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn capture_vehicle(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_vehicle_inner(&app)
 }
@@ -1994,7 +1994,7 @@ pub(crate) fn capture_scene_state_inner(app: &SharedApp) -> Result<AppState, Str
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn capture_scene_state(app: State<'_, SharedApp>) -> Result<AppState, String> {
     capture_scene_state_inner(&app)
 }
@@ -2173,7 +2173,7 @@ pub(crate) fn give_weapon_by_name_inner(app: &SharedApp, name: String) -> Result
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn give_weapon_by_name(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
     give_weapon_by_name_inner(&app, name)
 }
@@ -2239,7 +2239,7 @@ pub(crate) fn spawn_vehicle_by_name_inner(
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn spawn_vehicle_by_name(app: State<'_, SharedApp>, name: String) -> Result<AppState, String> {
     spawn_vehicle_by_name_inner(&app, name)
 }

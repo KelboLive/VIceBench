@@ -1010,7 +1010,7 @@ export function handleInvoke(cmd: string, args: Record<string, unknown>): unknow
       }
       demo.playing = true;
       notify(
-        `Driving "${scene.name}" along its ${scene.waypoint_count} waypoints — Stop ends the drive.`,
+        `Driving "${scene.name}", ${scene.waypoint_count} waypoints. Stop ends it.`,
         'Info',
       );
       return buildState();

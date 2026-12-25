@@ -5,6 +5,26 @@ format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 every release is tagged `vX.Y.Z` and published on
 [GitHub Releases](https://github.com/KelboLive/VIceBench/releases).
 
+## [Unreleased]
+
+### Fixed
+
+- **VIceBench always finds its plugin in the game.** It asks Windows which copy the running game has loaded,
+  and talks to that one, whatever folder is set. The in-game menu could open and spawn vehicles while nothing
+  that needs VIceBench worked, because the two were looking in different folders.
+  If the loaded one is from another version, it says so, with a link to update it.
+- **VIceBench no longer freezes, and then closes, when you press Start and the game doesn't answer.** It
+  waited for the plugin with the whole window, up to a minute. Setting a scene up, teleporting, capturing and
+  recording now happen beside it, and Cancel works meanwhile. A plugin that isn't loaded is noticed after 10
+  seconds instead of 45.
+- **With two copies of a layer, VIceBench goes with the one you're playing.** It used to stay with the first
+  one it knew, so the plugins went into a folder the running game never looks in, and scenes stopped with
+  "the plugin never received the command". That message now says what to do, with a link to the plugins.
+  Picking another folder by hand moves the plugins along with it too.
+- **"All Set" means the game loads the plugins too**, not only that their files are there. A missing loader
+  now shows, and Install everything puts it back.
+- **The error log says "The game closed"** when it did, not that PresentMon exited unexpectedly.
+
 ## [0.18.0] - 2026-12-24
 
 The plain-language release. **Tests** replaces A/B testing and the Dashboard's Automation panel: say what

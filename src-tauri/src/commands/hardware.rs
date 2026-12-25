@@ -23,12 +23,12 @@ pub(crate) fn refresh_hardware_inner(app: &SharedApp) -> Result<AppState, String
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn refresh_hardware(app: State<'_, SharedApp>) -> Result<AppState, String> {
     refresh_hardware_inner(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_adapters() -> Result<Vec<AdapterRow>, String> {
     crate::dxgi_vram::list_adapters()
         .map(|adapters| {
