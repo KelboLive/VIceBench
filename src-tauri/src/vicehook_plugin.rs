@@ -244,11 +244,19 @@ pub fn survey_ground(
 }
 
 fn set_weather(plugin_dir: &Path, weather_id: &str, frozen: bool) -> Result<()> {
-    send_command(
+    let answer = send_command(
         plugin_dir,
         &json!({"action": "set_weather", "name": weather_id, "frozen": frozen}),
         DEFAULT_TIMEOUT,
     )?;
+    // Not worth calling a run off for, but not to be a mystery either.
+    if answer["message"] == "the game kept its own weather" {
+        crate::error_log::record(
+            crate::error_log::LogLevel::Warn,
+            "vicehook_plugin",
+            format!("the game didn't take the weather {weather_id} and kept its own"),
+        );
+    }
     Ok(())
 }
 

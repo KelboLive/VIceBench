@@ -81,7 +81,8 @@ struct Menu {
     ULONGLONG turnedAt = 0;        // when this tab or list came up
     View leaving = View::Closed;   // what just closed, while it fades
     ULONGLONG closedAt = 0;
-    int vehicle = 0, weapon = 0, weather = 0, wanted = 0;
+    int vehicle = 0, weapon = 0, wanted = 0;
+    int weather = -1;  // kWeather, or the game's own
     bool god = false;
     int pace = 3000;  // an orbit's leg, in milliseconds
     hudlink::Place target{};  // the last place picked, for driving there
@@ -460,17 +461,15 @@ inline std::vector<Row> rows() {
                            hudlink::g_weapons[static_cast<size_t>(m.weapon)].name, [] { giveIt(m.weapon); },
                            [weapons](int d) { m.weapon = wrap(m.weapon + d, weapons); }, [] { openList(View::Weapons); }});
         }
-        out.push_back({"weather", "Weather", "Changes at once and stays. Scenes you save keep it.", kWeather[m.weather].name,
-                       [] {
-                           actions::setWeather(kWeather[m.weather].id, true);
-                           setup(std::string("weather=") + kWeather[m.weather].id);
-                       },
-                       [](int d) {
-                           m.weather = wrap(m.weather + d, kWeatherCount);
-                           actions::setWeather(kWeather[m.weather].id, true);
-                           setup(std::string("weather=") + kWeather[m.weather].id);
-                       },
-                       {}});
+        const auto sky = [](int to) {
+            m.weather = wrap(to + 1, kWeatherCount + 1) - 1;
+            if (m.weather < 0) weather::release();
+            else actions::setWeather(kWeather[m.weather].id, true);
+            setup(std::string("weather=") + (m.weather < 0 ? "" : kWeather[m.weather].id));
+        };
+        out.push_back({"weather", "Weather",
+                       m.weather < 0 ? "Left and right change it at once. Scenes you save keep it." : "It stays until you change it back to the game's own.",
+                       m.weather < 0 ? "The game's own" : kWeather[m.weather].name, [sky] { sky(m.weather + 1); }, [sky](int d) { sky(m.weather + d); }, {}});
         const auto stars = [](int level) {
             m.wanted = std::clamp(level, 0, 5);
             actions::setWanted(PLAYER::PLAYER_PED_ID(), m.wanted);

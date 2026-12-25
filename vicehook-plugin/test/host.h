@@ -55,6 +55,10 @@ struct World {
     std::vector<uint64_t> calls;    // every native id, in order
     std::map<std::string, std::vector<double>> args;  // the last call by name, for the ones worth checking
     std::vector<Draw> frame, lastFrame;
+    // The weather: what the game goes to, what it's made to keep, and what the
+    // sky shows, which only its weather update changes.
+    uint32_t weather = 0x111, weatherKept = 0, sky = 0x111;
+    bool weatherFrozen = false, weatherRefused = false;
     int spawned = 0;
     uint64_t spawnedModel = 0, carModel = 0x1234;
     uint32_t weaponGiven = 0;

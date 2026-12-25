@@ -206,6 +206,14 @@ void callNative() {
         std::vector<double> args;
         for (size_t i = 0; i < g_cells.size(); ++i) args.push_back(static_cast<double>(static_cast<int64_t>(g_cells[i])));
         g.args[name] = args;
+        if (name == "SET_WEATHER_TYPE" && n(1) && !g.weatherRefused) {
+            // Not to stay: only one of the cycle's own, which here is just 0x111.
+            if (n(2)) g.weather = g.weatherKept = static_cast<uint32_t>(n(0));
+            else if (n(0) == 0x111) g.weather = 0x111, g.weatherKept = 0;
+        }
+        else if (name == "_SET_WEATHER_TYPE_FROZEN") g.weatherFrozen = n(0) != 0;
+        else if (name == "GET_PREV_WEATHER_TYPE_HASH_NAME" || name == "GET_NEXT_WEATHER_TYPE_HASH_NAME") ret(uint64_t(g.weather));
+        else if (name == "_GET_FORCED_WEATHER") *reinterpret_cast<uint32_t*>(ptr(0)) = g.weatherKept;
     }
 }
 
@@ -234,6 +242,7 @@ void frame() {
     }
     g_current = nullptr;
     g.lastFrame = g.frame;
+    if (!g.weatherFrozen) g.sky = g.weather;
     physics(0.016f);
     g.now += 16;
 }

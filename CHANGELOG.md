@@ -39,6 +39,10 @@ every release is tagged `vX.Y.Z` and published on
 
 - **Adding a scene someone sent you never replaces one of yours.** With exactly the same name it did, without a
   word. It gets a number now ("Coast drive 2"), and adding the same file twice says you already have it.
+- **Weather changes show.** Right after asking for a new weather, the plugin told the game to stop updating it, so
+  the sky could stay as it was, for that change and for every one after it. Weather now changes at once and is put
+  back if something else changes it. The in-game menu can give it back to the game, starts out saying that it's the
+  game's own, and tells you when the game wouldn't take one.
 - **VIceBench always finds its plugin in the game.** It asks Windows which copy the running game has loaded,
   and talks to that one, whatever folder is set. The in-game menu could open and spawn vehicles while nothing
   that needs VIceBench worked, because the two were looking in different folders.
