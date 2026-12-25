@@ -510,6 +510,41 @@ pub fn leave_other_copies(app: &mut App) -> bool {
     natives || control
 }
 
+/// Talks to the plugins the running game has loaded, wherever that is: they only
+/// look beside themselves, so any other folder is one nobody reads. `loaded` is
+/// what the game has open. `None` while VIceBench's plugin isn't among it, and
+/// otherwise whether that's another folder than before.
+pub fn talk_to_loaded(app: &mut App, loaded: &[PathBuf]) -> Option<bool> {
+    let folder_of = |plugin: &str| {
+        loaded
+            .iter()
+            .find(|file| {
+                file.file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(plugin))
+            })
+            .and_then(|file| file.parent())
+            .map(Path::to_path_buf)
+    };
+    let natives = folder_of(NATIVES_ASSET)?;
+    let differs = |set: &Option<PathBuf>, dir: &Path| {
+        set.as_deref()
+            .is_none_or(|set| !crate::layer_finder::same_folder(set, dir))
+    };
+    let mut changed = false;
+    if differs(&app.config.vicehook_plugin_dir, &natives) {
+        app.config.vicehook_plugin_dir = Some(natives.clone());
+        app.input.set_scout_plugin_dir(Some(natives));
+        changed = true;
+    }
+    if let Some(control) = folder_of(CONTROL_ASSET).map(|dir| control_data_dir(&dir))
+        && differs(&app.config.kerosene_addon_dir, &control)
+    {
+        app.config.kerosene_addon_dir = Some(control);
+        changed = true;
+    }
+    Some(changed)
+}
+
 /// The lightweight half of the plugin-status probe: everything that only
 /// needs the App state and cheap filesystem checks (game-folder detection,
 /// mods-folder detection, each `.asi`'s path and presence). Resolved under

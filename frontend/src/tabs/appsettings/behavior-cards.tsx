@@ -66,8 +66,10 @@ export function PluginsCard(props: {
     installingPresentMon,
     busy,
   } = props;
+  // Every plugin can be there without the part that loads them.
+  const keroseneWorks = keroseneStatus?.installed === true && keroseneStatus.dll_installed;
   const allInPlace =
-    keroseneStatus?.installed === true &&
+    keroseneWorks &&
     pluginStatus !== null &&
     [pluginStatus.natives, pluginStatus.control].every(p => p.installed && p.verified !== false);
   const nothingToDo = allInPlace && presentMonStatus?.installed === true;
@@ -231,17 +233,17 @@ export function PluginsCard(props: {
               ) : (
                 <Pill>Checking…</Pill>
               )
-            ) : keroseneStatus.installed ? (
+            ) : keroseneWorks ? (
               <Pill tone="good" className="status-chip">
                 <CheckIcon />
                 Installed
               </Pill>
             ) : keroseneStatus.mods_dir !== null ? (
-              <Pill tone="warn">Not Installed</Pill>
+              <Pill tone="warn">{keroseneStatus.installed ? 'Loader Missing' : 'Not Installed'}</Pill>
             ) : (
               <Pill tone="warn">Game Folder Not Found</Pill>
             )}
-            {!keroseneStatus?.installed && keroseneStatus?.mods_dir !== null && (
+            {!keroseneWorks && keroseneStatus?.mods_dir !== null && (
               <button
                 type="button"
                 className="btn small"
@@ -255,7 +257,7 @@ export function PluginsCard(props: {
         </span>
         <span className="about">
           Spawns vehicles. By other people; VIceBench downloads it, checks that it's the real one
-          and puts it with the game.
+          and puts it with the game. Its loader is what makes the game load every plugin here.
           {keroseneStatus?.asi_path ? (
             <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
               {keroseneStatus.asi_path}
