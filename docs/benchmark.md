@@ -398,7 +398,7 @@ That flag is used differently depending on where you're looking:
   that run instead of being dropped. Compare is explicitly "whatever runs you
   checked" — unlike the other three, it never silently removes a run you
   picked — so a fairness warning banner above the table says as much (that
-  this comparison, unlike Repeatability/Watch/A-B, doesn't exclude the flagged
+  this comparison, unlike Repeatability/Watch/Tests, doesn't exclude the flagged
   run, and its numbers may not be reliable), and the pill carries the same
   explanation on hover. The weather-matrix report marks a contaminated cell
   with an asterisk instead of a pill, for the same reason.
