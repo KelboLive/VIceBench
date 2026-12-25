@@ -4,9 +4,9 @@
     "larp_city": {
       "ini": [
         {
-          "about": "Display language for the menu, performance overlay and advisor. Takes effect immediately.",
+          "about": "Language of this menu, the performance overlay and the advisor, not of the game itself. Takes effect immediately.",
           "key": "language",
-          "label": "Language"
+          "label": "Menu language"
         },
         {
           "about": "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
@@ -109,6 +109,11 @@
           "label": "Draw distance scale"
         },
         {
+          "about": "For cards with 6 GB of memory or less, one switch: Series S, 1280x720 with the upscaler on performance, textures 2 levels down, 80% draw distance, half the cars, no frame generation or Ray Reconstruction, and memory budgets sized to the card. Your own settings are kept and come back when it is off.",
+          "key": "small_card",
+          "label": "Small graphics card profile"
+        },
+        {
           "about": "Opt-in NVIDIA NVAPI CPU-visible VRAM for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50). Off by default; takes effect on next start.",
           "key": "nvapi_cvv",
           "label": "NVAPI CPU-Visible VRAM (CVV)"
@@ -169,6 +174,11 @@
           "label": "Weather fix"
         },
         {
+          "about": "Experimental: the season's rain types (drizzle, shower, rain, thunder) draw a sky with rain clouds, so rain falls where before only the sky clouded over and the ground got wet. Memory only; nothing is saved. Game build 1.0.2.1 only.",
+          "key": "weather_rain_sky",
+          "label": "Rain sky"
+        },
+        {
           "about": "The title's own upscaler's render size (upscaler off) as a part of the output size, 1/1 the whole output. Console default renders at 2/3: on Series S the upscaler takes it to the full output, on Series X it upscales only to 2/3 and the rest is stretched, so picking 2/3 is sharper there. While DLSS or FSR upscales its size is used instead.",
           "key": "scaling_mode",
           "label": "Render scale (title's)"
@@ -199,9 +209,9 @@
           "label": "Gamma"
         },
         {
-          "about": "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
+          "about": "How many display refreshes each frame of the game lasts: 1 is every refresh, 2 every second one. It sets the frame rate only while the frame-rate cap is 0, and it does not stop tearing.",
           "key": "sync_interval",
-          "label": "Sync interval"
+          "label": "VSync interval"
         },
         {
           "about": "A frame rate the title keeps beside the cap; no reader of it was found.",
@@ -1414,7 +1424,7 @@
           "label": "Frame generation"
         },
         {
-          "about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
+          "about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka-continued.exe; takes effect on restart).",
           "key": "frame_generator",
           "label": "Frame generator"
         },
@@ -1447,6 +1457,11 @@
           "about": "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the title's own, lower levels. A change prepares some pipelines again.",
           "key": "anisotropic_filtering",
           "label": "16x anisotropic filtering"
+        },
+        {
+          "about": "Softens the grainy edges of ray-traced lamp shadows. Only with Ray-traced local shadows (rt_local_shadows) on Medium or higher. Costs some GPU time.",
+          "key": "shadow_smoothing",
+          "label": "Smooth lamp shadows"
         },
         {
           "about": "Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Costs GPU time.",
@@ -1577,6 +1592,16 @@
           "about": "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
           "key": "perf_alerts",
           "label": "Perf Alerts"
+        },
+        {
+          "about": "Choose where on the screen to show the performance overlay.",
+          "key": "panel_position",
+          "label": "Performance overlay position"
+        },
+        {
+          "about": "Lower values show more of the game behind the performance overlay, settings and notices. Text stays solid.",
+          "key": "overlay_opacity",
+          "label": "Overlay opacity"
         },
         {
           "about": "Controller only. Below 100%, a full push reduces movement and steering.",

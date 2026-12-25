@@ -88,6 +88,9 @@ pub enum Target {
     /// Opt-in NVAPI CPU-Visible VRAM (CVV) for NVIDIA GPUs with Resizable BAR /
     /// expanded BAR1 (> 256 MiB) when D3D12 `GPU_UPLOAD` is unavailable: 0 off, 1 on.
     NvapiCvv,
+    /// The profile for cards with 4 to 6 GB of memory
+    /// (`larp_hle::settings` `small_card`): 0 off, 1 on.
+    SmallCard,
     /// Whether first-person view is available on foot.
     FirstPersonOnFoot,
     /// Whether first-person view is available in vehicles.
@@ -110,6 +113,9 @@ pub enum Target {
     /// The title's stuck weather put right (`larp_hle::weather`): 0 off,
     /// 1 on.
     WeatherFix,
+    /// The calendar's rain types drawn with a rainy sky
+    /// (`larp_hle::weather` `rain`): 0 off, 1 on.
+    WeatherRainSky,
     /// Display language for the layer's menu, overlay and advisor
     /// (`larp_core::i18n`): index into `LANGUAGE_TAGS`, or `None` for auto.
     Language,
@@ -145,12 +151,12 @@ impl Target {
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
-            Target::NvapiCvv => Some("off"),
+            Target::NvapiCvv | Target::SmallCard => Some("off"),
             Target::Language => Some("auto"),
             Target::FirstPersonOnFoot | Target::FirstPersonVehicle => Some("on"),
             Target::Vignette | Target::ScreenGradient | Target::FilmGrain | Target::LensFlares => Some("on"),
             Target::Fov(_) => Some("the title's own"),
-            Target::WeatherFix => Some("off"),
+            Target::WeatherFix | Target::WeatherRainSky => Some("off"),
         }
     }
 
@@ -177,7 +183,9 @@ impl Target {
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::WeatherFix
+            | Target::WeatherRainSky
             | Target::NvapiCvv
+            | Target::SmallCard
             | Target::FirstPersonOnFoot | Target::FirstPersonVehicle
             | Target::Vignette
             | Target::ScreenGradient
@@ -396,8 +404,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "language",
         page: Page::Picture,
-        label: "Language",
-        about: "Display language for the menu, performance overlay and advisor. Takes effect immediately.",
+        label: "Menu language",
+        about: "Language of this menu, the performance overlay and the advisor, not of the game itself. Takes effect immediately.",
         target: Target::Language,
         choices: &[
             c("en", 0.0),
@@ -705,6 +713,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "small_card",
+        page: Page::Picture,
+        label: "Small graphics card profile",
+        about: "For cards with 6 GB of memory or less, one switch: Series S, 1280x720 with the upscaler on performance, textures 2 levels down, 80% draw distance, half the cars, no frame generation or Ray Reconstruction, and memory budgets sized to the card. Your own settings are kept and come back when it is off.",
+        target: Target::SmallCard,
+        choices: SWITCH,
+        when: When::Start("the console and the output size are set before the title starts"),
+        env: Some("LARP_SMALL_CARD"),
+    },
+    Setting {
         key: "nvapi_cvv",
         page: Page::Picture,
         label: "NVAPI CPU-Visible VRAM (CVV)",
@@ -787,6 +805,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Start("the hook is placed once, before the title starts"),
         env: Some("LARP_WEATHER_FIX"),
+    },
+    Setting {
+        key: "weather_rain_sky",
+        page: Page::Picture,
+        label: "Rain sky",
+        about: "Experimental: the season's rain types (drizzle, shower, rain, thunder) draw a sky with rain clouds, so rain falls where before only the sky clouded over and the ground got wet. Memory only; nothing is saved. Game build 1.0.2.1 only.",
+        target: Target::WeatherRainSky,
+        choices: SWITCH,
+        when: When::Start("the hook is placed once, before the title starts"),
+        env: Some("LARP_WEATHER_RAIN_SKY"),
     },
     Setting {
         key: "scaling_mode",
@@ -877,8 +905,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "sync_interval",
         page: Page::Picture,
-        label: "Sync interval",
-        about: "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
+        label: "VSync interval",
+        about: "How many display refreshes each frame of the game lasts: 1 is every refresh, 2 every second one. It sets the frame rate only while the frame-rate cap is 0, and it does not stop tearing.",
         // video.vSync: frame_settings_target_fps.
         target: field(0x664, Kind::U32),
         choices: &[c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)],
@@ -1061,6 +1089,16 @@ mod weather_fix_tests {
         // The layer's own: nothing of it goes into the title's settings block.
         assert!(!s.target.in_block());
         assert!(s.target.layer_default().is_some());
+    }
+
+    #[test]
+    fn the_rain_sky_is_an_off_by_default_switch_read_at_start() {
+        let s = SETTINGS.iter().find(|s| s.key == "weather_rain_sky").expect("weather_rain_sky is no option");
+        assert_eq!((s.target, s.env), (Target::WeatherRainSky, Some("LARP_WEATHER_RAIN_SKY")));
+        assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("off", 0.0), ("on", 1.0)]);
+        assert!(matches!(s.when, When::Start(_)));
+        assert!(!s.target.in_block());
+        assert_eq!(s.target.layer_default(), Some("off"));
     }
 }
 
