@@ -28,15 +28,6 @@ export function FlagIcon({ size = 14 }: { size?: number }): ReactElement {
   );
 }
 
-/** Bar chart: opens a session's verdict — same mark as the rail's "ab" tab. */
-export function ChartBarIcon({ size = 14 }: { size?: number }): ReactElement {
-  return (
-    <svg {...common(size)}>
-      <path d="M5 20V10M12 20V4M19 20v-7" />
-    </svg>
-  );
-}
-
 /** Play: tag new runs to this session ("Run N×"). */
 export function PlayerPlayIcon({ size = 14 }: { size?: number }): ReactElement {
   return (

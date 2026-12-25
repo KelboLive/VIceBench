@@ -120,3 +120,15 @@ export function appendRequires(requires: string, term: string): string {
   const trimmed = requires.trim();
   return trimmed === '' ? term : `${trimmed}, ${term}`;
 }
+/** Whether any of these has `search` in it. */
+export function matches(search: string, texts: (string | null)[]): boolean {
+  const wanted = search.trim().toLowerCase();
+  return wanted === '' || texts.some(text => text !== null && text.toLowerCase().includes(wanted));
+}
+
+/** How many rows each group has, by name. */
+export function countBy<T>(rows: T[], groupOf: (row: T) => string, label = (group: string) => group): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(groupOf(row), (counts.get(groupOf(row)) ?? 0) + 1);
+  return [...counts].sort((a, b) => label(a[0]).localeCompare(label(b[0])));
+}

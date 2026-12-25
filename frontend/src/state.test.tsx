@@ -602,7 +602,7 @@ describe('StoreProvider hud-toggle hotkey', () => {
     // The backend drains a swallowed HUD-hotkey press and emits the event;
     // the store runs the same async command the Dashboard button uses.
     await act(async () => {
-      listenerFor('hud-toggle')();
+      listenerFor('hud-toggle')({ payload: null as never });
     });
     expect(apiMock.toggleHud).toHaveBeenCalledTimes(1);
   });
@@ -613,7 +613,7 @@ describe('StoreProvider hud-toggle hotkey', () => {
     renderProvider();
     await flushBootstrap();
     await act(async () => {
-      listenerFor('hud-toggle')();
+      listenerFor('hud-toggle')({ payload: null as never });
     });
     expect(screen.getByTestId('toast')).toHaveTextContent('Could not toggle the HUD overlay.');
     errorSpy.mockRestore();
@@ -625,7 +625,7 @@ describe('StoreProvider undo-cam-waypoint hotkey', () => {
     renderProvider();
     await flushBootstrap();
     await act(async () => {
-      listenerFor('undo-cam-waypoint-hotkey')();
+      listenerFor('undo-cam-waypoint-hotkey')({ payload: null as never });
     });
     expect(apiMock.undoCamWaypoint).toHaveBeenCalledTimes(1);
   });
@@ -636,7 +636,7 @@ describe('StoreProvider undo-cam-waypoint hotkey', () => {
     renderProvider();
     await flushBootstrap();
     await act(async () => {
-      listenerFor('undo-cam-waypoint-hotkey')();
+      listenerFor('undo-cam-waypoint-hotkey')({ payload: null as never });
     });
     expect(screen.getByTestId('toast')).toHaveTextContent('Could not undo the last camera waypoint.');
     errorSpy.mockRestore();
@@ -648,7 +648,7 @@ describe('StoreProvider cam-waypoint-leg-increase hotkey', () => {
     renderProvider();
     await flushBootstrap();
     await act(async () => {
-      listenerFor('cam-waypoint-leg-increase-hotkey')();
+      listenerFor('cam-waypoint-leg-increase-hotkey')({ payload: null as never });
     });
     // makeAppState()'s leg_nudge_step_ms fixture value is 250.
     expect(apiMock.adjustLastCamWaypointLeg).toHaveBeenCalledWith(250);
@@ -660,7 +660,7 @@ describe('StoreProvider cam-waypoint-leg-increase hotkey', () => {
     renderProvider();
     await flushBootstrap();
     await act(async () => {
-      listenerFor('cam-waypoint-leg-increase-hotkey')();
+      listenerFor('cam-waypoint-leg-increase-hotkey')({ payload: null as never });
     });
     expect(screen.getByTestId('toast')).toHaveTextContent('Could not lengthen the last leg.');
     errorSpy.mockRestore();
@@ -672,7 +672,7 @@ describe('StoreProvider cam-waypoint-leg-decrease hotkey', () => {
     renderProvider();
     await flushBootstrap();
     await act(async () => {
-      listenerFor('cam-waypoint-leg-decrease-hotkey')();
+      listenerFor('cam-waypoint-leg-decrease-hotkey')({ payload: null as never });
     });
     expect(apiMock.adjustLastCamWaypointLeg).toHaveBeenCalledWith(-250);
   });
@@ -683,7 +683,7 @@ describe('StoreProvider cam-waypoint-leg-decrease hotkey', () => {
     renderProvider();
     await flushBootstrap();
     await act(async () => {
-      listenerFor('cam-waypoint-leg-decrease-hotkey')();
+      listenerFor('cam-waypoint-leg-decrease-hotkey')({ payload: null as never });
     });
     expect(screen.getByTestId('toast')).toHaveTextContent('Could not shorten the last leg.');
     errorSpy.mockRestore();

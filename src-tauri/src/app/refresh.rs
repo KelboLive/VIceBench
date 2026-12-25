@@ -13,10 +13,10 @@ impl App {
         // only things that went wrong or are degraded.
         match kind {
             MessageKind::Warn => {
-                crate::error_log::record(crate::error_log::LogLevel::Warn, "app", &text);
+                crate::error_log::record_said(crate::error_log::LogLevel::Warn, "app", &text);
             }
             MessageKind::Error => {
-                crate::error_log::record(crate::error_log::LogLevel::Error, "app", &text);
+                crate::error_log::record_said(crate::error_log::LogLevel::Error, "app", &text);
             }
             MessageKind::Info => {}
         }

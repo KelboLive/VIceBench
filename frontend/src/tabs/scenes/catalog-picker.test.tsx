@@ -142,6 +142,17 @@ describe('CatalogPickerModal', () => {
     expect(onUseForScene).toHaveBeenCalledWith('tempesta');
   });
 
+  it('typing starts at the first match again, and Enter right after picks it', () => {
+    const { onUseForScene } = renderPicker();
+    const search = screen.getByLabelText('Search vehicles');
+    fireEvent.mouseEnter(screen.getByText('Coquette D10').closest('[role="option"]') as HTMLElement);
+    fireEvent.change(search, { target: { value: 'e' } });
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+    fireEvent.change(search, { target: { value: 'coq' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onUseForScene).toHaveBeenCalledWith('coquette4');
+  });
+
   it('Escape closes the picker', () => {
     const { onClose } = renderPicker();
     fireEvent.keyDown(window, { key: 'Escape' });

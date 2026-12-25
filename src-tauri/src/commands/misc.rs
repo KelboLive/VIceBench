@@ -117,7 +117,7 @@ pub async fn pick_file(app: AppHandle) -> Result<Option<String>, String> {
 /// is ignored, so it can never fail the caller's error handling.
 #[tauri::command]
 pub fn report_frontend_error(command: String, message: String) -> Result<(), String> {
-    crate::error_log::record(
+    crate::error_log::record_said(
         crate::error_log::LogLevel::Error,
         &format!("command:{command}"),
         message,

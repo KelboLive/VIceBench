@@ -33,7 +33,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import {
   api,
   type AppState,
@@ -51,6 +50,7 @@ import {
   type Telemetry,
 } from './lib/api';
 import { FOCUS_CARDS } from './lib/focus';
+import { useBackendEvent } from './lib/useBackendEvent';
 import { JUST_SAVED } from './sharing/context';
 import { inWords, runBefore } from './lib/in-words';
 import { appendCapped, seedCapped, shouldClearBuffers } from './lib/runBuffer';
@@ -133,6 +133,26 @@ interface LiveSlice {
    * picks the Dashboard banner's cold-start-aware copy. */
   creator_relaunch_cold_launch: boolean;
   suite: SuiteStatus;
+}
+
+/** The live slice of a snapshot or a telemetry batch. A command's snapshot has
+ * no sample, and a quiet batch none either: the last one stays. */
+function liveOf(from: Omit<LiveSlice, 'latest'> & { latest?: Snapshot | null }, prev: LiveSlice | null): LiveSlice {
+  return {
+    attached: from.attached,
+    run: from.run,
+    latest: from.latest ?? prev?.latest ?? null,
+    recording: from.recording,
+    playing: from.playing,
+    pending: from.pending,
+    onboarding: from.onboarding,
+    checkpoint_pending: from.checkpoint_pending,
+    auto_apply: from.auto_apply,
+    checkpoint_settle_remaining_s: from.checkpoint_settle_remaining_s,
+    creator_relaunch: from.creator_relaunch,
+    creator_relaunch_cold_launch: from.creator_relaunch_cold_launch,
+    suite: from.suite,
+  };
 }
 
 /** Deep equality for the small wire shapes in a live slice (nulls, flat
@@ -322,21 +342,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const applyState = useCallback((next: AppState) => {
     setState(next);
     setLive(prev => {
-      const liveNext: LiveSlice = {
-        attached: next.attached,
-        run: next.run,
-        latest: prev?.latest ?? null,
-        recording: next.recording,
-        playing: next.playing,
-        pending: next.pending,
-        onboarding: next.onboarding,
-        checkpoint_pending: next.checkpoint_pending,
-        auto_apply: next.auto_apply,
-        checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
-        creator_relaunch: next.creator_relaunch,
-        creator_relaunch_cold_launch: next.creator_relaunch_cold_launch,
-        suite: next.suite,
-      };
+      const liveNext = liveOf(next, prev);
       // Keep the slice's identity stable when its values didn't change, so
       // consumers keyed on `live` don't churn on every command return.
       return liveEqual(prev, liveNext) ? prev : liveNext;
@@ -440,21 +446,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setHitches(seedCapped(next.run_tail.hitches, GRAPH_WINDOW));
         prevRun.current = next.run;
         lastErrorLogCount.current = next.error_log_count;
-        setLive(prev => ({
-          attached: next.attached,
-          run: next.run,
-          latest: prev?.latest ?? null,
-          recording: next.recording,
-          playing: next.playing,
-          pending: next.pending,
-          onboarding: next.onboarding,
-          checkpoint_pending: next.checkpoint_pending,
-          auto_apply: next.auto_apply,
-          checkpoint_settle_remaining_s: next.checkpoint_settle_remaining_s,
-          creator_relaunch: next.creator_relaunch,
-          creator_relaunch_cold_launch: next.creator_relaunch_cold_launch,
-          suite: next.suite,
-        }));
+        setLive(prev => liveOf(next, prev));
         // The message slot is sticky, so a toast already on screen before a
         // window reload survives it — surface it once here. Telemetry stays
         // the live toast source; applyState deliberately does not re-push.
@@ -490,27 +482,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const clearFocus = useCallback(() => setFocus(null), []);
 
   // Telemetry stream: 10 Hz batches of everything live.
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: UnlistenFn | null = null;
-    listen<Telemetry>('telemetry', ev => {
-      const t = ev.payload;
+  useBackendEvent<Telemetry>(
+    'telemetry',
+    t => {
       setLive(prev => {
-        const liveNext: LiveSlice = {
-          attached: t.attached,
-          run: t.run,
-          latest: t.latest ?? prev?.latest ?? null,
-          recording: t.recording,
-          playing: t.playing,
-          pending: t.pending,
-          onboarding: t.onboarding,
-          checkpoint_pending: t.checkpoint_pending,
-          auto_apply: t.auto_apply,
-          checkpoint_settle_remaining_s: t.checkpoint_settle_remaining_s,
-          creator_relaunch: t.creator_relaunch,
-          creator_relaunch_cold_launch: t.creator_relaunch_cold_launch,
-          suite: t.suite,
-        };
+        const liveNext = liveOf(t, prev);
         // An idle batch re-sends identical values (the backend re-serializes
         // everything each time); returning `prev` lets React bail out
         // instead of re-rendering the whole dashboard 10× a second.
@@ -580,186 +556,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (!maybeNotifyDrift(next, finishedId)) sayHowItWent(next, finishedId);
         });
       }
-    }).then(fn => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    }).catch(err => {
-      // `listen()` only rejects when there's no Tauri event bridge (a bare
-      // browser); the packaged app always resolves it. Log rather than leave
-      // an unhandled rejection so a dev session stays quiet.
-      console.error('ViceBench: telemetry listen failed', err);
-      // Without the event bridge the whole live UI (run clock, stat tiles,
-      // graph, recording status) freezes — say so instead of going silent.
-      pushToast('Live updates stopped — the app could not attach to telemetry.', 'Error');
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [pushToast, refresh, maybeNotifyDrift, sayHowItWent, focusAppSettings]);
+    },
+    // Without it the whole live UI (run clock, stat tiles, graph) freezes: say
+    // so instead of going silent.
+    () => pushToast('Live updates stopped — the app could not attach to telemetry.', 'Error'),
+  );
 
-  // HUD-toggle hotkey: the backend drains a swallowed keypress from the
-  // input listener and emits `hud-toggle` (the telemetry thread can't build
-  // the overlay window itself — no WebView2 message pump there). Run the
-  // same async `toggle_hud` command the Dashboard button uses, so the
-  // window open/close happens on the proven path.
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: UnlistenFn | null = null;
-    listen('hud-toggle', () => {
-      api
-        .toggleHud()
-        .then(applyState)
-        .catch(err => {
-          console.error('ViceBench: hud-toggle failed', err);
-          pushToast('Could not toggle the HUD overlay.', 'Error');
-        });
-    }).then(fn => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    }).catch(err => {
-      // Only rejects without the Tauri event bridge (a bare browser); the
-      // hotkey simply won't work there — log rather than go silent.
-      console.error('ViceBench: hud-toggle listen failed', err);
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [applyState, pushToast]);
+  /** For a hotkey: does what its button does. A press that fails says so. */
+  const onHotkey = (what: () => Promise<AppState>, otherwise: string) => () => {
+    what()
+      .then(applyState)
+      .catch(err => {
+        console.error(`ViceBench: ${otherwise}`, err);
+        pushToast(otherwise, 'Error');
+      });
+  };
+  const legStep = state?.leg_nudge_step_ms ?? 250;
+  useBackendEvent('hud-toggle', onHotkey(api.toggleHud, 'Could not toggle the HUD overlay.'));
+  useBackendEvent('cam-waypoint-hotkey', onHotkey(api.addCamWaypoint, 'Could not add a camera waypoint.'));
+  // Without asking first: it's for a stop that landed in the wrong spot, without
+  // leaving the game. The list's own Remove button asks.
+  useBackendEvent('undo-cam-waypoint-hotkey', onHotkey(api.undoCamWaypoint, 'Could not undo the last camera waypoint.'));
+  useBackendEvent(
+    'cam-waypoint-leg-increase-hotkey',
+    onHotkey(() => api.adjustLastCamWaypointLeg(legStep), 'Could not lengthen the last leg.'),
+  );
+  useBackendEvent(
+    'cam-waypoint-leg-decrease-hotkey',
+    onHotkey(() => api.adjustLastCamWaypointLeg(-legStep), 'Could not shorten the last leg.'),
+  );
 
   // The in-game menu runs commands on the backend directly, so nothing here
   // gets their answer: it says when something changed, and this catches up.
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: UnlistenFn | null = null;
-    listen('app-state-changed', () => {
-      api
-        .getState()
-        .then(applyState)
-        .catch(err => console.error('ViceBench: catching up with the in-game menu failed', err));
-    }).then(fn => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    }).catch(err => {
-      console.error('ViceBench: app-state-changed listen failed', err);
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [applyState]);
-
-  // Camera-waypoint hotkey: mirrors hud-toggle above. The backend drains a
-  // swallowed keypress and emits one `cam-waypoint-hotkey` event per press
-  // (not a batched count), so a single `add_cam_waypoint` call per event is
-  // correct. The command never rejects — it notifies (toast) instead of
-  // throwing when there's no ViceHook plugin dir or no pending freecam scene
-  // open, so this listener needs no error branch beyond the bridge itself.
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: UnlistenFn | null = null;
-    listen('cam-waypoint-hotkey', () => {
-      api
-        .addCamWaypoint()
-        .then(applyState)
-        .catch(err => {
-          console.error('ViceBench: cam-waypoint-hotkey failed', err);
-          pushToast('Could not add a camera waypoint.', 'Error');
-        });
-    }).then(fn => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    }).catch(err => {
-      console.error('ViceBench: cam-waypoint-hotkey listen failed', err);
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [applyState, pushToast]);
-
-  // Undo-waypoint hotkey: mirrors cam-waypoint-hotkey above. Deliberately no
-  // confirm dialog — the whole point of a hotkey undo is to correct a stop
-  // added in the wrong spot without breaking flow by alt-tabbing to a popup;
-  // the deliberate, pick-which-stop Remove button in the pending card's own
-  // waypoint list is where the confirm dialog belongs.
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: UnlistenFn | null = null;
-    listen('undo-cam-waypoint-hotkey', () => {
-      api
-        .undoCamWaypoint()
-        .then(applyState)
-        .catch(err => {
-          console.error('ViceBench: undo-cam-waypoint-hotkey failed', err);
-          pushToast('Could not undo the last camera waypoint.', 'Error');
-        });
-    }).then(fn => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    }).catch(err => {
-      console.error('ViceBench: undo-cam-waypoint-hotkey listen failed', err);
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [applyState, pushToast]);
-
-  // Last-leg nudge hotkeys: mirror cam-waypoint-hotkey above. The backend
-  // emits one event per press (not a batched count), so a single
-  // adjust_last_cam_waypoint_leg call per event is correct. The command never
-  // rejects — it notifies (toast) instead of throwing when there's no pending
-  // freecam scene or only one stop — so this listener needs no error branch
-  // beyond the bridge itself. `legNudgeStepMs` reads the backend's own
-  // read-only constant off state instead of hardcoding a second copy of it.
-  const legNudgeStepMs = state?.leg_nudge_step_ms ?? 250;
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: UnlistenFn | null = null;
-    listen('cam-waypoint-leg-increase-hotkey', () => {
-      api
-        .adjustLastCamWaypointLeg(legNudgeStepMs)
-        .then(applyState)
-        .catch(err => {
-          console.error('ViceBench: cam-waypoint-leg-increase-hotkey failed', err);
-          pushToast('Could not lengthen the last leg.', 'Error');
-        });
-    }).then(fn => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    }).catch(err => {
-      console.error('ViceBench: cam-waypoint-leg-increase-hotkey listen failed', err);
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [applyState, pushToast, legNudgeStepMs]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: UnlistenFn | null = null;
-    listen('cam-waypoint-leg-decrease-hotkey', () => {
-      api
-        .adjustLastCamWaypointLeg(-legNudgeStepMs)
-        .then(applyState)
-        .catch(err => {
-          console.error('ViceBench: cam-waypoint-leg-decrease-hotkey failed', err);
-          pushToast('Could not shorten the last leg.', 'Error');
-        });
-    }).then(fn => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    }).catch(err => {
-      console.error('ViceBench: cam-waypoint-leg-decrease-hotkey listen failed', err);
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [applyState, pushToast, legNudgeStepMs]);
+  useBackendEvent('app-state-changed', () => {
+    api
+      .getState()
+      .then(applyState)
+      .catch(err => console.error('ViceBench: catching up with the in-game menu failed', err));
+  });
 
   const ready = state !== null;
   const detected = state !== null && state.settings.path !== null;

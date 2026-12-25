@@ -16,6 +16,7 @@ import { SetupHint } from './components/SetupHint';
 import { UpdateNotice } from './components/UpdateNotice';
 import { Toasts } from './components/Toasts';
 import { SharingProvider } from './sharing/Sharing';
+import { ICON } from './lib/icon';
 import { fmtClock } from './lib/format';
 import { Dashboard } from './tabs/Dashboard';
 import { Scenes } from './tabs/Scenes';
@@ -33,22 +34,11 @@ import { AppSettings } from './tabs/AppSettings';
  * blank offline. `stroke="currentColor"` so each icon follows `.tab`'s own
  * text color (muted, or accent when `.tab.active`) with no extra CSS. */
 function RailIcon({ id }: { id: TabId }) {
-  const common = {
-    width: 16,
-    height: 16,
-    viewBox: '0 0 24 24',
-    fill: 'none' as const,
-    stroke: 'currentColor',
-    strokeWidth: 1.8,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    'aria-hidden': true,
-  };
   switch (id) {
     case 'dashboard':
       // Gauge: an arc with a needle.
       return (
-        <svg {...common}>
+        <svg {...ICON}>
           <path d="M4 15a8 8 0 1 1 16 0" />
           <path d="M12 15l4-5.5" />
           <path d="M12 15h.01" />
@@ -57,7 +47,7 @@ function RailIcon({ id }: { id: TabId }) {
     case 'scenes':
       // Movie reel: a rounded frame with sprocket notches.
       return (
-        <svg {...common}>
+        <svg {...ICON}>
           <rect x="3.5" y="5" width="17" height="14" rx="2" />
           <path d="M3.5 9h17M3.5 15h17M8.5 5v14M15.5 5v14" />
         </svg>
@@ -65,7 +55,7 @@ function RailIcon({ id }: { id: TabId }) {
     case 'history':
       // Clock with a rewind arrow.
       return (
-        <svg {...common}>
+        <svg {...ICON}>
           <path d="M4 9a8 8 0 1 1 1.5 7" />
           <path d="M4 5v4h4" />
           <path d="M12 9v4l3 2" />
@@ -74,14 +64,14 @@ function RailIcon({ id }: { id: TabId }) {
     case 'ab':
       // Bar chart.
       return (
-        <svg {...common}>
+        <svg {...ICON}>
           <path d="M5 20V10M12 20V4M19 20v-7" />
         </svg>
       );
     case 'game':
       // Sliders: three adjustment rows.
       return (
-        <svg {...common}>
+        <svg {...ICON}>
           <path d="M5 6h9M17 6h2M5 12h2M10 12h9M5 18h12M20 18h0" />
           <circle cx="16" cy="6" r="2" />
           <circle cx="7" cy="12" r="2" />
@@ -91,7 +81,7 @@ function RailIcon({ id }: { id: TabId }) {
     case 'app':
       // Gear.
       return (
-        <svg {...common}>
+        <svg {...ICON}>
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 13a7.97 7.97 0 0 0 0-2l1.9-1.5-2-3.4-2.2.9a8 8 0 0 0-1.7-1L15 3.6h-4l-.4 2.4a8 8 0 0 0-1.7 1l-2.2-.9-2 3.4L6.6 11a7.97 7.97 0 0 0 0 2l-1.9 1.5 2 3.4 2.2-.9a8 8 0 0 0 1.7 1l.4 2.4h4l.4-2.4a8 8 0 0 0 1.7-1l2.2.9 2-3.4z" />
         </svg>

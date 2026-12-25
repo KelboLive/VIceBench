@@ -206,7 +206,9 @@ fn append_to_file(entry: &LogEntry) {
     }
 }
 
-/// How many entries have been [`record`]ed this process run. Pushed into the
+/// How many errors were [`record`]ed this process run that nobody was told
+/// about: not what was said anyway ([`record_said`]), nor mere warnings, or
+/// every message would be followed by one about itself. Pushed into the
 /// frontend as `error_log_count` (see [`crate::commands::AppState`] and
 /// [`crate::telemetry::Telemetry`]) so a toast can fire for entries that
 /// never went through [`crate::app::App::notify`] (and so never became a
@@ -229,6 +231,14 @@ pub fn count() -> u64 {
 /// every capture point uses — `notify`, the panic hook, and the explicit
 /// `record` calls at previously-silent failure sites.
 pub fn record(level: LogLevel, source: &str, message: impl AsRef<str>) {
+    record_said(level, source, message);
+    if level == LogLevel::Error {
+        ENTRY_COUNT.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// The same for what the person has on the screen already.
+pub fn record_said(level: LogLevel, source: &str, message: impl AsRef<str>) {
     let entry = LogEntry {
         timestamp: chrono::Local::now().to_rfc3339(),
         level,
@@ -236,7 +246,6 @@ pub fn record(level: LogLevel, source: &str, message: impl AsRef<str>) {
         message: message.as_ref().to_string(),
     };
     append_to_file(&entry);
-    ENTRY_COUNT.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Pulls the message out of a panic payload. `panic!` accepts a `&str`, a
@@ -538,14 +547,18 @@ mod tests {
     /// land concurrently), so this asserts the counter moved by at least as
     /// much as this test's own calls rather than an exact value.
     #[test]
-    fn count_advances_as_entries_are_recorded() {
+    fn only_errors_nobody_was_told_about_are_counted() {
         let dir = tempfile::tempdir().unwrap();
         let _guard = isolate(&dir);
 
         let before = count();
         record(LogLevel::Warn, "test_src", "count-test-warn");
+        record_said(LogLevel::Error, "test_src", "count-test-said");
+        record(LogLevel::Error, "test_src", "count-test-error");
         record(LogLevel::Error, "test_src", "count-test-error");
         assert!(count() >= before + 2);
+        let text = std::fs::read_to_string(log_file_path()).unwrap();
+        assert!(text.contains("count-test-warn") && text.contains("count-test-said"));
     }
 
     #[test]

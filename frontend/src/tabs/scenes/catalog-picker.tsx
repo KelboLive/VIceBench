@@ -22,11 +22,11 @@
  * muted with an inline explanation, and does neither — no dead-end click, no
  * tooltip-only hint to miss.
  */
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useMemo, useState, type ReactElement } from 'react';
 import { PluginLink } from '../../components/PluginLink';
 import type { PluginRow } from '../../lib/plugins';
-import { Modal } from '../../components/Modal';
+import { countBy, matches } from './helpers';
+import { Picker, PickerFilter } from './picker';
 
 /** One row's data, normalized from either `VehicleCatalogEntry` or
  * `WeaponCatalogEntry` by the caller — this component knows nothing about
@@ -48,12 +48,7 @@ export interface CatalogPickerItem {
   resolvable: boolean;
 }
 
-const ESTIMATED_ROW_HEIGHT = 52;
-const SEARCH_DEBOUNCE_MS = 120;
-
-function norm(s: string): string {
-  return s.toLowerCase();
-}
+const ALL = 'All';
 
 export function CatalogPickerModal(props: {
   title: string;
@@ -69,228 +64,80 @@ export function CatalogPickerModal(props: {
   /** The plugin that has to be installed for it. */
   giveNowNeeds?: PluginRow | null;
 }): ReactElement {
-  const { rows } = props;
-  const searchRef = useRef<HTMLInputElement | null>(null);
-
-  const [searchDraft, setSearchDraft] = useState('');
+  const { rows, noun, onUseForScene, onGiveNow, giveNowNeeds, onClose } = props;
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<string>('All');
-  const [focusedIndex, setFocusedIndex] = useState(0);
-
-  // Debounced search: 361/260-row substring filtering is cheap enough to run
-  // on every keystroke, but a short debounce still smooths out fast typing
-  // (the filtered list reflowing the virtualizer on every single keystroke
-  // is the only thing worth avoiding here).
-  useEffect(() => {
-    const t = window.setTimeout(() => setSearch(searchDraft), SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(t);
-  }, [searchDraft]);
-
-  const categories = useMemo(() => {
-    if (rows === null) return [];
-    const counts = new Map<string, number>();
-    for (const r of rows) counts.set(r.category, (counts.get(r.category) ?? 0) + 1);
-    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [rows]);
-
-  const filtered = useMemo(() => {
-    if (rows === null) return [];
-    const q = norm(search.trim());
-    return rows.filter(r => {
-      if (category !== 'All' && r.category !== category) return false;
-      if (q === '') return true;
-      return (
-        norm(r.label).includes(q) ||
-        norm(r.name).includes(q) ||
-        norm(r.category).includes(q) ||
-        (r.meta !== null && norm(r.meta).includes(q))
-      );
-    });
-  }, [rows, search, category]);
-
-  // Clamp the keyboard cursor whenever the filtered list changes shape (a
-  // new search/category can shrink it out from under the current index).
-  useEffect(() => {
-    setFocusedIndex(i => Math.min(i, Math.max(0, filtered.length - 1)));
-  }, [filtered.length]);
-
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const virtualizer = useVirtualizer({
-    count: filtered.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => ESTIMATED_ROW_HEIGHT,
-    overscan: 10,
-    initialRect: { width: 0, height: 420 },
-  });
-
-  useEffect(() => {
-    virtualizer.scrollToIndex(focusedIndex, { align: 'auto' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusedIndex]);
-
-  // Modal itself focuses the first focusable element on open and restores
-  // focus to whatever opened the picker (the "Browse…" button) on close —
-  // this just steers that initial focus onto the search box specifically,
-  // the one dialog in the app backed by a real search-as-you-browse list.
-  useEffect(() => {
-    searchRef.current?.focus();
-  }, []);
-
-  const applyUseForScene = (name: string) => {
-    props.onUseForScene(name);
-    props.onClose();
-  };
-
-  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setFocusedIndex(i => Math.min(filtered.length - 1, i + 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setFocusedIndex(i => Math.max(0, i - 1));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const row = filtered[focusedIndex];
-      if (row !== undefined && row.resolvable) applyUseForScene(row.name);
-    }
-  };
+  const [category, setCategory] = useState(ALL);
+  const categories = useMemo(() => countBy(rows ?? [], row => row.category), [rows]);
+  const found = useMemo(
+    () =>
+      (rows ?? []).filter(
+        row =>
+          (category === ALL || row.category === category) &&
+          matches(search, [row.label, row.name, row.category, row.meta]),
+      ),
+    [rows, search, category],
+  );
 
   return (
-    <Modal title={props.title} onClose={props.onClose}>
-      <div className="card catalog-picker">
-        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <h3 className="m-0">{props.title}</h3>
-          <span className="meta-fine">
-            {rows === null ? 'Loading…' : `${filtered.length} of ${rows.length}`}
-          </span>
-        </div>
-
-        {props.giveNowNeeds != null && (
+    <Picker
+      title={props.title}
+      noun={noun}
+      placeholder={`Search ${noun}s by name, category${noun === 'weapon' ? ', maker' : ''}…`}
+      total={rows?.length ?? null}
+      found={found}
+      search={search}
+      onSearch={setSearch}
+      scope={category}
+      notice={
+        giveNowNeeds != null && (
           <p className="meta-fine mt-8">
-            “{props.giveNowLabel}” needs{' '}
-            {props.giveNowNeeds === 'plugin-kerosene' ? 'Kerosene' : 'the VIceBench plugin'}.{' '}
-            <PluginLink plugin={props.giveNowNeeds}>Install it</PluginLink>
+            “{props.giveNowLabel}” needs {giveNowNeeds === 'plugin-kerosene' ? 'Kerosene' : 'the VIceBench plugin'}.{' '}
+            <PluginLink plugin={giveNowNeeds}>Install it</PluginLink>
           </p>
-        )}
-
-        <input
-          ref={searchRef}
-          type="text"
-          className="catalog-picker-search mt-10"
-          placeholder={`Search ${props.noun}s by name, category${props.noun === 'weapon' ? ', maker' : ''}…`}
-          value={searchDraft}
-          onChange={e => setSearchDraft(e.target.value)}
-          onKeyDown={onSearchKeyDown}
-          aria-label={`Search ${props.noun}s`}
-        />
-
-        {categories.length > 1 && (
-          <div className="catalog-picker-categories mt-8">
-            <button
-              type="button"
-              className={`catalog-picker-category${category === 'All' ? ' selected' : ''}`}
-              onClick={() => setCategory('All')}
-            >
-              All · {rows?.length ?? 0}
-            </button>
-            {categories.map(([name, count]) => (
-              <button
-                key={name}
-                type="button"
-                className={`catalog-picker-category${category === name ? ' selected' : ''}`}
-                onClick={() => setCategory(name)}
-              >
-                {name} · {count}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="catalog-picker-rows mt-10" ref={scrollRef} role="listbox" aria-label={`${props.noun} results`}>
-          {rows !== null && filtered.length === 0 && (
-            <p className="group-sub" style={{ padding: '12px 4px' }}>
-              Nothing matches — try a different search or category.
-            </p>
-          )}
-          <div style={{ position: 'relative', height: virtualizer.getTotalSize(), width: '100%' }}>
-            {virtualizer.getVirtualItems().map(item => {
-              const row = filtered[item.index];
-              const isFocused = item.index === focusedIndex;
-              return (
-                <div
-                  key={row.key}
-                  ref={virtualizer.measureElement}
-                  data-index={item.index}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    paddingBottom: 6,
-                    transform: `translateY(${item.start}px)`,
-                  }}
-                >
-                  <div
-                    role="option"
-                    aria-selected={isFocused}
-                    aria-disabled={!row.resolvable}
-                    className={[
-                      'scene-item',
-                      'catalog-picker-row',
-                      isFocused ? 'selected' : '',
-                      row.resolvable ? '' : 'catalog-picker-row-muted',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    onMouseEnter={() => setFocusedIndex(item.index)}
-                  >
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="name" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {row.label}
-                      </div>
-                      <div className="meta">
-                        {row.category}
-                        {row.meta !== null && row.meta !== '' ? ` · ${row.meta}` : ''}
-                      </div>
-                      {!row.resolvable && (
-                        <div className="catalog-picker-capture-note">
-                          Needs Capture — not resolvable by name
-                        </div>
-                      )}
-                    </div>
-                    {row.resolvable && (
-                      <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                        {props.onGiveNow !== undefined && (
-                          <button
-                            type="button"
-                            className="btn small ghost"
-                            disabled={props.giveNowDisabled}
-                            onClick={() => props.onGiveNow?.(row.name)}
-                          >
-                            {props.giveNowLabel}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn small ghost"
-                          onClick={() => applyUseForScene(row.name)}
-                        >
-                          Use for this scene
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <p className="meta-fine mt-8">
+        )
+      }
+      filters={
+        <PickerFilter all={ALL} total={rows?.length ?? 0} groups={categories} value={category} onChange={setCategory} />
+      }
+      empty="Nothing matches — try a different search or category."
+      hint={
+        <>
           Enter uses the highlighted row for this scene · Esc closes · capture-only rows are muted and need
           Kerosene&rsquo;s own Capture flow instead.
-        </p>
-      </div>
-    </Modal>
+        </>
+      }
+      show={row => ({
+        key: row.key,
+        title: row.label,
+        meta: row.meta !== null && row.meta !== '' ? `${row.category} · ${row.meta}` : row.category,
+        why: row.resolvable ? null : 'Needs Capture — not resolvable by name',
+        actions: (
+          <>
+            {onGiveNow !== undefined && (
+              <button
+                type="button"
+                className="btn small ghost"
+                disabled={props.giveNowDisabled}
+                onClick={() => onGiveNow(row.name)}
+              >
+                {props.giveNowLabel}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn small ghost"
+              onClick={() => {
+                onUseForScene(row.name);
+                onClose();
+              }}
+            >
+              Use for this scene
+            </button>
+          </>
+        ),
+      })}
+      onPick={row => onUseForScene(row.name)}
+      onClose={onClose}
+    />
   );
 }

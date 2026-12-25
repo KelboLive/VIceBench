@@ -4,8 +4,8 @@
  * scenes"; each is shown before anything is added.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import { listen } from '@tauri-apps/api/event';
 import { api, type OpenedScene, type SharedScene } from '../lib/api';
+import { useBackendEvent } from '../lib/useBackendEvent';
 import { useCommandRunner } from '../lib/useCommandRunner';
 import { useStore } from '../state';
 import { SceneArrived } from './SceneArrived';
@@ -82,27 +82,14 @@ export function SharingProvider({ children }: { children: ReactNode }): ReactEle
   const next = useCallback(() => setWaiting(before => before.slice(1)), []);
 
   // Opened from Windows: at the start, and while running.
-  useEffect(() => {
-    let gone = false;
-    let stop: (() => void) | null = null;
-    const take = () => {
-      api
-        .takeOpenedScenes()
-        .then(open)
-        .catch(err => console.error('take_opened_scenes failed', err));
-    };
-    listen('scenes-opened', take)
-      .then(unlisten => {
-        if (gone) unlisten();
-        else stop = unlisten;
-      })
-      .catch(err => console.error('scenes-opened listen failed', err));
-    take();
-    return () => {
-      gone = true;
-      stop?.();
-    };
+  const take = useCallback(() => {
+    api
+      .takeOpenedScenes()
+      .then(open)
+      .catch(err => console.error('take_opened_scenes failed', err));
   }, [open]);
+  useEffect(take, [take]);
+  useBackendEvent('scenes-opened', take);
 
   const over = useDroppedFiles(
     useCallback(

@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { listen } from '@tauri-apps/api/event'
+import { useBackendEvent } from './lib/useBackendEvent'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api } from './lib/api'
 import { fmtClock } from './lib/format'
@@ -348,76 +348,34 @@ function Hud() {
   })
   const [freecamEase, setFreecamEase] = useState(0.18)
 
+  useBackendEvent<Telemetry>('telemetry', (t) => {
+    setTelemetry(t)
+
+    const run = t.run
+    if (run === null) {
+      // Idle: drop the frametime window so the next run starts fresh.
+      runKeyRef.current = null
+      setFrames((prev) => (prev.length === 0 ? prev : []))
+      return
+    }
+    const key = runKeyRef.current
+    const freshRun =
+      key === null || key.scene !== run.scene_name || run.sample_count < key.count
+    runKeyRef.current = { scene: run.scene_name, count: run.sample_count }
+    setFrames((prev) => {
+      const base = freshRun ? [] : prev
+      const next = base.concat(t.new_samples.map((s) => s.frame_ms))
+      return next.length > FRAME_GRAPH_LEN ? next.slice(next.length - FRAME_GRAPH_LEN) : next
+    })
+  })
+  // Live appearance updates, when app settings are saved while this is open.
+  // (Where and how big it is, the backend sets on the window itself.)
+  useBackendEvent<HudConfig>('hud-config', setHud)
+  useBackendEvent('freecam-overlay-detail-toggle', () => setDetailExpanded((d) => !d))
+
   useEffect(() => {
     let cancelled = false
-    let unlisten: (() => void) | undefined
     let unlistenClose: (() => void) | undefined
-    let unlistenHudConfig: (() => void) | undefined
-    let unlistenFreecamDetail: (() => void) | undefined
-
-    listen<Telemetry>('telemetry', (event) => {
-      const t = event.payload
-      if (cancelled) return
-      setTelemetry(t)
-
-      const run = t.run
-      if (run === null) {
-        // Idle: drop the frametime window so the next run starts fresh.
-        runKeyRef.current = null
-        setFrames((prev) => (prev.length === 0 ? prev : []))
-        return
-      }
-      const key = runKeyRef.current
-      const freshRun =
-        key === null || key.scene !== run.scene_name || run.sample_count < key.count
-      runKeyRef.current = { scene: run.scene_name, count: run.sample_count }
-      setFrames((prev) => {
-        const base = freshRun ? [] : prev
-        const next = base.concat(t.new_samples.map((s) => s.frame_ms))
-        return next.length > FRAME_GRAPH_LEN ? next.slice(next.length - FRAME_GRAPH_LEN) : next
-      })
-    }).then((fn) => {
-      // If the component already unmounted before the listener registered,
-      // tear it down immediately so we never leak it.
-      if (cancelled) {
-        fn()
-      } else {
-        unlisten = fn
-      }
-    }).catch((err) => {
-      // Only rejects outside the Tauri runtime (no event bridge); the
-      // packaged app always resolves it. Log, don't leave it unhandled.
-      console.error('ViceBench HUD: telemetry listen failed', err)
-    })
-
-    // Live appearance updates: the backend emits "hud-config" whenever app
-    // settings are saved while this window is open (geometry is applied to
-    // the window itself; tiles/opacity arrive through here).
-    listen<HudConfig>('hud-config', (event) => {
-      if (!cancelled) setHud(event.payload)
-    }).then((fn) => {
-      if (cancelled) {
-        fn()
-      } else {
-        unlistenHudConfig = fn
-      }
-    }).catch((err) => {
-      console.error('ViceBench HUD: hud-config listen failed', err)
-    })
-
-    // The Freecam tile's own detail toggle — flips local state directly,
-    // no command call, no AppState involved (see the doc comment above).
-    listen('freecam-overlay-detail-toggle', () => {
-      if (!cancelled) setDetailExpanded((d) => !d)
-    }).then((fn) => {
-      if (cancelled) {
-        fn()
-      } else {
-        unlistenFreecamDetail = fn
-      }
-    }).catch((err) => {
-      console.error('ViceBench HUD: freecam-overlay-detail-toggle listen failed', err)
-    })
 
     // Tell the backend when the window is dismissed through its own ✕ (the OS
     // title bar can't run a command otherwise), so `hud_enabled` never goes
@@ -461,10 +419,7 @@ function Hud() {
 
     return () => {
       cancelled = true
-      if (unlisten) unlisten()
-      if (unlistenClose) unlistenClose()
-      if (unlistenHudConfig) unlistenHudConfig()
-      if (unlistenFreecamDetail) unlistenFreecamDetail()
+      unlistenClose?.()
     }
   }, [])
 
