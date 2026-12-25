@@ -2015,7 +2015,7 @@
   },
   "runner_options": [
     {
-      "display_name": "VODKA",
+      "display_name": "VODKA Continued",
       "id": "vodka"
     },
     {
@@ -2025,6 +2025,10 @@
     {
       "display_name": "LARPCity",
       "id": "larpcity"
+    },
+    {
+      "display_name": "Darner",
+      "id": "darner"
     }
   ]
 }

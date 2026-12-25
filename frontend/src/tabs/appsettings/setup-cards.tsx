@@ -115,7 +115,7 @@ export function RunnerCard(props: {
       </h3>
       <p className="desc mb-10">
         Which compatibility layer to benchmark. Auto-detect goes with the one the game last ran
-        under: VODKA, larp-more-better or LARPCity. Pick an additional layer yourself.
+        under: VODKA Continued, larp-more-better, LARPCity or Darner. Pick an additional layer yourself.
       </p>
       <div className="kv as-row">
         <span className="key">Layer</span>
@@ -190,8 +190,8 @@ export function PathsCard(props: {
         Advanced paths.
       </p>
       <PathRow
-        label="VODKA folder"
-        about="Where vodka.exe lives. Used to auto-find settings.ini and, on a git checkout, tag each run with its commit."
+        label="VODKA Continued folder"
+        about="Where vodka-continued.exe lives. A folder that still has the last VODKA works too. Used to auto-find settings.ini."
         value={draft.layer_roots.vodka ?? ''}
         placeholder="not set"
         rowId={FOCUS_ROWS.vodka}
@@ -217,6 +217,15 @@ export function PathsCard(props: {
         rowId={FOCUS_ROWS.larpCity}
         onInput={v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpcity', v) })}
         onBrowse={() => pickFolderInto(v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'larpcity', v) }))}
+      />
+      <PathRow
+        label="Darner folder"
+        about="Where darner.exe lives. Start the game with it once: VIceBench remembers how, and starts it the same way for a run."
+        value={draft.layer_roots.darner ?? ''}
+        placeholder="not set"
+        rowId={layerRow('darner')}
+        onInput={v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'darner', v) })}
+        onBrowse={() => pickFolderInto(v => patch({ layer_roots: withLayerRoot(draft.layer_roots, 'darner', v) }))}
       />
       {runtimeLayers.map(layer => (
         <PathRow

@@ -471,6 +471,18 @@ fn follow_copy(app: &mut App, exe: &Path, followed: &mut Option<PathBuf>) -> Opt
     })
 }
 
+/// Remembers how a layer that's told where the game is was started, so a run can
+/// start it the same way. Returns whether that's news.
+fn remember_start(app: &mut App, layer: LayerId, args: Vec<String>) -> bool {
+    let id = layer.descriptor().id;
+    if app.config.started_with.get(id) == Some(&args) {
+        return false;
+    }
+    app.config.started_with.insert(id.to_string(), args);
+    app.refresh_game_scan();
+    true
+}
+
 /// Goes with the plugins the game has loaded. `None` when it's to be asked again.
 fn connect(app: &mut App, loaded: &[PathBuf]) -> Option<Option<String>> {
     if loaded.is_empty()
@@ -496,6 +508,8 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
         let mut followed: Option<PathBuf> = None;
         // The game whose loaded plugins VIceBench talks to already.
         let mut met: Option<u32> = None;
+        // The game whose arguments were read.
+        let mut read: Option<u32> = None;
         loop {
             let (config, playing, pid, waiting) = {
                 let guard = crate::commands::lock_app(&app);
@@ -545,6 +559,21 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                 Some(pid) if met != Some(pid) => crate::process_util::loaded_files(pid),
                 _ => Vec::new(),
             };
+            let started = match (&current, pid) {
+                (Some(found), Some(pid)) if read != Some(pid) => {
+                    read = Some(pid);
+                    let layer = found.layer;
+                    layer
+                        .is_told_the_game()
+                        .then(|| crate::process_util::started_with(pid))
+                        .flatten()
+                        .and_then(|(args, cwd)| {
+                            crate::launch::worth_remembering(layer, args, cwd.as_deref())
+                        })
+                        .map(|args| (layer, args))
+                }
+                _ => None,
+            };
             let mut just_met = false;
             let news = {
                 let mut guard = crate::commands::lock_app(&app);
@@ -562,7 +591,10 @@ pub fn spawn(handle: AppHandle, app: SharedApp) {
                     met = pid;
                     just_met = true;
                 }
-                moved.or(news).or(connected.flatten())
+                let learned = started
+                    .is_some_and(|(layer, args)| remember_start(&mut guard, layer, args))
+                    .then(String::new);
+                moved.or(news).or(connected.flatten()).or(learned)
             };
             if let Some(news) = news {
                 // Off the lock, like every other write.
@@ -842,7 +874,7 @@ mod tests {
             (
                 LayerId::VODKA,
                 vodka.join("vodka.exe"),
-                "vodka.exe",
+                "vodka-continued.exe",
                 data.join("7952987A").join("settings.ini"),
                 vodka.join("mods"),
                 vodka.join("vodka-launcher.exe"),
@@ -882,9 +914,33 @@ mod tests {
                 mods,
                 "{name}"
             );
-            let command = crate::launch::launch_command(layer, &found.root, None).unwrap();
+            let command = crate::launch::launch_command(layer, &found.root, None, None).unwrap();
             assert_eq!(command.program, starts, "{name}");
         }
+    }
+
+    /// VODKA Continued over a VODKA folder is still one layer, and Darner's start
+    /// is remembered once.
+    #[test]
+    fn the_new_names_and_darners_start_are_taken_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let vodka = dir.path().join("VODKA");
+        file(&vodka.join("vodka.exe"));
+        file(&vodka.join("vodka-continued.exe"));
+        let found = layer_of(&vodka.join("vodka-continued.exe")).unwrap();
+        assert_eq!((found.layer, found.root), (LayerId::VODKA, vodka));
+
+        let darner = dir.path().join("Darner");
+        file(&darner.join("darner.exe"));
+        let found = layer_of(&darner.join("darner.exe")).unwrap();
+        assert_eq!(found.layer, LayerId::DARNER);
+        let mut app = crate::app::epoch_app();
+        app.config.layer_roots.clear();
+        adopt(&mut app, &[], Some(&found)).unwrap();
+        assert_eq!(app.config.target_exe, "darner.exe");
+        let args = vec!["run".to_string(), "game.exe".to_string()];
+        assert!(remember_start(&mut app, LayerId::DARNER, args.clone()));
+        assert!(!remember_start(&mut app, LayerId::DARNER, args));
     }
 
     #[test]

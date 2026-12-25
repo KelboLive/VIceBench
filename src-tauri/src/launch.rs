@@ -7,7 +7,10 @@
 //! the moment that process exits. Each layer is started the way its own
 //! launcher/scripts expect:
 //!
-//! - **VODKA** — `vodka-launcher.exe --play` (its saved launcher config).
+//! - **VODKA Continued** — `vodka-continued-launcher.exe --play` (its saved
+//!   launcher config), or `vodka-launcher.exe` in a folder that still has VODKA.
+//! - **Darner** — `darner.exe`, the way it was last started by hand, or the way
+//!   its README says when that was never seen (see [`start_args`]).
 //! - **larp-more-better** — `powershell -File bin\launch.ps1 -DataRoot <copy>`
 //!   so the game reads the throwaway copy's `data\` (settings + saves). From
 //!   0.7 on, `larp-launcher.exe --play`, and the settings file is swapped the
@@ -37,11 +40,13 @@ pub struct LaunchCommand {
 /// (passed as `-DataRoot`); the other layers ignore it. A `None` `data_root`
 /// for larp-more-better launches it the way its own launcher does — `launch.ps1`
 /// without `-DataRoot` reads the install's own `data\` — which is what a
-/// scene-dictated run with no settings picture uses.
+/// scene-dictated run with no settings picture uses. `started_with` is what
+/// [`start_args`] has for a layer that's told where the game is.
 pub fn launch_command(
     runner: LayerId,
     root: &Path,
     data_root: Option<&Path>,
+    started_with: Option<&[String]>,
 ) -> Result<LaunchCommand> {
     if runner.keeps_lmb_toml(root) {
         return Ok(LaunchCommand {
@@ -53,16 +58,17 @@ pub fn launch_command(
     let spec = &runner.descriptor().launch;
     match (spec.launcher, spec.script) {
         (Some(launcher), None) => Ok(LaunchCommand {
-            program: {
-                let old = root.join(contracts::VODKA_OLD_LAUNCHER_EXE);
-                let current = root.join(launcher);
-                if runner == LayerId::VODKA && !current.is_file() && old.is_file() {
-                    old
-                } else {
-                    current
-                }
+            program: runner
+                .launcher_in(root)
+                .unwrap_or_else(|| root.join(launcher)),
+            args: match started_with {
+                Some(args) if runner.is_told_the_game() => args.to_vec(),
+                None if runner.is_told_the_game() => bail!(
+                    "VIceBench doesn't know where your game is yet. Start {} yourself once, and it remembers how",
+                    runner.display_name()
+                ),
+                _ => spec.launcher_args.iter().map(|a| a.to_string()).collect(),
             },
-            args: spec.launcher_args.iter().map(|a| a.to_string()).collect(),
             cwd: Some(root.to_path_buf()),
         }),
         (None, Some(script)) => {
@@ -80,6 +86,69 @@ pub fn launch_command(
             runner.display_name()
         ),
     }
+}
+
+/// The arguments for a layer that's told where the game is: the ones it was last
+/// started with by hand, while that game is still there, or else the layer's own
+/// with `game` filled in. `None` for any other layer, and without a game.
+pub fn start_args(
+    runner: LayerId,
+    last: Option<&[String]>,
+    game: Option<&Path>,
+) -> Option<Vec<String>> {
+    if !runner.is_told_the_game() {
+        return None;
+    }
+    if let Some(last) = last
+        && game_in(runner, last).is_some_and(|game| game.is_file())
+    {
+        return Some(last.to_vec());
+    }
+    let game = game?.to_str()?;
+    let own = runner.descriptor().launch.launcher_args;
+    Some(
+        own.iter()
+            .map(|arg| {
+                if *arg == contracts::GAME_ARG {
+                    game
+                } else {
+                    arg
+                }
+            })
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// The game in arguments a layer was started with.
+pub fn game_in(runner: LayerId, args: &[String]) -> Option<&Path> {
+    let own = runner.descriptor().launch.launcher_args;
+    let at = own.iter().position(|arg| *arg == contracts::GAME_ARG)?;
+    // `darner run <game>`, and not `darner get-dlss`.
+    let same = own[..at].iter().zip(args).all(|(own, arg)| own == arg);
+    args.get(at).filter(|_| same).map(Path::new)
+}
+
+/// What to remember of how a layer was started: its arguments, with the game's
+/// path in full, so they work from any folder. `None` unless they start a game
+/// that's there.
+pub fn worth_remembering(
+    runner: LayerId,
+    mut args: Vec<String>,
+    cwd: Option<&Path>,
+) -> Option<Vec<String>> {
+    let game = game_in(runner, &args)?;
+    let game = match cwd {
+        Some(cwd) if game.is_relative() => cwd.join(game),
+        _ => game.to_path_buf(),
+    };
+    if !game.is_absolute() || !game.is_file() {
+        return None;
+    }
+    let own = runner.descriptor().launch.launcher_args;
+    let at = own.iter().position(|arg| *arg == contracts::GAME_ARG)?;
+    args[at] = game.to_str()?.to_string();
+    Some(args)
 }
 
 fn powershell_launch(root: &Path, script: &[&str], extra_args: Vec<String>) -> LaunchCommand {
@@ -259,7 +328,7 @@ mod tests {
     #[test]
     fn vodka_launches_its_launcher_with_play() {
         let root = Path::new(r"D:\VODKA");
-        let cmd = launch_command(LayerId::VODKA, root, None).unwrap();
+        let cmd = launch_command(LayerId::VODKA, root, None, None).unwrap();
         assert_eq!(cmd.program, root.join("vodka-launcher.exe"));
         assert_eq!(cmd.args, ["--play"]);
         assert_eq!(cmd.cwd.as_deref(), Some(root));
@@ -269,7 +338,7 @@ mod tests {
     fn larp_more_better_passes_the_dataroot_copy_to_launch_ps1() {
         let root = Path::new(r"C:\lmb");
         let copy = Path::new(r"C:\Temp\dataroot");
-        let cmd = launch_command(LayerId::LARP_MORE_BETTER, root, Some(copy)).unwrap();
+        let cmd = launch_command(LayerId::LARP_MORE_BETTER, root, Some(copy), None).unwrap();
         assert_eq!(cmd.program, PathBuf::from("powershell.exe"));
         assert_eq!(
             cmd.args,
@@ -292,7 +361,7 @@ mod tests {
         // own launcher does: `launch.ps1` without `-DataRoot`, reading the
         // install's own `data\`.
         let root = Path::new(r"C:\lmb");
-        let cmd = launch_command(LayerId::LARP_MORE_BETTER, root, None).unwrap();
+        let cmd = launch_command(LayerId::LARP_MORE_BETTER, root, None, None).unwrap();
         assert_eq!(cmd.program, PathBuf::from("powershell.exe"));
         assert_eq!(
             cmd.args,
@@ -310,7 +379,7 @@ mod tests {
     #[test]
     fn larp_city_launches_its_own_launch_ps1() {
         let root = Path::new(r"C:\LARPCity");
-        let cmd = launch_command(LayerId::LARP_CITY, root, None).unwrap();
+        let cmd = launch_command(LayerId::LARP_CITY, root, None, None).unwrap();
         assert_eq!(cmd.program, PathBuf::from("powershell.exe"));
         assert_eq!(
             cmd.args,
@@ -410,5 +479,70 @@ mod tests {
 
         assert!(!removed.contains(&dir));
         assert!(dir.exists());
+    }
+
+    /// Darner is started the way it was last started by hand; without that, the
+    /// way its README says, with the game VIceBench found.
+    #[test]
+    fn darner_is_started_the_way_it_was_by_hand() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("game.exe");
+        std::fs::write(&game, b"").unwrap();
+        let path = game.to_str().unwrap();
+        let words = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let darner = LayerId::DARNER;
+
+        let by_hand = worth_remembering(
+            darner,
+            words(&["run", "game.exe", "--execute", "--console", "series-x"]),
+            Some(dir.path()),
+        )
+        .unwrap();
+        assert_eq!(
+            by_hand,
+            words(&["run", path, "--execute", "--console", "series-x"])
+        );
+        assert_eq!(
+            start_args(darner, Some(&by_hand), None),
+            Some(by_hand.clone())
+        );
+        let own = words(&["run", path, "--execute", "--console", "series-s"]);
+        assert_eq!(start_args(darner, None, Some(&game)), Some(own.clone()));
+        // Its other commands start no game.
+        assert_eq!(
+            worth_remembering(darner, words(&["get-dlss"]), Some(dir.path())),
+            None
+        );
+        // The game was moved.
+        let gone = words(&["run", "/nowhere/game.exe", "--execute"]);
+        assert_eq!(
+            start_args(darner, Some(&gone), Some(&game)),
+            Some(own.clone())
+        );
+        assert_eq!(start_args(darner, Some(&gone), None), None);
+
+        let command = launch_command(darner, dir.path(), None, Some(&own)).unwrap();
+        assert_eq!(command.program, dir.path().join("darner.exe"));
+        assert_eq!(command.args, own);
+        let unknown = launch_command(darner, dir.path(), None, None).unwrap_err();
+        assert!(unknown.to_string().contains("Start Darner yourself once"));
+        // No other layer is told.
+        assert_eq!(start_args(LayerId::VODKA, None, Some(&game)), None);
+    }
+
+    /// VODKA Continued's launcher, and an older one while it's all there is.
+    #[test]
+    fn vodkas_launcher_is_the_newest_one_there() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "larp-launcher.exe",
+            "vodka-launcher.exe",
+            "vodka-continued-launcher.exe",
+        ] {
+            std::fs::write(dir.path().join(name), b"").unwrap();
+            let command = launch_command(LayerId::VODKA, dir.path(), None, None).unwrap();
+            assert_eq!(command.program, dir.path().join(name));
+            assert_eq!(command.args, ["--play"]);
+        }
     }
 }

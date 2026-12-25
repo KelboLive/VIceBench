@@ -1,9 +1,9 @@
-//! Which compatibility layer ViceBench is benchmarking: the three built-ins
-//! (VODKA, larp-more-better, LARPCity) plus any runtime layer loaded from
+//! Which compatibility layer ViceBench is benchmarking: the four built-ins
+//! (VODKA Continued, larp-more-better, LARPCity, Darner) plus any runtime layer loaded from
 //! `layers.json` (see [`crate::runtime_registry`]). All run the game's story
 //! mode through the same title, but they differ in where they install, where
 //! their `settings.ini` lives, what their window caption's stats marker looks
-//! like, and which process runs the title (VODKA maps it into `vodka.exe`,
+//! like, and which process runs the title (VODKA maps it into its own program,
 //! larp-more-better and LARPCity into `larp.exe`, so that's the process to
 //! watch). Everything that differs
 //! per layer is one per-layer descriptor in the registry, so the rest of the
@@ -53,8 +53,6 @@ pub(crate) mod contracts {
     // case-insensitively against running processes by
     // [`crate::process_util::ProcessWatch`].
 
-    /// VODKA loads the title into its own process.
-    pub const VODKA_TARGET_EXE: &str = VODKA_EXE;
     /// The title's own executable. A layer loads it into its own process, so it
     /// says where the game is and not what to watch.
     pub const TITLE_EXE: &str = "game_scarlett_master.exe";
@@ -81,11 +79,16 @@ pub(crate) mod contracts {
     // The files that identify each layer's install folder
     // ([`crate::runner::LayerId::has_root_marker`]).
 
-    /// VODKA's marker: its program, or its launcher.
-    pub const VODKA_EXE: &str = "vodka.exe";
-    pub const VODKA_LAUNCHER_EXE: &str = "vodka-launcher.exe";
-    /// What [`VODKA_LAUNCHER_EXE`] was called before.
-    pub const VODKA_OLD_LAUNCHER_EXE: &str = "larp-launcher.exe";
+    /// VODKA's program, which it loads the title into. VODKA itself was shut
+    /// down; VODKA Continued goes over the same folder with names of its own.
+    pub const VODKA_EXE: &str = "vodka-continued.exe";
+    /// What [`VODKA_EXE`] was called in VODKA itself.
+    pub const VODKA_OLD_EXE: &str = "vodka.exe";
+    pub const VODKA_LAUNCHER_EXE: &str = "vodka-continued-launcher.exe";
+    /// What [`VODKA_LAUNCHER_EXE`] was called before, the last one first.
+    pub const VODKA_OLD_LAUNCHER_EXES: &[&str] = &["vodka-launcher.exe", "larp-launcher.exe"];
+    /// Darner is one program, without a launcher.
+    pub const DARNER_EXE: &str = "darner.exe";
     /// Where VODKA's launcher keeps its config, under `%APPDATA%`. Older ones
     /// had it beside the launcher.
     pub const VODKA_CONFIG_DIR: &str = "app.skuza.vodka";
@@ -107,6 +110,12 @@ pub(crate) mod contracts {
     // How ViceBench launches each layer for a run
     // ([`crate::launch::launch_command`]).
 
+    /// Stands for the game's own program in a layer's arguments, for a layer
+    /// that has to be told where it is with every start.
+    pub const GAME_ARG: &str = "{game}";
+    /// How Darner's README starts it.
+    pub const DARNER_LAUNCH_ARGS: &[&str] =
+        &["run", GAME_ARG, "--execute", "--console", "series-s"];
     /// VODKA's launcher takes `--play` to start the game with its saved config.
     pub const VODKA_LAUNCH_ARG: &str = "--play";
     /// Both larp layers launch through their `bin\launch.ps1` PowerShell script.
@@ -184,7 +193,17 @@ pub(crate) mod contracts {
     /// The desktop folder under `USERPROFILE` probed for each layer.
     pub const DESKTOP_DIR: &str = "Desktop";
     /// Conventional install folder names per layer, probed on each drive.
-    pub const VODKA_INSTALL_FOLDERS: &[&str] = &["VODKA", "Games\\VODKA", "Program Files\\VODKA"];
+    pub const VODKA_INSTALL_FOLDERS: &[&str] = &[
+        "VODKA",
+        "VODKA Continued",
+        "vodka-continued",
+        "vodka-continued-win64",
+        "Games\\VODKA",
+        "Games\\VODKA Continued",
+        "Games\\vodka-continued",
+        "Program Files\\VODKA",
+    ];
+    pub const DARNER_INSTALL_FOLDERS: &[&str] = &["Darner", "Games\\Darner"];
     pub const LARP_MORE_BETTER_INSTALL_FOLDERS: &[&str] = &[
         "larp-more-better",
         "LarpMoreBetter",
@@ -273,6 +292,8 @@ impl LayerId {
     pub const LARP_MORE_BETTER: LayerId = LayerId("larpmorebetter");
     /// LARPCity — the third layer, mapped in-process.
     pub const LARP_CITY: LayerId = LayerId("larpcity");
+    /// Darner — one program that's told which game to run.
+    pub const DARNER: LayerId = LayerId("darner");
 
     /// The static descriptor for this layer — a registry lookup (Phase 1b),
     /// replacing Phase 1a's one remaining enum match. Every data accessor
@@ -299,16 +320,21 @@ impl LayerId {
     /// (it also requires `bin\settings-template.ini`, which LARPCity
     /// never ships), so checking it first means an larp-more-better
     /// folder is never mistaken for LARPCity's.
-    pub const ALL: [LayerId; 3] = [Self::VODKA, Self::LARP_MORE_BETTER, Self::LARP_CITY];
+    pub const ALL: [LayerId; 4] = [
+        Self::VODKA,
+        Self::LARP_MORE_BETTER,
+        Self::LARP_CITY,
+        Self::DARNER,
+    ];
 
     /// Every registered layer, in the order auto-detection checks them: the
-    /// three built-ins (in [`LayerId::ALL`] order) first, then any
+    /// built-ins (in [`LayerId::ALL`] order) first, then any
     /// runtime-registered layers (see [`crate::runtime_registry`]) in their
     /// `layers.json` order. This is what production code iterates — the
     /// runner picker, the config's layer-root re-guess, the game scan, the
     /// snapshot's `runner_options` — so a runtime layer is picked up
     /// everywhere without a code change. The const [`LayerId::ALL`] stays the
-    /// three built-ins only, which the contract-pinning tests iterate (they
+    /// built-ins only, which the contract-pinning tests iterate (they
     /// must stay byte-identical and immune to a runtime registry).
     pub fn all() -> Vec<LayerId> {
         let mut ids: Vec<LayerId> = Self::ALL.to_vec();
@@ -330,6 +356,9 @@ pub enum SettingsLayout {
     LauncherConfigJson,
     TitleIdScan,
     BundledOrLocalAppdata,
+    /// The file its [`LayerDescriptor::mods_switch`] is in, wherever the layer is
+    /// installed.
+    ModsSwitchFile,
     /// A layer whose install shape ViceBench doesn't know: `settings.ini` is
     /// resolved to the install root (`<root>\settings.ini`), so saving creates
     /// it there. The default for a runtime-registered layer (see
@@ -340,7 +369,7 @@ pub enum SettingsLayout {
 }
 
 /// Everything that *describes* a layer — the data a layer differs by.
-/// The three built-ins are the three `const` descriptors below, composing
+/// The built-ins are the `const` descriptors below, composing
 /// [`LAYERS`]; [`LayerId`]'s data accessors delegate to them, so "what a
 /// layer is" lives in one place. Phase 1a (behavior-preserving) extracted
 /// this shape with the old closed `Runner` enum's `descriptor` method as its
@@ -442,6 +471,7 @@ pub struct LaunchSpec {
     /// layer runs through its own launcher executable instead (VODKA).
     pub script: Option<&'static [&'static str]>,
     /// Fixed arguments the launcher executable always gets (VODKA's `--play`).
+    /// [`contracts::GAME_ARG`] in them stands for the game's own program.
     pub launcher_args: &'static [&'static str],
     /// Whether the layer's launch script accepts `-DataRoot <folder>`
     /// (larp-more-better only).
@@ -450,15 +480,20 @@ pub struct LaunchSpec {
 
 const VODKA: LayerDescriptor = LayerDescriptor {
     id: "vodka",
-    display_name: "VODKA",
-    blurb: "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
-    target_exe: contracts::VODKA_TARGET_EXE,
+    display_name: "VODKA Continued",
+    blurb: "Carries on VODKA, which was shut down. A folder with the last VODKA in it works too.",
+    target_exe: contracts::VODKA_EXE,
     caption_marker: contracts::LARP_CAPTION_MARKER,
     install_folders: contracts::VODKA_INSTALL_FOLDERS,
     local_appdata_folders: &[],
     marker: MarkerSpec {
         required: &[],
-        any_of: &[&[contracts::VODKA_EXE], &[contracts::VODKA_LAUNCHER_EXE]],
+        any_of: &[
+            &[contracts::VODKA_EXE],
+            &[contracts::VODKA_LAUNCHER_EXE],
+            &[contracts::VODKA_OLD_EXE],
+            &[contracts::VODKA_OLD_LAUNCHER_EXES[0]],
+        ],
         forbidden: &[],
     },
     launch: LaunchSpec {
@@ -467,7 +502,7 @@ const VODKA: LayerDescriptor = LayerDescriptor {
         launcher_args: &[contracts::VODKA_LAUNCH_ARG],
         data_root: false,
     },
-    registry_repo: "skuza/vodka",
+    registry_repo: "mr.undead/vodka-continued",
     registry_ref: "main",
     registry_host: Some("git.gtahub.st"),
     settings_source: include_str!("vendor/settings_registry.rs"),
@@ -546,11 +581,46 @@ const LARP_CITY: LayerDescriptor = LayerDescriptor {
     mods_switch: None,
 };
 
+const DARNER: LayerDescriptor = LayerDescriptor {
+    id: "darner",
+    display_name: "Darner",
+    blurb: "Runs the title in darner.exe. Start it yourself once, and VIceBench remembers how.",
+    target_exe: contracts::DARNER_EXE,
+    // Nothing is known to be in its window's title: frame times are PresentMon's.
+    caption_marker: "",
+    install_folders: contracts::DARNER_INSTALL_FOLDERS,
+    local_appdata_folders: &[],
+    marker: MarkerSpec {
+        required: &[&[contracts::DARNER_EXE]],
+        any_of: &[],
+        forbidden: &[],
+    },
+    launch: LaunchSpec {
+        launcher: Some(contracts::DARNER_EXE),
+        script: None,
+        launcher_args: contracts::DARNER_LAUNCH_ARGS,
+        data_root: false,
+    },
+    // It has no list of settings VIceBench can read, so its file is edited as text.
+    registry_repo: "",
+    registry_ref: "",
+    registry_host: None,
+    settings_source: "",
+    snapshot_key: "darner",
+    settings_layout: SettingsLayout::ModsSwitchFile,
+    output_size_is_file_setting: true,
+    mods_folder: Some("%LOCALAPPDATA%\\darner\\mods"),
+    mods_switch: Some((
+        "%LOCALAPPDATA%\\darner\\darner-settings.txt",
+        "DARNER_MODS=1",
+    )),
+};
+
 /// Every registered layer, in [`LayerId::ALL`] order. The single table
 /// [`LayerId::descriptor`] scans — adding a layer means adding an entry
 /// here (and to [`LayerId`]'s built-in constants, for a built-in layer),
 /// not a new enum variant.
-pub static LAYERS: [LayerDescriptor; 3] = [VODKA, LARP_MORE_BETTER, LARP_CITY];
+pub static LAYERS: [LayerDescriptor; 4] = [VODKA, LARP_MORE_BETTER, LARP_CITY, DARNER];
 
 /// Joins path segments onto `dir`, one at a time ([`Path::join`] only takes
 /// one component).
@@ -587,7 +657,7 @@ impl LayerId {
     }
 
     /// Whether `dir` looks like this layer's install folder. VODKA's is
-    /// wherever `vodka.exe` / `vodka-launcher.exe` live. larp-more-better
+    /// wherever its program or its launcher is, by either name. larp-more-better
     /// and LARPCity both run `bin\larp.exe`, so that alone can't tell them
     /// apart: larp-more-better's launcher also ships `bin\settings-template.ini`
     /// (the F10 options template), which LARPCity never carries. Requiring
@@ -625,6 +695,26 @@ impl LayerId {
             return own;
         }
         beside
+    }
+
+    /// The program that starts this layer, for one that isn't started by a
+    /// script. A VODKA folder can have one from before it was renamed.
+    pub fn launcher_in(self, root: &Path) -> Option<PathBuf> {
+        let current = root.join(self.descriptor().launch.launcher?);
+        if self == Self::VODKA && !current.is_file() {
+            let old = contracts::VODKA_OLD_LAUNCHER_EXES
+                .iter()
+                .map(|name| root.join(name))
+                .find(|old| old.is_file());
+            return Some(old.unwrap_or(current));
+        }
+        Some(current)
+    }
+
+    /// Whether this layer has to be told where the game is with every start.
+    pub fn is_told_the_game(self) -> bool {
+        let args = self.descriptor().launch.launcher_args;
+        args.contains(&contracts::GAME_ARG)
     }
 
     /// Whether VIceBench is made for this layer, and not only told about it by a
@@ -780,6 +870,7 @@ impl LayerId {
                 }
                 Some(bundled)
             }
+            SettingsLayout::ModsSwitchFile => filled_in(self.descriptor().mods_switch?.0),
             SettingsLayout::Generic => {
                 // A runtime-registered layer whose install shape ViceBench
                 // doesn't know (see `crate::runtime_registry`): resolve
@@ -885,7 +976,8 @@ mod tests {
 
     #[test]
     fn display_names_are_the_layers_own_names() {
-        assert_eq!(LayerId::VODKA.display_name(), "VODKA");
+        assert_eq!(LayerId::VODKA.display_name(), "VODKA Continued");
+        assert_eq!(LayerId::DARNER.display_name(), "Darner");
         assert_eq!(LayerId::LARP_MORE_BETTER.display_name(), "larp-more-better");
         assert_eq!(LayerId::LARP_CITY.display_name(), "LARPCity");
     }
@@ -909,7 +1001,8 @@ mod tests {
     /// Every layer loads the title into its own process.
     #[test]
     fn default_target_exe_points_at_the_watched_process() {
-        assert_eq!(LayerId::VODKA.default_target_exe(), "vodka.exe");
+        assert_eq!(LayerId::VODKA.default_target_exe(), "vodka-continued.exe");
+        assert_eq!(LayerId::DARNER.default_target_exe(), "darner.exe");
         assert_eq!(LayerId::LARP_MORE_BETTER.default_target_exe(), "larp.exe");
         assert_eq!(LayerId::LARP_CITY.default_target_exe(), "larp.exe");
     }
@@ -938,8 +1031,11 @@ mod tests {
         assert_eq!(contracts::LARP_EXE, "larp.exe");
         assert_eq!(contracts::LARP_CAPTION_MARKER, "| larp ");
         assert_eq!(contracts::LARPCITY_CAPTION_MARKER, "| LarpCity ");
-        assert_eq!(contracts::VODKA_EXE, "vodka.exe");
-        assert_eq!(contracts::VODKA_LAUNCHER_EXE, "vodka-launcher.exe");
+        assert_eq!(contracts::VODKA_EXE, "vodka-continued.exe");
+        assert_eq!(
+            contracts::VODKA_LAUNCHER_EXE,
+            "vodka-continued-launcher.exe"
+        );
         assert_eq!(contracts::VODKA_LAUNCH_ARG, "--play");
         assert_eq!(contracts::LAUNCH_SCRIPT, "launch.ps1");
         assert_eq!(contracts::POWERSHELL_EXE, "powershell.exe");
@@ -1017,10 +1113,7 @@ mod tests {
     /// edit to either side fails here rather than diverging silently.
     #[test]
     fn accessors_serve_the_pinned_contracts() {
-        assert_eq!(
-            LayerId::VODKA.default_target_exe(),
-            contracts::VODKA_TARGET_EXE
-        );
+        assert_eq!(LayerId::VODKA.default_target_exe(), contracts::VODKA_EXE);
         assert_eq!(
             LayerId::LARP_MORE_BETTER.default_target_exe(),
             contracts::LARP_EXE
@@ -1062,7 +1155,12 @@ mod tests {
     /// but the pinned values must stay well-formed).
     #[test]
     fn target_exes_are_well_formed_windows_executable_names() {
-        for exe in [contracts::VODKA_TARGET_EXE, contracts::LARP_EXE] {
+        for exe in [
+            contracts::VODKA_EXE,
+            contracts::VODKA_OLD_EXE,
+            contracts::LARP_EXE,
+            contracts::DARNER_EXE,
+        ] {
             assert!(!exe.trim().is_empty(), "process name must not be empty");
             assert!(
                 exe.ends_with(".exe"),
@@ -1217,7 +1315,12 @@ mod tests {
     /// is anything else's, and the launcher's config isn't in it anymore.
     #[test]
     fn vodka_matches_on_its_own_programs() {
-        for exe in [contracts::VODKA_EXE, contracts::VODKA_LAUNCHER_EXE] {
+        for exe in [
+            "vodka-continued.exe",
+            "vodka-continued-launcher.exe",
+            "vodka.exe",
+            "vodka-launcher.exe",
+        ] {
             let root = TempRoot::new("vodka");
             assert!(!LayerId::VODKA.has_root_marker(root.path()));
             std::fs::write(root.path().join(exe), b"").unwrap();
@@ -1258,6 +1361,24 @@ mod tests {
             LayerId::VODKA.resolve_settings_ini(root.path()),
             Some(ini("older"))
         );
+    }
+
+    /// Darner's settings and mods are in its own folder under `%LOCALAPPDATA%`,
+    /// wherever its program is.
+    #[test]
+    fn darner_keeps_its_settings_in_its_own_folder() {
+        let (home, root) = (TempRoot::new("darner-home"), TempRoot::new("darner"));
+        super::set_localappdata_for_test(home.path());
+        assert!(!LayerId::DARNER.has_root_marker(root.path()));
+        std::fs::write(root.path().join("darner.exe"), b"").unwrap();
+        assert!(LayerId::DARNER.has_root_marker(root.path()));
+        assert!(!LayerId::VODKA.has_root_marker(root.path()));
+        assert_eq!(
+            LayerId::DARNER.resolve_settings_ini(root.path()),
+            Some(home.path().join("darner").join("darner-settings.txt"))
+        );
+        assert!(LayerId::DARNER.is_told_the_game());
+        assert!(!LayerId::VODKA.is_told_the_game());
     }
 
     /// The two larp layers share `bin\larp.exe`, so the template file is

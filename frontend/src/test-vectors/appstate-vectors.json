@@ -98,8 +98,9 @@
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
+          "started_with": {},
           "window_title_only": false,
-          "target_exe": "vodka.exe",
+          "target_exe": "vodka-continued.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
@@ -153,8 +154,8 @@
           "auto": null,
           "options": [
             {
-              "blurb": "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
-              "display_name": "VODKA",
+              "blurb": "Carries on VODKA, which was shut down. A folder with the last VODKA in it works too.",
+              "display_name": "VODKA Continued",
               "id": "vodka"
             },
             {
@@ -166,6 +167,11 @@
               "blurb": "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
               "display_name": "LARPCity",
               "id": "larpcity"
+            },
+            {
+              "blurb": "Runs the title in darner.exe. Start it yourself once, and VIceBench remembers how.",
+              "display_name": "Darner",
+              "id": "darner"
             }
           ],
           "pick": null
@@ -308,8 +314,9 @@
           "runner": "vodka",
           "scenes_dir": "scenes",
           "settings_ini_override": null,
+          "started_with": {},
           "window_title_only": false,
-          "target_exe": "vodka.exe",
+          "target_exe": "vodka-continued.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
@@ -528,8 +535,8 @@
           "auto": "vodka",
           "options": [
             {
-              "blurb": "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
-              "display_name": "VODKA",
+              "blurb": "Carries on VODKA, which was shut down. A folder with the last VODKA in it works too.",
+              "display_name": "VODKA Continued",
               "id": "vodka"
             },
             {
@@ -541,6 +548,11 @@
               "blurb": "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
               "display_name": "LARPCity",
               "id": "larpcity"
+            },
+            {
+              "blurb": "Runs the title in darner.exe. Start it yourself once, and VIceBench remembers how.",
+              "display_name": "Darner",
+              "id": "darner"
             }
           ],
           "pick": "vodka"
@@ -896,8 +908,9 @@
           "runner": null,
           "scenes_dir": "scenes",
           "settings_ini_override": null,
+          "started_with": {},
           "window_title_only": false,
-          "target_exe": "vodka.exe",
+          "target_exe": "vodka-continued.exe",
           "undo_cam_waypoint_hotkey": "End",
           "vicehook_plugin_dir": null,
           "vram_adapter_index": 0
@@ -1000,8 +1013,8 @@
           "auto": "larpmorebetter",
           "options": [
             {
-              "blurb": "Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.",
-              "display_name": "VODKA",
+              "blurb": "Carries on VODKA, which was shut down. A folder with the last VODKA in it works too.",
+              "display_name": "VODKA Continued",
               "id": "vodka"
             },
             {
@@ -1013,6 +1026,11 @@
               "blurb": "Maps the title in-process into larp.exe; VIceBench watches larp.exe.",
               "display_name": "LARPCity",
               "id": "larpcity"
+            },
+            {
+              "blurb": "Runs the title in darner.exe. Start it yourself once, and VIceBench remembers how.",
+              "display_name": "Darner",
+              "id": "darner"
             }
           ],
           "pick": null

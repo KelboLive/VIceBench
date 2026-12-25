@@ -59,7 +59,7 @@ export const CONFIG: AppConfig = {
   layer_roots: { vodka: 'C:\\Games\\VODKA' },
   vicehook_plugin_dir: 'C:\\Games\\VODKA\\mods\\vicehook-plugin',
   kerosene_addon_dir: 'C:\\Games\\VODKA\\mods\\Kerosene\\addons\\io.github.vicebench.control',
-  target_exe: 'vodka.exe',
+  target_exe: 'vodka-continued.exe',
   settings_ini_override: null,
   presentmon_exe: 'C:\\Program Files\\PresentMon\\PresentMon.exe',
   window_title_only: false,
@@ -130,6 +130,7 @@ export const CONFIG: AppConfig = {
   onboarding_dismissed: true,
   clashing_hotkeys_moved: true,
   last_layer: null,
+  started_with: {},
 };
 
 export const RUNNER_INFO: RunnerInfo = {
@@ -138,8 +139,8 @@ export const RUNNER_INFO: RunnerInfo = {
   options: [
     {
       id: 'vodka',
-      display_name: 'VODKA',
-      blurb: 'Maps the title in-process into vodka.exe; VIceBench watches vodka.exe.',
+      display_name: 'VODKA Continued',
+      blurb: 'Carries on VODKA, which was shut down. A folder with the last VODKA in it works too.',
     },
     {
       id: 'larpmorebetter',
@@ -151,6 +152,11 @@ export const RUNNER_INFO: RunnerInfo = {
       id: 'larpcity',
       display_name: 'LARPCity',
       blurb: 'Maps the title in-process into larp.exe; VIceBench watches larp.exe.',
+    },
+    {
+      id: 'darner',
+      display_name: 'Darner',
+      blurb: 'Runs the title in darner.exe. Start it yourself once, and VIceBench remembers how.',
     },
   ],
 };
@@ -166,7 +172,7 @@ export const CONTRACT_CHECK: ContractCheckReport = {
   rows: [
     {
       check: 'Install folder marker',
-      expected: 'vodka.exe or vodka-launcher.exe',
+      expected: 'vodka-continued.exe or vodka-continued-launcher.exe or vodka.exe or vodka-launcher.exe',
       ok: true,
       detail: 'C:\\Games\\VODKA',
     },
@@ -178,9 +184,9 @@ export const CONTRACT_CHECK: ContractCheckReport = {
     },
     {
       check: 'Launcher executable',
-      expected: 'vodka-launcher.exe',
+      expected: 'vodka-continued-launcher.exe',
       ok: true,
-      detail: 'C:\\Games\\VODKA\\vodka-launcher.exe',
+      detail: 'C:\\Games\\VODKA\\vodka-continued-launcher.exe',
     },
     {
       check: 'settings.ini location',
@@ -1556,7 +1562,7 @@ export function demoCreatorSettings(
 // `registry_override` so the status card shows the override active.
 
 /** The demo's fake upstream source URL (mirrors the real fetch's shape). */
-const DEMO_SOURCE_URL = 'https://git.gtahub.st/skuza/vodka/raw/branch/main/crates/larp-game/src/settings.rs';
+const DEMO_SOURCE_URL = 'https://git.gtahub.st/mr.undead/vodka-continued/raw/branch/main/crates/larp-game/src/settings.rs';
 
 /** The demo's fake fetch time — deterministic so tests can pin it. */
 const DEMO_FETCHED_AT = '2026-12-19T12:00:00+00:00';

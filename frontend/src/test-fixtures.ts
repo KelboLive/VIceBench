@@ -101,6 +101,7 @@ export function makeAppState(overrides?: Partial<AppState>): AppState {
       onboarding_dismissed: false,
       clashing_hotkeys_moved: true,
       last_layer: null,
+      started_with: {},
     },
     setup_waiting: false,
     hardware: {

@@ -1,7 +1,7 @@
 # VIceBench
 
 A standalone benchmark companion for the community Xbox Series compatibility
-layers that run the game — VODKA, larp-more-better, and LARPCity built in, plus
+layers that run the game — VODKA Continued, larp-more-better, LARPCity and Darner built in, plus
 any additional layer described in `layers.json`. It never touches the engine or
 the title — it attaches to an already-running game process from the outside, the
 same way a screen-recorder or overlay would, drives a scripted input macro so
@@ -56,7 +56,7 @@ Open the **App settings** tab and set:
   directly instead. A layer added from `layers.json` auto-detects through
   its entry's `install_folders` / `local_appdata_folders` markers, or you can
   point **settings.ini override** at its file.
-- **Target exe** — defaults to `vodka.exe` under
+- **Target exe** — defaults to `vodka-continued.exe` (or `vodka.exe`) under
   VODKA and `larp.exe` under larp-more-better and LARPCity (each maps the title
   in-process, so there is no separate title process to watch); an added layer uses its entry's
   `target_exe`. Change it if your build names the executable differently.
@@ -84,10 +84,29 @@ where `settings.ini` lives), so a layer that has changed shows up as visible
 warnings instead of silently misbehaving. Everything else on that tab has its
 own explanation inline.
 
+### VODKA Continued
+
+VODKA was shut down, and VODKA Continued carries it on. It goes over the same
+folder with names of its own (`vodka-continued.exe`,
+`vodka-continued-launcher.exe`), and VIceBench takes either: the folder, scenes
+and past runs you had under VODKA carry on as they are.
+
+### Darner
+
+Darner has no launcher: it's told where the game is, and which console to be,
+every time it starts. Start the game with it yourself once while VIceBench is
+open. VIceBench remembers how, and starts it the same way for a run. Until then it
+uses the start from Darner's own instructions, with the Series S, if it can find
+the game. Things you set only for that one window, like `DARNER_UPSCALER`, aren't
+remembered; put them in Darner's own settings.
+
+**Game settings** shows Darner's settings file as text, since there's no list of
+its settings to pick from. Frame times need PresentMon.
+
 ## Describing another layer in `layers.json`
 
-VODKA, larp-more-better and LARPCity are built in. VIctory, foxhound, Ocean
-Drive and darner ship as data: VIceBench finds them, watches the right program
+VODKA Continued, larp-more-better, LARPCity and Darner are built in. VIctory,
+foxhound and Ocean Drive ship as data: VIceBench finds them, watches the right program
 and puts the plugins in the folder they load mods from, but it can't start them
 or edit their settings. Any other compatibility layer is described the same way. Put a `layers.json` next to `vicebench.exe` (or edit the bundled
 `src-tauri/layers.json` when building) as a JSON array of entries:

@@ -43,6 +43,10 @@ fn run() -> anyhow::Result<()> {
     let mut rows = Vec::new();
 
     for layer in LayerId::ALL {
+        // Darner has no list of settings to publish.
+        if layer.descriptor().registry_repo.is_empty() {
+            continue;
+        }
         let read = registry_update::fetch_upstream(layer)
             .and_then(|(url, text)| Ok((url, registry_update::parse_settings(&text)?)));
         let (url, parsed) = match read {

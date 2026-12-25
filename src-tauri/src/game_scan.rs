@@ -67,7 +67,7 @@ pub fn scan(config: &AppConfig) -> Option<GameHit> {
         }
         None
     } else {
-        scan_launcher_layer(config, runner)
+        find_title(config, runner)
     }
 }
 
@@ -125,7 +125,7 @@ pub fn startup_scan(config: &mut AppConfig) -> Option<GameHit> {
 /// probed is the title's own, and the launcher-config step only
 /// runs for a layer whose settings come from a `launcher-config.json`, so a
 /// new launcher-based layer is scanned correctly without a new arm.
-fn scan_launcher_layer(config: &AppConfig, runner: LayerId) -> Option<GameHit> {
+pub(crate) fn find_title(config: &AppConfig, runner: LayerId) -> Option<GameHit> {
     let exe_name = contracts::TITLE_EXE;
     // 1. The launcher's own record of where the title lives — only a
     //    launcher-config layer keeps that record.
@@ -146,10 +146,36 @@ fn scan_launcher_layer(config: &AppConfig, runner: LayerId) -> Option<GameHit> {
             }
         }
     }
+    // The game a layer was last started with by hand.
+    if let Some(args) = config.started_with.get(runner.descriptor().id)
+        && let Some(exe) = crate::launch::game_in(runner, args)
+        && exe.is_file()
+        && let Some(dir) = exe.parent()
+    {
+        return Some(GameHit {
+            exe_path: exe.to_path_buf(),
+            game_dir: dir.to_path_buf(),
+            source: "last start",
+        });
+    }
     // 2. The configured layer roots and their immediate neighbourhood.
     for root in configured_roots(config) {
         if let Some(hit) = probe_neighbourhood(root, exe_name, "layer folder") {
             return Some(hit);
+        }
+    }
+    // The one VODKA's launcher starts: it's the same game under every layer.
+    if let Some(game_dir) = crate::runner::vodka_config_path()
+        .and_then(|path| crate::config_snapshot::read(&path))
+        .and_then(|config| config.game_dir)
+    {
+        let exe = game_dir.join(exe_name);
+        if exe.is_file() {
+            return Some(GameHit {
+                exe_path: exe,
+                game_dir,
+                source: "launcher config",
+            });
         }
     }
     // 3. Beside VIceBench itself — its own folder and the parent, the common

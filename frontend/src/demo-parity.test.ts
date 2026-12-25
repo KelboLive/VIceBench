@@ -112,11 +112,12 @@ beforeAll(() => {
 });
 
 describe('demo registry parity — snapshot generated from the Rust registries', () => {
-  it('the snapshot locks all three registries and every runner option', () => {
+  it('the snapshot locks the registries and every runner option', () => {
     expect(snapshot.runner_options.map((o) => o.id)).toEqual([
       'vodka',
       'larpmorebetter',
       'larpcity',
+      'darner',
     ]);
     for (const name of ['vodka', 'larp_more_better', 'larp_city']) {
       const reg = snapshot.registries[name];
@@ -239,7 +240,7 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     expect(state.settings.pending).toEqual(state.settings.values);
     // The notify names the layer in effect (CONFIG.runner = vodka → VODKA).
     expect(state.message?.text).toBe(
-      'Saved. VODKA reads its settings when it starts, so restart the game to use them.',
+      'Saved. VODKA Continued reads its settings when it starts, so restart the game to use them.',
     );
     expect(state.message?.kind).toBe('Info');
   });
@@ -285,7 +286,7 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     // removed) and caches it as the pending check.
     const check = await demoInternals().invoke('check_registry_update');
     expect(check).toMatchObject({
-      source_url: 'https://git.gtahub.st/skuza/vodka/raw/branch/main/crates/larp-game/src/settings.rs',
+      source_url: 'https://git.gtahub.st/mr.undead/vodka-continued/raw/branch/main/crates/larp-game/src/settings.rs',
       setting_count: 26,
     });
     expect((check as { diff: { added: unknown[]; changed: unknown[]; removed: unknown[] } }).diff.added).toHaveLength(1);
@@ -300,14 +301,14 @@ describe('demo handler guards — mirroring commands.rs semantics', () => {
     // notify names the layer (CONFIG.runner = vodka → VODKA).
     const applied = await invoke()('apply_registry_update');
     expect(applied.message?.text).toBe(
-      "Applied VODKA's updated registry — the editor now follows upstream.",
+      "Applied VODKA Continued's updated registry — the editor now follows upstream.",
     );
     expect(applied.message?.kind).toBe('Info');
 
     const after = await demoInternals().invoke('registry_update_status');
     expect(after).toMatchObject({ active: true, check_pending: false });
     expect((after as { source_url: string | null }).source_url).toBe(
-      'https://git.gtahub.st/skuza/vodka/raw/branch/main/crates/larp-game/src/settings.rs',
+      'https://git.gtahub.st/mr.undead/vodka-continued/raw/branch/main/crates/larp-game/src/settings.rs',
     );
 
     // Clean up: demo state is shared across tests.

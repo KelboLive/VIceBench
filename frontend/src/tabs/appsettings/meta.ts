@@ -55,7 +55,8 @@ export const PLUGIN_ROWS: { id: 'natives' | 'control'; name: string; blurb: stri
  * aren't available, and an unknown id falls back to its raw id at the call
  * site rather than showing `undefined`. */
 export const RUNNER_NAMES: Partial<Record<Runner, string>> = {
-  vodka: 'VODKA',
+  vodka: 'VODKA Continued',
   larpmorebetter: 'larp-more-better',
   larpcity: 'LARPCity',
+  darner: 'Darner',
 };

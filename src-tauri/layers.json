@@ -62,28 +62,5 @@
       ]
     },
     "mods_folder": "%LOCALAPPDATA%\\victory\\mods"
-  },
-  {
-    "id": "darner",
-    "display_name": "darner",
-    "target_exe": "darner.exe",
-    "blurb": "Runs the title in darner.exe; VIceBench watches darner.exe.",
-    "install_folders": [
-      "darner",
-      "Games\\darner"
-    ],
-    "marker": {
-      "required": [
-        [
-          "darner.exe"
-        ]
-      ],
-      "forbidden": []
-    },
-    "mods_folder": "%LOCALAPPDATA%\\darner\\mods",
-    "mods_switch": [
-      "%LOCALAPPDATA%\\darner\\darner-settings.txt",
-      "DARNER_MODS=1"
-    ]
   }
 ]

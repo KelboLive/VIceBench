@@ -1,8 +1,8 @@
 //! The runtime layer registry: compatibility layers registered from data at
 //! startup, not compiled into [`crate::runner::LAYERS`].
 //!
-//! ViceBench ships three built-in layers (VODKA, larp-more-better, LARPCity),
-//! each a `const` [`crate::runner::LayerDescriptor`] in `runner.rs`. A fourth
+//! ViceBench ships four built-in layers (VODKA Continued, larp-more-better, LARPCity, Darner),
+//! each a `const` [`crate::runner::LayerDescriptor`] in `runner.rs`. Another
 //! layer — any layer that becomes available out of the box — is described by
 //! data instead of code: a `layers.json` entry naming its id, display name,
 //! install marker, launch shape, and settings layout. Two sources feed the
@@ -36,7 +36,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::runner::{LaunchSpec, LayerDescriptor, MarkerSpec, SettingsLayout};
+use crate::runner::{LaunchSpec, LayerDescriptor, LayerId, MarkerSpec, SettingsLayout};
 
 /// The bundled layer list, compiled into the binary.
 const BUNDLED_LAYERS_JSON: &str = include_str!("../layers.json");
@@ -102,6 +102,11 @@ fn build_runtime(
             warnings.push(
                 "A layers.json entry has an empty id and was skipped — every layer needs a stable id.".to_string(),
             );
+            continue;
+        }
+        // It was one of these before it was built in, so somebody's own file can
+        // still have it.
+        if id == LayerId::DARNER.descriptor().id {
             continue;
         }
         if crate::runner::LAYERS.iter().any(|d| d.id == id) || runtime.iter().any(|d| d.id == id) {
@@ -503,8 +508,8 @@ mod tests {
     #[test]
     fn the_builtin_const_all_stays_the_three_builtins() {
         inject_standard_test_layers();
-        assert_eq!(LayerId::ALL.len(), 3);
-        assert_eq!(LayerId::VODKA.descriptor().display_name, "VODKA");
+        assert_eq!(LayerId::ALL.len(), 4);
+        assert_eq!(LayerId::VODKA.descriptor().display_name, "VODKA Continued");
         // A built-in id resolves through LAYERS, not the runtime registry.
         assert!(find_runtime("vodka").is_none());
     }
@@ -580,7 +585,7 @@ mod tests {
         let (layers, warnings) = build_runtime(specs, Vec::new());
         assert_eq!(warnings, Vec::<String>::new());
         let ids: Vec<_> = layers.iter().map(|layer| layer.id).collect();
-        assert_eq!(ids, ["oceandrive", "foxhound", "victory", "darner"]);
+        assert_eq!(ids, ["oceandrive", "foxhound", "victory"]);
         for layer in layers {
             assert!(!layer.marker.required.is_empty(), "{}", layer.id);
             assert!(layer.mods_folder.is_some(), "{}", layer.id);
@@ -593,7 +598,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("does-not-exist.json");
         let (specs, warnings) = load_specs(&path);
-        assert_eq!(specs.len(), 4);
+        assert_eq!(specs.len(), 3);
         assert!(warnings.is_empty());
     }
 

@@ -251,11 +251,8 @@ fn fetch_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T> {
 /// never in the feed (the publisher only covers the built-ins), so they fail
 /// here without a network round-trip.
 pub fn fetch_layer(runner: LayerId) -> Result<(String, registry_update::ParsedRegistry)> {
-    if !LayerId::ALL.contains(&runner) {
-        bail!(
-            "{} is not in the feed (built-ins only)",
-            runner.descriptor().id
-        );
+    if !LayerId::ALL.contains(&runner) || runner.descriptor().registry_repo.is_empty() {
+        bail!("{} is not in the feed", runner.descriptor().id);
     }
     let index = fetch_json::<IndexFeed>(&index_url())?;
     if index.version != FEED_VERSION {

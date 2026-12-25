@@ -167,14 +167,41 @@ impl ProcessWatch {
 /// Whether a process called `name` is the one `wanted` stands for: that name,
 /// or what larp-more-better calls the same program built for one processor.
 pub(crate) fn is_exe(name: &str, wanted: &str) -> bool {
-    use crate::runner::contracts::{LARP_EXE, LARP_EXE_VARIANTS, TITLE_EXE, VODKA_EXE};
+    use crate::runner::contracts::{
+        LARP_EXE, LARP_EXE_VARIANTS, TITLE_EXE, VODKA_EXE, VODKA_OLD_EXE,
+    };
+    let vodka =
+        |exe: &str| exe.eq_ignore_ascii_case(VODKA_EXE) || exe.eq_ignore_ascii_case(VODKA_OLD_EXE);
     name.eq_ignore_ascii_case(wanted)
         || (wanted.eq_ignore_ascii_case(LARP_EXE)
             && LARP_EXE_VARIANTS
                 .iter()
                 .any(|variant| name.eq_ignore_ascii_case(variant)))
         // An older VODKA ran the title as a program of its own.
-        || (wanted.eq_ignore_ascii_case(VODKA_EXE) && name.eq_ignore_ascii_case(TITLE_EXE))
+        || (vodka(wanted) && (vodka(name) || name.eq_ignore_ascii_case(TITLE_EXE)))
+}
+
+/// What a running program was started with, without its own name, and the folder
+/// it was started in.
+pub fn started_with(pid: u32) -> Option<(Vec<String>, Option<std::path::PathBuf>)> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+    let pid = Pid::from_u32(pid);
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cmd(UpdateKind::Always)
+            .with_cwd(UpdateKind::Always),
+    );
+    let process = sys.process(pid)?;
+    let args = process
+        .cmd()
+        .iter()
+        .skip(1)
+        .map(|arg| arg.to_str().map(str::to_string))
+        .collect::<Option<Vec<_>>>()?;
+    Some((args, process.cwd().map(std::path::Path::to_path_buf)))
 }
 
 /// Picks which process to watch out of every PID matching `exe_name`.
@@ -294,6 +321,16 @@ mod tests {
         assert!(super::is_exe("larp-znver5.exe", "larp.exe"));
         assert!(!super::is_exe("larp-launcher.exe", "larp.exe"));
         assert!(!super::is_exe("larp-znver5.exe", "vodka.exe"));
+        // VODKA by its new name, its old one, and the title's own.
+        for name in [
+            "vodka-continued.exe",
+            "VODKA.exe",
+            "game_scarlett_master.exe",
+        ] {
+            assert!(super::is_exe(name, "vodka-continued.exe"), "{name}");
+            assert!(super::is_exe(name, "vodka.exe"), "{name}");
+        }
+        assert!(!super::is_exe("vodka-continued-launcher.exe", "vodka.exe"));
     }
 
     /// A name no real process will ever have, so detached scans deterministically

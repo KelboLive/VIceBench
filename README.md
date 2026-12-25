@@ -6,7 +6,7 @@
 
 A standalone performance-benchmark companion for the community Xbox Series
 compatibility layers that run the game that keeps getting 'next year' —
-**VODKA**, **larp-more-better**, and **LARPCity** built in, plus any additional
+**VODKA Continued**, **larp-more-better**, **LARPCity** and **Darner** built in, plus any additional
 layer described by data. VIceBench drives a scripted, repeatable scene — the same
 driving/walking/fighting input, replayed with identical timing every time —
 while it captures CPU, GPU VRAM, system memory, frame time and stutter data,
@@ -17,8 +17,8 @@ Which layer is benchmarked is picked automatically: whichever layer's install
 folder is found first wins (VODKA checked first, so an existing VODKA setup
 keeps working untouched), and a manual pick — in **App settings → Layer**
 or the top-bar layer picker — always wins and is remembered. The layer set is
-open: VODKA, larp-more-better and LARPCity are built in, VIctory, foxhound, Ocean
-Drive and darner come described in `layers.json`, and any other layer is added by describing it in `layers.json` — bundled in the app or dropped next to
+open: VODKA Continued, larp-more-better, LARPCity and Darner are built in, VIctory, foxhound
+and Ocean Drive come described in `layers.json`, and any other layer is added by describing it in `layers.json` — bundled in the app or dropped next to
 the exe to replace the bundled list. Each entry just says where the layer
 installs, where its `settings.ini` lives, which process runs the game, and how
 to read its on-screen stats — so supporting a new layer means describing it, not
@@ -434,7 +434,7 @@ plugins. Building from source:
    steps below with links that jump straight to each step; dismiss it any time. It auto-detects
    whichever layer's folder it can find (VODKA first); if it guesses wrong or
    finds nothing, point **App settings → Layer** at the layer you use and set
-   its folder (VODKA's, larp-more-better's, or LARPCity's) so it can find
+   its folder (VODKA Continued's, larp-more-better's, LARPCity's or Darner's) so it can find
    `settings.ini` automatically. For any other layer, add an entry to
    `layers.json` next to the exe (install markers let it auto-detect, or set
    **settings.ini override** under Advanced paths). See
@@ -472,7 +472,7 @@ Engineering docs:
 
 `src-tauri/src/vendor/settings_registry.rs`, `src-tauri/src/vendor/larp_more_better_settings_registry.rs`
 and `src-tauri/src/vendor/larp_settings_registry.rs` are manually-synced snapshots of
-VODKA's, larp-more-better's and LARPCity's own `crates/larp-game/src/settings.rs` — the list of
+VODKA Continued's, larp-more-better's and LARPCity's own `crates/larp-game/src/settings.rs` — the list of
 every settings.ini option each layer understands, including where each setting lives in the
 game's own settings data. They're included so the settings.ini editor keeps working without
 needing any layer's engine tree at build time, at the cost of a manual re-copy if that
