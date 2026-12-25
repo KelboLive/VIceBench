@@ -18,11 +18,13 @@ name: Build companion plugins
 # change back, so the next release's app build carries matching pins and the
 # release-time hard-fail below stays a backstop rather than the normal path.
 # The commit-back push authenticates with the PLUGIN_PIN_PAT secret — a
-# fine-grained PAT for an account that bypasses the require-build-check
+# CLASSIC PAT (repo scope) for an account that bypasses the require-build-check
 # ruleset on main (github-actions[bot] cannot be a bypass actor; GitHub does
-# not allow it, the Actions identity is not branch-specific). Without the
-# secret the push is rejected (GH013) and the step warns; the release-time
-# backstop still catches the drift.
+# not allow it, the Actions identity is not branch-specific). A fine-grained
+# PAT will NOT work: it presents a synthetic token identity GitHub does not
+# match against the ruleset's bypass actor, so it is rejected (GH013) even
+# though valid. Without the secret the push is rejected (GH013) and the step
+# warns; the release-time backstop still catches the drift.
 # It runs on push-to-main and on a build-only dispatch from main (empty
 # release_tag — a manual "sync now" lever for drift a source change didn't
 # cause); release-attach dispatch and release runs never sync, so they verify
@@ -199,21 +201,25 @@ jobs:
           #
           # Auth: the require-build-check ruleset gates pushes to main, and
           # github-actions[bot] cannot be a bypass actor (GitHub does not
-          # allow it — the Actions identity is not branch-specific). So when
-          # the PLUGIN_PIN_PAT secret is set — a fine-grained PAT for an
-          # account that IS a bypass actor (e.g. the repo owner), Contents:
-          # read/write on this repo only — the push authenticates with it.
-          # The token is read from the step env (masked in logs) and passed
-          # as an http.extraheader, so it never appears in a URL or the
-          # echoed command. Without the secret, fall back to GITHUB_TOKEN,
-          # which the ruleset rejects (GH013): the failure stays loud and the
+          # allow it — the Actions identity is not branch-specific). So the
+          # push must authenticate as an account that IS a bypass actor (the
+          # repo owner). The PLUGIN_PIN_PAT secret holds a token for that
+          # account. IMPORTANT: it must be a CLASSIC PAT (or a GitHub App
+          # installation token) — a fine-grained PAT presents a synthetic
+          # token identity that GitHub does NOT match against the ruleset's
+          # bypass actor, so a fine-grained PAT is rejected with GH013 even
+          # though the token is valid and owned by the bypass actor. The
+          # token is read from the step env (masked in logs) and passed as an
+          # http.extraheader, so it never appears in a URL or the echoed
+          # command. Without the secret, fall back to GITHUB_TOKEN, which the
+          # ruleset rejects (GH013): the failure stays loud and the
           # release-time checksum backstop still catches the drift.
           $pat = $env:PLUGIN_PIN_PAT
           if ($pat) {
             $pair = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$pat"))
             git -c "http.extraheader=AUTHORIZATION: basic $pair" push origin HEAD:refs/heads/main
           } else {
-            Write-Host '::warning::PLUGIN_PIN_PAT is not set — pushing with GITHUB_TOKEN, which the require-build-check ruleset rejects (GH013). Add a fine-grained PAT secret (Contents: read/write, this repo only) for a bypass actor to restore auto-sync.'
+            Write-Host '::warning::PLUGIN_PIN_PAT is not set — pushing with GITHUB_TOKEN, which the require-build-check ruleset rejects (GH013). Add a CLASSIC PAT secret (repo scope) for the bypass actor (the repo owner) to restore auto-sync; a fine-grained PAT will NOT bypass the ruleset.'
             git push origin HEAD:refs/heads/main
           }
 
