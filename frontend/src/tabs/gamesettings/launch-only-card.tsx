@@ -40,7 +40,7 @@ export function LaunchOnlyCard({
             {item.about}
             {item.env !== null && (
               <span className="env-line">
-                Overridable via <span className="env-name">{item.env}</span>
+                Its environment variable is <span className="env-name">{item.env}</span>
               </span>
             )}
           </span>

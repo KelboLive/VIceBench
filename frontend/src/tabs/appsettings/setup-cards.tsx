@@ -343,24 +343,21 @@ export function ContractCard(props: {
       <div className="row">
         <h3 className="m-0 with-icon">
           <ShieldCheckIcon />
-          Contract check
+          Layer check
         </h3>
         <span className="spacer" />
         <button type="button" className="btn small ghost" disabled={props.busy} onClick={props.onRecheck}>
-          Re-check
+          Check again
         </button>
       </div>
       <p className="desc" style={{ marginTop: 6 }}>
-        Probes the install folder of the layer in effect against the pinned contracts VIceBench
-        depends on — install-folder markers, launch entrypoints and the settings-file layout. A
-        failed row means the layer's files moved or were renamed (or the folder is incomplete).
-        Runtime contracts — window captions, process matching — can only be verified with the
-        game running.
+        Whether your layer's files are where VIceBench expects them. If something failed, the
+        layer moved or renamed a file, or its folder isn't complete.
       </p>
       {report === null ? (
         props.failed ? (
           <p className="muted">
-            Couldn't check the contracts — use Re-check to retry.
+            Couldn't check. Try again.
           </p>
         ) : (
           <p className="muted">Checking…</p>
@@ -371,9 +368,9 @@ export function ContractCard(props: {
             <span className="key">Result</span>
             <span className="val">
               {report.all_ok ? (
-                <Pill tone="good">All Checks Passed</Pill>
+                <Pill tone="good">Everything's in place</Pill>
               ) : (
-                <Pill tone="bad">Drift Or Missing Files</Pill>
+                <Pill tone="bad">Something's missing</Pill>
               )}
             </span>
             <span className="about">
@@ -414,10 +411,8 @@ export function ErrorLogCard(props: { busy: boolean; onExport: () => void }): Re
         </button>
       </div>
       <p className="desc" style={{ marginTop: 6 }}>
-        Every error and warning VIceBench hits is logged to a file next to the tool
-        (<span className="mono">vicebench-error-log.txt</span>), so nothing vanishes with its
-        toast. Export a copy to share when something goes wrong — the log survives restarts, so
-        a crash before a relaunch is still in there.
+        Everything that went wrong, also before the last restart. Export a copy when you ask for
+        help.
       </p>
     </div>
   );

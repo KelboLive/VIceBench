@@ -64,7 +64,7 @@ export function AnalysisPanel({
     { id: 'repeated', label: 'Repeated runs', shown: hasRepeated },
     { id: 'repeatability', label: 'Repeatability', shown: true },
     { id: 'watch', label: 'Regression watch', shown: hasWatch },
-    { id: 'compare', label: 'Compare builds', shown: true },
+    { id: 'compare', label: 'Compare', shown: true },
   ];
   const visible = tabs.filter(t => t.shown);
   const active = visible.some(t => t.id === mode) ? mode : visible[0]?.id ?? 'compare';

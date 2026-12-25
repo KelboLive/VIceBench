@@ -2,7 +2,7 @@
  * The runs list: one row-card per recorded run — the compare checkbox, the
  * scene/build/runner pills (plus a warning pill on contaminated runs), an
  * inline sparkline of the scene's avg-FPS trend, the avg-FPS / 1%-low /
- * hitches mini-stats, and the Graph / Watch / Delete icon actions. Split out
+ * hitches mini-stats, Graph, and the rest behind "…". Split out
  * of `History.tsx`; pure presentational, every action arrives as a callback
  * prop.
  *
@@ -18,7 +18,8 @@ import { Pill } from '../../components/Pill';
 import { Sparkline } from '../../components/Sparkline';
 import { Tooltip } from '../../components/Tooltip';
 import { EmptyNote, SearchIcon } from '../../components/EmptyNote';
-import { ChartLineIcon, EyeIcon, TrashIcon } from './icons';
+import { Menu, MoreIcon } from '../../components/Menu';
+import { ChartLineIcon } from './icons';
 import { inWords, runBefore, type InWords } from '../../lib/in-words';
 import { buildLabel } from './helpers';
 
@@ -140,26 +141,17 @@ const Row = memo(function Row({
             <ChartLineIcon /> Graph
           </button>
         </Tooltip>
-        <Tooltip content="Pin this run as its scene's regression-watch baseline">
-          <button
-            type="button"
-            className="hr-icon-btn labeled"
-            disabled={busy}
-            onClick={() => onPinBaseline(record)}
-          >
-            <EyeIcon /> Watch
-          </button>
-        </Tooltip>
-        <Tooltip content="Delete this run">
-          <button
-            type="button"
-            className="hr-icon-btn labeled danger"
-            disabled={busy}
-            onClick={() => onDeleteRun(record.id)}
-          >
-            <TrashIcon /> Delete
-          </button>
-        </Tooltip>
+        <Menu
+          className="hr-icon-btn"
+          label={`More for ${record.scene_name}, ${fmtRunDate(record.started_at)}`}
+          disabled={busy}
+          items={[
+            { label: 'Watch for slowdowns from here', onClick: () => onPinBaseline(record) },
+            { label: 'Delete…', danger: true, onClick: () => onDeleteRun(record.id) },
+          ]}
+        >
+          <MoreIcon />
+        </Menu>
       </div>
     </div>
   );

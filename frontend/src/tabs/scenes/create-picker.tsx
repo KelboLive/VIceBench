@@ -79,6 +79,8 @@ export function CreatePicker(props: {
   onSelectTemplate: (index: number | null) => void;
   tpl: TemplateRow | null;
   hotkeys: string[];
+  /** What opens VIceBench's menu in the game. */
+  menuKey: string | null;
   camWaypointHotkeys: string[];
   undoCamWaypointHotkeys: string[];
   busy: boolean;
@@ -183,30 +185,34 @@ export function CreatePicker(props: {
       {mode === 'drive' && (
         <div className="sc-detail">
           <h5><SteeringWheelIcon />Drive or walk it</h5>
-          <p className="desc m-0">
-            Stage the scene first —{' '}
-            {props.hasKerosene
-              ? "open Kerosene's menu (F4 under VODKA, larp-more-better and LARPCity), spawn a vehicle, equip weapons, flip on god mode, then close the menu so none of that navigation is captured."
-              : "spawn a vehicle, equip weapons, flip on god mode via your trainer's own menu, then close the menu so none of that navigation is captured."}
-            {' '}Press <b>Start Recording</b>: every key
-            press, mouse move and click from that point on is captured with its timing and
-            replayed exactly the same way on every benchmark run, so repeated runs compare
-            like for like.
-          </p>
-          <div className="cap-strip">
-            <span className="cap-chip">Key Presses</span>
-            <span className="cap-chip">Mouse Movement</span>
-            <span className="cap-chip">Click Timing</span>
-            <span className="meta-fine">
-              captured with millisecond timing · replayed identically on every run
-            </span>
-          </div>
-          {!props.hasKerosene && (
-            <p className="sc-no-kerosene">
-              Don't have Kerosene yet? It's what gives you that in-game spawn/god-mode menu —{' '}
-              <PluginLink plugin="plugin-kerosene">install it from App settings</PluginLink>{' '}
-              in one click, or use your own trainer's menu instead.
+          <ol className="steps">
+            <li>
+              {props.hasVicehook && props.menuKey !== null ? (
+                <>In the game, press <kbd>{props.menuKey}</kbd> and set your car, weapons and weather under Setup.</>
+              ) : (
+                <>In the game, get into place with the car and weapons you want.</>
+              )}
+            </li>
+            <li>
+              Press{' '}
+              {props.hotkeys.length > 0 ? <kbd>{props.hotkeys.join(' + ')}</kbd> : <b>Start Recording</b>} and play.
+            </li>
+            <li>
+              Press {props.hotkeys.length > 0 ? <>it again</> : <b>Stop</b>} when you're done, and give the scene a
+              name. Every benchmark replays it key for key.
+            </li>
+          </ol>
+          {!props.hasVicehook ? (
+            <p className="meta-fine mt-8">
+              Setting up from a menu in the game needs the VIceBench plugin.{' '}
+              <PluginLink plugin="plugin-natives">Install it</PluginLink>
             </p>
+          ) : (
+            !props.hasKerosene && (
+              <p className="meta-fine mt-8">
+                Spawning a car needs Kerosene. <PluginLink plugin="plugin-kerosene">Install it</PluginLink>
+              </p>
+            )
           )}
           <div className="row mt-12">
             <label className="field">
@@ -259,7 +265,6 @@ export function CreatePicker(props: {
               </div>
             </div>
           )}
-          <HotkeyLegend keys={props.hotkeys} tail="start/stop from anywhere — no need to switch back to this window." />
         </div>
       )}
 
@@ -301,7 +306,7 @@ export function CreatePicker(props: {
               title={
                 props.hasVicehook
                   ? 'Fly or walk to a spot, then mark it as a camera stop — no timed input recorded, just an ordered list of places the camera glides between on playback.'
-                  : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                  : 'Needs the VIceBench plugin.'
               }
               onClick={props.onStartFreecam}
             >
@@ -357,7 +362,7 @@ export function CreatePicker(props: {
               title={
                 props.hasVicehook
                   ? "Builds a 12-stop camera orbit around where you're standing."
-                  : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                  : 'Needs the VIceBench plugin.'
               }
               onClick={() => {
                 const raw = orbitPacingS.trim();

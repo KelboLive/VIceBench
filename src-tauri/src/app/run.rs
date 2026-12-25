@@ -728,8 +728,8 @@ impl App {
         history: Option<(Vec<RunRecord>, usize)>,
     ) {
         match result {
-            Ok(dir) => {
-                self.notify(format!("Run saved to {}", dir.display()), MessageKind::Info);
+            // How it went is the app's to say: it has the runs to compare it with.
+            Ok(_) => {
                 self.last_finished_run = Some(record);
                 if let Some((records, failed)) = history {
                     self.publish_history(records, failed);

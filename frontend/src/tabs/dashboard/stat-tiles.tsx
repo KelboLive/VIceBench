@@ -52,7 +52,7 @@ export function StatTiles({
   return (
     <div className="statgrid">
       <StatTile
-        label="CPU (proc / sys)"
+        label="CPU (game / whole PC)"
         value={
           latest === null
             ? '—'

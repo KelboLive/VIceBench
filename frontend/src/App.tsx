@@ -191,7 +191,7 @@ function Topbar() {
           <span className="dot hollow" style={{ color: 'var(--muted)' }} aria-hidden="true" />
         )}
         <span aria-live="polite">
-          {ready ? (attached ? 'Monitor Attached — Window Found' : 'Window Not Found') : ''}
+          {ready ? (attached ? 'Game running' : 'Game not running') : ''}
         </span>
         <span className={recordingActive ? 'rec-label on' : 'rec-label'}>
           ● Recording… {fmtClock(recordingElapsed)}

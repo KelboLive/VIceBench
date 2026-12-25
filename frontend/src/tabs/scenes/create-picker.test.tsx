@@ -59,6 +59,7 @@ async function renderPicker(propOverrides?: {
     onStartFreecam: vi.fn(),
     onPlan: vi.fn(),
     onGenerateOrbit: vi.fn(),
+    menuKey: '\\',
     ...propOverrides,
   };
 

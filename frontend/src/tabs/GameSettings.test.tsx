@@ -154,16 +154,16 @@ function makeCheck(isEmpty: boolean) {
 }
 
 describe('GameSettings runtime registry update', () => {
-  /** Open the collapsed "Advanced — runtime registry" disclosure. */
+  /** Open the collapsed "New settings from the layer" disclosure. */
   function openRegistryDisclosure() {
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced — runtime registry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New settings from the layer' }));
   }
 
-  it('collapses the registry-update flow under "Advanced — runtime registry" by default', async () => {
+  it('collapses the registry-update flow under "New settings from the layer" by default', async () => {
     // The check → review → apply flow is a maintainer workflow; it starts
     // collapsed so the graphics-tuning groups are the daily-use surface.
     await renderGameSettings({ runner: editorRunner, settings: editorSettings });
-    const head = screen.getByRole('button', { name: 'Advanced — runtime registry' });
+    const head = screen.getByRole('button', { name: 'New settings from the layer' });
     expect(head).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(head);
     expect(head).toHaveAttribute('aria-expanded', 'true');
@@ -176,7 +176,7 @@ describe('GameSettings runtime registry update', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     await flush();
     expect(screen.getByText('Up to date')).toBeInTheDocument();
-    expect(screen.getByText(/No drift/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing new/)).toBeInTheDocument();
   });
 
   it('Discard clears the backend\'s cached pending check, not just local state', async () => {
@@ -193,7 +193,7 @@ describe('GameSettings runtime registry update', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await flush();
     // The review panel is gone locally…
-    expect(screen.queryByText('Registry update — review')).not.toBeInTheDocument();
+    expect(screen.queryByText('Look it over')).not.toBeInTheDocument();
     // …and the backend command that clears the cached pending check was called.
     expect(apiMock.discardRegistryUpdate).toHaveBeenCalledTimes(1);
   });
@@ -216,11 +216,11 @@ describe('GameSettings runtime registry update', () => {
     openRegistryDisclosure();
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     await flush();
-    expect(result.getByText('Registry update — review')).toBeInTheDocument();
+    expect(result.getByText('Look it over')).toBeInTheDocument();
 
     fireEvent.click(result.getByRole('button', { name: 'apply-external-state' }));
     await flush();
-    expect(result.queryByText('Registry update — review')).not.toBeInTheDocument();
+    expect(result.queryByText('Look it over')).not.toBeInTheDocument();
   });
 
   it('shows the freshness badge when the background pass found updates', async () => {
@@ -252,7 +252,7 @@ describe('GameSettings runtime registry update', () => {
     await renderGameSettings({ runner: editorRunner, settings: editorSettings });
     openRegistryDisclosure();
     expect(screen.getByText('Update available')).toBeInTheDocument();
-    expect(screen.getByText(/3 changes upstream/)).toBeInTheDocument();
+    expect(screen.getByText(/3 changes to its settings/)).toBeInTheDocument();
   });
 
   it('keeps the badge quiet when every layer is up to date', async () => {
@@ -386,7 +386,7 @@ describe('GameSettings at a glance', () => {
     };
   }
   const registry = [
-    setting('gamma', 'Gamma', "The picture's gamma. More about it."),
+    setting('odd_one', 'Gamma', "The picture's gamma. More about it."),
     setting('crowd_density', 'Crowd density', 'Scales ambient spawn density.'),
     setting('upscaler', 'Upscaler', 'Long words about upscaling.'),
   ];
@@ -408,7 +408,7 @@ describe('GameSettings at a glance', () => {
   it('marks what was changed, and shows only that when asked', async () => {
     await renderGameSettings({
       runner: editorRunner,
-      settings: { ...editorSettings, registry, values: { gamma: 'a' }, pending: { gamma: 'a' } },
+      settings: { ...editorSettings, registry, values: { odd_one: 'a' }, pending: { odd_one: 'a' } },
     });
     expect(screen.getAllByText('Changed')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Only what I changed' }));
@@ -441,7 +441,7 @@ describe('GameSettings raw editor fallback (no registry)', () => {
     expect(screen.queryByRole('button', { name: 'Reset to Defaults' })).toBeNull();
     // The registry-update card stays: applying an upstream registry flips the
     // layer to the typed editor on the next state snapshot.
-    expect(screen.getByRole('button', { name: 'Advanced — runtime registry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New settings from the layer' })).toBeInTheDocument();
   });
 
   it('enables Save once the raw text changes and writes it back byte-for-byte', async () => {

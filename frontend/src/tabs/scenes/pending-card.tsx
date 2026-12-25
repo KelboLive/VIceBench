@@ -441,7 +441,7 @@ export function PendingCard(props: {
             content={
               hasVicehook
                 ? 'Fly or walk to where the camera should stop next, then click this — the exact order you add them in is the order it flies on playback.'
-                : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                : 'Needs the VIceBench plugin.'
             }
           >
             <button
@@ -604,7 +604,7 @@ export function PendingCard(props: {
                     content={
                       hasVicehook
                         ? 'Jump the Freecam camera straight to this stop, without re-flying there'
-                        : 'Needs the ViceBenchNatives plugin dir — set it in App settings → Paths.'
+                        : 'Needs the VIceBench plugin.'
                     }
                   >
                     <button

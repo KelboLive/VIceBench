@@ -46,13 +46,13 @@ Launch VIceBench and open the **App settings** tab:
   auto-picked for VRAM readings (the pick itself lives under **Frame timing
   & hitches**, collapsed by default).
 
-The **Contract check** card on the same tab probes the install folder against
+The **Layer check** card on the same tab probes the install folder against
 the pinned layer contracts (process name, caption marker, settings.ini
 location) — if a layer update broke something, it shows up there first.
 
 A layer with no settings registry (a runtime layer from `layers.json`) opens
 **Game settings** as a raw `settings.ini` editor, saved byte-for-byte; applying
-an upstream registry from the **Advanced — runtime registry** card switches it
+an upstream registry from the **New settings from the layer** card switches it
 to the typed editor. See [benchmark.md](benchmark.md#describing-another-layer-in-layersjson)
 for the `layers.json` fields.
 

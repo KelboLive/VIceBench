@@ -1,6 +1,6 @@
 // rehearsal.mjs — run the shipped ViceBench app against the stub layer
 // (tools/stub-layer/), with no game installed, and prove the real UI reaches
-// "Monitor Attached — Window Found". The Rust integration test
+// "Game running". The Rust integration test
 // (src-tauri/tests/rehearsal.rs) drives the full pipeline headlessly; this
 // script covers the other half — the SHIPPED binary booting end-to-end:
 // config load from a fake world, the telemetry thread attaching to the stub
@@ -22,7 +22,7 @@
 //      no stale config can leak into a later smoke run
 //   5. the stub is launched under the target process name, then the app
 //   6. the app must open its window ("VIceBench") and stay alive
-//   7. via Windows UI Automation, the tree must contain "Monitor Attached"
+//   7. via Windows UI Automation, the tree must contain "Game running"
 //      — that text only renders once the bootstrap IPC round-trip succeeded
 //      AND the telemetry thread attached to the stub process, so it proves
 //      the whole chain: config → process watch → window caption source → UI
@@ -54,7 +54,7 @@ const STUB_BUILD_TIMEOUT_MS = 300_000; // first stub build compiles serde etc.
 const STUB_DURATION_S = 300; // stub self-termination backstop; we kill it first
 const TARGET_EXE = 'vodka.exe'; // the pinned VODKA target name
 const EXPECTED_TITLE = 'VIceBench'; // must match the window title in tauri.conf.json
-const ATTACH_TEXT = 'Monitor Attached'; // ASCII prefix of "Monitor Attached — Window Found"
+const ATTACH_TEXT = 'Game running';
 const KILL_GRACE_MS = 3_000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -169,7 +169,7 @@ async function probe(pid) {
 }
 
 // Check the rendered UI via Windows UI Automation for the attach signal. The
-// text "Monitor Attached — Window Found" only renders once the bootstrap IPC
+// text "Game running" only renders once the bootstrap IPC
 // round-trip succeeded AND the telemetry thread attached to the stub process,
 // so finding it proves the whole chain. Polls until the signal appears or the
 // window runs out. Returns { result, sawNotAttached, error }.
@@ -194,7 +194,7 @@ async function attachCheck(pid) {
             foreach ($el in $all) {
               $name = [string]$el.Current.Name
               if ($name -like '*${ATTACH_TEXT}*') { Write-Output 'RESULT=ATTACHED'; exit }
-              if ($name -like '*Window Not Found*') { $sawNotAttached = $true }
+              if ($name -like '*Game not running*') { $sawNotAttached = $true }
             }
           }
         }
@@ -342,7 +342,7 @@ async function main() {
         const attach = await attachCheck(appPid);
         if (attach.result === 'ATTACHED') {
           console.log(
-            'rehearsal: OK — "Monitor Attached — Window Found" rendered: config → process watch → caption source → UI all agree.'
+            'rehearsal: OK — "Game running" rendered: config → process watch → caption source → UI all agree.'
           );
         } else if (attach.result === 'DEAD') {
           console.error('rehearsal: FAIL — the app exited during the attach check (crash after startup?).');
@@ -353,7 +353,7 @@ async function main() {
           failed = true;
         } else if (attach.sawNotAttached) {
           console.error(
-            'rehearsal: FAIL — the UI rendered but never attached: "Window Not Found" stayed on screen (the stub process was never matched).'
+            'rehearsal: FAIL — the UI rendered but never attached: "Game not running" stayed on screen (the stub process was never matched).'
           );
           failed = true;
         } else {

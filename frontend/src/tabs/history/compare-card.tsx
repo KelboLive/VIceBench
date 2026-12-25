@@ -215,7 +215,7 @@ export function CompareCard({
       <div className="row mb-8">
         <h3 className="m-0 icon-h">
           <CompareIcon />
-          Compare builds
+          Compare
         </h3>
         {checked.length >= 2 && (
           <>

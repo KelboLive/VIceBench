@@ -44,12 +44,14 @@ import {
   type OnboardingState,
   type PendingSummary,
   type RecordingStatus,
+  type RunRecord,
   type RunStatus,
   type Snapshot,
   type SuiteStatus,
   type Telemetry,
 } from './lib/api';
 import { FOCUS_CARDS } from './lib/focus';
+import { inWords, runBefore } from './lib/in-words';
 import { appendCapped, seedCapped, shouldClearBuffers } from './lib/runBuffer';
 import { sceneIdentitiesMatch } from './lib/verdict';
 
@@ -173,6 +175,10 @@ interface Store {
    * the single funnel every "in App settings" reference goes through, so no
    * reference can be a dead end. */
   focusAppSettings: (card: string, row?: string | null) => void;
+  /** The run History should open, from "See it" on a finished one. */
+  runToShow: string | null;
+  /** Go to History with this run open; `null` once it is. */
+  showRun: (id: string | null) => void;
   /** Drop a consumed focus target (App settings calls this after it lands the
    * scroll + row focus). */
   clearFocus: () => void;
@@ -273,7 +279,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           toastTimers.current.delete(id);
         }, 200);
         handles.push(remove);
-      }, 3300);
+      }, action ? 8000 : 3300); // Longer when there's something to press.
       handles.push(autoDismiss);
       toastTimers.current.set(id, handles);
     },
@@ -362,6 +368,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [applyState, pushToast]);
 
+  const [runToShow, setRunToShow] = useState<string | null>(null);
+  const showRun = useCallback((id: string | null) => {
+    setRunToShow(id);
+    if (id !== null) setTab('history');
+  }, []);
+
+  /** How the run that just finished went, with the way to it. */
+  const sayHowItWent = useCallback(
+    (next: AppState, finishedRunId: string) => {
+      const run = next.history.find(r => r.id === finishedRunId);
+      if (run === undefined) return;
+      const layer = (r: RunRecord) => next.runner.options.find(o => o.id === r.runner)?.display_name ?? 'VODKA';
+      const words = inWords(run, runBefore(run, next.history), layer);
+      const fps = `${run.scene_name}: ${Math.round(run.stats.avg_fps)} fps.`;
+      pushToast(words === null ? fps : `${fps} ${words.text}.`, 'Info', {
+        label: 'See it',
+        onClick: () => showRun(run.id),
+      });
+    },
+    [pushToast, showRun],
+  );
+
   /** Regression-watch proactive trigger: when a completed run belongs to a
    * Watched scene and its drift verdict is `LikelyReal`, fire a toast right
    * away instead of waiting for someone to open History's Watch card. Runs
@@ -369,9 +397,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    * of which tab is active — it's driven by the finished-run event, not by
    * the Watch card being mounted. */
   const maybeNotifyDrift = useCallback(
-    (next: AppState, finishedRunId: string) => {
+    (next: AppState, finishedRunId: string): boolean => {
       const finishedRun = next.history.find(r => r.id === finishedRunId);
-      if (finishedRun === undefined) return;
+      if (finishedRun === undefined) return false;
       const watch = next.watches.find(
         w =>
           w.scene_name === finishedRun.scene_name &&
@@ -382,13 +410,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             w.scene_fingerprint,
           ),
       );
-      if (watch === undefined) return;
+      if (watch === undefined) return false;
       const verdict = next.drift.find(d => d.watch_id === watch.id);
-      if (verdict === undefined || verdict.call !== 'LikelyReal') return;
+      if (verdict === undefined || verdict.call !== 'LikelyReal') return false;
       pushToast(`${watch.scene_name}: ${verdict.summary}`, 'Warn', {
         label: 'View',
         onClick: () => setTab('history'),
       });
+      return true;
     },
     [pushToast, setTab],
   );
@@ -546,7 +575,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return;
           }
           // Proactive Watch trigger — regardless of which tab is active.
-          maybeNotifyDrift(next, finishedId);
+          // It says how the run went as well, so one message is enough.
+          if (!maybeNotifyDrift(next, finishedId)) sayHowItWent(next, finishedId);
         });
       }
     }).then(fn => {
@@ -565,7 +595,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       unlisten?.();
     };
-  }, [pushToast, refresh, maybeNotifyDrift, focusAppSettings]);
+  }, [pushToast, refresh, maybeNotifyDrift, sayHowItWent, focusAppSettings]);
 
   // HUD-toggle hotkey: the backend drains a swallowed keypress from the
   // input listener and emits `hud-toggle` (the telemetry thread can't build
@@ -754,6 +784,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       focus,
       focusAppSettings,
       clearFocus,
+      runToShow,
+      showRun,
       refresh,
       applyState,
       pushToast,
@@ -774,6 +806,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       focus,
       focusAppSettings,
       clearFocus,
+      runToShow,
+      showRun,
       refresh,
       applyState,
       pushToast,

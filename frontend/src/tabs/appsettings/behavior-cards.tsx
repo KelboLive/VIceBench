@@ -244,9 +244,8 @@ export function PluginsCard(props: {
           </span>
         </span>
         <span className="about">
-          The third-party mod loader vehicle spawning rides on. VIceBench
-          downloads the pinned release, verifies its SHA-256, and installs it beside
-          the game — no browsing, no manual copying.
+          Spawns vehicles. By other people; VIceBench downloads it, checks that it's the real one
+          and puts it with the game.
           {keroseneStatus?.asi_path ? (
             <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
               {keroseneStatus.asi_path}
@@ -297,9 +296,8 @@ export function PluginsCard(props: {
           </span>
         </span>
         <span className="about">
-          High-resolution per-present frame timing. VIceBench downloads Intel's
-          pinned PresentMon release, verifies its SHA-256, and installs it beside
-          itself — no browsing, no manual copying.
+          Times every single frame. By Intel; VIceBench downloads it, checks that it's the real one
+          and keeps it next to itself.
           {presentMonStatus?.exe_path ? (
             <span className="meta-fine" style={{ display: 'block', marginTop: 4 }}>
               {presentMonStatus.exe_path}
@@ -366,19 +364,17 @@ export function RunDefaultsCard(props: {
         </span>
       </div>
       <div className="kv as-row">
-        <span className="key">Auto-confirm checkpoint</span>
+        <span className="key">Start without asking “In position?”</span>
         <span className="val">
           <input
             type="checkbox"
-            aria-label="Auto-confirm checkpoint"
+            aria-label="Start without asking “In position?”"
             checked={draft.auto_confirm_checkpoint}
             onChange={e => patch({ auto_confirm_checkpoint: e.target.checked })}
           />
         </span>
         <span className="about">
-          When on, a scene's starting state is applied and the run starts on its own after the
-          settle wait in Frame timing — no “in position?” confirm. When off, you confirm each scene
-          yourself before it starts.
+          Moves you to where the scene starts and begins by itself. Off: you say when you're ready.
         </span>
       </div>
       <NumberRow
@@ -420,11 +416,11 @@ export function FrameTimingCard(props: {
       variant="nested"
     >
       <p className="desc" style={{ margin: '4px 0 10px' }}>
-        Measurement tuning — set once, rarely revisited. The Dashboard's
-        hardware metabar shows which frame source is in effect.
+        How frames are timed, what counts as a stutter, and how long to wait before measuring. The
+        defaults suit most PCs.
       </p>
       <div className="kv as-row">
-        <span className="key">Frame source</span>
+        <span className="key">Frame times from</span>
         <span className="val">
           <Dropdown
             value={frameSource}
@@ -432,7 +428,7 @@ export function FrameTimingCard(props: {
               { value: 'PresentMon', label: 'PresentMon (every frame)' },
               { value: 'WindowCaption', label: 'Window title (coarse)' },
             ]}
-            ariaLabel="Frame source"
+            ariaLabel="Frame times from"
             onChange={v => {
               patch(
                 v === 'WindowCaption'
@@ -449,18 +445,18 @@ export function FrameTimingCard(props: {
         </span>
       </div>
       <NumberRow
-        label="Stutter multiplier"
-        about="A frame this many times the rolling median frame time counts as a stutter."
+        label="A stutter is"
+        about="A frame that takes this many times as long as the ones around it."
         value={draft.hitch_multiplier}
         min={1.1}
         max={10}
         step={0.1}
-        suffix="× Median"
+        suffix="× as long"
         onInput={v => patch({ hitch_multiplier: v })}
       />
       <NumberRow
-        label="Stutter floor"
-        about="A frame is never called a stutter if it's faster than this, however it compares to recent frames."
+        label="But never below"
+        about="A frame quicker than this is never called a stutter."
         value={draft.hitch_floor_ms}
         min={1}
         max={200}
@@ -469,8 +465,8 @@ export function FrameTimingCard(props: {
         onInput={v => patch({ hitch_floor_ms: v })}
       />
       <NumberRow
-        label="Pre-roll"
-        about="Pause after Start benchmark, before the recorded scene begins replaying — time to let the game load."
+        label="Wait before replaying"
+        about="After you press Start, before the scene begins."
         value={draft.pre_roll_s}
         min={0}
         max={30}
@@ -479,8 +475,8 @@ export function FrameTimingCard(props: {
         onInput={v => patch({ pre_roll_s: v })}
       />
       <NumberRow
-        label="Checkpoint settle"
-        about="After a checkpoint's starting state is applied automatically, wait this long before the measured run starts on its own — lets the world stream in around the teleport so it isn't scored. 0 starts right away."
+        label="Wait at the starting spot"
+        about="After moving you to where the scene starts, so the world has loaded before anything is measured. 0 doesn't wait."
         value={draft.checkpoint_settle_s}
         min={0}
         max={60}
@@ -489,8 +485,8 @@ export function FrameTimingCard(props: {
         onInput={v => patch({ checkpoint_settle_s: v })}
       />
       <NumberRow
-        label="Cold-launch settle"
-        about="When Start launches the game itself (nothing was running), wait this long after it's detected before the measured run starts — a cold boot's shader/asset/engine init needs more settling than a checkpoint teleport does. 0 starts right away."
+        label="Wait after launching the game"
+        about="When Start had to launch the game first, which then needs longer to load. 0 doesn't wait."
         value={draft.cold_launch_settle_s}
         min={0}
         max={60}
@@ -499,8 +495,8 @@ export function FrameTimingCard(props: {
         onInput={v => patch({ cold_launch_settle_s: v })}
       />
       <NumberRow
-        label="Mid-recording idle trim"
-        about="Collapses any single input-idle gap longer than this during a recording. 0 disables it."
+        label="Shorten pauses to"
+        about="When you do nothing for longer than this while recording. 0 keeps pauses as they are."
         value={draft.mid_recording_idle_trim_s}
         min={0}
         max={30}
@@ -526,8 +522,8 @@ export function FrameTimingCard(props: {
         </span>
         <span className="about">
           {draft.auto_detect_vram_adapter
-            ? 'Which graphics adapter’s memory use is shown and recorded. Auto-picks the adapter with the most VRAM at the next launch — choosing one here turns that off.'
-            : 'Which graphics adapter’s memory use is shown and recorded. Auto-pick is off — this adapter stays pinned across restarts. Pick "Auto-detect" to turn it back on.'}
+            ? 'Which graphics card’s memory use is shown and recorded. Auto-detect takes the one with the most.'
+            : 'Which graphics card’s memory use is shown and recorded.'}
         </span>
       </div>
     </Disclosure>

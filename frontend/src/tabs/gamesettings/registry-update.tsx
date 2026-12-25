@@ -60,7 +60,7 @@ function ReviewPanel(props: {
   return (
     <div className="card">
       <div className="ini-head">
-        <h3>Registry update — review</h3>
+        <h3>Look it over</h3>
         <span className="spacer" />
         <Pill tone={d.is_empty ? 'good' : 'warn'}>
           {d.is_empty ? 'Up to date' : `${total} change${total === 1 ? '' : 's'}`}
@@ -72,7 +72,7 @@ function ReviewPanel(props: {
         Nothing changes until you apply.
       </p>
       {d.is_empty ? (
-        <EmptyNote>No drift — the vendored registry matches upstream.</EmptyNote>
+        <EmptyNote>Nothing new. You have every setting the layer has.</EmptyNote>
       ) : (
         <>
           {d.added.length > 0 && (
@@ -175,7 +175,7 @@ export function RegistryUpdateCard(props: {
   const activeFresh = freshness?.find(f => f.runner === activeRunner) ?? null;
   return (
     <Disclosure
-      title="Advanced — runtime registry"
+      title="New settings from the layer"
       icon={<RegistryIcon />}
       collapsed={!open}
       onToggle={() => setOpen(v => !v)}
@@ -184,10 +184,10 @@ export function RegistryUpdateCard(props: {
         <span className="spacer" />
         {status?.active === true ? (
           <Pill tone="accent" title={status.source_url ?? undefined}>
-            Updated registry active
+            Updated list
           </Pill>
         ) : (
-          <Pill>Vendored registry</Pill>
+          <Pill>The list VIceBench came with</Pill>
         )}
         {activeFresh !== null && activeFresh.status === 'update_available' && (
           <Pill
@@ -203,7 +203,7 @@ export function RegistryUpdateCard(props: {
         )}
         {activeFresh !== null && activeFresh.status === 'error' && (
           <Pill tone="bad" title={activeFresh.error ?? undefined}>
-            Freshness check failed
+            Couldn’t check
           </Pill>
         )}
         <button
@@ -218,14 +218,13 @@ export function RegistryUpdateCard(props: {
       {status?.active === true && status.fetched_at !== null && (
         <p className="desc">
           Applied <span className="muted">{status.fetched_at}</span> from{' '}
-          <span className="muted">{status.source_url}</span>. The editor and its key/value
-          validation now follow upstream.
+          <span className="muted">{status.source_url}</span>.
         </p>
       )}
       {activeFresh !== null && activeFresh.status === 'update_available' && check === null && (
         <p className="desc">
-          The background check found {activeFresh.change_count} change
-          {activeFresh.change_count === 1 ? '' : 's'} upstream
+          The layer has {activeFresh.change_count} change
+          {activeFresh.change_count === 1 ? '' : 's'} to its settings
           {activeFresh.checked_at !== null && (
             <>
               {' '}at <span className="muted">{activeFresh.checked_at}</span>
@@ -236,15 +235,15 @@ export function RegistryUpdateCard(props: {
               {' '}from <span className="muted">{activeFresh.source_url}</span>
             </>
           )}
-          . Click Check for updates to review and apply them.
+          . Check for updates to look them over.
         </p>
       )}
       {check !== null ? (
         <ReviewPanel check={check} busy={props.busy} onApply={props.onApply} onDiscard={props.onDiscard} />
       ) : (
         <p className="desc">
-          Fetch the layer&apos;s upstream settings registry and review the diff before applying
-          anything. Checking never changes what the app writes.
+          Looks up which settings the layer has now. You see what&apos;s new before anything
+          changes.
         </p>
       )}
     </Disclosure>

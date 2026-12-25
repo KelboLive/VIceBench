@@ -11,6 +11,7 @@ import type { RunDetail } from '../../lib/api';
 import type { SparkMode } from '../../state';
 import { FrameGraph } from '../../components/FrameGraph';
 import { EmptyNote } from '../../components/EmptyNote';
+import { Menu } from '../../components/Menu';
 import { Tooltip } from '../../components/Tooltip';
 import { FrameHistogram } from './histogram';
 import { LowPctHistoryChart } from './low-pct-chart';
@@ -83,6 +84,7 @@ export function DetailPanel({
           </button>
         </div>
         {copied && <span className="meta-fine">Copied</span>}
+        <span className="hr-icons">
         <Tooltip content="Copy a plain-text summary of this run">
           <button
             type="button"
@@ -105,33 +107,23 @@ export function DetailPanel({
             <ShareIcon />
           </button>
         </Tooltip>
-        <Tooltip content="Export this run's per-sample series and summary stats as CSV">
-          <button
-            type="button"
-            className="hr-icon-btn"
-            disabled={detail === null}
-            aria-label="Export CSV"
-            onClick={onExportCsv}
-          >
-            <DownloadIcon />
-          </button>
-        </Tooltip>
-        <Tooltip content="Export this run's full detail (samples, stutters, stats) as JSON">
-          <button
-            type="button"
-            className="hr-icon-btn"
-            disabled={detail === null}
-            aria-label="Export JSON"
-            onClick={onExportJson}
-          >
-            <DownloadIcon />
-          </button>
-        </Tooltip>
+        <Menu
+          className="hr-icon-btn"
+          label="Export this run"
+          disabled={detail === null}
+          items={[
+            { label: 'As a table (CSV)…', onClick: onExportCsv },
+            { label: 'Everything (JSON)…', onClick: onExportJson },
+          ]}
+        >
+          <DownloadIcon />
+        </Menu>
         <Tooltip content="Close">
           <button type="button" className="hr-icon-btn" aria-label="Close run detail" onClick={onClose}>
             <CloseIcon />
           </button>
         </Tooltip>
+        </span>
       </div>
 
       {detailRecord !== null && (
